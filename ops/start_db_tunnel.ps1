@@ -25,6 +25,8 @@ $args = @(
   '-N',
   '-L',
   '5433:127.0.0.1:5432',
+  '-keepalive',
+  '60',
   '[REDACTED]'
 )
 
@@ -36,6 +38,7 @@ if ($useSshKey -and $sshExe) {
     '-p', '${SSH_PORT}',
     '-i', $sshKeyFile,
     '-o', 'BatchMode=yes',
+    '-o', 'ServerAliveInterval=60',
     'speeuvmq@[REDACTED]'
   )
   Start-Process -WindowStyle Hidden -FilePath $sshExe.Source -ArgumentList $sshArgs -RedirectStandardOutput $LogPath -RedirectStandardError $errLog
