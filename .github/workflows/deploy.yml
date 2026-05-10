@@ -82,7 +82,7 @@ jobs:
           port: ${SSH_PORT}
           script: |
             set -e
-            cd /var/www/office-speednetkhulna-com
+            cd /home/speeuvmq/office_app
 
             echo "📦 Pulling latest code..."
             git pull origin main
