@@ -31,7 +31,7 @@ Write-Host '[BackendDeploy 1/5] Creating backend archive...'
 tar.exe -czf $bundlePath --format=ustar --exclude='server/node_modules' --exclude='server/.env' -C $root ecosystem.config.js -C $root server
 if ($LASTEXITCODE -ne 0) { throw 'Failed to create backend archive' }
 function Invoke-Remote([string]$cmd) {
-  $output = & $plink -batch -ssh -P $Port -pw $Password $Server $cmd 2>&1
+  $output = & $plink -batch -ssh -P $Port -pw $Password -hostkey "SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" $Server $cmd 2>&1
   $text = ($output | Out-String).Trim()
   if ($LASTEXITCODE -ne 0) {
     if ($text) { throw $text }
@@ -41,7 +41,7 @@ function Invoke-Remote([string]$cmd) {
 }
 Write-Host '[BackendDeploy 2/5] Uploading backend archive...'
 Invoke-Remote "mkdir -p $RemoteRoot/.deploy_tmp $RemoteRoot/server"
-& $pscp -batch -P $Port -pw $Password $bundlePath "${Server}:$RemoteRoot/.deploy_tmp/server_bundle.tgz" | Out-Null
+& $pscp -batch -P $Port -pw $Password -hostkey "SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" $bundlePath "${Server}:$RemoteRoot/.deploy_tmp/server_bundle.tgz" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Failed to upload backend archive' }
 Write-Host '[BackendDeploy 3/5] Extracting backend archive...'
 Invoke-Remote "cd $RemoteRoot && tar --warning=no-unknown-keyword -xzf $RemoteRoot/.deploy_tmp/server_bundle.tgz --no-same-owner --no-same-permissions --no-overwrite-dir && rm -f $RemoteRoot/.deploy_tmp/server_bundle.tgz && find $RemoteRoot/server -type d -exec chmod u+rwx {} \; && find $RemoteRoot/server -type f -exec chmod u+rw {} \;"

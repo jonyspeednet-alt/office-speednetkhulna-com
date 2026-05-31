@@ -72,7 +72,7 @@ function Assert-Tool([string]$path, [string]$name) {
 }
 
 function Invoke-Remote([string]$cmd) {
-  $output = & $plink -batch -ssh -P $Port -pw $Password $Server $cmd 2>&1
+  & $plink -batch -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" -ssh -P $Port -pw $Password $Server $cmd 2>&1
   if ($LASTEXITCODE -ne 0) {
     $txt = ($output | Out-String).Trim()
     if ($txt) { throw "Remote command failed: $cmd`n$txt" }
@@ -408,7 +408,7 @@ if ($shouldDeployFrontend) {
   if ($LASTEXITCODE -ne 0) { throw 'Failed to create frontend bundle.' }
 
   Write-Host "Uploading frontend archive..."
-  & $pscp -batch -P $Port -pw $Password $frontendBundlePath "${Server}:$remoteTmp/frontend_bundle.tgz"
+  & $pscp -batch -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" -P $Port -pw $Password $frontendBundlePath "${Server}:$remoteTmp/frontend_bundle.tgz"
   if ($LASTEXITCODE -ne 0) { throw 'Failed to upload frontend bundle' }
 
   Write-Host "Extracting frontend on remote server..."
@@ -428,7 +428,7 @@ if ($shouldDeployFrontend) {
 
 Write-Host '[7/14] Uploading + extracting backend...'
 if ($shouldDeployBackend) {
-  & $pscp -batch -P $Port -pw $Password $bundlePath "${Server}:$remoteTmp/server_bundle.tgz"
+  & $pscp -batch -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" -P $Port -pw $Password $bundlePath "${Server}:$remoteTmp/server_bundle.tgz"
   if ($LASTEXITCODE -ne 0) { throw 'Failed to upload backend bundle' }
   Invoke-Remote "cd $RemoteRoot && tar --warning=no-unknown-keyword -xzf $remoteTmp/server_bundle.tgz --no-same-owner --no-same-permissions --no-overwrite-dir && rm -f $remoteTmp/server_bundle.tgz"
   Invoke-Remote "find $RemoteRoot/server -type d -exec chmod u+rwx {} \; && find $RemoteRoot/server -type f -exec chmod u+rw {} \;"
@@ -520,7 +520,7 @@ if ($shouldDeployBrowser) {
 
   Write-Host '[9.2/14] Uploading Linux Chrome bundle...'
   Invoke-Remote "mkdir -p $browserRemoteRoot"
-  & $pscp -batch -P $Port -pw $Password $browserBundlePath "${Server}:$browserRemoteRoot/browser_bundle.tgz"
+  & $pscp -batch -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" -P $Port -pw $Password $browserBundlePath "${Server}:$browserRemoteRoot/browser_bundle.tgz"
   if ($LASTEXITCODE -ne 0) { throw 'Failed to upload browser bundle' }
   Invoke-Remote "rm -rf $browserRemoteExtract && mkdir -p $browserRemoteExtract && tar --warning=no-unknown-keyword -xzf $browserRemoteRoot/browser_bundle.tgz -C $browserRemoteExtract --no-same-owner --no-same-permissions --no-overwrite-dir && rm -f $browserRemoteRoot/browser_bundle.tgz"
   Invoke-Remote "chmod +x $browserRemoteExecutable"
@@ -549,7 +549,7 @@ if ($shouldDeployBrowser) {
     if ($LASTEXITCODE -ne 0) {
       throw 'Failed to create browser libs bundle.'
     }
-    & $pscp -batch -P $Port -pw $Password $browserLibBundlePath "${Server}:$browserRemoteRoot/browser_libs.tgz"
+    & $pscp -batch -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" -P $Port -pw $Password $browserLibBundlePath "${Server}:$browserRemoteRoot/browser_libs.tgz"
     if ($LASTEXITCODE -ne 0) { throw 'Failed to upload browser libs bundle' }
     Invoke-Remote "rm -rf $browserRemoteLibs && mkdir -p $browserRemoteLibs && tar --warning=no-unknown-keyword -xzf $browserRemoteRoot/browser_libs.tgz -C $browserRemoteLibs --no-same-owner --no-same-permissions --no-overwrite-dir && rm -f $browserRemoteRoot/browser_libs.tgz"
     Invoke-Remote "if ! grep -q '^WHATSAPP_LD_LIBRARY_PATH=' $remoteEnvPath; then echo 'WHATSAPP_LD_LIBRARY_PATH=$browserRemoteLibs/at-spi2-atk:$browserRemoteLibs/at-spi2-core' >> $remoteEnvPath; else sed -i 's#^WHATSAPP_LD_LIBRARY_PATH=.*#WHATSAPP_LD_LIBRARY_PATH=$browserRemoteLibs/at-spi2-atk:$browserRemoteLibs/at-spi2-core#' $remoteEnvPath; fi"
@@ -842,7 +842,7 @@ if ($shouldDeployScripts) {
   if ($LASTEXITCODE -ne 0) { throw 'Failed to create scripts bundle.' }
 
   Write-Host "Uploading scripts archive..."
-  & $pscp -batch -P $Port -pw $Password $scriptsBundlePath "${Server}:$remoteTmp/scripts_bundle.tgz"
+  & $pscp -batch -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" -P $Port -pw $Password $scriptsBundlePath "${Server}:$remoteTmp/scripts_bundle.tgz"
   if ($LASTEXITCODE -ne 0) { throw 'Failed to upload scripts bundle' }
 
   Write-Host "Extracting scripts on remote server..."
