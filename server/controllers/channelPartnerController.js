@@ -604,8 +604,7 @@ const getCommissionSummary = async (req, res) => {
     const collectionResult = await pool.query(
       `SELECT
         COUNT(*) FILTER (WHERE amount_paid > 0) AS paying_users,
-        COUNT(*) FILTER (WHERE amount_paid < amount_due OR (amount_paid IS NULL AND amount_due > 0)) AS non_paying_users,
-        COUNT(*) FILTER (WHERE amount_paid > 0 AND amount_paid < amount_due) AS partial_paying_users,
+        COUNT(*) FILTER (WHERE COALESCE(amount_due, 0) > COALESCE(amount_paid, 0)) AS non_paying_users,
         COALESCE(SUM(amount_due), 0)::numeric AS total_due,
         COALESCE(SUM(amount_paid), 0)::numeric AS total_collected,
         COALESCE(SUM(realized_amount), 0)::numeric AS total_realized,
@@ -619,7 +618,6 @@ const getCommissionSummary = async (req, res) => {
     const totalRealized = Number(collection.total_realized || 0);
     const totalDeferred = Number(collection.total_deferred || 0);
     const payingUsers = Number(collection.paying_users || 0);
-    const partialPayingUsers = Number(collection.partial_paying_users || 0);
     const profitPct = Number(reseller.profit_share_percentage || 0);
     // Commission calculated on realized amount only (actually paid)
     const grossCommission = totalRealized * (profitPct / 100);
@@ -669,7 +667,6 @@ const getCommissionSummary = async (req, res) => {
       active_users: activeUsers,
       paying_users: payingUsers,
       non_paying_users: Number(collection.non_paying_users || 0),
-      partial_paying_users: partialPayingUsers,
       total_due: Number(collection.total_due || 0),
       total_collected: totalCollected,
       total_realized: totalRealized,
@@ -681,24 +678,32 @@ const getCommissionSummary = async (req, res) => {
       deductions: Number(commissionLog?.deductions || 0),
       adjustment_note: commissionLog?.adjustment_note || "",
       deduction_note: commissionLog?.deduction_note || "",
-      // Always calculate net_commission from live data so deferred is always subtracted
-      // while preserving manual adjustments/deductions from the commission log
-      net_commission: roundAmountHelper(
-        grossCommission - partnerAdvances - productDeduction - totalDeferred
-        + Number(commissionLog?.adjustments || 0) - Number(commissionLog?.deductions || 0),
-      ),
+      net_commission: commissionLog
+        ? Number(commissionLog.net_commission)
+        : roundAmountHelper(
+          grossCommission - partnerAdvances - productDeduction - totalDeferred,
+        ),
       previous_balance: previousBalance,
-      total_payable: roundAmountHelper(
-        grossCommission - partnerAdvances - productDeduction - totalDeferred
-        + Number(commissionLog?.adjustments || 0) - Number(commissionLog?.deductions || 0)
-        + previousBalance,
-      ),
+      total_payable: commissionLog
+        ? Number(commissionLog.total_payable)
+        : roundAmountHelper(
+          grossCommission -
+          partnerAdvances -
+          productDeduction -
+          totalDeferred +
+          previousBalance,
+        ),
       paid_to_partner: totalPaidToPartner,
-      closing_balance: roundAmountHelper(
-        grossCommission - partnerAdvances - productDeduction - totalDeferred
-        + Number(commissionLog?.adjustments || 0) - Number(commissionLog?.deductions || 0)
-        + previousBalance - totalPaidToPartner,
-      ),
+      closing_balance: commissionLog
+        ? Number(commissionLog.closing_balance)
+        : roundAmountHelper(
+          grossCommission -
+          partnerAdvances -
+          productDeduction -
+          totalDeferred +
+          previousBalance -
+          totalPaidToPartner,
+        ),
       commission_status: commissionLog?.status || "not_generated",
       payment_status: commissionLog?.payment_status || "pending",
     });
@@ -727,7 +732,6 @@ const generateCommissionInternal = async (resellerId, month) => {
     `SELECT
       COUNT(*) AS total_users,
       COUNT(*) FILTER (WHERE amount_paid > 0) AS paying_users,
-      COUNT(*) FILTER (WHERE amount_paid < amount_due OR (amount_paid IS NULL AND amount_due > 0)) AS non_paying_users,
       COALESCE(SUM(amount_paid), 0)::numeric AS total_collected,
       COALESCE(SUM(realized_amount), 0)::numeric AS total_realized,
       COALESCE(SUM(deferred_amount), 0)::numeric AS total_deferred
@@ -888,24 +892,24 @@ const adjustCommission = async (req, res) => {
            net_commission = gross_commission
              - COALESCE(partner_advances, 0) - COALESCE(product_deduction, 0)
              - COALESCE(deferred_amount, 0)
-             + CASE WHEN $5 = 'adjustments' THEN $1 ELSE COALESCE(adjustments, 0) END
-             - CASE WHEN $5 = 'deductions' THEN $1 ELSE COALESCE(deductions, 0) END,
+             + CASE WHEN '${updateField}' = 'adjustments' THEN $1 ELSE adjustments END
+             - CASE WHEN '${updateField}' = 'deductions' THEN $1 ELSE deductions END,
            total_payable = gross_commission
              - COALESCE(partner_advances, 0) - COALESCE(product_deduction, 0)
              - COALESCE(deferred_amount, 0)
-             + CASE WHEN $5 = 'adjustments' THEN $1 ELSE COALESCE(adjustments, 0) END
-             - CASE WHEN $5 = 'deductions' THEN $1 ELSE COALESCE(deductions, 0) END
+             + CASE WHEN '${updateField}' = 'adjustments' THEN $1 ELSE adjustments END
+             - CASE WHEN '${updateField}' = 'deductions' THEN $1 ELSE deductions END
              + previous_balance,
            closing_balance = gross_commission
              - COALESCE(partner_advances, 0) - COALESCE(product_deduction, 0)
              - COALESCE(deferred_amount, 0)
-             + CASE WHEN $5 = 'adjustments' THEN $1 ELSE COALESCE(adjustments, 0) END
-             - CASE WHEN $5 = 'deductions' THEN $1 ELSE COALESCE(deductions, 0) END
+             + CASE WHEN '${updateField}' = 'adjustments' THEN $1 ELSE adjustments END
+             - CASE WHEN '${updateField}' = 'deductions' THEN $1 ELSE deductions END
              + previous_balance - paid_amount,
            updated_at = NOW()
        WHERE id = $3 AND reseller_id = $4 AND status = 'draft'
        RETURNING *`,
-      [amt, finalNote, logId, resellerId, updateField],
+      [amt, finalNote, logId, resellerId],
     );
 
     if (!result.rows.length) {
@@ -1620,23 +1624,8 @@ const initiateReconciliation = async (req, res) => {
 
     const partnerAdvances = Number(advancesResult.rows[0].total_advances || 0);
 
-    // Get product deduction for this month (matches generateCommissionInternal logic)
-    const productDeduction = await getProductDeductionForMonth(resellerId, month);
-
-    // Get existing adjustments/deductions from commission log if it exists
-    const existingCommLog = await pool.query(
-      `SELECT COALESCE(adjustments, 0)::numeric AS adjustments, COALESCE(deductions, 0)::numeric AS deductions
-       FROM channel_commission_logs WHERE reseller_id = $1 AND month = $2`,
-      [resellerId, month],
-    );
-    const adjustments = Number(existingCommLog.rows[0]?.adjustments || 0);
-    const deductions = Number(existingCommLog.rows[0]?.deductions || 0);
-
-    // Calculate net commission — matches generateCommissionInternal formula
-    const totalDeferred = Number(summary.total_deferred || 0);
-    const netCommission = roundAmount(
-      grossCommission - partnerAdvances - productDeduction - totalDeferred + adjustments - deductions,
-    );
+    // Calculate net commission
+    const netCommission = grossCommission - partnerAdvances;
 
     // Get snapshot data
     const paymentsResult = await pool.query(
@@ -1680,9 +1669,6 @@ const initiateReconciliation = async (req, res) => {
         total_deferred: summary.total_deferred,
         gross_commission: grossCommission,
         partner_advances: partnerAdvances,
-        product_deduction: productDeduction,
-        adjustments: adjustments,
-        deductions: deductions,
         net_commission: netCommission,
       },
     };
@@ -2191,6 +2177,7 @@ module.exports = {
   rejectReconciliation,
   getReconciliations,
   getReconciliationDetails,
+  downloadReconciliationReport,
   downloadReconciliationReport,
   getManualProductCharge,
   saveManualProductCharge,
