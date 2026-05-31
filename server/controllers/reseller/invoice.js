@@ -77,12 +77,12 @@ const getInvoice = async (req, res) => {
         );
 
         const logResult = await pool.query(
-            `SELECT id, reseller_id, change_desc AS note,
+            `SELECT id, reseller_id, log_type, change_desc AS note,
               transaction_amount AS amount, effective_date, created_at
        FROM billing_logs
        WHERE reseller_id = $1
          AND DATE_TRUNC('month', COALESCE(effective_date, created_at)) = DATE_TRUNC('month', $2::date)
-       ORDER BY created_at DESC`,
+       ORDER BY effective_date ASC`,
             [resellerId, monthStart],
         );
 
@@ -103,6 +103,16 @@ const getInvoice = async (req, res) => {
             items = recalculated.items || [];
         }
 
+        const payments = (logResult.rows || []).filter(r => {
+            const t = String(r.log_type || '').toLowerCase();
+            return t === 'payment' || (t !== 'discount' && t !== 'adjustment' && Number(r.amount) > 0);
+        });
+
+        const discounts = (logResult.rows || []).filter(r => {
+            const t = String(r.log_type || '').toLowerCase();
+            return t === 'discount' || (String(r.note || '').toLowerCase().startsWith('discount:'));
+        });
+
         res.json({
             reseller,
             month: monthStart,
@@ -110,6 +120,8 @@ const getInvoice = async (req, res) => {
             items,
             total_paid: parseFloat(paidResult.rows[0]?.total_paid || 0),
             total_discount: parseFloat(paidResult.rows[0]?.total_discount || 0),
+            payments,
+            discounts,
             logs: logResult.rows,
             meta: { item_source: itemSource },
         });
@@ -195,12 +207,12 @@ const getInvoiceByBillId = async (req, res) => {
         );
 
         const logResult = await pool.query(
-            `SELECT id, reseller_id, change_desc AS note,
+            `SELECT id, reseller_id, log_type, change_desc AS note,
               transaction_amount AS amount, effective_date, created_at
        FROM billing_logs
        WHERE reseller_id = $1
          AND DATE_TRUNC('month', COALESCE(effective_date, created_at)) = DATE_TRUNC('month', $2::date)
-       ORDER BY created_at DESC`,
+       ORDER BY effective_date ASC`,
             [resellerId, monthStart],
         );
 
@@ -213,6 +225,16 @@ const getInvoiceByBillId = async (req, res) => {
             itemSource = "calculated_fallback";
         }
 
+        const payments = (logResult.rows || []).filter(r => {
+            const t = String(r.log_type || '').toLowerCase();
+            return t === 'payment' || (t !== 'discount' && t !== 'adjustment' && Number(r.amount) > 0);
+        });
+
+        const discounts = (logResult.rows || []).filter(r => {
+            const t = String(r.log_type || '').toLowerCase();
+            return t === 'discount' || (String(r.note || '').toLowerCase().startsWith('discount:'));
+        });
+
         res.json({
             reseller: resellerResult.rows[0],
             month: monthStart,
@@ -220,6 +242,8 @@ const getInvoiceByBillId = async (req, res) => {
             items,
             total_paid: parseFloat(paidResult.rows[0]?.total_paid || 0),
             total_discount: parseFloat(paidResult.rows[0]?.total_discount || 0),
+            payments,
+            discounts,
             logs: logResult.rows,
             meta: { item_source: itemSource },
         });

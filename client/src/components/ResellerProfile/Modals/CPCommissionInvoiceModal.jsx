@@ -19,11 +19,11 @@ const CPCommissionInvoiceModal = ({ reseller, summary, onClose }) => {
     if (!ym || !/^\d{4}-\d{2}$/.test(String(ym))) return '';
     const [y, m] = String(ym).split('-');
     const d = new Date(Number(y), Number(m) - 1, 1);
-    return d.toLocaleDateString('bn-BD', { month: 'long', year: 'numeric' });
+    return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   };
 
   const getDhakaDateStr = () =>
-    new Date().toLocaleDateString('bn-BD', { day: '2-digit', month: 'long', year: 'numeric' });
+    new Date().toLocaleDateString('en-US', { day: '2-digit', month: 'long', year: 'numeric' });
 
   const downloadPNG = async () => {
     if (!invoiceRef.current || downloading) return;
@@ -52,7 +52,7 @@ const CPCommissionInvoiceModal = ({ reseller, summary, onClose }) => {
   };
 
   return (
-    <ModalWrap title="কমিশন চালান (Commission Invoice)" onClose={onClose} size="lg">
+    <ModalWrap title="Commission Invoice" onClose={onClose} size="lg">
       <style dangerouslySetInnerHTML={{__html: `
         @media print {
           body > #root, .navbar, .sidebar, .modal-backdrop, .rp-modal-backdrop, .no-print {
@@ -71,14 +71,14 @@ const CPCommissionInvoiceModal = ({ reseller, summary, onClose }) => {
       {/* Action buttons */}
       <div className="no-print d-flex gap-2 justify-content-end mb-3">
         <button className="btn btn-dark btn-sm rounded-pill px-3" onClick={() => window.print()}>
-          <i className="fas fa-print me-1" /> প্রিন্ট করুন
+          <i className="fas fa-print me-1" /> Print
         </button>
         <button className="btn btn-outline-dark btn-sm rounded-pill px-3" onClick={downloadPNG} disabled={downloading}>
           {downloading ? <span className="spinner-border spinner-border-sm me-1" /> : <i className="fas fa-download me-1" />}
-          PNG ডাউনলোড
+          Download PNG
         </button>
         <button className="btn btn-success btn-sm rounded-pill px-3" onClick={handleShareWhatsApp}>
-          <i className="fab fa-whatsapp me-1" /> WhatsApp শেয়ার
+          <i className="fab fa-whatsapp me-1" /> WhatsApp Share
         </button>
       </div>
 
@@ -89,7 +89,7 @@ const CPCommissionInvoiceModal = ({ reseller, summary, onClose }) => {
           style={{ border: '1px solid #cbd5e1' }}
         >
           <div className={`inv-watermark ${closing <= 0 ? 'paid' : ''}`}>
-            {closing <= 0 ? 'PAID / পরিশোধিত' : 'DUE / বকেয়া'}
+            {closing <= 0 ? 'PAID' : 'DUE'}
           </div>
 
           {/* ── Header ── */}
@@ -99,11 +99,11 @@ const CPCommissionInvoiceModal = ({ reseller, summary, onClose }) => {
                 <BrandLogo className="inv-logo" alt="Speed Net Khulna" />
               </div>
               <p className="text-muted small mb-0 mt-1">
-                খুলনা বিভাগের শীর্ষস্থানীয় ইন্টারনেট সার্ভিস প্রোভাইডার
+                Khulna's Leading Internet Service Provider
               </p>
             </div>
             <div className="text-end">
-              <div className="inv-label">কমিশন মাস (Month)</div>
+              <div className="inv-label">Commission Month</div>
               <div className="inv-number text-primary">{formatMonthLabel(summary.month)}</div>
             </div>
           </div>
@@ -113,21 +113,21 @@ const CPCommissionInvoiceModal = ({ reseller, summary, onClose }) => {
             {/* From / To */}
             <div className="row mb-4">
               <div className="col-6">
-                <div className="inv-info-label">কমিশন কার থেকে (From)</div>
+                <div className="inv-info-label">From</div>
                 <div className="inv-info-text">
                   <strong className="text-dark">Speed Net Khulna</strong><br />
                   Khulna, Bangladesh<br />
-                  ফোন: +880 1910365577<br />
-                  ইমেইল: billing@speednetkhulna.com
+                  Phone: +880 1910365577<br />
+                  Email: billing@speednetkhulna.com
                 </div>
               </div>
               <div className="col-6 text-end">
-                <div className="inv-info-label">রিসেলার পার্টনার (Partner)</div>
+                <div className="inv-info-label">Partner</div>
                 <div className="inv-info-text">
                   <strong>{reseller.name || reseller.reseller_name}</strong><br />
                   {reseller.company_name && <>{reseller.company_name}<br /></>}
                   {reseller.pop_location && <>{reseller.pop_location}<br /></>}
-                  {reseller.phone && <>ফোন: {reseller.phone}</>}
+                  {reseller.phone && <>Phone: {reseller.phone}</>}
                 </div>
               </div>
             </div>
@@ -135,15 +135,15 @@ const CPCommissionInvoiceModal = ({ reseller, summary, onClose }) => {
             {/* Meta bar */}
             <div className="inv-meta row mb-4 mx-0 bg-light rounded py-3">
               <div className="col-4 border-end">
-                <small>চালান তারিখ (Invoice Date)</small>
+                <small>Invoice Date</small>
                 <div className="inv-meta-val">{getDhakaDateStr()}</div>
               </div>
               <div className="col-4 border-end text-center">
-                <small>অংশীদারিত্ব হার (Profit Share)</small>
+                <small>Profit Share</small>
                 <div className="inv-meta-val text-primary-custom">{profitPct}%</div>
               </div>
               <div className="col-4 text-end">
-                <small>নিট কমিশন (Net Commission)</small>
+                <small>Net Commission</small>
                 <div className="inv-meta-val text-success">{money(net)}</div>
               </div>
             </div>
@@ -155,9 +155,9 @@ const CPCommissionInvoiceModal = ({ reseller, summary, onClose }) => {
           {/* ── Footer ── */}
           <div className="inv-footer text-center py-4 px-5 bg-light">
             <p className="m-0 fw-semibold">
-              কমিশন এবং নিষ্পত্তি সংক্রান্ত যেকোনো তথ্যের জন্য স্পিড নেট বিলিং বিভাগে যোগাযোগ করুন।
+              For any commission or settlement related inquiries, contact Speed Net Billing Department.
             </p>
-            <p className="m-0 mt-1 small text-muted">স্পিড নেট খুলনা - অংশীদারিত্বে সমৃদ্ধি!</p>
+            <p className="m-0 mt-1 small text-muted">Speed Net Khulna - Prosperity through Partnership!</p>
           </div>
         </div>
       </div>

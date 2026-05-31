@@ -1,7 +1,7 @@
 import translations from './translations';
 
 const STORAGE_KEY = 'app_locale';
-const DEFAULT_LOCALE = 'bn';
+const DEFAULT_LOCALE = 'en';
 let currentLocale = DEFAULT_LOCALE;
 
 const isBrowser = () => typeof window !== 'undefined' && typeof localStorage !== 'undefined';
@@ -24,7 +24,7 @@ const interpolate = (value, params = {}) => {
 };
 
 export const initLocale = (forcedLocale) => {
-  const next = forcedLocale && translations[forcedLocale] ? forcedLocale : readStoredLocale();
+  const next = forcedLocale && translations[forcedLocale] ? forcedLocale : 'en';
   currentLocale = next;
   if (isBrowser()) {
     localStorage.setItem(STORAGE_KEY, next);
