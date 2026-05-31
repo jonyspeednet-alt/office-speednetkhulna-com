@@ -7,19 +7,24 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 
+const UPLOADS_DIR = path.resolve(__dirname, '../../uploads');
+
 const storage = multer.diskStorage({
-  destination: (req, file, cb) => { 
-    const uploadPath = path.join(__dirname, '../../uploads');
-    if (!fs.existsSync(uploadPath)) {
-      fs.mkdirSync(uploadPath, { recursive: true });
+    destination: function (req, file, cb) {
+        try {
+            if (!fs.existsSync(UPLOADS_DIR)) {
+                fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+            }
+            cb(null, UPLOADS_DIR);
+        } catch (err) {
+            console.error('Multer destination error:', err);
+            cb(err);
+        }
+    },
+    filename: function (req, file, cb) {
+        const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
+        cb(null, uniqueSuffix + '-' + file.originalname);
     }
-    cb(null, uploadPath); 
-  },
-  filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname);
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-    cb(null, file.fieldname + '-' + uniqueSuffix + ext);
-  }
 });
 const upload = multer({ storage });
 
