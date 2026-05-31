@@ -3,6 +3,8 @@ const fs = require('fs');
 const path = require('path');
 const { resolvePermission } = require('../utilities/permissionRegistry');
 
+const UPLOADS_DIR = path.resolve(__dirname, '../../uploads');
+
 const canManageUsers = (user) => resolvePermission(user, 'users.manage');
 const allowProfileEditOverride = String(process.env.ALLOW_PROFILE_EDIT_OVERRIDE || 'true').toLowerCase() === 'true';
 const canEditAnyProfile = (user) => {
@@ -131,16 +133,21 @@ const updateEmployee = async (req, res) => {
     let nid_pic = currentUserData.nid_pic;
     if (req.files?.profile_pic) {
       if (profile_pic && profile_pic !== 'default.png') { 
-        const oldPath = path.join(__dirname, '../../uploads', profile_pic); 
+        const oldPath = path.join(UPLOADS_DIR, profile_pic); 
         if (fs.existsSync(oldPath)) { 
           try { fs.unlinkSync(oldPath); } catch (err) { console.error(err); } 
         } 
       }
-      profile_pic = req.files.profile_pic[0].filename;
+      const newFile = req.files.profile_pic[0];
+      const savedPath = path.join(UPLOADS_DIR, newFile.filename);
+      if (!fs.existsSync(savedPath)) {
+        console.error('Uploaded profile_pic not found on disk:', savedPath);
+      }
+      profile_pic = newFile.filename;
     }
     if (req.files?.nid_pic) {
       if (nid_pic) { 
-        const oldPath = path.join(__dirname, '../../uploads', nid_pic); 
+        const oldPath = path.join(UPLOADS_DIR, nid_pic); 
         if (fs.existsSync(oldPath)) { 
           try { fs.unlinkSync(oldPath); } catch (err) { console.error(err); } 
         } 
