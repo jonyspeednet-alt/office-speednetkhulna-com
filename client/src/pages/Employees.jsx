@@ -199,6 +199,7 @@ const Employees = () => {
               {!loading && employees.map((user) => {
                 const isActive = String(user.status || 'Active').toLowerCase() === 'active';
                 const isSelf = Number(user.id) === Number(loggedInUser?.id);
+                const isAdminUser = ['admin', 'super admin'].includes((loggedInUser?.role || '').toLowerCase());
                 return (
                   <tr key={user.id} style={{ opacity: isActive ? 1 : 0.6 }}>
                     <td>
@@ -240,7 +241,7 @@ const Employees = () => {
                         <Link title={t('employees.viewProfile')} to={`/profile/${user.id}`}>
                           <i className="fas fa-eye"></i>
                         </Link>
-                        {isSelf && (
+                        {(isSelf || isAdminUser) && (
                           <Link title={t('employees.editProfile')} to={`/edit-employee/${user.id}`} className="edit">
                             <i className="fas fa-user-edit"></i>
                           </Link>
