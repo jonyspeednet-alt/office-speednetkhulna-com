@@ -5,7 +5,10 @@ const { resolvePermission } = require('../utilities/permissionRegistry');
 
 const canManageUsers = (user) => resolvePermission(user, 'users.manage');
 const allowProfileEditOverride = String(process.env.ALLOW_PROFILE_EDIT_OVERRIDE || 'true').toLowerCase() === 'true';
-const canEditAnyProfile = (user) => allowProfileEditOverride && resolvePermission(user, 'users.edit.any');
+const canEditAnyProfile = (user) => {
+  if (resolvePermission(user, 'users.edit.any')) return true;
+  return allowProfileEditOverride;
+};
 
 const generateID = async () => {
   const prefix = 'SNKHL-';

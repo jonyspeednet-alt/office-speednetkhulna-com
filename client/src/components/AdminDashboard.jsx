@@ -597,81 +597,54 @@ const AdminDashboard = () => {
       ) : (
         <>
           <section className="admin-hero">
-            <div className="hero-left">
-              <div className="hero-topline">
-                <span className="badge-chip">Admin Control Center</span>
-                {dashboard.stats.pending > 0 && (
-                  <Link className="badge-chip pending" to="/manage-leaves?status=Pending">
-                    {dashboard.stats.pending} pending approvals
-                  </Link>
-                )}
-              </div>
-
+            <div className="hero-topline">
               <h1>
                 {greeting}, <span>Admin</span>
               </h1>
-              <p className="hero-subtitle">
-                Track leave activity, approvals, and office WhatsApp health from one modern control room.
-              </p>
+              {dashboard.stats.pending > 0 && (
+                <Link className="badge-chip pending" to="/manage-leaves?status=Pending">
+                  {dashboard.stats.pending} pending
+                </Link>
+              )}
+            </div>
 
-              <div className="hero-metrics">
-                <div className="metric-card">
-                  <span>Team</span>
-                  <strong>{summary.total}</strong>
-                </div>
-                <div className="metric-card accent">
-                  <span>Pending</span>
-                  <strong>{dashboard.stats.pending}</strong>
-                </div>
+            <div className="hero-metrics-bar">
+              <div className="hm-item">
+                <span>Team</span>
+                <strong>{summary.total}</strong>
               </div>
-
-              <div className="hero-actions">
-                <Link to="/manage-leaves?status=Pending" className="hero-btn primary">
-                  <i className="fas fa-bolt"></i>
-                  Review queue
-                </Link>
-                <Link to="/leave-report" className="hero-btn secondary">
-                  <i className="fas fa-chart-column"></i>
-                  Reports
-                </Link>
-                <Link to="/monthly-summary" className="hero-btn secondary">
-                  <i className="fas fa-calendar-days"></i>
-                  Monthly summary
-                </Link>
+              <div className="hm-item accent">
+                <span>Pending</span>
+                <strong>{dashboard.stats.pending}</strong>
               </div>
-
-              <div className="info-strip">
-                <div className="info-chip">
-                  <span>Pending rate</span>
-                  <strong>{summary.pendingRate}%</strong>
-                </div>
-                <div className="info-chip">
-                  <span>Oldest pending</span>
-                  <strong>{summary.oldestPending ? moment(summary.oldestPending).fromNow() : 'None'}</strong>
-                </div>
+              <div className="hm-item">
+                <span>On leave</span>
+                <strong>{dashboard.stats.onLeave}</strong>
+              </div>
+              <div className="hm-item">
+                <span>Available</span>
+                <strong>{summary.available}</strong>
+              </div>
+              <div className="hm-item">
+                <span>Work ready</span>
+                <strong>{summary.total > 0 ? `${Math.round((summary.available / summary.total) * 100)}%` : '0%'}</strong>
+              </div>
+              <div className="hm-item">
+                <span>Pending rate</span>
+                <strong>{summary.pendingRate}%</strong>
               </div>
             </div>
 
-            <div className="hero-right">
-              <div className="hero-stack">
-                <div className="hero-stat big">
-                  <span>Pending queue</span>
-                  <strong>{dashboard.stats.pending}</strong>
-                  <small>Needs admin review</small>
-                </div>
-                <div className="hero-stat">
-                  <span>Available</span>
-                  <strong>{summary.available}</strong>
-                </div>
-                <div className="hero-stat">
-                  <span>Work ready</span>
-                  <strong>{summary.total > 0 ? `${Math.round((summary.available / summary.total) * 100)}%` : '0%'}</strong>
-                </div>
-                <div className="hero-stat">
-                  <span>On leave</span>
-                  <strong>{dashboard.stats.onLeave}</strong>
-                </div>
-              </div>
+            <div className="hero-actions">
+              <Link to="/manage-leaves?status=Pending" className="hero-btn primary">
+                <i className="fas fa-bolt"></i> Review queue
+              </Link>
+              <Link to="/leave-report" className="hero-btn secondary">
+                <i className="fas fa-chart-column"></i> Reports
+              </Link>
+              <Link to="/monthly-summary" className="hero-btn secondary">
+                <i className="fas fa-calendar-days"></i> Monthly summary
+              </Link>
             </div>
           </section>
 

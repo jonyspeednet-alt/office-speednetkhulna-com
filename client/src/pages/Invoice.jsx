@@ -2,11 +2,12 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import html2canvas from 'html2canvas';
 import { getInvoice, getInvoiceByBillId, getResellers, sendInvoiceEmail, sendInvoiceEmailByBillId, getResellerRateChangeLogs } from '../services/resellerService';
-import { getCommissionSummary } from '../services/channelPartnerService';
+import { getCommissionSummary, getUserPayments } from '../services/channelPartnerService';
 import BrandLogo from '../components/BrandLogo';
 import CPCommissionTable from '../components/ResellerProfile/ChannelPartner/CPCommissionTable';
-import { t } from '../i18n';
 import '../styles/Invoice.css';
+
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
 const fmt = (n, decimals = 2) => {
   const num = Number(n || 0);
@@ -17,11 +18,11 @@ const fmtTk = (n, decimals = 2) => `${fmt(n, decimals)} ৳`;
 const toMonthName = (monthStr) => {
   if (!monthStr) return '';
   const d = new Date(monthStr.slice(0, 7) + '-15');
-  return d.toLocaleDateString('bn-BD', { month: 'long', year: 'numeric' });
+  return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 };
 
 const todayStr = () =>
-  new Date().toLocaleDateString('bn-BD', { day: '2-digit', month: 'short', year: 'numeric' });
+  new Date().toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' });
 const getDhakaMonth = () => {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Dhaka',
@@ -33,12 +34,27 @@ const getDhakaMonth = () => {
   return year && month ? `${year}-${month}` : new Date().toISOString().slice(0, 7);
 };
 
+const changeTypeDisplay = (type) => {
+  if (!type) return '-';
+  if (type === 'increase' || type === 'প্যাকেজ বৃদ্ধি') return 'Package Upgrade';
+  if (type === 'decrease' || type === 'প্যাকেজ হ্রাস') return 'Package Downgrade';
+  if (type === 'standard') return 'Current Package';
+  if (type === 'rate_change') return 'Rate Change';
+  return type;
+};
+
 const StatusBadge = ({ type }) => {
-  if (type === 'increase' || type === 'প্যাকেজ বৃদ্ধি') return <span className="inv-badge badge-increase">{t('invoice.increase')}</span>;
-  if (type === 'decrease' || type === 'প্যাকেজ হ্রাস') return <span className="inv-badge badge-decrease">{t('invoice.decrease')}</span>;
-  if (type === 'standard') return <span className="inv-badge badge-standard">{t('invoice.currentPkg')}</span>;
-  if (type === 'rate_change') return <span className="inv-badge badge-rate-change">রেট পরিবর্তন</span>;
+  if (type === 'increase' || type === 'প্যাকেজ বৃদ্ধি') return <span className="inv-badge badge-increase">Package Upgrade</span>;
+  if (type === 'decrease' || type === 'প্যাকেজ হ্রাস') return <span className="inv-badge badge-decrease">Package Downgrade</span>;
+  if (type === 'standard') return <span className="inv-badge badge-standard">Current Package</span>;
+  if (type === 'rate_change') return <span className="inv-badge badge-rate-change">Rate Change</span>;
   return <span className="inv-badge badge-standard">{type || '-'}</span>;
+};
+
+const formatDate = (dateStr) => {
+  if (!dateStr) return '';
+  const d = new Date(dateStr);
+  return `${d.getDate()} ${MONTHS[d.getMonth()]}`;
 };
 
 const Invoice = () => {
@@ -75,11 +91,16 @@ const Invoice = () => {
       if (billId) {
         const result = await getInvoiceByBillId(billId);
         if (result?.reseller?.partner_type === 'channel_partner') {
-          const cpSummary = await getCommissionSummary(result.reseller.id, String(result.month || '').slice(0, 7));
+          const cpMonthYm = String(result.month || '').slice(0, 7);
+          const [cpSummary, cpUserPayments] = await Promise.all([
+            getCommissionSummary(result.reseller.id, cpMonthYm),
+            getUserPayments(result.reseller.id, cpMonthYm).catch(() => [])
+          ]);
           setData({
             reseller: result.reseller,
             isChannel: true,
             cpCommission: cpSummary,
+            cpUserPayments,
             month: result.month
           });
           setResellerId(String(result.reseller.id));
@@ -96,7 +117,10 @@ const Invoice = () => {
 
       const selectedReseller = resellers.find(r => String(r.id) === String(resellerId));
       if (selectedReseller?.partner_type === 'channel_partner') {
-        const cpSummary = await getCommissionSummary(resellerId, month);
+        const [cpSummary, cpUserPayments] = await Promise.all([
+          getCommissionSummary(resellerId, month),
+          getUserPayments(resellerId, month).catch(() => [])
+        ]);
         let resellerDetail = selectedReseller;
         try {
           const resInvoice = await getInvoice(resellerId, `${month}-01`);
@@ -108,6 +132,7 @@ const Invoice = () => {
           reseller: resellerDetail,
           isChannel: true,
           cpCommission: cpSummary,
+          cpUserPayments,
           month: `${month}-01`
         });
         return;
@@ -115,11 +140,15 @@ const Invoice = () => {
 
       const result = await getInvoice(resellerId, `${month}-01`);
       if (result?.reseller?.partner_type === 'channel_partner') {
-        const cpSummary = await getCommissionSummary(resellerId, month);
+        const [cpSummary, cpUserPayments] = await Promise.all([
+          getCommissionSummary(resellerId, month),
+          getUserPayments(resellerId, month).catch(() => [])
+        ]);
         setData({
           reseller: result.reseller,
           isChannel: true,
           cpCommission: cpSummary,
+          cpUserPayments,
           month: `${month}-01`
         });
         return;
@@ -142,7 +171,6 @@ const Invoice = () => {
     }
   }, [billId, resellerId, month, loadInvoice]);
 
-  // Load rate change logs when reseller is known
   useEffect(() => {
     const rid = resellerId || data?.reseller?.id;
     if (!rid) return;
@@ -172,7 +200,7 @@ const Invoice = () => {
   };
 
   const handleSendEmail = async () => {
-    const target = window.prompt('ইমেইল ঠিকানা দিন (invoice পাঠাতে):');
+    const target = window.prompt('Enter email address (to send invoice):');
     if (!target) return;
     const toEmail = target.trim();
     if (!toEmail) return;
@@ -185,12 +213,12 @@ const Invoice = () => {
       } else if (resellerId) {
         await sendInvoiceEmail(resellerId, { to_email: toEmail, month, snapshot_data_url: snapshotDataUrl });
       } else {
-        window.alert('রিসেলার নির্বাচন করুন');
+        window.alert('Select a reseller');
         return;
       }
-      window.alert('Invoice email সফলভাবে পাঠানো হয়েছে।');
+      window.alert('Invoice email sent successfully.');
     } catch (e) {
-      window.alert(e?.response?.data?.message || 'Invoice email পাঠানো যায়নি');
+      window.alert(e?.response?.data?.message || 'Failed to send invoice email');
     } finally {
       setSendingEmail(false);
     }
@@ -209,7 +237,7 @@ const Invoice = () => {
           if (!ym || !/^\d{4}-\d{2}$/.test(String(ym))) return '';
           const [y, m] = String(ym).split('-');
           const d = new Date(Number(y), Number(m) - 1, 1);
-          return d.toLocaleDateString('bn-BD', { month: 'long', year: 'numeric' });
+          return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
         };
         text = `Speed Net Khulna - Commission Invoice\nPartner: ${resName}\nMonth: ${formatMonthLabel(summary.month)}\nTotal Payable: ${totalPayable.toFixed(2)} ৳\nClosing Due: ${closing.toFixed(2)} ৳\nStatus: ${String(summary.commission_status || 'draft').toUpperCase()}`;
       } else {
@@ -229,9 +257,9 @@ const Invoice = () => {
       }
 
       window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
-      window.alert('আপনার ব্রাউজারে direct file share সাপোর্ট নেই। WhatsApp-এ invoice details open করা হয়েছে।');
+      window.alert('Direct file share not supported in your browser. Invoice details opened in WhatsApp.');
     } catch (e) {
-      window.alert('WhatsApp share ব্যর্থ হয়েছে');
+      window.alert('WhatsApp share failed');
     }
   };
 
@@ -243,7 +271,7 @@ const Invoice = () => {
         value={resellerId}
         onChange={(e) => { setResellerId(e.target.value); setBillId(''); setData(null); }}
       >
-        <option value="">{t('invoice.selectReseller')}</option>
+        <option value="">{'- Select Reseller -'}</option>
         {resellers.map((r) => (
           <option key={r.id} value={r.id}>{r.name}</option>
         ))}
@@ -264,16 +292,16 @@ const Invoice = () => {
       <div className="container-fluid py-3 reseller-page">
         <div className="card p-4">
           <h5 className="fw-bold mb-3">
-            <i className="fas fa-file-invoice me-2 text-primary" />{t('invoice.title')}
+            <i className="fas fa-file-invoice me-2 text-primary" />{'Invoice'}
           </h5>
-          {loading && <div className="small text-muted mb-2"><span className="spinner-border spinner-border-sm me-1" />{t('invoice.loading')}</div>}
+          {loading && <div className="small text-muted mb-2"><span className="spinner-border spinner-border-sm me-1" />{'Loading...'}</div>}
           <SelectorBar />
         </div>
       </div>
     );
   }
 
-  const { reseller, bill, items = [], total_paid = 0, total_discount = 0 } = data;
+  const { reseller, bill, items = [], total_paid = 0, total_discount = 0, payments = [], discounts = [] } = data;
 
   const dynamicTotal = Array.isArray(items) ? items.reduce((sum, row) => sum + Number(row?.total || 0), 0) : 0;
   const totalAmount = parseFloat(bill?.final_amount ?? (dynamicTotal > 0 ? dynamicTotal : (reseller?.projected_bill ?? 0)));
@@ -300,11 +328,11 @@ const Invoice = () => {
       if (!ym || !/^\d{4}-\d{2}$/.test(String(ym))) return '';
       const [y, m] = String(ym).split('-');
       const d = new Date(Number(y), Number(m) - 1, 1);
-      return d.toLocaleDateString('bn-BD', { month: 'long', year: 'numeric' });
+      return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
     };
 
     const getDhakaDateStr = () => {
-      return new Date().toLocaleDateString('bn-BD', { day: '2-digit', month: 'long', year: 'numeric' });
+      return new Date().toLocaleDateString('en-US', { day: '2-digit', month: 'long', year: 'numeric' });
     };
 
     return (
@@ -315,16 +343,16 @@ const Invoice = () => {
           <div className="d-flex gap-2 align-items-center">
             {status === 'finalized' ? (
               <span className="badge bg-success rounded-pill px-3 py-2">
-                <i className="fas fa-check-circle me-1" />নির্ধারিত (Finalized)
+                <i className="fas fa-check-circle me-1" />Finalized
               </span>
             ) : (
               <span className="badge bg-warning text-dark rounded-pill px-3 py-2">
-                <i className="fas fa-clock me-1" />খসড়া (Draft View)
+                <i className="fas fa-clock me-1" />Draft View
               </span>
             )}
 
             <button className="btn btn-dark btn-sm rounded-pill shadow-sm" onClick={() => window.print()}>
-              <i className="fas fa-print me-1" />প্রিন্ট করুন
+              <i className="fas fa-print me-1" />Print
             </button>
             <button className="btn btn-outline-dark btn-sm rounded-pill shadow-sm" onClick={downloadPNG} disabled={downloading}>
               {downloading ? <span className="spinner-border spinner-border-sm me-1" /> : <i className="fas fa-download me-1" />}
@@ -341,21 +369,18 @@ const Invoice = () => {
           </div>
         </div>
 
-        <div className={`inv-container ${closing <= 0 ? 'status-paid' : 'status-due'} p-0`} id="invoiceContent" ref={invoiceRef} style={{ maxWidth: 850, margin: '0 auto', border: '1px solid #cbd5e1' }}>
+        <div className={`inv-container ${closing <= 0 ? 'status-paid' : 'status-due'} p-0`} id="invoiceContent" ref={invoiceRef} style={{ maxWidth: 850, margin: '0 auto', border: '1px solid #cbd5e1', fontFamily: '"Hind Siliguri","Noto Sans Bengali","Nirmala UI",Arial,Helvetica,sans-serif' }}>
           
           <div className={`inv-watermark ${closing <= 0 ? 'paid' : ''}`}>
-            {closing <= 0 ? 'PAID / পরিশোধিত' : 'DUE / বকেয়া'}
+            {closing <= 0 ? 'PAID' : 'DUE'}
           </div>
 
           <div className="inv-header d-flex justify-content-between align-items-center py-4 px-5">
-            <div>
-              <div className="inv-brand">
-                <BrandLogo className="inv-logo" alt="Speed Net Khulna" />
-              </div>
-              <p className="text-muted small mb-0 mt-1">খুলনা বিভাগের শীর্ষস্থানীয় ইন্টারনেট সার্ভিস প্রোভাইডার</p>
+            <div className="inv-brand">
+              <BrandLogo className="inv-logo" alt="Speed Net Khulna" />
             </div>
             <div className="text-end">
-              <div className="inv-label">কমিশন মাস (Month)</div>
+              <div className="inv-label">Commission Month</div>
               <div className="inv-number text-primary">{formatMonthLabel(summary.month)}</div>
             </div>
           </div>
@@ -363,44 +388,104 @@ const Invoice = () => {
           <div className="inv-body p-5">
             <div className="row mb-4">
               <div className="col-6">
-                <div className="inv-info-label">কমিশন কার থেকে (From)</div>
+                <div className="inv-info-label">From</div>
                 <div className="inv-info-text">
                   <strong className="text-dark">Speed Net Khulna</strong><br />
                   Khulna, Bangladesh<br />
-                  ফোন: +880 1910365577<br />
-                  ইমেইল: billing@speednetkhulna.com
+                  Phone: +880 1910365577<br />
+                  Email: billing@speednetkhulna.com
                 </div>
               </div>
               <div className="col-6 text-end">
-                <div className="inv-info-label">রিসেলার পার্টনার (Partner)</div>
+                <div className="inv-info-label">Partner</div>
                 <div className="inv-info-text">
                   <strong>{reseller.name || reseller.reseller_name}</strong><br />
                   {reseller.company_name && <>{reseller.company_name}<br /></>}
                   {reseller.pop_location && <>{reseller.pop_location}<br /></>}
-                  {reseller.phone && <>ফোন: {reseller.phone}</>}
+                  {reseller.phone && <>Phone: {reseller.phone}</>}
                 </div>
               </div>
             </div>
 
             <div className="inv-meta row mb-4 mx-0 bg-light rounded py-3">
-              <div className="col-4 border-end"><small>চালান তারিখ (Invoice Date)</small><div className="inv-meta-val">{getDhakaDateStr()}</div></div>
-              <div className="col-4 border-end text-center"><small>অংশীদারিত্ব হার (Profit Share)</small><div className="inv-meta-val text-primary-custom">{profitPct}%</div></div>
-              <div className="col-4 text-end"><small>নিট কমিশন (Net Commission)</small><div className="inv-meta-val text-success">{fmtTk(net)}</div></div>
+              <div className="col-4 border-end"><small>Invoice Date</small><div className="inv-meta-val">{getDhakaDateStr()}</div></div>
+              <div className="col-4 border-end text-center"><small>Profit Share</small><div className="inv-meta-val text-primary-custom">{profitPct}%</div></div>
+              <div className="col-4 text-end"><small>Net Commission</small><div className="inv-meta-val text-success">{fmtTk(net)}</div></div>
             </div>
 
-            {/* â”€â”€ Single Unified Commission Table â”€â”€ */}
+            {/* ── Single Unified Commission Table ── */}
             <CPCommissionTable summary={summary} reseller={reseller} fmtMoney={fmtTk} />
+
+            {/* Detailed Customer Summary Table */}
+            {Array.isArray(data.cpUserPayments) && data.cpUserPayments.length > 0 && (
+              <div className="mt-5">
+                <h5 className="mb-3 text-dark fw-bold border-bottom pb-2 d-flex align-items-center" style={{ borderBottomColor: '#cbd5e1' }}>
+                  <i className="fas fa-list-alt me-2 text-primary" />
+                  Detailed Customer Summary
+                </h5>
+                <div className="table-responsive">
+                  <table className="table table-bordered table-striped align-middle text-center" style={{ fontSize: '0.85rem' }}>
+                    <thead className="table-light text-dark fw-semibold">
+                      <tr>
+                        <th className="py-2" style={{ backgroundColor: '#f8fafc', color: '#1e293b' }}>#</th>
+                        <th className="text-start py-2" style={{ backgroundColor: '#f8fafc', color: '#1e293b' }}>Customer</th>
+                        <th className="py-2" style={{ backgroundColor: '#f8fafc', color: '#1e293b' }}>ID</th>
+                        <th className="py-2" style={{ backgroundColor: '#f8fafc', color: '#1e293b' }}>Package</th>
+                        <th className="text-end py-2" style={{ backgroundColor: '#f8fafc', color: '#1e293b' }}>Monthly Bill</th>
+                        <th className="text-end py-2" style={{ backgroundColor: '#f8fafc', color: '#1e293b' }}>Collected</th>
+                        <th className="text-end py-2" style={{ backgroundColor: '#f8fafc', color: '#1e293b' }}>Deferred</th>
+                        <th className="py-2" style={{ backgroundColor: '#f8fafc', color: '#1e293b' }}>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.cpUserPayments.map((user, idx) => {
+                        const amountDue = Number(user.amount_due || 0);
+                        const amountPaid = Number(user.amount_paid || 0);
+                        const remaining = Math.max(0, amountDue - amountPaid);
+                        
+                        let badgeClass = "bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25";
+                        let statusText = "Deferred";
+                        if (amountPaid >= amountDue && amountDue > 0) {
+                          badgeClass = "bg-success bg-opacity-10 text-success border border-success border-opacity-25";
+                          statusText = "Paid";
+                        } else if (amountPaid > 0) {
+                          badgeClass = "bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25";
+                          statusText = "Partial";
+                        }
+                        
+                        return (
+                          <tr key={user.id || idx}>
+                            <td className="py-2">{idx + 1}</td>
+                            <td className="text-start fw-semibold text-dark py-2">{user.user_name}</td>
+                            <td className="py-2 text-muted">{user.user_id_code || '-'}</td>
+                            <td className="py-2">{user.package_name || '-'}</td>
+                            <td className="text-end fw-semibold py-2">{fmtTk(amountDue)}</td>
+                            <td className="text-end text-success fw-semibold py-2">{fmtTk(amountPaid)}</td>
+                            <td className="text-end text-danger fw-semibold py-2">{fmtTk(remaining)}</td>
+                            <td className="py-2">
+                              <span className={`badge rounded-pill ${badgeClass} px-2 py-1`} style={{ fontSize: '0.75rem' }}>
+                                {statusText}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
 <div className="inv-footer text-center py-4 px-5 bg-light">
-            <p className="m-0 fw-semibold">কমিশন এবং নিষ্পত্তি সংক্রান্ত যেকোনো তথ্যের জন্য স্পিড নেট বিলিং বিভাগে যোগাযোগ করুন।</p>
-            <p className="m-0 mt-1 small text-muted">স্পিড নেট খুলনা - অংশীদারিত্বে সমৃদ্ধি!</p>
+            <p className="m-0 fw-semibold">For any commission or settlement related inquiries, contact Speed Net Billing Department.</p>
+            <p className="m-0 mt-1 small text-muted">Speed Net Khulna - Prosperity through Partnership!</p>
           </div>
 
         </div>
 
         <div className="text-center mt-4 mb-5 no-print">
           <button className="btn btn-light border px-4 rounded-pill" onClick={() => setData(null)}>
-            <i className="fas fa-arrow-left me-1" />{t('invoice.back')}
+            <i className="fas fa-arrow-left me-1" />{'Go Back'}
           </button>
         </div>
       </div>
@@ -415,14 +500,14 @@ const Invoice = () => {
         <div className="d-flex gap-2 align-items-center">
           {bill ? (
             <a href={`/view-static-invoice?id=${bill.id}`} target="_blank" rel="noreferrer" className="btn btn-success btn-sm rounded-pill shadow-sm">
-              <i className="fas fa-check-circle me-1" />{t('invoice.finalBillView')}
+              <i className="fas fa-check-circle me-1" />{'View Final Bill'}
             </a>
           ) : (
-            <span className="badge bg-warning text-dark rounded-pill px-3 py-2"><i className="fas fa-clock me-1" />{t('invoice.projectedView')}</span>
+            <span className="badge bg-warning text-dark rounded-pill px-3 py-2"><i className="fas fa-clock me-1" />{'Projected View'}</span>
           )}
 
           <button className="btn btn-dark btn-sm rounded-pill shadow-sm" onClick={() => window.print()}>
-            <i className="fas fa-print me-1" />{t('invoice.print')}
+            <i className="fas fa-print me-1" />{'Print'}
           </button>
           <button className="btn btn-outline-dark btn-sm rounded-pill shadow-sm" onClick={downloadPNG} disabled={downloading}>
             {downloading ? <span className="spinner-border spinner-border-sm me-1" /> : <i className="fas fa-download me-1" />}
@@ -439,18 +524,15 @@ const Invoice = () => {
         </div>
       </div>
 
-      <div className={`inv-container ${netPayableRounded <= 0 ? 'status-paid' : 'status-due'}`} id="invoiceContent" ref={invoiceRef} style={{ maxWidth: 850, margin: '0 auto' }}>
-        <div className={`inv-watermark${netPayableRounded <= 0 ? ' paid' : ''}`}>{netPayableRounded <= 0 ? t('invoice.paid') : t('invoice.due')}</div>
+      <div className={`inv-container ${netPayableRounded <= 0 ? 'status-paid' : 'status-due'}`} id="invoiceContent" ref={invoiceRef} style={{ maxWidth: 850, margin: '0 auto', fontFamily: '"Hind Siliguri","Noto Sans Bengali","Nirmala UI",Arial,Helvetica,sans-serif' }}>
+        <div className={`inv-watermark${netPayableRounded <= 0 ? ' paid' : ''}`}>{netPayableRounded <= 0 ? 'PAID' : 'DUE'}</div>
 
         <div className="inv-header d-flex justify-content-between align-items-center">
-          <div>
-            <div className="inv-brand">
-              <BrandLogo className="inv-logo" alt="Speed Net Khulna" />
-            </div>
-            <p className="text-muted small mb-0 mt-1">{t('invoice.providerTag')}</p>
+          <div className="inv-brand">
+            <BrandLogo className="inv-logo" alt="Speed Net Khulna" />
           </div>
           <div className="text-end">
-            <div className="inv-label">{t('invoice.billingMonth')}</div>
+            <div className="inv-label">{'Billing Month'}</div>
             <div className="inv-number">{toMonthName(month)}</div>
           </div>
         </div>
@@ -458,29 +540,29 @@ const Invoice = () => {
         <div className="inv-body">
           <div className="row mb-4">
             <div className="col-6">
-              <div className="inv-info-label">{t('invoice.from')}</div>
+              <div className="inv-info-label">{'From'}</div>
               <div className="inv-info-text">
                 <strong className="text-dark">Speed Net Khulna</strong><br />
                 Khulna, Bangladesh<br />
-                ফোন: +880 1910365577<br />
-                ইমেইল: billing@speednetkhulna.com
+                Phone: +880 1910365577<br />
+                Email: billing@speednetkhulna.com
               </div>
             </div>
             <div className="col-6 text-end">
-              <div className="inv-info-label">{t('invoice.to')}</div>
+              <div className="inv-info-label">{'To'}</div>
               <div className="inv-info-text">
                 <strong>{reseller.name || reseller.reseller_name}</strong><br />
                 {reseller.company_name && <>{reseller.company_name}<br /></>}
                 {reseller.pop_location && <>{reseller.pop_location}<br /></>}
-                {reseller.phone && <>{t('invoice.contact')}: {reseller.phone}</>}
+                {reseller.phone && <>{'Contact'}: {reseller.phone}</>}
               </div>
             </div>
           </div>
 
           <div className="inv-meta row mb-4">
-            <div className="col-4 border-end"><small>{t('invoice.invoiceDate')}</small><div className="inv-meta-val">{todayStr()}</div></div>
-            <div className="col-4 border-end text-center"><small>{t('invoice.billingMonth')}</small><div className="inv-meta-val text-primary-custom">{toMonthName(month)}</div></div>
-            <div className="col-4 text-end"><small>{t('invoice.totalBill')}</small><div className="inv-meta-val">{fmtTk(totalAmount)}</div></div>
+            <div className="col-4 border-end"><small>{'Invoice Date'}</small><div className="inv-meta-val">{todayStr()}</div></div>
+            <div className="col-4 border-end text-center"><small>{'Billing Month'}</small><div className="inv-meta-val text-primary-custom">{toMonthName(month)}</div></div>
+            <div className="col-4 text-end"><small>{'Total Bill'}</small><div className="inv-meta-val">{fmtTk(totalAmount)}</div></div>
           </div>
 
           <div className="table-responsive">
@@ -488,18 +570,17 @@ const Invoice = () => {
               <table className="inv-table">
                 <thead>
                   <tr>
-                    <th>{t('invoice.description')}</th>
-                    <th className="text-center">{t('invoice.status')}</th>
-                    <th>{t('invoice.dateRange')}</th>
-                    <th className="text-center">{t('invoice.bandwidth')}</th>
-                    <th className="text-center">{t('invoice.rate')}</th>
-                    <th className="text-center">{t('invoice.days')}</th>
-                    <th className="text-end">{t('invoice.total')}</th>
+                    <th>{'Description'}</th>
+                    <th className="text-center">{'Status'}</th>
+                    <th>{'Date Range'}</th>
+                    <th className="text-center">{'Bandwidth (Mbps)'}</th>
+                    <th className="text-center">{'Rate (Tk/Month)'}</th>
+                    <th className="text-center">{'Days'}</th>
+                    <th className="text-end">{'Total (Tk)'}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {(() => {
-                    // Group items by desc to detect multi-segment types
                     const groups = {};
                     displayItems.forEach((item) => {
                       if (!groups[item.desc]) groups[item.desc] = [];
@@ -515,7 +596,6 @@ const Invoice = () => {
                         const isFirst = si === 0;
                         rows.push(
                           <tr key={`${desc}-${si}`} className={isMulti ? 'inv-segment-row' : ''}>
-                            {/* Description cell — rowSpan covers all segments + subtotal row */}
                             {isFirst && (
                               <td
                                 rowSpan={isMulti ? segItems.length + 1 : 1}
@@ -525,9 +605,9 @@ const Invoice = () => {
                               </td>
                             )}
                             <td className="text-center">
-                              {item.change_type && item.change_type.startsWith('প্যাকেজ') ? (
-                                <span className={`inv-badge ${item.change_type.includes('বৃদ্ধি') ? 'badge-increase' : 'badge-decrease'}`}>
-                                  {item.change_type}
+                              {item.change_type && (item.change_type.startsWith('প্যাকেজ') || item.change_type === 'increase' || item.change_type === 'decrease') ? (
+                                <span className={`inv-badge ${item.change_type.includes('বৃদ্ধি') || item.change_type === 'increase' ? 'badge-increase' : 'badge-decrease'}`}>
+                                  {changeTypeDisplay(item.change_type)}
                                 </span>
                               ) : (
                                 <StatusBadge type={item.change_type} />
@@ -537,7 +617,6 @@ const Invoice = () => {
                             <td className="text-center">{item.bw}</td>
                             <td className="text-center">
                               {fmt(item.rate)}
-                              {/* Show rate change indicator for non-first segments */}
                               {isMulti && si > 0 && (() => {
                                 const prevRate = segItems[si - 1].rate;
                                 if (Number(item.rate) !== Number(prevRate)) {
@@ -556,12 +635,11 @@ const Invoice = () => {
                         );
                       });
 
-                      // Subtotal row for multi-segment types
                       if (isMulti) {
                         rows.push(
                           <tr key={`${desc}-subtotal`} className="inv-subtotal-row">
                             <td colSpan={5} className="text-end text-muted" style={{ fontSize: 11, paddingTop: 6, paddingBottom: 6 }}>
-                              <i className="fas fa-equals me-1" />{desc} মোট ({segItems.length}টি সেগমেন্ট)
+                              <i className="fas fa-equals me-1" />{desc} Total ({segItems.length} Segments)
                             </td>
                             <td className="text-end fw-bold" style={{ paddingTop: 6, paddingBottom: 6 }}>
                               {fmt(subtotal)}
@@ -577,15 +655,14 @@ const Invoice = () => {
               </table>
             ) : (
               <table className="inv-table">
-                <thead><tr><th>{t('invoice.description')}</th><th className="text-end">{t('invoice.amount')}</th></tr></thead>
-                <tbody><tr><td className="fw-bold">{bill ? t('invoice.monthlyBill') : t('invoice.projectedBill')} - {toMonthName(month)}</td><td className="text-end fw-bold">{fmt(totalAmount)}</td></tr></tbody>
+                <thead><tr><th>{'Description'}</th><th className="text-end">{'Amount (Tk)'}</th></tr></thead>
+                <tbody><tr><td className="fw-bold">{bill ? 'Monthly Bill' : 'Projected Bill'} - {toMonthName(month)}</td><td className="text-end fw-bold">{fmt(totalAmount)}</td></tr></tbody>
               </table>
             )}
           </div>
 
           <div className="row mt-4">
             <div className="col-md-6">
-              {/* Rate Change Info for this billing month */}
               {rateChangeLogs.length > 0 && (() => {
                 const monthStart = month.slice(0, 7) + '-01';
                 const monthEnd = month.slice(0, 7) + '-31';
@@ -597,11 +674,11 @@ const Invoice = () => {
                 return (
                   <div className="no-print mb-3">
                     <div className="alert alert-warning border-0 py-2 small">
-                      <strong><i className="fas fa-tags me-1" />এই মাসে রেট পরিবর্তন হয়েছে</strong>
+                      <strong><i className="fas fa-tags me-1" />Rate changes this month</strong>
                       {logsThisMonth.map((log) => (
                         <div key={log.id} className="mt-1 border-top pt-1">
                           <span className="badge bg-warning text-dark me-1">
-                            {new Date(log.effective_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })} থেকে
+                            {new Date(log.effective_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })} from
                           </span>
                           {['iig', 'bdix', 'ggc', 'fna', 'cdn', 'bcdn', 'nttn'].map((k) => {
                             const cur = Number(log[`rate_${k}`] || 0);
@@ -616,11 +693,11 @@ const Invoice = () => {
                               </span>
                             );
                           })}
-                          {log.note && <div className="text-muted fst-italic mt-1">নোট: {log.note}</div>}
+                          {log.note && <div className="text-muted fst-italic mt-1">Note: {log.note}</div>}
                         </div>
                       ))}
                       <div className="mt-1 text-muted" style={{ fontSize: 10 }}>
-                        * Pro-rata calculation: রেট পরিবর্তনের তারিখ থেকে নতুন রেট apply হয়েছে
+                        * Pro-rata calculation: new rate applied from the date of change
                       </div>
                     </div>
                   </div>
@@ -630,22 +707,58 @@ const Invoice = () => {
             <div className="col-md-6">
               <table className="table table-borderless inv-summary mb-0">
                 <tbody>
-                  <tr><td className="text-end text-muted">{t('invoice.previousDue')}</td><td className="text-end text-muted fw-semibold">{fmtTk(prevDue)}</td></tr>
-                  <tr><td className="text-end">{t('invoice.currentBill')}</td><td className="text-end fw-bold">{fmtTk(runningBillAmount)}</td></tr>
+                  <tr><td className="text-end text-muted">{'Previous Due'}</td><td className="text-end text-muted fw-semibold">{fmtTk(prevDue)}</td></tr>
+                  <tr><td className="text-end">{'Current Bill'}</td><td className="text-end fw-bold">{fmtTk(runningBillAmount)}</td></tr>
                   {otcAmount > 0 && <tr><td className="text-end text-warning-emphasis">OTC Charge</td><td className="text-end fw-bold text-warning-emphasis">{fmtTk(otcAmount)}</td></tr>}
-                  <tr><td className="text-end fw-bold" style={{ borderTop: '1px solid #e2e8f0', paddingTop: 12 }}>{t('invoice.subTotal')}</td><td className="text-end fw-bold" style={{ borderTop: '1px solid #e2e8f0', paddingTop: 12 }}>{fmtTk(prevDue + totalAmount)}</td></tr>
+                  <tr><td className="text-end fw-bold" style={{ borderTop: '1px solid #e2e8f0', paddingTop: 12 }}>{'Sub Total (Before Adj.)'}</td><td className="text-end fw-bold" style={{ borderTop: '1px solid #e2e8f0', paddingTop: 12 }}>{fmtTk(prevDue + totalAmount)}</td></tr>
                   {hasLegacyAdjustment && (
                     <tr>
                       <td className="text-end text-muted">
-                        {t('invoice.adjustment')}
+                        {'Adjustment'}
                         {adjNote && <><br /><small className="fst-italic">({adjNote})</small></>}
                       </td>
                       <td className="text-end text-muted">{fmtTk(adj)}</td>
                     </tr>
                   )}
-                  <tr><td className="text-end text-success">{t('invoice.paidThisMonth')}</td><td className="text-end fw-bold text-success">(-) {fmtTk(total_paid)}</td></tr>
-                  <tr><td className="text-end text-info">সমন্বয় (Discount)</td><td className="text-end fw-bold text-info">(-) {fmtTk(total_discount)}</td></tr>
-                  <tr className="inv-total-row"><td className="text-end">{netPayableRounded < 0 ? t('invoice.netAdvance') : t('invoice.netDue')}</td><td className="text-end">{fmtTk(Math.abs(netPayableRounded))}</td></tr>
+                  {payments.length > 0 ? (
+                    <>
+                      {payments.map((p, i) => {
+                        const cleanNote = (p.note || 'Payment').replace(/:?\s*[\d,]+(?:\.\d+)?\s*(?:Tk\.?)?\s*$/i, '').trim();
+                        return (
+                        <tr key={p.id || `p-${i}`}>
+                          <td className="text-end text-success" style={{ fontSize: '0.85rem' }}>
+                            <span className="text-muted">{formatDate(p.effective_date || p.created_at)}</span>
+                            <span> {cleanNote}</span>
+                          </td>
+                          <td className="text-end fw-bold text-success" style={{ fontSize: '0.85rem' }}>(-) {fmtTk(p.amount)}</td>
+                        </tr>
+                        );
+                      })}
+                      {payments.length > 1 && (
+                        <tr style={{ borderTop: '1px dashed #ccc' }}>
+                          <td className="text-end text-success fw-bold" style={{ fontSize: '0.85rem' }}>Total Paid</td>
+                          <td className="text-end fw-bold text-success" style={{ fontSize: '0.85rem' }}>(-) {fmtTk(total_paid)}</td>
+                        </tr>
+                      )}
+                    </>
+                  ) : (
+                    <tr><td className="text-end text-success">{'Paid (This Month)'}</td><td className="text-end fw-bold text-success">(-) {fmtTk(total_paid)}</td></tr>
+                  )}
+                  {discounts.length > 0 ? discounts.map((disc, i) => {
+                    const cleanNote = (disc.note || 'Discount').replace(/:?\s*[\d,]+(?:\.\d+)?\s*(?:Tk\.?)?\s*$/i, '').trim();
+                    return (
+                    <tr key={disc.id || `d-${i}`}>
+                      <td className="text-end text-info" style={{ fontSize: '0.85rem' }}>
+                        <span className="text-muted">{formatDate(disc.effective_date || disc.created_at)}</span>
+                        <span> {cleanNote}</span>
+                      </td>
+                      <td className="text-end fw-bold text-info" style={{ fontSize: '0.85rem' }}>(-) {fmtTk(disc.amount)}</td>
+                    </tr>
+                    );
+                  }) : total_discount > 0 ? (
+                    <tr><td className="text-end text-info">Discount</td><td className="text-end fw-bold text-info">(-) {fmtTk(total_discount)}</td></tr>
+                  ) : null}
+                  <tr className="inv-total-row"><td className="text-end">{netPayableRounded < 0 ? 'Net Payable (Advance Balance)' : 'Net Payable (Due)'}</td><td className="text-end">{fmtTk(Math.abs(netPayableRounded))}</td></tr>
                 </tbody>
               </table>
             </div>
@@ -653,14 +766,14 @@ const Invoice = () => {
         </div>
 
         <div className="inv-footer text-center">
-          <p className="m-0"><strong>{t('invoice.termsTitle')}</strong> {t('invoice.termsText')}</p>
-          <p className="m-0 mt-1">{t('invoice.thankYou')}</p>
+          <p className="m-0"><strong>{'Terms:'}</strong> {'Pay your bill on time to avoid service interruption.'}</p>
+          <p className="m-0 mt-1">{'Thank you for being with Speed Net Khulna.'}</p>
         </div>
       </div>
 
       <div className="text-center mt-4 mb-5 no-print">
         <button className="btn btn-light border px-4 rounded-pill" onClick={() => setData(null)}>
-          <i className="fas fa-arrow-left me-1" />{t('invoice.back')}
+          <i className="fas fa-arrow-left me-1" />{'Go Back'}
         </button>
       </div>
     </div>
