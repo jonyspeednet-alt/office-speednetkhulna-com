@@ -84,6 +84,7 @@ const Profile = () => {
 
   const { user, leaves, filteredTotalDays } = profileData;
   const canEditOwnProfile = Number(user?.id) === currentUserId;
+  const isProfilePowerUser = ['admin', 'super admin'].includes((currentUser.role || '').toLowerCase());
 
   // Show employee ID to: own profile, or users with 'Edit Any Profile' OR 'Employees' permission.
   // Others see nothing (backend already nulls the employee_id for them).
@@ -201,7 +202,7 @@ const Profile = () => {
                   </div>
                 </div>
                 <div className="profile-actions d-flex gap-2">
-                  {canEditOwnProfile && (
+                  {(canEditOwnProfile || isProfilePowerUser) && (
                     <button
                       onClick={() => navigate(`/edit-employee/${user.id}`)}
                       className="btn btn-primary-glass"
