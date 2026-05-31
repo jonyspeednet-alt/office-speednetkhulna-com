@@ -1,31 +1,13 @@
 import React from "react";
 import { money } from "../../../utils/formatters";
 
-/**
- * Unified Channel Partner Commission Invoice Table.
- * Renders ONE table with all rows in the correct order:
- *  1. মোট গ্রাহক দাবি (Total Billing Due)
- *  2. আদায়কৃত গ্রাহক বিল (Paid Collection)
- *  3. কমিশন (Collection × %)
- *  4. গ্রাহক বকেয়া বিল (Deferred Amount)   ← deducted
- *  5. (−) প্রোডাক্ট চার্জ কর্তন
- *  6. (−) অগ্রিম সমন্বয়           (if any)
- *  7. (+) সমন্বয় বোনাস            (if any)
- *  8. (−) কর্তন                   (if any)
- *  9. নেট কমিশন
- * 10. পূর্ববর্তী ব্যালেন্স         (if any)
- * 11. মোট প্রদেয় (Total Payable)
- * 12. (−) পরিশোধিত               (if any)
- * 13. বকেয়া ব্যালেন্স (Closing Due) — highlighted
- */
 const CPCommissionTable = ({ summary, reseller, fmtMoney }) => {
   const fmt = fmtMoney || money;
 
   const totalDue      = Number(summary.total_due        || 0);
-  const totalUsers    = Number(summary.total_users      || 0);
+  const totalUsers    = Number(summary.total_users     || 0);
   const paying        = Number(summary.paying_users     || 0);
   const nonPaying     = Number(summary.non_paying_users || 0);
-  const partialPaying = Number(summary.partial_paying_users || 0);
   const collected     = Number(summary.total_collected  || 0);
   const realized      = Number(summary.total_realized   || summary.total_collected || 0);
   const deferred      = Number(summary.total_deferred   || 0);
@@ -58,103 +40,101 @@ const CPCommissionTable = ({ summary, reseller, fmtMoney }) => {
         </colgroup>
         <thead>
           <tr>
-            <th style={{ ...th, textAlign: 'left' }}>বিবরণ (DESCRIPTION)</th>
-            <th style={{ ...th, textAlign: 'center' }}>গ্রাহক (COUNT)</th>
-            <th style={{ ...th, textAlign: 'right' }}>পরিমাণ (AMOUNT)</th>
+            <th style={{ ...th, textAlign: 'left' }}>DESCRIPTION</th>
+            <th style={{ ...th, textAlign: 'center' }}>COUNT</th>
+            <th style={{ ...th, textAlign: 'right' }}>AMOUNT</th>
           </tr>
         </thead>
         <tbody>
 
-          {/* ① মোট গ্রাহক দাবি */}
+          {/* ① Total Billing Due */}
           <tr>
-            <td style={td}>মোট গ্রাহক দাবি (Total Billing Due)</td>
-            <td style={tdCount}>{totalUsers.toLocaleString('bn-BD')} জন</td>
+            <td style={td}>Total Billing Due</td>
+            <td style={tdCount}>{totalUsers.toLocaleString('en-US')} users</td>
             <td style={tdAmt}>{fmt(totalDue)}</td>
           </tr>
 
-          {/* ② আদায়কৃত গ্রাহক বিল */}
+          {/* ② Paid Collection */}
           <tr style={{ background: '#f0fdf4' }}>
-            <td style={{ ...td, color: '#16a34a', fontWeight: 600 }}>আদায়কৃত গ্রাহক বিল (Paid Collection)</td>
-            <td style={{ ...tdCount, color: '#16a34a', fontWeight: 600 }}>{paying.toLocaleString('bn-BD')} জন পেমেন্ট</td>
+            <td style={{ ...td, color: '#16a34a', fontWeight: 600 }}>Paid Collection</td>
+            <td style={{ ...tdCount, color: '#16a34a', fontWeight: 600 }}>{paying.toLocaleString('en-US')} paying</td>
             <td style={{ ...tdAmt, color: '#16a34a' }}>{fmt(collected)}</td>
           </tr>
 
-          {/* ③ কমিশন */}
+          {/* ③ Commission */}
           <tr style={{ background: '#eff6ff' }}>
             <td style={{ ...td, fontWeight: 700 }}>
-              কমিশন (গ্রাহক বিল কালেকশন {fmt(realized)} × {profitPct}%)
+              Commission (Collection {fmt(realized)} × {profitPct}%)
             </td>
             <td style={tdCount}>—</td>
             <td style={{ ...tdAmt, color: '#2563eb', fontSize: '1rem' }}>{fmt(gross)}</td>
           </tr>
 
-          {/* ④ গ্রাহক বকেয়া বিল */}
+          {/* ④ Deferred Amount */}
           {deferred > 0 && (
             <tr>
               <td style={{ ...td, color: '#dc2626', paddingLeft: 24 }}>
-                (−) গ্রাহক বকেয়া বিল (Deferred Amount)
+                (−) Deferred Amount
               </td>
-              <td style={{ ...tdCount, color: '#dc2626' }}>{nonPaying.toLocaleString('bn-BD')} জন বাকি{partialPaying > 0 ? ` (${partialPaying.toLocaleString('bn-BD')} আংশিক)` : ''}</td>
+              <td style={{ ...tdCount, color: '#dc2626' }}>{nonPaying.toLocaleString('en-US')} deferred</td>
               <td style={{ ...tdAmt, color: '#dc2626' }}>(-) {fmt(deferred)}</td>
             </tr>
           )}
 
-          {/* ⑤ প্রোডাক্ট চার্জ কর্তন */}
+          {/* ⑤ Product Deduction */}
           {prodDed > 0 && (
             <tr>
-              <td style={{ ...td, color: '#dc2626', paddingLeft: 24 }}>(−) প্রোডাক্ট চার্জ কর্তন</td>
+              <td style={{ ...td, color: '#dc2626', paddingLeft: 24 }}>(−) Product Charges</td>
               <td style={tdCount}>—</td>
               <td style={{ ...tdAmt, color: '#dc2626' }}>(-) {fmt(prodDed)}</td>
             </tr>
           )}
 
-          {/* ⑥ অগ্রিম সমন্বয় */}
+          {/* ⑥ Advance Adjustment */}
           {advances > 0 && (
             <tr>
-              <td style={{ ...td, color: '#dc2626', paddingLeft: 24 }}>(−) অগ্রিম সমন্বয়</td>
+              <td style={{ ...td, color: '#dc2626', paddingLeft: 24 }}>(−) Advance Adjustment</td>
               <td style={tdCount}>—</td>
               <td style={{ ...tdAmt, color: '#dc2626' }}>(-) {fmt(advances)}</td>
             </tr>
           )}
 
-          {/* ⑦ সমন্বয় বোনাস */}
+          {/* ⑦ Adjustment Bonus */}
           {adj > 0 && (
             <tr>
               <td style={{ ...td, color: '#16a34a', paddingLeft: 24 }}>
-                (+) সমন্বয় বোনাস{summary.adjustment_note ? `: ${summary.adjustment_note}` : ''}
+                (+) Adjustment Bonus{summary.adjustment_note ? `: ${summary.adjustment_note}` : ''}
               </td>
               <td style={tdCount}>—</td>
               <td style={{ ...tdAmt, color: '#16a34a' }}>(+) {fmt(adj)}</td>
             </tr>
           )}
 
-          {/* ⑧ ম্যানুয়াল কর্তন */}
+          {/* ⑧ Manual Deduction */}
           {ded > 0 && (
             <tr>
               <td style={{ ...td, color: '#dc2626', paddingLeft: 24 }}>
                 {summary.deduction_note?.startsWith('[পার্টনার বিল কালেকশন]')
-                  ? '(−) পার্টনার সরাসরি গ্রাহক বিল সংগ্রহ'
-                  : `(−) কর্তন: ${summary.deduction_note || 'ম্যানুয়াল কর্তন'}`}
+                  ? '(−) Partner Direct Customer Collection'
+                  : `(−) Deduction: ${summary.deduction_note || 'Manual Deduction'}`}
               </td>
               <td style={tdCount}>—</td>
               <td style={{ ...tdAmt, color: '#dc2626' }}>(-) {fmt(ded)}</td>
             </tr>
           )}
 
-          {/* ⑨ নেট কমিশন — shown only when prev balance exists */}
-          {prevBal !== 0 && (
-            <tr style={{ background: '#f8fafc', borderTop: '2px solid #cbd5e1' }}>
-              <td style={{ ...td, fontWeight: 700, borderTop: '2px solid #cbd5e1' }}>নেট কমিশন (Net Commission)</td>
-              <td style={{ ...tdCount, borderTop: '2px solid #cbd5e1' }}>—</td>
-              <td style={{ ...tdAmt, color: '#16a34a', fontSize: '0.95rem', borderTop: '2px solid #cbd5e1' }}>{fmt(net)}</td>
-            </tr>
-          )}
+          {/* ⑨ Net Commission */}
+          <tr style={{ background: '#f8fafc', borderTop: '2px solid #cbd5e1' }}>
+            <td style={{ ...td, fontWeight: 700, borderTop: '2px solid #cbd5e1' }}>Net Commission</td>
+            <td style={{ ...tdCount, borderTop: '2px solid #cbd5e1' }}>—</td>
+            <td style={{ ...tdAmt, color: '#16a34a', fontSize: '0.95rem', borderTop: '2px solid #cbd5e1' }}>{fmt(net)}</td>
+          </tr>
 
-          {/* ⑩ পূর্ববর্তী ব্যালেন্স */}
+          {/* ⑩ Previous Balance */}
           {prevBal !== 0 && (
             <tr>
               <td style={{ ...td, paddingLeft: 24, color: prevBal > 0 ? '#dc2626' : '#16a34a' }}>
-                {prevBal > 0 ? '(+) পূর্ববর্তী বকেয়া ব্যালেন্স (Carry Forward)' : '(−) পূর্ববর্তী ক্রেডিট ব্যালেন্স'}
+                {prevBal > 0 ? '(+) Previous Due (Carry Forward)' : '(−) Previous Credit Balance'}
               </td>
               <td style={tdCount}>—</td>
               <td style={{ ...tdAmt, color: prevBal > 0 ? '#dc2626' : '#16a34a' }}>
@@ -163,42 +143,35 @@ const CPCommissionTable = ({ summary, reseller, fmtMoney }) => {
             </tr>
           )}
 
-          {/* ⑪ মোট প্রদেয় — show total payable, then subtract paid if any */}
-          {paid > 0 ? (
-            <>
-              <tr style={{ background: '#f8fafc', borderTop: '2px solid #cbd5e1' }}>
-                <td style={{ ...td, fontWeight: 700, borderTop: '2px solid #cbd5e1' }}>মোট প্রদেয় (Total Payable)</td>
-                <td style={{ ...tdCount, borderTop: '2px solid #cbd5e1' }}>—</td>
-                <td style={{ ...tdAmt, fontSize: '0.97rem', fontWeight: 700, borderTop: '2px solid #cbd5e1' }}>{fmt(totalPayable)}</td>
-              </tr>
-              <tr>
-                <td style={{ ...td, paddingLeft: 24, color: '#16a34a' }}>(−) পরিশোধিত (Paid)</td>
-                <td style={tdCount}>—</td>
-                <td style={{ ...tdAmt, color: '#16a34a' }}>(-) {fmt(paid)}</td>
-              </tr>
-              <tr style={{ background: closingPos ? '#f0fdf4' : '#fef2f2' }}>
-                <td style={{ ...td, fontWeight: 700, fontSize: '1rem', color: closingPos ? '#15803d' : '#b91c1c' }}>
-                  <i className={`fas ${closingPos ? 'fa-arrow-circle-up' : 'fa-arrow-circle-down'} me-2`} />
-                  {closingPos ? 'পার্টনারের পাওনা' : 'পার্টনারের দেনা'}
-                </td>
-                <td style={tdCount}>—</td>
-                <td style={{ ...tdAmt, fontSize: '1.05rem', fontWeight: 700, color: closingPos ? '#15803d' : '#b91c1c' }}>
-                  {fmt(Math.abs(closing))}
-                </td>
-              </tr>
-            </>
-          ) : (
-            <tr style={{ background: closingPos ? '#f0fdf4' : '#fef2f2', borderTop: '2px solid #cbd5e1' }}>
-              <td style={{ ...td, fontWeight: 700, fontSize: '1rem', color: closingPos ? '#15803d' : '#b91c1c', borderTop: '2px solid #cbd5e1' }}>
-                <i className={`fas ${closingPos ? 'fa-arrow-circle-up' : 'fa-arrow-circle-down'} me-2`} />
-                মোট প্রদেয় (Total Payable)
-              </td>
-              <td style={{ ...tdCount, borderTop: '2px solid #cbd5e1' }}>—</td>
-              <td style={{ ...tdAmt, fontSize: '1.05rem', fontWeight: 700, color: closingPos ? '#15803d' : '#b91c1c', borderTop: '2px solid #cbd5e1' }}>
-                {fmt(Math.abs(closing))}
-              </td>
+          {/* ⑪ Total Payable */}
+          <tr style={{ background: '#f1f5f9', borderTop: '2px solid #cbd5e1' }}>
+            <td style={{ ...td, fontWeight: 700, fontSize: '0.95rem', borderTop: '2px solid #cbd5e1' }}>
+              Total Payable
+            </td>
+            <td style={{ ...tdCount, borderTop: '2px solid #cbd5e1' }}>—</td>
+            <td style={{ ...tdAmt, fontSize: '0.97rem', borderTop: '2px solid #cbd5e1' }}>{fmt(totalPayable)}</td>
+          </tr>
+
+          {/* ⑫ Paid */}
+          {paid > 0 && (
+            <tr>
+              <td style={{ ...td, paddingLeft: 24, color: '#16a34a' }}>(−) Paid</td>
+              <td style={tdCount}>—</td>
+              <td style={{ ...tdAmt, color: '#16a34a' }}>(-) {fmt(paid)}</td>
             </tr>
           )}
+
+          {/* ⑬ Closing Balance */}
+          <tr style={{ background: closingPos ? '#f0fdf4' : '#fef2f2' }}>
+            <td style={{ ...td, fontWeight: 700, fontSize: '1rem', color: closingPos ? '#15803d' : '#b91c1c', borderTop: '2px solid #cbd5e1' }}>
+              <i className={`fas ${closingPos ? 'fa-arrow-circle-up' : 'fa-arrow-circle-down'} me-2`} />
+              {closingPos ? 'Payable to Partner (Company Owes)' : 'Due from Partner (Partner Owes)'}
+            </td>
+            <td style={{ ...tdCount, borderTop: '2px solid #cbd5e1' }}>—</td>
+            <td style={{ ...tdAmt, fontSize: '1.05rem', fontWeight: 700, color: closingPos ? '#15803d' : '#b91c1c', borderTop: '2px solid #cbd5e1' }}>
+              {fmt(Math.abs(closing))}
+            </td>
+          </tr>
 
         </tbody>
       </table>
