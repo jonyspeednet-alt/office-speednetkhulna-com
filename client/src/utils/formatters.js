@@ -2,9 +2,9 @@
  * Utility functions for formatting data in the Reseller Profile
  */
 
-export const money = (v) => `${Number(v || 0).toLocaleString('bn-BD', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ৳`;
+export const money = (v) => `${Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ৳`;
 
-export const bw = (v) => `${Number(v || 0).toLocaleString('bn-BD')} Mbps`;
+export const bw = (v) => `${Number(v || 0).toLocaleString('en-US')} Mbps`;
 
 export const splitCsv = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
 
@@ -12,7 +12,7 @@ export const fmtDate = (v) => {
     if (!v) return '-';
     const d = new Date(v);
     if (Number.isNaN(d.getTime())) return '-';
-    return d.toLocaleDateString('bn-BD', { day: '2-digit', month: 'short', year: 'numeric' });
+    return d.toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' });
 };
 
 export const toDhakaDateInputValue = (v) => {
