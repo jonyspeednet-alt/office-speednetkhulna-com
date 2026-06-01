@@ -95,6 +95,14 @@ const Sidebar = () => {
   useEffect(() => {
     if (!user?.id) return undefined;
 
+    const canViewRequests = (() => {
+      if (!sidebarData?.menuData) return false;
+      return Object.values(sidebarData.menuData).flat().some(m =>
+        m?.link && (m.link.includes('/requests-admin') || m.link.includes('/request-bw'))
+      );
+    })();
+    if (!canViewRequests) return undefined;
+
     let cancelled = false;
 
     const loadPendingNotifications = async ({ silent } = { silent: false }) => {
@@ -130,7 +138,7 @@ const Sidebar = () => {
       clearInterval(intervalId);
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
-  }, [user?.id]);
+  }, [user?.id, sidebarData]);
 
   const isActive = (path) => {
     if (!path) return false;
