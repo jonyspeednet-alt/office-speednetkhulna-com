@@ -47,6 +47,7 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
   const [userProductsLoading, setUserProductsLoading] = useState(false);
   const [savingUserProducts, setSavingUserProducts] = useState(false);
   const [importingCatalog, setImportingCatalog] = useState(false);
+  const [lastImportResult, setLastImportResult] = useState(null);
 
   // Modal states
   const [showAddUser, setShowAddUser] = useState(false);
@@ -350,14 +351,20 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
         const res = await importChannelProducts(file);
         const rows = await listChannelProducts(true);
         setCpProductCatalog(Array.isArray(rows) ? rows : []);
-        toast.success(
-          `ক্যাটালগ ইম্পোর্ট: ${res.created || 0} নতুন, ${res.updated || 0} আপডেট`,
-        );
+        const msg = `ক্যাটালগ ইম্পোর্ট: ${res.created || 0} নতুন, ${res.updated || 0} আপডেট`;
+        toast.success(msg);
+        setLastImportResult({
+          created: res.created || 0,
+          updated: res.updated || 0,
+          skipped: res.skipped || 0,
+          total: res.total || 0,
+        });
         await loadChannelData();
       } catch (err) {
         toast.error(
           err?.response?.data?.message || "প্রোডাক্ট ক্যাটালগ ইম্পোর্ট ব্যর্থ",
         );
+        setLastImportResult(null);
       } finally {
         setImportingCatalog(false);
       }
@@ -478,6 +485,8 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
     userProductsLoading,
     savingUserProducts,
     importingCatalog,
+    lastImportResult,
+    setLastImportResult,
     loadChannelData,
     loadUserPayments,
     // Modal states
