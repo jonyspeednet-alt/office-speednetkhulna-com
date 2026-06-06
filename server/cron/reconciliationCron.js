@@ -85,8 +85,8 @@ function startReconciliationCron() {
           const partnerAdvances = parseFloat(advancesResult.rows[0].total_advances);
 
           // Get product deduction for the month
-          const { sumProductDeduction } = require('../utilities/channelProductHelpers');
-          const productDeduction = await sumProductDeduction(reseller.id, monthStr);
+          const { getProductDeductionForMonth } = require('../utilities/channelProductHelpers');
+          const productDeduction = await getProductDeductionForMonth(reseller.id, monthStr);
           const totalDeferred = parseFloat(summary.total_deferred) || 0;
 
           // Calculate net commission

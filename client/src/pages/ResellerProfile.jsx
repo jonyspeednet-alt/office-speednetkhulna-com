@@ -171,6 +171,8 @@ const ResellerProfile = () => {
     userProductsLoading,
     savingUserProducts,
     importingCatalog,
+    lastImportResult,
+    setLastImportResult,
     handleImportCatalog,
     handleEditUserProducts,
     handleSaveUserProducts,
@@ -412,22 +414,25 @@ const ResellerProfile = () => {
               )}
 
               {activeTab === "cp_products" && isChannel && can.can_view_financials && (
-                <ProductsTab
-                  profileId={reseller.id}
-                  cpUsers={cpUsers}
-                  cpMonth={cpMonth}
-                  setCpMonth={setCpMonth}
-                  cpProductSummary={cpProductSummary}
-                  onEditUserProducts={handleEditUserProducts}
-                  onImportCatalog={handleImportCatalog}
-                  importingCatalog={importingCatalog}
-                  showManualProductCharge={showManualProductCharge}
-                  setShowManualProductCharge={setShowManualProductCharge}
-                  manualProductChargeForm={manualProductChargeForm}
-                  setManualProductChargeForm={setManualProductChargeForm}
-                  manualProductChargeLoading={manualProductChargeLoading}
-                  handleSaveManualProductCharge={handleSaveManualProductCharge}
-                />
+                  <ProductsTab
+                    profileId={reseller.id}
+                    cpUsers={cpUsers}
+                    cpMonth={cpMonth}
+                    setCpMonth={setCpMonth}
+                    cpProductSummary={cpProductSummary}
+                    cpProductCatalog={cpProductCatalog}
+                    onEditUserProducts={handleEditUserProducts}
+                    onImportCatalog={handleImportCatalog}
+                    importingCatalog={importingCatalog}
+                    lastImportResult={lastImportResult}
+                    onClearImportResult={() => setLastImportResult(null)}
+                    showManualProductCharge={showManualProductCharge}
+                    setShowManualProductCharge={setShowManualProductCharge}
+                    manualProductChargeForm={manualProductChargeForm}
+                    setManualProductChargeForm={setManualProductChargeForm}
+                    manualProductChargeLoading={manualProductChargeLoading}
+                    handleSaveManualProductCharge={handleSaveManualProductCharge}
+                  />
               )}
 
               {activeTab === "cp_commission" && isChannel && (

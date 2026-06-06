@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState, useEffect } from "react";
 import { money } from "../../../utils/formatters";
 import ModalWrap from "../ModalWrap";
 
@@ -7,9 +7,12 @@ const ProductsTab = ({
   cpMonth,
   setCpMonth,
   cpProductSummary,
+  cpProductCatalog,
   onEditUserProducts,
   onImportCatalog,
   importingCatalog,
+  lastImportResult,
+  onClearImportResult,
   showManualProductCharge,
   setShowManualProductCharge,
   manualProductChargeForm,
@@ -18,6 +21,12 @@ const ProductsTab = ({
   handleSaveManualProductCharge,
 }) => {
   const [search, setSearch] = useState("");
+
+  useEffect(() => {
+    if (!lastImportResult) return;
+    const t = setTimeout(onClearImportResult, 10000);
+    return () => clearTimeout(t);
+  }, [lastImportResult, onClearImportResult]);
   
   const isOverridden = manualProductChargeForm?.amount !== "" && manualProductChargeForm?.amount !== null;
 
@@ -128,6 +137,45 @@ const ProductsTab = ({
           </button>
         </section>
       </section>
+
+      <section className="d-flex align-items-center gap-2 mb-2 px-1">
+        {Array.isArray(cpProductCatalog) && cpProductCatalog.length > 0 ? (
+          <span className="badge bg-secondary bg-opacity-10 text-secondary border fw-normal">
+            <i className="fas fa-box me-1" />
+            ক্যাটালগ: {cpProductCatalog.length} টি প্রোডাক্ট
+          </span>
+        ) : (
+          <span className="badge bg-warning bg-opacity-10 text-warning border fw-normal">
+            <i className="fas fa-exclamation-triangle me-1" />
+            ক্যাটালগে কোনো প্রোডাক্ট নেই
+          </span>
+        )}
+        {importingCatalog && (
+          <small className="text-muted">
+            <span className="spinner-border spinner-border-sm me-1" role="status" />
+            ইম্পোর্ট হচ্ছে...
+          </small>
+        )}
+      </section>
+
+      {lastImportResult && (
+        <section className="alert alert-success py-2 small mb-3 d-flex align-items-center justify-content-between">
+          <span>
+            <i className="fas fa-check-circle me-1" />
+            ক্যাটালগ ইম্পোর্ট সফল! {lastImportResult.created}টি নতুন, {lastImportResult.updated}টি আপডেট
+            {lastImportResult.skipped > 0 && `, ${lastImportResult.skipped}টি skipped`}
+            {lastImportResult.created > 0 && (
+              <span className="ms-3">— এখন ইউজারের "<strong>প্রোডাক্ট</strong>" বাটনে ক্লিক করে বরাদ্দ করুন</span>
+            )}
+          </span>
+          <button
+            type="button"
+            className="btn-close btn-close-sm shadow-none"
+            onClick={onClearImportResult}
+            aria-label="Close"
+          />
+        </section>
+      )}
 
       <section className="rp-table-wrap">
         <table className="table table-hover table-sm align-middle mb-0">
