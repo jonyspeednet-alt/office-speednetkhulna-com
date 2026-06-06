@@ -1,9 +1,15 @@
 const pool = require("./db");
 
 let tablesInitialized = false;
+let initInProgress = false;
+let lastInitFailedAt = 0;
+const INIT_COOLDOWN_MS = 60_000; // Don't retry DDL for 60s after a failure
 
 const initChannelPartnerTables = async () => {
   if (tablesInitialized) return;
+  if (initInProgress) return; // already running — don't stack
+  if (Date.now() - lastInitFailedAt < INIT_COOLDOWN_MS) return; // cooldown
+  initInProgress = true;
   try {
     const runQuery = async (sql, params = []) => {
       try {
@@ -399,8 +405,10 @@ const initChannelPartnerTables = async () => {
   } catch (error) {
     console.error("[ChannelPartner] init failed:", error.message);
     console.error("[ChannelPartner] stack:", error.stack);
-    // Don't set tablesInitialized = true on failure, so it can be retried
-    throw error; // Re-throw to let caller handle the error
+    lastInitFailedAt = Date.now();
+    // Don't set tablesInitialized = true on failure, so it can be retried after cooldown
+  } finally {
+    initInProgress = false;
   }
 };
 
