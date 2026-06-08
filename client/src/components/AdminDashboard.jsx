@@ -168,6 +168,14 @@ const AdminDashboard = () => {
         step: 3
       };
     }
+    if (state === 'stale' || whatsAppStatus?.stale) {
+      return {
+        title: 'Worker offline',
+        detail: 'The WhatsApp worker has not reported in recently. Please restart the worker process.',
+        tone: 'danger',
+        step: 0
+      };
+    }
     if (state === 'worker_error' || whatsAppStatus?.error) {
       return {
         title: 'Connection needs attention',
@@ -318,7 +326,7 @@ const AdminDashboard = () => {
           </div>
           <span className={`status-pill ${connected ? 'success' : 'warn'}`}>
             <i className={`fas ${connected ? 'fa-circle-check' : 'fa-triangle-exclamation'}`}></i>
-            {connected ? 'Connected' : state}
+            {connected ? 'Connected' : state === 'stale' ? 'Offline' : state}
           </span>
         </div>
 
