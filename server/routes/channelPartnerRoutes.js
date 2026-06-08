@@ -85,6 +85,14 @@ router.post(
   controller.importChannelData,
 );
 
+// User-product usage bulk import (user-wise, per month)
+router.post(
+  "/:resellerId/products/import-usage",
+  upload.single("file"),
+  canFinancials,
+  productController.importUserProductUsage,
+);
+
 // Partner Advances Excel Import
 router.post(
   "/:resellerId/import-partner-advances",

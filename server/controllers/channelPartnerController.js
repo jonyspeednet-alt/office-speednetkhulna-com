@@ -2181,4 +2181,5 @@ module.exports = {
   downloadReconciliationReport,
   getManualProductCharge,
   saveManualProductCharge,
+  generateCommissionInternal,
 };

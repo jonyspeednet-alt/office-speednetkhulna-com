@@ -1,5 +1,8 @@
 #!/usr/bin/env node
 
+const { loadEnv } = require('../utilities/envLoader');
+loadEnv();
+
 const { syncProjectedBillsForCurrentMonth } = require('../controllers/resellerController');
 
 const main = async () => {
