@@ -22,6 +22,7 @@ import {
   downloadReconciliationReport,
   listChannelProducts,
   importChannelProducts,
+  importResellerProducts,
   getProductSummary,
   getUserProducts,
   saveUserProducts,
@@ -339,37 +340,67 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
     setShowCommissionPay(true);
   };
 
-  const handleImportCatalog = () => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = ".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-    input.onchange = async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
+  const handleImportCatalog = async (fileOrEvent) => {
+    // Accept either a File object directly (from visible input) or trigger file picker
+    let file = null;
+    if (fileOrEvent instanceof File) {
+      file = fileOrEvent;
+    } else {
+      // Fallback: open hidden file picker (legacy behavior)
+      return new Promise((resolve) => {
+        const input = document.createElement("input");
+        input.type = "file";
+        input.accept = ".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        input.onchange = async (e) => {
+          const f = e.target.files?.[0];
+          if (!f) { resolve(); return; }
+          await doImport(f);
+          resolve();
+        };
+        input.click();
+      });
+    }
+    if (file) await doImport(file);
+
+    async function doImport(f) {
       setImportingCatalog(true);
       try {
-        const res = await importChannelProducts(file);
+        const res = await importResellerProducts(profileId, cpMonth, f);
         const rows = await listChannelProducts(true);
         setCpProductCatalog(Array.isArray(rows) ? rows : []);
-        const msg = `ক্যাটালগ ইম্পোর্ট: ${res.created || 0} নতুন, ${res.updated || 0} আপডেট`;
+
+        let msg = "";
+        if (res.type === "partner_total") {
+          msg = `প্রোডাক্ট চার্জ ইম্পোর্ট সফল! মোট: ${res.amount || 0} ৳ (ক্যাটালগ: ${res.catalog_created || 0} নতুন, ${res.catalog_updated || 0} আপডেট)`;
+          setLastImportResult({
+            created: res.catalog_created || 0,
+            updated: res.catalog_updated || 0,
+            skipped: 0,
+            total: res.total_rows || 0,
+            amount: res.amount,
+            type: "partner_total",
+          });
+        } else {
+          msg = `ক্যাটালগ ইম্পোর্ট: ${res.created || 0} নতুন, ${res.updated || 0} আপডেট`;
+          setLastImportResult({
+            created: res.created || 0,
+            updated: res.updated || 0,
+            skipped: res.skipped || 0,
+            total: res.total || 0,
+          });
+        }
+
         toast.success(msg);
-        setLastImportResult({
-          created: res.created || 0,
-          updated: res.updated || 0,
-          skipped: res.skipped || 0,
-          total: res.total || 0,
-        });
         await loadChannelData();
       } catch (err) {
-        toast.error(
-          err?.response?.data?.message || "প্রোডাক্ট ক্যাটালগ ইম্পোর্ট ব্যর্থ",
-        );
+        const errMsg = err?.response?.data?.message || err?.message || "প্রোডাক্ট ইম্পোর্ট ব্যর্থ";
+        toast.error(errMsg);
+        console.error("[ImportCatalog] Error:", err?.response?.data || err?.message);
         setLastImportResult(null);
       } finally {
         setImportingCatalog(false);
       }
-    };
-    input.click();
+    }
   };
 
   const handleEditUserProducts = async (user) => {

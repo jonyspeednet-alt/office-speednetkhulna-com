@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from "react";
+import React, { useMemo, useState, useEffect, useRef } from "react";
 import { money } from "../../../utils/formatters";
 import ModalWrap from "../ModalWrap";
 
@@ -21,6 +21,26 @@ const ProductsTab = ({
   handleSaveManualProductCharge,
 }) => {
   const [search, setSearch] = useState("");
+  const [selectedFile, setSelectedFile] = useState(null);
+  const fileInputRef = useRef(null);
+
+  const handleFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (file) setSelectedFile(file);
+  };
+
+  const handleImportClick = () => {
+    if (selectedFile) {
+      onImportCatalog(selectedFile);
+      // Reset after trigger
+      setTimeout(() => {
+        setSelectedFile(null);
+        if (fileInputRef.current) fileInputRef.current.value = '';
+      }, 500);
+    } else {
+      fileInputRef.current?.click();
+    }
+  };
 
   useEffect(() => {
     if (!lastImportResult) return;
@@ -75,7 +95,20 @@ const ProductsTab = ({
           <section className="card p-3 h-100">
             <small className="text-muted d-block mb-2">শীর্ষ প্রোডাক্ট (এই মাস)</small>
             {(cpProductSummary?.by_product || []).length === 0 ? (
-              <span className="text-muted small">এখনো কোনো প্রোডাক্ট বরাদ্দ নেই</span>
+              manualProductChargeForm?.note && manualProductChargeForm.note.startsWith("Excel Import:") ? (
+                <section className="d-flex flex-wrap gap-2">
+                  {manualProductChargeForm.note
+                    .replace("Excel Import: ", "")
+                    .split(",")
+                    .map((item, idx) => (
+                      <span key={idx} className="badge bg-light text-dark border fw-normal">
+                        {item.trim()}
+                      </span>
+                    ))}
+                </section>
+              ) : (
+                <span className="text-muted small">এখনো কোনো প্রোডাক্ট বরাদ্দ নেই</span>
+              )
             ) : (
               <section className="d-flex flex-wrap gap-2">
                 {cpProductSummary.by_product.slice(0, 6).map((p) => (
@@ -95,15 +128,6 @@ const ProductsTab = ({
 
       <section className="rp-toolbar mb-3">
         <section className="d-flex flex-wrap gap-2 align-items-center flex-grow-1">
-          <section className="rp-month-picker">
-            <i className="far fa-calendar-alt text-primary" />
-            <input
-              type="month"
-              value={cpMonth}
-              onChange={(e) => setCpMonth(e.target.value)}
-              aria-label="প্রোডাক্ট মাস"
-            />
-          </section>
           <input
             type="search"
             className="form-control form-control-sm"
@@ -113,7 +137,7 @@ const ProductsTab = ({
             style={{ maxWidth: 220 }}
           />
         </section>
-        <section className="rp-toolbar-actions d-flex gap-2">
+        <section className="rp-toolbar-actions d-flex flex-wrap gap-2 align-items-center">
           <button
             type="button"
             className="btn btn-sm btn-success text-white rounded-pill px-3"
@@ -124,17 +148,54 @@ const ProductsTab = ({
             }
           >
             <i className="fas fa-download me-1" />
-            Sample Excel
+            Sample
           </button>
-          <button
-            type="button"
-            className="btn btn-sm btn-outline-success rounded-pill px-3"
-            onClick={onImportCatalog}
-            disabled={importingCatalog}
-          >
-            <i className="fas fa-file-excel me-1" />
-            {importingCatalog ? "ইম্পোর্ট..." : "product.xlsx ইম্পোর্ট"}
-          </button>
+
+          {/* Visible file input for catalog import */}
+          <div className="d-flex align-items-center gap-1">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+              style={{ display: 'none' }}
+              onChange={handleFileChange}
+              disabled={importingCatalog}
+              id="catalog-import-file-input"
+            />
+            <label
+              htmlFor="catalog-import-file-input"
+              className={`btn btn-sm btn-outline-secondary rounded-pill px-3 mb-0 ${importingCatalog ? 'disabled' : ''}`}
+              style={{ cursor: importingCatalog ? 'not-allowed' : 'pointer' }}
+            >
+              <i className="fas fa-folder-open me-1" />
+              {selectedFile ? (
+                <span className="text-success fw-bold" title={selectedFile.name}>
+                  {selectedFile.name.length > 15 ? selectedFile.name.slice(0, 12) + '...' : selectedFile.name}
+                </span>
+              ) : 'ফাইল বেছে নিন'}
+            </label>
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-success rounded-pill px-3"
+              onClick={() => {
+                if (!selectedFile) {
+                  fileInputRef.current?.click();
+                } else {
+                  onImportCatalog(selectedFile);
+                  setTimeout(() => {
+                    setSelectedFile(null);
+                    if (fileInputRef.current) fileInputRef.current.value = '';
+                  }, 400);
+                }
+              }}
+              disabled={importingCatalog}
+            >
+              <i className="fas fa-file-excel me-1" />
+              {importingCatalog ? (
+                <><span className="spinner-border spinner-border-sm me-1" role="status" />ইম্পোর্ট...</>
+              ) : selectedFile ? 'ইম্পোর্ট করুন' : 'Catalog ইম্পোর্ট'}
+            </button>
+          </div>
         </section>
       </section>
 
@@ -162,10 +223,16 @@ const ProductsTab = ({
         <section className="alert alert-success py-2 small mb-3 d-flex align-items-center justify-content-between">
           <span>
             <i className="fas fa-check-circle me-1" />
-            ক্যাটালগ ইম্পোর্ট সফল! {lastImportResult.created}টি নতুন, {lastImportResult.updated}টি আপডেট
-            {lastImportResult.skipped > 0 && `, ${lastImportResult.skipped}টি skipped`}
-            {lastImportResult.created > 0 && (
-              <span className="ms-3">— এখন ইউজারের "<strong>প্রোডাক্ট</strong>" বাটনে ক্লিক করে বরাদ্দ করুন</span>
+            {lastImportResult.type === "partner_total" ? (
+              `প্রোডাক্ট চার্জ ইম্পোর্ট সফল! মোট প্রোডাক্ট কাটা: ${money(lastImportResult.amount)} ৳ (ক্যাটালগ: ${lastImportResult.created}টি নতুন, ${lastImportResult.updated}টি আপডেট)`
+            ) : (
+              <>
+                ক্যাটালগ ইম্পোর্ট সফল! {lastImportResult.created}টি নতুন, {lastImportResult.updated}টি আপডেট
+                {lastImportResult.skipped > 0 && `, ${lastImportResult.skipped}টি skipped`}
+                {lastImportResult.created > 0 && (
+                  <span className="ms-3">— এখন ইউজারের "<strong>প্রোডাক্ট</strong>" বাটনে ক্লিক করে বরাদ্দ করুন</span>
+                )}
+              </>
             )}
           </span>
           <button

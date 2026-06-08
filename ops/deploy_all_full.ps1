@@ -72,7 +72,11 @@ function Assert-Tool([string]$path, [string]$name) {
 }
 
 function Invoke-Remote([string]$cmd) {
-  & $plink -batch -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" -ssh -P $Port -pw $Password $Server $cmd 2>&1
+  $cmd = $cmd -replace "`r", ""
+  $oldEAP = $ErrorActionPreference
+  $ErrorActionPreference = 'SilentlyContinue'
+  $output = & $plink -batch -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" -ssh -P $Port -pw $Password $Server $cmd 2>&1
+  $ErrorActionPreference = $oldEAP
   if ($LASTEXITCODE -ne 0) {
     $txt = ($output | Out-String).Trim()
     if ($txt) { throw "Remote command failed: $cmd`n$txt" }
@@ -768,12 +772,14 @@ $projectedBillsSyncLocalPath = Join-Path $tmpDir 'sync_projected_bills.sh'
 $monitorEnvLocalPath = Join-Path $tmpDir '.monitor.env'
 $autoFinalizeLocalPath = $autoFinalizeTemplate
 $dailyReportLocalPath = $dailyReportTemplate
-Write-Utf8NoBom -path $switchLocalPath -content $switchScript
-Write-Utf8NoBom -path $watchdogLocalPath -content $watchdogScript
-Write-Utf8NoBom -path $syntheticLocalPath -content $syntheticScript
+Write-Utf8NoBom -path $switchLocalPath -content ($switchScript -replace "`r", "")
+Write-Utf8NoBom -path $watchdogLocalPath -content ($watchdogScript -replace "`r", "")
+Write-Utf8NoBom -path $syntheticLocalPath -content ($syntheticScript -replace "`r", "")
 $projectedBillsSyncScript = @'
 #!/usr/bin/env bash
 set -euo pipefail
+export NODE_ENV=production
+export APP_ENV=production
 APP_ROOT="__REMOTE_ROOT__"
 LOG_FILE="$APP_ROOT/logs/projected_bills_sync.log"
 mkdir -p "$APP_ROOT/logs"
@@ -794,9 +800,9 @@ echo "$(date -Iseconds) starting projected bill sync" >> "$LOG_FILE"
 cd "$APP_ROOT"
 "$NODE_BIN" "$APP_ROOT/server/scripts/sync-current-projected-bills.js" >> "$LOG_FILE" 2>&1
 '@
-$projectedBillsSyncScript = $projectedBillsSyncScript.Replace('__REMOTE_ROOT__', $RemoteRoot)
+$projectedBillsSyncScript = $projectedBillsSyncScript.Replace('__REMOTE_ROOT__', $RemoteRoot) -replace "`r", ""
 Write-Utf8NoBom -path $projectedBillsSyncLocalPath -content $projectedBillsSyncScript
-Write-Utf8NoBom -path $monitorEnvLocalPath -content $monitorEnv
+Write-Utf8NoBom -path $monitorEnvLocalPath -content ($monitorEnv -replace "`r", "")
 $scriptsInputHash = Get-StringHash(@(
   (Get-PathFingerprint $switchLocalPath),
   (Get-PathFingerprint $watchdogLocalPath),
