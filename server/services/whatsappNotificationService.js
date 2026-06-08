@@ -63,6 +63,7 @@ const mapStatusError = (status) => {
   const rawError = String(status?.error || '').trim();
   if (!rawError && !state) return null;
   if (state === 'worker_error') return 'Portal cannot reach the WhatsApp worker right now.';
+  if (state === 'stale') return 'Worker has not reported in recently. The WhatsApp worker process may be down. Please restart it.';
   if (state === 'auth_failure') return 'WhatsApp session expired. Please scan the QR again.';
   if (state === 'disconnected') return rawError || 'WhatsApp is disconnected. Reconnect the office sender to resume alerts.';
   if (rawError.includes('group not found')) return 'Configured WhatsApp group was not found. Check the group name.';
