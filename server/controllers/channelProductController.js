@@ -8,6 +8,7 @@ const {
   getProductDeductionForMonth,
   isCommissionMonthLocked,
 } = require("../utilities/channelProductHelpers");
+const { generateCommissionInternal } = require("./channelPartnerController");
 
 const parseAmount = (v, d = 0) => {
   if (v === null || v === undefined || v === "") return d;
@@ -374,6 +375,12 @@ const saveUserProducts = async (req, res) => {
 
     await client.query("COMMIT");
 
+    try {
+      await generateCommissionInternal(resellerId, month);
+    } catch (ce) {
+      console.warn("Commission sync after user product save failed:", ce.message);
+    }
+
     const total = await getProductDeductionForMonth(resellerId, month);
     res.json({ success: true, product_deduction_month: total });
   } catch (error) {
@@ -481,11 +488,354 @@ const getProductSummary = async (req, res) => {
   }
 };
 
+/**
+ * POST /:resellerId/products/import-usage
+ * Bulk-import user-product usage from an Excel file.
+ *
+ * Expected columns (flexible aliases):
+ *   User ID / User Code / user_id_code
+ *   User Name / name
+ *   Product / Product Name / Product Description
+ *   Qty / Quantity
+ *   Price / Unit Price / Rate        (optional – falls back to catalog price)
+ *   Month / service_month            (optional – falls back to ?month query param)
+ */
+const importUserProductUsage = async (req, res) => {
+  const client = await pool.connect();
+  try {
+    await initChannelPartnerTables();
+    const { resellerId } = req.params;
+    const month = req.query.month; // "YYYY-MM"
+    const serviceMonth = monthToServiceDate(month);
+    if (!serviceMonth) {
+      return res.status(400).json({ message: "Valid ?month=YYYY-MM required" });
+    }
+    if (!req.file) {
+      return res.status(400).json({ message: "No file uploaded" });
+    }
+
+    console.log("[ImportUsage] Incoming request resellerId:", resellerId, "month:", month);
+
+    if (await isCommissionMonthLocked(resellerId, month)) {
+      return res.status(403).json({
+        message: "This month is finalized. Product usage cannot be changed.",
+      });
+    }
+
+    // ── Parse Excel ──────────────────────────────────────────────────────────
+    const workbook = XLSX.read(req.file.buffer, { type: "buffer" });
+    const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+    const rawRows = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+
+    // Auto-detect header row (skip title/merged rows with 1 or fewer columns)
+    let headerRowIdx = 0;
+    for (let i = 0; i < Math.min(rawRows.length, 5); i++) {
+      const row = rawRows[i];
+      const nonEmptyCount = row.filter((cell) => cell !== undefined && cell !== "").length;
+      if (nonEmptyCount <= 1) continue;
+
+      const joined = row.map((c) => String(c || "").toLowerCase()).join(" ");
+      if (joined.includes("user") || joined.includes("product") || joined.includes("qty") || joined.includes("description") || joined.includes("quantity")) {
+        headerRowIdx = i;
+        break;
+      }
+    }
+    const rows = XLSX.utils.sheet_to_json(worksheet, {
+      range: headerRowIdx,
+      defval: "",
+    });
+
+    // Detect if this is user-wise or reseller-wide.
+    const keys = rows.length > 0 ? Object.keys(rows[0]).map(normalizeSheetHeader) : [];
+    const isUserWise = keys.some(k => 
+      k.includes("user") || 
+      k.includes("client") || 
+      k.includes("customer") || 
+      k.includes("subscriber") || 
+      k.includes("partner") || 
+      k.includes("member")
+    );
+
+    console.log("[ImportUsage] Excel parsed rows count:", rows.length, "keys:", keys, "isUserWise:", isUserWise);
+
+    if (!isUserWise) {
+      // Reseller-wide total product usage import
+      let totalSum = 0;
+      const itemsList = [];
+      let catalogCreated = 0;
+      let catalogUpdated = 0;
+
+      await client.query("BEGIN");
+
+      for (const row of rows) {
+        const name = getSheetValue(row, [
+          "Product Discription",
+          "Product Description",
+          "name",
+          "product_name",
+          "product",
+          "পণ্য",
+          "প্রোডাক্ট",
+        ]);
+        if (!String(name || "").trim()) continue;
+
+        const codeRaw = getSheetValue(row, [
+          "product_code",
+          "code",
+          "sku",
+          "id",
+          "কোড",
+        ]);
+        const code = String(codeRaw || name)
+          .trim()
+          .toLowerCase()
+          .replace(/\s+/g, "_")
+          .slice(0, 100);
+
+        const qty = roundAmount(
+          parseAmount(getSheetValue(row, ["Qty", "Quantity", "qty", "পরিমাণ"]), 0),
+        );
+        const price = roundAmount(
+          parseAmount(
+            getSheetValue(row, [
+              "Price",
+              "Unit Price",
+              "Rate",
+              "unit_price",
+              "price",
+              "rate",
+              "amount",
+              "দাম",
+              "মূল্য",
+            ]),
+            0,
+          ),
+        );
+
+        if (qty <= 0) continue;
+
+        const amount = parseAmount(
+          getSheetValue(row, [
+            "Amount",
+            "Total Amount",
+            "total_amount",
+            "মোট দাম",
+            "মোট মূল্য",
+          ]),
+          -1,
+        );
+        const lineTotal = roundAmount(amount >= 0 ? amount : qty * price);
+        totalSum = roundAmount(totalSum + lineTotal);
+
+        itemsList.push(`${String(name).trim()} (${qty} ${price > 0 ? `@ ${price} ৳` : ''})`);
+
+        // Also upsert this product into channel_products (so the catalog is updated)
+        const existing = await client.query(
+          `SELECT id FROM channel_products WHERE product_code = $1`,
+          [code],
+        );
+        await client.query(
+          `INSERT INTO channel_products
+            (product_code, name, category, unit_price, is_active)
+           VALUES ($1, $2, '', $3, TRUE)
+           ON CONFLICT (product_code) DO UPDATE SET
+             name = EXCLUDED.name,
+             unit_price = EXCLUDED.unit_price,
+             updated_at = NOW()`,
+          [code, String(name).trim(), price],
+        );
+        if (existing.rows.length) catalogUpdated += 1;
+        else catalogCreated += 1;
+      }
+
+      // Save to channel_partner_manual_product_charges
+      const note = `Excel Import: ${itemsList.join(", ")}`;
+      await client.query(
+        `INSERT INTO channel_partner_manual_product_charges
+          (reseller_id, month, amount, note, created_by)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (reseller_id, month) DO UPDATE SET
+           amount = EXCLUDED.amount,
+           note = EXCLUDED.note,
+           updated_at = NOW()`,
+        [resellerId, month, totalSum, note.slice(0, 1000), req.user?.id || null],
+      );
+
+      await client.query("COMMIT");
+
+      try {
+        await generateCommissionInternal(resellerId, month);
+      } catch (ce) {
+        console.warn("Commission sync after partner total product import failed:", ce.message);
+      }
+
+      const total = await getProductDeductionForMonth(resellerId, month);
+      return res.json({
+        success: true,
+        type: "partner_total",
+        saved: rows.length,
+        total_rows: rows.length,
+        total_product_deduction: total,
+        catalog_created: catalogCreated,
+        catalog_updated: catalogUpdated,
+        amount: totalSum,
+      });
+    }
+
+    // ── Load DB lookup tables ─────────────────────────────────────────────────
+    const [usersRes, productsRes] = await Promise.all([
+      pool.query(
+        `SELECT id, user_name, user_id_code FROM channel_partner_users WHERE reseller_id = $1`,
+        [resellerId],
+      ),
+      pool.query(
+        `SELECT id, name, product_code, unit_price FROM channel_products WHERE is_active = TRUE`,
+      ),
+    ]);
+
+    // Build lookup maps (lowercase for fuzzy matching)
+    const userByCode = {};
+    const userByName = {};
+    for (const u of usersRes.rows) {
+      if (u.user_id_code) userByCode[String(u.user_id_code).trim().toLowerCase()] = u;
+      if (u.user_name) userByName[String(u.user_name).trim().toLowerCase()] = u;
+    }
+
+    const productByName = {};
+    const productByCode = {};
+    for (const p of productsRes.rows) {
+      if (p.name) productByName[String(p.name).trim().toLowerCase()] = p;
+      if (p.product_code) productByCode[String(p.product_code).trim().toLowerCase()] = p;
+    }
+
+    const resolveUser = (row) => {
+      const codeRaw = getSheetValue(row, [
+        "User ID", "User Code", "user_id_code", "User ID Code", "ID", "ইউজার আইডি",
+      ]);
+      if (codeRaw) {
+        const u = userByCode[String(codeRaw).trim().toLowerCase()];
+        if (u) return u;
+      }
+      const nameRaw = getSheetValue(row, [
+        "User Name", "user_name", "Name", "নাম", "ইউজার",
+      ]);
+      if (nameRaw) {
+        return userByName[String(nameRaw).trim().toLowerCase()] || null;
+      }
+      return null;
+    };
+
+    const resolveProduct = (row) => {
+      const nameRaw = getSheetValue(row, [
+        "Product", "Product Name", "Product Discription", "Product Description",
+        "product_name", "পণ্য", "প্রোডাক্ট",
+      ]);
+      if (nameRaw) {
+        const key = String(nameRaw).trim().toLowerCase();
+        if (productByName[key]) return productByName[key];
+        // fuzzy: starts-with
+        for (const [k, p] of Object.entries(productByName)) {
+          if (k.startsWith(key.slice(0, 6)) || key.startsWith(k.slice(0, 6))) return p;
+        }
+      }
+      const codeRaw = getSheetValue(row, ["product_code", "code", "sku"]);
+      if (codeRaw) return productByCode[String(codeRaw).trim().toLowerCase()] || null;
+      return null;
+    };
+
+    // ── Process rows ──────────────────────────────────────────────────────────
+    let saved = 0;
+    let skipped = 0;
+    const errors = [];
+
+    await client.query("BEGIN");
+    for (const row of rows) {
+      const user = resolveUser(row);
+      const product = resolveProduct(row);
+      const qty = roundAmount(
+        parseAmount(getSheetValue(row, ["Qty", "Quantity", "qty", "পরিমাণ"]), 0),
+      );
+
+      if (!user) {
+        const label = getSheetValue(row, ["User ID", "User Name", "User Code", "Name"]);
+        if (label) errors.push(`ইউজার পাওয়া যায়নি: "${label}"`);
+        skipped++;
+        continue;
+      }
+      if (!product) {
+        const label = getSheetValue(row, ["Product", "Product Name", "Product Discription"]);
+        if (label) errors.push(`প্রোডাক্ট পাওয়া যায়নি: "${label}"`);
+        skipped++;
+        continue;
+      }
+      if (qty <= 0) {
+        skipped++;
+        continue;
+      }
+
+      // Price: use Excel value if provided, else catalog price
+      const excelPrice = parseAmount(
+        getSheetValue(row, ["Price", "Unit Price", "Rate", "unit_price", "দাম", "মূল্য"]),
+        -1,
+      );
+      const unitPrice = roundAmount(excelPrice >= 0 ? excelPrice : Number(product.unit_price));
+      const lineTotal = roundAmount(qty * unitPrice);
+
+      await client.query(
+        `INSERT INTO channel_user_product_usage
+          (reseller_id, user_id, product_id, service_month, quantity, unit_price_snapshot, line_total, note, created_by)
+         VALUES ($1,$2,$3,$4::date,$5,$6,$7,$8,$9)
+         ON CONFLICT (user_id, product_id, service_month) DO UPDATE SET
+           quantity              = EXCLUDED.quantity,
+           unit_price_snapshot   = EXCLUDED.unit_price_snapshot,
+           line_total            = EXCLUDED.line_total,
+           note                  = EXCLUDED.note,
+           updated_at            = NOW()`,
+        [
+          resellerId,
+          user.id,
+          product.id,
+          serviceMonth,
+          qty,
+          unitPrice,
+          lineTotal,
+          "",
+          req.user?.id || null,
+        ],
+      );
+      saved++;
+    }
+    await client.query("COMMIT");
+
+    try {
+      await generateCommissionInternal(resellerId, month);
+    } catch (ce) {
+      console.warn("Commission sync after user product import failed:", ce.message);
+    }
+
+    const total = await getProductDeductionForMonth(resellerId, month);
+    res.json({
+      saved,
+      skipped,
+      total_rows: rows.length,
+      total_product_deduction: total,
+      errors: errors.slice(0, 20),
+    });
+  } catch (error) {
+    try { await client.query("ROLLBACK"); } catch (_) { /* ignore */ }
+    console.error("channelProduct.importUserProductUsage:", error);
+    res.status(500).json({ message: "Failed to import product usage" });
+  } finally {
+    client.release();
+  }
+};
+
 module.exports = {
   listProducts,
   createProduct,
   updateProduct,
   importProducts,
+  importUserProductUsage,
   getUserProducts,
   saveUserProducts,
   getPartnerProductUsage,

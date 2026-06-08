@@ -145,17 +145,6 @@ const CommissionTab = ({
       <div className="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
         <div className="d-flex gap-2 align-items-center">
           <h6 className="fw-bold m-0">কমিশন ইতিহাস</h6>
-          {cpMonth && setCpMonth && (
-            <div className="rp-month-picker">
-              <i className="far fa-calendar-alt text-primary" />
-              <input
-                type="month"
-                value={cpMonth}
-                onChange={(e) => setCpMonth(e.target.value)}
-                aria-label="কমিশন মাস"
-              />
-            </div>
-          )}
         </div>
         <div className="rp-toolbar-actions">
           <button

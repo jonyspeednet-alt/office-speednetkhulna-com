@@ -82,8 +82,31 @@ const runAutoFinalize = async () => {
     }
 };
 
+const { refreshProjectedBillForCurrentMonth } = require("./service");
+
 const syncProjectedBillsForCurrentMonth = async () => {
-    // Implementation for syncProjectedBillsForCurrentMonth
+    const currentMonth = getDhakaMonthYm(getDhakaDate());
+    const resellers = await pool.query(
+        `SELECT id FROM resellers WHERE status = 'active'`
+    );
+    let total = resellers.rows.length;
+    let updated = 0;
+    let failed = 0;
+    for (const reseller of resellers.rows) {
+        try {
+            await refreshProjectedBillForCurrentMonth(reseller.id);
+            updated++;
+        } catch (error) {
+            console.error(`Failed to sync projected bill for reseller ${reseller.id}:`, error.message);
+            failed++;
+        }
+    }
+    return {
+        month: currentMonth,
+        total,
+        updated,
+        failed
+    };
 };
 
 module.exports = {
