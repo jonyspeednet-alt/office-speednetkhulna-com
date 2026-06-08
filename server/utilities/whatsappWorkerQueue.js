@@ -167,25 +167,32 @@ const updateWorkerState = async (state = {}) => {
   return result.rows[0] || null;
 };
 
+const WORKER_STALE_THRESHOLD_MS = 30 * 1000;
+
 const getWorkerState = async () => {
   const result = await pool.query('SELECT * FROM whatsapp_worker_state WHERE id = 1');
   const row = result.rows[0];
   if (!row) return { ...DEFAULT_STATE };
+
+  const lastSeenAt = row.last_seen_at ? new Date(row.last_seen_at) : null;
+  const isStale = !lastSeenAt || (Date.now() - lastSeenAt.getTime()) > WORKER_STALE_THRESHOLD_MS;
+
   return {
     enabled: true,
-    connected: Boolean(row.connected),
-    ready: Boolean(row.ready),
-    state: row.state || 'disconnected',
+    connected: isStale ? false : Boolean(row.connected),
+    ready: isStale ? false : Boolean(row.ready),
+    state: isStale ? 'stale' : (row.state || 'disconnected'),
     headless: Boolean(row.headless),
-    hasQr: Boolean(row.has_qr),
-    qr: row.qr || null,
-    error: row.error || null,
-    account: row.account_name || row.account_number || row.account_platform ? {
+    hasQr: isStale ? false : Boolean(row.has_qr),
+    qr: isStale ? null : (row.qr || null),
+    error: isStale ? 'Worker has not reported in recently.' : (row.error || null),
+    account: (!isStale && (row.account_name || row.account_number || row.account_platform)) ? {
       name: row.account_name || 'Office sender',
       number: row.account_number || '',
       platform: row.account_platform || ''
     } : null,
     mode: 'worker_pull',
+    stale: isStale,
     updatedAt: row.updated_at || null,
     lastSeenAt: row.last_seen_at || null
   };
