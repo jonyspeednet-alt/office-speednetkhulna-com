@@ -352,6 +352,19 @@ const ResellerProfile = () => {
                   </li>
                 )}
                 </ul>
+                {isChannel && ["cp_collection", "cp_products", "cp_commission"].includes(activeTab) && (
+                  <div className="ms-sm-auto align-self-start align-self-sm-center mb-2 mb-sm-0">
+                    <div className="rp-month-picker shadow-sm bg-white border-primary-subtle" style={{ padding: "0.25rem 0.65rem" }}>
+                      <i className="far fa-calendar-alt text-primary" />
+                      <input
+                        type="month"
+                        value={cpMonth}
+                        onChange={(e) => setCpMonth(e.target.value)}
+                        aria-label="মাস নির্বাচন করুন"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 

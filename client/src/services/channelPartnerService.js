@@ -122,6 +122,16 @@ export const importChannelProducts = async (file) => {
   return (await apiClient.post(`${base}/products/import`, formData)).data;
 };
 
+export const importResellerProducts = async (resellerId, month, file) => {
+  const formData = new FormData();
+  formData.append("file", file);
+  return (
+    await apiClient.post(`${base}/${resellerId}/products/import-usage`, formData, {
+      params: { month },
+    })
+  ).data;
+};
+
 export const createChannelProduct = async (payload) =>
   (await apiClient.post(`${base}/products`, payload)).data;
 

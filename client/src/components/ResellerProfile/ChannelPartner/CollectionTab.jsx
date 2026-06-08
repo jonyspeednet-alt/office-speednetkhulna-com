@@ -108,16 +108,7 @@ const CollectionTab = ({
       </div>
 
       <div className="rp-toolbar mb-3">
-        <div className="rp-month-picker">
-          <i className="far fa-calendar-alt text-primary" />
-          <input
-            type="month"
-            value={cpMonth}
-            onChange={(e) => setCpMonth(e.target.value)}
-            aria-label="কালেকশন মাস"
-          />
-        </div>
-        <div className="rp-toolbar-actions">
+        <div className="rp-toolbar-actions flex-grow-1 justify-content-md-end justify-content-start">
           <button
             className="btn btn-sm btn-outline-success rounded-pill px-3 shadow-sm"
             onClick={() =>
