@@ -87,6 +87,23 @@ const getInvoice = async (req, res) => {
         );
 
         const bill = billResult.rows[0] || null;
+
+        // When the bill is not finalized, calculate previous_due dynamically
+        // instead of using the stale resellers.previous_month_due value
+        // (which is only updated on manual reseller edit, not on finalization)
+        if (!bill) {
+            const logTypeExpr = `COALESCE(to_jsonb(billing_logs)->>'log_type', CASE WHEN LOWER(COALESCE(change_desc,'')) LIKE 'discount:%' THEN 'discount' WHEN COALESCE(transaction_amount,0) > 0 THEN 'payment' ELSE 'adjustment' END)`;
+            const prevDueResult = await pool.query(
+                `SELECT
+                    (SELECT COALESCE(SUM(amount + COALESCE(adjustment, 0)), 0) FROM monthly_bills WHERE reseller_id = $1 AND bill_month < $2::date) AS total_billed,
+                    (SELECT COALESCE(SUM(transaction_amount), 0) FROM billing_logs WHERE reseller_id = $1 AND COALESCE(effective_date, created_at) < $2::date AND ${logTypeExpr} IN ('payment','discount')) AS total_paid,
+                    (SELECT COALESCE(SUM(transaction_amount), 0) FROM billing_logs WHERE reseller_id = $1 AND COALESCE(effective_date, created_at) < $2::date AND ${logTypeExpr} IN ('product','product_charge','charge')) AS total_product`,
+                [resellerId, monthStart]
+            );
+            const dynPrevDue = Number(prevDueResult.rows[0].total_billed) + Number(prevDueResult.rows[0].total_product) - Number(prevDueResult.rows[0].total_paid);
+            reseller.due_amount = dynPrevDue;
+        }
+
         let items = [];
         let itemSource = "calculated_fallback";
         if (bill) {
@@ -105,7 +122,10 @@ const getInvoice = async (req, res) => {
 
         const payments = (logResult.rows || []).filter(r => {
             const t = String(r.log_type || '').toLowerCase();
-            return t === 'payment' || (t !== 'discount' && t !== 'adjustment' && Number(r.amount) > 0);
+            if (t === 'payment') return true;
+            // Legacy records: log_type not set, positive amount, not a charge type
+            if (!t && Number(r.amount) > 0) return true;
+            return false;
         });
 
         const discounts = (logResult.rows || []).filter(r => {
@@ -227,7 +247,10 @@ const getInvoiceByBillId = async (req, res) => {
 
         const payments = (logResult.rows || []).filter(r => {
             const t = String(r.log_type || '').toLowerCase();
-            return t === 'payment' || (t !== 'discount' && t !== 'adjustment' && Number(r.amount) > 0);
+            if (t === 'payment') return true;
+            // Legacy records: log_type not set, positive amount, not a charge type
+            if (!t && Number(r.amount) > 0) return true;
+            return false;
         });
 
         const discounts = (logResult.rows || []).filter(r => {
