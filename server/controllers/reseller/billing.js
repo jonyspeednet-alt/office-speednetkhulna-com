@@ -183,7 +183,7 @@ const finalizeResellerBill = async (client, { resellerId, monthYm, adjustment, a
     const logTypeExpr = `COALESCE(to_jsonb(billing_logs)->>'log_type', CASE WHEN LOWER(COALESCE(change_desc,'')) LIKE 'discount:%' THEN 'discount' WHEN COALESCE(transaction_amount,0) > 0 THEN 'payment' ELSE 'adjustment' END)`;
     const financialSummary = await client.query(
         `SELECT 
-            (SELECT COALESCE(SUM(amount + adjustment), 0) FROM monthly_bills WHERE reseller_id = $1 AND bill_month < $2::date) AS total_billed,
+            (SELECT COALESCE(SUM(amount + COALESCE(adjustment, 0)), 0) FROM monthly_bills WHERE reseller_id = $1 AND bill_month < $2::date) AS total_billed,
             (SELECT COALESCE(SUM(transaction_amount), 0) FROM billing_logs WHERE reseller_id = $1 AND COALESCE(effective_date, created_at) < $2::date AND ${logTypeExpr} IN ('product', 'product_charge', 'charge')) AS total_product_charges,
             (SELECT COALESCE(SUM(transaction_amount), 0) FROM billing_logs WHERE reseller_id = $1 AND COALESCE(effective_date, created_at) < $2::date AND ${logTypeExpr} IN ('payment', 'discount')) AS total_paid`,
         [resellerId, info.monthStartStr]

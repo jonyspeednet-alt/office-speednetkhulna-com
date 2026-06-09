@@ -34,7 +34,7 @@ const getDetailedMonthlyReport = async (req, res) => {
         // Sum of all billed amounts - Sum of all payments/discounts
         const previousSummary = await pool.query(
             `SELECT 
-                (SELECT COALESCE(SUM(amount + adjustment), 0) FROM monthly_bills WHERE reseller_id = $1 AND bill_month < $2::date) AS total_billed,
+                (SELECT COALESCE(SUM(amount + COALESCE(adjustment, 0)), 0) FROM monthly_bills WHERE reseller_id = $1 AND bill_month < $2::date) AS total_billed,
                 (SELECT COALESCE(SUM(transaction_amount), 0) FROM billing_logs WHERE reseller_id = $1 AND effective_date < $2::date AND log_type IN ('payment', 'discount')) AS total_paid`,
             [resellerId, startDate]
         );
