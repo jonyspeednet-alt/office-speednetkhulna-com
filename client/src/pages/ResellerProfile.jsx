@@ -60,7 +60,7 @@ const ResellerProfile = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const profileId = id || searchParams.get("id");
 
-  const [activeTab, setActiveTab] = useState(searchParams.get('tab') || 'bandwidth');
+  const [activeTab, setActiveTab] = useState(searchParams.get('tab') || 'profile');
   const switchTab = (tab) => { setActiveTab(tab); setSearchParams({ tab }, { replace: true }); };
 
   // Use custom hooks
@@ -188,14 +188,16 @@ const ResellerProfile = () => {
     executeConfirm,
   } = useChannelPartner(profileId, isChannel, load);
 
-  // Auto-switch tab for channel partners
+  // Auto-switch tab based on partner type
   useEffect(() => {
-    if (
-      data &&
-      data.reseller?.partner_type === "channel_partner" &&
-      activeTab === "bandwidth"
-    ) {
+    if (!data) return;
+    const type = data.reseller?.partner_type;
+    const cpOnlyTabs = ["cp_profile", "cp_realip", "cp_users", "cp_collection", "cp_products", "cp_commission", "cp_statement"];
+    if (type === "channel_partner" && (activeTab === "bandwidth" || activeTab === "profile")) {
       switchTab("cp_profile");
+    } else if (type !== "channel_partner" && cpOnlyTabs.includes(activeTab)) {
+      // Non-channel partner landed on a CP-only tab (e.g. from a copied URL) — redirect to profile
+      switchTab("profile");
     }
   }, [data, activeTab]);
 
@@ -262,14 +264,24 @@ const ResellerProfile = () => {
               <div className="d-flex flex-column flex-sm-row align-items-stretch align-items-sm-center gap-2">
                 <ul className="nav nav-pills rp-tabs-scroll flex-nowrap mb-0">
                 {reseller.partner_type !== "channel_partner" && (
-                  <li className="nav-item">
-                    <button
-                      className={`nav-link btn-sm py-1 px-3 ${activeTab === "bandwidth" ? "active" : ""}`}
-                      onClick={() => switchTab("bandwidth")}
-                    >
-                      Bandwidth
-                    </button>
-                  </li>
+                  <>
+                    <li className="nav-item">
+                      <button
+                        className={`nav-link btn-sm py-1 px-3 ${activeTab === "profile" ? "active" : ""}`}
+                        onClick={() => switchTab("profile")}
+                      >
+                        প্রোফাইল
+                      </button>
+                    </li>
+                    <li className="nav-item">
+                      <button
+                        className={`nav-link btn-sm py-1 px-3 ${activeTab === "bandwidth" ? "active" : ""}`}
+                        onClick={() => switchTab("bandwidth")}
+                      >
+                        Bandwidth
+                      </button>
+                    </li>
+                  </>
                 )}
                 {isChannel && (
                   <li className="nav-item">
@@ -369,6 +381,14 @@ const ResellerProfile = () => {
             </div>
 
             <div className="card-body p-0">
+              {activeTab === "profile" && reseller.partner_type !== "channel_partner" && (
+                <ProfileDetails
+                  reseller={reseller}
+                  can={can}
+                  onEditClick={() => setShowEdit(true)}
+                />
+              )}
+
               {activeTab === "bandwidth" && (
                 <BandwidthTab
                   reseller={reseller}

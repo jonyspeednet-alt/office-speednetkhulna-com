@@ -20,9 +20,9 @@ function startReconciliationCron() {
 
       console.log(`Processing reconciliation for month: ${monthStr}`);
 
-      // Get all active resellers
+      // Get all active resellers (channel partners)
       const resellersResult = await db.query(`
-        SELECT id, name FROM channel_partners WHERE status = 'active'
+        SELECT id, reseller_name AS name FROM resellers WHERE status = 'active' AND partner_type = 'channel_partner'
       `);
 
       console.log(`Found ${resellersResult.rows.length} active resellers`);
@@ -64,7 +64,7 @@ function startReconciliationCron() {
 
           // Get partner profit share percentage
           const partnerResult = await db.query(`
-            SELECT profit_share_pct FROM channel_partners WHERE id = $1
+            SELECT profit_share_percentage AS profit_share_pct FROM resellers WHERE id = $1
           `, [reseller.id]);
 
           const profitPct = partnerResult.rows[0]?.profit_share_pct || 0;
