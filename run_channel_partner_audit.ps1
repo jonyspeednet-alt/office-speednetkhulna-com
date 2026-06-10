@@ -24,10 +24,10 @@ if (-not (Test-Path $plink)) { $plink = 'C:\Program Files\PuTTY\plink.exe' }
 if (-not (Test-Path $pscp)) { $pscp = 'C:\Program Files\PuTTY\pscp.exe' }
 $localRunner = Join-Path $root 'run_channel_partner_audit.js'
 $remoteRunner = '/tmp/run_channel_partner_audit.js'
-& $pscp -batch -P $Port -pw $Password $localRunner "${Server}:$remoteRunner" | Out-Null
+& $pscp -batch -P $Port -pw $Password -hostkey "SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" $localRunner "${Server}:$remoteRunner" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Failed to upload audit runner' }
 $ErrorActionPreference = 'Continue'
-$output = & $plink -batch -ssh -P $Port -pw $Password $Server "cp $remoteRunner $RemoteRoot/server/run_channel_partner_audit.js && cd $RemoteRoot/server && node run_channel_partner_audit.js && rm -f run_channel_partner_audit.js $remoteRunner" 2>&1
+$output = & $plink -batch -ssh -P $Port -pw $Password -hostkey "SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" $Server "cp $remoteRunner $RemoteRoot/server/run_channel_partner_audit.js && cd $RemoteRoot/server && APP_ENV=production node run_channel_partner_audit.js && rm -f run_channel_partner_audit.js $remoteRunner" 2>&1
 $exitCode = $LASTEXITCODE
 $ErrorActionPreference = 'Stop'
 $text = ($output | Out-String).Trim()
