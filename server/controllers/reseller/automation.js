@@ -9,7 +9,16 @@ let lastRun = null;
 let lastError = null;
 
 const internalAutoFinalize = async (req, res) => {
-    if (req.query.secret !== process.env.CRON_SECRET) {
+    const querySecret = req.query.secret;
+    const headerToken = req.headers['x-internal-token'];
+    const expectedCronSecret = process.env.CRON_SECRET;
+    const expectedInternalToken = process.env.INTERNAL_AUTOMATION_TOKEN;
+
+    const isAuthorized = 
+        (expectedCronSecret && (querySecret === expectedCronSecret || headerToken === expectedCronSecret)) ||
+        (expectedInternalToken && (querySecret === expectedInternalToken || headerToken === expectedInternalToken));
+
+    if (!isAuthorized) {
         return res.status(403).json({ message: "Forbidden" });
     }
 
@@ -23,6 +32,19 @@ const internalAutoFinalize = async (req, res) => {
 };
 
 const internalAutoFinalizeStatus = (req, res) => {
+    const querySecret = req.query.secret;
+    const headerToken = req.headers['x-internal-token'];
+    const expectedCronSecret = process.env.CRON_SECRET;
+    const expectedInternalToken = process.env.INTERNAL_AUTOMATION_TOKEN;
+
+    const isAuthorized = 
+        (expectedCronSecret && (querySecret === expectedCronSecret || headerToken === expectedCronSecret)) ||
+        (expectedInternalToken && (querySecret === expectedInternalToken || headerToken === expectedInternalToken));
+
+    if (!isAuthorized) {
+        return res.status(403).json({ message: "Forbidden" });
+    }
+
     res.json({ status, lastRun, lastError });
 };
 

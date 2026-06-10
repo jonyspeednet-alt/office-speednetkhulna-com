@@ -12,7 +12,7 @@ async function generateReconciliationReport(reconciliation) {
     try {
         // Get partner details
         const partnerResult = await db.query(
-            'SELECT name, profit_share_pct FROM channel_partners WHERE id = $1',
+            'SELECT reseller_name AS name, profit_share_percentage AS profit_share_pct FROM resellers WHERE id = $1',
             [reconciliation.reseller_id]
         );
 
