@@ -95,12 +95,14 @@ const listResellers = async (req, res) => {
         COALESCE(r.previous_month_due,0) AS due_amount,
         r.next_pay_date,
         COALESCE(r.status, 'active') AS status,
-        (
-          SELECT COUNT(*)::int
-          FROM bandwidth_requests br
-          WHERE br.reseller_id = r.id AND COALESCE(br.admin_status, 'pending') = 'pending'
-        ) AS pending_requests
+        COALESCE(br_counts.cnt, 0)::int AS pending_requests
       FROM resellers r
+      LEFT JOIN (
+        SELECT reseller_id, COUNT(*)::int AS cnt
+        FROM bandwidth_requests
+        WHERE COALESCE(admin_status, 'pending') = 'pending'
+        GROUP BY reseller_id
+      ) br_counts ON br_counts.reseller_id = r.id
       ${where}
       ORDER BY r.id DESC`,
       params,
