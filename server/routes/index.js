@@ -2,6 +2,9 @@
 const express = require('express');
 const router = express.Router();
 
+// ── Public (no auth) ────────────────────────────────────────
+router.use('/public', require('./publicRoutes'));
+
 // ── Auth ────────────────────────────────────────────────────
 router.use('/auth', require('./auth'));
 

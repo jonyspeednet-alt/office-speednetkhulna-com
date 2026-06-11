@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo, memo } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { getResellers } from '../services/resellerService';
 
@@ -41,7 +41,8 @@ const getVisibleSheetColumns = (headers, rows) => {
   return columns;
 };
 
-const CorporateStyles = () => (
+// Memoized: CSS string is constant, no need to re-render
+const CorporateStyles = memo(() => (
   <style>{`
     .corporate-page {
       background-color: #f8fafc;
@@ -219,7 +220,7 @@ const CorporateStyles = () => (
       box-shadow: 0 8px 16px rgba(37, 99, 235, 0.25);
     }
   `}</style>
-);
+));
 
 const ResellerList = () => {
   const navigate = useNavigate();
@@ -273,15 +274,19 @@ const ResellerList = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isSheetTab, activeTab]);
 
-  const filteredRows = isSheetTab
-    ? rows.filter((row) => {
-        const term = normalize(search).trim();
-        if (!term) return true;
-        return getRowText(row).includes(term);
-      })
-    : rows.filter((row) => normalizePartnerType(row?.partner_type) === activeTab);
+  const filteredRows = useMemo(() => {
+    if (isSheetTab) {
+      const term = normalize(search).trim();
+      if (!term) return rows;
+      return rows.filter((row) => getRowText(row).includes(term));
+    }
+    return rows.filter((row) => normalizePartnerType(row?.partner_type) === activeTab);
+  }, [rows, isSheetTab, search, activeTab]);
 
-  const visibleSheetColumns = isSheetTab ? getVisibleSheetColumns(sheetMeta.headers, filteredRows) : [];
+  const visibleSheetColumns = useMemo(
+    () => (isSheetTab ? getVisibleSheetColumns(sheetMeta.headers, filteredRows) : []),
+    [isSheetTab, sheetMeta.headers, filteredRows],
+  );
 
   return (
     <div className="container-fluid py-5 corporate-page">

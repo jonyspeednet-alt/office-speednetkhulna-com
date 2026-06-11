@@ -4,6 +4,7 @@ import { Modal } from 'react-bootstrap';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import Swal from 'sweetalert2';
 import ImageWithFallback from '../components/ImageWithFallback';
+import EmployeeQRModal from '../components/EmployeeQRModal';
 import { getEmployees, getDepartments, getNextEmployeeId, addEmployee, toggleEmployeeStatus } from '../services/employeeService';
 import { t } from '../i18n';
 import '../styles/AdminDashboard.css';
@@ -31,6 +32,7 @@ const Employees = () => {
   }, [filters.search]);
 
   const [showModal, setShowModal] = useState(false);
+  const [qrEmployee, setQrEmployee] = useState(null);
   const [generatedId, setGeneratedId] = useState(t('employees.generating'));
   const [formData, setFormData] = useState({ role: 'Staff', blood_group: '', emergency_phone: '', present_address: '', permanent_address: '', nid_number: '' });
 
@@ -241,6 +243,15 @@ const Employees = () => {
                         <Link title={t('employees.viewProfile')} to={`/profile/${user.id}`}>
                           <i className="fas fa-eye"></i>
                         </Link>
+                        {user.employee_id && (
+                          <button
+                            title="QR Code / ID Card"
+                            onClick={() => setQrEmployee(user)}
+                            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '5px 7px', borderRadius: 7, color: '#6366f1', fontSize: 15, transition: 'all 0.2s' }}
+                          >
+                            <i className="fas fa-qrcode"></i>
+                          </button>
+                        )}
                         {(isSelf || isAdminUser) && (
                           <Link title={t('employees.editProfile')} to={`/edit-employee/${user.id}`} className="edit">
                             <i className="fas fa-user-edit"></i>
@@ -265,6 +276,12 @@ const Employees = () => {
           </table>
         </div>
       </section>
+
+      <EmployeeQRModal
+        show={Boolean(qrEmployee)}
+        onHide={() => setQrEmployee(null)}
+        employee={qrEmployee}
+      />
 
       <Modal show={showModal} onHide={() => setShowModal(false)} size="lg" centered className="emp-modal">
         <Modal.Header closeButton className="border-0 pt-4 px-4 bg-white rounded-top-4">
