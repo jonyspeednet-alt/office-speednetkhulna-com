@@ -16,19 +16,19 @@ const generateID = async () => {
   const prefix = 'SNKHL-';
   const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
   const numbers = '23456789';
-  let exists = true;
-  let finalID = '';
-  while (exists) {
+  const combinedChars = letters + numbers;
+  const MAX_ATTEMPTS = 20;
+
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const digitPart = numbers.charAt(Math.floor(Math.random() * numbers.length));
     let randomPart = '';
-    const combinedChars = letters + numbers;
     for (let i = 0; i < 3; i++) randomPart += combinedChars.charAt(Math.floor(Math.random() * combinedChars.length));
     const mixed = (digitPart + randomPart).split('').sort(() => 0.5 - Math.random()).join('');
-    finalID = prefix + mixed;
-    const res = await pool.query('SELECT id FROM users WHERE employee_id = $1', [finalID]);
-    if (res.rows.length === 0) exists = false;
+    const candidateID = prefix + mixed;
+    const res = await pool.query('SELECT id FROM users WHERE employee_id = $1', [candidateID]);
+    if (res.rows.length === 0) return candidateID;
   }
-  return finalID;
+  throw new Error('Failed to generate unique employee ID after maximum attempts');
 };
 
 const getNextEmployeeId = async (req, res) => {
@@ -45,7 +45,7 @@ const getEmployees = async (req, res) => {
     if (search) { conditions.push(`(full_name ILIKE $${params.length + 1} OR employee_id ILIKE $${params.length + 1})`); params.push(`%${search}%`); }
     if (dept && dept.trim() !== '') { conditions.push(`department = $${params.length + 1}`); params.push(dept); }
     if (conditions.length > 0) query += ' WHERE ' + conditions.join(' AND ');
-    query += ' ORDER BY id DESC';
+    query += ' ORDER BY id DESC LIMIT 500';
     const result = await pool.query(query, params);
     const currentUserId = Number(req.user?.id || 0);
     const employees = result.rows.map(user => {

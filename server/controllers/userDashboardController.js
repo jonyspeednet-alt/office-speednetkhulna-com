@@ -10,26 +10,27 @@ const getUserDashboardData = async (req, res) => {
     const userId = req.user.id;
     const currentYear = new Date().getFullYear();
 
-    // Fetch user's weekly off day
-    const userRes = await pool.query('SELECT weekly_off FROM users WHERE id = $1', [userId]);
+    // Fetch user info and entitlements in parallel
+    const [userRes, entRes] = await Promise.all([
+      pool.query('SELECT weekly_off FROM users WHERE id = $1', [userId]),
+      pool.query(
+        `SELECT lt.name, le.total_days
+         FROM leave_entitlements le
+         JOIN leave_types lt ON le.leave_type_id = lt.id
+         WHERE le.user_id = $1 AND le.year = $2`,
+        [userId, currentYear],
+      ),
+    ]);
+
     const weeklyOff = userRes.rows[0]?.weekly_off || 'Friday';
-
-    // Fetch yearly quota usage
     const quotaUsage = await getYearlyQuota(pool, userId, currentYear, weeklyOff);
-
-    // Fetch leave entitlements for the current year
-    const entRes = await pool.query(
-      'SELECT lt.name, le.total_days FROM leave_entitlements le JOIN leave_types lt ON le.leave_type_id = lt.id WHERE le.user_id = $1 AND le.year = $2',
-      [userId, currentYear]
-    );
 
     const entitlements = {};
     entRes.rows.forEach(row => {
       entitlements[row.name] = parseFloat(row.total_days);
     });
 
-    // --- Missing Logic from PHP: Leave Planner Overview ---
-    // Calculate dates for Previous, Current, and Next month
+    // Leave Planner Overview: previous, current, next month
     const date = new Date();
     const months = [
       { key: 'prev', d: new Date(date.getFullYear(), date.getMonth() - 1, 1) },
@@ -37,31 +38,35 @@ const getUserDashboardData = async (req, res) => {
       { key: 'next', d: new Date(date.getFullYear(), date.getMonth() + 1, 1) }
     ];
 
+    // Single query covering all 3 months instead of 3 sequential queries
+    const rangeStart = months[0].d.toISOString().slice(0, 10);
+    const rangeEnd   = new Date(date.getFullYear(), date.getMonth() + 2, 1).toISOString().slice(0, 10);
+
+    const planRes = await pool.query(
+      `SELECT
+         TO_CHAR(start_date, 'YYYY-MM') AS ym,
+         SUM(CASE WHEN leave_type_id = 3 THEN 0.5
+                  ELSE DATE_PART('day', end_date::timestamp - start_date::timestamp) + 1
+             END) AS total_days
+       FROM leave_requests
+       WHERE user_id = $1
+         AND status = 'Approved'
+         AND start_date >= $2::date
+         AND start_date <  $3::date
+       GROUP BY TO_CHAR(start_date, 'YYYY-MM')`,
+      [userId, rangeStart, rangeEnd],
+    );
+
+    const spentByMonth = {};
+    for (const row of planRes.rows) spentByMonth[row.ym] = parseFloat(row.total_days || 0);
+
     const plannerData = {};
-
-    // Loop through months and fetch approved leave count
     for (const m of months) {
-      const yearMonth = m.d.toISOString().slice(0, 7); // YYYY-MM
-      const monthName = m.d.toLocaleString('en-US', { month: 'long', year: 'numeric' });
-
-      // Query to sum up leave days for that specific month
-      // Note: This is a simplified count. For exact "Clean Days" logic like PHP, 
-      // you might need a more complex DB function or JS calculation loop.
-      const planQuery = `
-        SELECT SUM(
-          CASE 
-            WHEN leave_type_id = 3 THEN 0.5 
-            ELSE (DATE_PART('day', end_date::timestamp - start_date::timestamp) + 1) 
-          END
-        ) as total_days
-        FROM leave_requests 
-        WHERE user_id = $1 
-        AND status = 'Approved' 
-        AND TO_CHAR(start_date, 'YYYY-MM') = $2
-      `;
-      
-      const planRes = await pool.query(planQuery, [userId, yearMonth]);
-      plannerData[m.key] = { month_name: monthName, spent: parseFloat(planRes.rows[0].total_days || 0) };
+      const ym = m.d.toISOString().slice(0, 7);
+      plannerData[m.key] = {
+        month_name: m.d.toLocaleString('en-US', { month: 'long', year: 'numeric' }),
+        spent: spentByMonth[ym] || 0,
+      };
     }
 
     res.json({ quotaUsage, entitlements, plannerData });
