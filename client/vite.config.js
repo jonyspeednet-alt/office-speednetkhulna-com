@@ -32,9 +32,11 @@ export default defineConfig({
       output: {
         manualChunks: {
           vendor: ['react', 'react-dom', 'react-router-dom', '@tanstack/react-query'],
-          // FIX: added @fullcalendar/timegrid and @fullcalendar/interaction to calendar chunk
           calendar: ['@fullcalendar/react', '@fullcalendar/daygrid', '@fullcalendar/timegrid', '@fullcalendar/interaction'],
-          utils: ['axios', 'moment', 'html2canvas']
+          charts: ['chart.js', 'react-chartjs-2'],
+          xlsx: ['xlsx'],
+          ui: ['sweetalert2', 'react-hot-toast', 'react-bootstrap', 'bootstrap'],
+          utils: ['axios', 'moment', 'html2canvas'],
         }
       }
     }

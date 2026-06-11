@@ -45,6 +45,7 @@ const InternetRegistration = lazy(() => import("./pages/InternetRegistration"));
 const FreeInternetIds = lazy(() => import("./pages/FreeInternetIds"));
 const CreatePO = lazy(() => import("./pages/CreatePO"));
 const ViewPOs = lazy(() => import("./pages/ViewPOs"));
+const EmployeePublicProfile = lazy(() => import("./pages/EmployeePublicProfile"));
 
 const LoadingSpinner = () => (
   <div className="d-flex justify-content-center align-items-center vh-100">
@@ -67,42 +68,42 @@ const UnderConstruction = () => (
   </div>
 );
 
-const routeElementByKey = {
-  Dashboard: <Dashboard />,
-  AdminDashboard: <AdminDashboard />,
-  Employees: <Employees />,
-  EditEmployee: <EditEmployee />,
-  MyLeaves: <MyLeaves />,
-  ManageLeaves: <ManageLeaves />,
-  ManageEntitlements: <ManageEntitlements />,
-  ManageMenus: <ManageMenus />,
-  ManagePermissions: <ManagePermissions />,
-  Profile: <Profile />,
-  PhoneDirectory: <PhoneDirectory />,
-  LeaveReport: <LeaveReport />,
-  UserDashboard: <UserDashboard />,
-  ApprovalLetter: <ApprovalLetter />,
-  ApplyLeave: <ApplyLeave />,
-  LeaveCalendar: <LeaveCalendar />,
-  ResellerStatusNoc: <ResellerStatusNoc />,
-  ResellerList: <ResellerList />,
-  ResellerProfile: <ResellerProfile />,
-  TasksEngineer: <TasksEngineer />,
-  BillingLogs: <BillingLogs />,
-  RequestBw: <RequestBw />,
-  RequestsAdmin: <RequestsAdmin />,
-  MonthlySummary: <MonthlySummary />,
-  Invoice: <Invoice />,
-  ViewStaticInvoice: <ViewStaticInvoice />,
-  AddReseller: <AddReseller />,
-  SystemLogs: <SystemLogs />,
-  OfficeWorkTracker: <OfficeWorkTracker />,
-  AssetManagement: <AssetManagement />,
-  InternetRegistration: <InternetRegistration />,
-  FreeInternetIds: <FreeInternetIds />,
-  CreatePO: <CreatePO />,
-  ViewPOs: <ViewPOs />,
-  UnderConstruction: <UnderConstruction />,
+const routeComponentByKey = {
+  Dashboard,
+  AdminDashboard,
+  Employees,
+  EditEmployee,
+  MyLeaves,
+  ManageLeaves,
+  ManageEntitlements,
+  ManageMenus,
+  ManagePermissions,
+  Profile,
+  PhoneDirectory,
+  LeaveReport,
+  UserDashboard,
+  ApprovalLetter,
+  ApplyLeave,
+  LeaveCalendar,
+  ResellerStatusNoc,
+  ResellerList,
+  ResellerProfile,
+  TasksEngineer,
+  BillingLogs,
+  RequestBw,
+  RequestsAdmin,
+  MonthlySummary,
+  Invoice,
+  ViewStaticInvoice,
+  AddReseller,
+  SystemLogs,
+  OfficeWorkTracker,
+  AssetManagement,
+  InternetRegistration,
+  FreeInternetIds,
+  CreatePO,
+  ViewPOs,
+  UnderConstruction,
 };
 
 function App() {
@@ -116,15 +117,19 @@ function App() {
             <Route path="/login" element={<Login />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/logout" element={<Logout />} />
+            <Route path="/employee/:employee_id" element={<EmployeePublicProfile />} />
             <Route element={<PrivateRoute />}>
               <Route element={<Layout />}>
-                {protectedRouteConfig.map((r) => (
-                  <Route
-                    key={r.path}
-                    path={r.path}
-                    element={routeElementByKey[r.key]}
-                  />
-                ))}
+                {protectedRouteConfig.map((r) => {
+                  const Component = routeComponentByKey[r.key];
+                  return (
+                    <Route
+                      key={r.path}
+                      path={r.path}
+                      element={Component ? <Component /> : <UnderConstruction />}
+                    />
+                  );
+                })}
               </Route>
             </Route>
 
