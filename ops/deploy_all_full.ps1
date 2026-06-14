@@ -1,7 +1,7 @@
 param(
   [string]$Server = 'speeuvmq@[REDACTED]',
   [int]$Port = ${SSH_PORT},
-  [string]$Password = '[REDACTED]',
+  [string]$Password = $null,
   [string]$RemoteRoot = '/home/speeuvmq/office_app',
   [switch]$SkipNpmInstall,
   [switch]$SkipFrontendBuild,
@@ -14,6 +14,35 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# ── Load deploy config from ops/deploy.env (gitignored) ──
+$script:SshHostkey = '""'
+$script:WhatsAppApiKey = '""'
+$deployConfigPath = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'deploy.env'
+if (Test-Path $deployConfigPath) {
+  Get-Content $deployConfigPath | ForEach-Object {
+    $line = $_ -replace '#.*','' -replace '^\s+','' -replace '\s+$',''
+    if ($line -match '^([A-Z_]+)=(.*)$') {
+      $key = $Matches[1]
+      $val = $Matches[2]
+      switch ($key) {
+        'SSH_SERVER'    { $script:SshServer = $val }
+        'SSH_PORT'      { $script:SshPort = $val }
+        'SSH_PASSWORD'  { if (-not $Password) { $script:Password = $val } }
+        'SSH_HOSTKEY'   { $script:SshHostkey = $val }
+        'WHATSAPP_WORKER_API_KEY' { $script:WhatsAppApiKey = $val }
+      }
+    }
+  }
+  # Apply config values to parameters (only if parameter was not explicitly passed)
+  if ($script:SshServer)   { $Server = $script:SshServer }
+  if ($script:SshPort)     { $Port = [int]$script:SshPort }
+  Write-Host "[Config] Loaded deploy config from $deployConfigPath"
+} elseif (-not $Password) {
+  Write-Warning "No deploy.env found at $deployConfigPath and -Password not provided. Some operations may fail."
+}
+# Fall back to config-loaded password if param was not explicitly passed
+if (-not $Password -and $script:Password) { $Password = $script:Password }
 
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $clientDir = Join-Path $root 'client'
@@ -54,7 +83,7 @@ WHATSAPP_GROUP_NOTIFICATIONS_ENABLED=true
 WHATSAPP_GROUP_NAME=Speed Net | Leave Updates
 WHATSAPP_APPROVAL_BASE_URL=https://office.speednetkhulna.com
 WHATSAPP_WORKER_BASE_URL=http://203.0.113.2:4010
-WHATSAPP_WORKER_API_KEY=${WA_API_KEY}
+WHATSAPP_WORKER_API_KEY=$WhatsAppApiKey
 WHATSAPP_WORKER_PULL_MODE=true
 # Set this only if Chrome/Chromium exists on the host.
 # PUPPETEER_EXECUTABLE_PATH=/usr/bin/google-chrome-stable
@@ -75,7 +104,7 @@ function Invoke-Remote([string]$cmd) {
   $cmd = $cmd -replace "`r", ""
   $oldEAP = $ErrorActionPreference
   $ErrorActionPreference = 'SilentlyContinue'
-  $output = & $plink -batch -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" -ssh -P $Port -pw $Password $Server $cmd 2>&1
+  $output = & $plink -batch -hostkey "$SshHostkey" -ssh -P $Port -pw $Password $Server $cmd 2>&1
   $ErrorActionPreference = $oldEAP
   if ($LASTEXITCODE -ne 0) {
     $txt = ($output | Out-String).Trim()
@@ -387,7 +416,7 @@ Invoke-Remote "grep -q '^WHATSAPP_GROUP_NOTIFICATIONS_ENABLED=' $remoteEnvPath |
 Invoke-Remote "grep -q '^WHATSAPP_GROUP_NAME=' $remoteEnvPath || echo 'WHATSAPP_GROUP_NAME=Speed Net | Leave Updates' >> $remoteEnvPath"
 Invoke-Remote "grep -q '^WHATSAPP_APPROVAL_BASE_URL=' $remoteEnvPath || echo 'WHATSAPP_APPROVAL_BASE_URL=https://office.speednetkhulna.com' >> $remoteEnvPath"
 Invoke-Remote "grep -q '^WHATSAPP_WORKER_BASE_URL=' $remoteEnvPath || echo 'WHATSAPP_WORKER_BASE_URL=http://203.0.113.2:4010' >> $remoteEnvPath"
-Invoke-Remote "grep -q '^WHATSAPP_WORKER_API_KEY=' $remoteEnvPath || echo 'WHATSAPP_WORKER_API_KEY=${WA_API_KEY}' >> $remoteEnvPath"
+Invoke-Remote "grep -q '^WHATSAPP_WORKER_API_KEY=' $remoteEnvPath || echo 'WHATSAPP_WORKER_API_KEY=$WhatsAppApiKey' >> $remoteEnvPath"
 Invoke-Remote "grep -q '^WHATSAPP_WORKER_PULL_MODE=' $remoteEnvPath || echo 'WHATSAPP_WORKER_PULL_MODE=true' >> $remoteEnvPath"
 Invoke-Remote "grep -q '^PUPPETEER_EXECUTABLE_PATH=' $remoteEnvPath || true"
 
@@ -412,7 +441,7 @@ if ($shouldDeployFrontend) {
   if ($LASTEXITCODE -ne 0) { throw 'Failed to create frontend bundle.' }
 
   Write-Host "Uploading frontend archive..."
-  & $pscp -batch -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" -P $Port -pw $Password $frontendBundlePath "${Server}:$remoteTmp/frontend_bundle.tgz"
+  & $pscp -batch -hostkey "$SshHostkey" -P $Port -pw $Password $frontendBundlePath "${Server}:$remoteTmp/frontend_bundle.tgz"
   if ($LASTEXITCODE -ne 0) { throw 'Failed to upload frontend bundle' }
 
   Write-Host "Extracting frontend on remote server..."
@@ -432,7 +461,7 @@ if ($shouldDeployFrontend) {
 
 Write-Host '[7/14] Uploading + extracting backend...'
 if ($shouldDeployBackend) {
-  & $pscp -batch -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" -P $Port -pw $Password $bundlePath "${Server}:$remoteTmp/server_bundle.tgz"
+  & $pscp -batch -hostkey "$SshHostkey" -P $Port -pw $Password $bundlePath "${Server}:$remoteTmp/server_bundle.tgz"
   if ($LASTEXITCODE -ne 0) { throw 'Failed to upload backend bundle' }
   Invoke-Remote "cd $RemoteRoot && tar --warning=no-unknown-keyword -xzf $remoteTmp/server_bundle.tgz --no-same-owner --no-same-permissions --no-overwrite-dir && rm -f $remoteTmp/server_bundle.tgz"
   Invoke-Remote "find $RemoteRoot/server -type d -exec chmod u+rwx {} \; && find $RemoteRoot/server -type f -exec chmod u+rw {} \;"
@@ -524,7 +553,7 @@ if ($shouldDeployBrowser) {
 
   Write-Host '[9.2/14] Uploading Linux Chrome bundle...'
   Invoke-Remote "mkdir -p $browserRemoteRoot"
-  & $pscp -batch -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" -P $Port -pw $Password $browserBundlePath "${Server}:$browserRemoteRoot/browser_bundle.tgz"
+  & $pscp -batch -hostkey "$SshHostkey" -P $Port -pw $Password $browserBundlePath "${Server}:$browserRemoteRoot/browser_bundle.tgz"
   if ($LASTEXITCODE -ne 0) { throw 'Failed to upload browser bundle' }
   Invoke-Remote "rm -rf $browserRemoteExtract && mkdir -p $browserRemoteExtract && tar --warning=no-unknown-keyword -xzf $browserRemoteRoot/browser_bundle.tgz -C $browserRemoteExtract --no-same-owner --no-same-permissions --no-overwrite-dir && rm -f $browserRemoteRoot/browser_bundle.tgz"
   Invoke-Remote "chmod +x $browserRemoteExecutable"
@@ -553,7 +582,7 @@ if ($shouldDeployBrowser) {
     if ($LASTEXITCODE -ne 0) {
       throw 'Failed to create browser libs bundle.'
     }
-    & $pscp -batch -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" -P $Port -pw $Password $browserLibBundlePath "${Server}:$browserRemoteRoot/browser_libs.tgz"
+    & $pscp -batch -hostkey "$SshHostkey" -P $Port -pw $Password $browserLibBundlePath "${Server}:$browserRemoteRoot/browser_libs.tgz"
     if ($LASTEXITCODE -ne 0) { throw 'Failed to upload browser libs bundle' }
     Invoke-Remote "rm -rf $browserRemoteLibs && mkdir -p $browserRemoteLibs && tar --warning=no-unknown-keyword -xzf $browserRemoteRoot/browser_libs.tgz -C $browserRemoteLibs --no-same-owner --no-same-permissions --no-overwrite-dir && rm -f $browserRemoteRoot/browser_libs.tgz"
     Invoke-Remote "if ! grep -q '^WHATSAPP_LD_LIBRARY_PATH=' $remoteEnvPath; then echo 'WHATSAPP_LD_LIBRARY_PATH=$browserRemoteLibs/at-spi2-atk:$browserRemoteLibs/at-spi2-core' >> $remoteEnvPath; else sed -i 's#^WHATSAPP_LD_LIBRARY_PATH=.*#WHATSAPP_LD_LIBRARY_PATH=$browserRemoteLibs/at-spi2-atk:$browserRemoteLibs/at-spi2-core#' $remoteEnvPath; fi"
@@ -848,7 +877,7 @@ if ($shouldDeployScripts) {
   if ($LASTEXITCODE -ne 0) { throw 'Failed to create scripts bundle.' }
 
   Write-Host "Uploading scripts archive..."
-  & $pscp -batch -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" -P $Port -pw $Password $scriptsBundlePath "${Server}:$remoteTmp/scripts_bundle.tgz"
+  & $pscp -batch -hostkey "$SshHostkey" -P $Port -pw $Password $scriptsBundlePath "${Server}:$remoteTmp/scripts_bundle.tgz"
   if ($LASTEXITCODE -ne 0) { throw 'Failed to upload scripts bundle' }
 
   Write-Host "Extracting scripts on remote server..."
