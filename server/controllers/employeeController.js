@@ -47,10 +47,8 @@ const getEmployees = async (req, res) => {
     if (conditions.length > 0) query += ' WHERE ' + conditions.join(' AND ');
     query += ' ORDER BY id DESC LIMIT 500';
     const result = await pool.query(query, params);
-    const currentUserId = Number(req.user?.id || 0);
     const employees = result.rows.map(user => {
       const { password, ...userInfo } = user;
-      if (Number(userInfo.id) !== currentUserId) userInfo.employee_id = null;
       return userInfo;
     });
     res.json(employees);

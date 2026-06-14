@@ -301,7 +301,7 @@ const Invoice = () => {
     );
   }
 
-  const { reseller, bill, items = [], total_paid = 0, total_discount = 0, payments = [], discounts = [] } = data;
+  const { reseller, bill, items = [], total_paid = 0, total_discount = 0, total_product_charges = 0, payments = [], discounts = [] } = data;
 
   const dynamicTotal = Array.isArray(items) ? items.reduce((sum, row) => sum + Number(row?.total || 0), 0) : 0;
   const totalAmount = parseFloat(bill?.final_amount ?? (dynamicTotal > 0 ? dynamicTotal : (reseller?.projected_bill ?? 0)));
@@ -312,7 +312,7 @@ const Invoice = () => {
   const adj = parseFloat(bill?.adjustment ?? 0);
   const adjNote = bill?.adjustment_note ?? '';
   const prevDue = parseFloat(bill?.previous_due ?? reseller?.due_amount ?? 0);
-  const netPayable = prevDue + totalAmount + adj - total_paid - total_discount;
+  const netPayable = prevDue + totalAmount + adj + total_product_charges - total_paid - total_discount;
   const netPayableRounded = Number(netPayable.toFixed(2));
   const hasLegacyAdjustment = Math.abs(adj) > 0.0001;
 

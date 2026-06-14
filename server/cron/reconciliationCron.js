@@ -2,6 +2,12 @@ const cron = require('node-cron');
 const db = require('../utilities/db');
 
 function startReconciliationCron() {
+  const startupTime = new Date();
+  console.log(`=== Reconciliation Cron Registered ===`);
+  console.log(`Startup: ${startupTime.toISOString()}`);
+  console.log(`Next scheduled: 5th of each month at 09:00`);
+  console.log(`Next run: Expected on or after ${new Date(startupTime.getFullYear(), startupTime.getMonth(), 5, 9, 0).toISOString()}`);
+
   cron.schedule('0 9 5 * *', async () => {
     console.log('=== Auto-Reconciliation Cron Job Started ===');
     console.log('Time:', new Date().toISOString());
@@ -126,7 +132,7 @@ function startReconciliationCron() {
                total_collected, total_realized, total_deferred,
                gross_commission, partner_advances, net_commission,
                reconciliation_status, initiated_by, snapshot_data
-             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', 1, $9)`,
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'draft', 1, $9)`,
             [
               reseller.id, monthStart,
               summary.total_collected, summary.total_realized, summary.total_deferred,

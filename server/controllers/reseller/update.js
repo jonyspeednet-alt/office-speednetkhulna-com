@@ -70,6 +70,7 @@ const updateReseller = async (req, res) => {
       password,
       joining_date,
       partner_type,
+      auto_finalize_bill,
     } = req.body;
 
     const normalizedStatus = (status || "").toLowerCase();
@@ -107,8 +108,6 @@ const updateReseller = async (req, res) => {
 
     const beforeResult = await pool.query(
       `SELECT r.id,
-              COALESCE(r.current_projected_bill,0)::numeric AS current_projected_bill,
-              COALESCE(r.previous_month_due,0)::numeric AS previous_month_due,
               COALESCE(r.security_deposit,0)::numeric AS security_deposit,
               COALESCE(r.otc_charge,0)::numeric AS otc_charge,
               COALESCE(r.real_ip_count,0)::int AS real_ip_count,
@@ -130,6 +129,20 @@ const updateReseller = async (req, res) => {
       return res.status(404).json({ message: "Reseller not found" });
     }
     const before = beforeResult.rows[0];
+    // Compute before values from dynamic functions (stale columns dropped)
+    const curYm = getDhakaMonthYm();
+    try {
+      const beforeVals = await pool.query(
+        `SELECT fn_reseller_previous_due($1, $2::date) AS due_before,
+                COALESCE((SELECT amount FROM monthly_bills WHERE reseller_id = $1 AND bill_month = $2::date), 0) AS projected_before`,
+        [id, `${curYm}-01`],
+      );
+      before.previous_month_due = Number(beforeVals.rows[0]?.due_before || 0);
+      before.current_projected_bill = Number(beforeVals.rows[0]?.projected_before || 0);
+    } catch (e) {
+      before.previous_month_due = 0;
+      before.current_projected_bill = 0;
+    }
 
     const newPasswordRaw = String(password || "").trim();
     let newHashedPassword = null;
@@ -167,12 +180,6 @@ const updateReseller = async (req, res) => {
       req.body.rate_cdn !== undefined ? parseAmount(rate_cdn, 0) : null,
       req.body.rate_bcdn !== undefined ? parseAmount(rate_bcdn, 0) : null,
       req.body.rate_nttn !== undefined ? parseAmount(rate_nttn, 0) : null,
-      shouldZeroProjectedBill
-        ? 0
-        : req.body.monthly_rate !== undefined
-          ? parseAmount(monthly_rate, 0)
-          : null,
-      req.body.due_amount !== undefined ? parseAmount(due_amount, 0) : null,
       next_pay_date || null,
       req.body.security_deposit !== undefined
         ? parseAmount(security_deposit, 0)
@@ -214,20 +221,16 @@ const updateReseller = async (req, res) => {
           rate_cdn = COALESCE($23, rate_cdn),
           rate_bcdn = COALESCE($24, rate_bcdn),
           rate_nttn = COALESCE($25, rate_nttn),
-          current_projected_bill = COALESCE($26, current_projected_bill),
-          previous_month_due = COALESCE($27, previous_month_due),
-          next_pay_date = COALESCE($28, next_pay_date),
-          security_deposit = COALESCE($29, security_deposit),
-          otc_charge = COALESCE($30, otc_charge),
-          real_ip_count = COALESCE($31, real_ip_count),
-          real_ip_price = COALESCE($32, real_ip_price),
-          password = COALESCE($33, password),
-          joining_date = COALESCE($34::date, joining_date),
+          next_pay_date = COALESCE($26, next_pay_date),
+          security_deposit = COALESCE($27, security_deposit),
+          otc_charge = COALESCE($28, otc_charge),
+          real_ip_count = COALESCE($29, real_ip_count),
+          real_ip_price = COALESCE($30, real_ip_price),
+          password = COALESCE($31, password),
+          joining_date = COALESCE($32::date, joining_date),
           last_activity_date = NOW()
-        WHERE id = $35
+        WHERE id = $33
         RETURNING id,
-                  COALESCE(current_projected_bill,0)::numeric AS current_projected_bill,
-                  COALESCE(previous_month_due,0)::numeric AS previous_month_due,
                   COALESCE(security_deposit,0)::numeric AS security_deposit,
                   COALESCE(otc_charge,0)::numeric AS otc_charge,
                   COALESCE(real_ip_count,0)::int AS real_ip_count,
@@ -265,19 +268,15 @@ const updateReseller = async (req, res) => {
           rate_cdn = COALESCE($23, rate_cdn),
           rate_bcdn = COALESCE($24, rate_bcdn),
           rate_nttn = COALESCE($25, rate_nttn),
-          current_projected_bill = COALESCE($26, current_projected_bill),
-          previous_month_due = COALESCE($27, previous_month_due),
-          next_pay_date = COALESCE($28, next_pay_date),
-          security_deposit = COALESCE($29, security_deposit),
-          otc_charge = COALESCE($30, otc_charge),
-          real_ip_count = COALESCE($31, real_ip_count),
-          real_ip_price = COALESCE($32, real_ip_price),
-          password = COALESCE($33, password),
+          next_pay_date = COALESCE($26, next_pay_date),
+          security_deposit = COALESCE($27, security_deposit),
+          otc_charge = COALESCE($28, otc_charge),
+          real_ip_count = COALESCE($29, real_ip_count),
+          real_ip_price = COALESCE($30, real_ip_price),
+          password = COALESCE($31, password),
           last_activity_date = NOW()
-        WHERE id = $34
+        WHERE id = $32
         RETURNING id,
-                  COALESCE(current_projected_bill,0)::numeric AS current_projected_bill,
-                  COALESCE(previous_month_due,0)::numeric AS previous_month_due,
                   COALESCE(security_deposit,0)::numeric AS security_deposit,
                   COALESCE(otc_charge,0)::numeric AS otc_charge,
                   COALESCE(real_ip_count,0)::int AS real_ip_count,
@@ -407,8 +406,6 @@ const updateReseller = async (req, res) => {
 
     const finalAfterResult = await pool.query(
       `SELECT r.id,
-              COALESCE(r.current_projected_bill,0)::numeric AS current_projected_bill,
-              COALESCE(r.previous_month_due,0)::numeric AS previous_month_due,
               COALESCE(r.security_deposit,0)::numeric AS security_deposit,
               COALESCE(r.otc_charge,0)::numeric AS otc_charge,
               COALESCE(r.real_ip_count,0)::int AS real_ip_count,
@@ -427,6 +424,19 @@ const updateReseller = async (req, res) => {
       [id],
     );
     const finalAfter = finalAfterResult.rows[0] || after;
+    // Compute dynamic financial values (stale columns dropped)
+    try {
+      const afterVals = await pool.query(
+        `SELECT fn_reseller_previous_due($1, $2::date) AS due_before,
+                COALESCE((SELECT amount FROM monthly_bills WHERE reseller_id = $1 AND bill_month = $2::date), 0) AS projected_before`,
+        [id, `${curYm}-01`],
+      );
+      finalAfter.current_projected_bill = Number(afterVals.rows[0]?.projected_before || 0);
+      finalAfter.previous_month_due = Number(afterVals.rows[0]?.due_before || 0);
+    } catch (e) {
+      finalAfter.current_projected_bill = 0;
+      finalAfter.previous_month_due = 0;
+    }
 
     for (const field of watchedFields) {
       const oldVal = parseAmount(before[field], 0);
@@ -464,6 +474,13 @@ const updateReseller = async (req, res) => {
         note: "Reseller financial fields updated",
         request_payload: req.body || {},
       });
+    }
+
+    if (req.body.auto_finalize_bill !== undefined) {
+      await pool.query(
+        `UPDATE resellers SET auto_finalize_bill = $1 WHERE id = $2`,
+        [auto_finalize_bill === true || auto_finalize_bill === 'true', id],
+      );
     }
 
     if (typeof invalidateMonthlySummaryCache === "function") {

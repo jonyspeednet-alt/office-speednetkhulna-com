@@ -241,6 +241,15 @@ const toDateOnlyString = (value) => {
   return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, "0")}-${String(parsed.getDate()).padStart(2, "0")}`;
 };
 
+// Shared SQL expression to derive a canonical log_type from billing_logs.
+// Uses to_jsonb for safe JSON access; falls back to change_desc heuristics
+// for legacy records created before the log_type column existed.
+// Once migration 20260613 has been applied (log_type NOT NULL + backfilled),
+// this can be simplified to just: log_type
+const LOG_TYPE_EXPR = () => `COALESCE(to_jsonb(billing_logs)->>'log_type', CASE WHEN LOWER(COALESCE(change_desc,'')) LIKE 'discount:%' THEN 'discount' WHEN COALESCE(transaction_amount,0) > 0 THEN 'payment' ELSE 'adjustment' END)`;
+
+const LOG_TYPE_EXPR_SIMPLE = () => `COALESCE(log_type, CASE WHEN LOWER(COALESCE(change_desc,'')) LIKE 'discount:%' THEN 'discount' WHEN COALESCE(transaction_amount,0) > 0 THEN 'payment' ELSE 'adjustment' END)`;
+
 const monthInfo = (monthStr) => {
   const y = Number(String(monthStr).slice(0, 4));
   const m = Number(String(monthStr).slice(5, 7));
@@ -282,6 +291,8 @@ const getStartOfMonth = (y, m) => new Date(y, m - 1, 1, 0, 0, 0, 0);
 const getEndOfMonth = (y, m) => new Date(y, m, 0, 23, 59, 59, 999);
 
 module.exports = {
+  LOG_TYPE_EXPR,
+  LOG_TYPE_EXPR_SIMPLE,
   normalizeRole,
   normalizePartnerType,
   normalizedPartnerTypeSql,

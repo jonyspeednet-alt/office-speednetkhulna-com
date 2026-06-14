@@ -5,14 +5,15 @@ const {
   isAdminRole,
   getDhakaMonthYm,
   previousMonthYm,
-  normalizedPartnerTypeSql
+  normalizedPartnerTypeSql,
+  LOG_TYPE_EXPR_SIMPLE
 } = require("./utils");
 const { initialize, joiningDateExpr, detectChannelPartnerColumns, hasChannelPartnerColumns, hasResellerPartnerTypeColumn, hasResellerOtcAppliedMonthColumn } = require("./dbSetup");
 const { calculateMonthlyBillBreakdown } = require("./service");
 const { resolvePermission } = require("../../utilities/permissionRegistry");
 
 // Avoids expensive to_jsonb() per row — just reads the column directly with a fallback
-const LOG_TYPE_EXPR = `COALESCE(log_type, CASE WHEN LOWER(COALESCE(change_desc,'')) LIKE 'discount:%' THEN 'discount' WHEN COALESCE(transaction_amount,0) > 0 THEN 'payment' ELSE 'adjustment' END)`;
+const LOG_TYPE_EXPR = LOG_TYPE_EXPR_SIMPLE();
 
 const getResellerProfileDetails = async (req, res) => {
   try {
@@ -63,13 +64,14 @@ const getResellerProfileDetails = async (req, res) => {
         COALESCE(r.nttn_type,'') AS nttn_type,
         COALESCE(r.nttn_link,'') AS nttn_link,
         COALESCE(r.connection_type,'') AS connection_type,
-        COALESCE(r.previous_month_due,0)::numeric AS previous_month_due,
-        COALESCE(r.current_projected_bill,0)::numeric AS current_projected_bill,
+        0::numeric AS previous_month_due,
+        0::numeric AS current_projected_bill,
         COALESCE(r.security_deposit,0)::numeric AS security_deposit,
         COALESCE(r.otc_charge,0)::numeric AS otc_charge,
         ${hasResellerOtcAppliedMonthColumn() ? `r.otc_charge_applied_month,` : `NULL::date AS otc_charge_applied_month,`}
         COALESCE(r.real_ip_count,0)::int AS real_ip_count,
         COALESCE(r.real_ip_price,0)::numeric AS real_ip_price,
+        r.auto_finalize_bill,
         COALESCE(
           (SELECT COUNT(*)::int FROM channel_partner_users cpu WHERE cpu.reseller_id = r.id),
           ${hasChannelPartnerColumns() ? `COALESCE(r.channel_user_count,0)` : `0`}
@@ -201,8 +203,18 @@ const getResellerProfileDetails = async (req, res) => {
     let productChargesAfterLastBill = 0;
     let netDue = 0;
     let calcTooltip = "";
-    let projectedBillCurrentMonth = Number(reseller.current_projected_bill || 0);
-    let previousDueCurrentMonth   = Number(reseller.previous_month_due     || 0);
+    let projectedBillCurrentMonth = 0;
+    let previousDueCurrentMonth   = 0;
+    // Compute previous_due dynamically (stale cache column dropped)
+    try {
+      const pdQ = await pool.query(
+        `SELECT fn_reseller_previous_due($1, $2::date) AS prev_due`,
+        [id, `${currentMonth}-01`],
+      );
+      previousDueCurrentMonth = Number(pdQ.rows[0]?.prev_due || 0);
+    } catch (e) {
+      previousDueCurrentMonth = 0;
+    }
 
     // Phase 3: one conditional query (depends on currentBill from phase 2)
     if (currentBill) {
@@ -220,18 +232,10 @@ const getResellerProfileDetails = async (req, res) => {
       productChargesAfterLastBill = Number(afterBillResult.rows[0]?.product_charges || 0);
     } else {
       try {
-        const breakdown = await calculateMonthlyBillBreakdown(id, currentMonth, reseller);
+        const breakdown = await calculateMonthlyBillBreakdown(id, currentMonth);
         projectedBillCurrentMonth = Number(breakdown.total || 0);
-        try {
-          await pool.query(
-            `UPDATE resellers SET current_projected_bill = $1, last_activity_date = NOW() WHERE id = $2`,
-            [Math.round(projectedBillCurrentMonth * 100) / 100, id],
-          );
-        } catch (syncErr) {
-          console.warn(`getResellerProfileDetails sync cache warning for reseller=${id}: ${syncErr.message}`);
-        }
       } catch (breakdownErr) {
-        projectedBillCurrentMonth = Number(reseller.current_projected_bill || 0);
+        projectedBillCurrentMonth = 0;
         console.warn(`getResellerProfileDetails breakdown fallback failed for reseller=${id}, month=${currentMonth}: ${breakdownErr.message}`);
       }
     }
