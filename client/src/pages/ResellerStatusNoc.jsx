@@ -5,27 +5,33 @@ import { getResellerStatusNoc } from '../services/resellerService';
 const bw = (val) => `${Number(val || 0)} Mbps`;
 
 const PARTNER_TABS = {
-  all: { label: 'সব', icon: 'fas fa-th-list' },
-  distribution_partner: { label: 'Distribution Partner', icon: 'fas fa-network-wired' },
-  channel_partner: { label: 'Channel Partner', icon: 'fas fa-handshake' },
-  mac_partner: { label: 'Mac Partner', icon: 'fas fa-desktop' }
+  distribution_partner: { label: 'Distribution Partner', icon: 'fas fa-network-wired', color: '#2563eb' },
+  channel_partner: { label: 'Channel Partner', icon: 'fas fa-handshake', color: '#059669' },
+  mac_partner: { label: 'Mac Partner', icon: 'fas fa-desktop', color: '#7c3aed' }
 };
+
+const TAB_STYLE = `
+  .corp-tabs { display: inline-flex; background: #fff; border-radius: 12px; padding: 4px; gap: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.04); border: 1px solid #f1f5f9; }
+  .corp-tab { padding: 8px 20px; border-radius: 8px; border: none; font-size: .85rem; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 8px; transition: all .2s ease; background: transparent; color: #64748b; }
+  .corp-tab:hover { background: #f8fafc; color: #1e293b; }
+  .corp-tab.active { background: linear-gradient(135deg,#1e40af,#2563eb); color: #fff; box-shadow: 0 4px 12px rgba(37,99,235,.3); }
+  .corp-tab .badge-count { background: #f1f5f9; color: #64748b; padding: 2px 8px; border-radius: 20px; font-size: .75rem; font-weight: 600; transition: all .2s ease; }
+  .corp-tab.active .badge-count { background: rgba(255,255,255,.2); color: #fff; }
+`;
 
 const ResellerStatusNoc = () => {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [statusView, setStatusView] = useState('active');
-  const [activeTab, setActiveTab] = useState('all');
+  const [activeTab, setActiveTab] = useState('distribution_partner');
 
   const filteredRows = useMemo(() => {
-    if (activeTab === 'all') return rows;
     return rows.filter(r => (r.partner_type || 'distribution_partner') === activeTab);
   }, [rows, activeTab]);
 
   const tabCounts = useMemo(() => {
-    const counts = { all: rows.length };
+    const counts = {};
     Object.keys(PARTNER_TABS).forEach(key => {
-      if (key === 'all') return;
       counts[key] = rows.filter(r => (r.partner_type || 'distribution_partner') === key).length;
     });
     return counts;
@@ -59,7 +65,7 @@ const ResellerStatusNoc = () => {
           <h5 className="fw-bold m-0"><i className="fas fa-list text-primary me-2" />রিসেলার ব্যান্ডউইথ স্ট্যাটাস</h5>
         </div>
 
-        <div className="px-3 pt-3 pb-2 d-flex flex-sm-row flex-column gap-2">
+        <div className="px-3 pt-3 pb-2 d-flex flex-sm-row flex-column gap-3">
           <div className="d-flex gap-2 flex-wrap align-items-center">
             <span className="text-muted small fw-bold me-1">স্ট্যাটাস:</span>
             <button
@@ -77,19 +83,22 @@ const ResellerStatusNoc = () => {
               <i className="fas fa-circle text-danger me-1" style={{ fontSize: 8 }} /> Inactive
             </button>
           </div>
-          <div className="d-flex gap-1 overflow-auto pb-1 align-items-center">
-            <span className="text-muted small fw-bold me-1">পার্টনার:</span>
-            {Object.entries(PARTNER_TABS).map(([key, tab]) => (
-              <button
-                key={key}
-                type="button"
-                className={`btn btn-sm rounded-pill px-3 ${activeTab === key ? 'btn-primary' : 'btn-outline-secondary'}`}
-                onClick={() => setActiveTab(key)}
-              >
-                <i className={`${tab.icon} me-1`} /> {tab.label}
-                <span className={`badge ms-1 rounded-pill ${activeTab === key ? 'bg-white text-primary' : 'bg-secondary bg-opacity-10 text-secondary'}`}>{tabCounts[key]}</span>
-              </button>
-            ))}
+          <style>{TAB_STYLE}</style>
+          <div className="overflow-auto pb-1">
+            <div className="corp-tabs">
+              {Object.entries(PARTNER_TABS).map(([key, tab]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`corp-tab ${activeTab === key ? 'active' : ''}`}
+                  onClick={() => setActiveTab(key)}
+                >
+                  <i className={tab.icon} />
+                  {tab.label}
+                  <span className="badge-count">{tabCounts[key]}</span>
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -114,7 +123,7 @@ const ResellerStatusNoc = () => {
               {loading ? (
                 <tr><td colSpan="11" className="text-center py-5 text-muted">লোড হচ্ছে...</td></tr>
               ) : filteredRows.length === 0 ? (
-                <tr><td colSpan="11" className="text-center py-5 text-muted">{statusView === 'inactive' ? 'কোনো inactive reseller পাওয়া যায়নি' : activeTab !== 'all' ? `এই বিভাগে কোনো রিসেলার নেই` : 'কোনো রিসেলার পাওয়া যায়নি'}</td></tr>
+                <tr><td colSpan="11" className="text-center py-5 text-muted">{statusView === 'inactive' ? 'কোনো inactive reseller পাওয়া যায়নি' : 'এই বিভাগে কোনো রিসেলার নেই'}</td></tr>
               ) : filteredRows.map((r) => (
                 <tr key={r.id}>
                   <td>
