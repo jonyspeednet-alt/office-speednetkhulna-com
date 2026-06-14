@@ -15,6 +15,7 @@ const {
   parseWholeNumber,
   getDhakaMonthYm,
   normalizedPartnerTypeSql,
+  LOG_TYPE_EXPR,
 } = require("./utils");
 const {
   initialize,
@@ -88,12 +89,12 @@ const listResellers = async (req, res) => {
         COALESCE(r.nttn_capacity,0)::numeric AS nttn_capacity,
         COALESCE(r.nttn_link, '') AS nttn_link,
         (COALESCE(r.iig_bw,0) + COALESCE(r.bdix_bw,0) + COALESCE(r.ggc_bw,0) + COALESCE(r.fna_bw,0) + COALESCE(r.cdn_bw,0) + COALESCE(r.bcdn_bw,0))::numeric AS current_bw_mbps,
-        COALESCE(r.current_projected_bill,0) AS monthly_rate,
         COALESCE(r.otc_charge,0)::numeric AS otc_charge,
         COALESCE(r.real_ip_count,0)::int AS real_ip_count,
         COALESCE(r.real_ip_price,0)::numeric AS real_ip_price,
-        COALESCE(r.previous_month_due,0) AS due_amount,
+        fn_reseller_previous_due(r.id, DATE_TRUNC('month', CURRENT_DATE)::date) AS due_amount,
         r.next_pay_date,
+        0::numeric AS monthly_rate,
         COALESCE(r.status, 'active') AS status,
         COALESCE(br_counts.cnt, 0)::int AS pending_requests
       FROM resellers r
@@ -259,8 +260,6 @@ const createReseller = async (req, res) => {
       rate.rate_cdn,
       rate.rate_bcdn,
       rate.rate_nttn,
-      Math.round(projectedBill * 100) / 100,
-      parseAmount(due_amount, 0),
       next_pay_date || null,
       String(status || "active").toLowerCase(),
       parseAmount(security_deposit, 0),
@@ -269,6 +268,7 @@ const createReseller = async (req, res) => {
       realIpPrice,
     ];
 
+    // [columns current_projected_bill, previous_month_due removed — stale caches dropped from schema]
     const ins = await client.query(
       hasResellerJoiningDateColumn()
         ? hasResellerPartnerTypeColumn() && hasResellerOtcAppliedMonthColumn()
@@ -277,13 +277,13 @@ const createReseller = async (req, res) => {
               iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, bcdn_bw, nttn_capacity,
               nttn_type, nttn_link, connection_type, latitude, longitude,
               rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_nttn,
-              current_projected_bill, previous_month_due, next_pay_date, status, security_deposit, otc_charge, real_ip_count, real_ip_price, otc_charge_applied_month, partner_type, password, joining_date, created_at, last_activity_date
+              next_pay_date, status, security_deposit, otc_charge, real_ip_count, real_ip_price, otc_charge_applied_month, partner_type, password, joining_date, created_at, last_activity_date
             ) VALUES (
               $1,$2,$3,$4,$5,
               $6,$7,$8,$9,$10,$11,$12,
               $13,$14,$15,$16,$17,
               $18,$19,$20,$21,$22,$23,$24,
-              $25,$26,$27,$28,$29,$30,$31,$32,$33::date,$34,$35,$36::date,NOW(),NOW()
+              $25,$26,$27,$28,$29,$30,$31,$32::date,$33,$34,$35::date,NOW(),NOW()
             ) RETURNING id`
           : hasResellerPartnerTypeColumn()
             ? `INSERT INTO resellers (
@@ -291,26 +291,26 @@ const createReseller = async (req, res) => {
                 iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, bcdn_bw, nttn_capacity,
                 nttn_type, nttn_link, connection_type, latitude, longitude,
                 rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_nttn,
-                current_projected_bill, previous_month_due, next_pay_date, status, security_deposit, otc_charge, real_ip_count, real_ip_price, partner_type, password, joining_date, created_at, last_activity_date
+                next_pay_date, status, security_deposit, otc_charge, real_ip_count, real_ip_price, partner_type, password, joining_date, created_at, last_activity_date
               ) VALUES (
                 $1,$2,$3,$4,$5,
                 $6,$7,$8,$9,$10,$11,$12,
                 $13,$14,$15,$16,$17,
                 $18,$19,$20,$21,$22,$23,$24,
-                $25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35::date,NOW(),NOW()
+                $25,$26,$27,$28,$29,$30,$31,$32,$33,$34::date,NOW(),NOW()
               ) RETURNING id`
             : `INSERT INTO resellers (
               user_id, reseller_name, company_name, pop_location, contact_no,
               iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, bcdn_bw, nttn_capacity,
               nttn_type, nttn_link, connection_type, latitude, longitude,
               rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_nttn,
-              current_projected_bill, previous_month_due, next_pay_date, status, security_deposit, otc_charge, real_ip_count, real_ip_price, password, joining_date, created_at, last_activity_date
+              next_pay_date, status, security_deposit, otc_charge, real_ip_count, real_ip_price, password, joining_date, created_at, last_activity_date
             ) VALUES (
               $1,$2,$3,$4,$5,
               $6,$7,$8,$9,$10,$11,$12,
               $13,$14,$15,$16,$17,
               $18,$19,$20,$21,$22,$23,$24,
-              $25,$26,$27,$28,$29,$30,$31,$32,$33,$34::date,NOW(),NOW()
+              $25,$26,$27,$28,$29,$30,$31,$32,$33::date,NOW(),NOW()
             ) RETURNING id`
         : hasResellerPartnerTypeColumn() && hasResellerOtcAppliedMonthColumn()
           ? `INSERT INTO resellers (
@@ -318,13 +318,13 @@ const createReseller = async (req, res) => {
               iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, bcdn_bw, nttn_capacity,
               nttn_type, nttn_link, connection_type, latitude, longitude,
               rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_nttn,
-              current_projected_bill, previous_month_due, next_pay_date, status, security_deposit, otc_charge, real_ip_count, real_ip_price, otc_charge_applied_month, partner_type, password, created_at, last_activity_date
+              next_pay_date, status, security_deposit, otc_charge, real_ip_count, real_ip_price, otc_charge_applied_month, partner_type, password, created_at, last_activity_date
             ) VALUES (
               $1,$2,$3,$4,$5,
               $6,$7,$8,$9,$10,$11,$12,
               $13,$14,$15,$16,$17,
               $18,$19,$20,$21,$22,$23,$24,
-              $25,$26,$27,$28,$29,$30,$31,$32,$33::date,$34,$35,$36::timestamp,NOW()
+              $25,$26,$27,$28,$29,$30,$31,$32::date,$33,$34,$35::timestamp,NOW()
             ) RETURNING id`
           : hasResellerPartnerTypeColumn()
             ? `INSERT INTO resellers (
@@ -332,26 +332,26 @@ const createReseller = async (req, res) => {
               iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, bcdn_bw, nttn_capacity,
               nttn_type, nttn_link, connection_type, latitude, longitude,
               rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_nttn,
-              current_projected_bill, previous_month_due, next_pay_date, status, security_deposit, otc_charge, real_ip_count, real_ip_price, partner_type, password, created_at, last_activity_date
-            ) VALUES (
-              $1,$2,$3,$4,$5,
-              $6,$7,$8,$9,$10,$11,$12,
-              $13,$14,$15,$16,$17,
-              $18,$19,$20,$21,$22,$23,$24,
-              $25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35::timestamp,NOW()
-            ) RETURNING id`
-            : `INSERT INTO resellers (
-              user_id, reseller_name, company_name, pop_location, contact_no,
-              iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, bcdn_bw, nttn_capacity,
-              nttn_type, nttn_link, connection_type, latitude, longitude,
-              rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_nttn,
-              current_projected_bill, previous_month_due, next_pay_date, status, security_deposit, otc_charge, real_ip_count, real_ip_price, password, created_at, last_activity_date
+              next_pay_date, status, security_deposit, otc_charge, real_ip_count, real_ip_price, partner_type, password, created_at, last_activity_date
             ) VALUES (
               $1,$2,$3,$4,$5,
               $6,$7,$8,$9,$10,$11,$12,
               $13,$14,$15,$16,$17,
               $18,$19,$20,$21,$22,$23,$24,
               $25,$26,$27,$28,$29,$30,$31,$32,$33,$34::timestamp,NOW()
+            ) RETURNING id`
+            : `INSERT INTO resellers (
+              user_id, reseller_name, company_name, pop_location, contact_no,
+              iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, bcdn_bw, nttn_capacity,
+              nttn_type, nttn_link, connection_type, latitude, longitude,
+              rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_nttn,
+              next_pay_date, status, security_deposit, otc_charge, real_ip_count, real_ip_price, password, created_at, last_activity_date
+            ) VALUES (
+              $1,$2,$3,$4,$5,
+              $6,$7,$8,$9,$10,$11,$12,
+              $13,$14,$15,$16,$17,
+              $18,$19,$20,$21,$22,$23,$24,
+              $25,$26,$27,$28,$29,$30,$31,$32,$33::timestamp,NOW()
             ) RETURNING id`,
       hasResellerPartnerTypeColumn() && hasResellerOtcAppliedMonthColumn()
         ? [
@@ -388,7 +388,7 @@ const createReseller = async (req, res) => {
       }
 
       // Save initial profit share percentage
-      const psp = parseAmount(profit_share_percentage, 0);
+      const psp = parseAmount(profit_share_percentage, req.body.reseller_type === 'channel_partner' ? 50 : 0);
       if (psp > 0) {
         try {
           await client.query(
@@ -523,8 +523,8 @@ const getResellerProfile = async (req, res) => {
         COALESCE(r.bcdn_bw,0)::numeric AS bcdn_bw,
         COALESCE(r.nttn_capacity,0)::numeric AS nttn_capacity,
         (COALESCE(r.iig_bw,0) + COALESCE(r.bdix_bw,0) + COALESCE(r.ggc_bw,0) + COALESCE(r.fna_bw,0) + COALESCE(r.cdn_bw,0) + COALESCE(r.bcdn_bw,0))::numeric AS current_bw_mbps,
-        COALESCE(r.current_projected_bill,0) AS monthly_rate,
-        COALESCE(r.previous_month_due,0) AS due_amount,
+        0::numeric AS monthly_rate,
+        fn_reseller_previous_due(r.id, DATE_TRUNC('month', CURRENT_DATE)::date) AS due_amount,
         r.next_pay_date,
         COALESCE(r.status, 'active') AS status,
         r.created_at,
@@ -540,16 +540,10 @@ const getResellerProfile = async (req, res) => {
       return res.status(404).json({ message: "Reseller not found" });
     }
 
+    const logTypeExpr = LOG_TYPE_EXPR();
     const logs = await pool.query(
       `SELECT id, reseller_id, request_id, change_desc AS note, transaction_amount AS amount, effective_date, created_at,
-              COALESCE(
-                to_jsonb(billing_logs)->>'log_type',
-                CASE
-                  WHEN LOWER(COALESCE(change_desc,'')) LIKE 'discount:%' THEN 'discount'
-                  WHEN COALESCE(transaction_amount,0) > 0 THEN 'payment'
-                  ELSE 'adjustment'
-                END
-              ) AS log_type
+              ${logTypeExpr} AS log_type
        FROM billing_logs WHERE reseller_id = $1 ORDER BY created_at DESC LIMIT 200`,
       [id],
     );

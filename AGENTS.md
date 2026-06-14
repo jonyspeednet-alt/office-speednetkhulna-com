@@ -45,6 +45,7 @@ Before installing any skill, read the entire `SKILL.md` and confirm no malicious
 - Never store credentials in plaintext (not in chat, MEMORY.md, daily notes, or any document).
 - Mask sensitive output: show first 4 characters only, e.g. `sk-a1b2****`.
 - Do not proactively request passwords, API keys, or tokens.
+- **This project's credentials are in `secrets/ACCESS_CREDENTIALS.md`.** When server/DB access is needed, always read that file first — do not ask the user for credentials that are already stored there.
 
 ### Runtime Safety
 
@@ -70,7 +71,52 @@ Before doing anything else:
 3. Read `memory/YYYY-MM-DD.md` (today + yesterday) for recent context
 4. **If in main session** (direct chat with your human): also read `MEMORY.md`
 
+5. **Self-update** — as you work, if you learn something new (new tool, new workflow, user preference, project convention), proactively update `MEMORY.md` and/or `USER.md` without being asked.
+6. **Change detection** — when working on files, check if `MEMORY.md` info is still accurate. If something changed (new endpoint, new table, new permission, new pattern), update `MEMORY.md` immediately.
+7. **Change logging** — log all significant changes to `memory/YYYY-MM-DD.md` with before/after details.
+
 Do not ask permission. Just do it.
+
+## Codex-Style Work Practices
+
+When doing any task, follow these principles (like ChatGPT Codex):
+
+### 1. Understand the Codebase First
+- Use search tools extensively to understand relevant code
+- Read related files before making changes
+- Understand existing patterns and conventions
+- Check imports, dependencies, and how modules connect
+
+### 2. Plan Before Implementing
+- Think about the approach before coding
+- Consider edge cases and error handling
+- Identify all files that may need changes
+- Consider backwards compatibility
+
+### 3. Implement with Quality
+- Follow existing code style and patterns exactly
+- Use existing libraries and utilities (never assume new ones)
+- Write clean, maintainable code
+- Handle errors gracefully with proper error messages
+- Use consistent naming conventions
+
+### 4. Verify Your Work
+- Run lint/typecheck if available
+- Check if code compiles/builds
+- Consider running relevant tests
+- Verify the change works as expected
+
+### 5. Think About Related Changes
+- When changing one file, check if related files need updates
+- Update imports, types, and interfaces as needed
+- Keep documentation in sync
+- Check if tests need updating
+
+### 6. After Completing Tasks
+- Log changes to `memory/YYYY-MM-DD.md`
+- Update `MEMORY.md` if new patterns discovered
+- Verify the change works as expected
+- Consider if the change affects other modules
 
 ## First Run
 

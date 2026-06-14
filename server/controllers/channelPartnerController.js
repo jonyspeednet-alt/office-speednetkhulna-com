@@ -1681,7 +1681,7 @@ const initiateReconciliation = async (req, res) => {
         total_collected, total_realized, total_deferred,
         gross_commission, partner_advances, net_commission,
         reconciliation_status, initiated_by, snapshot_data
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', $9, $10)
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'draft', $9, $10)
       ON CONFLICT (reseller_id, reconciliation_month)
       DO UPDATE SET
         total_collected = EXCLUDED.total_collected,
@@ -1690,7 +1690,7 @@ const initiateReconciliation = async (req, res) => {
         gross_commission = EXCLUDED.gross_commission,
         partner_advances = EXCLUDED.partner_advances,
         net_commission = EXCLUDED.net_commission,
-        reconciliation_status = 'pending',
+        reconciliation_status = 'draft',
         initiated_by = EXCLUDED.initiated_by,
         snapshot_data = EXCLUDED.snapshot_data,
         updated_at = NOW()

@@ -122,12 +122,13 @@ app.use((req, res, next) => {
     });
 });
 
-// ── Error Handlers ─────────────────────────────────────────
-app.use((req, res) => res.status(404).json({ error: 'Not Found', path: req.path }));
+// ── Unified Error Handlers ────────────────────────────────
+const { fail } = require('./utilities/apiResponse');
+app.use((req, res) => fail(res, `Not Found: ${req.path}`, 404));
 app.use((err, req, res, next) => {
     console.error('Server Error:', err);
     res.locals.auditError = err.message || 'Unhandled server error';
-    res.status(err.status || 500).json({ error: 'Internal Server Error', message: err.message || 'Something went wrong' });
+    fail(res, err.message || 'Internal Server Error', err.status || 500);
 });
 
 // ── Process Error Handling ─────────────────────────────────
