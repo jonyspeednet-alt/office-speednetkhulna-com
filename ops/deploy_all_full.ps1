@@ -606,9 +606,9 @@ if ($shouldDeployBrowser) {
   Write-Host "Skipped Linux Chrome bundle deploy (unchanged existing browser at $browserRemoteExecutable)."
 }
 
-Write-Host '[10/14] PM2 dual-instance rollout...'
-Invoke-Remote "cd $RemoteRoot && pm2 delete office-api >/dev/null 2>&1 || true"
-Invoke-Remote "cd $RemoteRoot && (pm2 describe office-api-a >/dev/null 2>&1 && pm2 reload ecosystem.config.js --only office-api-a,office-api-b --update-env || pm2 start ecosystem.config.js --only office-api-a,office-api-b --update-env) && pm2 save >/dev/null 2>&1"
+Write-Host '[10/14] Wrapper dual-instance rollout (replaces PM2)...'
+Invoke-Remote "rm -f $RemoteRoot/run/*.pid 2>/dev/null; pkill -f 'node server/index.js' 2>/dev/null; pkill -f 'api_wrapper.sh' 2>/dev/null; sleep 2"
+Invoke-Remote "cd $RemoteRoot && nohup bash scripts/api_wrapper.sh office-api-a >/dev/null 2>&1 & sleep 1; nohup env PORT=5001 bash scripts/api_wrapper.sh office-api-b >/dev/null 2>&1 & sleep 4"
 
 Write-Host '[11/14] Installing failover + watchdog + synthetic monitors...'
 $switchScript = @"
@@ -632,103 +632,88 @@ $watchdogScript = @"
 #!/usr/bin/env bash
 set -u
 APP_ROOT="$RemoteRoot"
-SWITCH_SCRIPT="$switchRemotePath"
+WRAPPER="`$APP_ROOT/scripts/api_wrapper.sh"
 LOG_FILE="`$APP_ROOT/logs/health_watchdog.log"
-ECO_FILE="`$APP_ROOT/ecosystem.config.js"
+HTACCESS="$officeDomainRoot/.htaccess"
 ENV_FILE="$monitorEnvRemotePath"
 ALERT_STATE_FILE="`$APP_ROOT/logs/watchdog_alert_state.txt"
 mkdir -p "`$APP_ROOT/logs"
-[[ -f "`$ENV_FILE" ]] && source "`$ENV_FILE"
+
+[ -f "`$ENV_FILE" ] && source "`$ENV_FILE"
 WEBHOOK_URL="`${MONITOR_WEBHOOK_URL:-}"
+
+export NVM_DIR="`$HOME/.nvm"
+[ -s "`$NVM_DIR/nvm.sh" ] && . "`$NVM_DIR/nvm.sh"
 export HOME="/home/speeuvmq"
-export PM2_HOME="/home/speeuvmq/.pm2"
-export PATH="/home/speeuvmq/.nvm/versions/node/v24.13.1/bin:/usr/local/bin:/usr/bin:/bin:`$PATH"
-PM2_BIN="`$(command -v pm2 || true)"
-if [[ -z "`$PM2_BIN" ]]; then
-  PM2_BIN="`$(ls -1 /home/speeuvmq/.nvm/versions/node/*/bin/pm2 2>/dev/null | tail -n 1)"
-fi
-if [[ -z "`$PM2_BIN" ]]; then
-  echo "`$(date -Iseconds) pm2 binary not found in cron environment" >> "`$LOG_FILE"
-  exit 1
-fi
+export PATH="/home/speeuvmq/.nvm/versions/node/v24.13.1/bin:/usr/local/bin:/usr/bin:/bin"
 
 send_alert() {
   local text="`$1"
-  [[ -z "`$WEBHOOK_URL" ]] && return 0
-  local now
-  now="`$(date +%s)"
+  [ -z "`$WEBHOOK_URL" ] && return 0
+  local now=`$(date +%s)
   local last=0
-  [[ -f "`$ALERT_STATE_FILE" ]] && last="`$(cat "`$ALERT_STATE_FILE" 2>/dev/null || echo 0)"
-  if [[ "`$((now-last))" -lt 120 ]]; then
-    return 0
-  fi
+  [ -f "`$ALERT_STATE_FILE" ] && last=`$(cat "`$ALERT_STATE_FILE" 2>/dev/null || echo 0)
+  [ `$((now-last)) -lt 120 ] && return 0
   echo "`$now" > "`$ALERT_STATE_FILE"
-  local payload
-  payload="{\"text\":\"office watchdog: `$text @ `$(date -Iseconds)\"}"
+  local payload="{\"text\":\"office watchdog: `$text @ `$(date -Iseconds)\"}"
   curl -k -s -m 8 -X POST -H "Content-Type: application/json" -d "`$payload" "`$WEBHOOK_URL" >/dev/null 2>&1 || true
-}
-
-ensure_pm2_apps() {
-  local have_a=0
-  local have_b=0
-  `$PM2_BIN describe office-api-a >/dev/null 2>&1 && have_a=1
-  `$PM2_BIN describe office-api-b >/dev/null 2>&1 && have_b=1
-  local count=`$((have_a + have_b))
-  if [[ "`$count" -lt 2 ]]; then
-    `$PM2_BIN start "`$ECO_FILE" --only office-api-a,office-api-b --update-env >/dev/null 2>&1 || true
-    `$PM2_BIN save >/dev/null 2>&1 || true
-    echo "`$(date -Iseconds) pm2 app list repaired (count=`$count)" >> "`$LOG_FILE"
-    send_alert "pm2 app list repaired (count=`$count)"
-    sleep 2
-  fi
 }
 
 check_port() {
   local p="`$1"
-  local code
-  code="`$(curl -s -m 6 -o /dev/null -w '%{http_code}' "http://127.0.0.1:`$p/api/health/ready" || echo 000)"
-  [[ "`$code" == "200" ]]
+  local code=`$(curl -s -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:`$p/api/health/ready" || echo 000)
+  [ "`$code" == "200" ]
 }
 
-ensure_pm2_apps
+ensure_running() {
+  local name="`$1"
+  local port="`$2"
+  local pid_file="`$APP_ROOT/run/`${name}.pid"
+  if [ -f "`$pid_file" ]; then
+    local pid=`$(cat "`$pid_file")
+    if kill -0 "`$pid" 2>/dev/null; then
+      return 0
+    fi
+  fi
+  rm -f "`$pid_file"
+  nohup env PORT="`$port" bash "`$WRAPPER" "`$name" >/dev/null 2>&1 &
+  local new_pid=`$!
+  echo "`$(date -Iseconds) started `$name on port `$port (pid=`$new_pid)" >> "`$LOG_FILE"
+  send_alert "started `$name on port `$port"
+}
 
-active_port="`$(grep -Eo '127.0.0.1:500[01]/api/' "$officeDomainRoot/.htaccess" | head -n1 | sed -E 's#.*:(500[01]).*#\1#')"
-[[ -z "`$active_port" ]] && active_port="5000"
+active_port=`$(grep -Eo '127.0.0.1:500[01]/api/' "`$HTACCESS" 2>/dev/null | head -1 | sed -E 's#.*:(500[01]).*#\1#')
+[ -z "`$active_port" ] && active_port="5000"
 standby_port="5001"
-[[ "`$active_port" == "5001" ]] && standby_port="5000"
+[ "`$active_port" == "5001" ] && standby_port="5000"
 
-active_ok=0
-standby_ok=0
-check_port "`$active_port" && active_ok=1
-check_port "`$standby_port" && standby_ok=1
+a_ok=0; b_ok=0
+check_port 5000 && a_ok=1
+check_port 5001 && b_ok=1
 
-if [[ "`$active_port" == "5000" && "`$active_ok" -eq 0 ]]; then
-  `$PM2_BIN restart office-api-a --update-env >/dev/null 2>&1 || true
+if [ "`$a_ok" -eq 0 ]; then
+  echo "`$(date -Iseconds) port 5000 unhealthy" >> "`$LOG_FILE"
+  ensure_running office-api-a 5000
+  sleep 2
+  check_port 5000 && a_ok=1
 fi
-if [[ "`$active_port" == "5001" && "`$active_ok" -eq 0 ]]; then
-  `$PM2_BIN restart office-api-b --update-env >/dev/null 2>&1 || true
-fi
-if [[ "`$standby_port" == "5000" && "`$standby_ok" -eq 0 ]]; then
-  `$PM2_BIN restart office-api-a --update-env >/dev/null 2>&1 || true
-fi
-if [[ "`$standby_port" == "5001" && "`$standby_ok" -eq 0 ]]; then
-  `$PM2_BIN restart office-api-b --update-env >/dev/null 2>&1 || true
+if [ "`$b_ok" -eq 0 ]; then
+  echo "`$(date -Iseconds) port 5001 unhealthy" >> "`$LOG_FILE"
+  ensure_running office-api-b 5001
+  sleep 2
+  check_port 5001 && b_ok=1
 fi
 
-sleep 2
-check_port "`$active_port" && active_ok=1 || active_ok=0
-check_port "`$standby_port" && standby_ok=1 || standby_ok=0
-
-if [[ "`$active_ok" -eq 0 && "`$standby_ok" -eq 1 ]]; then
-  "$switchRemotePath" "`$standby_port" >/dev/null 2>&1
-  echo "`$(date -Iseconds) switch upstream `$active_port -> `$standby_port" >> "`$LOG_FILE"
-elif [[ "`$active_ok" -eq 0 && "`$standby_ok" -eq 0 ]]; then
-  `$PM2_BIN restart office-api-a --update-env >/dev/null 2>&1 || true
-  `$PM2_BIN restart office-api-b --update-env >/dev/null 2>&1 || true
+if [ "`$a_ok" -eq 0 ] && [ "`$b_ok" -eq 1 ] && [ "`$active_port" == "5000" ]; then
+  sed -Ei 's#http://127.0.0.1:500[01]/api/#http://127.0.0.1:5001/api/#g' "`$HTACCESS"
+  echo "`$(date -Iseconds) switch upstream 5000 -> 5001" >> "`$LOG_FILE"
+elif [ "`$b_ok" -eq 0 ] && [ "`$a_ok" -eq 1 ] && [ "`$active_port" == "5001" ]; then
+  sed -Ei 's#http://127.0.0.1:500[01]/api/#http://127.0.0.1:5000/api/#g' "`$HTACCESS"
+  echo "`$(date -Iseconds) switch upstream 5001 -> 5000" >> "`$LOG_FILE"
+elif [ "`$a_ok" -eq 0 ] && [ "`$b_ok" -eq 0 ]; then
   echo "`$(date -Iseconds) both backends unhealthy -> restarted both" >> "`$LOG_FILE"
   send_alert "both backends unhealthy -> restarted both"
 fi
-`$PM2_BIN save >/dev/null 2>&1 || true
 "@
 
 $syntheticScript = @"
@@ -839,7 +824,8 @@ $scriptsInputHash = Get-StringHash(@(
   (Get-PathFingerprint $projectedBillsSyncLocalPath),
   (Get-PathFingerprint $monitorEnvLocalPath),
   (Get-PathFingerprint $autoFinalizeLocalPath),
-  (Get-PathFingerprint $dailyReportLocalPath)
+  (Get-PathFingerprint $dailyReportLocalPath),
+  (Get-PathFingerprint (Join-Path $root 'ops/api_wrapper.sh'))
 ) -join "`n")
 $shouldDeployScripts = $ForceScripts -or ($remoteScriptsHash -ne $scriptsInputHash)
 $scriptsReason = if ($ForceScripts) {
@@ -864,6 +850,7 @@ if ($shouldDeployScripts) {
   Copy-Item -Path $projectedBillsSyncLocalPath -Destination (Join-Path $scriptsTmpDir 'sync_projected_bills.sh') -Force
   Copy-Item -Path $autoFinalizeLocalPath -Destination (Join-Path $scriptsTmpDir 'auto_finalize_month_end.sh') -Force
   Copy-Item -Path $dailyReportLocalPath -Destination (Join-Path $scriptsTmpDir 'uptime_daily_report.sh') -Force
+  Copy-Item -Path (Join-Path $root 'ops/api_wrapper.sh') -Destination (Join-Path $scriptsTmpDir 'api_wrapper.sh') -Force
 
   $scriptsBundlePath = Join-Path $tmpDir 'scripts_bundle.tgz'
   if (Test-Path $scriptsBundlePath) { Remove-Item -Path $scriptsBundlePath -Force }
@@ -889,8 +876,8 @@ EOF"
   Invoke-Remote "grep -q '^INTERNAL_AUTOMATION_TOKEN=' $monitorEnvRemotePath || echo 'INTERNAL_AUTOMATION_TOKEN=' >> $monitorEnvRemotePath"
   Invoke-Remote "grep -q '^AUTO_FINALIZE_API_URL=' $monitorEnvRemotePath || echo 'AUTO_FINALIZE_API_URL=http://127.0.0.1:5000/api/internal/billing/auto-finalize' >> $monitorEnvRemotePath"
   Invoke-Remote "grep -q '^AUTO_FINALIZE_STATUS_URL=' $monitorEnvRemotePath || echo 'AUTO_FINALIZE_STATUS_URL=http://127.0.0.1:5000/api/internal/billing/auto-finalize/status' >> $monitorEnvRemotePath"
-  Invoke-Remote "chmod +x $switchRemotePath $watchdogRemotePath $syntheticRemotePath $projectedBillsSyncRemotePath $autoFinalizeRemotePath $dailyReportRemotePath && chmod 600 $monitorEnvRemotePath"
-  Invoke-Remote "(crontab -l 2>/dev/null | grep -v 'office_health_watchdog.sh' | grep -v 'synthetic_30s_monitor.sh' | grep -v 'sync_projected_bills.sh' | grep -v 'auto_finalize_month_end.sh' | grep -v 'uptime_daily_report.sh' | grep -v 'pm2 resurrect'; echo '* * * * * $watchdogRemotePath'; echo '* * * * * $syntheticRemotePath'; echo '* * * * * sleep 30; $syntheticRemotePath'; echo '*/15 * * * * $projectedBillsSyncRemotePath'; echo '5 0 * * * $dailyReportRemotePath'; echo '59 23 28-31 * * $autoFinalizeRemotePath month_end'; echo '10 0 1 * * $autoFinalizeRemotePath retry'; echo '@reboot sleep 30 && export HOME=/home/speeuvmq && export PM2_HOME=/home/speeuvmq/.pm2 && export PATH=/home/speeuvmq/.nvm/versions/node/v24.13.1/bin:/usr/local/bin:/usr/bin:/bin && /home/speeuvmq/.nvm/versions/node/v24.13.1/bin/pm2 resurrect >/dev/null 2>&1 || /home/speeuvmq/.nvm/versions/node/v24.13.1/bin/pm2 start /home/speeuvmq/office_app/ecosystem.config.js --only office-api-a,office-api-b --update-env >/dev/null 2>&1') | crontab -"
+  Invoke-Remote "chmod +x $switchRemotePath $watchdogRemotePath $syntheticRemotePath $projectedBillsSyncRemotePath $autoFinalizeRemotePath $dailyReportRemotePath $RemoteRoot/scripts/api_wrapper.sh && chmod 600 $monitorEnvRemotePath"
+  Invoke-Remote "(crontab -l 2>/dev/null | grep -v 'office_health_watchdog.sh' | grep -v 'synthetic_30s_monitor.sh' | grep -v 'sync_projected_bills.sh' | grep -v 'auto_finalize_month_end.sh' | grep -v 'uptime_daily_report.sh' | grep -v 'pm2' | grep -v 'api_wrapper'; echo '* * * * * for i in 0 10 20 30 40 50; do (sleep `$i; $watchdogRemotePath) & done; wait'; echo '* * * * * $syntheticRemotePath'; echo '* * * * * sleep 30; $syntheticRemotePath'; echo '*/15 * * * * $projectedBillsSyncRemotePath'; echo '5 0 * * * $dailyReportRemotePath'; echo '59 23 28-31 * * $autoFinalizeRemotePath month_end'; echo '10 0 1 * * $autoFinalizeRemotePath retry'; echo '@reboot sleep 15 && export HOME=/home/speeuvmq && export NVM_DIR=\"`$HOME/.nvm\" && [ -s \"`$NVM_DIR/nvm.sh\" ] && . \"`$NVM_DIR/nvm.sh\" && export PATH=\"/home/speeuvmq/.nvm/versions/node/v24.13.1/bin:/usr/local/bin:/usr/bin:/bin\" && nohup bash $RemoteRoot/scripts/api_wrapper.sh office-api-a >/dev/null 2>&1 && nohup env PORT=5001 bash $RemoteRoot/scripts/api_wrapper.sh office-api-b >/dev/null 2>&1') | crontab -"
   Invoke-Remote "bash $projectedBillsSyncRemotePath"
   Set-RemoteMeta 'scripts.sha256' $scriptsInputHash
 } else {
