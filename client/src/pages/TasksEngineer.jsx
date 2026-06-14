@@ -40,11 +40,19 @@ const fmtDate = (v) => {
 };
 
 const PARTNER_TABS = {
-  all: { label: 'সব', icon: 'fas fa-th-list' },
-  distribution_partner: { label: 'Distribution Partner', icon: 'fas fa-network-wired' },
-  channel_partner: { label: 'Channel Partner', icon: 'fas fa-handshake' },
-  mac_partner: { label: 'Mac Partner', icon: 'fas fa-desktop' }
+  distribution_partner: { label: 'Distribution Partner', icon: 'fas fa-network-wired', color: '#2563eb' },
+  channel_partner: { label: 'Channel Partner', icon: 'fas fa-handshake', color: '#059669' },
+  mac_partner: { label: 'Mac Partner', icon: 'fas fa-desktop', color: '#7c3aed' }
 };
+
+const TAB_STYLE = `
+  .corp-tabs { display: inline-flex; background: #fff; border-radius: 12px; padding: 4px; gap: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.04); border: 1px solid #f1f5f9; }
+  .corp-tab { padding: 8px 20px; border-radius: 8px; border: none; font-size: .85rem; font-weight: 600; cursor: pointer; display: flex; align-items: center; gap: 8px; transition: all .2s ease; background: transparent; color: #64748b; }
+  .corp-tab:hover { background: #f8fafc; color: #1e293b; }
+  .corp-tab.active { background: linear-gradient(135deg,#1e40af,#2563eb); color: #fff; box-shadow: 0 4px 12px rgba(37,99,235,.3); }
+  .corp-tab .badge-count { background: #f1f5f9; color: #64748b; padding: 2px 8px; border-radius: 20px; font-size: .75rem; font-weight: 600; transition: all .2s ease; }
+  .corp-tab.active .badge-count { background: rgba(255,255,255,.2); color: #fff; }
+`;
 
 const TasksEngineer = () => {
   const [tasks, setTasks] = useState([]);
@@ -53,7 +61,7 @@ const TasksEngineer = () => {
   const [busy, setBusy] = useState('');
   const [notes, setNotes] = useState({});
   const [error, setError] = useState('');
-  const [activeTab, setActiveTab] = useState('all');
+  const [activeTab, setActiveTab] = useState('distribution_partner');
 
   const load = async () => {
     setLoading(true);
@@ -126,7 +134,6 @@ const TasksEngineer = () => {
   }, [resellers]);
 
   const filteredGroupedTasks = useMemo(() => {
-    if (activeTab === 'all') return groupedTasks;
     return groupedTasks.filter(([rid]) => {
       const pt = resellerPartnerMap.get(Number(rid));
       return pt === activeTab;
@@ -134,14 +141,12 @@ const TasksEngineer = () => {
   }, [groupedTasks, activeTab, resellerPartnerMap]);
 
   const filteredResellers = useMemo(() => {
-    if (activeTab === 'all') return resellers;
     return resellers.filter(r => (r.partner_type || 'distribution_partner') === activeTab);
   }, [resellers, activeTab]);
 
   const tabCounts = useMemo(() => {
-    const counts = { all: resellers.length };
+    const counts = {};
     Object.keys(PARTNER_TABS).forEach(key => {
-      if (key === 'all') return;
       counts[key] = resellers.filter(r => (r.partner_type || 'distribution_partner') === key).length;
     });
     return counts;
@@ -180,18 +185,22 @@ const TasksEngineer = () => {
         <Link to="/dashboard" className="btn btn-outline-primary rounded-pill px-4">ড্যাশবোর্ড</Link>
       </div>
 
-      <div className="d-flex gap-2 mb-4 overflow-auto pb-1">
-        {Object.entries(PARTNER_TABS).map(([key, tab]) => (
-          <button
-            key={key}
-            type="button"
-            className={`btn btn-sm rounded-pill px-3 ${activeTab === key ? 'btn-primary' : 'btn-outline-secondary'}`}
-            onClick={() => setActiveTab(key)}
-          >
-            <i className={`${tab.icon} me-1`} /> {tab.label}
-            <span className={`badge ms-1 rounded-pill ${activeTab === key ? 'bg-white text-primary' : 'bg-secondary bg-opacity-10 text-secondary'}`}>{tabCounts[key]}</span>
-          </button>
-        ))}
+      <style>{TAB_STYLE}</style>
+      <div className="mb-4 overflow-auto pb-1">
+        <div className="corp-tabs">
+          {Object.entries(PARTNER_TABS).map(([key, tab]) => (
+            <button
+              key={key}
+              type="button"
+              className={`corp-tab ${activeTab === key ? 'active' : ''}`}
+              onClick={() => setActiveTab(key)}
+            >
+              <i className={tab.icon} />
+              {tab.label}
+              <span className="badge-count">{tabCounts[key]}</span>
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="row">
@@ -205,7 +214,7 @@ const TasksEngineer = () => {
         ) : filteredGroupedTasks.length === 0 ? (
           <div className="col-12 text-center py-5">
             <i className="fas fa-check-circle fa-4x text-success opacity-25 mb-3" />
-            <h4 className="text-muted">{activeTab === 'all' ? 'বর্তমানে কোনো পেন্ডিং টাস্ক নেই।' : `এই বিভাগে কোনো পেন্ডিং টাস্ক নেই।`}</h4>
+            <h4 className="text-muted">এই বিভাগে কোনো পেন্ডিং টাস্ক নেই।</h4>
           </div>
         ) : (
           filteredGroupedTasks.map(([rid, group]) => (
@@ -282,7 +291,7 @@ const TasksEngineer = () => {
 
       <div className="card border-0 shadow-sm rounded-4 mt-4">
         <div className="card-header bg-white border-0 py-3 d-flex align-items-center justify-content-between">
-          <h5 className="fw-bold m-0"><i className="fas fa-list text-primary me-2" />রিসেলার ব্যান্ডউইথ স্ট্যাটাস {activeTab !== 'all' && <span className="badge bg-primary bg-opacity-10 text-primary ms-2">{PARTNER_TABS[activeTab].label}</span>}</h5>
+          <h5 className="fw-bold m-0"><i className="fas fa-list text-primary me-2" />রিসেলার ব্যান্ডউইথ স্ট্যাটাস <span className="badge bg-primary bg-opacity-10 text-primary ms-2">{PARTNER_TABS[activeTab].label}</span></h5>
           <small className="text-muted">মোট {filteredResellers.length} টি</small>
         </div>
         <div className="table-responsive">
