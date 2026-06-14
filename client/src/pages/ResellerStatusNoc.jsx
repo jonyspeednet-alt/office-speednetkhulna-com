@@ -1,13 +1,35 @@
-﻿import React, { useEffect, useState } from 'react';
+﻿import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getResellerStatusNoc } from '../services/resellerService';
 
 const bw = (val) => `${Number(val || 0)} Mbps`;
 
+const PARTNER_TABS = {
+  all: { label: 'সব', icon: 'fas fa-th-list' },
+  distribution_partner: { label: 'Distribution Partner', icon: 'fas fa-network-wired' },
+  channel_partner: { label: 'Channel Partner', icon: 'fas fa-handshake' },
+  mac_partner: { label: 'Mac Partner', icon: 'fas fa-desktop' }
+};
+
 const ResellerStatusNoc = () => {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [statusView, setStatusView] = useState('active');
+  const [activeTab, setActiveTab] = useState('all');
+
+  const filteredRows = useMemo(() => {
+    if (activeTab === 'all') return rows;
+    return rows.filter(r => (r.partner_type || 'distribution_partner') === activeTab);
+  }, [rows, activeTab]);
+
+  const tabCounts = useMemo(() => {
+    const counts = { all: rows.length };
+    Object.keys(PARTNER_TABS).forEach(key => {
+      if (key === 'all') return;
+      counts[key] = rows.filter(r => (r.partner_type || 'distribution_partner') === key).length;
+    });
+    return counts;
+  }, [rows]);
 
   useEffect(() => {
     const load = async () => {
@@ -37,21 +59,38 @@ const ResellerStatusNoc = () => {
           <h5 className="fw-bold m-0"><i className="fas fa-list text-primary me-2" />রিসেলার ব্যান্ডউইথ স্ট্যাটাস</h5>
         </div>
 
-        <div className="px-3 pt-3 d-flex gap-2 flex-wrap">
-          <button
-            type="button"
-            className={`btn ${statusView === 'active' ? 'btn-dark' : 'btn-outline-dark'}`}
-            onClick={() => setStatusView('active')}
-          >
-            Active Resellers
-          </button>
-          <button
-            type="button"
-            className={`btn ${statusView === 'inactive' ? 'btn-danger' : 'btn-outline-danger'}`}
-            onClick={() => setStatusView('inactive')}
-          >
-            Inactive Resellers
-          </button>
+        <div className="px-3 pt-3 pb-2 d-flex flex-sm-row flex-column gap-2">
+          <div className="d-flex gap-2 flex-wrap align-items-center">
+            <span className="text-muted small fw-bold me-1">স্ট্যাটাস:</span>
+            <button
+              type="button"
+              className={`btn btn-sm ${statusView === 'active' ? 'btn-dark' : 'btn-outline-dark'}`}
+              onClick={() => setStatusView('active')}
+            >
+              <i className="fas fa-circle text-success me-1" style={{ fontSize: 8 }} /> Active
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${statusView === 'inactive' ? 'btn-danger' : 'btn-outline-danger'}`}
+              onClick={() => setStatusView('inactive')}
+            >
+              <i className="fas fa-circle text-danger me-1" style={{ fontSize: 8 }} /> Inactive
+            </button>
+          </div>
+          <div className="d-flex gap-1 overflow-auto pb-1 align-items-center">
+            <span className="text-muted small fw-bold me-1">পার্টনার:</span>
+            {Object.entries(PARTNER_TABS).map(([key, tab]) => (
+              <button
+                key={key}
+                type="button"
+                className={`btn btn-sm rounded-pill px-3 ${activeTab === key ? 'btn-primary' : 'btn-outline-secondary'}`}
+                onClick={() => setActiveTab(key)}
+              >
+                <i className={`${tab.icon} me-1`} /> {tab.label}
+                <span className={`badge ms-1 rounded-pill ${activeTab === key ? 'bg-white text-primary' : 'bg-secondary bg-opacity-10 text-secondary'}`}>{tabCounts[key]}</span>
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="table-responsive">
@@ -74,9 +113,9 @@ const ResellerStatusNoc = () => {
             <tbody>
               {loading ? (
                 <tr><td colSpan="11" className="text-center py-5 text-muted">লোড হচ্ছে...</td></tr>
-              ) : rows.length === 0 ? (
-                <tr><td colSpan="11" className="text-center py-5 text-muted">{statusView === 'inactive' ? 'কোনো inactive reseller পাওয়া যায়নি' : 'কোনো রিসেলার পাওয়া যায়নি'}</td></tr>
-              ) : rows.map((r) => (
+              ) : filteredRows.length === 0 ? (
+                <tr><td colSpan="11" className="text-center py-5 text-muted">{statusView === 'inactive' ? 'কোনো inactive reseller পাওয়া যায়নি' : activeTab !== 'all' ? `এই বিভাগে কোনো রিসেলার নেই` : 'কোনো রিসেলার পাওয়া যায়নি'}</td></tr>
+              ) : filteredRows.map((r) => (
                 <tr key={r.id}>
                   <td>
                     <div className="fw-bold text-dark">{r.name}</div>

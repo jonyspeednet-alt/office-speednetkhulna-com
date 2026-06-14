@@ -9,9 +9,19 @@ const getUserDashboardData = async (req, res) => {
   try {
     const userId = req.user.id;
     const currentYear = new Date().getFullYear();
+    const today = new Date().toISOString().split('T')[0];
+
+    const onLeaveListQuery = `
+      SELECT u.full_name, lt.name as leave_type, u.profile_pic
+      FROM leave_requests lr
+      JOIN users u ON lr.user_id = u.id
+      JOIN leave_types lt ON lr.leave_type_id = lt.id
+      WHERE lr.status = 'Approved' AND $1::date BETWEEN lr.start_date AND lr.end_date
+      ORDER BY u.full_name
+    `;
 
     // Fetch user info and entitlements in parallel
-    const [userRes, entRes] = await Promise.all([
+    const [userRes, entRes, onLeaveListRes] = await Promise.all([
       pool.query('SELECT weekly_off FROM users WHERE id = $1', [userId]),
       pool.query(
         `SELECT lt.name, le.total_days
@@ -20,6 +30,7 @@ const getUserDashboardData = async (req, res) => {
          WHERE le.user_id = $1 AND le.year = $2`,
         [userId, currentYear],
       ),
+      pool.query(onLeaveListQuery, [today]),
     ]);
 
     const weeklyOff = userRes.rows[0]?.weekly_off || 'Friday';
@@ -69,7 +80,7 @@ const getUserDashboardData = async (req, res) => {
       };
     }
 
-    res.json({ quotaUsage, entitlements, plannerData });
+    res.json({ quotaUsage, entitlements, plannerData, onLeaveList: onLeaveListRes.rows });
 
   } catch (error) {
     console.error('User Dashboard Error:', error);
