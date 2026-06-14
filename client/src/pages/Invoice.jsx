@@ -299,7 +299,7 @@ const Invoice = () => {
         className="form-select form-select-sm shadow-sm border-0"
         style={{ width: 'auto', minWidth: 180 }}
         value={resellerId}
-        onChange={(e) => { setResellerId(e.target.value); setBillId(''); setData(null); }}
+        onChange={(e) => { setResellerId(e.target.value); setBillId(''); setFromDay(''); setToDay(''); setData(null); }}
       >
         <option value="">{'- Select Reseller -'}</option>
         {resellers.map((r) => (
@@ -312,7 +312,7 @@ const Invoice = () => {
         className="form-control form-control-sm shadow-sm border-0"
         style={{ width: 'auto' }}
         value={month}
-        onChange={(e) => { setMonth(e.target.value); setBillId(''); setData(null); }}
+        onChange={(e) => { setMonth(e.target.value); setBillId(''); setFromDay(''); setToDay(''); setData(null); }}
       />
     </div>
   );
@@ -524,42 +524,17 @@ const Invoice = () => {
 
   return (
     <div className="container-fluid py-3 reseller-page">
-      <div className="d-flex flex-wrap justify-content-between align-items-center mb-2 no-print" style={{ maxWidth: 850, margin: '0 auto 16px' }}>
+      {/* Top toolbar: selector + action buttons */}
+      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2 no-print" style={{ maxWidth: 850, margin: '0 auto 16px' }}>
         <SelectorBar />
-        {!bill && (
-          <div className="d-flex align-items-center gap-2 ms-2 small">
-            <span className="text-muted fw-semibold">Billing Period:</span>
-            <label className="d-flex align-items-center gap-1">
-              <span className="text-muted">From</span>
-              <input type="number" min="1" max="31" className="form-control form-control-sm" style={{ width: 60 }}
-                value={fromDay} placeholder="1"
-                onChange={(e) => { setFromDay(e.target.value); setData(null); }} />
-            </label>
-            <label className="d-flex align-items-center gap-1">
-              <span className="text-muted">To</span>
-              <input type="number" min="1" max="31" className="form-control form-control-sm" style={{ width: 60 }}
-                value={toDay} placeholder={new Date(month + '-01').toISOString().slice(8, 10)}
-                onChange={(e) => { setToDay(e.target.value); setData(null); }} />
-            </label>
-            <span className="text-muted small">(leave blank = full month)</span>
-          </div>
-        )}
-
         <div className="d-flex gap-2 align-items-center">
           {bill ? (
             <a href={`/view-static-invoice?id=${bill.id}`} target="_blank" rel="noreferrer" className="btn btn-success btn-sm rounded-pill shadow-sm">
               <i className="fas fa-check-circle me-1" />{'View Final Bill'}
             </a>
           ) : (
-            <>
-              <button className="btn btn-danger btn-sm rounded-pill shadow-sm" onClick={handleFinalize} disabled={finalizing}>
-                {finalizing ? <span className="spinner-border spinner-border-sm me-1" /> : <i className="fas fa-check-circle me-1" />}
-                {finalizing ? 'Finalizing...' : 'Finalize Bill'}
-              </button>
-              <span className="badge bg-warning text-dark rounded-pill px-3 py-2"><i className="fas fa-clock me-1" />{'Projected'}</span>
-            </>
+            <span className="badge bg-warning text-dark rounded-pill px-3 py-2"><i className="fas fa-clock me-1" />{'Projected'}</span>
           )}
-
           <button className="btn btn-dark btn-sm rounded-pill shadow-sm" onClick={() => window.print()}>
             <i className="fas fa-print me-1" />{'Print'}
           </button>
@@ -578,6 +553,84 @@ const Invoice = () => {
         </div>
       </div>
 
+      {/* Billing period row (only before finalization) */}
+      {!bill && (() => {
+        const daysInMonth = month ? new Date(parseInt(month.slice(0,4)), parseInt(month.slice(5,7)), 0).getDate() : 30;
+        const dayCount = fromDay && toDay && parseInt(toDay) >= parseInt(fromDay) ? parseInt(toDay) - parseInt(fromDay) + 1 : 0;
+        const handleDayClick = (day) => {
+          const dayStr = String(day);
+          if (!fromDay) { setFromDay(dayStr); }
+          else if (!toDay) {
+            if (day >= parseInt(fromDay)) setToDay(dayStr);
+            else setFromDay(dayStr);
+          } else {
+            setFromDay(dayStr); setToDay('');
+          }
+        };
+        return (
+        <div className="billing-period-card no-print" style={{ maxWidth: 850, margin: '0 auto 16px' }}>
+          <div className="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <span className="fw-semibold" style={{ fontSize: '0.85rem', color: '#1e293b', whiteSpace: 'nowrap' }}>
+              <i className="fas fa-calendar-alt me-1 text-primary" />Billing Period:
+            </span>
+            <label className="d-flex align-items-center gap-1">
+              <span className="text-muted small">From</span>
+              <input type="number" min="1" max={daysInMonth} className="form-control form-control-sm day-input"
+                value={fromDay} placeholder="1"
+                onChange={(e) => { setFromDay(e.target.value); }} />
+            </label>
+            <label className="d-flex align-items-center gap-1">
+              <span className="text-muted small">To</span>
+              <input type="number" min="1" max={daysInMonth} className="form-control form-control-sm day-input"
+                value={toDay} placeholder={String(daysInMonth)}
+                onChange={(e) => { setToDay(e.target.value); }} />
+            </label>
+            {dayCount > 0 && (
+              <span className="badge bg-primary bg-opacity-10 text-primary rounded-pill px-2 py-1" style={{ fontSize: '0.75rem', fontWeight: 600 }}>
+                {dayCount} days
+              </span>
+            )}
+            {dayCount > 0 && data && (
+              <span className="text-success fw-semibold small" style={{ whiteSpace: 'nowrap' }}>
+                ≈ {fmtTk(dynamicTotal)}
+              </span>
+            )}
+            <span className="text-muted" style={{ fontSize: '0.7rem' }}>(blank = full month)</span>
+          </div>
+          {/* Visual day strip */}
+          <div className="day-strip d-flex flex-wrap gap-1 mb-2">
+            {Array.from({ length: daysInMonth }, (_, i) => i + 1).map(day => {
+              const from = parseInt(fromDay);
+              const to = parseInt(toDay);
+              const inRange = from && to && day >= from && day <= to;
+              const isEdge = day === from || day === to;
+              const isFromOnly = String(day) === fromDay && !toDay;
+              return (
+                <button key={day} type="button"
+                  className={`day-pill ${inRange ? 'in-range' : ''} ${isEdge && from !== to ? 'edge' : ''} ${isFromOnly ? 'selected' : ''}`}
+                  onClick={() => handleDayClick(day)}>
+                  {day}
+                </button>
+              );
+            })}
+          </div>
+          <div className="d-flex justify-content-between align-items-center">
+            <small className="text-muted">Click a day to set From, click another to set To</small>
+            <button className="btn btn-danger btn-sm rounded-pill shadow-sm px-4" onClick={handleFinalize} disabled={finalizing}>
+              {finalizing ? <span className="spinner-border spinner-border-sm me-1" /> : <i className="fas fa-check-circle me-1" />}
+              {finalizing ? 'Finalizing...' : 'Finalize Bill'}
+            </button>
+          </div>
+        </div>
+        );
+      })()}
+
+      {loading && data && (
+        <div className="text-center py-1 no-print" style={{ maxWidth: 850, margin: '0 auto' }}>
+          <span className="spinner-border spinner-border-sm text-primary me-2" role="status" />
+          <span className="small text-muted">Recalculating...</span>
+        </div>
+      )}
       <div className={`inv-container ${netPayableRounded <= 0 ? 'status-paid' : 'status-due'}`} id="invoiceContent" ref={invoiceRef} style={{ maxWidth: 850, margin: '0 auto', fontFamily: '"Hind Siliguri","Noto Sans Bengali","Nirmala UI",Arial,Helvetica,sans-serif' }}>
         <div className={`inv-watermark${netPayableRounded <= 0 ? ' paid' : ''}`}>{netPayableRounded <= 0 ? 'PAID' : 'DUE'}</div>
 
