@@ -41,7 +41,10 @@ export const getMonthlySummary = async (month = '', options = {}) =>
     timeout: 60000
   })).data;
 
-export const getInvoice = async (resellerId, month = '') => (await apiClient.get(`/api/resellers/invoice/${resellerId}`, { params: { month } })).data;
+export const getInvoice = async (resellerId, params = {}) => {
+  const queryParams = typeof params === 'string' ? { month: params } : params;
+  return (await apiClient.get(`/api/resellers/invoice/${resellerId}`, { params: queryParams })).data;
+};
 export const getInvoiceByBillId = async (billId) => (await apiClient.get(`/api/resellers/invoice/by-bill/${billId}`)).data;
 export const sendInvoiceEmail = async (resellerId, payload) => (await apiClient.post(`/api/resellers/invoice/${resellerId}/send-email`, payload)).data;
 export const sendInvoiceEmailByBillId = async (billId, payload) => (await apiClient.post(`/api/resellers/invoice/by-bill/${billId}/send-email`, payload)).data;
@@ -51,5 +54,7 @@ export const updateMonthlySummaryPayDate = async (reseller_id, date) => (await a
 
 export const changeResellerRate = async (id, payload) => (await apiClient.post(`/api/resellers/resellers/${id}/rate-change`, payload)).data;
 export const getResellerRateChangeLogs = async (id) => (await apiClient.get(`/api/resellers/resellers/${id}/rate-change-logs`)).data;
+
+export const finalizeInvoice = async (resellerId, payload) => (await apiClient.post(`/api/resellers/invoice/${resellerId}/finalize`, payload)).data;
 
 

@@ -107,7 +107,7 @@ const EmployeePublicProfile = () => {
           {/* Photo */}
           <div style={styles.photoWrap}>
             {photoSrc
-              ? <img src={photoSrc} alt={employee.full_name} style={styles.photo} onError={(e) => { e.target.style.display = 'none'; e.target.nextSibling.style.display = 'flex'; }} />
+              ? <img src={photoSrc} alt={employee.full_name} style={styles.photo} loading="lazy" onError={(e) => { e.target.style.display = 'none'; e.target.nextSibling.style.display = 'flex'; }} />
               : null}
             <div style={{ ...styles.photoInitial, display: photoSrc ? 'none' : 'flex' }}>
               {initial}
