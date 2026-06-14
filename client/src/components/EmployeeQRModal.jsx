@@ -1,14 +1,37 @@
-import React, { useRef } from 'react';
+import React, { useRef, useCallback } from 'react';
 import { Modal } from 'react-bootstrap';
 import QRCode from 'react-qr-code';
+import html2canvas from 'html2canvas';
 
 const getProfileUrl = (employee_id) => {
   const base = window.location.origin;
   return `${base}/employee/${employee_id}`;
 };
 
+const downloadAsPng = (svgEl, fileName) => {
+  const svgData = new XMLSerializer().serializeToString(svgEl);
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  const img = new Image();
+  img.onload = () => {
+    canvas.width = img.width;
+    canvas.height = img.height;
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0);
+    const link = document.createElement('a');
+    link.download = fileName;
+    link.href = canvas.toDataURL('image/png');
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+  img.src = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svgData)));
+};
+
 const EmployeeQRModal = ({ show, onHide, employee }) => {
   const printRef = useRef(null);
+  const qrRef = useRef(null);
 
   if (!employee) return null;
 
@@ -66,6 +89,24 @@ const EmployeeQRModal = ({ show, onHide, employee }) => {
     win.focus();
     setTimeout(() => { win.print(); win.close(); }, 400);
   };
+
+  const handleDownloadQr = useCallback(() => {
+    const svgEl = qrRef.current?.querySelector('svg');
+    if (!svgEl) return;
+    downloadAsPng(svgEl, `QR_${employee.full_name}.png`);
+  }, [employee]);
+
+  const handleDownloadCard = useCallback(async () => {
+    const cardEl = printRef.current?.querySelector('.id-card');
+    if (!cardEl) return;
+    const canvas = await html2canvas(cardEl, { scale: 2, useCORS: true, backgroundColor: '#fff' });
+    const link = document.createElement('a');
+    link.download = `IDCard_${employee.full_name}.png`;
+    link.href = canvas.toDataURL('image/png');
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }, [employee]);
 
   const photoSrc = employee.profile_pic && employee.profile_pic !== 'default.png'
     ? `/uploads/${employee.profile_pic}`
@@ -164,7 +205,7 @@ const EmployeeQRModal = ({ show, onHide, employee }) => {
               </div>
 
               {/* QR Code */}
-              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+              <div ref={qrRef} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
                 <div style={{ fontSize: 9, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: 1 }}>
                   Scan to Verify
                 </div>
@@ -197,21 +238,40 @@ const EmployeeQRModal = ({ show, onHide, employee }) => {
         </div>
 
         {/* Actions */}
-        <div style={{ marginTop: 14, display: 'flex', gap: 8 }}>
-          <button
-            onClick={handlePrint}
-            className="btn btn-primary btn-sm w-100"
-            style={{ fontWeight: 600 }}
-          >
-            <i className="fas fa-print me-2"></i>Print ID Card
-          </button>
-          <button
-            onClick={onHide}
-            className="btn btn-outline-secondary btn-sm"
-            style={{ minWidth: 70 }}
-          >
-            বন্ধ
-          </button>
+        <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              onClick={handlePrint}
+              className="btn btn-primary btn-sm flex-fill"
+              style={{ fontWeight: 600 }}
+            >
+              <i className="fas fa-print me-2"></i>Print ID Card
+            </button>
+            <button
+              onClick={handleDownloadCard}
+              className="btn btn-outline-primary btn-sm"
+              style={{ fontWeight: 600 }}
+              title="Download ID Card as Image"
+            >
+              <i className="fas fa-image"></i>
+            </button>
+          </div>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              onClick={handleDownloadQr}
+              className="btn btn-outline-success btn-sm flex-fill"
+              style={{ fontWeight: 600 }}
+            >
+              <i className="fas fa-download me-2"></i>Download QR Code
+            </button>
+            <button
+              onClick={onHide}
+              className="btn btn-outline-secondary btn-sm"
+              style={{ minWidth: 60 }}
+            >
+              বন্ধ
+            </button>
+          </div>
         </div>
 
         <div style={{ marginTop: 10, textAlign: 'center' }}>

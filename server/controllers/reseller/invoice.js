@@ -9,6 +9,8 @@ const getInvoice = async (req, res) => {
         await initialize();
         const { resellerId } = req.params;
         const monthParam = String(req.query.month || "").slice(0, 7) || getDhakaMonthYm();
+        const fromDay = parseInt(req.query.from_day, 10) || undefined;
+        const toDay = parseInt(req.query.to_day, 10) || undefined;
 
         const resellerResult = await pool.query(
             `SELECT
@@ -151,11 +153,11 @@ const getInvoice = async (req, res) => {
                 items = snapshot.items;
                 itemSource = "snapshot";
             } else {
-                const recalculated = await calculateMonthlyBillBreakdown(resellerId, effectiveYM, reseller);
+                const recalculated = await calculateMonthlyBillBreakdown(resellerId, effectiveYM, reseller, { fromDay, toDay });
                 items = recalculated.items || [];
             }
         } else {
-            const recalculated = await calculateMonthlyBillBreakdown(resellerId, effectiveYM, reseller);
+            const recalculated = await calculateMonthlyBillBreakdown(resellerId, effectiveYM, reseller, { fromDay, toDay });
             items = recalculated.items || [];
         }
 
@@ -184,6 +186,10 @@ const getInvoice = async (req, res) => {
             discounts,
             logs: logResult.rows,
             meta: { item_source: itemSource },
+            billing_period: fromDay || toDay ? {
+                from_day: fromDay || null,
+                to_day: toDay || null,
+            } : undefined,
         });
     } catch (error) {
         console.error("getInvoice:", error);
