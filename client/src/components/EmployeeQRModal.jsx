@@ -8,17 +8,18 @@ const getProfileUrl = (employee_id) => {
   return `${base}/employee/${employee_id}`;
 };
 
-const downloadAsPng = (svgEl, fileName) => {
+const downloadAsPng = (svgEl, fileName, scale = 1) => {
   const svgData = new XMLSerializer().serializeToString(svgEl);
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
   const img = new Image();
   img.onload = () => {
-    canvas.width = img.width;
-    canvas.height = img.height;
+    canvas.width = img.width * scale;
+    canvas.height = img.height * scale;
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     const link = document.createElement('a');
     link.download = fileName;
     link.href = canvas.toDataURL('image/png');
@@ -32,6 +33,24 @@ const downloadAsPng = (svgEl, fileName) => {
 const EmployeeQRModal = ({ show, onHide, employee }) => {
   const printRef = useRef(null);
   const qrRef = useRef(null);
+
+  const handleDownloadQr = useCallback(() => {
+    const svgEl = qrRef.current?.querySelector('svg');
+    if (!svgEl) return;
+    downloadAsPng(svgEl, `QR_${employee?.full_name || 'employee'}.png`, 4);
+  }, [employee]);
+
+  const handleDownloadCard = useCallback(async () => {
+    const cardEl = printRef.current?.querySelector('.id-card');
+    if (!cardEl) return;
+    const canvas = await html2canvas(cardEl, { scale: 2, useCORS: true, backgroundColor: '#fff' });
+    const link = document.createElement('a');
+    link.download = `IDCard_${employee?.full_name || 'employee'}.png`;
+    link.href = canvas.toDataURL('image/png');
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  }, [employee]);
 
   if (!employee) return null;
 
@@ -89,24 +108,6 @@ const EmployeeQRModal = ({ show, onHide, employee }) => {
     win.focus();
     setTimeout(() => { win.print(); win.close(); }, 400);
   };
-
-  const handleDownloadQr = useCallback(() => {
-    const svgEl = qrRef.current?.querySelector('svg');
-    if (!svgEl) return;
-    downloadAsPng(svgEl, `QR_${employee.full_name}.png`);
-  }, [employee]);
-
-  const handleDownloadCard = useCallback(async () => {
-    const cardEl = printRef.current?.querySelector('.id-card');
-    if (!cardEl) return;
-    const canvas = await html2canvas(cardEl, { scale: 2, useCORS: true, backgroundColor: '#fff' });
-    const link = document.createElement('a');
-    link.download = `IDCard_${employee.full_name}.png`;
-    link.href = canvas.toDataURL('image/png');
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  }, [employee]);
 
   const photoSrc = employee.profile_pic && employee.profile_pic !== 'default.png'
     ? `/uploads/${employee.profile_pic}`
