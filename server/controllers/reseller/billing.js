@@ -134,7 +134,7 @@ const getBillingLogs = async (req, res) => {
  * Finalize a reseller's bill for a specific month
  * (Used by resellerController handlers)
  */
-const finalizeResellerBill = async (client, { resellerId, monthYm, adjustment, adjustmentNote, actor, reqMeta, source, requestPayload = {} }) => {
+const finalizeResellerBill = async (client, { resellerId, monthYm, adjustment, adjustmentNote, actor, reqMeta, source, requestPayload = {}, fromDay, toDay }) => {
     const info = monthInfo(monthYm);
     
     // 1. Check if already finalized in monthly_bills
@@ -176,10 +176,10 @@ const finalizeResellerBill = async (client, { resellerId, monthYm, adjustment, a
             };
         } else {
             // Default to bandwidth breakdown or 0
-            breakdown = await calculateMonthlyBillBreakdown(resellerId, monthYm, reseller);
+            breakdown = await calculateMonthlyBillBreakdown(resellerId, monthYm, reseller, { fromDay, toDay });
         }
     } else {
-        breakdown = await calculateMonthlyBillBreakdown(resellerId, monthYm, reseller);
+        breakdown = await calculateMonthlyBillBreakdown(resellerId, monthYm, reseller, { fromDay, toDay });
     }
 
     // 4. Calculate Previous Due using carry-forward approach:
