@@ -2,6 +2,7 @@ import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getUserDashboardData } from '../services/userDashboardService';
 import NoticeTicker from '../components/NoticeTicker';
+import ImageWithFallback from '../components/ImageWithFallback';
 import moment from 'moment';
 
 const UserDashboard = () => {
@@ -87,6 +88,51 @@ const UserDashboard = () => {
           {quotaConfig.map(conf => renderQuotaCard(conf))}
         </div>
       )}
+
+      {/* On Leave Today */}
+      <div className="card border-0 shadow-sm mb-4" style={{ borderRadius: '15px' }}>
+        <div className="card-body p-4">
+          <div className="d-flex justify-content-between align-items-center mb-3">
+            <h6 className="fw-bold text-dark mb-0">
+              <i className="fas fa-calendar-day text-primary me-2"></i>
+              আজ যারা ছুটিতে আছেন
+            </h6>
+            <span className="badge bg-primary bg-opacity-10 text-primary px-3 py-2 rounded-pill">
+              {data?.onLeaveList?.length || 0} জন
+            </span>
+          </div>
+          {!data?.onLeaveList || data.onLeaveList.length === 0 ? (
+            <div className="text-center py-3 text-muted">
+              <i className="fas fa-check-circle text-success me-2"></i>
+              আজ কেউ ছুটিতে নেই
+            </div>
+          ) : (
+            <div className="row g-2">
+              {data.onLeaveList.map((person, idx) => (
+                <div className="col-md-6 col-lg-4" key={idx}>
+                  <div className="d-flex align-items-center gap-3 p-2 rounded-3" 
+                       style={{ backgroundColor: '#f8f9fa' }}>
+                    <ImageWithFallback
+                      src={person.profile_pic ? `/uploads/${person.profile_pic}` : null}
+                      fallbackName={person.full_name}
+                      className="rounded-circle flex-shrink-0"
+                      alt=""
+                      width="40px"
+                      height="40px"
+                    />
+                    <div className="min-width-0">
+                      <div className="fw-semibold text-dark small">{person.full_name}</div>
+                      <span className="badge bg-warning bg-opacity-10 text-warning rounded-pill" style={{ fontSize: '11px' }}>
+                        {person.leave_type}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
 
       {/* Quick Actions */}
       <div className="row g-4">

@@ -22,7 +22,8 @@ const getStatusNoc = async (req, res) => {
                 bcdn_bw,
                 nttn_capacity,
                 pop_location,
-                status
+                status,
+                COALESCE(partner_type, 'distribution_partner') AS partner_type
             FROM
                 resellers
             WHERE
