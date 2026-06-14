@@ -16,7 +16,7 @@
 **Server details (summary):**
 - IP: `[REDACTED]`, SSH Port: `${SSH_PORT}`, User: `speeuvmq`
 - App root: `/home/speeuvmq/office_app`
-- Backend: PM2 (`office-api-a`, `office-api-b`), Port: `5000`
+- Backend: Bash wrapper (`api_wrapper.sh`), 2 instances (port 5000/5001)
 - DB: PostgreSQL, DB: `${DB_NAME}`, Port: `5432`
 - Domain: `https://office.speednetkhulna.com`
 
@@ -32,8 +32,8 @@
 
 - Backend: Express.js + PostgreSQL
 - Frontend: React (client/dist)
-- Process manager: PM2 (two instances: office-api-a, office-api-b)
-- Deploy: Local build → upload → extract → npm install → PM2 reload
+- Process manager: Bash wrapper (two instances: port 5000, 5001)
+- Deploy: Local build → upload → extract → npm install → wrapper restart
 - Health check: `http://127.0.0.1:5000/api/health/ready`
 
 ## Important Files
@@ -42,7 +42,8 @@
 |---|---|
 | Credentials | `secrets/ACCESS_CREDENTIALS.md` |
 | Deploy script | `deploy_all_full.bat` / `.ps1` |
-| Ecosystem config | `ecosystem.config.js` |
+| Wrapper script | `ops/api_wrapper.sh` |
+| Watchdog | `ops/office_health_watchdog.sh` |
 | Backend entry | `server/index.js` |
 | Frontend | `client/` |
 
@@ -67,11 +68,16 @@
 ssh -p ${SSH_PORT} -i secrets/ssh_key speeuvmq@[REDACTED] "COMMAND"
 ```
 
-**PM2:**
+**Process Management:**
 ```bash
-pm2 status
-pm2 logs office-api-a --lines 100
-pm2 reload ecosystem.config.js --only office-api-a,office-api-b --update-env
+# Check PIDs
+cat /home/speeuvmq/office_app/run/*.pid
+
+# View logs
+tail -f /home/speeuvmq/office_app/logs/office-api-a.log
+
+# Restart an instance (wrapper auto-restarts it)
+kill -TERM $(cat /home/speeuvmq/office_app/run/office-api-a.pid)
 ```
 
 **Health Check:**
@@ -110,7 +116,7 @@ PGPASSWORD='${DB_PASS}' psql -h 127.0.0.1 -p 5433 -U ${DB_USER} -d ${DB_NAME}
 **Backend:** Express 5 + PostgreSQL (pg) + JWT auth + bcrypt
 **Frontend:** React 18 + Vite 5 + Bootstrap 5 + React Query + Axios
 **Integrations:** WhatsApp Web.js, Google Sheets, Puppeteer, SSH2, Nodemailer, PDFKit
-**PM2:** 2 instances (office-api-a:5000, office-api-b:5001), fork mode, 512M max memory each
+**Process:** 2 bash wrapper instances (port 5000/5001), auto-restart on crash, exponential backoff (max 30s)
 
 ## Key Modules
 
@@ -139,11 +145,11 @@ PGPASSWORD='${DB_PASS}' psql -h 127.0.0.1 -p 5433 -U ${DB_USER} -d ${DB_NAME}
 | Task | How |
 |---|---|
 | Deploy | `deploy_all_full.bat` |
-| Check server status | SSH + `pm2 status` |
-| View logs | SSH + `pm2 logs office-api-a --lines 100` |
+| Check server status | SSH + `ps aux | grep node` or `cat /home/speeuvmq/office_app/run/*.pid` |
+| View logs | SSH + `tail -f /home/speeuvmq/office_app/logs/office-api-a.log` |
 | Health check | `curl -sS http://127.0.0.1:5000/api/health/ready` |
 | DB query | SSH + `PGPASSWORD=... psql -h 127.0.0.1 -p 5433 ...` |
-| Restart PM2 | SSH + `pm2 reload ecosystem.config.js --only office-api-a,office-api-b --update-env` |
+| Restart instance | SSH + `kill -TERM $(cat /home/speeuvmq/office_app/run/office-api-a.pid)` |
 | Local dev | `ops/run_local.bat` |
 | Local prod preview | `ops/run_prod_mode_local.bat` |
 | DB tunnel | `ops/start_db_tunnel.ps1` |
@@ -168,7 +174,7 @@ PGPASSWORD='${DB_PASS}' psql -h 127.0.0.1 -p 5433 -U ${DB_USER} -d ${DB_NAME}
 
 - **Trigger:** Push to `main` or PR to `main`
 - **Pipeline:** Lint → Build → Deploy via SSH/SCP
-- **Deploy steps:** SCP frontend dist + .htaccess → git reset → npm install → PM2 reload → health check
+- **Deploy steps:** SCP frontend dist + .htaccess → git reset → npm install → wrapper restart → health check
 - **Health check:** 10 retries on both ports 5000/5001
 
 ## Billing Reconciliation
@@ -307,7 +313,7 @@ Mode: `APP_ENV` or `NODE_ENV` → `production` = production, else = local
 ## Deploy Script (deploy_all_full.ps1)
 
 - **915 lines** PowerShell
-- **Steps:** Build frontend → SCP upload → Extract backend → npm install → PM2 reload → Health check
+- **Steps:** Build frontend → SCP upload → Extract backend → npm install → wrapper rollout → Health check (10s watchdog)
 - **Tools:** PuTTY (pscp, plink), portable Node.js
 - **Switches:** SkipNpmInstall, SkipFrontendBuild, ForceFrontend, ForceBackend, DryRun
 - **SSH host key pinned:** ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0
@@ -1365,7 +1371,8 @@ Before I consider a task complete:
 | Frontend config | `client/src/config/axiosConfig.js` |
 | Route config | `client/src/routes/routeConfig.js` |
 | Deploy script | `ops/deploy_all_full.bat` |
-| PM2 config | `ecosystem.config.js` |
+| Wrapper script | `ops/api_wrapper.sh` |
+| Watchdog script | `ops/office_health_watchdog.sh` |
 | Memory files | `memory/YYYY-MM-DD.md` |
 | Long-term memory | `MEMORY.md` |
 | User info | `USER.md` |
@@ -1422,7 +1429,7 @@ Before I consider a task complete:
 
 ### Health Watchdog (office_health_watchdog.sh)
 - Directory-based locking
-- Thresholds: WATCHDOG_FAIL_THRESHOLD=2, PM2_PING_FAIL_THRESHOLD=2
+- Thresholds: WATCHDOG_FAIL_THRESHOLD=2
 - Auto-switch via switch_api_upstream.sh
 - Webhook alerts
 
@@ -1432,7 +1439,7 @@ Before I consider a task complete:
 - Directory-based lock
 
 ### Daily Report (uptime_daily_report.sh)
-- Aggregates logs: watchdog, synthetic, PM2
+- Aggregates logs: watchdog, synthetic
 - Webhook delivery
 
 ### WhatsApp Auth (init-whatsapp-auth.js)
