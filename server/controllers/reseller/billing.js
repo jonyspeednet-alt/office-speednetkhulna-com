@@ -4,7 +4,8 @@ const {
   getDhakaMonthYm, 
   monthInfo, 
   toDateOnlyString, 
-  parseYMD 
+  parseYMD,
+  LOG_TYPE_EXPR
 } = require("./utils");
 const { getActor, getReqMeta } = require("../../utilities/resellerFinancialAudit");
 
@@ -27,6 +28,10 @@ const addBillingLog = async (req, res) => {
         const finalAmount = parseAmount(amount || req.body.transaction_amount, 0);
         const finalNote = String(note || description || req.body.change_desc || "").trim();
         const finalLogType = String(log_type || type || "payment").toLowerCase();
+
+        // Auto-convert: if user said "payment" but note says "discount", override to discount
+        const effectiveLogType = (finalLogType === 'payment' && /discount/i.test(finalNote)) ? 'discount' : finalLogType;
+
         const finalEffectiveDate = effective_date || new Date();
 
         if (!finalResellerId || finalAmount <= 0) {
@@ -45,7 +50,7 @@ const addBillingLog = async (req, res) => {
                 `INSERT INTO billing_logs (reseller_id, transaction_amount, change_desc, effective_date, created_at, log_type)
                  VALUES ($1, $2, $3, $4, NOW(), $5)
                  RETURNING *`,
-                [finalResellerId, finalAmount, finalNote, finalEffectiveDate, finalLogType]
+                [finalResellerId, finalAmount, finalNote, finalEffectiveDate, effectiveLogType]
             );
 
             // 2. Insert into reseller_financial_audit_logs
@@ -58,9 +63,9 @@ const addBillingLog = async (req, res) => {
                     actor.actorId, 
                     actor.actorName, 
                     actor.actorRole, 
-                    finalLogType === 'discount' 
+                    effectiveLogType === 'discount' 
                         ? 'add_discount' 
-                        : (finalLogType === 'product' || finalLogType === 'product_charge') 
+                        : (effectiveLogType === 'product' || effectiveLogType === 'product_charge') 
                             ? 'add_product_charge' 
                             : 'add_payment',
                     'billing_logs',
@@ -177,18 +182,61 @@ const finalizeResellerBill = async (client, { resellerId, monthYm, adjustment, a
         breakdown = await calculateMonthlyBillBreakdown(resellerId, monthYm, reseller);
     }
 
-    // 4. Calculate Previous Due
-    // Sum of all monthly_bills + adjustments - Sum of all payments/discounts BEFORE this month
-    // Uses COALESCE fallback for log_type to handle legacy records where log_type column is NULL
-    const logTypeExpr = `COALESCE(to_jsonb(billing_logs)->>'log_type', CASE WHEN LOWER(COALESCE(change_desc,'')) LIKE 'discount:%' THEN 'discount' WHEN COALESCE(transaction_amount,0) > 0 THEN 'payment' ELSE 'adjustment' END)`;
-    const financialSummary = await client.query(
-        `SELECT 
-            (SELECT COALESCE(SUM(amount + COALESCE(adjustment, 0)), 0) FROM monthly_bills WHERE reseller_id = $1 AND bill_month < $2::date) AS total_billed,
-            (SELECT COALESCE(SUM(transaction_amount), 0) FROM billing_logs WHERE reseller_id = $1 AND COALESCE(effective_date, created_at) < $2::date AND ${logTypeExpr} IN ('product', 'product_charge', 'charge')) AS total_product_charges,
-            (SELECT COALESCE(SUM(transaction_amount), 0) FROM billing_logs WHERE reseller_id = $1 AND COALESCE(effective_date, created_at) < $2::date AND ${logTypeExpr} IN ('payment', 'discount')) AS total_paid`,
+    // 4. Calculate Previous Due using carry-forward approach:
+    //    Get the last finalized bill's closing balance, then add/subtract
+    //    any transactions (product charges, payments, discounts) recorded
+    //    between that bill's month and the current month.
+    //    This preserves the opening balance from the very first bill.
+    const logTypeExpr = LOG_TYPE_EXPR();
+    const priorBillResult = await client.query(
+        `SELECT previous_due, amount, adjustment, bill_month
+         FROM monthly_bills
+         WHERE reseller_id = $1 AND bill_month < $2::date
+         ORDER BY bill_month DESC LIMIT 1`,
         [resellerId, info.monthStartStr]
     );
-    const previousDue = Number(financialSummary.rows[0].total_billed) + Number(financialSummary.rows[0].total_product_charges) - Number(financialSummary.rows[0].total_paid);
+
+    let previousDue;
+    if (priorBillResult.rows.length > 0) {
+        const pb = priorBillResult.rows[0];
+        const priorClosing = Number(pb.previous_due) + Number(pb.amount) + Number(pb.adjustment);
+
+        const afterResult = await client.query(
+            `SELECT
+                COALESCE(SUM(transaction_amount) FILTER (WHERE ${logTypeExpr} IN ('payment', 'discount')), 0) AS total_paid,
+                COALESCE(SUM(transaction_amount) FILTER (WHERE ${logTypeExpr} IN ('product', 'product_charge', 'charge')), 0) AS total_product
+             FROM billing_logs
+             WHERE reseller_id = $1
+               AND COALESCE(effective_date, created_at) >= $2::date
+               AND COALESCE(effective_date, created_at) < $3::date`,
+            [resellerId, pb.bill_month, info.monthStartStr]
+        );
+
+        const extraPayments  = Number(afterResult.rows[0]?.total_paid    || 0);
+        const extraProduct   = Number(afterResult.rows[0]?.total_product || 0);
+        previousDue = priorClosing + extraProduct - extraPayments;
+    } else {
+        // First-ever bill — use the reseller's cached previous_month_due as opening balance,
+        // plus any unbilled product charges or payments not yet accounted for.
+        const openingResult = await client.query(
+            `SELECT
+                COALESCE(SUM(transaction_amount), 0) FILTER (WHERE ${logTypeExpr} IN ('product', 'product_charge', 'charge')) AS total_product,
+                COALESCE(SUM(transaction_amount), 0) FILTER (WHERE ${logTypeExpr} IN ('payment', 'discount')) AS total_paid
+             FROM billing_logs
+             WHERE reseller_id = $1
+               AND COALESCE(effective_date, created_at) < $2::date`,
+            [resellerId, info.monthStartStr]
+        );
+        const openingProduct = Number(openingResult.rows[0]?.total_product || 0);
+        const openingPaid    = Number(openingResult.rows[0]?.total_paid    || 0);
+        const openingPd = await client.query(
+            `SELECT fn_reseller_previous_due($1, $2::date) AS opening_balance`,
+            [resellerId, info.monthStartStr]
+        );
+        const openingBalance = Number(openingPd.rows[0]?.opening_balance || 0);
+        previousDue = openingBalance + openingProduct - openingPaid;
+    }
+    previousDue = Math.round(previousDue * 100) / 100;
 
     // 5. Insert into monthly_bills
     const billResult = await client.query(
@@ -206,7 +254,8 @@ const finalizeResellerBill = async (client, { resellerId, monthYm, adjustment, a
         ]
     );
 
-    // 6. Audit Log
+    // 6. [removed] previous_month_due/stale column dropped — use fn_reseller_previous_due() instead
+    // 7. Audit Log
     await client.query(
         `INSERT INTO reseller_financial_audit_logs 
          (reseller_id, actor_user_id, actor_user_name, actor_role, action_type, reference_table, reference_id, amount_after, due_before, due_after, note, request_payload, ip_address)
@@ -219,7 +268,7 @@ const finalizeResellerBill = async (client, { resellerId, monthYm, adjustment, a
             billResult.rows[0].id,
             breakdown.total,
             previousDue,
-            previousDue + breakdown.total + adjustment,
+            closingBalance,
             `Finalized bill for ${monthYm}. Source: ${source}`,
             JSON.stringify(requestPayload),
             reqMeta.ip
@@ -303,8 +352,8 @@ const getMonthlySummary = async (req, res) => {
         let resellerQuery = `
             SELECT *, 
                    COALESCE(reseller_name, company_name) AS name,
-                   COALESCE(previous_month_due, 0)::numeric AS previous_month_due,
-                   COALESCE(current_projected_bill, 0)::numeric AS current_projected_bill
+                   0::numeric AS previous_month_due,
+                   0::numeric AS current_projected_bill
             FROM resellers
             WHERE status = 'active'
         `;
@@ -322,6 +371,18 @@ const getMonthlySummary = async (req, res) => {
             return res.json({ month: targetMonthYm, rows: [], totals: { projected: 0, paid: 0, discount: 0, due: 0 } });
         }
 
+        // 1.1 Batch compute previous_month_due for all resellers
+        const dueMap = {};
+        try {
+            const dueResult = await pool.query(
+                `SELECT id, fn_reseller_previous_due(id, $1::date) AS prev_due FROM resellers WHERE id = ANY($2::int[])`,
+                [targetMonthDate, resellers.map(r => r.id)]
+            );
+            dueResult.rows.forEach(r => { dueMap[r.id] = Number(r.prev_due); });
+        } catch (e) {
+            console.warn("Could not compute previous_due:", e.message);
+        }
+
         // 2. Fetch finalized bills for the target month
         const billsResult = await pool.query(
             `SELECT reseller_id, amount, adjustment, previous_due 
@@ -336,7 +397,7 @@ const getMonthlySummary = async (req, res) => {
 
         // 3. Fetch payments and discounts from billing_logs for the target month
         // Uses COALESCE fallback for log_type and effective_date to match details.js logic
-        const msLogTypeExpr = `COALESCE(to_jsonb(billing_logs)->>'log_type', CASE WHEN LOWER(COALESCE(change_desc,'')) LIKE 'discount:%' THEN 'discount' WHEN COALESCE(transaction_amount,0) > 0 THEN 'payment' ELSE 'adjustment' END)`;
+        const msLogTypeExpr = LOG_TYPE_EXPR();
         const logsResult = await pool.query(
             `SELECT reseller_id, 
                     SUM(CASE WHEN ${msLogTypeExpr} IN ('payment') THEN transaction_amount ELSE 0 END) AS paid,
@@ -392,12 +453,12 @@ const getMonthlySummary = async (req, res) => {
                         const breakdown = await calculateMonthlyBillBreakdown(r.id, targetMonthYm, r);
                         projected = Number(breakdown.total || 0);
                     } catch (e) {
-                        projected = Number(r.current_projected_bill || 0);
+                        projected = 0;
                     }
                 } else {
-                    projected = Number(r.current_projected_bill || 0);
+                    projected = 0;
                 }
-                prevDue = Number(r.previous_month_due || 0);
+                prevDue = Number(dueMap[r.id] || 0);
             }
 
 

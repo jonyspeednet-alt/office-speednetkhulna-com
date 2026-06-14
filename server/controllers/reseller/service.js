@@ -73,12 +73,6 @@ const refreshProjectedBillForCurrentMonth = async (
     targetMonthStr,
   );
   const total = Math.round(Number(breakdown?.total || 0) * 100) / 100;
-  await pool.query(
-    `UPDATE resellers
-     SET current_projected_bill = $1, last_activity_date = NOW()
-     WHERE id = $2`,
-    [total, resellerId],
-  );
   return total;
 };
 

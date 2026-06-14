@@ -1,4 +1,5 @@
 const { resolvePermission, isSuperAdmin } = require('../utilities/permissionRegistry');
+const { unauthorized } = require('../utilities/apiResponse');
 
 const normalizeRole = (role) => String(role || '').trim().toLowerCase();
 
@@ -7,14 +8,14 @@ const requireRole = (roleName) => {
   return (req, res, next) => {
     const actual = normalizeRole(req.user?.role_name || req.user?.role);
     if (actual === expected) return next();
-    return res.status(403).json({ message: `Unauthorized: role ${roleName} required` });
+    return unauthorized(res, `Unauthorized: role ${roleName} required`);
   };
 };
 
 const requirePermission = (permission) => {
   return (req, res, next) => {
     if (resolvePermission(req.user, permission)) return next();
-    return res.status(403).json({ message: `Unauthorized: missing permission (${permission})` });
+    return unauthorized(res, `Unauthorized: missing permission (${permission})`);
   };
 };
 
@@ -24,7 +25,7 @@ const requireAnyPermission = (permissions = []) => {
     for (const p of permissions) {
       if (resolvePermission(req.user, p)) return next();
     }
-    return res.status(403).json({ message: `Unauthorized: requires one of [${permissions.join(', ')}]` });
+    return unauthorized(res, `Unauthorized: requires one of [${permissions.join(', ')}]`);
   };
 };
 

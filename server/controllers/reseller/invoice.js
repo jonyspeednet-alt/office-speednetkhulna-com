@@ -1,6 +1,6 @@
 const pool = require("../../utilities/db");
 const nodemailer = require("nodemailer");
-const { getDhakaMonthYm, parseBillDetailsSnapshot, parseYMD } = require("./utils");
+const { getDhakaMonthYm, parseBillDetailsSnapshot, parseYMD, LOG_TYPE_EXPR } = require("./utils");
 const { initialize, joiningDateExpr, hasResellerOtcAppliedMonthColumn } = require("./dbSetup");
 const { calculateMonthlyBillBreakdown } = require("./service");
 
@@ -19,8 +19,8 @@ const getInvoice = async (req, res) => {
         company_name,
         contact_no AS phone,
         pop_location,
-        COALESCE(previous_month_due, 0)::numeric AS due_amount,
-        COALESCE(current_projected_bill, 0)::numeric AS projected_bill,
+        fn_reseller_previous_due(id, $2::date) AS due_amount,
+        0::numeric AS projected_bill,
         COALESCE(iig_bw,0)::numeric AS iig_bw,
         COALESCE(bdix_bw,0)::numeric AS bdix_bw,
         COALESCE(ggc_bw,0)::numeric AS ggc_bw,
@@ -43,7 +43,7 @@ const getInvoice = async (req, res) => {
         created_at,
         ${joiningDateExpr()} AS joining_date
        FROM resellers WHERE id = $1`,
-            [resellerId],
+            [resellerId, `${monthParam}-01`],
         );
 
         if (!resellerResult.rows.length) {
@@ -65,14 +65,16 @@ const getInvoice = async (req, res) => {
             [resellerId, monthStart],
         );
 
+        const logTypeExpr = LOG_TYPE_EXPR();
         const paidResult = await pool.query(
             `SELECT
-         COALESCE(SUM(transaction_amount) FILTER (WHERE COALESCE(to_jsonb(billing_logs)->>'log_type', CASE WHEN LOWER(COALESCE(change_desc,'')) LIKE 'discount:%' THEN 'discount' WHEN COALESCE(transaction_amount,0) > 0 THEN 'payment' ELSE 'adjustment' END) = 'payment'),0)::numeric AS total_paid,
-         COALESCE(SUM(transaction_amount) FILTER (WHERE COALESCE(to_jsonb(billing_logs)->>'log_type', CASE WHEN LOWER(COALESCE(change_desc,'')) LIKE 'discount:%' THEN 'discount' WHEN COALESCE(transaction_amount,0) > 0 THEN 'payment' ELSE 'adjustment' END) = 'discount'),0)::numeric AS total_discount
-       FROM billing_logs
-       WHERE reseller_id = $1
-         AND TO_CHAR(COALESCE(effective_date, created_at), 'YYYY-MM') = $2
-         AND COALESCE(to_jsonb(billing_logs)->>'log_type', CASE WHEN LOWER(COALESCE(change_desc,'')) LIKE 'discount:%' THEN 'discount' WHEN COALESCE(transaction_amount,0) > 0 THEN 'payment' ELSE 'adjustment' END) IN ('payment','discount')`,
+         COALESCE(SUM(transaction_amount) FILTER (WHERE ${logTypeExpr} = 'payment'),0)::numeric AS total_paid,
+         COALESCE(SUM(transaction_amount) FILTER (WHERE ${logTypeExpr} = 'discount'),0)::numeric AS total_discount,
+         COALESCE(SUM(transaction_amount) FILTER (WHERE ${logTypeExpr} IN ('product','product_charge','charge')),0)::numeric AS total_product_charges
+        FROM billing_logs
+        WHERE reseller_id = $1
+          AND TO_CHAR(COALESCE(effective_date, created_at), 'YYYY-MM') = $2
+          AND ${logTypeExpr} IN ('payment','discount','product','product_charge','charge')`,
             [resellerId, effectiveYM],
         );
 
@@ -92,16 +94,53 @@ const getInvoice = async (req, res) => {
         // instead of using the stale resellers.previous_month_due value
         // (which is only updated on manual reseller edit, not on finalization)
         if (!bill) {
-            const logTypeExpr = `COALESCE(to_jsonb(billing_logs)->>'log_type', CASE WHEN LOWER(COALESCE(change_desc,'')) LIKE 'discount:%' THEN 'discount' WHEN COALESCE(transaction_amount,0) > 0 THEN 'payment' ELSE 'adjustment' END)`;
-            const prevDueResult = await pool.query(
-                `SELECT
-                    (SELECT COALESCE(SUM(amount + COALESCE(adjustment, 0)), 0) FROM monthly_bills WHERE reseller_id = $1 AND bill_month < $2::date) AS total_billed,
-                    (SELECT COALESCE(SUM(transaction_amount), 0) FROM billing_logs WHERE reseller_id = $1 AND COALESCE(effective_date, created_at) < $2::date AND ${logTypeExpr} IN ('payment','discount')) AS total_paid,
-                    (SELECT COALESCE(SUM(transaction_amount), 0) FROM billing_logs WHERE reseller_id = $1 AND COALESCE(effective_date, created_at) < $2::date AND ${logTypeExpr} IN ('product','product_charge','charge')) AS total_product`,
+            // Use carry-forward approach matching finalizeResellerBill logic:
+            // start with the last finalized bill's closing balance, then add/subtract
+            // product charges and payments recorded since then.
+            const logTypeExpr = LOG_TYPE_EXPR();
+
+            const priorBill = await pool.query(
+                `SELECT previous_due, amount, adjustment, bill_month
+                 FROM monthly_bills
+                 WHERE reseller_id = $1 AND bill_month < $2::date
+                 ORDER BY bill_month DESC LIMIT 1`,
                 [resellerId, monthStart]
             );
-            const dynPrevDue = Number(prevDueResult.rows[0].total_billed) + Number(prevDueResult.rows[0].total_product) - Number(prevDueResult.rows[0].total_paid);
-            reseller.due_amount = dynPrevDue;
+
+            if (priorBill.rows.length > 0) {
+                const pb = priorBill.rows[0];
+                const priorClosing = Number(pb.previous_due) + Number(pb.amount) + Number(pb.adjustment);
+
+                const afterResult = await pool.query(
+                    `SELECT
+                        COALESCE(SUM(transaction_amount) FILTER (WHERE ${logTypeExpr} IN ('payment', 'discount')), 0) AS total_paid,
+                        COALESCE(SUM(transaction_amount) FILTER (WHERE ${logTypeExpr} IN ('product', 'product_charge', 'charge')), 0) AS total_product
+                     FROM billing_logs
+                     WHERE reseller_id = $1
+                       AND COALESCE(effective_date, created_at) >= $2::date
+                       AND COALESCE(effective_date, created_at) < $3::date`,
+                    [resellerId, pb.bill_month, monthStart]
+                );
+
+                const extraPayments  = Number(afterResult.rows[0]?.total_paid    || 0);
+                const extraProduct   = Number(afterResult.rows[0]?.total_product || 0);
+                reseller.due_amount = Math.round((priorClosing + extraProduct - extraPayments) * 100) / 100;
+            } else {
+                // First unfinalized month — use cached opening balance plus ledger
+                const openingResult = await pool.query(
+                    `SELECT
+                        COALESCE(SUM(transaction_amount) FILTER (WHERE ${logTypeExpr} IN ('payment', 'discount')), 0) AS total_paid,
+                        COALESCE(SUM(transaction_amount) FILTER (WHERE ${logTypeExpr} IN ('product', 'product_charge', 'charge')), 0) AS total_product
+                     FROM billing_logs
+                     WHERE reseller_id = $1
+                       AND COALESCE(effective_date, created_at) < $2::date`,
+                    [resellerId, monthStart]
+                );
+                const openingPaid    = Number(openingResult.rows[0]?.total_paid    || 0);
+                const openingProduct = Number(openingResult.rows[0]?.total_product || 0);
+                const openingBalance = Number(reseller.due_amount || 0);
+                reseller.due_amount = Math.round((openingBalance + openingProduct - openingPaid) * 100) / 100;
+            }
         }
 
         let items = [];
@@ -140,6 +179,7 @@ const getInvoice = async (req, res) => {
             items,
             total_paid: parseFloat(paidResult.rows[0]?.total_paid || 0),
             total_discount: parseFloat(paidResult.rows[0]?.total_discount || 0),
+            total_product_charges: parseFloat(paidResult.rows[0]?.total_product_charges || 0),
             payments,
             discounts,
             logs: logResult.rows,
@@ -184,8 +224,8 @@ const getInvoiceByBillId = async (req, res) => {
         company_name,
         contact_no AS phone,
         pop_location,
-        COALESCE(previous_month_due, 0)::numeric AS due_amount,
-        COALESCE(current_projected_bill, 0)::numeric AS projected_bill,
+        fn_reseller_previous_due(id, $2::date) AS due_amount,
+        0::numeric AS projected_bill,
         COALESCE(iig_bw,0)::numeric AS iig_bw,
         COALESCE(bdix_bw,0)::numeric AS bdix_bw,
         COALESCE(ggc_bw,0)::numeric AS ggc_bw,
@@ -208,21 +248,23 @@ const getInvoiceByBillId = async (req, res) => {
         created_at,
         ${joiningDateExpr()} AS joining_date
        FROM resellers WHERE id = $1`,
-            [resellerId],
+            [resellerId, monthStart],
         );
 
         if (!resellerResult.rows.length) {
             return res.status(404).json({ message: "Reseller not found" });
         }
 
+        const logTypeExpr = LOG_TYPE_EXPR();
         const paidResult = await pool.query(
             `SELECT
-         COALESCE(SUM(transaction_amount) FILTER (WHERE COALESCE(to_jsonb(billing_logs)->>'log_type', CASE WHEN LOWER(COALESCE(change_desc,'')) LIKE 'discount:%' THEN 'discount' WHEN COALESCE(transaction_amount,0) > 0 THEN 'payment' ELSE 'adjustment' END) = 'payment'),0)::numeric AS total_paid,
-         COALESCE(SUM(transaction_amount) FILTER (WHERE COALESCE(to_jsonb(billing_logs)->>'log_type', CASE WHEN LOWER(COALESCE(change_desc,'')) LIKE 'discount:%' THEN 'discount' WHEN COALESCE(transaction_amount,0) > 0 THEN 'payment' ELSE 'adjustment' END) = 'discount'),0)::numeric AS total_discount
-       FROM billing_logs
-       WHERE reseller_id = $1
-         AND TO_CHAR(COALESCE(effective_date, created_at), 'YYYY-MM') = $2
-         AND COALESCE(to_jsonb(billing_logs)->>'log_type', CASE WHEN LOWER(COALESCE(change_desc,'')) LIKE 'discount:%' THEN 'discount' WHEN COALESCE(transaction_amount,0) > 0 THEN 'payment' ELSE 'adjustment' END) IN ('payment','discount')`,
+         COALESCE(SUM(transaction_amount) FILTER (WHERE ${logTypeExpr} = 'payment'),0)::numeric AS total_paid,
+         COALESCE(SUM(transaction_amount) FILTER (WHERE ${logTypeExpr} = 'discount'),0)::numeric AS total_discount,
+         COALESCE(SUM(transaction_amount) FILTER (WHERE ${logTypeExpr} IN ('product','product_charge','charge')),0)::numeric AS total_product_charges
+        FROM billing_logs
+        WHERE reseller_id = $1
+          AND TO_CHAR(COALESCE(effective_date, created_at), 'YYYY-MM') = $2
+          AND ${logTypeExpr} IN ('payment','discount','product','product_charge','charge')`,
             [resellerId, monthYM],
         );
 
@@ -265,6 +307,7 @@ const getInvoiceByBillId = async (req, res) => {
             items,
             total_paid: parseFloat(paidResult.rows[0]?.total_paid || 0),
             total_discount: parseFloat(paidResult.rows[0]?.total_discount || 0),
+            total_product_charges: parseFloat(paidResult.rows[0]?.total_product_charges || 0),
             payments,
             discounts,
             logs: logResult.rows,
