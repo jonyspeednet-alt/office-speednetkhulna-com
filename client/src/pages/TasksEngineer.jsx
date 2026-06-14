@@ -39,6 +39,13 @@ const fmtDate = (v) => {
   return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 };
 
+const PARTNER_TABS = {
+  all: { label: 'সব', icon: 'fas fa-th-list' },
+  distribution_partner: { label: 'Distribution Partner', icon: 'fas fa-network-wired' },
+  channel_partner: { label: 'Channel Partner', icon: 'fas fa-handshake' },
+  mac_partner: { label: 'Mac Partner', icon: 'fas fa-desktop' }
+};
+
 const TasksEngineer = () => {
   const [tasks, setTasks] = useState([]);
   const [resellers, setResellers] = useState([]);
@@ -46,6 +53,7 @@ const TasksEngineer = () => {
   const [busy, setBusy] = useState('');
   const [notes, setNotes] = useState({});
   const [error, setError] = useState('');
+  const [activeTab, setActiveTab] = useState('all');
 
   const load = async () => {
     setLoading(true);
@@ -111,6 +119,34 @@ const TasksEngineer = () => {
     return rows;
   }, [tasks]);
 
+  const resellerPartnerMap = useMemo(() => {
+    const map = new Map();
+    resellers.forEach(r => map.set(Number(r.id), r.partner_type || 'distribution_partner'));
+    return map;
+  }, [resellers]);
+
+  const filteredGroupedTasks = useMemo(() => {
+    if (activeTab === 'all') return groupedTasks;
+    return groupedTasks.filter(([rid]) => {
+      const pt = resellerPartnerMap.get(Number(rid));
+      return pt === activeTab;
+    });
+  }, [groupedTasks, activeTab, resellerPartnerMap]);
+
+  const filteredResellers = useMemo(() => {
+    if (activeTab === 'all') return resellers;
+    return resellers.filter(r => (r.partner_type || 'distribution_partner') === activeTab);
+  }, [resellers, activeTab]);
+
+  const tabCounts = useMemo(() => {
+    const counts = { all: resellers.length };
+    Object.keys(PARTNER_TABS).forEach(key => {
+      if (key === 'all') return;
+      counts[key] = resellers.filter(r => (r.partner_type || 'distribution_partner') === key).length;
+    });
+    return counts;
+  }, [resellers]);
+
   const applyAll = async (resellerId) => {
     const techNote = (notes[resellerId] || '').trim();
     if (!techNote) {
@@ -144,6 +180,20 @@ const TasksEngineer = () => {
         <Link to="/dashboard" className="btn btn-outline-primary rounded-pill px-4">ড্যাশবোর্ড</Link>
       </div>
 
+      <div className="d-flex gap-2 mb-4 overflow-auto pb-1">
+        {Object.entries(PARTNER_TABS).map(([key, tab]) => (
+          <button
+            key={key}
+            type="button"
+            className={`btn btn-sm rounded-pill px-3 ${activeTab === key ? 'btn-primary' : 'btn-outline-secondary'}`}
+            onClick={() => setActiveTab(key)}
+          >
+            <i className={`${tab.icon} me-1`} /> {tab.label}
+            <span className={`badge ms-1 rounded-pill ${activeTab === key ? 'bg-white text-primary' : 'bg-secondary bg-opacity-10 text-secondary'}`}>{tabCounts[key]}</span>
+          </button>
+        ))}
+      </div>
+
       <div className="row">
         {error && (
           <div className="col-12 mb-3">
@@ -152,13 +202,13 @@ const TasksEngineer = () => {
         )}
         {loading ? (
           <div className="col-12"><div className="card border-0 shadow-sm rounded-4 p-4">লোড হচ্ছে...</div></div>
-        ) : groupedTasks.length === 0 ? (
+        ) : filteredGroupedTasks.length === 0 ? (
           <div className="col-12 text-center py-5">
             <i className="fas fa-check-circle fa-4x text-success opacity-25 mb-3" />
-            <h4 className="text-muted">বর্তমানে কোনো পেন্ডিং টাস্ক নেই।</h4>
+            <h4 className="text-muted">{activeTab === 'all' ? 'বর্তমানে কোনো পেন্ডিং টাস্ক নেই।' : `এই বিভাগে কোনো পেন্ডিং টাস্ক নেই।`}</h4>
           </div>
         ) : (
-          groupedTasks.map(([rid, group]) => (
+          filteredGroupedTasks.map(([rid, group]) => (
             <div className="col-lg-6 mb-4" key={rid}>
               <div className="card border-0 shadow-sm rounded-4 p-4 h-100">
                 <div className="d-flex justify-content-between mb-3">
@@ -231,8 +281,9 @@ const TasksEngineer = () => {
       </div>
 
       <div className="card border-0 shadow-sm rounded-4 mt-4">
-        <div className="card-header bg-white border-0 py-3">
-          <h5 className="fw-bold m-0"><i className="fas fa-list text-primary me-2" />রিসেলার ব্যান্ডউইথ স্ট্যাটাস</h5>
+        <div className="card-header bg-white border-0 py-3 d-flex align-items-center justify-content-between">
+          <h5 className="fw-bold m-0"><i className="fas fa-list text-primary me-2" />রিসেলার ব্যান্ডউইথ স্ট্যাটাস {activeTab !== 'all' && <span className="badge bg-primary bg-opacity-10 text-primary ms-2">{PARTNER_TABS[activeTab].label}</span>}</h5>
+          <small className="text-muted">মোট {filteredResellers.length} টি</small>
         </div>
         <div className="table-responsive">
           <table className="table align-middle mb-0">
@@ -252,7 +303,7 @@ const TasksEngineer = () => {
               </tr>
             </thead>
             <tbody>
-              {resellers.map((res) => (
+              {filteredResellers.map((res) => (
                 <tr key={res.id}>
                   <td>
                     <div className="fw-bold text-dark">{res.name || '-'}</div>
