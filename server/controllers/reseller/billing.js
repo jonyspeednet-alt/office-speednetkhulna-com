@@ -268,7 +268,7 @@ const finalizeResellerBill = async (client, { resellerId, monthYm, adjustment, a
             billResult.rows[0].id,
             breakdown.total,
             previousDue,
-            closingBalance,
+            Math.round((previousDue + Number(breakdown.total) + adjustment) * 100) / 100,
             `Finalized bill for ${monthYm}. Source: ${source}`,
             JSON.stringify(requestPayload),
             reqMeta.ip
