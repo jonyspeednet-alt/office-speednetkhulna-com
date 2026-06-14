@@ -4,6 +4,7 @@
  */
 
 const pool = require("./db");
+const { getProductDeductionForMonth } = require("./channelProductHelpers");
 
 class BillingReconciliation {
   /**
@@ -94,14 +95,20 @@ class BillingReconciliation {
       const totalDeferredAmt = parseFloat(total_deferred) || 0;
       const expectedCommission = (totalRealized * profitSharePct) / 100;
 
+      // Fetch product deduction for this month
+      const monthYm = typeof reconciliationPeriod === 'string'
+        ? reconciliationPeriod.slice(0, 7)
+        : reconciliationPeriod.toISOString().slice(0, 7);
+      const productDeduction = (await getProductDeductionForMonth(resellerId, monthYm)) || 0;
+
       // Create or update reconciliation log using the active Phase 4 schema.
       const reconciliationResult = await client.query(
         `INSERT INTO billing_reconciliation_logs (
            reseller_id, reconciliation_month,
            total_collected, total_realized, total_deferred,
            gross_commission, partner_advances, net_commission,
-           reconciliation_status, initiated_by, snapshot_data
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', $9, $10)
+          reconciliation_status, initiated_by, snapshot_data
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'draft', $9, $10)
          ON CONFLICT (reseller_id, reconciliation_month)
          DO UPDATE SET
            total_collected = EXCLUDED.total_collected,
@@ -110,7 +117,7 @@ class BillingReconciliation {
            gross_commission = EXCLUDED.gross_commission,
            partner_advances = EXCLUDED.partner_advances,
            net_commission = EXCLUDED.net_commission,
-           reconciliation_status = 'pending',
+            reconciliation_status = 'draft',
            initiated_by = EXCLUDED.initiated_by,
            snapshot_data = EXCLUDED.snapshot_data,
            updated_at = NOW()
@@ -125,13 +132,15 @@ class BillingReconciliation {
           totalAdvances,
           expectedCommission -
             totalAdvances -
+            productDeduction -
             totalDeferredAmt +
-            parseFloat(total_adjustments) -
-            parseFloat(total_deductions),
+            (parseFloat(total_adjustments) || 0) -
+            (parseFloat(total_deductions) || 0),
           initiatedBy,
           JSON.stringify({
             total_users: totalUsers,
             total_billed: parseFloat(total_billed),
+            product_deduction: productDeduction,
           }),
         ],
       );

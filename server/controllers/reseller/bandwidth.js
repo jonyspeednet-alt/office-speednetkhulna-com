@@ -10,7 +10,7 @@ const {
   parseAmount,
 } = require("./utils");
 const { initialize } = require("./dbSetup");
-const { refreshProjectedBillForCurrentMonth } = require("./service");
+const { refreshProjectedBillForCurrentMonth, calculateResellerMonthProjectedTotal } = require("./service");
 
 const createBandwidthRequest = async (req, res) => {
   try {
@@ -266,17 +266,19 @@ const applyApprovedRequest = async (req, res) => {
       String(bwReq.change_type || "").toLowerCase() === "decrease" ? -1 : 1;
     const delta = factor * Math.abs(parseAmount(bwReq.amount, 0));
 
-    const projectedBeforeResult = await client.query(
-      `SELECT COALESCE(current_projected_bill,0)::numeric AS projected_before,
-              COALESCE(previous_month_due,0)::numeric AS due_before
-       FROM resellers WHERE id = $1 FOR UPDATE`,
+    // Lock row and capture pre-change state
+    const resRow = await client.query(
+      `SELECT * FROM resellers WHERE id = $1 FOR UPDATE`,
       [bwReq.reseller_id],
     );
-    const projectedBefore = parseAmount(
-      projectedBeforeResult.rows[0]?.projected_before,
-      0,
+    const resellerData = resRow.rows[0];
+    const curYm = getDhakaMonthYm();
+    const dueBeforeQ = await client.query(
+      `SELECT fn_reseller_previous_due($1, $2::date) AS due_before`,
+      [bwReq.reseller_id, `${curYm}-01`],
     );
-    const dueBefore = parseAmount(projectedBeforeResult.rows[0]?.due_before, 0);
+    const dueBefore = parseAmount(dueBeforeQ.rows[0]?.due_before, 0);
+    const projectedBefore = calculateResellerMonthProjectedTotal(resellerData || {}, curYm);
 
     const updateSql = `UPDATE resellers SET ${bwCol} = GREATEST(0, COALESCE(${bwCol},0) + $1), last_activity_date = NOW() WHERE id = $2 RETURNING *`;
     const updatedReseller = await client.query(updateSql, [

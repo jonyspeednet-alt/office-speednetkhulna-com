@@ -100,10 +100,21 @@ const initBillingAutomationSchema = async () => {
   await pool.query(
     `UPDATE billing_logs
      SET log_type = CASE
+       WHEN LOWER(COALESCE(change_desc,'')) LIKE 'discount:%' THEN 'discount'
        WHEN COALESCE(transaction_amount,0) > 0 THEN 'payment'
        ELSE 'adjustment'
      END
      WHERE log_type IS NULL`,
+  );
+  await pool.query(
+    `ALTER TABLE billing_logs DROP CONSTRAINT IF EXISTS billing_logs_log_type_check`,
+  );
+  await pool.query(
+    `ALTER TABLE billing_logs ADD CONSTRAINT billing_logs_log_type_check
+       CHECK (log_type IN ('payment','discount','adjustment','product','product_charge','charge','bandwidth_change'))`,
+  );
+  await pool.query(
+    `ALTER TABLE billing_logs ALTER COLUMN log_type SET NOT NULL`,
   );
   await pool.query(
     `CREATE INDEX IF NOT EXISTS idx_billing_logs_reseller_date ON billing_logs (reseller_id, effective_date)`,
@@ -303,6 +314,39 @@ const initialize = async () => {
         console.warn("initBillingAutomationSchema warning:", err.message);
       }
 
+      // Phase 1.4: ensure fn_reseller_previous_due exists
+      try {
+        await pool.query(`
+          CREATE OR REPLACE FUNCTION fn_reseller_previous_due(
+            p_reseller_id INTEGER, p_bill_month DATE
+          ) RETURNS NUMERIC LANGUAGE plpgsql STABLE AS $f$
+          DECLARE v_result NUMERIC;
+          BEGIN
+            WITH last_bill AS (
+              SELECT mb.previous_due, mb.amount, mb.adjustment, mb.bill_month
+              FROM monthly_bills mb
+              WHERE mb.reseller_id = p_reseller_id AND mb.bill_month < p_bill_month
+              ORDER BY mb.bill_month DESC LIMIT 1
+            ),
+            period_payments AS (
+              SELECT
+                COALESCE(SUM(bl.transaction_amount) FILTER (WHERE bl.log_type IN ('payment','discount')), 0) AS paid,
+                COALESCE(SUM(bl.transaction_amount) FILTER (WHERE bl.log_type IN ('product','product_charge','charge')), 0) AS product
+              FROM billing_logs bl
+              WHERE bl.reseller_id = p_reseller_id
+                AND bl.effective_date >= (SELECT bill_month FROM last_bill)
+                AND bl.effective_date < p_bill_month
+            )
+            SELECT
+              COALESCE(lb.previous_due,0) + COALESCE(lb.amount,0) + COALESCE(lb.adjustment,0)
+              - pp.paid + pp.product
+            INTO v_result FROM last_bill lb, period_payments pp;
+            RETURN COALESCE(v_result, 0);
+          END; $f$`);
+      } catch (err) {
+        console.warn("fn_reseller_previous_due init warning:", err.message);
+      }
+
       try {
         await initPartnerSheetSchema();
       } catch (err) {
@@ -313,6 +357,17 @@ const initialize = async () => {
         await initRateChangeLogTable();
       } catch (err) {
         console.warn("initRateChangeLogTable warning:", err.message);
+      }
+
+      try {
+        await pool.query(
+          `ALTER TABLE resellers DROP COLUMN IF EXISTS current_projected_bill`
+        );
+        await pool.query(
+          `ALTER TABLE resellers DROP COLUMN IF EXISTS previous_month_due`
+        );
+      } catch (err) {
+        console.warn("drop stale cache columns warning:", err.message);
       }
     })();
   }

@@ -125,6 +125,21 @@ const EditProfileModal = ({ editForm, setEditForm, saving, onSubmit, onClose }) 
                         <option value="inactive">Inactive</option>
                     </select>
                 </div>
+                <div className="col-md-3 d-flex align-items-center">
+                    <div className="form-check form-switch mt-4">
+                        <input
+                            className="form-check-input"
+                            type="checkbox"
+                            role="switch"
+                            id="autoFinalizeSwitch"
+                            checked={editForm.auto_finalize_bill}
+                            onChange={(e) => setEditForm({ ...editForm, auto_finalize_bill: e.target.checked })}
+                        />
+                        <label className="form-check-label fw-semibold" htmlFor="autoFinalizeSwitch">
+                            Auto Finalize
+                        </label>
+                    </div>
+                </div>
                 <div className="col-md-6">
                     <label className="form-label fw-semibold text-danger">নতুন পাসওয়ার্ড (ঐচ্ছিক)</label>
                     <input

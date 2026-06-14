@@ -31,17 +31,22 @@ const getDetailedMonthlyReport = async (req, res) => {
         // We might want to show it in the ledger if it has a financial impact.
         
         // 3. Calculate Previous Due (Balance before startDate)
-        // Sum of all billed amounts - Sum of all payments/discounts
+        // Uses carry-forward: start with the first bill's previous_due (opening balance),
+        // plus all bill amounts and product charges, minus all payments.
         const previousSummary = await pool.query(
-            `SELECT 
-                (SELECT COALESCE(SUM(amount + COALESCE(adjustment, 0)), 0) FROM monthly_bills WHERE reseller_id = $1 AND bill_month < $2::date) AS total_billed,
-                (SELECT COALESCE(SUM(transaction_amount), 0) FROM billing_logs WHERE reseller_id = $1 AND effective_date < $2::date AND log_type IN ('payment', 'discount')) AS total_paid`,
+            `SELECT
+                COALESCE((SELECT previous_due FROM monthly_bills WHERE reseller_id = $1 AND bill_month < $2::date ORDER BY bill_month ASC LIMIT 1), 0) AS first_prev_due,
+                COALESCE(SUM(amount + COALESCE(adjustment, 0)), 0) AS total_billed,
+                (SELECT COALESCE(SUM(transaction_amount), 0) FROM billing_logs WHERE reseller_id = $1 AND effective_date < $2::date AND log_type IN ('payment', 'discount')) AS total_paid,
+                (SELECT COALESCE(SUM(transaction_amount), 0) FROM billing_logs WHERE reseller_id = $1 AND effective_date < $2::date AND log_type IN ('product', 'product_charge', 'charge')) AS total_product`,
             [resellerId, startDate]
         );
         
+        const firstPrevDue = parseAmount(previousSummary.rows[0].first_prev_due, 0);
         const totalBilled = parseAmount(previousSummary.rows[0].total_billed, 0);
         const totalPaid = parseAmount(previousSummary.rows[0].total_paid, 0);
-        const previousDue = totalBilled - totalPaid;
+        const totalProduct = parseAmount(previousSummary.rows[0].total_product, 0);
+        const previousDue = firstPrevDue + totalBilled + totalProduct - totalPaid;
 
         let runningBalance = previousDue;
         const report = billingLogs.rows.map(log => {

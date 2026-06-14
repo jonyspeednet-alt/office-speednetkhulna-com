@@ -85,6 +85,7 @@ export const useResellerProfile = (profileId) => {
         real_ip_price: Number(r.real_ip_price || 0),
         channel_user_count: Number(r.channel_user_count || 0),
         profit_share_percentage: Number(r.profit_share_percentage || 0),
+        auto_finalize_bill: r.auto_finalize_bill === true || r.auto_finalize_bill === 'true',
         joining_date: toDhakaDateInputValue(r.joining_date || r.created_at),
       });
     } catch (e) {
