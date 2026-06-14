@@ -23,6 +23,8 @@ const runFinalize = async (req, res) => {
         if (adjustment !== 0 && !adjustmentNote) {
             return res.status(400).json({ message: "Adjustment note is required for non-zero adjustment" });
         }
+        const fromDay = parseInt(req.body.from_day, 10) || undefined;
+        const toDay = parseInt(req.body.to_day, 10) || undefined;
 
         const actor = getActor(req);
         const reqMeta = getReqMeta(req);
@@ -35,6 +37,8 @@ const runFinalize = async (req, res) => {
                 monthYm,
                 adjustment,
                 adjustmentNote,
+                fromDay,
+                toDay,
                 actor,
                 reqMeta,
                 source: "manual",

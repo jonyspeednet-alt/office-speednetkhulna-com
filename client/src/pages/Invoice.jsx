@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import html2canvas from 'html2canvas';
-import { getInvoice, getInvoiceByBillId, getResellers, sendInvoiceEmail, sendInvoiceEmailByBillId, getResellerRateChangeLogs } from '../services/resellerService';
+import { getInvoice, getInvoiceByBillId, getResellers, sendInvoiceEmail, sendInvoiceEmailByBillId, getResellerRateChangeLogs, finalizeInvoice } from '../services/resellerService';
 import { getCommissionSummary, getUserPayments } from '../services/channelPartnerService';
 import BrandLogo from '../components/BrandLogo';
 import CPCommissionTable from '../components/ResellerProfile/ChannelPartner/CPCommissionTable';
@@ -73,6 +73,9 @@ const Invoice = () => {
   const [downloading, setDownloading] = useState(false);
   const [sendingEmail, setSendingEmail] = useState(false);
   const [rateChangeLogs, setRateChangeLogs] = useState([]);
+  const [fromDay, setFromDay] = useState('');
+  const [toDay, setToDay] = useState('');
+  const [finalizing, setFinalizing] = useState(false);
   const invoiceRef = useRef(null);
 
   useEffect(() => {
@@ -138,7 +141,10 @@ const Invoice = () => {
         return;
       }
 
-      const result = await getInvoice(resellerId, `${month}-01`);
+      const params = { month: `${month}-01` };
+      if (fromDay) params.from_day = fromDay;
+      if (toDay) params.to_day = toDay;
+      const result = await getInvoice(resellerId, params);
       if (result?.reseller?.partner_type === 'channel_partner') {
         const [cpSummary, cpUserPayments] = await Promise.all([
           getCommissionSummary(resellerId, month),
@@ -159,7 +165,7 @@ const Invoice = () => {
     } finally {
       setLoading(false);
     }
-  }, [resellerId, month, billId, resellers]);
+  }, [resellerId, month, billId, resellers, fromDay, toDay]);
 
   useEffect(() => {
     if (billId) {
@@ -260,6 +266,30 @@ const Invoice = () => {
       window.alert('Direct file share not supported in your browser. Invoice details opened in WhatsApp.');
     } catch (e) {
       window.alert('WhatsApp share failed');
+    }
+  };
+
+  const handleFinalize = async () => {
+    const resellerName = data?.reseller?.name || data?.reseller?.reseller_name || `Reseller ${resellerId}`;
+    const periodText = fromDay && toDay
+      ? `${fromDay}-${toDay} ${toMonthName(month)}`
+      : toMonthName(month);
+    const msg = `Are you sure you want to finalize the bill for ${resellerName} (${periodText})? This action cannot be undone.`;
+    if (!window.confirm(msg)) return;
+
+    setFinalizing(true);
+    try {
+      const payload = { month };
+      if (fromDay) payload.from_day = fromDay;
+      if (toDay) payload.to_day = toDay;
+      const result = await finalizeInvoice(resellerId, payload);
+      window.alert(result.message || 'Bill finalized successfully.');
+      setBillId(String(result.bill_id));
+      setData(null);
+    } catch (e) {
+      window.alert(e?.response?.data?.message || 'Failed to finalize bill');
+    } finally {
+      setFinalizing(false);
     }
   };
 
@@ -494,8 +524,26 @@ const Invoice = () => {
 
   return (
     <div className="container-fluid py-3 reseller-page">
-      <div className="d-flex justify-content-between align-items-center mb-3 no-print" style={{ maxWidth: 850, margin: '0 auto 16px' }}>
+      <div className="d-flex flex-wrap justify-content-between align-items-center mb-2 no-print" style={{ maxWidth: 850, margin: '0 auto 16px' }}>
         <SelectorBar />
+        {!bill && (
+          <div className="d-flex align-items-center gap-2 ms-2 small">
+            <span className="text-muted fw-semibold">Billing Period:</span>
+            <label className="d-flex align-items-center gap-1">
+              <span className="text-muted">From</span>
+              <input type="number" min="1" max="31" className="form-control form-control-sm" style={{ width: 60 }}
+                value={fromDay} placeholder="1"
+                onChange={(e) => { setFromDay(e.target.value); setData(null); }} />
+            </label>
+            <label className="d-flex align-items-center gap-1">
+              <span className="text-muted">To</span>
+              <input type="number" min="1" max="31" className="form-control form-control-sm" style={{ width: 60 }}
+                value={toDay} placeholder={new Date(month + '-01').toISOString().slice(8, 10)}
+                onChange={(e) => { setToDay(e.target.value); setData(null); }} />
+            </label>
+            <span className="text-muted small">(leave blank = full month)</span>
+          </div>
+        )}
 
         <div className="d-flex gap-2 align-items-center">
           {bill ? (
@@ -503,7 +551,13 @@ const Invoice = () => {
               <i className="fas fa-check-circle me-1" />{'View Final Bill'}
             </a>
           ) : (
-            <span className="badge bg-warning text-dark rounded-pill px-3 py-2"><i className="fas fa-clock me-1" />{'Projected View'}</span>
+            <>
+              <button className="btn btn-danger btn-sm rounded-pill shadow-sm" onClick={handleFinalize} disabled={finalizing}>
+                {finalizing ? <span className="spinner-border spinner-border-sm me-1" /> : <i className="fas fa-check-circle me-1" />}
+                {finalizing ? 'Finalizing...' : 'Finalize Bill'}
+              </button>
+              <span className="badge bg-warning text-dark rounded-pill px-3 py-2"><i className="fas fa-clock me-1" />{'Projected'}</span>
+            </>
           )}
 
           <button className="btn btn-dark btn-sm rounded-pill shadow-sm" onClick={() => window.print()}>
@@ -532,8 +586,8 @@ const Invoice = () => {
             <BrandLogo className="inv-logo" alt="Speed Net Khulna" />
           </div>
           <div className="text-end">
-            <div className="inv-label">{'Billing Month'}</div>
-            <div className="inv-number">{toMonthName(month)}</div>
+            <div className="inv-label">{fromDay && toDay ? 'Billing Period' : 'Billing Month'}</div>
+            <div className="inv-number">{fromDay && toDay ? `${fromDay} - ${toDay} ${toMonthName(month)}` : toMonthName(month)}</div>
           </div>
         </div>
 
@@ -561,7 +615,7 @@ const Invoice = () => {
 
           <div className="inv-meta row mb-4">
             <div className="col-4 border-end"><small>{'Invoice Date'}</small><div className="inv-meta-val">{todayStr()}</div></div>
-            <div className="col-4 border-end text-center"><small>{'Billing Month'}</small><div className="inv-meta-val text-primary-custom">{toMonthName(month)}</div></div>
+            <div className="col-4 border-end text-center"><small>{fromDay && toDay ? 'Billing Period' : 'Billing Month'}</small><div className="inv-meta-val text-primary-custom">{fromDay && toDay ? `${fromDay} - ${toDay} ${toMonthName(month)}` : toMonthName(month)}</div></div>
             <div className="col-4 text-end"><small>{'Total Bill'}</small><div className="inv-meta-val">{fmtTk(totalAmount)}</div></div>
           </div>
 

@@ -80,8 +80,10 @@ const calculateMonthlyBillBreakdown = async (
   resellerId,
   targetMonthStr,
   resellerRow = null,
+  options = {},
 ) => {
   const info = monthInfo(targetMonthStr);
+  const { fromDay: customFromDay, toDay: customToDay } = options;
   const reseller =
     resellerRow ||
     (
@@ -123,14 +125,20 @@ const calculateMonthlyBillBreakdown = async (
   if (info.ym < createdYM) return { items: [], total: 0 };
   const startDayLimit = info.ym === createdYM ? created.getDate() : 1;
 
+  const effectiveFromDay = Math.max(startDayLimit, customFromDay || startDayLimit);
+  const effectiveToDay = Math.min(customToDay || info.daysInMonth, info.daysInMonth);
+  const effectiveMonthEndStr = effectiveToDay < info.daysInMonth
+    ? `${info.ym}-${String(effectiveToDay).padStart(2, '0')}`
+    : info.monthEndStr;
+
   const rateHistoryByType = {};
   try {
     const rateRows = await pool.query(
       `SELECT UPPER(COALESCE(bw_type,'')) AS bw_type, COALESCE(rate,0)::numeric AS rate, effective_date::date AS effective_date
        FROM reseller_rate_history
        WHERE reseller_id = $1 AND effective_date <= $2::date
-       ORDER BY effective_date ASC`,
-      [resellerId, info.monthEndStr],
+        ORDER BY effective_date ASC`,
+      [resellerId, effectiveMonthEndStr],
     );
     for (const r of rateRows.rows) {
       const type = normalizeBillBwType(r.bw_type);
@@ -183,7 +191,7 @@ const calculateMonthlyBillBreakdown = async (
           Number.isFinite(nextRate) &&
           Number.isFinite(prevRate) &&
           nextRate !== prevRate &&
-          dateStr <= info.monthEndStr
+          dateStr <= effectiveMonthEndStr
         ) {
           if (!rateHistoryByType[bwType]) rateHistoryByType[bwType] = [];
           const hasExistingHistory = rateHistoryByType[bwType].some(
@@ -210,8 +218,8 @@ const calculateMonthlyBillBreakdown = async (
        AND COALESCE(admin_status,'pending') = 'approved'
        AND COALESCE(engineer_status,'pending') = 'implemented'
        AND implementation_date > $2::date
-     ORDER BY implementation_date DESC`,
-    [resellerId, info.monthEndStr],
+      ORDER BY implementation_date DESC`,
+    [resellerId, effectiveMonthEndStr],
   );
 
   const workingBw = {};
@@ -235,8 +243,8 @@ const calculateMonthlyBillBreakdown = async (
        AND COALESCE(admin_status,'pending') = 'approved'
        AND COALESCE(engineer_status,'pending') = 'implemented'
        AND implementation_date BETWEEN $2::date AND $3::date
-     ORDER BY implementation_date DESC`,
-    [resellerId, info.monthStartStr, info.monthEndStr],
+      ORDER BY implementation_date DESC`,
+    [resellerId, info.monthStartStr, effectiveMonthEndStr],
   );
 
   const changesByType = {};
@@ -267,7 +275,7 @@ const calculateMonthlyBillBreakdown = async (
         .sort((a, b) => b.effective_date.localeCompare(a.effective_date));
       if (preEntries.length > 0) return Number(preEntries[0].rate);
       const thisMonthLogEntries = Object.entries(rateChangeLogMap[bwType] || {})
-        .filter(([d]) => d >= info.monthStartStr && d <= info.monthEndStr)
+        .filter(([d]) => d >= info.monthStartStr && d <= effectiveMonthEndStr)
         .sort(([a], [b]) => a.localeCompare(b));
       if (thisMonthLogEntries.length > 0) return thisMonthLogEntries[0][1];
       return rate;
@@ -302,7 +310,7 @@ const calculateMonthlyBillBreakdown = async (
         : [{ fromDay, toDay, segRate: preMonthRate }];
     };
 
-    let cursorDay = info.daysInMonth;
+    let cursorDay = effectiveToDay;
     let tempBw = initialBw;
 
     for (const change of typeChanges) {
@@ -345,8 +353,8 @@ const calculateMonthlyBillBreakdown = async (
       else tempBw += amt;
     }
 
-    if (cursorDay >= startDayLimit && tempBw > 0) {
-      const rateSegs = buildRateSegments(startDayLimit, cursorDay);
+    if (cursorDay >= effectiveFromDay && tempBw > 0) {
+        const rateSegs = buildRateSegments(effectiveFromDay, cursorDay);
       for (const rs of rateSegs) {
         const segDuration = rs.toDay - rs.fromDay + 1;
         const cost =
@@ -370,7 +378,7 @@ const calculateMonthlyBillBreakdown = async (
   const realIpCount = Math.max(0, parseWholeNumber(reseller.real_ip_count, 0));
   const realIpPrice = parseAmount(reseller.real_ip_price, 0);
   if (realIpCount > 0) {
-    const duration = info.daysInMonth - startDayLimit + 1;
+    const duration = effectiveToDay - effectiveFromDay + 1;
     if (duration > 0) {
       const cost =
         Math.round(
@@ -383,7 +391,7 @@ const calculateMonthlyBillBreakdown = async (
         rate: realIpPrice,
         days: duration,
         total: cost,
-        date_range: `${fmtDayMon(new Date(info.monthStart.getFullYear(), info.monthStart.getMonth(), startDayLimit))} - ${fmtDayMon(new Date(info.monthStart.getFullYear(), info.monthStart.getMonth(), info.daysInMonth))}`,
+        date_range: `${fmtDayMon(new Date(info.monthStart.getFullYear(), info.monthStart.getMonth(), effectiveFromDay))} - ${fmtDayMon(new Date(info.monthStart.getFullYear(), info.monthStart.getMonth(), effectiveToDay))}`,
         change_type: "standard",
       });
     }
