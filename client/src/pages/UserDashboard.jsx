@@ -15,7 +15,7 @@ const UserDashboard = () => {
 
   // Configuration for quota cards (Colors & Labels)
   const quotaConfig = [
-    { key: 'Holiday', label: 'Holiday', color: '#4318ff', defaultLimit: 12 },
+    { key: 'Holiday', label: 'Holiday', color: '#2563eb', defaultLimit: 12 },
     { key: 'Festival', label: 'Festival', color: '#00b5ad', defaultLimit: 8 },
     { key: 'Half Day', label: 'Half Day', color: '#ff9800', defaultLimit: 0 },
     { key: 'Unpaid', label: 'Unpaid', color: '#f44336', defaultLimit: 0 }
@@ -45,7 +45,7 @@ const UserDashboard = () => {
 
     return (
       <div className="col-md-6 col-xl-3" key={config.key}>
-        <div className="card border-0 shadow-sm h-100" style={{ borderLeft: `5px solid ${config.color}`, borderRadius: '15px' }}>
+        <div className="ui-stat-card h-100" style={{ borderLeft: `5px solid ${config.color}`, padding: 0 }}>
           <div className="card-body d-flex align-items-center justify-content-between">
             <div>
               <h6 className="text-muted fw-bold mb-1">{config.label}</h6>
@@ -90,7 +90,7 @@ const UserDashboard = () => {
       )}
 
       {/* On Leave Today */}
-      <div className="card border-0 shadow-sm mb-4" style={{ borderRadius: '15px' }}>
+      <div className="ui-card mb-4">
         <div className="card-body p-4">
           <div className="d-flex justify-content-between align-items-center mb-3">
             <h6 className="fw-bold text-dark mb-0">
@@ -110,8 +110,8 @@ const UserDashboard = () => {
             <div className="row g-2">
               {data.onLeaveList.map((person, idx) => (
                 <div className="col-md-6 col-lg-4" key={idx}>
-                  <div className="d-flex align-items-center gap-3 p-2 rounded-3" 
-                       style={{ backgroundColor: '#f8f9fa' }}>
+                  <div className="d-flex align-items-center gap-3 p-2 rounded-3"
+                       style={{ backgroundColor: 'var(--surface-muted)' }}>
                     <ImageWithFallback
                       src={person.profile_pic ? `/uploads/${person.profile_pic}` : null}
                       fallbackName={person.full_name}

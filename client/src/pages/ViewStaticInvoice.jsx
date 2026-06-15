@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import html2canvas from 'html2canvas';
 import { getInvoiceByBillId, sendInvoiceEmailByBillId } from '../services/resellerService';
 import BrandLogo from '../components/BrandLogo';
+import { notify } from '../utils/notify';
 import '../styles/Invoice.css';
 
 const CURRENCY = '৳';
@@ -110,9 +111,9 @@ const ViewStaticInvoice = () => {
     try {
       const snapshotDataUrl = await captureInvoiceDataUrl();
       await sendInvoiceEmailByBillId(billId, { to_email: toEmail, snapshot_data_url: snapshotDataUrl });
-      window.alert('Static invoice email sent successfully.');
+      notify.success('Static invoice email sent successfully.');
     } catch (e) {
-      window.alert(e?.response?.data?.message || 'Failed to send static invoice email');
+      notify.error(e?.response?.data?.message || 'Failed to send static invoice email');
     } finally {
       setSendingEmail(false);
     }
@@ -136,9 +137,9 @@ const ViewStaticInvoice = () => {
       }
 
       window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
-      window.alert('Direct file share not supported in your browser. Invoice link opened in WhatsApp.');
+      notify.info('Direct file share not supported in your browser. Invoice link opened in WhatsApp.');
     } catch (e) {
-      window.alert('WhatsApp share failed');
+      notify.error('WhatsApp share failed');
     }
   };
 

@@ -1,8 +1,8 @@
 @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap');
 
 :root {
-    --primary: #4318ff;
-    --primary-glow: rgba(67, 24, 255, 0.15);
+    --primary: var(--brand);
+    --primary-glow: var(--brand-glow);
     --bg-mesh-1: #f0f9ff;
     --bg-mesh-2: #e0f2fe;
     --bg-mesh-3: #f5f3ff;
@@ -175,14 +175,14 @@
     font-size: 1.1rem;
     font-weight: 700;
     cursor: pointer;
-    box-shadow: 0 20px 40px -10px rgba(67, 24, 255, 0.3);
+    box-shadow: 0 20px 40px -10px rgba(37, 99, 235, 0.3);
     transition: all 0.3s ease;
     margin-top: 12px;
 }
 
 .btn-primary:hover:not(:disabled) {
     transform: translateY(-3px);
-    box-shadow: 0 25px 50px -10px rgba(67, 24, 255, 0.4);
+    box-shadow: 0 25px 50px -10px rgba(37, 99, 235, 0.4);
     background: #3311db;
 }
 

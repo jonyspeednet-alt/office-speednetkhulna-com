@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getBandwidthRequests, reviewBandwidthRequest } from '../services/resellerService';
+import { confirmAction } from '../utils/confirm';
 
 const rateKeyByType = { IIG: 'rate_iig', BDIX: 'rate_bdix', GGC: 'rate_ggc', FNA: 'rate_fna', CDN: 'rate_cdn', OTHER: 'rate_bcdn', BCDN: 'rate_bcdn', NTTN: 'rate_nttn' };
 const filterMeta = {
@@ -86,7 +87,7 @@ const RequestsAdmin = () => {
       : status === 'rejected'
         ? 'আপনি কি নিশ্চিত যে এই রিসেলারের সব রিকোয়েস্ট রিজেক্ট করবেন?'
         : 'আপনি কি নিশ্চিত যে এই rejected রিকোয়েস্টগুলো আবার pending এ ফেরত আনবেন?';
-    if (!window.confirm(confirmText)) return;
+    if (!(await confirmAction({ title: confirmText, danger: status === 'rejected' }))) return;
     const list = rows.filter((r) => String(r.reseller_id) === String(resellerId));
     if (!list.length) return;
     setBusyKey(`batch-${resellerId}-${status}`);

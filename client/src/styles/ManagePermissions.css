@@ -55,8 +55,8 @@
   color: #486581; font-size: 13.5px; font-weight: 600;
   cursor: pointer; transition: all 0.18s;
 }
-.mp-tab:hover { background: #eef2ff; color: #4318ff; border-color: #c7d2fe; }
-.mp-tab.active { background: #4318ff; color: #fff; border-color: #4318ff; box-shadow: 0 4px 12px rgba(67,24,255,0.3); }
+.mp-tab:hover { background: #eef2ff; color: var(--brand); border-color: #c7d2fe; }
+.mp-tab.active { background: var(--brand); color: #fff; border-color: var(--brand); box-shadow: 0 4px 12px rgba(37, 99, 235,0.3); }
 .mp-tab-badge {
   background: rgba(255,255,255,0.25); color: inherit;
   font-size: 11px; font-weight: 700;
@@ -69,7 +69,7 @@
   display: flex; align-items: center; gap: 0.45rem; padding: 0 0.7rem;
   transition: border-color 0.2s, box-shadow 0.2s;
 }
-.mp-search:focus-within { border-color: #4318ff; box-shadow: 0 0 0 3px rgba(67,24,255,0.12); }
+.mp-search:focus-within { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(37, 99, 235,0.12); }
 .mp-search i { color: #718096; font-size: 13px; }
 .mp-search input { border: none; width: 100%; outline: none; background: transparent; font-size: 13.5px; }
 .mp-search-clear { background: none; border: none; color: #9ca3af; cursor: pointer; padding: 2px 4px; transition: color 0.2s; }
@@ -77,10 +77,10 @@
 .mp-btn-primary {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 8px 16px; border-radius: 10px;
-  background: #4318ff; color: #fff; border: none;
+  background: var(--brand); color: #fff; border: none;
   font-size: 13.5px; font-weight: 600; cursor: pointer;
   transition: background 0.2s, transform 0.15s, box-shadow 0.2s;
-  box-shadow: 0 4px 12px rgba(67,24,255,0.3);
+  box-shadow: 0 4px 12px rgba(37, 99, 235,0.3);
 }
 .mp-btn-primary:hover:not(:disabled) { background: #3311cc; transform: translateY(-1px); }
 .mp-btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -108,7 +108,7 @@
   width: 28px; height: 28px; border-radius: 8px;
   background: #f3f4f6; border: 1.5px solid #e5e7eb;
   display: flex; align-items: center; justify-content: center;
-  cursor: pointer; font-size: 11px; color: #4318ff; transition: background 0.15s;
+  cursor: pointer; font-size: 11px; color: var(--brand); transition: background 0.15s;
 }
 .mp-collapse-btn:hover { background: #ede9fe; }
 .mp-delete-role-btn {
@@ -132,8 +132,8 @@
   font-size: 12.5px; font-weight: 500; cursor: pointer;
   transition: all 0.18s; user-select: none; color: #4b5563;
 }
-.mp-perm-pill:hover  { border-color: #a5b4fc; background: #eef2ff; color: #4318ff; }
-.mp-perm-pill.active { background: #4318ff; color: #fff; border-color: #4318ff; box-shadow: 0 2px 8px rgba(67,24,255,0.25); }
+.mp-perm-pill:hover  { border-color: #a5b4fc; background: #eef2ff; color: var(--brand); }
+.mp-perm-pill.active { background: var(--brand); color: #fff; border-color: var(--brand); box-shadow: 0 2px 8px rgba(37, 99, 235,0.25); }
 .mp-perm-pill i { font-size: 11px; }
 .mp-override-hint {
   padding: 8px 1.2rem; background: #f8faff; border-bottom: 1px solid #edf2fa;
@@ -166,7 +166,7 @@
   padding: 7px 10px; border-radius: 9px; border: 1.5px solid #e0e7f0;
   font-size: 13px; outline: none; cursor: pointer; background: #fff; transition: border-color 0.2s;
 }
-.mp-role-select:focus { border-color: #4318ff; box-shadow: 0 0 0 3px rgba(67,24,255,0.12); }
+.mp-role-select:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(37, 99, 235,0.12); }
 .mp-switch { position: relative; display: inline-block; width: 44px; height: 24px; }
 .mp-switch input { opacity: 0; width: 0; height: 0; }
 .mp-slider {
@@ -178,7 +178,7 @@
   left: 3px; top: 3px; background: #fff; border-radius: 50%;
   box-shadow: 0 1px 4px rgba(0,0,0,0.18); transition: 0.2s;
 }
-.mp-switch input:checked + .mp-slider { background: #4318ff; }
+.mp-switch input:checked + .mp-slider { background: var(--brand); }
 .mp-switch input:checked + .mp-slider:before { transform: translateX(20px); }
 .mp-switch.locked .mp-slider { background: #93c5fd; cursor: not-allowed; }
 .mp-modal-overlay {
@@ -206,7 +206,7 @@
   width: 100%; padding: 10px 12px; border-radius: 10px;
   border: 1.5px solid #e0e7f0; font-size: 14px; outline: none; transition: border-color 0.2s;
 }
-.mp-form-input:focus { border-color: #4318ff; box-shadow: 0 0 0 3px rgba(67,24,255,0.12); }
+.mp-form-input:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(37, 99, 235,0.12); }
 .mp-modal-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 1.2rem; padding-top: 1rem; border-top: 1px solid #edf2fa; }
 @media (max-width: 1199px) {
   .mp-hero { grid-template-columns: minmax(0,1fr); }

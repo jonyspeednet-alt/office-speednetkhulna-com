@@ -4,6 +4,7 @@ import ModalWrap from "../ModalWrap";
 import { money } from "../../../utils/formatters";
 import BrandLogo from "../../BrandLogo";
 import CPCommissionTable from "../../ResellerProfile/ChannelPartner/CPCommissionTable";
+import { notify } from "../../../utils/notify";
 
 const CPCommissionInvoiceModal = ({ reseller, summary, onClose }) => {
   const [downloading, setDownloading] = useState(false);
@@ -47,7 +48,7 @@ const CPCommissionInvoiceModal = ({ reseller, summary, onClose }) => {
       const text = `Speed Net Khulna - Commission Invoice\nPartner: ${resName}\nMonth: ${formatMonthLabel(summary.month)}\nTotal Payable: ${money(totalPayable)}\nClosing Due: ${money(closing)}\nStatus: ${status.toUpperCase()}`;
       window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
     } catch (e) {
-      window.alert("WhatsApp share failed");
+      notify.error("WhatsApp share failed");
     }
   };
 
