@@ -1,11 +1,11 @@
 /* Reseller / Channel Partner profile — responsive UI */
 .reseller-page {
-  --rp-primary: #4318ff;
-  --rp-primary-soft: #eef2ff;
-  --rp-surface: #ffffff;
-  --rp-muted: #64748b;
-  --rp-radius: 16px;
-  --rp-radius-sm: 12px;
+  --rp-primary: var(--brand);
+  --rp-primary-soft: var(--brand-soft);
+  --rp-surface: var(--surface);
+  --rp-muted: var(--text-muted);
+  --rp-radius: var(--r-lg);
+  --rp-radius-sm: var(--r-sm);
   max-width: 1440px;
   margin-inline: auto;
   padding-inline: clamp(0.5rem, 2vw, 1rem);
@@ -386,7 +386,7 @@
 }
 
 .reseller-page .rp-gradient-purple {
-  background: linear-gradient(135deg, #4318ff 0%, #7c58ff 100%);
+  background: linear-gradient(135deg, var(--brand) 0%, #60a5fa 100%);
   color: #fff;
 }
 .reseller-page .rp-gradient-green {

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { applyBandwidthRequest, getBandwidthRequests, getResellers } from '../services/resellerService';
+import { confirmAction } from '../utils/confirm';
 
 const bwLabel = (raw) => {
   const s = String(raw || '').toLowerCase();
@@ -162,7 +163,7 @@ const TasksEngineer = () => {
     const list = tasks.filter((t) => Number(t.reseller_id) === Number(resellerId));
     if (!list.length) return;
 
-    if (!window.confirm('আপনি কি নিশ্চিত যে এই রিসেলার-এর সব টাস্ক সম্পন্ন হয়েছে?')) return;
+    if (!(await confirmAction({ title: 'আপনি কি নিশ্চিত যে এই রিসেলার-এর সব টাস্ক সম্পন্ন হয়েছে?' }))) return;
 
     setBusy(`all-${resellerId}`);
     try {

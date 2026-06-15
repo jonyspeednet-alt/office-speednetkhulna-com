@@ -3,6 +3,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getPhones, getUsers, addPhone, updatePhone, deletePhone, exportPhonesCSV } from '../services/phoneDirectoryService';
 import { Modal, Button } from 'react-bootstrap';
 import { buildAvatarDataUri } from '../utils/imagePaths';
+import { confirmAction } from '../utils/confirm';
+import { notify } from '../utils/notify';
 import { t } from '../i18n';
 
 const PhoneDirectory = () => {
@@ -10,7 +12,6 @@ const PhoneDirectory = () => {
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState(search);
   const [page, setPage] = useState(1);
-  const [message, setMessage] = useState(null);
 
   useEffect(() => {
     const handler = setTimeout(() => {
@@ -37,6 +38,7 @@ const PhoneDirectory = () => {
 
   const [showModal, setShowModal] = useState(false);
   const [isEdit, setIsEdit] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
   const [formData, setFormData] = useState({
     id: '', desk_name: '', assign_to: '', extension: '', phone_number: '', device_model: '', ip_address: ''
   });
@@ -45,40 +47,44 @@ const PhoneDirectory = () => {
     mutationFn: deletePhone,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['phones'] });
-      setMessage({ type: 'warning', text: t('phoneDirectory.deleted') });
+      notify.success(t('phoneDirectory.deleted'));
     },
-    onError: () => setMessage({ type: 'danger', text: t('phoneDirectory.deleteFailed') })
+    onError: () => notify.error(t('phoneDirectory.deleteFailed'))
   });
 
   const upsertMutation = useMutation({
     mutationFn: (data) => isEdit ? updatePhone(data.id, data) : addPhone(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['phones'] });
-      setMessage({ type: 'success', text: isEdit ? t('phoneDirectory.updated') : t('phoneDirectory.added') });
+      notify.success(isEdit ? t('phoneDirectory.updated') : t('phoneDirectory.added'));
       setShowModal(false);
     },
-    onError: () => setMessage({ type: 'danger', text: t('phoneDirectory.operationFailed') })
+    onError: () => notify.error(t('phoneDirectory.operationFailed'))
   });
 
-  const handleDelete = (id) => {
-    if (window.confirm(t('phoneDirectory.deleteConfirm'))) {
+  const handleDelete = async (id) => {
+    if (await confirmAction({ title: t('phoneDirectory.deleteConfirm'), danger: true })) {
       deleteMutation.mutate(id);
     }
   };
 
   const handleModalSubmit = (e) => {
     e.preventDefault();
+    setSubmitted(true);
+    if (!formData.assign_to || !String(formData.phone_number).trim()) return;
     upsertMutation.mutate(formData);
   };
 
   const openAddModal = () => {
     setIsEdit(false);
+    setSubmitted(false);
     setFormData({ id: '', desk_name: '', assign_to: '', extension: '', phone_number: '', device_model: '', ip_address: '' });
     setShowModal(true);
   };
 
   const openEditModal = (phone) => {
     setIsEdit(true);
+    setSubmitted(false);
     setFormData({
       id: phone.id,
       desk_name: phone.desk_name,
@@ -121,31 +127,38 @@ const PhoneDirectory = () => {
         </div>
       </div>
 
-      {message && (
-        <div className={`alert alert-${message.type} border-0 shadow-sm rounded-4 mb-4`}>
-          <i className={`fas fa-${message.type === 'success' ? 'check-circle' : 'exclamation-circle'} me-2`}></i> {message.text}
-        </div>
-      )}
-
-      <div className="card border-0 shadow-sm rounded-4 p-4 bg-white">
-        <div className="table-responsive">
-          <table className="table align-middle table-hover">
+      <div className="ui-card p-4">
+        <div className="ui-table-wrap">
+          <table className="ui-table">
             <thead>
               <tr>
-                <th className="bg-light text-uppercase small fw-bold text-muted border-0 p-3">{t('phoneDirectory.deskName')}</th>
-                <th className="bg-light text-uppercase small fw-bold text-muted border-0 p-3">{t('phoneDirectory.assignTo')}</th>
-                <th className="bg-light text-uppercase small fw-bold text-muted border-0 p-3">{t('phoneDirectory.ext')}</th>
-                <th className="bg-light text-uppercase small fw-bold text-muted border-0 p-3">{t('phoneDirectory.phoneNumber')}</th>
-                <th className="bg-light text-uppercase small fw-bold text-muted border-0 p-3">{t('phoneDirectory.deviceModel')}</th>
-                <th className="bg-light text-uppercase small fw-bold text-muted border-0 p-3">{t('phoneDirectory.ipAddress')}</th>
-                <th className="bg-light text-end border-0 p-3 d-print-none">{t('phoneDirectory.action')}</th>
+                <th>{t('phoneDirectory.deskName')}</th>
+                <th>{t('phoneDirectory.assignTo')}</th>
+                <th>{t('phoneDirectory.ext')}</th>
+                <th>{t('phoneDirectory.phoneNumber')}</th>
+                <th>{t('phoneDirectory.deviceModel')}</th>
+                <th>{t('phoneDirectory.ipAddress')}</th>
+                <th className="text-end d-print-none">{t('phoneDirectory.action')}</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan="7" className="text-center py-4 text-muted">{t('phoneDirectory.loading')}</td></tr>
+                [...Array(5)].map((_, i) => (
+                  <tr key={`sk-${i}`}>
+                    {[...Array(7)].map((__, c) => (
+                      <td key={c}><span className="ui-skeleton ui-skeleton-line" /></td>
+                    ))}
+                  </tr>
+                ))
               ) : phones.length === 0 ? (
-                <tr><td colSpan="7" className="text-center py-4 text-muted">{t('phoneDirectory.noData')}</td></tr>
+                <tr>
+                  <td colSpan="7">
+                    <div className="ui-empty">
+                      <i className="fas fa-phone-slash ui-empty-icon"></i>
+                      <span className="ui-empty-title">{t('phoneDirectory.noData')}</span>
+                    </div>
+                  </td>
+                </tr>
               ) : (
                 phones.map((phone) => (
                   <tr key={phone.id}>
@@ -173,11 +186,11 @@ const PhoneDirectory = () => {
                     <td className="small text-muted">{phone.device_model || '-'}</td>
                     <td className="small text-muted">{phone.ip_address || '-'}</td>
                     <td className="text-end d-print-none">
-                      <button className="btn btn-sm btn-warning bg-opacity-10 text-warning border-0 me-1" onClick={() => openEditModal(phone)}>
-                        <i className="fas fa-edit"></i>
+                      <button className="btn btn-sm btn-warning bg-opacity-10 text-warning border-0 me-1" onClick={() => openEditModal(phone)} title={t('phoneDirectory.edit') || 'Edit'} aria-label={t('phoneDirectory.edit') || 'Edit'}>
+                        <i className="fas fa-edit" aria-hidden="true"></i>
                       </button>
-                      <button className="btn btn-sm btn-danger bg-opacity-10 text-danger border-0" onClick={() => handleDelete(phone.id)}>
-                        <i className="fas fa-trash"></i>
+                      <button className="btn btn-sm btn-danger bg-opacity-10 text-danger border-0" onClick={() => handleDelete(phone.id)} title={t('phoneDirectory.delete') || 'Delete'} aria-label={t('phoneDirectory.delete') || 'Delete'}>
+                        <i className="fas fa-trash" aria-hidden="true"></i>
                       </button>
                     </td>
                   </tr>
@@ -218,17 +231,20 @@ const PhoneDirectory = () => {
         <Modal.Body className="px-4">
           <form onSubmit={handleModalSubmit}>
             <div className="mb-3">
-              <label className="form-label small fw-bold text-muted">{t('phoneDirectory.deskName')}</label>
-              <input type="text" className="form-control rounded-3" value={formData.desk_name} onChange={(e) => setFormData({ ...formData, desk_name: e.target.value })} placeholder={t('phoneDirectory.deskNamePlaceholder')} />
+              <label htmlFor="pd-desk-name" className="form-label small fw-bold text-muted">{t('phoneDirectory.deskName')}</label>
+              <input id="pd-desk-name" type="text" className="form-control rounded-3" value={formData.desk_name} onChange={(e) => setFormData({ ...formData, desk_name: e.target.value })} placeholder={t('phoneDirectory.deskNamePlaceholder')} />
             </div>
             <div className="mb-3">
-              <label className="form-label small fw-bold text-muted">{t('phoneDirectory.assignTo')}</label>
-              <select className="form-select rounded-3" value={formData.assign_to} onChange={(e) => setFormData({ ...formData, assign_to: e.target.value })} required>
+              <label htmlFor="pd-assign-to" className="form-label small fw-bold text-muted ui-required">{t('phoneDirectory.assignTo')}</label>
+              <select id="pd-assign-to" className={`form-select rounded-3 ${submitted && !formData.assign_to ? 'is-invalid' : ''}`} value={formData.assign_to} onChange={(e) => setFormData({ ...formData, assign_to: e.target.value })} required>
                 <option value="">{t('phoneDirectory.selectUser')}</option>
                 {users.map((u) => (
                   <option key={u.id} value={u.id}>{u.full_name} ({u.designation})</option>
                 ))}
               </select>
+              {submitted && !formData.assign_to && (
+                <div className="invalid-feedback">{t('phoneDirectory.selectUser')}</div>
+              )}
             </div>
             <div className="row g-3 mb-3">
               <div className="col-6">
@@ -236,8 +252,8 @@ const PhoneDirectory = () => {
                 <input type="text" className="form-control rounded-3" value={formData.extension} onChange={(e) => setFormData({ ...formData, extension: e.target.value })} placeholder={t('phoneDirectory.extensionPlaceholder')} />
               </div>
               <div className="col-6">
-                <label className="form-label small fw-bold text-muted">{t('phoneDirectory.phoneNumber')}</label>
-                <input type="text" className="form-control rounded-3" value={formData.phone_number} onChange={(e) => setFormData({ ...formData, phone_number: e.target.value })} required />
+                <label htmlFor="pd-phone" className="form-label small fw-bold text-muted ui-required">{t('phoneDirectory.phoneNumber')}</label>
+                <input id="pd-phone" type="text" className={`form-control rounded-3 ${submitted && !String(formData.phone_number).trim() ? 'is-invalid' : ''}`} value={formData.phone_number} onChange={(e) => setFormData({ ...formData, phone_number: e.target.value })} required />
               </div>
             </div>
             <div className="row g-3 mb-3">
@@ -252,7 +268,10 @@ const PhoneDirectory = () => {
             </div>
             <div className="text-end pb-2">
               <Button variant="light" className="rounded-pill me-2" onClick={() => setShowModal(false)}>{t('phoneDirectory.close')}</Button>
-              <Button type="submit" variant="primary" className="rounded-pill px-4">{isEdit ? t('phoneDirectory.update') : t('phoneDirectory.save')}</Button>
+              <Button type="submit" variant="primary" className="rounded-pill px-4" disabled={upsertMutation.isPending}>
+                {upsertMutation.isPending && <span className="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>}
+                {isEdit ? t('phoneDirectory.update') : t('phoneDirectory.save')}
+              </Button>
             </div>
           </form>
         </Modal.Body>

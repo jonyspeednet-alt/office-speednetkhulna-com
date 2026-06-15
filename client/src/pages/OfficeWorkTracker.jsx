@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Bar } from 'react-chartjs-2';
+import { confirmAction } from '../utils/confirm';
 import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, Tooltip, Legend } from 'chart.js';
 import { t } from '../i18n';
 import { getWorkEntries, addWorkEntry, updateWorkEntry, toggleWorkEntry, deleteWorkEntry, addWorkSession, getWorkPerformanceSummary, getWorkKpiTargets, upsertWorkKpiTarget } from '../services/officeWorkService';
@@ -191,8 +192,8 @@ const OfficeWorkTracker = () => {
     });
   };
 
-  const handleDelete = (id) => {
-    if (window.confirm(t('officeWorkTracker.confirmDelete'))) {
+  const handleDelete = async (id) => {
+    if (await confirmAction({ title: t('officeWorkTracker.confirmDelete'), danger: true })) {
       deleteEntryMutation.mutate(id);
     }
   };
