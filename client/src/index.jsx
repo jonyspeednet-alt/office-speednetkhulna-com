@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import App from './App';
 import { initLocale } from './i18n';
+import './styles/tokens.css';
+import './styles/ui.css';
 import './styles/index.css';
 import './styles/reseller-profile.css';
 

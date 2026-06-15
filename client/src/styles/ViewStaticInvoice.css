@@ -22,7 +22,7 @@
 .static-invoice-page .brand-logo {
   font-size: 22px;
   font-weight: 800;
-  color: #4318ff;
+  color: var(--brand);
   letter-spacing: -0.5px;
   display: flex;
   align-items: center;
@@ -94,7 +94,7 @@
 }
 
 .static-invoice-page .text-primary-custom {
-  color: #4318ff;
+  color: var(--brand);
 }
 
 .static-invoice-page .table-custom {

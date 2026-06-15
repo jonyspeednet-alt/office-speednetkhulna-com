@@ -94,7 +94,7 @@ const Login = () => {
 
                         <form onSubmit={handleSubmit}>
                             <div className="mb-3">
-                                <label htmlFor="identifier" className="form-label small fw-bold">
+                                <label htmlFor="identifier" className="form-label small fw-bold ui-required">
                                     {t("login.identifierLabel")}
                                 </label>
                                 <div className="input-wrapper">
@@ -111,7 +111,7 @@ const Login = () => {
                                 </div>
                             </div>
                             <div className="mb-3">
-                                <label htmlFor="password" className="form-label small fw-bold">
+                                <label htmlFor="password" className="form-label small fw-bold ui-required">
                                     {t("login.passwordLabel")}
                                 </label>
                                 <div className="input-wrapper">

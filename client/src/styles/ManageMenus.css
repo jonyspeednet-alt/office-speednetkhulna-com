@@ -55,7 +55,7 @@
 
 .menu-card:hover {
     box-shadow: 0 5px 15px rgba(0, 0, 0, 0.05);
-    border-color: #4318ff;
+    border-color: var(--brand);
     transform: translateY(-2px);
 }
 
@@ -73,7 +73,7 @@
 }
 
 .drag-handle:hover {
-    color: #4318ff;
+    color: var(--brand);
 }
 
 .menu-icon-box {
@@ -84,7 +84,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    color: #4318ff;
+    color: var(--brand);
     font-size: 1.1rem;
 }
 
@@ -106,8 +106,8 @@
 }
 
 .badge-category {
-    background: rgba(67, 24, 255, 0.05);
-    color: #4318ff;
+    background: rgba(37, 99, 235, 0.05);
+    color: var(--brand);
     border: none;
     font-size: 0.75rem;
     font-weight: 700;
@@ -150,7 +150,7 @@
     transition: 0.2s;
 }
 
-.action-btn.edit { color: #4318ff; }
+.action-btn.edit { color: var(--brand); }
 .action-btn.delete { color: #ff5b5b; }
 
 .action-btn:hover {
@@ -168,8 +168,8 @@
 /* Sortable Ghost */
 .sortable-ghost {
     opacity: 0.4;
-    background: #4318ff !important;
-    border: 1px dashed #4318ff;
+    background: var(--brand) !important;
+    border: 1px dashed var(--brand);
 }
 
 /* Modal Styling */
@@ -209,17 +209,17 @@
 }
 
 .form-control:focus, .form-select:focus {
-    border-color: #4318ff;
-    box-shadow: 0 0 0 4px rgba(67, 24, 255, 0.1);
+    border-color: var(--brand);
+    box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.1);
 }
 
 .btn-primary {
-    background: #4318ff;
+    background: var(--brand);
     border: none;
     padding: 10px 24px;
     border-radius: 12px;
     font-weight: 700;
-    box-shadow: 0 4px 14px rgba(67, 24, 255, 0.3);
+    box-shadow: 0 4px 14px rgba(37, 99, 235, 0.3);
 }
 
 .btn-primary:hover {

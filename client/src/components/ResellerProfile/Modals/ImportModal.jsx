@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import * as XLSX from "xlsx";
 import ModalWrap from "../ModalWrap";
+import { notify } from "../../../utils/notify";
 
 const ImportModal = ({
   importMonth,
@@ -89,7 +90,7 @@ const ImportModal = ({
   const handleStartImport = () => {
     const checkedRows = parsedRows.filter((r) => r.checked);
     if (checkedRows.length === 0) {
-      window.alert("দয়া করে অন্তত একটি রেকর্ড সিলেক্ট করুন।");
+      notify.error("দয়া করে অন্তত একটি রেকর্ড সিলেক্ট করুন।");
       return;
     }
 

@@ -1,6 +1,7 @@
-import React, { useEffect, useState, useMemo, memo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { getResellers } from '../services/resellerService';
+import '../styles/ResellerList.css';
 
 const PARTNER_TABS = {
   mac_partner: { label: 'Mac Partner', kind: 'db', icon: 'fas fa-desktop' },
@@ -40,187 +41,6 @@ const getVisibleSheetColumns = (headers, rows) => {
   });
   return columns;
 };
-
-// Memoized: CSS string is constant, no need to re-render
-const CorporateStyles = memo(() => (
-  <style>{`
-    .corporate-page {
-      background-color: #f8fafc;
-      min-height: calc(100vh - 60px);
-      font-family: 'Inter', system-ui, -apple-system, sans-serif;
-    }
-    .corporate-table {
-      border-collapse: separate;
-      border-spacing: 0 8px;
-    }
-    .corporate-table tbody tr {
-      transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-      background-color: #ffffff;
-      box-shadow: 0 1px 3px rgba(0,0,0,0.02);
-      border-radius: 12px;
-    }
-    .corporate-table tbody tr td:first-child {
-      border-top-left-radius: 12px;
-      border-bottom-left-radius: 12px;
-    }
-    .corporate-table tbody tr td:last-child {
-      border-top-right-radius: 12px;
-      border-bottom-right-radius: 12px;
-    }
-    .corporate-table tbody tr:hover {
-      box-shadow: 0 12px 20px -8px rgba(37, 99, 235, 0.15), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
-      position: relative;
-      z-index: 10;
-      cursor: pointer;
-    }
-    .corporate-table th {
-      background-color: transparent;
-      color: #64748b;
-      font-weight: 700;
-      font-size: 0.7rem;
-      letter-spacing: 0.02em;
-      text-transform: uppercase;
-      padding: 0 0.5rem 0.5rem 0.5rem;
-      border: none;
-    }
-    .corporate-table td {
-      padding: 0.75rem 0.5rem;
-      border: none;
-      border-top: 1px solid #f1f5f9;
-      border-bottom: 1px solid #f1f5f9;
-      color: #334155;
-      vertical-align: middle;
-    }
-    .corporate-table tbody tr td:first-child { border-left: 1px solid #f1f5f9; }
-    .corporate-table tbody tr td:last-child { border-right: 1px solid #f1f5f9; }
-    
-    .corporate-table tbody tr:hover td {
-      border-color: #e2e8f0;
-    }
-    .corporate-badge {
-      background-color: #f8fafc;
-      color: #334155;
-      font-weight: 600;
-      padding: 0.2rem 0.4rem;
-      border-radius: 6px;
-      font-size: 0.75rem;
-      display: inline-flex;
-      align-items: baseline;
-      gap: 0.25rem;
-      border: 1px solid #e2e8f0;
-      transition: all 0.2s ease;
-      white-space: nowrap;
-    }
-    .corporate-badge span {
-      font-size: 0.7rem;
-      color: #94a3b8;
-      font-weight: 500;
-    }
-    .corporate-table tr:hover .corporate-badge {
-      background-color: #ffffff;
-      border-color: #cbd5e1;
-      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.02);
-    }
-    .avatar-circle {
-      width: 36px;
-      height: 36px;
-      border-radius: 10px;
-      background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
-      color: #2563eb;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 700;
-      font-size: 1.25rem;
-      box-shadow: 0 2px 5px rgba(37, 99, 235, 0.1) inset;
-      flex-shrink: 0;
-      border: 1px solid #bfdbfe;
-    }
-    .corporate-link {
-      color: #2563eb;
-      font-weight: 600;
-      text-decoration: none;
-      display: inline-flex;
-      align-items: center;
-      gap: 0.3rem;
-      padding: 0.2rem 0.6rem;
-      border-radius: 6px;
-      background-color: #eff6ff;
-      border: 1px solid #dbeafe;
-      transition: all 0.2s ease;
-      font-size: 0.75rem;
-    }
-    .corporate-link:hover {
-      background-color: #dbeafe;
-      color: #1d4ed8;
-      border-color: #bfdbfe;
-      transform: translateY(-1px);
-    }
-    .status-badge {
-      padding: 0.4rem 1rem;
-      border-radius: 20px;
-      font-size: 0.8rem;
-      font-weight: 600;
-      display: inline-flex;
-      align-items: center;
-      gap: 0.4rem;
-    }
-    .status-active {
-      background-color: #f0fdf4;
-      color: #16a34a;
-      border: 1px solid #bbf7d0;
-    }
-    .status-inactive {
-      background-color: #fef2f2;
-      color: #dc2626;
-      border: 1px solid #fecaca;
-    }
-    .status-active .status-dot { background-color: #16a34a; }
-    .status-inactive .status-dot { background-color: #dc2626; }
-    .status-dot {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      display: inline-block;
-      box-shadow: 0 0 0 2px rgba(255,255,255,0.5);
-    }
-
-    .search-input:focus {
-      box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.1) !important;
-    }
-    .tab-btn {
-      transition: all 0.3s ease;
-      letter-spacing: 0.3px;
-      border-radius: 12px !important;
-      font-weight: 600;
-      padding: 0.75rem 1.5rem;
-    }
-    .tab-btn.active {
-      background: linear-gradient(135deg, #1e40af 0%, #2563eb 100%);
-      color: white !important;
-      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
-    }
-    .tab-btn:not(.active) {
-      color: #64748b;
-    }
-    .tab-btn:not(.active):hover {
-      background-color: #f1f5f9;
-      color: #1e293b;
-    }
-    .header-icon-container {
-      width: 56px; 
-      height: 56px; 
-      border-radius: 16px; 
-      background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%); 
-      color: white;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 1.5rem;
-      box-shadow: 0 8px 16px rgba(37, 99, 235, 0.25);
-    }
-  `}</style>
-));
 
 const ResellerList = () => {
   const navigate = useNavigate();
@@ -290,7 +110,6 @@ const ResellerList = () => {
 
   return (
     <div className="container-fluid py-5 corporate-page">
-      <CorporateStyles />
       <div style={{ maxWidth: '1600px', margin: '0 auto' }}>
         <div className="d-flex flex-column flex-xl-row justify-content-between align-items-xl-center mb-5 gap-4">
           <div className="d-flex align-items-center gap-4">
@@ -390,26 +209,27 @@ const ResellerList = () => {
                 </thead>
                 <tbody>
                   {loading ? (
-                    <tr>
-                      <td colSpan="10" className="text-center text-muted py-5 rounded-4 bg-white shadow-sm border border-light">
-                        <div className="spinner-border text-primary me-2" role="status"></div>
-                        <span className="fw-medium">Loading partners...</span>
-                      </td>
-                    </tr>
+                    [...Array(6)].map((_, i) => (
+                      <tr key={`sk-${i}`}>
+                        {[...Array(10)].map((__, c) => (
+                          <td key={c}><span className="ui-skeleton ui-skeleton-line" /></td>
+                        ))}
+                      </tr>
+                    ))
                   ) : filteredRows.length === 0 ? (
                     <tr>
-                      <td colSpan="10" className="text-center text-muted py-5 rounded-4 bg-white shadow-sm border border-light">
-                        <div className="mb-3">
-                          <i className="fas fa-search fs-1 text-slate-300" style={{ color: '#cbd5e1' }}></i>
+                      <td colSpan="10">
+                        <div className="ui-empty">
+                          <i className="fas fa-search ui-empty-icon"></i>
+                          <span className="ui-empty-title">
+                            {activeTab === 'mac_partner'
+                              ? 'No Mac partner found'
+                              : activeTab === 'channel_partner'
+                                ? 'No Channel partner found'
+                                : 'No Distribution partner found'}
+                          </span>
+                          <span className="ui-empty-sub">Try adjusting your search query or add a new partner.</span>
                         </div>
-                        <div className="fw-semibold text-slate-500 fs-5">
-                          {activeTab === 'mac_partner'
-                            ? 'No Mac partner found'
-                            : activeTab === 'channel_partner'
-                              ? 'No Channel partner found'
-                              : 'No Distribution partner found'}
-                        </div>
-                        <p className="text-muted small mt-1">Try adjusting your search query or add a new partner.</p>
                       </td>
                     </tr>
                   ) : filteredRows.map((r) => (
@@ -492,20 +312,19 @@ const ResellerList = () => {
                 </thead>
                 <tbody>
                   {loading ? (
-                    <tr>
-                      <td colSpan={Math.max(visibleSheetColumns.length, 1)} className="text-center text-muted py-5 rounded-4 bg-white shadow-sm border border-light">
-                        <div className="spinner-border text-primary me-2" role="status"></div>
-                        <span className="fw-medium">Loading data...</span>
-                      </td>
-                    </tr>
+                    [...Array(6)].map((_, i) => (
+                      <tr key={`sk-${i}`}>
+                        {[...Array(Math.max(visibleSheetColumns.length, 1))].map((__, c) => (
+                          <td key={c}><span className="ui-skeleton ui-skeleton-line" /></td>
+                        ))}
+                      </tr>
+                    ))
                   ) : filteredRows.length === 0 ? (
                     <tr>
-                      <td colSpan={Math.max(visibleSheetColumns.length, 1)} className="text-center text-muted py-5 rounded-4 bg-white shadow-sm border border-light">
-                        <div className="mb-3">
-                          <i className="fas fa-table fs-1 text-slate-300" style={{ color: '#cbd5e1' }}></i>
-                        </div>
-                        <div className="fw-semibold text-slate-500 fs-5">
-                          No rows found in {tabConfig.label}
+                      <td colSpan={Math.max(visibleSheetColumns.length, 1)}>
+                        <div className="ui-empty">
+                          <i className="fas fa-table ui-empty-icon"></i>
+                          <span className="ui-empty-title">No rows found in {tabConfig.label}</span>
                         </div>
                       </td>
                     </tr>

@@ -2,6 +2,7 @@
 import Sortable from 'sortablejs';
 import { Modal, Button } from 'react-bootstrap';
 import { getMenus, saveMenu, deleteMenu, updateMenuOrder } from '../services/menuService';
+import { confirmAction } from '../utils/confirm';
 import { t } from '../i18n';
 import '../styles/ManageMenus.css';
 
@@ -105,7 +106,7 @@ const ManageMenus = () => {
   }, [menus, loading, initSortables]);
 
   const handleDelete = async (id) => {
-    if (window.confirm(t('manageMenus.deleteConfirm'))) {
+    if (await confirmAction({ title: t('manageMenus.deleteConfirm'), danger: true })) {
       try {
         await deleteMenu(id);
         setMessage({ type: 'warning', text: t('manageMenus.deleted') });
