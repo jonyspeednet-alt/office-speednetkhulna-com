@@ -26,6 +26,16 @@ function applyMiddleware(app) {
     // CORS
     app.use(corsMiddleware);
 
+    // Method override: respect X-HTTP-Method-Override header (e.g. from Apache proxy.php
+    // which converts PUT multipart to POST because PHP can't parse PUT multipart bodies).
+    app.use((req, res, next) => {
+        const override = req.headers['x-http-method-override'];
+        if (override && typeof override === 'string' && ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(override.toUpperCase())) {
+            req.method = override.toUpperCase();
+        }
+        next();
+    });
+
     // Cookie & body parsing
     app.use(cookieParser());
     app.use(bodyParser.urlencoded({ extended: true, limit: '20mb' }));
