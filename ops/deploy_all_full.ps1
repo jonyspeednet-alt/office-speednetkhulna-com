@@ -607,7 +607,7 @@ if ($shouldDeployBrowser) {
 }
 
 Write-Host '[10/14] Wrapper dual-instance rollout (replaces PM2)...'
-Invoke-Remote "rm -f $RemoteRoot/run/*.pid 2>/dev/null; pkill -f 'node server/index.js' 2>/dev/null; pkill -f 'api_wrapper.sh' 2>/dev/null; sleep 2"
+Invoke-Remote "rm -f $RemoteRoot/run/*.pid 2>/dev/null || true; pkill -f 'node server/index.js' 2>/dev/null || true; pkill -f 'api_wrapper.sh' 2>/dev/null || true; sleep 2"
 Invoke-Remote "cd $RemoteRoot && nohup bash scripts/api_wrapper.sh office-api-a >/dev/null 2>&1 & sleep 1; nohup env PORT=5001 bash scripts/api_wrapper.sh office-api-b >/dev/null 2>&1 & sleep 4"
 
 Write-Host '[11/14] Installing failover + watchdog + synthetic monitors...'

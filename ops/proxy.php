@@ -109,56 +109,13 @@ if ($isMultipart) {
         $body = implode('', $parts) . '--' . $boundary . "--\r\n";
         $requestHeaders[] = 'Content-Type: multipart/form-data; boundary=' . $boundary;
     } else {
-        // Non-POST (PUT, PATCH): PHP does NOT populate $_POST or $_FILES for
-        // multipart, AND php://input is also consumed/empty. Forward as POST
-        // so the upstream Node app receives a well-formed multipart body.
-        // The original method is conveyed via an X-HTTP-Method-Override header
-        // in case the upstream needs to know the original verb.
-        $requestHeaders[] = 'X-HTTP-Method-Override: ' . $method;
-        $method = 'POST';
-
-        $boundary = '----OfficeProxyBoundary' . bin2hex(random_bytes(12));
-        $parts = [];
-
-        foreach ($_POST as $fieldName => $fieldValue) {
-            $values = is_array($fieldValue) ? $fieldValue : [$fieldValue];
-            foreach ($values as $value) {
-                $parts[] = '--' . $boundary . "\r\n"
-                    . 'Content-Disposition: form-data; name="' . addcslashes((string) $fieldName, "\\\"") . '"' . "\r\n\r\n"
-                    . (string) $value . "\r\n";
-            }
+        // Non-POST (PUT, PATCH, DELETE): php://input IS available for non-POST
+        // multipart (PHP only consumes it for POST). Forward the raw body as-is
+        // with the original Content-Type and method — no reconstruction needed.
+        $body = file_get_contents('php://input');
+        if ($incomingContentType !== '') {
+            $requestHeaders[] = 'Content-Type: ' . $incomingContentType;
         }
-
-        foreach ($_FILES as $fieldName => $fileInfo) {
-            $files = [];
-            if (is_array($fileInfo['name'])) {
-                foreach ($fileInfo['name'] as $idx => $name) {
-                    $files[] = [
-                        'name' => $name,
-                        'type' => $fileInfo['type'][$idx] ?? 'application/octet-stream',
-                        'tmp_name' => $fileInfo['tmp_name'][$idx] ?? '',
-                        'error' => $fileInfo['error'][$idx] ?? UPLOAD_ERR_NO_FILE,
-                    ];
-                }
-            } else {
-                $files[] = $fileInfo;
-            }
-
-            foreach ($files as $file) {
-                if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file($file['tmp_name'] ?? '')) {
-                    continue;
-                }
-                $fileName = basename((string) ($file['name'] ?? 'upload.bin'));
-                $mimeType = (string) ($file['type'] ?? 'application/octet-stream');
-                $parts[] = '--' . $boundary . "\r\n"
-                    . 'Content-Disposition: form-data; name="' . addcslashes((string) $fieldName, "\\\"") . '"; filename="' . addcslashes($fileName, "\\\"") . '"' . "\r\n"
-                    . 'Content-Type: ' . $mimeType . "\r\n\r\n"
-                    . file_get_contents($file['tmp_name']) . "\r\n";
-            }
-        }
-
-        $body = implode('', $parts) . '--' . $boundary . "--\r\n";
-        $requestHeaders[] = 'Content-Type: multipart/form-data; boundary=' . $boundary;
     }
 } else {
     $body = file_get_contents('php://input');

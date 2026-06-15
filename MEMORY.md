@@ -22,6 +22,10 @@
 
 **When you need server/DB access, always read `secrets/ACCESS_CREDENTIALS.md` first — don't ask the user.**
 
+## Known Issues & Fixes
+
+- **Employee joining_date update failure:** `employeeController.js:updateEmployee` — the UPDATE query was missing `::date` cast on `joining_date` parameter (`$5`). Unlike reseller update which uses `$32::date`. Fixed: added `$5::date` cast + server-side date validation with fallback to DB value.
+
 ## User Preferences
 
 - **Language:** Bengali (বাংলা) — replies should be in Bengali
