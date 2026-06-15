@@ -121,6 +121,10 @@ const updateEmployee = async (req, res) => {
     email = email !== undefined ? email : currentUserData.email;
     phone = phone !== undefined ? phone : currentUserData.phone;
     joining_date = (joining_date !== undefined && joining_date !== '') ? joining_date : currentUserData.joining_date;
+    if (joining_date && isNaN(Date.parse(joining_date))) {
+      console.warn(`Invalid joining_date value received: "${joining_date}" for user ${id}, falling back to DB value`);
+      joining_date = currentUserData.joining_date;
+    }
     role = role !== undefined ? role : currentUserData.role;
     department = department !== undefined ? department : currentUserData.department;
     emergency_phone = emergency_phone !== undefined ? emergency_phone : currentUserData.emergency_phone;
@@ -161,7 +165,7 @@ const updateEmployee = async (req, res) => {
       const updatedStatus = status || 'Active';
       const roleIdRes = await pool.query('SELECT id FROM roles WHERE LOWER(name) = LOWER($1) LIMIT 1', [role || 'Staff']);
       const role_id = roleIdRes.rows[0]?.id || currentUserData.role_id || null;
-      query = 'UPDATE users SET full_name=$1, designation=$2, email=$3, phone=$4, joining_date=$5, password=$6, role=$7, role_id=$8, department=$9, can_take_action=$10, profile_pic=$11, emergency_phone=$12, nid_number=$13, nid_pic=$14, blood_group=$15, present_address=$16, permanent_address=$17, status=$18 WHERE id=$19';
+      query = 'UPDATE users SET full_name=$1, designation=$2, email=$3, phone=$4, joining_date=$5::date, password=$6, role=$7, role_id=$8, department=$9, can_take_action=$10, profile_pic=$11, emergency_phone=$12, nid_number=$13, nid_pic=$14, blood_group=$15, present_address=$16, permanent_address=$17, status=$18 WHERE id=$19';
       values = [full_name, designation, email, phone, joining_date, newPassword, role, role_id, department, can_take_action, profile_pic, emergency_phone, nid_number, nid_pic, blood_group, present_address, permanent_address, updatedStatus, id];
     } else {
       query = 'UPDATE users SET password=$1 WHERE id=$2';
@@ -171,7 +175,7 @@ const updateEmployee = async (req, res) => {
     res.json({ message: 'Profile updated successfully' });
   } catch (error) {
     console.error('updateEmployee Error:', error);
-    res.status(500).json({ message: 'Database Error' });
+    res.status(500).json({ message: 'Database Error', detail: error.message });
   }
 };
 
