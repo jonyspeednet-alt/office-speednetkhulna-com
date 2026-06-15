@@ -196,8 +196,21 @@ const Employees = () => {
               </tr>
             </thead>
             <tbody>
-              {loading && (<tr><td colSpan="5" className="text-center py-5"><div className="spinner-border text-primary" role="status"></div></td></tr>)}
-              {!loading && employees.length === 0 && (<tr><td colSpan="5" className="text-center py-5 text-muted">{t('employees.noEmployees')}</td></tr>)}
+              {loading && [...Array(5)].map((_, i) => (
+                <tr key={`sk-${i}`}>
+                  {[...Array(5)].map((__, c) => (
+                    <td key={c}><span className="ui-skeleton ui-skeleton-line" /></td>
+                  ))}
+                </tr>
+              ))}
+              {!loading && employees.length === 0 && (
+                <tr><td colSpan="5">
+                  <div className="ui-empty">
+                    <i className="fas fa-users-slash ui-empty-icon"></i>
+                    <span className="ui-empty-title">{t('employees.noEmployees')}</span>
+                  </div>
+                </td></tr>
+              )}
               {!loading && employees.map((user) => {
                 const isActive = String(user.status || 'Active').toLowerCase() === 'active';
                 const isSelf = Number(user.id) === Number(loggedInUser?.id);

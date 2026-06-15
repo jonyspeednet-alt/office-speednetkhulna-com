@@ -63,11 +63,20 @@ const MyLeaves = () => {
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan="6" className="text-center py-5 text-muted">{t('myLeaves.loading')}</td></tr>
+                [...Array(5)].map((_, i) => (
+                  <tr key={`sk-${i}`}>
+                    {[...Array(6)].map((__, c) => (
+                      <td key={c} className="p-3"><span className="ui-skeleton ui-skeleton-line" /></td>
+                    ))}
+                  </tr>
+                ))
               ) : leaves.length === 0 ? (
                 <tr>
-                  <td colSpan="6" className="text-center py-5">
-                    <div className="text-muted">{t('myLeaves.noData')}</div>
+                  <td colSpan="6">
+                    <div className="ui-empty">
+                      <i className="far fa-calendar-check ui-empty-icon"></i>
+                      <span className="ui-empty-title">{t('myLeaves.noData')}</span>
+                    </div>
                   </td>
                 </tr>
               ) : (

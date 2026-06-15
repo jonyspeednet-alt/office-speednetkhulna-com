@@ -5,6 +5,8 @@ import { getInvoice, getInvoiceByBillId, getResellers, sendInvoiceEmail, sendInv
 import { getCommissionSummary, getUserPayments } from '../services/channelPartnerService';
 import BrandLogo from '../components/BrandLogo';
 import CPCommissionTable from '../components/ResellerProfile/ChannelPartner/CPCommissionTable';
+import { confirmAction } from '../utils/confirm';
+import { notify } from '../utils/notify';
 import '../styles/Invoice.css';
 
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -219,12 +221,12 @@ const Invoice = () => {
       } else if (resellerId) {
         await sendInvoiceEmail(resellerId, { to_email: toEmail, month, snapshot_data_url: snapshotDataUrl });
       } else {
-        window.alert('Select a reseller');
+        notify.error('Select a reseller');
         return;
       }
-      window.alert('Invoice email sent successfully.');
+      notify.success('Invoice email sent successfully.');
     } catch (e) {
-      window.alert(e?.response?.data?.message || 'Failed to send invoice email');
+      notify.error(e?.response?.data?.message || 'Failed to send invoice email');
     } finally {
       setSendingEmail(false);
     }
@@ -263,9 +265,9 @@ const Invoice = () => {
       }
 
       window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
-      window.alert('Direct file share not supported in your browser. Invoice details opened in WhatsApp.');
+      notify.info('Direct file share not supported in your browser. Invoice details opened in WhatsApp.');
     } catch (e) {
-      window.alert('WhatsApp share failed');
+      notify.error('WhatsApp share failed');
     }
   };
 
@@ -275,7 +277,7 @@ const Invoice = () => {
       ? `${fromDay}-${toDay} ${toMonthName(month)}`
       : toMonthName(month);
     const msg = `Are you sure you want to finalize the bill for ${resellerName} (${periodText})? This action cannot be undone.`;
-    if (!window.confirm(msg)) return;
+    if (!(await confirmAction({ title: 'Finalize bill?', text: msg, confirmText: 'Finalize', danger: true }))) return;
 
     setFinalizing(true);
     try {
@@ -283,11 +285,11 @@ const Invoice = () => {
       if (fromDay) payload.from_day = fromDay;
       if (toDay) payload.to_day = toDay;
       const result = await finalizeInvoice(resellerId, payload);
-      window.alert(result.message || 'Bill finalized successfully.');
+      notify.success(result.message || 'Bill finalized successfully.');
       setBillId(String(result.bill_id));
       setData(null);
     } catch (e) {
-      window.alert(e?.response?.data?.message || 'Failed to finalize bill');
+      notify.error(e?.response?.data?.message || 'Failed to finalize bill');
     } finally {
       setFinalizing(false);
     }
