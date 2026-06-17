@@ -38,6 +38,7 @@ export const useResellerProfile = (profileId) => {
   const [productChargeNote, setProductChargeNote] = useState("");
 
   const [editForm, setEditForm] = useState(null);
+  const [paymentSaving, setPaymentSaving] = useState(false);
   const [rateChangeForm, setRateChangeForm] = useState(null);
   const [rateChangeSaving, setRateChangeSaving] = useState(false);
   const [rateChangeLogs, setRateChangeLogs] = useState([]);
@@ -111,20 +112,27 @@ export const useResellerProfile = (profileId) => {
 
   const submitPayment = async (e) => {
     e.preventDefault();
-    if (!Number(paymentAmount)) return;
-    const note = `Payment Received (${paymentMethod}): ${Number(paymentAmount).toFixed(2)} Tk.${paymentNote ? ` Note: ${paymentNote}` : ""}`;
-    await addBillingLog({
-      reseller_id: profileId,
-      log_type: "payment",
-      amount: Number(paymentAmount),
-      note,
-      effective_date: `${paymentDate}T${new Date().toTimeString().slice(0, 8)}`,
-    });
-    setShowPay(false);
-    setPaymentAmount("");
-    setPaymentMethod("Cash");
-    setPaymentNote("");
-    await load();
+    if (!Number(paymentAmount) || paymentSaving) return;
+    setPaymentSaving(true);
+    try {
+      const note = `Payment Received (${paymentMethod}): ${Number(paymentAmount).toFixed(2)} Tk.${paymentNote ? ` Note: ${paymentNote}` : ""}`;
+      await addBillingLog({
+        reseller_id: profileId,
+        log_type: "payment",
+        amount: Number(paymentAmount),
+        note,
+        effective_date: `${paymentDate}T${new Date().toTimeString().slice(0, 8)}`,
+      });
+      setShowPay(false);
+      setPaymentAmount("");
+      setPaymentMethod("Cash");
+      setPaymentNote("");
+      await load();
+    } catch (err) {
+      toast.error(err?.response?.data?.message || "পেমেন্ট সেভ হয়নি");
+    } finally {
+      setPaymentSaving(false);
+    }
   };
 
   const submitDiscount = async (e) => {
@@ -262,6 +270,7 @@ export const useResellerProfile = (profileId) => {
     showRateChange,
     setShowRateChange,
     // Payment form
+    paymentSaving,
     paymentAmount,
     setPaymentAmount,
     paymentDate,
