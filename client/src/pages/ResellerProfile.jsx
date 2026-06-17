@@ -508,6 +508,7 @@ const ResellerProfile = () => {
       {/* Modals */}
       {showPay && (
         <PaymentModal
+          saving={paymentSaving}
           paymentAmount={paymentAmount}
           setPaymentAmount={setPaymentAmount}
           paymentDate={paymentDate}
