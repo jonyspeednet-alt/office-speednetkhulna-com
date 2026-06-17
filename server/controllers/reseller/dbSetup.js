@@ -361,6 +361,17 @@ const initialize = async () => {
 
       try {
         await pool.query(
+          `ALTER TABLE bandwidth_requests ADD COLUMN IF NOT EXISTS tech_note TEXT`
+        );
+        await pool.query(
+          `ALTER TABLE bandwidth_requests ADD COLUMN IF NOT EXISTS implementation_date TIMESTAMPTZ`
+        );
+      } catch (err) {
+        console.warn("bandwidth_requests tech_note/implementation_date init warning:", err.message);
+      }
+
+      try {
+        await pool.query(
           `ALTER TABLE resellers DROP COLUMN IF EXISTS current_projected_bill`
         );
         await pool.query(
