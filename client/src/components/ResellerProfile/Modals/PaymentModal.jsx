@@ -2,6 +2,7 @@ import React from 'react';
 import ModalWrap from '../ModalWrap';
 
 const PaymentModal = ({
+    saving,
     paymentAmount,
     setPaymentAmount,
     paymentDate,
@@ -59,8 +60,8 @@ const PaymentModal = ({
                     />
                 </div>
                 <div className="col-12 text-end">
-                    <button type="button" className="btn btn-light rounded-pill me-2" onClick={onClose}>বন্ধ করুন</button>
-                    <button className="btn btn-warning fw-bold rounded-pill px-4">পেমেন্ট নিশ্চিত করুন</button>
+                    <button type="button" className="btn btn-light rounded-pill me-2" onClick={onClose} disabled={saving}>বন্ধ করুন</button>
+                    <button className="btn btn-warning fw-bold rounded-pill px-4" disabled={saving}>{saving ? "সংরক্ষণ হচ্ছে..." : "পেমেন্ট নিশ্চিত করুন"}</button>
                 </div>
             </form>
         </ModalWrap>

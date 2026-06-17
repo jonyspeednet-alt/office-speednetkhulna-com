@@ -171,6 +171,9 @@ const TasksEngineer = () => {
         await applyBandwidthRequest(t.id, { note: techNote });
       }
       await load();
+    } catch (e) {
+      const msg = e?.response?.data?.message || e.message || 'কাজটি সম্পন্ন করা সম্ভব হয়নি';
+      alert(msg);
     } finally {
       setBusy('');
     }
