@@ -106,26 +106,31 @@ jobs:
           username: ${{ secrets.PROD_USER }}
           key: ${{ secrets.PROD_SSH_KEY }}
           port: ${SSH_PORT}
-          script: |
-            set -euo pipefail
-            APP_DIR="/home/speeuvmq/office_app"
-            OFFICE_DOMAIN_ROOT="/home/speeuvmq/office.speednetkhulna.com"
-            UPLOAD_DIR="/home/speeuvmq/office_deploy_uploads/${{ github.run_id }}"
-            REPO_URL="https://github.com/jonyspeednet-alt/office-speednetkhulna-com.git"
+          envs: GITHUB_TOKEN
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        script: |
+          set -euo pipefail
+          APP_DIR="/home/speeuvmq/office_app"
+          OFFICE_DOMAIN_ROOT="/home/speeuvmq/office.speednetkhulna.com"
+          UPLOAD_DIR="/home/speeuvmq/office_deploy_uploads/${{ github.run_id }}"
+          AUTH_URL="https://x-access-token:${GITHUB_TOKEN}@github.com/jonyspeednet-alt/office-speednetkhulna-com.git"
 
-            if [ -d "$APP_DIR/.git" ]; then
-              echo "Pulling latest code..."
-              cd "$APP_DIR" && git fetch origin && git reset --hard origin/main
+          if [ -d "$APP_DIR/.git" ]; then
+            echo "Pulling latest code..."
+            cd "$APP_DIR"
+            git remote set-url origin "$AUTH_URL"
+            git fetch origin && git reset --hard origin/main
             elif [ -d "$APP_DIR" ]; then
               echo "Folder exists but not a git repo - initializing..."
               cd "$APP_DIR"
               git init
-              git remote add origin "$REPO_URL"
+              git remote add origin "$AUTH_URL"
               git fetch origin
               git reset --hard origin/main
             else
               echo "Fresh clone..."
-              git clone "$REPO_URL" "$APP_DIR"
+              git clone "$AUTH_URL" "$APP_DIR"
               cd "$APP_DIR"
             fi
 
