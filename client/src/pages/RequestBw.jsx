@@ -17,6 +17,7 @@ const RequestBw = () => {
   const [resellers, setResellers] = useState([]);
   const [selectedId, setSelectedId] = useState(searchParams.get('reseller_id') || '');
   const [bwData, setBwData] = useState(() => Object.fromEntries(bwTypes.map(([name]) => [name, { action: '', amount: '' }])));
+  const [effectiveDate, setEffectiveDate] = useState('');
   const [adminNote, setAdminNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -51,6 +52,7 @@ const RequestBw = () => {
 
   const resetForm = () => {
     setBwData(Object.fromEntries(bwTypes.map(([name]) => [name, { action: '', amount: '' }])));
+    setEffectiveDate('');
     setAdminNote('');
   };
 
@@ -63,7 +65,7 @@ const RequestBw = () => {
 
     setSubmitting(true);
     try {
-      const resp = await submitBandwidthRequest({ reseller_id: selectedId, bw_data: bwData, admin_note: adminNote });
+      const resp = await submitBandwidthRequest({ reseller_id: selectedId, bw_data: bwData, effective_date: effectiveDate || undefined, admin_note: adminNote });
       const count = Number(resp?.count || 0);
       if (count > 0) {
         alert(`মোট ${count} টি ব্যান্ডউইথ রিকোয়েস্ট সফলভাবে সাবমিট করা হয়েছে।`);
@@ -150,6 +152,11 @@ const RequestBw = () => {
                 </table>
               </div>
 
+              <div className="mb-3">
+                <label className="form-label fw-bold">কার্যকর তারিখ (ঐচ্ছিক)</label>
+                <input type="date" className="form-control" value={effectiveDate} onChange={(e) => setEffectiveDate(e.target.value)} />
+                <small className="text-muted">নির্ধারণ না করলে আবেদনের তারিখ থেকেই কার্যকর হবে।</small>
+              </div>
               <div className="mb-4">
                 <label className="form-label fw-bold">অ্যাডমিন নোট (ঐচ্ছিক)</label>
                 <textarea className="form-control" rows={2} placeholder="এই রিকোয়েস্টগুলোর জন্য কোনো বিশেষ নোট থাকলে লিখুন..." value={adminNote} onChange={(e) => setAdminNote(e.target.value)} />
