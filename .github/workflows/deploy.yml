@@ -101,22 +101,22 @@ jobs:
 
       - name: Deploy via SSH
         uses: appleboy/ssh-action@v1.0.3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           host: ${{ secrets.PROD_HOST }}
           username: ${{ secrets.PROD_USER }}
           key: ${{ secrets.PROD_SSH_KEY }}
           port: ${SSH_PORT}
           envs: GITHUB_TOKEN
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        script: |
-          set -euo pipefail
-          APP_DIR="/home/speeuvmq/office_app"
-          OFFICE_DOMAIN_ROOT="/home/speeuvmq/office.speednetkhulna.com"
-          UPLOAD_DIR="/home/speeuvmq/office_deploy_uploads/${{ github.run_id }}"
-          AUTH_URL="https://x-access-token:${GITHUB_TOKEN}@github.com/jonyspeednet-alt/office-speednetkhulna-com.git"
+          script: |
+            set -euo pipefail
+            APP_DIR="/home/speeuvmq/office_app"
+            OFFICE_DOMAIN_ROOT="/home/speeuvmq/office.speednetkhulna.com"
+            UPLOAD_DIR="/home/speeuvmq/office_deploy_uploads/${{ github.run_id }}"
+            AUTH_URL="https://x-access-token:${GITHUB_TOKEN}@github.com/jonyspeednet-alt/office-speednetkhulna-com.git"
 
-          if [ -d "$APP_DIR/.git" ]; then
+            if [ -d "$APP_DIR/.git" ]; then
             echo "Pulling latest code..."
             cd "$APP_DIR"
             git remote set-url origin "$AUTH_URL"
