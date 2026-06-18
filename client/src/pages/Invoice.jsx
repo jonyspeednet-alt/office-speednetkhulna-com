@@ -829,30 +829,7 @@ const Invoice = () => {
                       <td className="text-end text-muted">{fmtTk(adj)}</td>
                     </tr>
                   )}
-                  {payments.length > 0 ? (
-                    <>
-                      {payments.map((p, i) => {
-                        const cleanNote = (p.note || 'Payment').replace(/:?\s*[\d,]+(?:\.\d+)?\s*(?:Tk\.?)?\s*$/i, '').trim();
-                        return (
-                        <tr key={p.id || `p-${i}`}>
-                          <td className="text-end text-success" style={{ fontSize: '0.85rem' }}>
-                            <span className="text-muted">{formatDate(p.effective_date || p.created_at)}</span>
-                            <span> {cleanNote}</span>
-                          </td>
-                          <td className="text-end fw-bold text-success" style={{ fontSize: '0.85rem' }}>(-) {fmtTk(p.amount)}</td>
-                        </tr>
-                        );
-                      })}
-                      {payments.length > 1 && (
-                        <tr style={{ borderTop: '1px dashed #ccc' }}>
-                          <td className="text-end text-success fw-bold" style={{ fontSize: '0.85rem' }}>Total Paid</td>
-                          <td className="text-end fw-bold text-success" style={{ fontSize: '0.85rem' }}>(-) {fmtTk(total_paid)}</td>
-                        </tr>
-                      )}
-                    </>
-                  ) : (
-                    <tr><td className="text-end text-success">{'Paid (This Month)'}</td><td className="text-end fw-bold text-success">(-) {fmtTk(total_paid)}</td></tr>
-                  )}
+                  <tr><td className="text-end text-success fw-bold">Total Paid</td><td className="text-end fw-bold text-success">(-) {fmtTk(total_paid)}</td></tr>
                   {discounts.length > 0 ? discounts.map((disc, i) => {
                     const cleanNote = (disc.note || 'Discount').replace(/:?\s*[\d,]+(?:\.\d+)?\s*(?:Tk\.?)?\s*$/i, '').trim();
                     return (
