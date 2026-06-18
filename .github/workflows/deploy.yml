@@ -163,7 +163,7 @@ jobs:
             $PM2_BIN list
 
             echo "Setting up @reboot cron for auto_restart..."
-            crontab -l 2>/dev/null | grep -v '@reboot' | grep -v 'auto_restart'; echo '@reboot sleep 10 && /home/speeuvmq/office_app/scripts/auto_restart.sh > /dev/null 2>&1' | crontab -
+            (crontab -l 2>/dev/null | grep -v -E '@reboot|auto_restart' || true; echo '@reboot sleep 10 && /home/speeuvmq/office_app/scripts/auto_restart.sh > /dev/null 2>&1') | crontab -
 
             echo "Waiting for processes to settle..."
             sleep 5
