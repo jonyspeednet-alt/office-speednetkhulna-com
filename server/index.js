@@ -54,6 +54,11 @@ const probeDatabaseReady = async () => {
 // ── App Setup ──────────────────────────────────────────────
 const app = express();
 
+// Trust first proxy (Apache → proxy.php → Express)
+// Required so req.ip reflects the real client IP from X-Forwarded-For
+// instead of always showing 127.0.0.1 (the local proxy).
+app.set('trust proxy', 1);
+
 // Init DB tables (best-effort)
 initAuditLogTable();
 initWhatsAppWorkerTables();
