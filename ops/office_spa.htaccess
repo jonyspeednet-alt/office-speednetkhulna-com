@@ -6,6 +6,10 @@ AddType application/x-httpd-php .php
 
 RewriteEngine On
 
+# Force HTTPS — mobile carriers may intercept plain HTTP
+RewriteCond %{HTTPS} off
+RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
 # Always serve real files/dirs directly from Apache first.
 # This keeps /uploads available even when Node is restarting.
 RewriteCond %{REQUEST_FILENAME} -f [OR]
