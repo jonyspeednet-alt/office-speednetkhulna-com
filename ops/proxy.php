@@ -198,12 +198,12 @@ foreach ($upstreams as $baseUrl) {
         CURLOPT_CUSTOMREQUEST => $method,
         CURLOPT_HTTPHEADER => $requestHeaders,
         CURLOPT_POSTFIELDS => in_array($method, ['GET', 'HEAD'], true) ? null : $body,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_HEADER => true,
-        CURLOPT_CONNECTTIMEOUT => 5,
-        CURLOPT_TIMEOUT => 30,
-        CURLOPT_FOLLOWLOCATION => false,
-    ]);
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HEADER => true,
+            CURLOPT_CONNECTTIMEOUT => 15,
+            CURLOPT_TIMEOUT => 30,
+            CURLOPT_FOLLOWLOCATION => false,
+        ]);
 
     $raw = curl_exec($ch);
     if ($raw === false) {
@@ -254,7 +254,7 @@ if (!file_exists($lockFile) || (time() - filemtime($lockFile)) > 30) {
             CURLOPT_POSTFIELDS => in_array($method, ['GET', 'HEAD'], true) ? null : $body,
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_HEADER => true,
-            CURLOPT_CONNECTTIMEOUT => 5,
+        CURLOPT_CONNECTTIMEOUT => 15,
             CURLOPT_TIMEOUT => 30,
             CURLOPT_FOLLOWLOCATION => false,
         ]);
