@@ -22,6 +22,7 @@ const createBandwidthRequest = async (req, res) => {
       return res.status(400).json({ message: "reseller_id is required" });
     }
 
+    const effectiveDate = req.body?.effective_date || null;
     const adminNote =
       String(req.body?.admin_note || req.body?.reason || "").trim() || null;
     const requestedBy = req.user?.id || null;
@@ -75,17 +76,19 @@ const createBandwidthRequest = async (req, res) => {
 
     const inserted = [];
     for (const reqRow of requests) {
+      const insEffectiveDate = effectiveDate || new Date().toISOString().slice(0, 10);
       const result = await pool.query(
         `INSERT INTO bandwidth_requests (
           reseller_id, bw_type, change_type, amount, requested_effective_date, requested_by, reseller_note,
           admin_note, admin_status, engineer_status, created_at
-        ) VALUES ($1,$2,$3,$4,CURRENT_DATE,$5,$6,$7,'pending','pending',NOW())
+        ) VALUES ($1,$2,$3,$4,$5::date,$6,$7,$8,'pending','pending',NOW())
          RETURNING *`,
         [
           resellerId,
           reqRow.bw_type,
           reqRow.change_type,
           reqRow.amount,
+          insEffectiveDate,
           requestedBy,
           adminNote,
           adminNote,
@@ -287,20 +290,25 @@ const applyApprovedRequest = async (req, res) => {
       bwReq.reseller_id,
     ]);
 
+    const implDate = bwReq.requested_effective_date
+      ? new Date(bwReq.requested_effective_date).toISOString().slice(0, 10)
+      : new Date().toISOString().slice(0, 10);
+
     await client.query(
       `UPDATE bandwidth_requests
-       SET engineer_status = 'implemented', implementation_date = NOW(), tech_note = COALESCE($1, tech_note)
-       WHERE id = $2`,
-      [req.body?.note || null, id],
+       SET engineer_status = 'implemented', implementation_date = $1::date, tech_note = COALESCE($2, tech_note)
+       WHERE id = $3`,
+      [implDate, req.body?.note || null, id],
     );
 
     await client.query(
       `INSERT INTO billing_logs (reseller_id, request_id, change_desc, transaction_amount, effective_date, created_at, log_type)
-       VALUES ($1, $2, $3, 0, NOW(), NOW(), 'bandwidth_change')`,
+       VALUES ($1, $2, $3, 0, $4::date, NOW(), 'bandwidth_change')`,
       [
         bwReq.reseller_id,
         bwReq.id,
         `Applied ${bwReq.change_type || "increase"} ${bwReq.amount} on ${bwReq.bw_type || "iig_bw"}`,
+        implDate,
       ],
     );
 
