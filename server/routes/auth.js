@@ -12,7 +12,7 @@ const router = express.Router();
 // Simple in-memory rate limiter for login (no extra package needed)
 const loginAttempts = new Map();
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
-const RATE_LIMIT_MAX = 10; // max 10 attempts per window
+const RATE_LIMIT_MAX = 100; // max 100 attempts per window (raised for CGNAT/mobile carriers)
 
 const loginRateLimiter = (req, res, next) => {
   const ip =
