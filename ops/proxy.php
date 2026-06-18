@@ -152,6 +152,38 @@ if (!function_exists('curl_init')) {
         }
     }
 
+    // Self-heal: try restart before final 502
+    $lockFile = sys_get_temp_dir() . '/proxy_restart.lock';
+    if (!file_exists($lockFile) || (time() - filemtime($lockFile)) > 30) {
+        touch($lockFile);
+        $restartScript = '/home/speeuvmq/office_app/scripts/auto_restart.sh';
+        $restartLog = '/home/speeuvmq/office_app/logs/proxy_restart.log';
+        if (file_exists($restartScript) && file_exists('/usr/bin/nohup')) {
+            exec('nohup bash ' . escapeshellarg($restartScript) . ' > ' . escapeshellarg($restartLog) . ' 2>&1 &');
+        } elseif (file_exists($restartScript)) {
+            exec('bash ' . escapeshellarg($restartScript) . ' > ' . escapeshellarg($restartLog) . ' 2>&1 &');
+        }
+        sleep(3);
+        foreach ($upstreams as $baseUrl) {
+            $url = $baseUrl . ($queryString ? '?' . $queryString : '');
+            $context = stream_context_create([
+                'http' => ['method' => $method, 'header' => implode("\r\n", $requestHeaders), 'content' => $body, 'ignore_errors' => true, 'timeout' => 20],
+            ]);
+            $response = @file_get_contents($url, false, $context);
+            if ($response !== false) {
+                $status = 200;
+                foreach ($http_response_header ?? [] as $headerLine) {
+                    if (preg_match('#^HTTP/\S+\s+(\d+)#', $headerLine, $m)) { $status = (int) $m[1]; continue; }
+                    if (stripos($headerLine, 'Transfer-Encoding:') === 0 || stripos($headerLine, 'Connection:') === 0) continue;
+                    header($headerLine, false);
+                }
+                http_response_code($status);
+                echo $response;
+                exit;
+            }
+        }
+    }
+
     http_response_code(502);
     header('Content-Type: application/json');
     echo json_encode(['message' => 'API upstream unavailable']);
@@ -198,6 +230,52 @@ foreach ($upstreams as $baseUrl) {
     }
     echo $responseBody;
     exit;
+}
+
+// ─── Self-healing: all upstreams failed — try to revive the backend ───
+$lockFile = sys_get_temp_dir() . '/proxy_restart.lock';
+if (!file_exists($lockFile) || (time() - filemtime($lockFile)) > 30) {
+    touch($lockFile);
+    $restartScript = '/home/speeuvmq/office_app/scripts/auto_restart.sh';
+    $restartLog = '/home/speeuvmq/office_app/logs/proxy_restart.log';
+    if (file_exists($restartScript) && file_exists('/usr/bin/nohup')) {
+        exec('nohup bash ' . escapeshellarg($restartScript) . ' > ' . escapeshellarg($restartLog) . ' 2>&1 &');
+    } elseif (file_exists($restartScript)) {
+        exec('bash ' . escapeshellarg($restartScript) . ' > ' . escapeshellarg($restartLog) . ' 2>&1 &');
+    }
+    // Retry once after restart attempt
+    sleep(3);
+    foreach ($upstreams as $baseUrl) {
+        $url = $baseUrl . ($queryString ? '?' . $queryString : '');
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_CUSTOMREQUEST => $method,
+            CURLOPT_HTTPHEADER => $requestHeaders,
+            CURLOPT_POSTFIELDS => in_array($method, ['GET', 'HEAD'], true) ? null : $body,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HEADER => true,
+            CURLOPT_CONNECTTIMEOUT => 5,
+            CURLOPT_TIMEOUT => 30,
+            CURLOPT_FOLLOWLOCATION => false,
+        ]);
+        $raw = curl_exec($ch);
+        if ($raw !== false) {
+            $status = curl_getinfo($ch, CURLINFO_RESPONSE_CODE) ?: 502;
+            $headerSize = curl_getinfo($ch, CURLINFO_HEADER_SIZE) ?: 0;
+            $rawHeaders = substr($raw, 0, $headerSize);
+            $responseBody = substr($raw, $headerSize);
+            curl_close($ch);
+            http_response_code($status);
+            foreach (explode("\r\n", $rawHeaders) as $headerLine) {
+                if ($headerLine === '' || stripos($headerLine, 'HTTP/') === 0) continue;
+                if (stripos($headerLine, 'Transfer-Encoding:') === 0 || stripos($headerLine, 'Connection:') === 0) continue;
+                header($headerLine, false);
+            }
+            echo $responseBody;
+            exit;
+        }
+        curl_close($ch);
+    }
 }
 
 http_response_code(502);

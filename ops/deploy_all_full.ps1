@@ -21,7 +21,8 @@ $script:WhatsAppApiKey = '""'
 $deployConfigPath = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'deploy.env'
 if (Test-Path $deployConfigPath) {
   Get-Content $deployConfigPath | ForEach-Object {
-    $line = $_ -replace '#.*','' -replace '^\s+','' -replace '\s+$',''
+    $line = $_.Trim()
+    if ($line.StartsWith('#') -or [string]::IsNullOrWhiteSpace($line)) { return }
     if ($line -match '^([A-Z_]+)=(.*)$') {
       $key = $Matches[1]
       $val = $Matches[2]
@@ -71,6 +72,7 @@ $remoteFrontendStage = "$remoteTmp/frontend_stage_$stamp"
 $officeDomainRoot = '/home/speeuvmq/office.speednetkhulna.com'
 $watchdogRemotePath = "$RemoteRoot/scripts/office_health_watchdog.sh"
 $switchRemotePath = "$RemoteRoot/scripts/switch_api_upstream.sh"
+$autoRestartRemotePath = "$RemoteRoot/scripts/auto_restart.sh"
 $syntheticRemotePath = "$RemoteRoot/scripts/synthetic_30s_monitor.sh"
 $projectedBillsSyncRemotePath = "$RemoteRoot/scripts/sync_projected_bills.sh"
 $autoFinalizeRemotePath = "$RemoteRoot/scripts/auto_finalize_month_end.sh"
@@ -607,7 +609,7 @@ if ($shouldDeployBrowser) {
 }
 
 Write-Host '[10/14] Wrapper dual-instance rollout (replaces PM2)...'
-Invoke-Remote "rm -f $RemoteRoot/run/*.pid 2>/dev/null || true; pkill -f 'node server/index.js' 2>/dev/null || true; pkill -f 'api_wrapper.sh' 2>/dev/null || true; sleep 2"
+Invoke-Remote "rm -f $RemoteRoot/run/*.pid 2>/dev/null || true; pkill -f '[n]ode server/index.js' 2>/dev/null || true; pkill -f '[a]pi_wrapper.sh' 2>/dev/null || true; sleep 2"
 Invoke-Remote "cd $RemoteRoot && nohup bash scripts/api_wrapper.sh office-api-a >/dev/null 2>&1 & sleep 1; nohup env PORT=5001 bash scripts/api_wrapper.sh office-api-b >/dev/null 2>&1 & sleep 4"
 
 Write-Host '[11/14] Installing failover + watchdog + synthetic monitors...'
@@ -825,7 +827,8 @@ $scriptsInputHash = Get-StringHash(@(
   (Get-PathFingerprint $monitorEnvLocalPath),
   (Get-PathFingerprint $autoFinalizeLocalPath),
   (Get-PathFingerprint $dailyReportLocalPath),
-  (Get-PathFingerprint (Join-Path $root 'ops/api_wrapper.sh'))
+  (Get-PathFingerprint (Join-Path $root 'ops/api_wrapper.sh')),
+  (Get-PathFingerprint (Join-Path $root 'ops/auto_restart.sh'))
 ) -join "`n")
 $shouldDeployScripts = $ForceScripts -or ($remoteScriptsHash -ne $scriptsInputHash)
 $scriptsReason = if ($ForceScripts) {
@@ -851,6 +854,7 @@ if ($shouldDeployScripts) {
   Copy-Item -Path $autoFinalizeLocalPath -Destination (Join-Path $scriptsTmpDir 'auto_finalize_month_end.sh') -Force
   Copy-Item -Path $dailyReportLocalPath -Destination (Join-Path $scriptsTmpDir 'uptime_daily_report.sh') -Force
   Copy-Item -Path (Join-Path $root 'ops/api_wrapper.sh') -Destination (Join-Path $scriptsTmpDir 'api_wrapper.sh') -Force
+  Copy-Item -Path (Join-Path $root 'ops/auto_restart.sh') -Destination (Join-Path $scriptsTmpDir 'auto_restart.sh') -Force
 
   $scriptsBundlePath = Join-Path $tmpDir 'scripts_bundle.tgz'
   if (Test-Path $scriptsBundlePath) { Remove-Item -Path $scriptsBundlePath -Force }
@@ -876,8 +880,8 @@ EOF"
   Invoke-Remote "grep -q '^INTERNAL_AUTOMATION_TOKEN=' $monitorEnvRemotePath || echo 'INTERNAL_AUTOMATION_TOKEN=' >> $monitorEnvRemotePath"
   Invoke-Remote "grep -q '^AUTO_FINALIZE_API_URL=' $monitorEnvRemotePath || echo 'AUTO_FINALIZE_API_URL=http://127.0.0.1:5000/api/internal/billing/auto-finalize' >> $monitorEnvRemotePath"
   Invoke-Remote "grep -q '^AUTO_FINALIZE_STATUS_URL=' $monitorEnvRemotePath || echo 'AUTO_FINALIZE_STATUS_URL=http://127.0.0.1:5000/api/internal/billing/auto-finalize/status' >> $monitorEnvRemotePath"
-  Invoke-Remote "chmod +x $switchRemotePath $watchdogRemotePath $syntheticRemotePath $projectedBillsSyncRemotePath $autoFinalizeRemotePath $dailyReportRemotePath $RemoteRoot/scripts/api_wrapper.sh && chmod 600 $monitorEnvRemotePath"
-  Invoke-Remote "(crontab -l 2>/dev/null | grep -v 'office_health_watchdog.sh' | grep -v 'synthetic_30s_monitor.sh' | grep -v 'sync_projected_bills.sh' | grep -v 'auto_finalize_month_end.sh' | grep -v 'uptime_daily_report.sh' | grep -v 'pm2' | grep -v 'api_wrapper'; echo '* * * * * for i in 0 10 20 30 40 50; do (sleep `$i; $watchdogRemotePath) & done; wait'; echo '* * * * * $syntheticRemotePath'; echo '* * * * * sleep 30; $syntheticRemotePath'; echo '*/15 * * * * $projectedBillsSyncRemotePath'; echo '5 0 * * * $dailyReportRemotePath'; echo '59 23 28-31 * * $autoFinalizeRemotePath month_end'; echo '10 0 1 * * $autoFinalizeRemotePath retry'; echo '@reboot sleep 15 && export HOME=/home/speeuvmq && export NVM_DIR=\"`$HOME/.nvm\" && [ -s \"`$NVM_DIR/nvm.sh\" ] && . \"`$NVM_DIR/nvm.sh\" && export PATH=\"/home/speeuvmq/.nvm/versions/node/v24.13.1/bin:/usr/local/bin:/usr/bin:/bin\" && nohup bash $RemoteRoot/scripts/api_wrapper.sh office-api-a >/dev/null 2>&1 && nohup env PORT=5001 bash $RemoteRoot/scripts/api_wrapper.sh office-api-b >/dev/null 2>&1') | crontab -"
+  Invoke-Remote "chmod +x $switchRemotePath $watchdogRemotePath $syntheticRemotePath $projectedBillsSyncRemotePath $autoFinalizeRemotePath $dailyReportRemotePath $autoRestartRemotePath $RemoteRoot/scripts/api_wrapper.sh && chmod 600 $monitorEnvRemotePath"
+  Invoke-Remote "(crontab -l 2>/dev/null | grep -v 'office_health_watchdog.sh' | grep -v 'synthetic_30s_monitor.sh' | grep -v 'sync_projected_bills.sh' | grep -v 'auto_finalize_month_end.sh' | grep -v 'uptime_daily_report.sh' | grep -v 'pm2' | grep -v 'api_wrapper' | grep -v 'auto_restart' | grep -v '@reboot'; echo '* * * * * for i in 0 10 20 30 40 50; do (sleep `$i; $watchdogRemotePath) & done; wait'; echo '* * * * * $syntheticRemotePath'; echo '* * * * * sleep 30; $syntheticRemotePath'; echo '*/15 * * * * $projectedBillsSyncRemotePath'; echo '5 0 * * * $dailyReportRemotePath'; echo '59 23 28-31 * * $autoFinalizeRemotePath month_end'; echo '10 0 1 * * $autoFinalizeRemotePath retry'; echo '@reboot sleep 10 && $autoRestartRemotePath > /dev/null 2>&1') | crontab -"
   Invoke-Remote "bash $projectedBillsSyncRemotePath"
   Set-RemoteMeta 'scripts.sha256' $scriptsInputHash
 } else {
