@@ -4,14 +4,15 @@
  * Test Remote Database Connection
  */
 
+require('dotenv').config({ path: require('path').join(__dirname, '..', '..', '.env') });
 const { Pool } = require('pg');
 
 const pool = new Pool({
-    host: 'office.speednetkhulna.com',
-    port: 5432,
-    database: '${DB_NAME}',
-    user: '${DB_USER}',
-    password: '${DB_PASS}',
+    host: process.env.DB_HOST || 'office.speednetkhulna.com',
+    port: Number(process.env.DB_PORT || 5432),
+    database: process.env.DB_NAME || '${DB_NAME}',
+    user: process.env.DB_USER || '${DB_USER}',
+    password: process.env.DB_PASSWORD,
     connectionTimeoutMillis: 10000,
 });
 
