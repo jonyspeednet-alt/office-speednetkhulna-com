@@ -59,10 +59,10 @@ async function runMigrationViaSSH() {
 
     console.log('3. Run migration:');
     console.log(`   cd ${APP_ROOT}`);
-    console.log(`   PGPASSWORD='${DB_PASS}' psql -h localhost -p 5432 -U ${DB_USER} -d ${DB_NAME} -f ${tempSQLFile}\n`);
+    console.log(`   psql -h localhost -p 5432 -U $${process.env.DB_USER || '${DB_USER}'} -d $${process.env.DB_NAME || 'DB_NAME'} -f ${tempSQLFile}\n`);
 
     console.log('4. Verify migration:');
-    console.log(`   PGPASSWORD='${DB_PASS}' psql -h localhost -p 5432 -U ${DB_USER} -d ${DB_NAME} -c "SELECT column_name FROM information_schema.columns WHERE table_name = 'channel_user_payments' AND column_name IN ('service_period', 'billing_status');"\n`);
+    console.log(`   psql -h localhost -p 5432 -U $${process.env.DB_USER || '${DB_USER}'} -d $${process.env.DB_NAME || 'DB_NAME'} -c "SELECT column_name FROM information_schema.columns WHERE table_name = 'channel_user_payments' AND column_name IN ('service_period', 'billing_status');"\n`);
 
     console.log('5. Clean up:');
     console.log(`   rm ${tempSQLFile}\n`);
