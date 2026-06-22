@@ -277,4 +277,83 @@ const getLeaveRequests = async (req, res) => {
   }
 };
 
-module.exports = { updateLeaveStatus, getLeaveRequests };
+/**
+ * Update Leave End Date (Early Return)
+ * Allows admins to shorten an approved leave when the employee returns early.
+ */
+const updateLeaveEndDate = async (req, res) => {
+  try {
+    const { id: adminId, role, p_manage_leaves, permissions } = req.user;
+    const roleLower = (role || '').toLowerCase();
+    const isPrivileged = roleLower === 'admin' || roleLower === 'super admin' || roleLower === 'superadmin' || (permissions && permissions.all_access);
+    const canManageLeaves = isPrivileged || hasPermission(p_manage_leaves) || hasPermission(permissions?.p_manage_leaves);
+    if (!adminId || !canManageLeaves) {
+      return res.status(403).json({ message: 'Unauthorized access.' });
+    }
+
+    const leaveId = parseInt(req.params.id);
+    const { end_date, reason } = req.body;
+
+    if (!end_date) {
+      return res.status(400).json({ message: 'end_date is required.' });
+    }
+
+    // Validate date format
+    const parsedEnd = new Date(end_date);
+    if (isNaN(parsedEnd.getTime())) {
+      return res.status(400).json({ message: 'Invalid end_date format. Use YYYY-MM-DD.' });
+    }
+
+    // Fetch the leave request
+    const leaveQuery = `SELECT lr.*, u.weekly_off FROM leave_requests lr JOIN users u ON lr.user_id = u.id WHERE lr.id = $1`;
+    const leaveResult = await pool.query(leaveQuery, [leaveId]);
+    if (leaveResult.rows.length === 0) {
+      return res.status(404).json({ message: 'Leave request not found.' });
+    }
+
+    const leave = leaveResult.rows[0];
+    const startDate = new Date(leave.start_date);
+    const weeklyOff = leave.weekly_off || 'Friday';
+
+    // Validate: new end_date must be >= start_date
+    if (parsedEnd < startDate) {
+      return res.status(400).json({ message: 'End date cannot be before start date.' });
+    }
+
+    // Validate: new end_date must be <= original end_date
+    const originalEnd = new Date(leave.end_date);
+    if (parsedEnd > originalEnd) {
+      return res.status(400).json({ message: 'End date cannot be later than the original end date.' });
+    }
+
+    // Calculate new actual days
+    const newActualDays = parseInt(leave.leave_type_id) === 3
+      ? 0.5
+      : getCleanDays(leave.start_date, end_date, weeklyOff);
+
+    if (newActualDays <= 0) {
+      return res.status(400).json({ message: 'No working days in the selected range.' });
+    }
+
+    // Update the leave request
+    const updateResult = await pool.query(
+      `UPDATE leave_requests SET end_date = $1, admin_remark = CASE WHEN $2 IS NOT NULL THEN COALESCE(admin_remark, '') || ' | Short return: ' || $2 ELSE COALESCE(admin_remark, '') || ' | Short return' END WHERE id = $3 RETURNING *`,
+      [end_date, reason || null, leaveId]
+    );
+
+    if (updateResult.rowCount > 0) {
+      return res.status(200).json({
+        success: true,
+        message: `Leave end_date updated to ${end_date}. ${newActualDays} day(s) counted.`,
+        leave: updateResult.rows[0]
+      });
+    } else {
+      return res.status(500).json({ message: 'Update failed. No records modified.' });
+    }
+  } catch (error) {
+    console.error('Error in updateLeaveEndDate:', error);
+    return res.status(500).json({ message: 'Internal server error.' });
+  }
+};
+
+module.exports = { updateLeaveStatus, getLeaveRequests, updateLeaveEndDate };

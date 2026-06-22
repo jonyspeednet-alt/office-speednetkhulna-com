@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { toast } from "react-hot-toast";
 import {
   getResellerProfileDetails,
@@ -39,9 +39,15 @@ export const useResellerProfile = (profileId) => {
 
   const [editForm, setEditForm] = useState(null);
   const [paymentSaving, setPaymentSaving] = useState(false);
+  const [discountSaving, setDiscountSaving] = useState(false);
+  const [productChargeSaving, setProductChargeSaving] = useState(false);
   const [rateChangeForm, setRateChangeForm] = useState(null);
   const [rateChangeSaving, setRateChangeSaving] = useState(false);
   const [rateChangeLogs, setRateChangeLogs] = useState([]);
+
+  // Synchronous ref guard to prevent race conditions (faster than useState)
+  const submittingRef = useRef(false);
+  const genIdempotencyKey = () => crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 
   const load = useCallback(async () => {
     if (!profileId) return;
@@ -112,8 +118,10 @@ export const useResellerProfile = (profileId) => {
 
   const submitPayment = async (e) => {
     e.preventDefault();
-    if (!Number(paymentAmount) || paymentSaving) return;
+    if (!Number(paymentAmount) || submittingRef.current) return;
+    submittingRef.current = true;
     setPaymentSaving(true);
+    const idempotencyKey = genIdempotencyKey();
     try {
       const note = `Payment Received (${paymentMethod}): ${Number(paymentAmount).toFixed(2)} Tk.${paymentNote ? ` Note: ${paymentNote}` : ""}`;
       await addBillingLog({
@@ -122,6 +130,7 @@ export const useResellerProfile = (profileId) => {
         amount: Number(paymentAmount),
         note,
         effective_date: `${paymentDate}T${new Date().toTimeString().slice(0, 8)}`,
+        idempotency_key: idempotencyKey,
       });
       setShowPay(false);
       setPaymentAmount("");
@@ -132,46 +141,42 @@ export const useResellerProfile = (profileId) => {
       toast.error(err?.response?.data?.message || "পেমেন্ট সেভ হয়নি");
     } finally {
       setPaymentSaving(false);
+      submittingRef.current = false;
     }
   };
 
   const submitDiscount = async (e) => {
     e.preventDefault();
-    if (!Number(discountAmount)) return;
+    if (!Number(discountAmount) || submittingRef.current) return;
+    submittingRef.current = true;
+    setDiscountSaving(true);
+    const idempotencyKey = genIdempotencyKey();
     try {
       const payload = {
         amount: Number(discountAmount),
         note: discountNote || "Monthly discount",
         effective_date: `${discountDate}T${new Date().toTimeString().slice(0, 8)}`,
+        idempotency_key: idempotencyKey,
       };
-      try {
-        await addDiscount(profileId, payload);
-      } catch (primaryErr) {
-        const status = Number(primaryErr?.response?.status || 0);
-        if ([403, 404, 500].includes(status)) {
-          await addBillingLog({
-            reseller_id: profileId,
-            log_type: "discount",
-            amount: payload.amount,
-            note: `Discount: ${payload.note}`,
-            effective_date: payload.effective_date,
-          });
-        } else {
-          throw primaryErr;
-        }
-      }
+      await addDiscount(profileId, payload);
       setShowDiscount(false);
       setDiscountAmount("");
       setDiscountNote("");
       await load();
     } catch (err) {
       toast.error(err?.response?.data?.message || "Discount save failed");
+    } finally {
+      setDiscountSaving(false);
+      submittingRef.current = false;
     }
   };
 
   const submitProductCharge = async (e) => {
     e.preventDefault();
-    if (!Number(productChargeAmount)) return;
+    if (!Number(productChargeAmount) || submittingRef.current) return;
+    submittingRef.current = true;
+    setProductChargeSaving(true);
+    const idempotencyKey = genIdempotencyKey();
     try {
       const note = `Product Charge: ${Number(productChargeAmount).toFixed(2)} Tk.${productChargeNote ? ` Note: ${productChargeNote}` : ""}`;
       await addBillingLog({
@@ -180,6 +185,7 @@ export const useResellerProfile = (profileId) => {
         amount: Number(productChargeAmount),
         note,
         effective_date: `${productChargeDate}T${new Date().toTimeString().slice(0, 8)}`,
+        idempotency_key: idempotencyKey,
       });
       toast.success("প্রোডাক্ট চার্জ সফলভাবে যুক্ত হয়েছে!");
       setShowProductCharge(false);
@@ -188,6 +194,9 @@ export const useResellerProfile = (profileId) => {
       await load();
     } catch (err) {
       toast.error(err?.response?.data?.message || "প্রোডাক্ট চার্জ যোগ করতে সমস্যা হয়েছে");
+    } finally {
+      setProductChargeSaving(false);
+      submittingRef.current = false;
     }
   };
 
@@ -281,6 +290,7 @@ export const useResellerProfile = (profileId) => {
     setPaymentNote,
     submitPayment,
     // Discount form
+    discountSaving,
     discountAmount,
     setDiscountAmount,
     discountDate,
@@ -289,6 +299,7 @@ export const useResellerProfile = (profileId) => {
     setDiscountNote,
     submitDiscount,
     // Product Charge form
+    productChargeSaving,
     showProductCharge,
     setShowProductCharge,
     productChargeAmount,

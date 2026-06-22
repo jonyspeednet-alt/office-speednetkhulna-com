@@ -8,8 +8,10 @@ const { requirePermission } = require('../middleware/checkPermission');
 router.get('/', authMiddleware, requirePermission('leave.manage'), leaveController.getLeaveRequests);
 
 // Route: PUT /api/leaves/:id/status
-// Replaces the GET request logic from update_status.php
 router.put('/:id/status', authMiddleware, requirePermission('leave.manage'), leaveController.updateLeaveStatus);
+
+// Route: PATCH /api/leaves/:id/end-date (early return)
+router.patch('/:id/end-date', authMiddleware, requirePermission('leave.manage'), leaveController.updateLeaveEndDate);
 
 // Backward compatibility for legacy frontend links:
 // /api/leaves/generate-approval/:id  -> /approval/:id (SPA route)

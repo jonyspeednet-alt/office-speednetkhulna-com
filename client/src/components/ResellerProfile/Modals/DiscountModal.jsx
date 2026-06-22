@@ -2,6 +2,7 @@ import React from 'react';
 import ModalWrap from '../ModalWrap';
 
 const DiscountModal = ({
+    saving,
     discountAmount,
     setDiscountAmount,
     discountDate,
@@ -47,8 +48,8 @@ const DiscountModal = ({
                     />
                 </div>
                 <div className="col-12 text-end">
-                    <button type="button" className="btn btn-light rounded-pill me-2" onClick={onClose}>বাতিল</button>
-                    <button className="btn btn-info text-white fw-bold rounded-pill px-4">Discount সেভ করুন</button>
+                    <button type="button" className="btn btn-light rounded-pill me-2" onClick={onClose} disabled={saving}>বাতিল</button>
+                    <button className="btn btn-info text-white fw-bold rounded-pill px-4" disabled={saving}>{saving ? "সংরক্ষণ হচ্ছে..." : "Discount সেভ করুন"}</button>
                 </div>
             </form>
         </ModalWrap>

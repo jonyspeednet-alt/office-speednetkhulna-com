@@ -111,8 +111,22 @@ app.get('/api/health', async (req, res) => {
     }
 });
 
+// ── Static Frontend Files ──────────────────────────────────
+const frontendDistPath = path.join(__dirname, '../client/dist');
+if (fs.existsSync(frontendDistPath)) {
+    app.use(express.static(frontendDistPath, {
+        index: false,
+        maxAge: '30d',
+        setHeaders: (res, filePath) => {
+            if (filePath.endsWith('.html')) {
+                res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+            }
+        }
+    }));
+}
+
 // ── Frontend SPA Fallback ──────────────────────────────────
-const frontendIndexPath = path.join(__dirname, '../client/dist/index.html');
+const frontendIndexPath = path.join(frontendDistPath, 'index.html');
 app.use((req, res, next) => {
     if (!['GET', 'HEAD'].includes(req.method)) return next();
     if (req.path.startsWith('/api')) return next();
