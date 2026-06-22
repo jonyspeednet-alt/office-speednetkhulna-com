@@ -9,10 +9,12 @@ const { exec } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 
-const SSH_HOST = '[REDACTED]';
-const SSH_PORT = '${SSH_PORT}';
-const SSH_USER = 'speeuvmq';
-const SSH_PASSWORD = '[REDACTED]';
+require('dotenv').config({ path: require('path').join(__dirname, '..', '..', '.env') });
+
+const SSH_HOST = process.env.SSH_HOST || '[REDACTED]';
+const SSH_PORT = process.env.SSH_PORT || '${SSH_PORT}';
+const SSH_USER = process.env.SSH_USER || 'speeuvmq';
+const SSH_PASSWORD = process.env.SSH_PASSWORD;
 const APP_ROOT = '/home/speeuvmq/office_app';
 
 const MIGRATION_FILE = path.join(__dirname, '../migrations/20260513_channel_partner_billing_standardization_phase1.sql');

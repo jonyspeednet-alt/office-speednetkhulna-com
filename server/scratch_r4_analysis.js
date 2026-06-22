@@ -1,8 +1,4 @@
-﻿process.env.DB_HOST = '127.0.0.1';
-process.env.DB_PORT = '5435';
-process.env.DB_USER = '${DB_USER}';
-process.env.DB_PASSWORD = '${DB_PASS}';
-process.env.DB_NAME = '${DB_NAME}';
+﻿require('dotenv').config({ path: require('path').join(__dirname, '..', '.env') });
 process.env.USE_MAIN_DB_IN_LOCAL = 'false';
 
 const pool = require('./utilities/db');
