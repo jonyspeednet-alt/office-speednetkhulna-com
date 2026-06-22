@@ -62,10 +62,17 @@
 
 ## Common Commands (Quick Reference)
 
-**SSH (PuTTY):**
+**SSH/DB access (plink — working, host key pinned):**
 ```powershell
-& 'C:\Program Files\PuTTY\plink.exe' -ssh -P ${SSH_PORT} -pw '[REDACTED]' speeuvmq@[REDACTED] "COMMAND"
+plink --% -ssh -P ${SSH_PORT} -pw [REDACTED] -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" speeuvmq@[REDACTED] "COMMAND"
 ```
+
+**DB query via plink:**
+```powershell
+plink --% -ssh -P ${SSH_PORT} -pw [REDACTED] -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" speeuvmq@[REDACTED] "PGPASSWORD='${DB_PASS}' psql -h localhost -U ${DB_USER} -d ${DB_NAME} -c \"SQL\""
+```
+> **Important:** `--%` (PowerShell stop-parsing symbol) must come before `-ssh` to prevent PowerShell from interpreting `#`, `"`, `$` inside the command.
+> **Host key fingerprint** is pinned above — without it, plink prompts interactively and hangs.
 
 **SSH (with key):**
 ```powershell

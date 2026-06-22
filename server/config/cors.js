@@ -20,6 +20,10 @@ if (process.env.CORS_ALLOWED_ORIGINS) {
         .forEach((v) => exactAllowedOrigins.add(v));
 }
 
+// Always allow the server's own IP for same-origin asset loading
+const SERVER_IP = process.env.CORS_SERVER_IP || 'http://103.122.91.254';
+exactAllowedOrigins.add(SERVER_IP);
+
 const normalizeOrigin = (origin) =>
     !origin ? '' : String(origin).trim().replace(/\/+$/, '').toLowerCase();
 
