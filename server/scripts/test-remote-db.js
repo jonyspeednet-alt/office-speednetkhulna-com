@@ -10,7 +10,7 @@ const { Pool } = require('pg');
 const pool = new Pool({
     host: process.env.DB_HOST || 'office.speednetkhulna.com',
     port: Number(process.env.DB_PORT || 5432),
-    database: process.env.DB_NAME || '${DB_NAME}',
+    database: process.env.DB_NAME,
     user: process.env.DB_USER || '${DB_USER}',
     password: process.env.DB_PASSWORD,
     connectionTimeoutMillis: 10000,
@@ -20,7 +20,7 @@ async function testConnection() {
     console.log('\n=== Testing Remote Database Connection ===\n');
     console.log('Host: office.speednetkhulna.com');
     console.log('Port: 5432');
-    console.log('Database: ${DB_NAME}');
+    console.log('Database:', process.env.DB_NAME);
     console.log('User: ${DB_USER}');
     console.log('\nConnecting...\n');
 
