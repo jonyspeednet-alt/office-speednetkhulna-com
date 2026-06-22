@@ -21,7 +21,8 @@ const addBillingLog = async (req, res) => {
             description, // fallback
             log_type, 
             type, // fallback
-            effective_date 
+            effective_date,
+            idempotency_key 
         } = req.body;
 
         const finalResellerId = parseInt(reseller_id || req.params.resellerId, 10);
@@ -29,13 +30,21 @@ const addBillingLog = async (req, res) => {
         const finalNote = String(note || description || req.body.change_desc || "").trim();
         const finalLogType = String(log_type || type || "payment").toLowerCase();
 
-        // Auto-convert: if user said "payment" but note says "discount", override to discount
-        const effectiveLogType = (finalLogType === 'payment' && /discount/i.test(finalNote)) ? 'discount' : finalLogType;
-
         const finalEffectiveDate = effective_date || new Date();
 
         if (!finalResellerId || finalAmount <= 0) {
             return res.status(400).json({ message: "Invalid reseller_id or amount" });
+        }
+
+        // Idempotency check: if idempotency_key is provided and already exists, return existing record
+        if (idempotency_key) {
+            const existing = await pool.query(
+                `SELECT * FROM billing_logs WHERE idempotency_key = $1`,
+                [idempotency_key]
+            );
+            if (existing.rows.length > 0) {
+                return res.status(200).json(existing.rows[0]);
+            }
         }
 
         const actor = getActor(req);
@@ -47,10 +56,10 @@ const addBillingLog = async (req, res) => {
 
             // 1. Insert into billing_logs (the primary table for transactions)
             const logResult = await client.query(
-                `INSERT INTO billing_logs (reseller_id, transaction_amount, change_desc, effective_date, created_at, log_type)
-                 VALUES ($1, $2, $3, $4, NOW(), $5)
+                `INSERT INTO billing_logs (reseller_id, transaction_amount, change_desc, effective_date, created_at, log_type, idempotency_key)
+                 VALUES ($1, $2, $3, $4, NOW(), $5, $6)
                  RETURNING *`,
-                [finalResellerId, finalAmount, finalNote, finalEffectiveDate, effectiveLogType]
+                [finalResellerId, finalAmount, finalNote, finalEffectiveDate, finalLogType, idempotency_key || null]
             );
 
             // 2. Insert into reseller_financial_audit_logs
@@ -63,9 +72,9 @@ const addBillingLog = async (req, res) => {
                     actor.actorId, 
                     actor.actorName, 
                     actor.actorRole, 
-                    effectiveLogType === 'discount' 
+                    finalLogType === 'discount' 
                         ? 'add_discount' 
-                        : (effectiveLogType === 'product' || effectiveLogType === 'product_charge') 
+                        : (finalLogType === 'product' || finalLogType === 'product_charge') 
                             ? 'add_product_charge' 
                             : 'add_payment',
                     'billing_logs',

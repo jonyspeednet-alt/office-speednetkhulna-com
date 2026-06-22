@@ -1,8 +1,9 @@
 # Dependencies
 node_modules/
 
-# Environment variables
-.env*
+# Environment variables (NEVER commit - contains secrets)
+.env
+.env.*
 
 # WhatsApp Auth/Cache (local)
 .wwebjs_auth/

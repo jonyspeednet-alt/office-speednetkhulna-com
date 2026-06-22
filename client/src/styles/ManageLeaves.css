@@ -383,6 +383,11 @@
   background: #fff7e6;
 }
 
+.mlv-actions .info {
+  color: #0369a1;
+  background: #e0f2fe;
+}
+
 .mlv-actions a {
   color: #1d4ed8;
   background: #e8f0ff;
@@ -417,6 +422,24 @@
 .mlv-sub-detail small {
   display: inline-block;
   margin-top: 0.1rem;
+}
+
+.mlv-btn-sub-action {
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #0369a1;
+  background: #e0f2fe;
+  cursor: pointer;
+  transition: transform 0.16s ease;
+}
+
+.mlv-btn-sub-action:hover {
+  transform: translateY(-1px);
 }
 
 @media (max-width: 1199px) {
