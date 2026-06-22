@@ -19,7 +19,7 @@ const SSH_CONFIG = {
 const DB_CONFIG = {
     host: '127.0.0.1',
     port: 5433,
-    database: process.env.DB_NAME || '${DB_NAME}',
+    database: process.env.DB_NAME,
     user: process.env.DB_USER || '${DB_USER}',
     password: process.env.DB_PASSWORD
 };

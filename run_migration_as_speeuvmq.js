@@ -5,7 +5,7 @@ const { Pool } = require('pg');
 const config = {
   user: process.env.SSH_USER || 'speeuvmq',
   host: 'localhost',
-  database: process.env.DB_NAME || '${DB_NAME}',
+  database: process.env.DB_NAME,
   password: process.env.SSH_PASSWORD || process.env.DB_PASSWORD,
   port: Number(process.env.DB_PORT || 5432)
 };
