@@ -23,6 +23,25 @@ export const updateLeaveStatus = async (id, status, note = '') => {
 };
 
 /**
+ * Updates the end_date of a leave request (early return).
+ * @param {number} id - Leave request ID
+ * @param {string} endDate - New end date (YYYY-MM-DD)
+ * @param {string} [reason] - Optional reason for early return
+ */
+export const updateLeaveEndDate = async (id, endDate, reason = '') => {
+  try {
+    const response = await apiClient.patch(`/api/leaves/${id}/end-date`, {
+      end_date: endDate,
+      reason
+    });
+    return response.data;
+  } catch (error) {
+    const message = error.response?.data?.message || 'Failed to update end date';
+    throw new Error(message);
+  }
+};
+
+/**
  * Fetches grouped leave requests.
  * @param {Object} params - { search, month, year }
  */

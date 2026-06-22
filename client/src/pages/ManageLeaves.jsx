@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import moment from 'moment';
 import Swal from 'sweetalert2';
 import ImageWithFallback from '../components/ImageWithFallback';
-import { getLeaveRequests, updateLeaveStatus } from '../services/leaveService';
+import { getLeaveRequests, updateLeaveStatus, updateLeaveEndDate } from '../services/leaveService';
 import { t } from '../i18n';
 import '../styles/AdminDashboard.css';
 import '../styles/ManageLeaves.css';
@@ -30,6 +30,16 @@ const ManageLeaves = () => {
   const [debouncedSearch, setDebouncedSearch] = useState(filters.search);
   const [page, setPage] = useState(1);
   const [busyActionId, setBusyActionId] = useState(null);
+  const [earlyReturn, setEarlyReturn] = useState(null); // { leaveId, groupId, startDate, currentEndDate }
+  const [returnDate, setReturnDate] = useState('');
+  const [returnReason, setReturnReason] = useState('');
+
+  useEffect(() => {
+    if (earlyReturn) {
+      setReturnDate(earlyReturn.currentEnd);
+      setReturnReason('');
+    }
+  }, [earlyReturn]);
 
   useEffect(() => {
     const handler = setTimeout(() => setDebouncedSearch(filters.search), 400);
@@ -162,6 +172,21 @@ const ManageLeaves = () => {
       icon: 'info',
       confirmButtonColor: '#1756d9'
     });
+  };
+
+  const handleEarlyReturn = async () => {
+    if (!earlyReturn || !returnDate) return;
+    try {
+      setBusyActionId(earlyReturn.leaveId);
+      await updateLeaveEndDate(earlyReturn.leaveId, returnDate, returnReason);
+      setEarlyReturn(null);
+      await queryClient.invalidateQueries({ queryKey: ['leaveRequests'] });
+      Swal.fire({ title: 'Updated', text: `End date changed to ${returnDate}`, icon: 'success', timer: 1400, showConfirmButton: false });
+    } catch (err) {
+      Swal.fire({ title: 'Failed', text: err.message, icon: 'error' });
+    } finally {
+      setBusyActionId(null);
+    }
   };
 
   const handleStatusUpdate = async (id, status) => {
@@ -443,6 +468,20 @@ const ManageLeaves = () => {
                                 >
                                   <i className="fas fa-rotate-left"></i>
                                 </button>
+                                {group.status === 'Approved' && !hasMultipleRows && (
+                                  <button
+                                    type="button"
+                                    className="info"
+                                    title="Short Return"
+                                    disabled={busyActionId === group.first_id}
+                                    onClick={() => {
+                                      const leaf = leaves[0];
+                                      setEarlyReturn({ leaveId: leaf.id, startDate: leaf.start_date, currentEnd: leaf.end_date });
+                                    }}
+                                  >
+                                    <i className="fas fa-calendar-minus"></i>
+                                  </button>
+                                )}
                                 {group.status === 'Approved' && (
                                   <a href={`/approval/${group.first_id}`} target="_blank" rel="noreferrer" title={t('manageLeaves.printApproval')}>
                                     <i className="fas fa-print"></i>
@@ -473,7 +512,19 @@ const ManageLeaves = () => {
                             </td>
                             <td>{leaf.actual_days}</td>
                             <td></td>
-                            <td></td>
+                            <td className="text-end">
+                              {leaf.status === 'Approved' && (
+                                <button
+                                  type="button"
+                                  className="mlv-btn-sub-action"
+                                  title="Short Return"
+                                  disabled={busyActionId === leaf.id}
+                                  onClick={() => setEarlyReturn({ leaveId: leaf.id, startDate: leaf.start_date, currentEnd: leaf.end_date })}
+                                >
+                                  <i className="fas fa-calendar-minus"></i>
+                                </button>
+                              )}
+                            </td>
                           </tr>
                         ))}
                     </React.Fragment>
@@ -508,6 +559,70 @@ const ManageLeaves = () => {
           </div>
         )}
       </section>
+
+      {earlyReturn && (
+        <>
+          <div className="modal-backdrop fade show" style={{ position: 'fixed', top: 0, left: 0, width: '100%', height: '100%', backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 1080 }} onClick={() => setEarlyReturn(null)}></div>
+          <div style={{ position: 'fixed', top: 0, left: 0, width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1090, pointerEvents: 'none' }}>
+            <div style={{ background: '#fff', borderRadius: '16px', boxShadow: '0 20px 60px rgba(0,0,0,0.25)', width: '100%', maxWidth: '520px', margin: '0 16px', pointerEvents: 'auto' }}>
+              <div style={{ padding: '1.25rem 1.5rem 0' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <h5 style={{ margin: 0, fontWeight: 800, fontSize: '1.15rem' }}>
+                    <i className="fas fa-calendar-minus" style={{ color: '#0ea5e9', marginRight: '0.5rem' }}></i>
+                    {t('manageLeaves.shortReturnTitle', 'Short Return')}
+                  </h5>
+                  <button type="button" style={{ background: 'none', border: 'none', fontSize: '1.3rem', cursor: 'pointer', color: '#9ca3af', padding: '0.25rem' }} onClick={() => setEarlyReturn(null)} disabled={busyActionId === earlyReturn?.leaveId}>&times;</button>
+                </div>
+                <p style={{ margin: '0.35rem 0 0', color: '#6b7280', fontSize: '0.88rem' }}>{t('manageLeaves.shortReturnSubtitle', 'Set the actual return date for this leave.')}</p>
+              </div>
+              <form onSubmit={(e) => { e.preventDefault(); if (!returnDate) { Swal.fire({ title: 'Error', text: 'Please select a return date', icon: 'warning' }); return; } handleEarlyReturn(); }}>
+                <div style={{ padding: '1rem 1.5rem' }}>
+                  <div style={{ marginBottom: '1rem' }}>
+                    <label style={{ display: 'block', fontWeight: 700, fontSize: '0.85rem', color: '#374151', marginBottom: '0.35rem' }}>{t('manageLeaves.currentPeriod', 'Current Period')}</label>
+                    <div style={{ backgroundColor: '#f3f4f6', borderRadius: '10px', padding: '0.55rem 0.85rem', fontSize: '0.92rem', fontWeight: 600, color: '#1f2937' }}>
+                      {moment(earlyReturn.startDate).format('DD MMM')} - {moment(earlyReturn.currentEnd).format('DD MMM, YYYY')}
+                    </div>
+                  </div>
+                  <div style={{ marginBottom: '1rem' }}>
+                    <label style={{ display: 'block', fontWeight: 700, fontSize: '0.85rem', color: '#374151', marginBottom: '0.35rem' }}>{t('manageLeaves.actualReturnDate', 'Actual Return Date')}</label>
+                    <input
+                      type="date"
+                      style={{ width: '100%', border: '1px solid #d1d5db', borderRadius: '10px', padding: '0.55rem 0.85rem', fontSize: '0.92rem', outline: 'none', boxSizing: 'border-box' }}
+                      value={returnDate}
+                      onChange={(e) => setReturnDate(e.target.value)}
+                      min={earlyReturn.startDate}
+                      max={earlyReturn.currentEnd}
+                      required
+                    />
+                  </div>
+                  <div style={{ marginBottom: '0.25rem' }}>
+                    <label style={{ display: 'block', fontWeight: 700, fontSize: '0.85rem', color: '#374151', marginBottom: '0.35rem' }}>{t('manageLeaves.reasonOptional', 'Reason (optional)')}</label>
+                    <textarea
+                      style={{ width: '100%', border: '1px solid #d1d5db', borderRadius: '10px', padding: '0.55rem 0.85rem', fontSize: '0.92rem', outline: 'none', resize: 'vertical', boxSizing: 'border-box' }}
+                      rows="2"
+                      value={returnReason}
+                      onChange={(e) => setReturnReason(e.target.value)}
+                      placeholder={t('manageLeaves.reasonPlaceholder', 'e.g. Employee returned early')}
+                    />
+                  </div>
+                </div>
+                <div style={{ padding: '0.75rem 1.5rem 1.25rem', display: 'flex', justifyContent: 'flex-end', gap: '0.65rem' }}>
+                  <button type="button" style={{ border: '1px solid #e5e7eb', borderRadius: '999px', padding: '0.5rem 1.3rem', fontSize: '0.88rem', fontWeight: 600, cursor: 'pointer', background: '#fff', color: '#374151' }} onClick={() => setEarlyReturn(null)} disabled={busyActionId === earlyReturn?.leaveId}>
+                    {t('manageLeaves.cancel', 'Cancel')}
+                  </button>
+                  <button
+                    type="submit"
+                    style={{ border: 'none', borderRadius: '999px', padding: '0.5rem 1.3rem', fontSize: '0.88rem', fontWeight: 700, cursor: 'pointer', background: '#06b6d4', color: '#fff' }}
+                    disabled={busyActionId === earlyReturn?.leaveId}
+                  >
+                    {busyActionId === earlyReturn?.leaveId ? t('manageLeaves.saving', 'Saving...') : t('manageLeaves.confirm', 'Confirm')}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </>
+      )}
     </>
   );
 };

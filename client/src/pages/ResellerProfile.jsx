@@ -79,6 +79,9 @@ const ResellerProfile = () => {
     setShowBillHistory,
     showRateChange,
     setShowRateChange,
+    paymentSaving,
+    discountSaving,
+    productChargeSaving,
     paymentAmount,
     setPaymentAmount,
     paymentDate,
@@ -524,6 +527,7 @@ const ResellerProfile = () => {
 
       {showDiscount && (
         <DiscountModal
+          saving={discountSaving}
           discountAmount={discountAmount}
           setDiscountAmount={setDiscountAmount}
           discountDate={discountDate}
@@ -537,6 +541,7 @@ const ResellerProfile = () => {
 
       {showProductCharge && (
         <ProductChargeModal
+          saving={productChargeSaving}
           productChargeAmount={productChargeAmount}
           setProductChargeAmount={setProductChargeAmount}
           productChargeDate={productChargeDate}

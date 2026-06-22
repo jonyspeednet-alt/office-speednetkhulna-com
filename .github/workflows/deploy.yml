@@ -6,6 +6,15 @@ on:
   pull_request:
     branches: [main]
 
+env:
+  NODE_VERSION: '20'
+  UPLOAD_DIR: /home/speeuvmq/office_deploy_uploads
+
+# Cancel in-progress runs for same branch
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # ─── Lint & Test ───────────────────────────────────────────
   test:
@@ -34,11 +43,25 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
           cache-dependency-path: |
             server/package-lock.json
             client/package-lock.json
+
+      - name: Cache client node_modules
+        uses: actions/cache@v4
+        with:
+          path: client/node_modules
+          key: client-deps-${{ runner.os }}-${{ hashFiles('client/package-lock.json') }}
+          restore-keys: client-deps-${{ runner.os }}-
+
+      - name: Cache server node_modules
+        uses: actions/cache@v4
+        with:
+          path: server/node_modules
+          key: server-deps-${{ runner.os }}-${{ hashFiles('server/package-lock.json') }}
+          restore-keys: server-deps-${{ runner.os }}-
 
       - name: Install server dependencies
         working-directory: server
@@ -49,6 +72,13 @@ jobs:
       - name: Install client dependencies
         working-directory: client
         run: npm ci
+
+      - name: Cache Vite build
+        uses: actions/cache@v4
+        with:
+          path: client/node_modules/.vite
+          key: vite-${{ runner.os }}-${{ hashFiles('client/src/**') }}
+          restore-keys: vite-${{ runner.os }}-
 
       - name: Build client
         working-directory: client
@@ -63,11 +93,16 @@ jobs:
           name: client-dist
           path: client/dist
           if-no-files-found: error
+          retention-days: 3
 
       - name: Check for secrets accidentally committed
         run: |
           if grep -r "eyJhbGciOiJ" . --include="*.txt" --include="*.log" 2>/dev/null | grep -v ".git"; then
             echo "❌ JWT token found in committed files!"
+            exit 1
+          fi
+          if grep -r "${DB_PASS}\|${SSH_PASS}" . --include="*.js" --include="*.json" --include="*.yml" --include="*.yaml" 2>/dev/null | grep -v ".git" | grep -v "node_modules" | grep -v "deploy.yml"; then
+            echo "❌ Password/secret found in committed files!"
             exit 1
           fi
           echo "✅ No exposed secrets found"
@@ -89,15 +124,16 @@ jobs:
           name: client-dist
           path: client/dist
 
-      - name: Upload frontend build to server
+      - name: Upload deploy files to server
         uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.PROD_HOST }}
           username: ${{ secrets.PROD_USER }}
           key: ${{ secrets.PROD_SSH_KEY }}
           port: ${SSH_PORT}
-          source: "client/dist,ops/office_spa.htaccess,ops/proxy.php"
-          target: "/home/speeuvmq/office_deploy_uploads/${{ github.run_id }}"
+          source: "client/dist,ops/office_spa.htaccess,ops/proxy.php,ecosystem.config.js"
+          target: "${{ env.UPLOAD_DIR }}/${{ github.run_id }}"
+          timeout: 10m
 
       - name: Deploy via SSH
         uses: appleboy/ssh-action@v1.0.3
@@ -109,18 +145,40 @@ jobs:
           key: ${{ secrets.PROD_SSH_KEY }}
           port: ${SSH_PORT}
           envs: GITHUB_TOKEN
+          timeout: 10m
           script: |
             set -euo pipefail
-            APP_DIR="/home/speeuvmq/office_app"
-            OFFICE_DOMAIN_ROOT="/home/speeuvmq/office.speednetkhulna.com"
-            UPLOAD_DIR="/home/speeuvmq/office_deploy_uploads/${{ github.run_id }}"
-            AUTH_URL="https://x-access-token:${GITHUB_TOKEN}@github.com/jonyspeednet-alt/office-speednetkhulna-com.git"
 
+            APP_DIR="/home/speeuvmq/office_app"
+            DOMAIN_ROOT="/home/speeuvmq/office.speednetkhulna.com"
+            UPLOAD_DIR="/home/speeuvmq/office_deploy_uploads/${{ github.run_id }}"
+            BACKUP_DIR="/home/speeuvmq/office_deploy_uploads/backups/${{ github.run_id }}"
+            AUTH_URL="https://x-access-token:${GITHUB_TOKEN}@github.com/jonyspeednet-alt/office-speednetkhulna-com.git"
+            FAILED=false
+
+            mkdir -p "/home/speeuvmq/office_app/logs" "/home/speeuvmq/office_app/run"
+            exec > >(tee -a "/home/speeuvmq/office_app/logs/deploy_${{ github.run_id }}.log") 2>&1
+            echo "=== Deploy started at $(date -Iseconds) ==="
+
+            # ─── STEP 1: Backup current state ──────────────────
+            echo "Step 1: Creating backup..."
+            rm -rf "$BACKUP_DIR"
+            mkdir -p "$BACKUP_DIR"
             if [ -d "$APP_DIR/.git" ]; then
-            echo "Pulling latest code..."
-            cd "$APP_DIR"
-            git remote set-url origin "$AUTH_URL"
-            git fetch origin && git reset --hard origin/main
+              cd "$APP_DIR"
+              CURRENT_SHA=$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")
+              echo "$CURRENT_SHA" > "$BACKUP_DIR/previous_sha.txt"
+              cp -a "ecosystem.config.js" "$BACKUP_DIR/ecosystem.config.js" 2>/dev/null || true
+              echo "Backup SHA: $CURRENT_SHA"
+            fi
+            echo "Backup created at $BACKUP_DIR"
+
+            # ─── STEP 2: Pull latest code ──────────────────────
+            echo "Step 2: Pulling latest code..."
+            if [ -d "$APP_DIR/.git" ]; then
+              cd "$APP_DIR"
+              git remote set-url origin "$AUTH_URL"
+              git fetch origin && git reset --hard origin/main
             elif [ -d "$APP_DIR" ]; then
               echo "Folder exists but not a git repo - initializing..."
               cd "$APP_DIR"
@@ -134,24 +192,44 @@ jobs:
               cd "$APP_DIR"
             fi
 
-            echo "Installing server dependencies..."
+            # ─── STEP 3: Install server dependencies ───────────
+            echo "Step 3: Installing server dependencies..."
             cd "$APP_DIR/server"
             PUPPETEER_SKIP_DOWNLOAD=1 npm ci --omit=dev --no-audit --no-fund
 
-            echo "Publishing frontend..."
-            test -f "$UPLOAD_DIR/client/dist/index.html"
-            mkdir -p "$OFFICE_DOMAIN_ROOT/assets"
-            mkdir -p "$APP_DIR/client/dist/assets"
-            cp "$UPLOAD_DIR/client/dist/index.html" "$APP_DIR/client/dist/index.html"
-            cp -a "$UPLOAD_DIR/client/dist/assets/." "$APP_DIR/client/dist/assets/"
-            cp "$UPLOAD_DIR/client/dist/index.html" "$OFFICE_DOMAIN_ROOT/index.html"
-            cp -a "$UPLOAD_DIR/client/dist/assets/." "$OFFICE_DOMAIN_ROOT/assets/"
-            [ -f "$UPLOAD_DIR/client/dist/logo-b.png" ] && cp "$UPLOAD_DIR/client/dist/logo-b.png" "$OFFICE_DOMAIN_ROOT/logo-b.png" || true
-            [ -f "$UPLOAD_DIR/client/dist/brand-logo.svg" ] && cp "$UPLOAD_DIR/client/dist/brand-logo.svg" "$OFFICE_DOMAIN_ROOT/brand-logo.svg" || true
-            [ -f "$UPLOAD_DIR/ops/office_spa.htaccess" ] && cp "$UPLOAD_DIR/ops/office_spa.htaccess" "$OFFICE_DOMAIN_ROOT/.htaccess" || true
-            [ -f "$UPLOAD_DIR/ops/proxy.php" ] && cp "$UPLOAD_DIR/ops/proxy.php" "$OFFICE_DOMAIN_ROOT/proxy.php" || true
+            # ─── STEP 4: Publish frontend ──────────────────────
+            echo "Step 4: Publishing frontend..."
+            test -f "$UPLOAD_DIR/client/dist/index.html" || { echo "❌ Frontend build not found"; FAILED=true; }
+            if [ "$FAILED" = false ]; then
+              mkdir -p "$DOMAIN_ROOT/assets"
+              mkdir -p "$APP_DIR/client/dist/assets"
+              cp "$UPLOAD_DIR/client/dist/index.html" "$APP_DIR/client/dist/index.html"
+              cp -a "$UPLOAD_DIR/client/dist/assets/." "$APP_DIR/client/dist/assets/"
+              cp "$UPLOAD_DIR/client/dist/index.html" "$DOMAIN_ROOT/index.html"
+              cp -a "$UPLOAD_DIR/client/dist/assets/." "$DOMAIN_ROOT/assets/"
+              [ -f "$UPLOAD_DIR/client/dist/logo-b.png" ] && cp "$UPLOAD_DIR/client/dist/logo-b.png" "$DOMAIN_ROOT/logo-b.png" || true
+              [ -f "$UPLOAD_DIR/client/dist/brand-logo.svg" ] && cp "$UPLOAD_DIR/client/dist/brand-logo.svg" "$DOMAIN_ROOT/brand-logo.svg" || true
+              [ -f "$UPLOAD_DIR/ops/office_spa.htaccess" ] && cp "$UPLOAD_DIR/ops/office_spa.htaccess" "$DOMAIN_ROOT/.htaccess" || true
+              [ -f "$UPLOAD_DIR/ops/proxy.php" ] && cp "$UPLOAD_DIR/ops/proxy.php" "$DOMAIN_ROOT/proxy.php" || true
+            fi
 
-            echo "Restarting PM2 processes..."
+            # ─── STEP 5: Deploy ecosystem.config.js ────────────
+            echo "Step 5: Deploying ecosystem.config.js..."
+            if [ -f "$UPLOAD_DIR/ecosystem.config.js" ]; then
+              cp "$UPLOAD_DIR/ecosystem.config.js" "$APP_DIR/ecosystem.config.js"
+              echo "  ✓ Updated ecosystem.config.js"
+            fi
+
+            # ─── STEP 6: Protect uploads/ ─────────────────────
+            echo "Step 6: Protecting uploads directory..."
+            mkdir -p "$APP_DIR/uploads"
+            [ -f "$APP_DIR/uploads/.gitkeep" ] || touch "$APP_DIR/uploads/.gitkeep"
+            if [ -f "$APP_DIR/.gitignore" ]; then
+              grep -q "uploads/" "$APP_DIR/.gitignore" || echo -e "\n# User uploads (preserve during deploys)\nuploads/\n!uploads/.gitkeep" >> "$APP_DIR/.gitignore"
+            fi
+
+            # ─── STEP 7: Restart PM2 processes ─────────────────
+            echo "Step 7: Restarting PM2..."
             cd "$APP_DIR"
             export PM2_HOME="/home/speeuvmq/.pm2"
             export PATH="/home/speeuvmq/.nvm/versions/node/v24.13.1/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
@@ -168,35 +246,75 @@ jobs:
             $PM2_BIN save
             $PM2_BIN list
 
-            echo "Setting up @reboot cron for auto_restart..."
+            # ─── STEP 8: Setup @reboot cron ────────────────────
+            echo "Step 8: Setting up auto-restart cron..."
             (crontab -l 2>/dev/null | grep -v -E '@reboot|auto_restart' || true; echo '@reboot sleep 10 && /home/speeuvmq/office_app/scripts/auto_restart.sh > /dev/null 2>&1') | crontab -
 
-            echo "Waiting for processes to settle..."
-            sleep 5
+            # ─── STEP 9: Health check ─────────────────────────
+            echo "Step 9: Health check (waiting 15s for startup)..."
+            sleep 15
 
-            echo "Checking backend health..."
-            for attempt in 1 2 3 4 5 6 7 8 9 10; do
-              if curl -fsS --max-time 10 http://127.0.0.1:5000/api/health/live >/dev/null &&
-                 curl -fsS --max-time 10 http://127.0.0.1:5001/api/health/live >/dev/null; then
-                echo "Backend health OK"
+            HEALTH_OK=false
+            for attempt in $(seq 1 15); do
+              if curl -fsS --max-time 10 http://127.0.0.1:5000/api/health/live >/dev/null 2>&1 &&
+                 curl -fsS --max-time 10 http://127.0.0.1:5001/api/health/live >/dev/null 2>&1; then
+                echo "✅ Backend health OK (attempt $attempt)"
+                HEALTH_OK=true
                 break
               fi
-              if [ "$attempt" = "10" ]; then
-                echo "Backend health check failed"
-                $PM2_BIN logs office-api-a --lines 50 --nostream || true
-                $PM2_BIN logs office-api-b --lines 50 --nostream || true
-                pm2 status office-api-a office-api-b --no-color || true
-                exit 1
-              fi
-              sleep 3
+              echo "  Health check attempt $attempt/15..."
+              sleep 5
             done
 
-            echo "Deployment complete!"
-      - name: Notify deployment
-        if: always()
+            if [ "$HEALTH_OK" = false ]; then
+              echo "❌ Backend health check FAILED after 15 attempts"
+              $PM2_BIN logs office-api-a --lines 50 --nostream || true
+              $PM2_BIN logs office-api-b --lines 50 --nostream || true
+              $PM2_BIN status office-api-a office-api-b --no-color || true
+              FAILED=true
+            fi
+
+            # ─── STEP 10: Rollback on failure ──────────────────
+            if [ "$FAILED" = true ]; then
+              echo "🔄 Deploy FAILED — initiating rollback..."
+              if [ -f "$BACKUP_DIR/previous_sha.txt" ]; then
+                PREV_SHA=$(cat "$BACKUP_DIR/previous_sha.txt")
+                cd "$APP_DIR"
+                git fetch origin
+                git reset --hard "$PREV_SHA"
+                echo "Rolled back to SHA: $PREV_SHA"
+
+                # Restore ecosystem.config.js if backed up
+                [ -f "$BACKUP_DIR/ecosystem.config.js" ] && cp "$BACKUP_DIR/ecosystem.config.js" "$APP_DIR/ecosystem.config.js"
+
+                # Reinstall deps and restart
+                cd server && PUPPETEER_SKIP_DOWNLOAD=1 npm ci --omit=dev --no-audit --no-fund
+                cd "$APP_DIR"
+                $PM2_BIN reload ecosystem.config.js --only office-api-a,office-api-b --env production --update-env 2>/dev/null || \
+                  $PM2_BIN start ecosystem.config.js --only office-api-a,office-api-b --env production
+                $PM2_BIN save
+                echo "🔄 Rollback complete"
+              else
+                echo "⚠️  No backup SHA found — manual rollback required"
+              fi
+              exit 1
+            fi
+
+            # ─── STEP 11: Cleanup ─────────────────────────────
+            echo "Step 11: Cleaning up old uploads..."
+            find "/home/speeuvmq/office_deploy_uploads/backups" -maxdepth 1 -type d -mtime +7 -exec rm -rf {} + 2>/dev/null || true
+            find "/home/speeuvmq/office_deploy_uploads" -maxdepth 1 -type d -mtime +3 -exec rm -rf {} + 2>/dev/null || true
+
+            echo "=== Deployment complete at $(date -Iseconds) ==="
+
+      - name: Notify deployment success
+        if: success()
+        run: echo "✅ Deployment successful to production"
+
+      - name: Notify deployment failure
+        if: failure()
         run: |
-          if [ "${{ job.status }}" == "success" ]; then
-            echo "✅ Deployment successful to production"
-          else
-            echo "❌ Deployment failed"
-          fi
+          echo "❌ Deployment FAILED"
+          echo "Check the server logs for details:"
+          echo "  SSH: ${{ secrets.PROD_USER }}@${{ secrets.PROD_HOST }}:${SSH_PORT}"
+          echo "  Log: /home/speeuvmq/office_app/logs/deploy_${{ github.run_id }}.log"
