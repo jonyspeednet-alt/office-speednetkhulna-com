@@ -1,13 +1,15 @@
+require('dotenv').config({ path: require('path').join(__dirname, 'secrets', '.env') });
+require('dotenv').config({ path: require('path').join(__dirname, 'server', '.env') });
 const { Client } = require('pg');
 const { spawn } = require('child_process');
 const path = require('path');
 
 // SSH tunnel configuration
 const SSH_CONFIG = {
-    host: '[REDACTED]',
-    port: ${SSH_PORT},
-    username: 'speeuvmq',
-    password: '[REDACTED]',
+    host: process.env.SSH_HOST || '[REDACTED]',
+    port: Number(process.env.SSH_PORT || ${SSH_PORT}),
+    username: process.env.SSH_USER || 'speeuvmq',
+    password: process.env.SSH_PASSWORD,
     localPort: 5433,
     remoteHost: 'localhost',
     remotePort: 5432
@@ -17,9 +19,9 @@ const SSH_CONFIG = {
 const DB_CONFIG = {
     host: '127.0.0.1',
     port: 5433,
-    database: '${DB_NAME}',
-    user: '${DB_USER}',
-    password: '${DB_PASS}'
+    database: process.env.DB_NAME || '${DB_NAME}',
+    user: process.env.DB_USER || '${DB_USER}',
+    password: process.env.DB_PASSWORD
 };
 
 let sshProcess = null;
