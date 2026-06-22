@@ -1,11 +1,13 @@
+require('dotenv').config({ path: require('path').join(__dirname, 'secrets', '.env') });
+require('dotenv').config({ path: require('path').join(__dirname, 'server', '.env') });
 const { Pool } = require('pg');
 
 const config = {
-  user: 'speeuvmq',
+  user: process.env.SSH_USER || 'speeuvmq',
   host: 'localhost',
-  database: '${DB_NAME}',
-  password: '[REDACTED]',
-  port: 5432
+  database: process.env.DB_NAME || '${DB_NAME}',
+  password: process.env.SSH_PASSWORD || process.env.DB_PASSWORD,
+  port: Number(process.env.DB_PORT || 5432)
 };
 
 (async () => {

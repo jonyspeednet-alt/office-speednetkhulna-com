@@ -1,3 +1,4 @@
+require('dotenv').config({ path: require('path').join(__dirname, '..', '.env') });
 const { Client } = require('ssh2');
 const net = require('net');
 const ssh = new Client();
@@ -13,4 +14,4 @@ ssh.on('ready', () => {
 });
 ssh.on('error', (e) => { console.error('SSH error:', e.message); process.exit(1); });
 ssh.on('close', () => { console.log('SSH closed'); server.close(); });
-ssh.connect({ host: '[REDACTED]', port: ${SSH_PORT}, username: 'speeuvmq', password: '[REDACTED]', readyTimeout: 10000, keepaliveInterval: 10000 });
+ssh.connect({ host: process.env.SSH_HOST || '[REDACTED]', port: Number(process.env.SSH_PORT || ${SSH_PORT}), username: process.env.SSH_USER || 'speeuvmq', password: process.env.SSH_PASSWORD, readyTimeout: 10000, keepaliveInterval: 10000 });
