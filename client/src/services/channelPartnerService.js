@@ -67,6 +67,10 @@ export const finalizeCommission = async (resellerId, logId) =>
   (await apiClient.patch(`${base}/${resellerId}/commission/${logId}/finalize`))
     .data;
 
+export const unfinalizeCommission = async (resellerId, logId) =>
+  (await apiClient.patch(`${base}/${resellerId}/commission/${logId}/unfinalize`))
+    .data;
+
 export const getCommissionHistory = async (resellerId) =>
   (await apiClient.get(`${base}/${resellerId}/commission-history`)).data;
 

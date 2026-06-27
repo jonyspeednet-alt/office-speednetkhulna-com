@@ -128,6 +128,7 @@ const CommissionTab = ({
   onCommissionPayment,
   onAdjustment,
   onFinalize,
+  onUnfinalize,
   onDownloadReport,
 }) => {
   const payableLogs = (cpHistory || []).filter(
@@ -301,6 +302,13 @@ const CommissionTab = ({
                         )}
                         {h.status === "finalized" && (
                           <>
+                            <button
+                              className="btn btn-white btn-sm border"
+                              onClick={() => onUnfinalize(h.id)}
+                              title="Unfinalize"
+                            >
+                              <i className="fas fa-undo text-warning" />
+                            </button>
                             {bal > 0 && (
                               <button
                                 className="btn btn-white btn-sm border"
@@ -356,6 +364,7 @@ const CommissionTab = ({
                     )}
                     {h.status === 'finalized' && (
                       <>
+                        <button className="btn btn-white btn-sm border py-0" onClick={() => onUnfinalize(h.id)} title="Unfinalize"><i className="fas fa-undo text-warning" /></button>
                         {bal > 0 && <button className="btn btn-white btn-sm border py-0" onClick={() => onCommissionPayment(h)} title="পেমেন্ট"><i className="fas fa-money-bill text-success" /></button>}
                         <button className="btn btn-white btn-sm border py-0" onClick={() => onDownloadReport(h)} title="Report"><i className="fas fa-file-pdf text-danger" /></button>
                       </>

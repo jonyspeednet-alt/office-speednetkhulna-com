@@ -283,7 +283,7 @@ const createReseller = async (req, res) => {
               $6,$7,$8,$9,$10,$11,$12,
               $13,$14,$15,$16,$17,
               $18,$19,$20,$21,$22,$23,$24,
-              $25,$26,$27,$28,$29,$30,$31,$32::date,$33,$34,$35::date,NOW(),NOW()
+              $25,$26,$27,$28,$29,$30,$31,$32,$33,$34,NOW(),NOW()
             ) RETURNING id`
           : hasResellerPartnerTypeColumn()
             ? `INSERT INTO resellers (
@@ -297,7 +297,7 @@ const createReseller = async (req, res) => {
                 $6,$7,$8,$9,$10,$11,$12,
                 $13,$14,$15,$16,$17,
                 $18,$19,$20,$21,$22,$23,$24,
-                $25,$26,$27,$28,$29,$30,$31,$32,$33,$34::date,NOW(),NOW()
+                $25,$26,$27,$28,$29,$30,$31,$32,$33,NOW(),NOW()
               ) RETURNING id`
             : `INSERT INTO resellers (
               user_id, reseller_name, company_name, pop_location, contact_no,
@@ -310,7 +310,7 @@ const createReseller = async (req, res) => {
               $6,$7,$8,$9,$10,$11,$12,
               $13,$14,$15,$16,$17,
               $18,$19,$20,$21,$22,$23,$24,
-              $25,$26,$27,$28,$29,$30,$31,$32,$33::date,NOW(),NOW()
+              $25,$26,$27,$28,$29,$30,$31,$32,NOW(),NOW()
             ) RETURNING id`
         : hasResellerPartnerTypeColumn() && hasResellerOtcAppliedMonthColumn()
           ? `INSERT INTO resellers (
@@ -324,7 +324,7 @@ const createReseller = async (req, res) => {
               $6,$7,$8,$9,$10,$11,$12,
               $13,$14,$15,$16,$17,
               $18,$19,$20,$21,$22,$23,$24,
-              $25,$26,$27,$28,$29,$30,$31,$32::date,$33,$34,$35::timestamp,NOW()
+              $25,$26,$27,$28,$29,$30,$31,$32,$33,NOW(),NOW()
             ) RETURNING id`
           : hasResellerPartnerTypeColumn()
             ? `INSERT INTO resellers (
@@ -338,7 +338,7 @@ const createReseller = async (req, res) => {
               $6,$7,$8,$9,$10,$11,$12,
               $13,$14,$15,$16,$17,
               $18,$19,$20,$21,$22,$23,$24,
-              $25,$26,$27,$28,$29,$30,$31,$32,$33,$34::timestamp,NOW()
+              $25,$26,$27,$28,$29,$30,$31,$32,NOW(),NOW()
             ) RETURNING id`
             : `INSERT INTO resellers (
               user_id, reseller_name, company_name, pop_location, contact_no,
@@ -351,24 +351,19 @@ const createReseller = async (req, res) => {
               $6,$7,$8,$9,$10,$11,$12,
               $13,$14,$15,$16,$17,
               $18,$19,$20,$21,$22,$23,$24,
-              $25,$26,$27,$28,$29,$30,$31,$32,$33::timestamp,NOW()
+              $25,$26,$27,$28,$29,$30,$31,NOW(),NOW()
             ) RETURNING id`,
-      hasResellerPartnerTypeColumn() && hasResellerOtcAppliedMonthColumn()
-        ? [
-            ...insertValuesBase,
-            otcAppliedMonth,
-            normalizedPartnerType,
-            resellerPassword,
-            joinDate,
-          ]
-        : hasResellerPartnerTypeColumn()
-          ? [
-              ...insertValuesBase,
-              normalizedPartnerType,
-              resellerPassword,
-              joinDate,
-            ]
-          : [...insertValuesBase, resellerPassword, joinDate],
+      hasResellerJoiningDateColumn()
+        ? hasResellerPartnerTypeColumn() && hasResellerOtcAppliedMonthColumn()
+          ? [...insertValuesBase, otcAppliedMonth, normalizedPartnerType, resellerPassword, joinDate]
+          : hasResellerPartnerTypeColumn()
+            ? [...insertValuesBase, normalizedPartnerType, resellerPassword, joinDate]
+            : [...insertValuesBase, resellerPassword, joinDate]
+        : hasResellerPartnerTypeColumn() && hasResellerOtcAppliedMonthColumn()
+          ? [...insertValuesBase, otcAppliedMonth, normalizedPartnerType, resellerPassword]
+          : hasResellerPartnerTypeColumn()
+            ? [...insertValuesBase, normalizedPartnerType, resellerPassword]
+            : [...insertValuesBase, resellerPassword],
     );
 
     const newResellerId = ins.rows[0].id;

@@ -153,6 +153,11 @@ router.patch(
   canFinancials,
   controller.finalizeCommission,
 );
+router.patch(
+  "/:resellerId/commission/:logId/unfinalize",
+  canFinancials,
+  controller.unfinalizeCommission,
+);
 router.get(
   "/:resellerId/commission-history",
   canFinancials,
