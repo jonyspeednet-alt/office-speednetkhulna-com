@@ -13,6 +13,7 @@ import {
   generateCommission,
   adjustCommission,
   finalizeCommission,
+  unfinalizeCommission,
   getCommissionHistory,
   recordCommissionPayment,
   getCommissionPayments,
@@ -295,6 +296,21 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
     });
   };
 
+  const handleUnfinalize = (logId) => {
+    setConfirmAction({
+      message: 'কমিশন Unfinalize করলে আবার পরিবর্তন করা যাবে। নিশ্চিত?',
+      onConfirm: async () => {
+        try {
+          await unfinalizeCommission(profileId, logId);
+          await loadChannelData();
+          toast.success("কমিশন Unfinalize হয়েছে");
+        } catch (err) {
+          toast.error(err?.response?.data?.message || "Unfinalize করা যায়নি");
+        }
+      }
+    });
+  };
+
   const handleImport = async (customFile = null) => {
     setImporting(true);
     try {
@@ -554,6 +570,7 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
     handleCommissionPayment,
     handleAdjustment,
     handleFinalize,
+    handleUnfinalize,
     handleImport,
     handleDownloadReport,
     openCommissionPayment,

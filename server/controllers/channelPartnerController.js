@@ -967,6 +967,48 @@ const finalizeCommission = async (req, res) => {
   }
 };
 
+const unfinalizeCommission = async (req, res) => {
+  try {
+    await initChannelPartnerTables();
+    const { resellerId, logId } = req.params;
+
+    const result = await pool.query(
+      `UPDATE channel_commission_logs
+       SET status = 'draft',
+           finalized_at = NULL,
+           finalized_by = NULL,
+           updated_at = NOW()
+       WHERE id = $1 AND reseller_id = $2 AND status = 'finalized'
+       RETURNING *`,
+      [logId, resellerId],
+    );
+
+    if (!result.rows.length) {
+      return res
+        .status(404)
+        .json({ message: "Commission log not found or not finalized" });
+    }
+
+    await logResellerFinancialChange(pool, {
+      reseller_id: Number(resellerId),
+      ...getActor(req),
+      ...getReqMeta(req),
+      action_type: "UNFINALIZE_CHANNEL_COMMISSION",
+      reference_table: "channel_commission_logs",
+      reference_id: Number(logId),
+      amount_before: Number(result.rows[0].net_commission),
+      amount_after: 0,
+      amount_delta: -Number(result.rows[0].net_commission),
+      note: `Commission unfinalized for month ${result.rows[0].month}`,
+    });
+
+    res.json(result.rows[0]);
+  } catch (error) {
+    console.error("channelPartner.unfinalizeCommission:", error);
+    res.status(500).json({ message: "Failed to unfinalize commission" });
+  }
+};
+
 const getCommissionHistory = async (req, res) => {
   try {
     await initChannelPartnerTables();
@@ -2165,6 +2207,7 @@ module.exports = {
   generateCommission,
   adjustCommission,
   finalizeCommission,
+  unfinalizeCommission,
   getCommissionHistory,
   recordCommissionPayment,
   getCommissionPayments,

@@ -164,6 +164,7 @@ const ResellerProfile = () => {
     handleCommissionPayment,
     handleAdjustment,
     handleFinalize,
+    handleUnfinalize,
     handleImport,
     handleDownloadReport,
     openCommissionPayment,
@@ -498,6 +499,7 @@ const ResellerProfile = () => {
                     setShowAdjust(log);
                   }}
                   onFinalize={handleFinalize}
+                  onUnfinalize={handleUnfinalize}
                   onDownloadReport={handleDownloadReport}
                 />
               )}

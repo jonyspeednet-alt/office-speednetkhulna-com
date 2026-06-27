@@ -180,7 +180,8 @@ const ManageLeaves = () => {
       setBusyActionId(earlyReturn.leaveId);
       await updateLeaveEndDate(earlyReturn.leaveId, returnDate, returnReason);
       setEarlyReturn(null);
-      await queryClient.invalidateQueries({ queryKey: ['leaveRequests'] });
+      await queryClient.invalidateQueries({ queryKey: ['leaveRequests'], exact: false });
+      await queryClient.refetchQueries({ queryKey: ['leaveRequests'], exact: false, type: 'active' });
       Swal.fire({ title: 'Updated', text: `End date changed to ${returnDate}`, icon: 'success', timer: 1400, showConfirmButton: false });
     } catch (err) {
       Swal.fire({ title: 'Failed', text: err.message, icon: 'error' });
