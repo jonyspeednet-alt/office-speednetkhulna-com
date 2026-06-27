@@ -337,7 +337,7 @@ const updateLeaveEndDate = async (req, res) => {
 
     // Update the leave request
     const updateResult = await pool.query(
-      `UPDATE leave_requests SET end_date = $1, admin_remark = CASE WHEN $2 IS NOT NULL THEN COALESCE(admin_remark, '') || ' | Short return: ' || $2 ELSE COALESCE(admin_remark, '') || ' | Short return' END WHERE id = $3 RETURNING *`,
+      `UPDATE leave_requests SET end_date = $1, admin_remark = CASE WHEN $2::text IS NOT NULL THEN COALESCE(admin_remark, '') || ' | Short return: ' || $2::text ELSE COALESCE(admin_remark, '') || ' | Short return' END WHERE id = $3 RETURNING *`,
       [end_date, reason || null, leaveId]
     );
 
