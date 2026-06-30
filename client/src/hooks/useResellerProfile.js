@@ -132,6 +132,7 @@ export const useResellerProfile = (profileId) => {
         effective_date: `${paymentDate}T${new Date().toTimeString().slice(0, 8)}`,
         idempotency_key: idempotencyKey,
       });
+      toast.success("পেমেন্ট সফলভাবে সেভ হয়েছে!");
       setShowPay(false);
       setPaymentAmount("");
       setPaymentMethod("Cash");
@@ -159,12 +160,13 @@ export const useResellerProfile = (profileId) => {
         idempotency_key: idempotencyKey,
       };
       await addDiscount(profileId, payload);
+      toast.success("ডিসকাউন্ট সফলভাবে সেভ হয়েছে!");
       setShowDiscount(false);
       setDiscountAmount("");
       setDiscountNote("");
       await load();
     } catch (err) {
-      toast.error(err?.response?.data?.message || "Discount save failed");
+      toast.error(err?.response?.data?.message || "ডিসকাউন্ট সেভ হয়নি");
     } finally {
       setDiscountSaving(false);
       submittingRef.current = false;
