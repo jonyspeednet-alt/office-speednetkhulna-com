@@ -19,9 +19,13 @@ const submitLeave = async (req, res) => {
 
     await client.query('BEGIN'); // Start Transaction
 
-    // 2. Fetch User's Weekly Off-Day
-    const userRes = await client.query('SELECT weekly_off FROM users WHERE id = $1', [userId]);
+    // 2. Fetch User's Weekly Off-Day & Joining Date
+    const userRes = await client.query('SELECT weekly_off, joining_date FROM users WHERE id = $1', [userId]);
     const weeklyOff = userRes.rows[0]?.weekly_off || 'Friday';
+    const joiningDate = userRes.rows[0]?.joining_date;
+    const jd = joiningDate ? new Date(joiningDate) : null;
+    const joinMonth = jd ? jd.getMonth() + 1 : 1;
+    const joinYear = jd ? jd.getFullYear() : 2026;
 
     // Pre-processing containers
     const processedItems = [];
@@ -107,7 +111,8 @@ const submitLeave = async (req, res) => {
         usedPrev += getCleanDays(row.start_date, row.end_date, weeklyOff);
       });
 
-      const allowedThisMonth = Math.max(0, Math.min(m, 12) - usedPrev);
+      const monthsEmployed = Math.max(0, m - joinMonth);
+      const allowedThisMonth = Math.max(0, monthsEmployed - usedPrev);
 
       // Calculate Used This Month
       const monthQuery = `
@@ -123,7 +128,7 @@ const submitLeave = async (req, res) => {
       });
 
       if ((usedMonth + reqDays) > allowedThisMonth) {
-        throw new Error(`Holiday quota exceeded for ${ym}. Limit reached.`);
+        console.warn(`User ${userId}: Holiday month cap advisory - ${usedMonth + reqDays} > ${allowedThisMonth} for ${ym}. Allowing (yearly cap will enforce).`);
       }
     }
 
@@ -160,8 +165,9 @@ const submitLeave = async (req, res) => {
         usedHolYear += getCleanDays(row.start_date, row.end_date, weeklyOff);
       });
 
-      if ((usedHolYear + reqDays) > 12) {
-        throw new Error(`Holiday yearly quota (12 days) exceeded for year ${year}.`);
+      const maxHolidayYearly = (parseInt(year) === joinYear) ? Math.max(0, 12 - joinMonth) : 12;
+      if ((usedHolYear + reqDays) > maxHolidayYearly) {
+        throw new Error(`Holiday yearly quota (${maxHolidayYearly} days) exceeded for year ${year}.`);
       }
     }
 
@@ -210,7 +216,7 @@ const getLeaveFormData = async (req, res) => {
     const currentMonth = new Date().getMonth() + 1;
 
     // 1. Fetch User Info & Leave Types
-    const userQuery = 'SELECT weekly_off FROM users WHERE id = $1';
+    const userQuery = 'SELECT weekly_off, joining_date FROM users WHERE id = $1';
     const typeQuery = 'SELECT id, name FROM leave_types ORDER BY id ASC';
     
     const [userRes, typeRes] = await Promise.all([
@@ -219,6 +225,8 @@ const getLeaveFormData = async (req, res) => {
     ]);
 
     const weeklyOff = userRes.rows[0]?.weekly_off || 'Friday';
+    const joiningDate = userRes.rows[0]?.joining_date;
+    const joinMonth = joiningDate ? new Date(joiningDate).getMonth() + 1 : 1;
     const leaveTypes = typeRes.rows;
 
     // 2. Calculate Quotas
@@ -246,7 +254,7 @@ const getLeaveFormData = async (req, res) => {
     });
 
     // 4. Holiday Cap for Current Month
-    const holidayCap = await calcHolidayMonthCap(pool, userId, currentYear, currentMonth, weeklyOff);
+    const holidayCap = await calcHolidayMonthCap(pool, userId, currentYear, currentMonth, weeklyOff, joinMonth);
 
     res.json({
       weeklyOff,
