@@ -25,7 +25,7 @@ const addBillingLog = async (req, res) => {
             idempotency_key 
         } = req.body;
 
-        const finalResellerId = parseInt(reseller_id || req.params.resellerId, 10);
+        const finalResellerId = parseInt(reseller_id || req.params.resellerId || req.params.id, 10);
         const finalAmount = parseAmount(amount || req.body.transaction_amount, 0);
         const finalNote = String(note || description || req.body.change_desc || "").trim();
         const finalLogType = String(log_type || type || "payment").toLowerCase();
