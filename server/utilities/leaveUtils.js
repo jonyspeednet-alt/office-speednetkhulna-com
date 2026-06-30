@@ -75,7 +75,7 @@ const getYearlyQuota = async (pool, userId, year, offDay) => {
  * Calculates the monthly holiday leave cap.
  * @returns {Promise<object>} { cap, used, remain }
  */
-const calcHolidayMonthCap = async (pool, userId, year, month, offDay) => {
+const calcHolidayMonthCap = async (pool, userId, year, month, offDay, joinMonth = 1) => {
   const prevQuery = `SELECT start_date, end_date FROM leave_requests WHERE user_id = $1 AND status != 'Rejected' AND leave_type_id = 1 AND EXTRACT(YEAR FROM start_date) = $2 AND EXTRACT(MONTH FROM start_date) < $3`;
   const monthQuery = `SELECT start_date, end_date FROM leave_requests WHERE user_id = $1 AND status != 'Rejected' AND leave_type_id = 1 AND EXTRACT(YEAR FROM start_date) = $2 AND EXTRACT(MONTH FROM start_date) = $3`;
 
@@ -85,7 +85,8 @@ const calcHolidayMonthCap = async (pool, userId, year, month, offDay) => {
   const usedPrev = prevRes.rows.reduce((sum, row) => sum + getCleanDays(row.start_date, row.end_date, offDay), 0);
   const usedMonth = monthRes.rows.reduce((sum, row) => sum + getCleanDays(row.start_date, row.end_date, offDay), 0);
 
-  const cap = Math.max(0, Math.min(month, 12) - usedPrev);
+  const monthsEmployed = Math.max(0, month - joinMonth);
+  const cap = Math.max(0, monthsEmployed - usedPrev);
   const remain = Math.max(0, cap - usedMonth);
 
   return { cap, used: usedMonth, remain };
