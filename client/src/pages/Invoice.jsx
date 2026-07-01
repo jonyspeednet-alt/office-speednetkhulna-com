@@ -830,12 +830,10 @@ const Invoice = () => {
                   )}
                   <tr><td className="text-end text-success fw-bold">Total Paid</td><td className="text-end fw-bold text-success">(-) {fmtTk(total_paid)}</td></tr>
                   {discounts.length > 0 ? discounts.map((disc, i) => {
-                    const cleanNote = (disc.note || 'Discount').replace(/:?\s*[\d,]+(?:\.\d+)?\s*(?:Tk\.?)?\s*$/i, '').trim();
                     return (
                     <tr key={disc.id || `d-${i}`}>
                       <td className="text-end text-info" style={{ fontSize: '0.85rem' }}>
                         <span className="text-muted">{formatDate(disc.effective_date || disc.created_at)}</span>
-                        <span> {cleanNote}</span>
                       </td>
                       <td className="text-end fw-bold text-info" style={{ fontSize: '0.85rem' }}>(-) {fmtTk(disc.amount)}</td>
                     </tr>
