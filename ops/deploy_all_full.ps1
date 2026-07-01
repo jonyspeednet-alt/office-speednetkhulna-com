@@ -54,7 +54,6 @@ $browserBundlePath = Join-Path $tmpDir 'browser_bundle.tgz'
 $browserDownloadDir = Join-Path $tmpDir 'linux_browser_download'
 $browserLibsDir = Join-Path $tmpDir 'browser_libs'
 $htaccessTemplate = Join-Path $root 'ops/office_spa.htaccess'
-$autoFinalizeTemplate = Join-Path $root 'server/scripts/auto_finalize_month_end.sh'
 $dailyReportTemplate = Join-Path $root 'server/scripts/uptime_daily_report.sh'
 
 $pscp = Join-Path $root 'ops\pscp.exe'
@@ -75,7 +74,6 @@ $switchRemotePath = "$RemoteRoot/scripts/switch_api_upstream.sh"
 $autoRestartRemotePath = "$RemoteRoot/scripts/auto_restart.sh"
 $syntheticRemotePath = "$RemoteRoot/scripts/synthetic_30s_monitor.sh"
 $projectedBillsSyncRemotePath = "$RemoteRoot/scripts/sync_projected_bills.sh"
-$autoFinalizeRemotePath = "$RemoteRoot/scripts/auto_finalize_month_end.sh"
 $dailyReportRemotePath = "$RemoteRoot/scripts/uptime_daily_report.sh"
 $monitorEnvRemotePath = "$RemoteRoot/.monitor.env"
 $incidentReportPath = "$RemoteRoot/logs/incident_correlation_latest.txt"
@@ -223,7 +221,6 @@ Assert-Tool -path $plink -name 'plink'
 Require-Path -path $clientDir -label 'client directory'
 Require-Path -path (Join-Path $root 'server') -label 'server directory'
 Require-Path -path $htaccessTemplate -label 'ops/office_spa.htaccess'
-Require-Path -path $autoFinalizeTemplate -label 'server/scripts/auto_finalize_month_end.sh'
 Require-Path -path $dailyReportTemplate -label 'server/scripts/uptime_daily_report.sh'
 
 $frontendInputHash = Get-PathFingerprint $clientDir @('dist', 'node_modules')
@@ -773,9 +770,6 @@ $monitorEnv = @"
 # Optional monitor settings. Leave blank to disable alert delivery.
 MONITOR_BASE_URL="https://office.speednetkhulna.com"
 MONITOR_UPLOAD_PATH="/uploads/health-check.txt"
-# INTERNAL_AUTOMATION_TOKEN="<set-a-random-long-secret>"
-# AUTO_FINALIZE_API_URL="http://127.0.0.1:5000/api/internal/billing/auto-finalize"
-# AUTO_FINALIZE_STATUS_URL="http://127.0.0.1:5000/api/internal/billing/auto-finalize/status"
 # MONITOR_AUTH_URL="https://office.speednetkhulna.com/api/sidebar"
 # MONITOR_AUTH_BEARER="<jwt-token>"
 # MONITOR_WEBHOOK_URL="https://your-webhook-endpoint"
@@ -786,7 +780,6 @@ $watchdogLocalPath = Join-Path $tmpDir 'office_health_watchdog.sh'
 $syntheticLocalPath = Join-Path $tmpDir 'synthetic_30s_monitor.sh'
 $projectedBillsSyncLocalPath = Join-Path $tmpDir 'sync_projected_bills.sh'
 $monitorEnvLocalPath = Join-Path $tmpDir '.monitor.env'
-$autoFinalizeLocalPath = $autoFinalizeTemplate
 $dailyReportLocalPath = $dailyReportTemplate
 Write-Utf8NoBom -path $switchLocalPath -content ($switchScript -replace "`r", "")
 Write-Utf8NoBom -path $watchdogLocalPath -content ($watchdogScript -replace "`r", "")
@@ -851,7 +844,6 @@ if ($shouldDeployScripts) {
   Copy-Item -Path $watchdogLocalPath -Destination (Join-Path $scriptsTmpDir 'office_health_watchdog.sh') -Force
   Copy-Item -Path $syntheticLocalPath -Destination (Join-Path $scriptsTmpDir 'synthetic_30s_monitor.sh') -Force
   Copy-Item -Path $projectedBillsSyncLocalPath -Destination (Join-Path $scriptsTmpDir 'sync_projected_bills.sh') -Force
-  Copy-Item -Path $autoFinalizeLocalPath -Destination (Join-Path $scriptsTmpDir 'auto_finalize_month_end.sh') -Force
   Copy-Item -Path $dailyReportLocalPath -Destination (Join-Path $scriptsTmpDir 'uptime_daily_report.sh') -Force
   Copy-Item -Path (Join-Path $root 'ops/api_wrapper.sh') -Destination (Join-Path $scriptsTmpDir 'api_wrapper.sh') -Force
   Copy-Item -Path (Join-Path $root 'ops/auto_restart.sh') -Destination (Join-Path $scriptsTmpDir 'auto_restart.sh') -Force
@@ -877,11 +869,8 @@ if ($shouldDeployScripts) {
   Invoke-Remote "[ -f $monitorEnvRemotePath ] || cat > $monitorEnvRemotePath <<'EOF'
 $monitorEnv
 EOF"
-  Invoke-Remote "grep -q '^INTERNAL_AUTOMATION_TOKEN=' $monitorEnvRemotePath || echo 'INTERNAL_AUTOMATION_TOKEN=' >> $monitorEnvRemotePath"
-  Invoke-Remote "grep -q '^AUTO_FINALIZE_API_URL=' $monitorEnvRemotePath || echo 'AUTO_FINALIZE_API_URL=http://127.0.0.1:5000/api/internal/billing/auto-finalize' >> $monitorEnvRemotePath"
-  Invoke-Remote "grep -q '^AUTO_FINALIZE_STATUS_URL=' $monitorEnvRemotePath || echo 'AUTO_FINALIZE_STATUS_URL=http://127.0.0.1:5000/api/internal/billing/auto-finalize/status' >> $monitorEnvRemotePath"
-  Invoke-Remote "chmod +x $switchRemotePath $watchdogRemotePath $syntheticRemotePath $projectedBillsSyncRemotePath $autoFinalizeRemotePath $dailyReportRemotePath $autoRestartRemotePath $RemoteRoot/scripts/api_wrapper.sh && chmod 600 $monitorEnvRemotePath"
-  Invoke-Remote "(crontab -l 2>/dev/null | grep -v 'office_health_watchdog.sh' | grep -v 'synthetic_30s_monitor.sh' | grep -v 'sync_projected_bills.sh' | grep -v 'auto_finalize_month_end.sh' | grep -v 'uptime_daily_report.sh' | grep -v 'pm2' | grep -v 'api_wrapper' | grep -v 'auto_restart' | grep -v '@reboot'; echo '* * * * * for i in 0 10 20 30 40 50; do (sleep `$i; $watchdogRemotePath) & done; wait'; echo '* * * * * $syntheticRemotePath'; echo '* * * * * sleep 30; $syntheticRemotePath'; echo '*/15 * * * * $projectedBillsSyncRemotePath'; echo '5 0 * * * $dailyReportRemotePath'; echo '59 23 28-31 * * $autoFinalizeRemotePath month_end'; echo '10 0 1 * * $autoFinalizeRemotePath retry'; echo '@reboot sleep 10 && $autoRestartRemotePath > /dev/null 2>&1') | crontab -"
+  Invoke-Remote "chmod +x $switchRemotePath $watchdogRemotePath $syntheticRemotePath $projectedBillsSyncRemotePath $dailyReportRemotePath $autoRestartRemotePath $RemoteRoot/scripts/api_wrapper.sh && chmod 600 $monitorEnvRemotePath"
+  Invoke-Remote "(crontab -l 2>/dev/null | grep -v 'office_health_watchdog.sh' | grep -v 'synthetic_30s_monitor.sh' | grep -v 'sync_projected_bills.sh' | grep -v 'uptime_daily_report.sh' | grep -v 'pm2' | grep -v 'api_wrapper' | grep -v 'auto_restart' | grep -v '@reboot'; echo '* * * * * for i in 0 10 20 30 40 50; do (sleep \`\$i; $watchdogRemotePath) & done; wait'; echo '* * * * * $syntheticRemotePath'; echo '* * * * * sleep 30; $syntheticRemotePath'; echo '*/15 * * * * $projectedBillsSyncRemotePath'; echo '5 0 * * * $dailyReportRemotePath'; echo '@reboot sleep 10 && $autoRestartRemotePath > /dev/null 2>&1') | crontab -"
   Invoke-Remote "bash $projectedBillsSyncRemotePath"
   Set-RemoteMeta 'scripts.sha256' $scriptsInputHash
 } else {

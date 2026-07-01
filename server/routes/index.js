@@ -33,7 +33,6 @@ router.use('/entitlements', require('./entitlementRoutes'));
 // ── Communication ───────────────────────────────────────────
 router.use('/internal/whatsapp', require('./whatsappRoutes'));
 router.use('/internal/whatsapp-worker', require('./whatsappWorkerRoutes'));
-router.use('/internal/billing', require('./internalBillingRoutes'));
 router.use('/notices', require('./noticeRoutes'));
 
 // ── Calendar & Scheduling ───────────────────────────────────
