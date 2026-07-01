@@ -4,7 +4,7 @@ const { getActor, getReqMeta } = require("../../utilities/resellerFinancialAudit
 
 const createReseller = async (req, res) => {
     try {
-        const { name, contact_person, contact_number, email, address, status, auto_finalize_bill } = req.body;
+        const { name, contact_person, contact_number, email, address, status } = req.body;
         const actor = getActor(req);
         const reqMeta = getReqMeta(req);
 
@@ -12,8 +12,8 @@ const createReseller = async (req, res) => {
         try {
             await client.query("BEGIN");
             const newReseller = await client.query(
-                "INSERT INTO resellers (name, contact_person, contact_number, email, address, status, auto_finalize_bill) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *",
-                [name, contact_person, contact_number, email, address, status, auto_finalize_bill]
+                "INSERT INTO resellers (name, contact_person, contact_number, email, address, status) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *",
+                [name, contact_person, contact_number, email, address, status]
             );
             const resellerId = newReseller.rows[0].id;
 
@@ -59,7 +59,7 @@ const getResellerById = async (req, res) => {
 const updateReseller = async (req, res) => {
     try {
         const { id } = req.params;
-        const { name, contact_person, contact_number, email, address, status, auto_finalize_bill } = req.body;
+        const { name, contact_person, contact_number, email, address, status } = req.body;
         const actor = getActor(req);
         const reqMeta = getReqMeta(req);
 
@@ -73,8 +73,8 @@ const updateReseller = async (req, res) => {
             }
 
             const updatedReseller = await client.query(
-                "UPDATE resellers SET name = $1, contact_person = $2, contact_number = $3, email = $4, address = $5, status = $6, auto_finalize_bill = $7, updated_at = NOW() WHERE id = $8 RETURNING *",
-                [name, contact_person, contact_number, email, address, status, auto_finalize_bill, id]
+                "UPDATE resellers SET name = $1, contact_person = $2, contact_number = $3, email = $4, address = $5, status = $6, updated_at = NOW() WHERE id = $7 RETURNING *",
+                [name, contact_person, contact_number, email, address, status, id]
             );
 
             await client.query(

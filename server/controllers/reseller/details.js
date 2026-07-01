@@ -71,7 +71,6 @@ const getResellerProfileDetails = async (req, res) => {
         ${hasResellerOtcAppliedMonthColumn() ? `r.otc_charge_applied_month,` : `NULL::date AS otc_charge_applied_month,`}
         COALESCE(r.real_ip_count,0)::int AS real_ip_count,
         COALESCE(r.real_ip_price,0)::numeric AS real_ip_price,
-        r.auto_finalize_bill,
         COALESCE(
           (SELECT COUNT(*)::int FROM channel_partner_users cpu WHERE cpu.reseller_id = r.id),
           ${hasChannelPartnerColumns() ? `COALESCE(r.channel_user_count,0)` : `0`}
