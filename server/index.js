@@ -111,28 +111,54 @@ app.get('/api/health', async (req, res) => {
     }
 });
 
-// ── Static Frontend Files ──────────────────────────────────
-const frontendDistPath = path.join(__dirname, '../client/dist');
-if (fs.existsSync(frontendDistPath)) {
-    app.use(express.static(frontendDistPath, {
-        index: false,
-        maxAge: '30d',
-        setHeaders: (res, filePath) => {
-            if (filePath.endsWith('.html')) {
-                res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-            }
-        }
-    }));
-}
+// ── Uploaded Files (reseller profile images, etc.) ─────────
+const uploadsPath = path.join(__dirname, 'uploads');
+app.use('/uploads', express.static(uploadsPath, { maxAge: '7d', fallthrough: true }));
 
-// ── Frontend SPA Fallback ──────────────────────────────────
+// ── Static Frontend Files (host-based: office vs partner portal) ──
+// partner.speednetkhulna.com is reverse-proxied to this same Node app and
+// gets its own SPA build; every other host gets the office SPA.
+const frontendDistPath = path.join(__dirname, '../client/dist');
+const partnerDistPath = path.join(__dirname, '../client-partner/dist');
+const isPartnerHost = (req) =>
+    String(req.hostname || '').toLowerCase().startsWith('partner.');
+
+const staticOpts = {
+    index: false,
+    maxAge: '30d',
+    setHeaders: (res, filePath) => {
+        if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+        }
+    },
+};
+const officeStatic = fs.existsSync(frontendDistPath)
+    ? express.static(frontendDistPath, staticOpts)
+    : null;
+const partnerStatic = fs.existsSync(partnerDistPath)
+    ? express.static(partnerDistPath, staticOpts)
+    : null;
+
+app.use((req, res, next) => {
+    if (isPartnerHost(req) && partnerStatic) return partnerStatic(req, res, next);
+    if (officeStatic) return officeStatic(req, res, next);
+    next();
+});
+
+// ── Frontend SPA Fallback (host-based) ─────────────────────
 const frontendIndexPath = path.join(frontendDistPath, 'index.html');
+const partnerIndexPath = path.join(partnerDistPath, 'index.html');
 app.use((req, res, next) => {
     if (!['GET', 'HEAD'].includes(req.method)) return next();
     if (req.path.startsWith('/api')) return next();
-    if (fs.existsSync(frontendIndexPath)) {
+
+    const indexPath = isPartnerHost(req) && fs.existsSync(partnerIndexPath)
+        ? partnerIndexPath
+        : frontendIndexPath;
+
+    if (fs.existsSync(indexPath)) {
         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-        return res.sendFile(frontendIndexPath, (err) => { if (err) next(err); });
+        return res.sendFile(indexPath, (err) => { if (err) next(err); });
     }
     res.status(req.path === '/' ? 200 : 404).json({
         status: req.path === '/' ? 'OK' : 'Not Found',
