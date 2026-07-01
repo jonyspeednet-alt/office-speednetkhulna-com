@@ -1,0 +1,22 @@
+Options +FollowSymLinks -Indexes
+DirectoryIndex index.html
+
+AddHandler application/x-httpd-php .php
+AddType application/x-httpd-php .php
+
+RewriteEngine On
+
+# Force HTTPS
+RewriteCond %{HTTPS} off
+RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+# Serve real files/dirs directly (assets, proxy.php)
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+
+# API (and API-served avatars) → Node backend via PHP proxy
+RewriteRule ^api/(.*)$ proxy.php?path=$1 [QSA,L]
+
+# SPA fallback
+RewriteRule ^ index.html [L]
