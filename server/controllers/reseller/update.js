@@ -70,7 +70,6 @@ const updateReseller = async (req, res) => {
       password,
       joining_date,
       partner_type,
-      auto_finalize_bill,
     } = req.body;
 
     const normalizedStatus = (status || "").toLowerCase();
@@ -474,13 +473,6 @@ const updateReseller = async (req, res) => {
         note: "Reseller financial fields updated",
         request_payload: req.body || {},
       });
-    }
-
-    if (req.body.auto_finalize_bill !== undefined) {
-      await pool.query(
-        `UPDATE resellers SET auto_finalize_bill = $1 WHERE id = $2`,
-        [auto_finalize_bill === true || auto_finalize_bill === 'true', id],
-      );
     }
 
     if (typeof invalidateMonthlySummaryCache === "function") {

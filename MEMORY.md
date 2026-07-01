@@ -133,7 +133,7 @@ PGPASSWORD='${DB_PASS}' psql -h 127.0.0.1 -p 5433 -U ${DB_USER} -d ${DB_NAME}
 
 - **RBAC** — role-based access control (31 controllers, 33 routes)
 - **Channel Partners** — reseller management, billing, commission, products
-- **Billing** — automation, reconciliation, invoices, discounts
+- **Billing** — reconciliation, invoices, discounts
 - **Internet** — registration, bandwidth, packages
 - **Employees** — profiles, leaves, attendance
 - **Procurement** — purchase orders
@@ -197,8 +197,8 @@ PGPASSWORD='${DB_PASS}' psql -h 127.0.0.1 -p 5433 -U ${DB_USER} -d ${DB_NAME}
 ## Reseller Module
 
 - **Index:** `server/controllers/reseller/index.js`
-- **Sub-modules:** resellerHandlers, packageHandlers, billing, report, automation, status
-- **Routes:** CRUD, packages, billing, reports, status, internal automation
+- **Sub-modules:** resellerHandlers, packageHandlers, billing, report, status
+- **Routes:** CRUD, packages, billing, reports, status
 
 ## API Route Map
 
@@ -399,9 +399,8 @@ Mode: `APP_ENV` or `NODE_ENV` → `production` = production, else = local
 - Billing: `getBillingLogs`, `addBillingLog`, `addDiscount`, `getMonthlySummary`, `updateMonthlySummaryPayDate`, `getFinancialAuditLogs`
 - Invoice: `getInvoice`, `getInvoiceByBillId`, `sendInvoiceEmailByReseller`, `sendInvoiceEmailByBillId`
 - Sheets: `getPartnerSheetList`, `ingestPartnerSheetWebhook`
-- Automation: `syncProjectedBillsForCurrentMonth`, `internalAutoFinalize`, `internalAutoFinalizeStatus`
 - Rate: `changeResellerRate`, `getResellerRateChangeLogs`
-- Finalize: `runFinalize`, `finalizeInvoice`, `generateMonthlyBills`
+- Finalize: `runFinalize`, `finalizeInvoice`
 
 ### Channel Partner (channelPartnerController.js) — 26 functions
 - Users: `listUsers`, `addUser`, `updateUser`, `deleteUser`
@@ -1461,11 +1460,6 @@ Before I consider a task complete:
 - Direct pg.Pool connection
 - Schema verification
 
-### Auto Finalize (auto_finalize_month_end.sh)
-- Guard: only runs if tomorrow is 1st of month
-- INTERNAL_AUTOMATION_TOKEN required
-- API call to /api/internal/billing/auto-finalize
-
 ### SQL Audit (billing_adjustment_discount_audit.sql)
 - CTE-based cross-table comparison
 - monthly_bills.adjustment vs billing_logs.discount
@@ -1481,7 +1475,7 @@ Before I consider a task complete:
 - 20260217_superadmin_setup.sql
 
 ### Billing
-- 20260228_billing_automation_and_discount.sql
+- 20260228_billing_discount.sql
 - 20260613_billing_schema_standardization.sql
 - 20260613_partA_appuser.sql
 - 20260613_partB_owner.sql
