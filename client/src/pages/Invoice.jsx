@@ -287,7 +287,6 @@ const Invoice = () => {
       const result = await finalizeInvoice(resellerId, payload);
       notify.success(result.message || 'Bill finalized successfully.');
       setBillId(String(result.bill_id));
-      setData(null);
     } catch (e) {
       notify.error(e?.response?.data?.message || 'Failed to finalize bill');
     } finally {
