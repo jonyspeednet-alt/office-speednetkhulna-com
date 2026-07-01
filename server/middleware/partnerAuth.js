@@ -1,0 +1,101 @@
+// middleware/partnerAuth.js — Reseller (partner portal) authentication
+// Separate auth realm from employee auth (middleware/auth.js):
+//   - authenticates against the `resellers` table (not `users`)
+//   - uses its own cookie `partner_token` so employee/reseller sessions
+//     never collide when both subdomains are open in one browser.
+const jwt = require("jsonwebtoken");
+const pool = require("../utilities/db");
+const { getAuthSecret } = require("../utilities/authSecret");
+
+const PARTNER_COOKIE = "partner_token";
+const TOKEN_EXPIRY = "7d";
+const COOKIE_MAX_AGE = 7 * 24 * 60 * 60 * 1000; // 7 days
+
+const partnerCookieOptions = () => ({
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
+  sameSite: "lax",
+  path: "/",
+  maxAge: COOKIE_MAX_AGE,
+});
+
+const signPartnerToken = (reseller) => {
+  const secret = getAuthSecret();
+  if (!secret) throw new Error("JWT secret is not configured");
+  return jwt.sign(
+    {
+      reseller_id: reseller.id,
+      reseller_name: reseller.reseller_name,
+      type: "partner",
+    },
+    secret,
+    { expiresIn: TOKEN_EXPIRY },
+  );
+};
+
+/**
+ * Guard for all /api/partner/* routes. Verifies the partner_token cookie
+ * (or Authorization bearer), loads the reseller and attaches req.reseller.
+ */
+const requirePartner = async (req, res, next) => {
+  try {
+    const authHeader = req.headers.authorization || "";
+    const bearer = authHeader.startsWith("Bearer ")
+      ? authHeader.split(" ")[1]
+      : null;
+    const token = bearer || (req.cookies && req.cookies[PARTNER_COOKIE]);
+
+    if (!token) {
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+      return res.status(401).json({ message: "Authentication required" });
+    }
+
+    const secret = getAuthSecret();
+    if (!secret) {
+      return res
+        .status(500)
+        .json({ message: "Server configuration error: JWT secret missing" });
+    }
+
+    const decoded = jwt.verify(token, secret);
+    if (decoded?.type !== "partner" || !decoded?.reseller_id) {
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+      return res.status(401).json({ message: "Invalid partner session" });
+    }
+
+    const result = await pool.query(
+      `SELECT * FROM resellers WHERE id = $1`,
+      [decoded.reseller_id],
+    );
+    const reseller = result.rows[0];
+    if (!reseller) {
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+      return res.status(401).json({ message: "Account no longer exists" });
+    }
+    if (String(reseller.status || "").toLowerCase() !== "active") {
+      return res.status(403).json({ message: "Account is inactive" });
+    }
+
+    req.reseller = reseller;
+    next();
+  } catch (error) {
+    if (
+      error.name === "JsonWebTokenError" ||
+      error.name === "TokenExpiredError"
+    ) {
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+      return res
+        .status(401)
+        .json({ message: "Invalid or expired session. Please login again." });
+    }
+    console.error("partnerAuth error:", error);
+    return res.status(500).json({ message: "Authentication error" });
+  }
+};
+
+module.exports = {
+  requirePartner,
+  signPartnerToken,
+  partnerCookieOptions,
+  PARTNER_COOKIE,
+};
