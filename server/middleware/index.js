@@ -59,7 +59,7 @@ function applyMiddleware(app) {
     // API cache control
     app.use('/api', (req, res, next) => {
         res.set('Cache-Control', req.method === 'GET'
-            ? 'private, max-age=60, must-revalidate'
+            ? 'private, no-cache, must-revalidate'
             : 'no-store');
         next();
     });
