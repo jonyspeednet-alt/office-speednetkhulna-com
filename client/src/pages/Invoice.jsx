@@ -833,7 +833,7 @@ const Invoice = () => {
                     return (
                     <tr key={disc.id || `d-${i}`}>
                       <td className="text-end text-info" style={{ fontSize: '0.85rem' }}>
-                        <span className="text-muted">{formatDate(disc.effective_date || disc.created_at)}</span>
+                        Discount <span className="text-muted">{formatDate(disc.effective_date || disc.created_at)}</span>
                       </td>
                       <td className="text-end fw-bold text-info" style={{ fontSize: '0.85rem' }}>(-) {fmtTk(disc.amount)}</td>
                     </tr>
