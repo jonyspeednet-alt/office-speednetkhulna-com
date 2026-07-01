@@ -229,8 +229,8 @@ const finalizeResellerBill = async (client, { resellerId, monthYm, adjustment, a
         // plus any unbilled product charges or payments not yet accounted for.
         const openingResult = await client.query(
             `SELECT
-                COALESCE(SUM(transaction_amount), 0) FILTER (WHERE ${logTypeExpr} IN ('product', 'product_charge', 'charge')) AS total_product,
-                COALESCE(SUM(transaction_amount), 0) FILTER (WHERE ${logTypeExpr} IN ('payment', 'discount')) AS total_paid
+                COALESCE(SUM(transaction_amount) FILTER (WHERE ${logTypeExpr} IN ('product', 'product_charge', 'charge')), 0) AS total_product,
+                COALESCE(SUM(transaction_amount) FILTER (WHERE ${logTypeExpr} IN ('payment', 'discount')), 0) AS total_paid
              FROM billing_logs
              WHERE reseller_id = $1
                AND COALESCE(effective_date, created_at) < $2::date`,
