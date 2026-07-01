@@ -8,7 +8,6 @@ const { createBandwidthRequest, listBandwidthRequests, reviewBandwidthRequest, a
 const { getBillingLogs, addBillingLog, addDiscount, getMonthlySummary, updateMonthlySummaryPayDate, finalizeResellerBill, getFinancialAuditLogs } = require("./reseller/billing");
 const { getInvoice, getInvoiceByBillId, sendInvoiceEmailByReseller, sendInvoiceEmailByBillId } = require("./reseller/invoice");
 const { getPartnerSheetList, ingestPartnerSheetWebhook } = require("./reseller/sheets");
-const { syncProjectedBillsForCurrentMonth, internalAutoFinalize, internalAutoFinalizeStatus } = require("./reseller/automation");
 const { changeResellerRate, getResellerRateChangeLogs } = require("./reseller/rateChange");
 const { initialize } = require("./reseller/dbSetup");
 const { getDhakaMonthYm, parseAmount } = require("./reseller/utils");
@@ -139,9 +138,6 @@ module.exports = {
     sendInvoiceEmailByBillId,
     getPartnerSheetList,
     ingestPartnerSheetWebhook,
-    syncProjectedBillsForCurrentMonth,
-    internalAutoFinalize,
-    internalAutoFinalizeStatus,
     changeResellerRate,
     getResellerRateChangeLogs,
     initialize,

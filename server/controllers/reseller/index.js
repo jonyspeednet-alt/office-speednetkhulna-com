@@ -5,7 +5,6 @@ const resellerHandlers = require('./resellerHandlers');
 const packageHandlers = require('./packageHandlers');
 const billing = require('./billing');
 const report = require('./report');
-const automation = require('./automation');
 const status = require('./status');
 
 // Reseller CRUD
@@ -34,9 +33,5 @@ router.get('/:resellerId/reports/detailed-monthly', report.getDetailedMonthlyRep
 // Status
 router.get('/status/noc', status.getStatusNoc);
 
-
-// Internal Automation API
-router.post('/internal/auto-finalize', automation.internalAutoFinalize);
-router.get('/internal/auto-finalize/status', automation.internalAutoFinalizeStatus);
 
 module.exports = router; 
