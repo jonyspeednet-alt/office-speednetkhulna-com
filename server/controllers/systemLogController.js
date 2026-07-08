@@ -86,8 +86,27 @@ const getSystemLogs = async (req, res) => {
     }
 
     const finWhereSql = finWhere.length ? `WHERE ${finWhere.join(' AND ')}` : '';
+
+    const errWhere = [];
+    const errParams = [];
+
+    if (req.query.from) {
+      errParams.push(String(req.query.from));
+      errWhere.push(`created_at >= $${errParams.length}::timestamptz`);
+    }
+    if (req.query.to) {
+      errParams.push(String(req.query.to));
+      errWhere.push(`created_at <= $${errParams.length}::timestamptz`);
+    }
+    if (req.query.source_type) {
+      errParams.push(String(req.query.source_type).trim());
+      errWhere.push(`source = $${errParams.length}`);
+    }
+
+    const errWhereSql = errWhere.length ? `WHERE ${errWhere.join(' AND ')}` : '';
     let audit = { total: 0, rows: [] };
     let financial = { total: 0, rows: [] };
+    let errors = { total: 0, rows: [] };
 
     if (source === 'all' || source === 'audit') {
       try {
@@ -150,6 +169,32 @@ const getSystemLogs = async (req, res) => {
       }
     }
 
+    if (source === 'all' || source === 'errors') {
+      try {
+        const errCountSql = `SELECT COUNT(*)::int AS total FROM app_errors ${errWhereSql}`;
+        const errRowsSql = `
+          SELECT id, created_at, source, message, stack, route_path, http_method, user_id
+          FROM app_errors
+          ${errWhereSql}
+          ORDER BY id DESC
+          LIMIT $${errParams.length + 1}
+          OFFSET $${errParams.length + 2}
+        `;
+        const errRowsParams = [...errParams, limit, offset];
+        const [errCount, errRows] = await Promise.all([
+          pool.query(errCountSql, errParams),
+          pool.query(errRowsSql, errRowsParams),
+        ]);
+        errors = {
+          total: errCount.rows[0]?.total || 0,
+          rows: errRows.rows,
+          totalPages: Math.ceil((errCount.rows[0]?.total || 0) / limit),
+        };
+      } catch (errError) {
+        console.warn('getSystemLogs errors section warning:', errError.message);
+      }
+    }
+
     return res.json({
       source,
       limit,
@@ -164,6 +209,7 @@ const getSystemLogs = async (req, res) => {
       },
       audit,
       financial,
+      errors,
     });
   } catch (error) {
     console.error('getSystemLogs error:', error);

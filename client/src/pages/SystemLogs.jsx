@@ -94,12 +94,16 @@ const SystemLogs = () => {
   };
   const auditRows = data?.audit?.rows || [];
   const finRows = data?.financial?.rows || [];
+  const errRows = data?.errors?.rows || [];
+  const sourceTotalPages = {
+    audit: data?.audit?.totalPages || 0,
+    financial: data?.financial?.totalPages || 0,
+    errors: data?.errors?.totalPages || 0,
+  };
   const totalPages =
-    filters.source === 'financial'
-      ? data?.financial?.totalPages || 0
-      : filters.source === 'audit'
-      ? data?.audit?.totalPages || 0
-      : Math.max(data?.audit?.totalPages || 0, data?.financial?.totalPages || 0);
+    filters.source === 'all'
+      ? Math.max(sourceTotalPages.audit, sourceTotalPages.financial, sourceTotalPages.errors)
+      : sourceTotalPages[filters.source] || 0;
   const auditSuccess = auditRows.filter((r) => !!r.success).length;
   const auditFailed = auditRows.length - auditSuccess;
 
@@ -121,6 +125,7 @@ const SystemLogs = () => {
                 <option value="all">{t('systemLogs.all')}</option>
                 <option value="audit">{t('systemLogs.audit')}</option>
                 <option value="financial">{t('systemLogs.financial')}</option>
+                <option value="errors">{t('systemLogs.errors', {}, 'Errors')}</option>
               </select>
             </div>
             <div className="col-md-2">
@@ -287,6 +292,53 @@ const SystemLogs = () => {
                             {Number(r.amount_delta) < 0 ? t('systemLogs.decrease') : t('systemLogs.increase')}
                           </span>
                           <div className="small mt-1">{moneyText(r.amount_delta)}</div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {(filters.source === 'all' || filters.source === 'errors') && (
+            <div className="card mt-3">
+              <div className="card-header d-flex justify-content-between">
+                <strong>{t('systemLogs.errors', {}, 'Errors')}</strong>
+                <span className="badge text-bg-secondary">{t('systemLogs.total')}: {data?.errors?.total || 0}</span>
+              </div>
+              <div className="table-responsive">
+                <table className="table table-sm table-striped mb-0">
+                  <thead>
+                    <tr>
+                      <th>{t('systemLogs.time')}</th>
+                      <th>{t('systemLogs.errorSource', {}, 'Source')}</th>
+                      <th>{t('systemLogs.errorMessage', {}, 'Message')}</th>
+                      <th>{t('systemLogs.request')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {errRows.length === 0 && (
+                      <tr><td colSpan="4" className="text-center py-3">{t('systemLogs.noneErrors', {}, 'No errors found')}</td></tr>
+                    )}
+                    {errRows.map((r) => (
+                      <tr key={`e-${r.id}`}>
+                        <td>{fmtDate(r.created_at)}</td>
+                        <td>
+                          <span className="badge text-bg-danger">{r.source || '-'}</span>
+                          <div className="small text-muted mt-1">{t('systemLogs.id')}: {r.user_id || '-'}</div>
+                        </td>
+                        <td>
+                          <div className="fw-semibold text-danger">{String(r.message || '-').slice(0, 200)}</div>
+                          {r.stack ? (
+                            <details className="small text-muted mt-1">
+                              <summary>{t('systemLogs.stackTrace', {}, 'Stack trace')}</summary>
+                              <pre className="mb-0" style={{ whiteSpace: 'pre-wrap' }}>{String(r.stack).slice(0, 2000)}</pre>
+                            </details>
+                          ) : null}
+                        </td>
+                        <td>
+                          <div>{r.http_method || '-'} {r.route_path || '-'}</div>
                         </td>
                       </tr>
                     ))}
