@@ -1,3 +1,32 @@
+const pool = require("./db");
+
+const ALL_MENU_PERMISSIONS = [
+  "p_add_reseller",
+  "p_apply_leave",
+  "p_billing_logs",
+  "p_add_discount",
+  "p_generate_bill",
+  "p_invoice",
+  "p_manage_leaves",
+  "p_manage_menus",
+  "p_manage_permissions",
+  "p_manage_procurement",
+  "p_manage_users",
+  "p_monthly_summary",
+  "p_my_leaves",
+  "p_noc_view",
+  "p_reports",
+  "p_request_bw",
+  "p_requests_admin",
+  "p_reseller_list",
+  "p_system_logs",
+  "p_tech_task",
+  "p_view_static_invoice",
+  "p_office_work",
+  "p_assets_view",
+  "p_assets_manage",
+];
+
 const LEGACY_TO_CANONICAL = {
   all_access: "system.all_access",
   p_manage_users: "users.manage",
@@ -69,8 +98,84 @@ const isMasterAdminUser = (user) =>
 
 const isSuperAdmin = (user) => {
   if (isMasterAdminUser(user)) return true;
+  // Users with a role_id are governed by their role's `permissions` JSON
+  // (see Manage Permissions). Name-based super admin detection only applies
+  // to legacy users without a role_id — otherwise a custom role literally
+  // named "Super Admin" would bypass whatever was configured for it.
+  if (user?.role_id) return false;
   const role = normalizeRole(user?.role_name || user?.role);
   return role === "super admin" || role === "superadmin";
+};
+
+// Hardcoded fallback for legacy users who predate the roles table (no
+// role_id). Never applied to role_id-linked users — see isSuperAdmin() above.
+const getDefaultRolePermissions = (roleNameRaw, employeeIdRaw = null) => {
+  const roleName = normalizeRole(roleNameRaw);
+
+  if (isMasterAdminUser({ employee_id: employeeIdRaw })) {
+    const full = { all_access: true };
+    for (const key of ALL_MENU_PERMISSIONS) full[key] = true;
+    return full;
+  }
+
+  if (roleName === "super admin" || roleName === "superadmin") {
+    const full = { all_access: true };
+    for (const key of ALL_MENU_PERMISSIONS) full[key] = true;
+    return full;
+  }
+
+  if (roleName === "admin") {
+    const adminPerms = { all_access: true };
+    for (const key of ALL_MENU_PERMISSIONS) adminPerms[key] = true;
+    return adminPerms;
+  }
+
+  // Staff defaults: self-service only.
+  return {
+    p_apply_leave: true,
+    p_my_leaves: true,
+  };
+};
+
+// Single source of truth for "what can this user do". Queries the RBAC v2
+// view (role grants + user overrides, allow/deny resolved) and, only for
+// legacy users without a role_id, layers the hardcoded defaults underneath.
+// Both middleware/auth.js (per-request enforcement) and authController.js
+// (login response) call this — previously each had its own copy, and they
+// had already drifted (see the smallint-column handling difference fixed in
+// the RBAC v2 migration backfill).
+const getEffectivePermissions = async (userRow) => {
+  const permissions = {};
+
+  const isLegacyRole = !userRow?.role_id;
+  if (isLegacyRole) {
+    Object.assign(
+      permissions,
+      getDefaultRolePermissions(
+        userRow?.role_name || userRow?.role,
+        userRow?.employee_id,
+      ),
+    );
+  }
+
+  if (userRow?.id) {
+    const result = await pool.query(
+      "SELECT permission_code, legacy_key FROM v_effective_user_permissions WHERE user_id = $1",
+      [userRow.id],
+    );
+    result.rows.forEach((row) => {
+      if (row.legacy_key) permissions[row.legacy_key] = true;
+      if (row.permission_code) permissions[row.permission_code] = true;
+    });
+  }
+
+  const superAdmin = isSuperAdmin(userRow);
+  if (superAdmin) {
+    permissions.all_access = true;
+    permissions["system.all_access"] = true;
+  }
+
+  return { permissions, isSuperAdmin: superAdmin };
 };
 
 const resolvePermission = (user, requestedPermission) => {
@@ -115,8 +220,11 @@ module.exports = {
   LEGACY_TO_CANONICAL,
   CANONICAL_TO_LEGACY,
   MASTER_ADMIN_EMPLOYEE_IDS,
+  ALL_MENU_PERMISSIONS,
   isTruthyPermission,
   isMasterAdminUser,
   isSuperAdmin,
+  getDefaultRolePermissions,
+  getEffectivePermissions,
   resolvePermission,
 };

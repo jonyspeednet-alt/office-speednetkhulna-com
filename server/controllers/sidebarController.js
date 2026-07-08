@@ -1,5 +1,5 @@
 const pool = require('../utilities/db');
-const { resolvePermission } = require('../utilities/permissionRegistry');
+const { resolvePermission, isSuperAdmin: resolveIsSuperAdmin } = require('../utilities/permissionRegistry');
 const ALWAYS_VISIBLE_LINKS = new Set(['/employees']);
 const normalizeMenuLink = (link) => {
   if (!link) return '';
@@ -24,7 +24,7 @@ const getSidebarData = async (req, res) => {
 
     // 1. User Context from auth middleware
     const { id: userId, role_name, permissions } = req.user;
-    const isSuperAdmin = ['super admin', 'superadmin'].includes((role_name || '').toLowerCase());
+    const isSuperAdmin = resolveIsSuperAdmin(req.user);
 
     // 2. Fetch menus from DB (Super Admin sees all, others only visible)
     const menuQuery = isSuperAdmin

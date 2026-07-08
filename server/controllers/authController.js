@@ -2,7 +2,10 @@ const pool = require("../utilities/db");
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcrypt");
 const { getAuthSecret } = require("../utilities/authSecret");
-const { isMasterAdminUser } = require("../utilities/permissionRegistry");
+const {
+  isMasterAdminUser,
+  getEffectivePermissions,
+} = require("../utilities/permissionRegistry");
 
 /**
  * Login User
@@ -146,51 +149,13 @@ const login = async (req, res) => {
     });
 
     // 5. Build Enriched User Info (Including Permissions)
-    // Fetch permissions (Role + Overrides)
-    let rolePermissions = {};
-    if (user.role_id) {
-      const roleRes = await pool.query(
-        "SELECT permissions FROM roles WHERE id = $1",
-        [user.role_id],
-      );
-      if (roleRes.rows.length > 0 && roleRes.rows[0].permissions) {
-        rolePermissions = roleRes.rows[0].permissions;
-      }
-    }
-
-    const permQuery =
-      "SELECT permission_key FROM user_permissions WHERE user_id = $1";
-    const permResult = await pool.query(permQuery, [user.id]);
-
-    const permissions = { ...rolePermissions };
-    permResult.rows.forEach((row) => {
-      permissions[row.permission_key] = true;
-    });
-
-    if (isMasterAdmin || effectiveRole.toLowerCase().includes("super admin")) {
-      permissions.all_access = true;
-    }
-
-    // Add legacy smallint flags from users table to permissions map
-    const legacyKeys = [
-      "can_take_action",
-      "can_approve_bw",
-      "can_tech_task",
-      "can_view_billing",
-      "can_manage_users",
-      "p_reseller_list",
-      "p_approve_request",
-      "p_tech_task",
-      "p_billing_logs",
-      "p_manage_users",
-      "p_manage_leaves",
-      "p_reports",
-      "p_apply_leave",
-      "p_my_leaves",
-      "p_manage_procurement",
-    ];
-    legacyKeys.forEach((key) => {
-      if (user[key] === 1) permissions[key] = true;
+    // Resolved via the same shared source of truth middleware/auth.js uses
+    // (permissionRegistry.getEffectivePermissions) — previously this login
+    // handler had its own independent copy of this logic, which had already
+    // drifted from the middleware's version (see RBAC v2 migration notes).
+    const { permissions, isSuperAdmin } = await getEffectivePermissions({
+      ...user,
+      role_name: effectiveRole,
     });
 
     const { password: _, ...userInfo } = user;
@@ -199,7 +164,7 @@ const login = async (req, res) => {
       ...permissions, // Merge flags to top-level for direct access
       role: effectiveRole,
       role_name: effectiveRole,
-      is_super_admin: isMasterAdmin,
+      is_super_admin: isSuperAdmin,
       permissions, // Also keep the permissions object
     };
 
