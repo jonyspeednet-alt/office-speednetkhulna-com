@@ -105,6 +105,9 @@ const bn = {
     id: "আইডি",
     roleLabel: "ভূমিকা",
     http: "HTTP",
+    prev: "পূর্ববর্তী",
+    next: "পরবর্তী",
+    page: "পৃষ্ঠা",
   },
   invoice: {
     title: "ইনভয়েস",
