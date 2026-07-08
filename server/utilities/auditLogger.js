@@ -183,6 +183,11 @@ const auditLogMiddleware = (req, res, next) => {
     const success = responseStatus >= 200 && responseStatus < 400;
     const method = String(req.method || '').toUpperCase();
 
+    // Successful reads (GET/HEAD) are the bulk of traffic and carry no side
+    // effects — skip them to keep audit_logs from growing unbounded. Failed
+    // reads (4xx/5xx) and all mutations (POST/PUT/PATCH/DELETE) are still logged.
+    if (success && (method === 'GET' || method === 'HEAD')) return;
+
     const requestBody =
       method === 'GET' || method === 'HEAD'
         ? null

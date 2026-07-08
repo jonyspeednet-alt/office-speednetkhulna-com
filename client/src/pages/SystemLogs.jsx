@@ -61,6 +61,7 @@ const SystemLogs = () => {
     actor_user_id: '',
     reseller_id: '',
   });
+  const [page, setPage] = useState(1);
 
   const enabled = isSuperAdminRole(user?.role);
   const queryParams = useMemo(() => {
@@ -68,8 +69,9 @@ const SystemLogs = () => {
     Object.entries(filters).forEach(([k, v]) => {
       if (v !== '' && v !== null && v !== undefined) out[k] = v;
     });
+    out.page = page;
     return out;
-  }, [filters]);
+  }, [filters, page]);
 
   const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
     queryKey: ['systemLogs', queryParams],
@@ -86,9 +88,18 @@ const SystemLogs = () => {
     );
   }
 
-  const onFilter = (key, value) => setFilters((prev) => ({ ...prev, [key]: value }));
+  const onFilter = (key, value) => {
+    setFilters((prev) => ({ ...prev, [key]: value }));
+    setPage(1);
+  };
   const auditRows = data?.audit?.rows || [];
   const finRows = data?.financial?.rows || [];
+  const totalPages =
+    filters.source === 'financial'
+      ? data?.financial?.totalPages || 0
+      : filters.source === 'audit'
+      ? data?.audit?.totalPages || 0
+      : Math.max(data?.audit?.totalPages || 0, data?.financial?.totalPages || 0);
   const auditSuccess = auditRows.filter((r) => !!r.success).length;
   const auditFailed = auditRows.length - auditSuccess;
 
@@ -143,6 +154,29 @@ const SystemLogs = () => {
           </div>
         </div>
       </div>
+
+      {!isLoading && !isError && (
+        <div className="d-flex justify-content-end align-items-center gap-2 mb-2">
+          <button
+            className="btn btn-sm btn-outline-secondary"
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            disabled={page <= 1 || isFetching}
+          >
+            {t('systemLogs.prev', {}, 'Prev')}
+          </button>
+          <span className="small text-muted">
+            {t('systemLogs.page', {}, 'Page')} {page}
+            {totalPages ? ` / ${totalPages}` : ''}
+          </span>
+          <button
+            className="btn btn-sm btn-outline-secondary"
+            onClick={() => setPage((p) => (totalPages ? Math.min(totalPages, p + 1) : p + 1))}
+            disabled={isFetching || (totalPages ? page >= totalPages : false)}
+          >
+            {t('systemLogs.next', {}, 'Next')}
+          </button>
+        </div>
+      )}
 
       {isLoading && <div className="alert alert-info">{t('systemLogs.loading')}</div>}
       {isError && (

@@ -1,21 +1,12 @@
 const pool = require('../utilities/db');
-const { resolvePermission } = require('../utilities/permissionRegistry');
 
 const toInt = (value, fallback) => {
   const n = Number.parseInt(value, 10);
   return Number.isFinite(n) ? n : fallback;
 };
 
-const canViewAuditLogs = (user) => {
-  return resolvePermission(user, 'reports.view');
-};
-
 const listAuditLogs = async (req, res) => {
   try {
-    if (!canViewAuditLogs(req.user)) {
-      return res.status(403).json({ message: 'Unauthorized' });
-    }
-
     const page = Math.max(toInt(req.query.page, 1), 1);
     const limit = Math.min(Math.max(toInt(req.query.limit, 50), 1), 200);
     const offset = (page - 1) * limit;
