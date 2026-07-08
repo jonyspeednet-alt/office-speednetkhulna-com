@@ -73,7 +73,6 @@ $watchdogRemotePath = "$RemoteRoot/scripts/office_health_watchdog.sh"
 $switchRemotePath = "$RemoteRoot/scripts/switch_api_upstream.sh"
 $autoRestartRemotePath = "$RemoteRoot/scripts/auto_restart.sh"
 $syntheticRemotePath = "$RemoteRoot/scripts/synthetic_30s_monitor.sh"
-$projectedBillsSyncRemotePath = "$RemoteRoot/scripts/sync_projected_bills.sh"
 $dailyReportRemotePath = "$RemoteRoot/scripts/uptime_daily_report.sh"
 $monitorEnvRemotePath = "$RemoteRoot/.monitor.env"
 $incidentReportPath = "$RemoteRoot/logs/incident_correlation_latest.txt"
@@ -778,47 +777,17 @@ MONITOR_UPLOAD_PATH="/uploads/health-check.txt"
 $switchLocalPath = Join-Path $tmpDir 'switch_api_upstream.sh'
 $watchdogLocalPath = Join-Path $tmpDir 'office_health_watchdog.sh'
 $syntheticLocalPath = Join-Path $tmpDir 'synthetic_30s_monitor.sh'
-$projectedBillsSyncLocalPath = Join-Path $tmpDir 'sync_projected_bills.sh'
 $monitorEnvLocalPath = Join-Path $tmpDir '.monitor.env'
 $dailyReportLocalPath = $dailyReportTemplate
 Write-Utf8NoBom -path $switchLocalPath -content ($switchScript -replace "`r", "")
 Write-Utf8NoBom -path $watchdogLocalPath -content ($watchdogScript -replace "`r", "")
 Write-Utf8NoBom -path $syntheticLocalPath -content ($syntheticScript -replace "`r", "")
-$projectedBillsSyncScript = @'
-#!/usr/bin/env bash
-set -euo pipefail
-export NODE_ENV=production
-export APP_ENV=production
-APP_ROOT="__REMOTE_ROOT__"
-LOG_FILE="$APP_ROOT/logs/projected_bills_sync.log"
-mkdir -p "$APP_ROOT/logs"
-
-NODE_BIN="${NODE_BIN:-}"
-if [[ -z "$NODE_BIN" ]]; then
-  NODE_BIN="$(command -v node 2>/dev/null || true)"
-fi
-if [[ -z "$NODE_BIN" ]]; then
-  NODE_BIN="$(ls -1 /home/speeuvmq/.nvm/versions/node/*/bin/node 2>/dev/null | tail -n 1 || true)"
-fi
-if [[ -z "$NODE_BIN" ]]; then
-  echo "$(date -Iseconds) node binary not found" >> "$LOG_FILE"
-  exit 1
-fi
-
-echo "$(date -Iseconds) starting projected bill sync" >> "$LOG_FILE"
-cd "$APP_ROOT"
-"$NODE_BIN" "$APP_ROOT/server/scripts/sync-current-projected-bills.js" >> "$LOG_FILE" 2>&1
-'@
-$projectedBillsSyncScript = $projectedBillsSyncScript.Replace('__REMOTE_ROOT__', $RemoteRoot) -replace "`r", ""
-Write-Utf8NoBom -path $projectedBillsSyncLocalPath -content $projectedBillsSyncScript
 Write-Utf8NoBom -path $monitorEnvLocalPath -content ($monitorEnv -replace "`r", "")
 $scriptsInputHash = Get-StringHash(@(
   (Get-PathFingerprint $switchLocalPath),
   (Get-PathFingerprint $watchdogLocalPath),
   (Get-PathFingerprint $syntheticLocalPath),
-  (Get-PathFingerprint $projectedBillsSyncLocalPath),
   (Get-PathFingerprint $monitorEnvLocalPath),
-  (Get-PathFingerprint $autoFinalizeLocalPath),
   (Get-PathFingerprint $dailyReportLocalPath),
   (Get-PathFingerprint (Join-Path $root 'ops/api_wrapper.sh')),
   (Get-PathFingerprint (Join-Path $root 'ops/auto_restart.sh'))
@@ -843,7 +812,6 @@ if ($shouldDeployScripts) {
   Copy-Item -Path $switchLocalPath -Destination (Join-Path $scriptsTmpDir 'switch_api_upstream.sh') -Force
   Copy-Item -Path $watchdogLocalPath -Destination (Join-Path $scriptsTmpDir 'office_health_watchdog.sh') -Force
   Copy-Item -Path $syntheticLocalPath -Destination (Join-Path $scriptsTmpDir 'synthetic_30s_monitor.sh') -Force
-  Copy-Item -Path $projectedBillsSyncLocalPath -Destination (Join-Path $scriptsTmpDir 'sync_projected_bills.sh') -Force
   Copy-Item -Path $dailyReportLocalPath -Destination (Join-Path $scriptsTmpDir 'uptime_daily_report.sh') -Force
   Copy-Item -Path (Join-Path $root 'ops/api_wrapper.sh') -Destination (Join-Path $scriptsTmpDir 'api_wrapper.sh') -Force
   Copy-Item -Path (Join-Path $root 'ops/auto_restart.sh') -Destination (Join-Path $scriptsTmpDir 'auto_restart.sh') -Force
@@ -869,12 +837,11 @@ if ($shouldDeployScripts) {
   Invoke-Remote "[ -f $monitorEnvRemotePath ] || cat > $monitorEnvRemotePath <<'EOF'
 $monitorEnv
 EOF"
-  Invoke-Remote "chmod +x $switchRemotePath $watchdogRemotePath $syntheticRemotePath $projectedBillsSyncRemotePath $dailyReportRemotePath $autoRestartRemotePath $RemoteRoot/scripts/api_wrapper.sh && chmod 600 $monitorEnvRemotePath"
-  Invoke-Remote "(crontab -l 2>/dev/null | grep -v 'office_health_watchdog.sh' | grep -v 'synthetic_30s_monitor.sh' | grep -v 'sync_projected_bills.sh' | grep -v 'uptime_daily_report.sh' | grep -v 'pm2' | grep -v 'api_wrapper' | grep -v 'auto_restart' | grep -v '@reboot'; echo '* * * * * for i in 0 10 20 30 40 50; do (sleep \`\$i; $watchdogRemotePath) & done; wait'; echo '* * * * * $syntheticRemotePath'; echo '* * * * * sleep 30; $syntheticRemotePath'; echo '*/15 * * * * $projectedBillsSyncRemotePath'; echo '5 0 * * * $dailyReportRemotePath'; echo '@reboot sleep 10 && $autoRestartRemotePath > /dev/null 2>&1') | crontab -"
-  Invoke-Remote "bash $projectedBillsSyncRemotePath"
+  Invoke-Remote "chmod +x $switchRemotePath $watchdogRemotePath $syntheticRemotePath $dailyReportRemotePath $autoRestartRemotePath $RemoteRoot/scripts/api_wrapper.sh && chmod 600 $monitorEnvRemotePath"
+  Invoke-Remote "(crontab -l 2>/dev/null | grep -v 'office_health_watchdog.sh' | grep -v 'synthetic_30s_monitor.sh' | grep -v 'sync_projected_bills.sh' | grep -v 'uptime_daily_report.sh' | grep -v 'pm2' | grep -v 'api_wrapper' | grep -v 'auto_restart' | grep -v '@reboot'; echo '* * * * * for i in 0 10 20 30 40 50; do (sleep \`\$i; $watchdogRemotePath) & done; wait'; echo '* * * * * $syntheticRemotePath'; echo '* * * * * sleep 30; $syntheticRemotePath'; echo '5 0 * * * $dailyReportRemotePath'; echo '@reboot sleep 10 && $autoRestartRemotePath > /dev/null 2>&1') | crontab -"
   Set-RemoteMeta 'scripts.sha256' $scriptsInputHash
 } else {
-  Write-Host 'Skipped failover/watchdog/synthetic/projected-bill sync script upload (unchanged generated content).'
+  Write-Host 'Skipped failover/watchdog/synthetic script upload (unchanged generated content).'
 }
 
 Write-Host '[12/14] Post-deploy health gate (dual backend + domain)...'
