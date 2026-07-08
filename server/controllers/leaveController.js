@@ -12,9 +12,9 @@ const updateLeaveStatus = async (req, res) => {
   try {
     // 1. Permission Check
     // Assuming auth middleware populates req.user with { id, role, permissions }
-    const { id: adminId, role, p_manage_leaves, permissions } = req.user;
+    const { id: adminId, role, role_id, p_manage_leaves, permissions } = req.user;
     const roleLower = (role || '').toLowerCase();
-    const isPrivileged = roleLower === 'admin' || roleLower === 'super admin' || roleLower === 'superadmin' || (permissions && permissions.all_access);
+    const isPrivileged = (!role_id && (roleLower === 'admin' || roleLower === 'super admin' || roleLower === 'superadmin')) || (permissions && permissions.all_access);
     const canManageLeaves = isPrivileged || hasPermission(p_manage_leaves) || hasPermission(permissions?.p_manage_leaves);
     if (!adminId || !canManageLeaves) {
       return res.status(403).json({ message: 'Unauthorized access.' });
@@ -113,9 +113,9 @@ const updateLeaveStatus = async (req, res) => {
 const getLeaveRequests = async (req, res) => {
   try {
     // 1. Permission Check
-    const { role, p_manage_leaves, permissions } = req.user;
+    const { role, role_id, p_manage_leaves, permissions } = req.user;
     const roleLower = (role || '').toLowerCase();
-    const isPrivileged = roleLower === 'admin' || roleLower === 'super admin' || roleLower === 'superadmin' || (permissions && permissions.all_access);
+    const isPrivileged = (!role_id && (roleLower === 'admin' || roleLower === 'super admin' || roleLower === 'superadmin')) || (permissions && permissions.all_access);
     const canManageLeaves = isPrivileged || hasPermission(p_manage_leaves) || hasPermission(permissions?.p_manage_leaves);
     console.log(`[GetLeaves] User: ${req.user.id}, Role: ${role}, PBit: ${p_manage_leaves}`);
     
@@ -283,9 +283,9 @@ const getLeaveRequests = async (req, res) => {
  */
 const updateLeaveEndDate = async (req, res) => {
   try {
-    const { id: adminId, role, p_manage_leaves, permissions } = req.user;
+    const { id: adminId, role, role_id, p_manage_leaves, permissions } = req.user;
     const roleLower = (role || '').toLowerCase();
-    const isPrivileged = roleLower === 'admin' || roleLower === 'super admin' || roleLower === 'superadmin' || (permissions && permissions.all_access);
+    const isPrivileged = (!role_id && (roleLower === 'admin' || roleLower === 'super admin' || roleLower === 'superadmin')) || (permissions && permissions.all_access);
     const canManageLeaves = isPrivileged || hasPermission(p_manage_leaves) || hasPermission(permissions?.p_manage_leaves);
     if (!adminId || !canManageLeaves) {
       return res.status(403).json({ message: 'Unauthorized access.' });

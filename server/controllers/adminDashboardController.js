@@ -1,4 +1,5 @@
 const pool = require('../utilities/db');
+const { isSuperAdmin } = require('../utilities/permissionRegistry');
 
 /**
  * Get Admin Dashboard Data
@@ -6,9 +7,12 @@ const pool = require('../utilities/db');
  */
 const getAdminDashboardData = async (req, res) => {
   try {
-    // Role check
+    // Role check. Name-based "admin" bypass only applies to legacy users
+    // without a role_id — a role_id-linked role must actually be flagged
+    // super admin (or carry all_access) to see this dashboard.
     const role = String(req.user?.role || req.user?.role_name || '').toLowerCase();
-    if (role !== 'admin' && role !== 'super admin' && role !== 'superadmin') {
+    const isLegacyAdmin = !req.user?.role_id && role === 'admin';
+    if (!isLegacyAdmin && !isSuperAdmin(req.user) && !req.user?.permissions?.all_access) {
       return res.status(403).json({ message: 'Unauthorized' });
     }
 
