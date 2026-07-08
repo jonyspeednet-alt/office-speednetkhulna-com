@@ -4,6 +4,7 @@ const jwt = require('jsonwebtoken');
 const pool = require('../utilities/db');
 const { getCleanDays, getDayName } = require('../utilities/leaveUtils');
 const { getAuthSecret } = require('../utilities/authSecret');
+const { resolvePermission } = require('../utilities/permissionRegistry');
 
 const buildApprovalPayload = async (requestId) => {
   const query = `
@@ -242,7 +243,7 @@ const renderApprovalHtml = (payload) => {
 const getApprovalData = async (req, res) => {
   try {
     const requestId = parseInt(req.params.id, 10);
-    const { id: currentUserId, role } = req.user;
+    const { id: currentUserId, role, role_id } = req.user;
     const roleLower = String(role || '').toLowerCase();
     const payload = await buildApprovalPayload(requestId);
     if (!payload) {
@@ -250,7 +251,12 @@ const getApprovalData = async (req, res) => {
     }
 
     const data = payload.info;
-    if (roleLower !== 'admin' && roleLower !== 'super admin' && roleLower !== 'superadmin' && data.user_id !== currentUserId) {
+    // Name-based bypass only applies to legacy users without a role_id — a
+    // role_id-linked role needs the actual permission (or all_access) ticked
+    // to view someone else's letter.
+    const isLegacyAdmin = !role_id && (roleLower === 'admin' || roleLower === 'super admin' || roleLower === 'superadmin');
+    const canViewOthers = isLegacyAdmin || resolvePermission(req.user, 'leave.approvals.view');
+    if (!canViewOthers && data.user_id !== currentUserId) {
       return res.status(403).json({ message: 'Unauthorized access.' });
     }
 

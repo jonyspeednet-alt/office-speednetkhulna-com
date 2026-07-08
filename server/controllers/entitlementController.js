@@ -8,9 +8,9 @@ const hasPermission = (value) => value === true || value === 1 || value === '1';
 const getEntitlementsData = async (req, res) => {
   try {
     // Permission check
-    const { role, p_manage_leaves, permissions } = req.user;
+    const { role, role_id, p_manage_leaves, permissions } = req.user;
     const roleLower = (role || '').toLowerCase();
-    const isPrivileged = roleLower === 'admin' || roleLower === 'super admin' || roleLower === 'superadmin' || (permissions && permissions.all_access);
+    const isPrivileged = (!role_id && (roleLower === 'admin' || roleLower === 'super admin' || roleLower === 'superadmin')) || (permissions && permissions.all_access);
     const canManageLeaves = isPrivileged || hasPermission(p_manage_leaves) || hasPermission(permissions?.p_manage_leaves);
     if (!canManageLeaves) {
       return res.status(403).json({ message: 'Unauthorized access.' });
