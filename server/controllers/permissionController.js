@@ -23,23 +23,36 @@ const updatePermission = async (req, res) => {
     // 2. Dynamic Validation
     // Check if key starts with 'p_' and contains only alphanumeric/underscores
     if (column.startsWith('p_') && /^[a-zA-Z0-9_]+$/.test(column)) {
-      
+
       if (parseInt(value) === 1) {
         // Grant Permission (Insert)
         // Postgres equivalent of INSERT IGNORE requires a unique constraint on (user_id, permission_key)
         const insertQuery = `
-          INSERT INTO user_permissions (user_id, permission_key) 
-          VALUES ($1, $2) 
+          INSERT INTO user_permissions (user_id, permission_key)
+          VALUES ($1, $2)
           ON CONFLICT (user_id, permission_key) DO NOTHING
         `;
         await pool.query(insertQuery, [user_id, column]);
+        // Keep the RBAC v2 normalized table in sync (see migrations/20260707_rbac_v2_phase1_up.sql).
+        // No-op if `column` isn't in the permissions catalog yet.
+        await pool.query(
+          `INSERT INTO user_permission_overrides (user_id, permission_id, effect)
+           SELECT $1, p.id, 'allow' FROM permissions p WHERE p.legacy_key = $2
+           ON CONFLICT (user_id, permission_id) DO UPDATE SET effect = 'allow'`,
+          [user_id, column],
+        );
       } else {
         // Revoke Permission (Delete)
         const deleteQuery = `
-          DELETE FROM user_permissions 
+          DELETE FROM user_permissions
           WHERE user_id = $1 AND permission_key = $2
         `;
         await pool.query(deleteQuery, [user_id, column]);
+        await pool.query(
+          `DELETE FROM user_permission_overrides
+           WHERE user_id = $1 AND permission_id = (SELECT id FROM permissions WHERE legacy_key = $2)`,
+          [user_id, column],
+        );
       }
 
       return res.status(200).json({ message: 'Success' });

@@ -80,7 +80,10 @@ const normalizeDepartmentTags = (input) => {
 
 const canViewOfficeWorkPerformance = (user) => {
   const role = String(user?.role_name || user?.role || '').trim().toLowerCase();
-  if (role === 'admin' || role === 'hr' || role === 'super admin' || role === 'superadmin') return true;
+  // Name-based bypass only applies to legacy users without a role_id — a
+  // role_id-linked role must have the actual permission ticked, even if
+  // it's literally named "Admin"/"HR".
+  if (!user?.role_id && (role === 'admin' || role === 'hr' || role === 'super admin' || role === 'superadmin')) return true;
   if (resolvePermission(user, 'users.manage')) return true;
   return resolvePermission(user, 'office_work.manage');
 };

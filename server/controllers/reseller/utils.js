@@ -78,6 +78,10 @@ const getOtcAppliedMonthYm = (reseller = {}) => {
 };
 
 const isAdminRole = (user) => {
+  // Name-based bypass only applies to legacy users without a role_id — a
+  // role_id-linked role must rely on its actual configured permissions,
+  // even if it's literally named "Admin"/"Super Admin".
+  if (user?.role_id) return false;
   const role = normalizeRole(user?.role_name || user?.role);
   return role === "admin" || role === "super admin" || role === "superadmin";
 };

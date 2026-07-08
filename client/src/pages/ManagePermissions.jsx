@@ -48,6 +48,7 @@ const permissionGroups = {
   assets: ["p_assets_view", "p_assets_manage"],
   officeWork: ["p_office_work"],
   system: [
+    "p_manage_permissions",
     "p_manage_menus",
     "p_reports",
     "p_notices",
@@ -175,15 +176,31 @@ const ManagePermissions = () => {
     );
   }, [users, search]);
 
-  const overrideColumns = useMemo(
-    () =>
+  const overrideColumns = useMemo(() => {
+    const base =
       overrideGroupFilter === "all"
         ? columns
         : columns.filter(
             (c) => getGroup(c.permission_column) === overrideGroupFilter,
-          ),
-    [columns, overrideGroupFilter],
-  );
+          );
+    const groupOrder = [...Object.keys(permissionGroups), "other"];
+    return [...base].sort((a, b) => {
+      const ga = groupOrder.indexOf(getGroup(a.permission_column));
+      const gb = groupOrder.indexOf(getGroup(b.permission_column));
+      return ga - gb;
+    });
+  }, [columns, overrideGroupFilter]);
+
+  const overrideHeaderGroups = useMemo(() => {
+    const out = [];
+    overrideColumns.forEach((col) => {
+      const g = getGroup(col.permission_column);
+      const last = out[out.length - 1];
+      if (last && last.group === g) last.cols.push(col);
+      else out.push({ group: g, cols: [col] });
+    });
+    return out;
+  }, [overrideColumns]);
 
   const overrideGroupOptions = useMemo(
     () => [
@@ -590,20 +607,9 @@ const ManagePermissions = () => {
                       </td>
                       <td>
                         {oc > 0 ? (
-                          <span
-                            className="mp-role-badge"
-                            style={{
-                              background: "#fef3c7",
-                              color: "#b45309",
-                              border: "1px solid #fcd34d",
-                            }}
-                          >
-                            {oc}
-                          </span>
+                          <span className="mp-role-badge warn">{oc}</span>
                         ) : (
-                          <span style={{ fontSize: 12, color: "#9ca3af" }}>
-                            None
-                          </span>
+                          <span className="mp-muted-text">None</span>
                         )}
                       </td>
                       <td>
@@ -662,17 +668,50 @@ const ManagePermissions = () => {
             </div>
           </header>
           <div className="mp-override-hint">
-            <i className="fas fa-info-circle" />
-            <span>
-              Blue locked = role permission &nbsp; Green = user override &nbsp;
-              Grey = no access
+            <span className="mp-legend-item">
+              <i className="fas fa-lock" style={{ color: "var(--brand)" }} />
+              Role permission
+            </span>
+            <span className="mp-legend-item">
+              <i
+                className="fas fa-toggle-on"
+                style={{ color: "var(--success)" }}
+              />
+              User override
+            </span>
+            <span className="mp-legend-item">
+              <i
+                className="fas fa-toggle-off"
+                style={{ color: "var(--text-faint)" }}
+              />
+              No access
+            </span>
+            <span className="mp-legend-item mp-scroll-hint">
+              <i className="fas fa-arrows-left-right" />
+              Scroll to see more
             </span>
           </div>
-          <div className="table-responsive">
+          <div className="table-responsive mp-override-scroll">
             <table className="table mp-table mp-override-table align-middle mb-0">
               <thead>
                 <tr>
-                  <th className="mp-sticky-col">Employee</th>
+                  <th className="mp-sticky-col" rowSpan={2}>
+                    Employee
+                  </th>
+                  {overrideHeaderGroups.map(({ group, cols }) => (
+                    <th
+                      key={group}
+                      colSpan={cols.length}
+                      className="mp-group-header-cell"
+                    >
+                      <i
+                        className={`fas ${GROUP_ICONS[group] || "fa-shield-halved"}`}
+                      />{" "}
+                      {groupTitle(group)}
+                    </th>
+                  ))}
+                </tr>
+                <tr>
                   {overrideColumns.map((col) => (
                     <th
                       key={col.permission_column}

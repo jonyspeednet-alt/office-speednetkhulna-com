@@ -1,7 +1,11 @@
 const jwt = require("jsonwebtoken");
 const pool = require("../utilities/db");
 const { getAuthSecret } = require("../utilities/authSecret");
-const { isMasterAdminUser } = require("../utilities/permissionRegistry");
+const {
+  isMasterAdminUser,
+  getDefaultRolePermissions,
+  getEffectivePermissions,
+} = require("../utilities/permissionRegistry");
 const RETRYABLE_DB_CODES = new Set([
   "ECONNRESET",
   "ECONNREFUSED",
@@ -111,88 +115,6 @@ const buildUserFromDecodedToken = (decoded) => {
   };
 };
 
-const ALL_MENU_PERMISSIONS = [
-  "p_add_reseller",
-  "p_apply_leave",
-  "p_billing_logs",
-  "p_add_discount",
-  "p_generate_bill",
-  "p_invoice",
-  "p_manage_leaves",
-  "p_manage_menus",
-  "p_manage_permissions",
-  "p_manage_procurement",
-  "p_manage_users",
-  "p_monthly_summary",
-  "p_my_leaves",
-  "p_noc_view",
-  "p_reports",
-  "p_request_bw",
-  "p_requests_admin",
-  "p_reseller_list",
-  "p_system_logs",
-  "p_tech_task",
-  "p_view_static_invoice",
-  "p_office_work",
-  "p_assets_view",
-  "p_assets_manage",
-];
-
-const getDefaultRolePermissions = (roleNameRaw, employeeIdRaw = null) => {
-  const roleName = String(roleNameRaw || "")
-    .trim()
-    .toLowerCase();
-
-  if (isMasterAdminUser({ employee_id: employeeIdRaw })) {
-    const full = { all_access: true };
-    for (const key of ALL_MENU_PERMISSIONS) full[key] = true;
-    return full;
-  }
-
-  if (roleName === "super admin" || roleName === "superadmin") {
-    const full = { all_access: true };
-    for (const key of ALL_MENU_PERMISSIONS) full[key] = true;
-    return full;
-  }
-
-  if (roleName === "admin") {
-    const adminPerms = {
-      all_access: true,
-      p_manage_users: true,
-      p_manage_leaves: true,
-      p_reports: true,
-      p_manage_permissions: true,
-      p_manage_menus: true,
-      p_manage_procurement: true,
-      p_reseller_list: true,
-      p_tech_task: true,
-      p_billing_logs: true,
-      p_add_discount: true,
-      p_request_bw: true,
-      p_requests_admin: true,
-      p_system_logs: true,
-      p_monthly_summary: true,
-      p_generate_bill: true,
-      p_invoice: true,
-      p_view_static_invoice: true,
-      p_office_work: true,
-      p_assets_view: true,
-      p_assets_manage: true,
-      p_add_reseller: true,
-      p_noc_view: true,
-      p_apply_leave: true,
-      p_my_leaves: true,
-    };
-    return adminPerms;
-  }
-
-  // Staff defaults: self-service only.
-  return {
-    p_apply_leave: true,
-    p_my_leaves: true,
-  };
-};
-
 /**
  * Authentication Middleware
  * Replaces: auth_check.php (Backend Logic)
@@ -228,9 +150,11 @@ const authMiddleware = async (req, res, next) => {
 
     decoded = jwt.verify(token, authSecret);
 
-    // 3. Fetch User, Role and Permissions
+    // 3. Fetch User + Role, then resolve effective permissions via the
+    // single shared source of truth (RBAC v2 view + legacy fallback for
+    // users without a role_id). See permissionRegistry.getEffectivePermissions.
     const userQuery = `
-      SELECT u.*, r.name as role_name, r.permissions as role_permissions
+      SELECT u.*, r.name as role_name
       FROM users u
       LEFT JOIN roles r ON u.role_id = r.id
       WHERE u.id = $1
@@ -245,32 +169,11 @@ const authMiddleware = async (req, res, next) => {
 
     const userData = userResult.rows[0];
     const effectiveRole = userData.role_name || userData.role || "";
-    const rolePermissions =
-      userData.role_permissions &&
-      typeof userData.role_permissions === "object" &&
-      !Array.isArray(userData.role_permissions)
-        ? userData.role_permissions
-        : {};
 
-    // Legacy support for user_permissions table
-    const permQuery =
-      "SELECT permission_key FROM user_permissions WHERE user_id = $1";
-    const permResult = await queryWithRetry(permQuery, [decoded.id], 1);
+    const { permissions, isSuperAdmin } = await getEffectivePermissions(
+      userData,
+    );
 
-    const isSuperAdmin =
-      isMasterAdminUser(userData) ||
-      ["super admin", "superadmin"].includes(effectiveRole.toLowerCase());
-
-    const permissions = {
-      ...getDefaultRolePermissions(effectiveRole, userData.employee_id),
-      ...rolePermissions,
-    };
-    permResult.rows.forEach((row) => {
-      permissions[row.permission_key] = true;
-    });
-    if (isSuperAdmin) {
-      permissions.all_access = true;
-    }
     // 4. Attach to request
     req.user = buildUserFromDb(userData, permissions, isSuperAdmin);
     cacheAuthUser(req.user.id, req.user);

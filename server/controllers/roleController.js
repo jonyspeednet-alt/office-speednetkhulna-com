@@ -11,6 +11,22 @@ const getRoles = async (req, res) => {
   }
 };
 
+// Keep the RBAC v2 normalized table (role_permissions) in sync with
+// roles.permissions JSONB after every create/update — see
+// migrations/20260707_rbac_v2_phase1_up.sql. Permission keys not yet in the
+// `permissions` catalog are silently skipped (no-op), not an error.
+const syncRolePermissions = async (client, roleId, permissions) => {
+  await client.query('DELETE FROM role_permissions WHERE role_id = $1', [roleId]);
+  await client.query(
+    `INSERT INTO role_permissions (role_id, permission_id)
+     SELECT $1, p.id
+     FROM jsonb_each($2::jsonb) AS kv(key, value)
+     JOIN permissions p ON p.legacy_key = kv.key
+     WHERE kv.value IN ('true'::jsonb, '1'::jsonb, '"1"'::jsonb)`,
+    [roleId, JSON.stringify(permissions || {})],
+  );
+};
+
 // Create or update role
 const saveRole = async (req, res) => {
   const { id, name, permissions } = req.body;
@@ -21,42 +37,56 @@ const saveRole = async (req, res) => {
   }
   const trimmedName = String(name).trim();
 
+  const client = await pool.connect();
   try {
+    await client.query('BEGIN');
     if (id) {
       // FIX: Check duplicate name on UPDATE (exclude self)
-      const dupCheck = await pool.query(
+      const dupCheck = await client.query(
         'SELECT id FROM roles WHERE LOWER(name) = LOWER($1) AND id != $2 LIMIT 1',
         [trimmedName, id]
       );
       if (dupCheck.rowCount > 0) {
+        await client.query('ROLLBACK');
         return res.status(409).json({ message: `Role "${trimmedName}" already exists` });
       }
 
-      const result = await pool.query(
+      const result = await client.query(
         'UPDATE roles SET name = $1, permissions = $2 WHERE id = $3 RETURNING *',
         [trimmedName, JSON.stringify(permissions || {}), id]
       );
-      if (result.rowCount === 0) return res.status(404).json({ message: 'Role not found' });
+      if (result.rowCount === 0) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ message: 'Role not found' });
+      }
+      await syncRolePermissions(client, id, permissions);
+      await client.query('COMMIT');
       res.json({ message: 'Role updated successfully', role: result.rows[0] });
     } else {
       // FIX: Check duplicate name on CREATE
-      const dupCheck = await pool.query(
+      const dupCheck = await client.query(
         'SELECT id FROM roles WHERE LOWER(name) = LOWER($1) LIMIT 1',
         [trimmedName]
       );
       if (dupCheck.rowCount > 0) {
+        await client.query('ROLLBACK');
         return res.status(409).json({ message: `Role "${trimmedName}" already exists` });
       }
 
-      const result = await pool.query(
+      const result = await client.query(
         'INSERT INTO roles (name, permissions) VALUES ($1, $2) RETURNING *',
         [trimmedName, JSON.stringify(permissions || {})]
       );
+      await syncRolePermissions(client, result.rows[0].id, permissions);
+      await client.query('COMMIT');
       res.status(201).json({ message: 'Role created successfully', role: result.rows[0] });
     }
   } catch (error) {
+    await client.query('ROLLBACK');
     console.error('Save Role Error:', error);
     res.status(500).json({ message: 'Database Error' });
+  } finally {
+    client.release();
   }
 };
 
