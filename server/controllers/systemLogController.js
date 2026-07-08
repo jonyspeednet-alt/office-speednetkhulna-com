@@ -1,13 +1,9 @@
 const pool = require('../utilities/db');
+const { isSuperAdmin } = require('../utilities/permissionRegistry');
 
 const toInt = (value, fallback) => {
   const parsed = Number.parseInt(value, 10);
   return Number.isFinite(parsed) ? parsed : fallback;
-};
-
-const isSuperAdmin = (user) => {
-  const role = String(user?.role_name || user?.role || '').trim().toLowerCase();
-  return role === 'super admin' || role === 'superadmin';
 };
 
 const getTableColumns = async (tableName) => {
@@ -27,6 +23,8 @@ const getSystemLogs = async (req, res) => {
     }
 
     const limit = Math.min(Math.max(toInt(req.query.limit, 50), 1), 200);
+    const page = Math.max(toInt(req.query.page, 1), 1);
+    const offset = (page - 1) * limit;
     const source = String(req.query.source || 'all').trim().toLowerCase();
 
     const auditWhere = [];
@@ -59,8 +57,9 @@ const getSystemLogs = async (req, res) => {
       ${auditWhereSql}
       ORDER BY id DESC
       LIMIT $${auditParams.length + 1}
+      OFFSET $${auditParams.length + 2}
     `;
-    const auditRowsParams = [...auditParams, limit];
+    const auditRowsParams = [...auditParams, limit, offset];
 
     const finWhere = [];
     const finParams = [];
@@ -99,6 +98,7 @@ const getSystemLogs = async (req, res) => {
         audit = {
           total: auditCount.rows[0]?.total || 0,
           rows: auditRows.rows,
+          totalPages: Math.ceil((auditCount.rows[0]?.total || 0) / limit),
         };
       } catch (auditError) {
         console.warn('getSystemLogs audit section warning:', auditError.message);
@@ -132,8 +132,9 @@ const getSystemLogs = async (req, res) => {
             ${finWhereSql}
             ORDER BY ${finColumns.has('id') ? 'l.id' : 'l.created_at'} DESC
             LIMIT $${finParams.length + 1}
+            OFFSET $${finParams.length + 2}
           `;
-          const finRowsParams = [...finParams, limit];
+          const finRowsParams = [...finParams, limit, offset];
           const [finCount, finRows] = await Promise.all([
             pool.query(finCountSql, finParams),
             pool.query(finRowsSql, finRowsParams),
@@ -141,6 +142,7 @@ const getSystemLogs = async (req, res) => {
           financial = {
             total: finCount.rows[0]?.total || 0,
             rows: finRows.rows,
+            totalPages: Math.ceil((finCount.rows[0]?.total || 0) / limit),
           };
         }
       } catch (finError) {
@@ -151,6 +153,7 @@ const getSystemLogs = async (req, res) => {
     return res.json({
       source,
       limit,
+      page,
       filters: {
         from: req.query.from || null,
         to: req.query.to || null,

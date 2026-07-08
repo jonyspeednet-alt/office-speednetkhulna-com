@@ -22,6 +22,7 @@ const { initAuditLogTable } = require('./utilities/auditLogger');
 const { initWhatsAppWorkerTables } = require('./utilities/whatsappWorkerQueue');
 const { initChannelPartnerTables } = require('./utilities/channelPartnerInit');
 const { initResellerFinancialAuditTable } = require('./utilities/resellerFinancialAudit');
+const { initAppErrorsTable, logAppError } = require('./utilities/errorLogger');
 const { ensureClient: ensureWhatsAppClient } = require('./services/whatsappNotificationService');
 const { applyMiddleware } = require('./middleware/index');
 const apiRoutes = require('./routes/index');
@@ -64,10 +65,22 @@ initAuditLogTable();
 initWhatsAppWorkerTables();
 initChannelPartnerTables();
 initResellerFinancialAuditTable();
+initAppErrorsTable();
 
-// Start cron jobs (Phase 4: Reconciliation)
-const { startReconciliationCron } = require('./cron/reconciliationCron');
-startReconciliationCron();
+// Start cron jobs — only on the primary instance (PORT 5000 / office-api-a).
+// Both PM2 apps run this same file, so without this guard every cron fires twice.
+// Note: use the `PORT` constant from config/env (captured pre-dotenv), not
+// process.env.PORT directly — loadEnv() overwrites process.env.PORT from
+// server/.env for every instance, masking the PM2-assigned port.
+if (String(PORT) === '5000') {
+  const { startReconciliationCron } = require('./cron/reconciliationCron');
+  startReconciliationCron();
+
+  const { startAuditLogCleanupCron } = require('./cron/auditLogCleanupCron');
+  startAuditLogCleanupCron();
+} else {
+  console.log(`Cron jobs skipped on this instance (PORT=${PORT})`);
+}
 
 // Apply all middleware
 applyMiddleware(app);
@@ -173,17 +186,20 @@ app.use((req, res) => fail(res, `Not Found: ${req.path}`, 404));
 app.use((err, req, res, next) => {
     console.error('Server Error:', err);
     res.locals.auditError = err.message || 'Unhandled server error';
+    logAppError('request', err, { routePath: req.originalUrl, httpMethod: req.method, userId: req.user?.id });
     fail(res, err.message || 'Internal Server Error', err.status || 500);
 });
 
 // ── Process Error Handling ─────────────────────────────────
 process.on('uncaughtException', (err) => {
     console.error('Uncaught Exception:', err);
+    logAppError('uncaughtException', err);
     if (isTransientDbError(err)) return console.warn('Transient DB error; process kept alive.');
     if (fatalOnUnhandled) setTimeout(() => process.exit(1), 50);
 });
 process.on('unhandledRejection', (reason) => {
     console.error('Unhandled Rejection:', reason);
+    logAppError('unhandledRejection', reason);
     if (isTransientDbError(reason)) return console.warn('Transient DB rejection; process kept alive.');
     if (fatalOnUnhandled) setTimeout(() => process.exit(1), 50);
 });
