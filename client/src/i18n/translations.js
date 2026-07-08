@@ -108,6 +108,11 @@ const bn = {
     prev: "পূর্ববর্তী",
     next: "পরবর্তী",
     page: "পৃষ্ঠা",
+    errors: "এরর",
+    errorSource: "উৎস",
+    errorMessage: "মেসেজ",
+    stackTrace: "স্ট্যাক ট্রেস",
+    noneErrors: "কোনো এরর পাওয়া যায়নি",
   },
   invoice: {
     title: "ইনভয়েস",
