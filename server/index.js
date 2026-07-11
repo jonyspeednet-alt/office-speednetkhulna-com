@@ -67,6 +67,17 @@ initChannelPartnerTables();
 initResellerFinancialAuditTable();
 initAppErrorsTable();
 
+// Auto-migration: add token_version column if missing (best-effort)
+(async () => {
+  try {
+    await db.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0");
+    await db.query("CREATE INDEX IF NOT EXISTS idx_users_token_version ON users (token_version)");
+    console.log('[DB] token_version column verified');
+  } catch (err) {
+    console.warn('[DB] token_version migration skipped (manual migration may be needed):', err.message);
+  }
+})();
+
 // Start cron jobs — only on the primary instance (PORT 5000 / office-api-a).
 // Both PM2 apps run this same file, so without this guard every cron fires twice.
 // Note: use the `PORT` constant from config/env (captured pre-dotenv), not
