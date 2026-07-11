@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 env:
   NODE_VERSION: '20'
   UPLOAD_DIR: /home/speeuvmq/office_deploy_uploads
@@ -69,9 +72,17 @@ jobs:
         env:
           PUPPETEER_SKIP_DOWNLOAD: '1'
 
+      - name: Audit server dependencies
+        working-directory: server
+        run: npm audit --audit-level=high || echo "⚠️ Vulnerabilities found (non-blocking)"
+
       - name: Install client dependencies
         working-directory: client
         run: npm ci
+
+      - name: Audit client dependencies
+        working-directory: client
+        run: npm audit --audit-level=high || echo "⚠️ Vulnerabilities found (non-blocking)"
 
       - name: Cache Vite build
         uses: actions/cache@v4
@@ -101,7 +112,7 @@ jobs:
             echo "❌ JWT token found in committed files!"
             exit 1
           fi
-          if grep -r "${DB_PASS}\|${SSH_PASS}" . --include="*.js" --include="*.json" --include="*.yml" --include="*.yaml" 2>/dev/null | grep -v ".git" | grep -v "node_modules" | grep -v "deploy.yml"; then
+          if grep -r "Speednet@\|${OLD_PASS2}" . --include="*.js" --include="*.json" --include="*.yml" --include="*.yaml" --include="*.ps1" --include="*.bat" --include="*.sh" --include="*.md" 2>/dev/null | grep -v ".git" | grep -v "node_modules" | grep -v "deploy.yml" | grep -v "REDACTED" | grep -v "example"; then
             echo "❌ Password/secret found in committed files!"
             exit 1
           fi
@@ -113,6 +124,8 @@ jobs:
     runs-on: ubuntu-latest
     needs: test
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout code
