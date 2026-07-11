@@ -16,6 +16,7 @@ const AUTH_CACHE_TTL_MS = Math.max(
   30000,
   Number(process.env.AUTH_CACHE_TTL_MS || 10 * 60 * 1000),
 );
+const AUTH_CACHE_MAX_SIZE = 1000; // max cached users to prevent memory leak
 const authUserCache = new Map();
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -44,6 +45,18 @@ const queryWithRetry = async (sql, params, maxRetries = 1) => {
 
 const cacheAuthUser = (userId, user) => {
   if (!userId || !user) return;
+  // Enforce max size: evict oldest expired entries first, then LRU
+  if (authUserCache.size >= AUTH_CACHE_MAX_SIZE) {
+    const now = Date.now();
+    for (const [k, v] of authUserCache) {
+      if (now > v.expiresAt) authUserCache.delete(k);
+    }
+    // If still over limit, delete oldest entry
+    if (authUserCache.size >= AUTH_CACHE_MAX_SIZE) {
+      const firstKey = authUserCache.keys().next().value;
+      if (firstKey) authUserCache.delete(firstKey);
+    }
+  }
   authUserCache.set(String(userId), {
     user,
     expiresAt: Date.now() + AUTH_CACHE_TTL_MS,
@@ -169,6 +182,15 @@ const authMiddleware = async (req, res, next) => {
 
     const userData = userResult.rows[0];
     const effectiveRole = userData.role_name || userData.role || "";
+
+    // Token version check: invalidate tokens after password change
+    if (decoded.token_version !== undefined && userData.token_version !== undefined) {
+      if (decoded.token_version !== userData.token_version) {
+        console.log(`Auth Failed: Token version mismatch for user ${decoded.id}`);
+        res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+        return res.status(401).json({ message: "Session invalidated. Please login again." });
+      }
+    }
 
     const { permissions, isSuperAdmin } = await getEffectivePermissions(
       userData,

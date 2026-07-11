@@ -49,7 +49,24 @@ process.on('uncaughtException', (error) => {
 });
 
 app.use(compression());
-app.use(cors({ origin: true, credentials: true }));
+
+// Restricted CORS: only allow main portal and localhost origins
+const allowedWorkerOrigins = [
+  mainPortalBaseUrl,
+  'http://localhost:4010',
+  'http://127.0.0.1:4010',
+].filter(Boolean);
+app.use(cors({
+  origin: (origin, callback) => {
+    if (!origin) return callback(null, true);
+    if (allowedWorkerOrigins.some(o => origin === o || origin.startsWith(o))) {
+      return callback(null, true);
+    }
+    console.error(`[Worker] CORS blocked for origin: ${origin}`);
+    return callback(new Error('CORS blocked'));
+  },
+  credentials: true,
+}));
 app.use(bodyParser.json({ limit: '20mb' }));
 
 const requestJson = (method, urlString, body = null, extraHeaders = {}) => new Promise((resolve, reject) => {
