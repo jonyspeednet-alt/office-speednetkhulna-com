@@ -134,6 +134,7 @@ const login = async (req, res) => {
         role: effectiveRole,
         emp_id: user.employee_id,
         full_name: user.full_name,
+        token_version: user.token_version || 0,
       },
       authSecret,
       { expiresIn: TOKEN_EXPIRY },
@@ -245,8 +246,8 @@ const changePassword = async (req, res) => {
       return res.status(401).json({ message: "বর্তমান পাসওয়ার্ড ভুল" });
     }
 
-    // Save new password as plain text (system policy: passwords are plain text)
-    await pool.query("UPDATE users SET password = $1 WHERE id = $2", [
+    // Save new password and increment token_version to invalidate old tokens
+    await pool.query("UPDATE users SET password = $1, token_version = COALESCE(token_version, 0) + 1 WHERE id = $2", [
       inputNew,
       userId,
     ]);
@@ -278,6 +279,7 @@ const refreshToken = async (req, res) => {
         role: effectiveRole,
         emp_id: req.user.employee_id,
         full_name: req.user.full_name,
+        token_version: req.user.token_version || 0,
       },
       authSecret,
       { expiresIn: "7d" },

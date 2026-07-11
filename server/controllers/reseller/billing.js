@@ -106,9 +106,20 @@ const addBillingLog = async (req, res) => {
  * Add a discount (alias for addBillingLog with log_type=discount)
  */
 const addDiscount = async (req, res) => {
-    req.body.log_type = 'discount';
-    if (!req.body.note && req.body.description) req.body.note = req.body.description;
-    return addBillingLog(req, res);
+    // Create a copy to avoid mutating the original req.body
+    const discountBody = {
+      ...req.body,
+      log_type: 'discount',
+    };
+    if (!discountBody.note && discountBody.description) discountBody.note = discountBody.description;
+    // Temporarily replace req.body for addBillingLog
+    const originalBody = req.body;
+    req.body = discountBody;
+    try {
+      return await addBillingLog(req, res);
+    } finally {
+      req.body = originalBody;
+    }
 };
 
 /**
