@@ -17,7 +17,8 @@
 - IP: `[REDACTED]`, SSH Port: `${SSH_PORT}`, User: `speeuvmq`
 - App root: `/home/speeuvmq/office_app`
 - Backend: Bash wrapper (`api_wrapper.sh`), 2 instances (port 5000/5001)
-- DB: PostgreSQL, DB: `${DB_NAME}`, Port: `5432`
+- DB: PostgreSQL, Port: `5432`
+- **DB credentials:** in `deploy.env` / `secrets/ACCESS_CREDENTIALS.md` only
 - Domain: `https://office.speednetkhulna.com`
 
 **When you need server/DB access, always read `secrets/ACCESS_CREDENTIALS.md` first — don't ask the user.**
@@ -69,7 +70,7 @@ plink --% -ssh -P ${SSH_PORT} -pw [REDACTED] -hostkey "ssh-ed25519 255 SHA256:/s
 
 **DB query via plink:**
 ```powershell
-plink --% -ssh -P ${SSH_PORT} -pw [REDACTED] -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" speeuvmq@[REDACTED] "PGPASSWORD='${DB_PASS}' psql -h localhost -U ${DB_USER} -d ${DB_NAME} -c \"SQL\""
+plink --% -ssh -P ${SSH_PORT} -pw [REDACTED] -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" speeuvmq@[REDACTED] "PGPASSWORD=[REDACTED] psql -h localhost -U [REDACTED] -d [REDACTED] -c \"SQL\""
 ```
 > **Important:** `--%` (PowerShell stop-parsing symbol) must come before `-ssh` to prevent PowerShell from interpreting `#`, `"`, `$` inside the command.
 > **Host key fingerprint** is pinned above — without it, plink prompts interactively and hangs.
@@ -104,7 +105,7 @@ deploy_all_full.bat
 
 **Database:**
 ```bash
-PGPASSWORD='${DB_PASS}' psql -h 127.0.0.1 -p 5433 -U ${DB_USER} -d ${DB_NAME}
+PGPASSWORD=[REDACTED] psql -h 127.0.0.1 -p 5433 -U [REDACTED] -d [REDACTED]
 ```
 
 **App Paths:**
@@ -175,7 +176,7 @@ PGPASSWORD='${DB_PASS}' psql -h 127.0.0.1 -p 5433 -U ${DB_USER} -d ${DB_NAME}
 
 ## Database Details
 
-- **DB name:** `${DB_NAME}`
+- **DB name:** `[REDACTED]`
 - **Pool:** max 20 connections, idle 30s, connect 10s, query 15s, statement 20s
 - **Timezone:** `Asia/Dhaka`
 - **Keepalive:** SELECT 1 every 30s in prod

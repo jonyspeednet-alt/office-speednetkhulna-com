@@ -10,6 +10,18 @@ FRONTEND_DIR="$ROOT_DIR/client"
 BACKEND_DIR="$ROOT_DIR/server"
 SSH_KEY_FILE="$ROOT_DIR/secrets/ssh_key"
 SSH_PASSWORD='[REDACTED]'
+
+# Load deploy.env if present
+if [ -f "$ROOT_DIR/deploy.env" ]; then
+    set -a
+    source "$ROOT_DIR/deploy.env"
+    set +a
+fi
+
+if [ -z "${SSH_HOST:-}" ]; then
+    echo "[Local][ERROR] SSH_HOST environment variable is required"
+    exit 1
+fi
 DB_TUNNEL_OK=0
 TUNNEL_WATCHDOG_PID_FILE="$LOG_DIR/db-tunnel-watchdog.pid"
 BACKEND_PORT=5001
@@ -75,12 +87,12 @@ if [ "$DB_TUNNEL_OK" -eq 0 ]; then
         ssh_args=(
             -N
             -L 5433:127.0.0.1:5432
-            -p ${SSH_PORT}
+            -p "${SSH_PORT:-${SSH_PORT}}"
             -o ExitOnForwardFailure=yes
             -o StrictHostKeyChecking=accept-new
             -o ServerAliveInterval=30
             -o PreferredAuthentications=password,publickey
-            speeuvmq@[REDACTED]
+            "${SSH_USER:-speeuvmq}@${SSH_HOST}"
         )
 
         if command -v sshpass >/dev/null 2>&1; then
@@ -107,7 +119,7 @@ fi
 if [ "$DB_TUNNEL_OK" -eq 0 ]; then
     echo "[Local][ERROR] DB tunnel not established on localhost:5433."
     echo "[Local][ERROR] Authentication will fail until tunnel is up."
-    echo "[Local][HINT] Check SSH access/host-key for [REDACTED]:${SSH_PORT} and run again."
+    echo "[Local][HINT] Check SSH access/host-key for ${SSH_HOST}:${SSH_PORT:-${SSH_PORT}} and run again."
     if [ -f "$TUNNEL_LOG" ]; then
         echo "[Local][HINT] Last tunnel log lines:"
         tail -15 "$TUNNEL_LOG"
@@ -121,13 +133,13 @@ start_tunnel_once() {
     local ssh_args=(
         -N
         -L 5433:127.0.0.1:5432
-        -p ${SSH_PORT}
+        -p "${SSH_PORT:-${SSH_PORT}}"
         -o ExitOnForwardFailure=yes
         -o StrictHostKeyChecking=accept-new
         -o ServerAliveInterval=30
         -o ServerAliveCountMax=3
         -o PreferredAuthentications=password,publickey
-        speeuvmq@[REDACTED]
+        "${SSH_USER:-speeuvmq}@${SSH_HOST}"
     )
 
     if command -v sshpass >/dev/null 2>&1; then

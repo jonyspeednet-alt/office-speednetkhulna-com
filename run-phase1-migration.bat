@@ -8,10 +8,12 @@ echo  Phase 1 Migration - Remote Execution
 echo ========================================================================
 echo.
 
-set SSH_HOST=[REDACTED]
-set SSH_PORT=${SSH_PORT}
-set SSH_USER=speeuvmq
-set SSH_PASS=[REDACTED]
+for /f "tokens=1,* delims==" %%a in (deploy.env) do (
+    if "%%a"=="SSH_HOST" set SSH_HOST=%%b
+    if "%%a"=="SSH_PORT" set SSH_PORT=%%b
+    if "%%a"=="SSH_USER" set SSH_USER=%%b
+    if "%%a"=="SSH_PASSWORD" set SSH_PASS=%%b
+)
 set APP_ROOT=/home/speeuvmq/office_app
 set MIGRATION_FILE=server\migrations\20260513_channel_partner_billing_standardization_phase1.sql
 
