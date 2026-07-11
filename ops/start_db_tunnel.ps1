@@ -8,6 +8,35 @@ if (-not $PlinkPath -or -not (Test-Path $PlinkPath)) {
 }
 
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
+
+# ── Load deploy config from deploy.env ──
+$sshHost = $null
+$sshPort = '${SSH_PORT}'
+$sshUser = 'speeuvmq'
+$sshPassword = $null
+$deployConfigPath = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'deploy.env'
+if (Test-Path $deployConfigPath) {
+  Get-Content $deployConfigPath | ForEach-Object {
+    $line = $_.Trim()
+    if ($line.StartsWith('#') -or [string]::IsNullOrWhiteSpace($line)) { return }
+    if ($line -match '^([A-Z_]+)=(.*)$') {
+      $key = $Matches[1]
+      $val = $Matches[2]
+      switch ($key) {
+        'SSH_HOST'     { $sshHost = $val }
+        'SSH_PORT'     { $sshPort = $val }
+        'SSH_USER'     { $sshUser = $val }
+        'SSH_PASSWORD' { $sshPassword = $val }
+      }
+    }
+  }
+  Write-Host "[Config] Loaded deploy config from $deployConfigPath"
+}
+# Env var fallbacks
+if (-not $sshHost -and $env:SSH_HOST) { $sshHost = $env:SSH_HOST }
+if (-not $sshPassword -and $env:SSH_PASSWORD) { $sshPassword = $env:SSH_PASSWORD }
+if (-not $sshHost) { throw "No SSH host configured. Set SSH_HOST in deploy.env or $env:SSH_HOST environment variable." }
+
 $sshKeyFile = $env:SSH_KEY_FILE
 if (-not $sshKeyFile) { $sshKeyFile = Join-Path $root 'secrets\ssh_key' }
 $useSshKey = $env:USE_SSH_KEY -eq '1' -and (Test-Path $sshKeyFile)
@@ -17,16 +46,16 @@ $args = @(
   '-ssh',
   '-batch',
   '-P',
-  '${SSH_PORT}',
+  $sshPort,
   '-l',
-  'speeuvmq',
+  $sshUser,
   '-pw',
-  '[REDACTED]',
+  $(if ($sshPassword) { $sshPassword } else { '[REDACTED]' }),
   '-hostkey', 'SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0',
   '-N',
   '-L',
   '5433:127.0.0.1:5432',
-  '[REDACTED]'
+  $sshHost
 )
 
 $errLog = $LogPath + '.err'
@@ -34,12 +63,12 @@ if ($useSshKey -and $sshExe) {
   $sshArgs = @(
     '-N',
     '-L', '5433:127.0.0.1:5432',
-    '-p', '${SSH_PORT}',
+    '-p', $sshPort,
     '-i', $sshKeyFile,
     '-o', 'BatchMode=yes',
     '-o', 'StrictHostKeyChecking=accept-new',
     '-o', 'ServerAliveInterval=60',
-    'speeuvmq@[REDACTED]'
+    "$sshUser@$sshHost"
   )
   Start-Process -WindowStyle Hidden -FilePath $sshExe.Source -ArgumentList $sshArgs -RedirectStandardOutput $LogPath -RedirectStandardError $errLog
 }

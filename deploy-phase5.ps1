@@ -7,7 +7,15 @@ Write-Host "=== Phase 5: Audit Hardening Deployment ===" -ForegroundColor Cyan
 Write-Host ""
 
 # Configuration
-$SERVER = "[REDACTED]"
+
+$envFile = Join-Path $PSScriptRoot "deploy.env"
+Get-Content $envFile | ForEach-Object {
+    if ($_ -match "^([^#=]+)=(.*)$") {
+        $env:$($Matches[1].Trim()) = $Matches[2].Trim()
+    }
+}
+
+$SERVER = $env:SSH_HOST
 $PORT = "${SSH_PORT}"
 $USER = "speeuvmq"
 $PASSWORD = "[REDACTED]"

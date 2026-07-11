@@ -2,12 +2,14 @@ require('dotenv').config({ path: require('path').join(__dirname, '..', '.env') }
 const { Client } = require('ssh2');
 const net = require('net');
 
+if (!process.env.SSH_HOST) throw new Error('SSH_HOST environment variable is required');
+
 const LOCAL_PORT = 5435;
 const REMOTE_HOST = '127.0.0.1';
 const REMOTE_PORT = 5432;
 
 const SSH_CONFIG = {
-  host: process.env.SSH_HOST || '[REDACTED]',
+  host: process.env.SSH_HOST,
   port: Number(process.env.SSH_PORT || ${SSH_PORT}),
   username: process.env.SSH_USER || 'speeuvmq',
   password: process.env.SSH_PASSWORD,

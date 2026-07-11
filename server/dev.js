@@ -3,6 +3,8 @@ const { Client } = require('ssh2');
 const net = require('net');
 const { fork } = require('child_process');
 
+if (!process.env.SSH_HOST) throw new Error('SSH_HOST environment variable is required');
+
 const TUNNEL_PORT = 5433;
 const TUNNEL_HOST = '127.0.0.1';
 const REMOTE_HOST = '127.0.0.1';
@@ -42,7 +44,7 @@ function startTunnel() {
     });
 
     ssh.connect({
-      host: process.env.SSH_HOST || '[REDACTED]',
+      host: process.env.SSH_HOST,
       port: Number(process.env.SSH_PORT || ${SSH_PORT}),
       username: process.env.SSH_USER || 'speeuvmq',
       password: process.env.SSH_PASSWORD,
