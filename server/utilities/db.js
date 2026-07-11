@@ -39,6 +39,11 @@ const dbConfig = {
 console.log(`[DB] Target: ${dbConfig.database} on ${dbConfig.host} as ${dbConfig.user}`);
 console.log(`[DB] Expected target: ${expectedDatabase} (strict: ${strictTargetCheck})`);
 
+// Safety: refuse to start in production without a database password
+if (isProd && !dbConfig.password) {
+  console.error('[DB] FATAL: No database password configured in production. Set MAIN_DB_PASSWORD or DB_PASSWORD in .env');
+  setTimeout(() => process.exit(1), 50);
+}
 const pool = new Pool(dbConfig);
 pool.expectedDatabase = expectedDatabase;
 

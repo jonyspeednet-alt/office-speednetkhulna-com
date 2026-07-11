@@ -3,6 +3,7 @@ const express = require('express');
 const bodyParser = require('body-parser');
 const cookieParser = require('cookie-parser');
 const compression = require('compression');
+const helmet = require('helmet');
 const path = require('path');
 const corsMiddleware = require('../config/cors');
 const { requestLogEnabled } = require('../config/env');
@@ -12,26 +13,37 @@ function applyMiddleware(app) {
     // Gzip compression
     app.use(compression());
 
-    // Security headers
-    app.use((req, res, next) => {
-        res.setHeader('X-Frame-Options', 'DENY');
-        res.setHeader('X-Content-Type-Options', 'nosniff');
-        res.setHeader('X-XSS-Protection', '1; mode=block');
-        res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
-        res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-        res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), camera=()');
-        next();
-    });
+    // Security headers via helmet (CSP, HSTS, X-Frame-Options, etc.)
+    app.use(helmet({
+        contentSecurityPolicy: {
+            directives: {
+                defaultSrc: ["'self'"],
+                scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'"],
+                styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://cdnjs.cloudflare.com"],
+                fontSrc: ["'self'", "https://fonts.gstatic.com", "https://cdnjs.cloudflare.com", "data:"],
+                imgSrc: ["'self'", "data:", "blob:", "https://speednetkhulna.com", "https://ui-avatars.com", "https://quickchart.io", "https://*.google.com"],
+                connectSrc: ["'self'"],
+                frameSrc: ["'none'"],
+                objectSrc: ["'none'"],
+                baseUri: ["'self'"],
+                formAction: ["'self'"],
+            },
+        },
+        crossOriginEmbedderPolicy: false,
+    }));
 
     // CORS
     app.use(corsMiddleware);
 
-    // Method override: respect X-HTTP-Method-Override header (e.g. from Apache proxy.php
-    // which converts PUT multipart to POST because PHP can't parse PUT multipart bodies).
+    // Method override: respect X-HTTP-Method-Override header
+    // ONLY allow from trusted internal paths (Apache proxy.php use case)
     app.use((req, res, next) => {
         const override = req.headers['x-http-method-override'];
-        if (override && typeof override === 'string' && ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(override.toUpperCase())) {
-            req.method = override.toUpperCase();
+        if (override && typeof override === 'string' && ['PUT', 'PATCH', 'DELETE'].includes(override.toUpperCase())) {
+            // Only allow override for API routes (from Apache proxy)
+            if (req.path.startsWith('/api/')) {
+                req.method = override.toUpperCase();
+            }
         }
         next();
     });

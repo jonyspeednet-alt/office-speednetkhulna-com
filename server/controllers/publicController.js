@@ -3,14 +3,25 @@ const pool = require('../utilities/db');
 // Simple in-memory cache for public employee profiles
 const profileCache = new Map();
 const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
+const CACHE_MAX_SIZE = 500; // max cached profiles to prevent memory leak
 
 // Cleanup stale cache entries every 5 minutes
-setInterval(() => {
+const cleanupTimer = setInterval(() => {
   const now = Date.now();
   for (const [key, entry] of profileCache) {
     if (now > entry.expiresAt) profileCache.delete(key);
   }
+  // Enforce max size after cleanup
+  if (profileCache.size > CACHE_MAX_SIZE) {
+    let toDelete = profileCache.size - CACHE_MAX_SIZE;
+    for (const [key] of profileCache) {
+      if (toDelete <= 0) break;
+      profileCache.delete(key);
+      toDelete--;
+    }
+  }
 }, 5 * 60 * 1000);
+if (typeof cleanupTimer.unref === 'function') cleanupTimer.unref();
 
 // Ensure index exists on first call (runs once per process lifetime)
 let indexEnsured = false;

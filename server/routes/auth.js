@@ -12,7 +12,8 @@ const router = express.Router();
 // Simple in-memory rate limiter for login (no extra package needed)
 const loginAttempts = new Map();
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
-const RATE_LIMIT_MAX = 100; // max 100 attempts per window (raised for CGNAT/mobile carriers)
+const RATE_LIMIT_MAX = 5; // max 5 attempts per window (brute-force protection)
+const RATE_LIMIT_MAX_ENTRIES = 5000; // max tracked IPs to prevent memory leak
 
 const loginRateLimiter = (req, res, next) => {
   const ip =
@@ -21,6 +22,21 @@ const loginRateLimiter = (req, res, next) => {
     "unknown";
   const now = Date.now();
   const key = ip;
+
+  // Enforce max entries to prevent unbounded memory growth
+  if (loginAttempts.size >= RATE_LIMIT_MAX_ENTRIES) {
+    // Aggressively clean expired entries
+    for (const [k, v] of loginAttempts) {
+      if (now > v.resetAt) loginAttempts.delete(k);
+    }
+    // If still over limit after cleanup, reject the request
+    if (loginAttempts.size >= RATE_LIMIT_MAX_ENTRIES) {
+      return res.status(429).json({
+        message: "সার্ভার ব্যস্ত। কিছুক্ষর পরে আবার চেষ্টা করুন।",
+        retryAfterSeconds: 60,
+      });
+    }
+  }
 
   if (!loginAttempts.has(key)) {
     loginAttempts.set(key, { count: 0, resetAt: now + RATE_LIMIT_WINDOW_MS });
@@ -46,8 +62,8 @@ const loginRateLimiter = (req, res, next) => {
     });
   }
 
-  // Clean up old entries every 100 requests (lightweight GC)
-  if (loginAttempts.size > 1000) {
+  // Clean up old entries every 50 requests
+  if (loginAttempts.size > 100 && loginAttempts.size % 50 === 0) {
     for (const [k, v] of loginAttempts) {
       if (now > v.resetAt) loginAttempts.delete(k);
     }

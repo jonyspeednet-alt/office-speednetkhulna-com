@@ -55,10 +55,10 @@ const probeDatabaseReady = async () => {
 // ── App Setup ──────────────────────────────────────────────
 const app = express();
 
-// Trust first proxy (Apache → proxy.php → Express)
-// Required so req.ip reflects the real client IP from X-Forwarded-For
-// instead of always showing 127.0.0.1 (the local proxy).
-app.set('trust proxy', 1);
+// Trust proxy: only trust the specific Apache proxy hop
+// Value from env, defaults to 'loopback' (safer than '1')
+const trustProxyValue = process.env.TRUST_PROXY || 'loopback';
+app.set('trust proxy', trustProxyValue);
 
 // Init DB tables (best-effort)
 initAuditLogTable();
@@ -111,16 +111,16 @@ app.get('/api/health', async (req, res) => {
         const dbStart = Date.now();
         await db.query('SELECT 1');
         const dbLatency = Date.now() - dbStart;
-        const { rows: [{ current_db }] } = await db.query('SELECT current_database() AS current_db');
-        const { rows: [{ users_table }] } = await db.query("SELECT to_regclass('public.users') AS users_table");
-        let usersCount = null;
-        if (users_table) {
-            const { rows: [{ count }] } = await db.query('SELECT COUNT(*) FROM users');
-            usersCount = count;
-        }
-        res.json({ status: 'OK', message: 'Server is running', database: { status: 'Connected', latency: `${dbLatency}ms`, current_database: current_db, pool: { total: db.totalCount, idle: db.idleCount, waiting: db.waitingCount } }, users_table_exists: Boolean(users_table), users_count: usersCount, environment: process.env.NODE_ENV || 'development', timestamp: new Date().toISOString() });
+        res.json({
+            status: 'OK',
+            message: 'Server is running',
+            database: { status: 'Connected', latency: `${dbLatency}ms` },
+            pool: { total: db.totalCount, idle: db.idleCount, waiting: db.waitingCount },
+            environment: process.env.NODE_ENV || 'development',
+            timestamp: new Date().toISOString()
+        });
     } catch (err) {
-        res.status(500).json({ status: 'Error', message: 'Database not reachable', error: err.message, code: err.code || null, timestamp: new Date().toISOString() });
+        res.status(500).json({ status: 'Error', message: 'Database not reachable', timestamp: new Date().toISOString() });
     }
 });
 
@@ -195,13 +195,15 @@ process.on('uncaughtException', (err) => {
     console.error('Uncaught Exception:', err);
     logAppError('uncaughtException', err);
     if (isTransientDbError(err)) return console.warn('Transient DB error; process kept alive.');
-    if (fatalOnUnhandled) setTimeout(() => process.exit(1), 50);
+    // Always exit on non-transient uncaught exceptions to prevent corrupted state
+    setTimeout(() => process.exit(1), 50);
 });
 process.on('unhandledRejection', (reason) => {
     console.error('Unhandled Rejection:', reason);
     logAppError('unhandledRejection', reason);
     if (isTransientDbError(reason)) return console.warn('Transient DB rejection; process kept alive.');
-    if (fatalOnUnhandled) setTimeout(() => process.exit(1), 50);
+    // Always exit on non-transient unhandled rejections
+    setTimeout(() => process.exit(1), 50);
 });
 
 // ── Start Server ───────────────────────────────────────────
@@ -219,3 +221,26 @@ if (String(process.env.WHATSAPP_GROUP_NOTIFICATIONS_ENABLED || 'false').toLowerC
     console.log('[WhatsApp] Auto-init enabled. Starting approval notification client...');
     ensureWhatsAppClient().catch((err) => console.error('[WhatsApp] Startup init failed:', err.message));
 }
+
+// ── Graceful Shutdown ─────────────────────────────────────
+const gracefulShutdown = async (signal) => {
+    console.log(`\n${signal} received. Starting graceful shutdown...`);
+    server.close(async () => {
+        console.log('HTTP server closed.');
+        try {
+            await db.end();
+            console.log('Database pool closed.');
+        } catch (err) {
+            console.error('Error closing database pool:', err.message);
+        }
+        process.exit(0);
+    });
+    // Force exit after 10s if graceful shutdown hangs
+    setTimeout(() => {
+        console.error('Forced shutdown after timeout.');
+        process.exit(1);
+    }, 10000);
+};
+
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
