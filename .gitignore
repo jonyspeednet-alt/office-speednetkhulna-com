@@ -94,3 +94,7 @@ ops/deploy.env
 /blob-report/
 /playwright/.cache/
 /playwright/.auth/
+
+# Root deploy secrets
+/deploy.env
+/deploy.env.local
