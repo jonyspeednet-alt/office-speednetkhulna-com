@@ -4,9 +4,11 @@ const { Client } = require('pg');
 const { spawn } = require('child_process');
 const path = require('path');
 
+if (!process.env.SSH_HOST) throw new Error('SSH_HOST environment variable is required');
+
 // SSH tunnel configuration
 const SSH_CONFIG = {
-    host: process.env.SSH_HOST || '[REDACTED]',
+    host: process.env.SSH_HOST,
     port: Number(process.env.SSH_PORT || ${SSH_PORT}),
     username: process.env.SSH_USER || 'speeuvmq',
     password: process.env.SSH_PASSWORD,

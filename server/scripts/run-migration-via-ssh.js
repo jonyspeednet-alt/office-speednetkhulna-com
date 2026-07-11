@@ -11,7 +11,9 @@ const fs = require('fs');
 
 require('dotenv').config({ path: require('path').join(__dirname, '..', '..', '.env') });
 
-const SSH_HOST = process.env.SSH_HOST || '[REDACTED]';
+if (!process.env.SSH_HOST) throw new Error('SSH_HOST environment variable is required');
+
+const SSH_HOST = process.env.SSH_HOST;
 const SSH_PORT = process.env.SSH_PORT || '${SSH_PORT}';
 const SSH_USER = process.env.SSH_USER || 'speeuvmq';
 const SSH_PASSWORD = process.env.SSH_PASSWORD;

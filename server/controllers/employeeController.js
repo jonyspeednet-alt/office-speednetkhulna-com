@@ -75,7 +75,8 @@ const addEmployee = async (req, res) => {
     const can_take_action = (employeeRole === 'Admin' || employeeRole === 'HR') ? 1 : 0;
     const j_date = joining_date || new Date().toISOString().split('T')[0];
     const userStatus = status || 'Active';
-    const pass = password || '123456';
+    if (!password) return res.status(400).json({ message: 'Password is required' });
+    const pass = password;
     const roleIdRes = await pool.query('SELECT id FROM roles WHERE LOWER(name) = LOWER($1) LIMIT 1', [employeeRole || 'Staff']);
     const role_id = roleIdRes.rows[0]?.id || null;
     const query = 'INSERT INTO users (employee_id, full_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, joining_date, password, role, role_id, department, can_take_action, profile_pic, status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id, employee_id';
