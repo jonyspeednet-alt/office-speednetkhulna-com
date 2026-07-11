@@ -184,8 +184,9 @@ const createReseller = async (req, res) => {
     const companyName = String(company_name || resellerName).trim();
     const rawResellerPassword =
       String(
-        req.body?.password || contact_no || phone || finalUserId || "123456",
-      ).trim() || "123456";
+        req.body?.password || contact_no || phone || finalUserId,
+      ).trim();
+    if (!rawResellerPassword) return res.status(400).json({ message: 'Password is required' });
     const resellerPassword = await bcrypt.hash(rawResellerPassword, 10);
     const normalizedPartnerType =
       normalizePartnerType(partner_type) || "distribution_partner";

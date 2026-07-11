@@ -2,9 +2,23 @@
 
 set -euo pipefail
 
-SERVER="${SERVER:-speeuvmq@[REDACTED]}"
-PORT="${PORT:-${SSH_PORT}}"
-PASSWORD="${PASSWORD:-[REDACTED]}"
+# Load deploy.env if present
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+if [ -f "$ROOT_DIR/deploy.env" ]; then
+    set -a
+    source "$ROOT_DIR/deploy.env"
+    set +a
+fi
+
+if [ -z "${SSH_HOST:-}" ]; then
+    echo "[FullDeploy][ERROR] SSH_HOST environment variable is required" >&2
+    exit 1
+fi
+
+SERVER="${SERVER:-${SSH_USER:-speeuvmq}@${SSH_HOST}}"
+PORT="${PORT:-${SSH_PORT:-${SSH_PORT}}}"
+PASSWORD="${PASSWORD:-${SSH_PASSWORD:-[REDACTED]}}"
 REMOTE_ROOT="${REMOTE_ROOT:-/home/speeuvmq/office_app}"
 OFFICE_DOMAIN_ROOT="${OFFICE_DOMAIN_ROOT:-/home/speeuvmq/office.speednetkhulna.com}"
 SKIP_NPM_INSTALL=0
@@ -47,8 +61,6 @@ EOF
   esac
 done
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 CLIENT_DIR="$ROOT_DIR/client"
 SERVER_DIR="$ROOT_DIR/server"
 DIST_DIR="$CLIENT_DIR/dist"

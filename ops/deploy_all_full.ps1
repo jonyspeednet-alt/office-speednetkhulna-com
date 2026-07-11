@@ -1,5 +1,5 @@
 param(
-  [string]$Server = 'speeuvmq@[REDACTED]',
+  [string]$Server = $null,
   [int]$Port = ${SSH_PORT},
   [string]$Password = $null,
   [string]$RemoteRoot = '/home/speeuvmq/office_app',
@@ -44,6 +44,9 @@ if (Test-Path $deployConfigPath) {
 }
 # Fall back to config-loaded password if param was not explicitly passed
 if (-not $Password -and $script:Password) { $Password = $script:Password }
+# Fall back to environment variable if Server is still null
+if (-not $Server -and $env:SSH_HOST) { $Server = "speeuvmq@$($env:SSH_HOST)" }
+if (-not $Server) { throw "No SSH server configured. Set SSH_SERVER in deploy.env or pass -Server parameter." }
 
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $clientDir = Join-Path $root 'client'

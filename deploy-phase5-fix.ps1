@@ -13,7 +13,15 @@ Write-Host "Target server: PostgreSQL 10.23 (EXECUTE PROCEDURE syntax enforced)"
 Write-Host ""
 
 # Connection config
-$SERVER   = "[REDACTED]"
+
+$envFile = Join-Path $PSScriptRoot "deploy.env"
+Get-Content $envFile | ForEach-Object {
+    if ($_ -match "^([^#=]+)=(.*)$") {
+        $env:$($Matches[1].Trim()) = $Matches[2].Trim()
+    }
+}
+
+$SERVER   = $env:SSH_HOST
 $PORT     = "${SSH_PORT}"
 $RUSER    = "speeuvmq"
 $PASSWORD = "[REDACTED]"

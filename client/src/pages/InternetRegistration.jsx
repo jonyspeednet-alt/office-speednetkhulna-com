@@ -82,7 +82,7 @@ const InternetRegistration = () => {
       branchCode === 'goll' || branchCode === 'boyr' || branchName.includes('gollamari') || branchName.includes('boyra');
 
     if (isCorporateOrShonadanga) return localUserIdPart ? `${localUserIdPart}321` : '';
-    if (isGollamariOrBoyra) return '123456';
+    if (isGollamariOrBoyra) return '';
     return '';
   })();
 

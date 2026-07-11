@@ -3,7 +3,14 @@
 
 $ErrorActionPreference = "Stop"
 
-$SSH_HOST = "[REDACTED]"
+$envFile = Join-Path $PSScriptRoot "deploy.env"
+Get-Content $envFile | ForEach-Object {
+    if ($_ -match "^([^#=]+)=(.*)$") {
+        $env:$($Matches[1].Trim()) = $Matches[2].Trim()
+    }
+}
+
+$SSH_HOST = $env:SSH_HOST
 $SSH_PORT = "${SSH_PORT}"
 $SSH_USER = "speeuvmq"
 $SSH_PASS = "[REDACTED]"
