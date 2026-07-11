@@ -98,3 +98,42 @@ ops/deploy.env
 # Root deploy secrets
 /deploy.env
 /deploy.env.local
+
+# User uploads (never commit)
+uploads/
+
+# Binary executables
+*.exe
+ops/*.exe
+
+# Backup files
+*.backup
+*.bak
+*.orig
+
+# Temp/junk files
+=
+*.tmp
+*.txt
+!README.md
+!QUICK_START_GUIDE.md
+!TROUBLESHOOTING.md
+
+# Test spreadsheets
+*.xlsx
+
+# One-off scripts (keep deploy_all_full.* only)
+run_*.js
+debug_*.js
+test_*.js
+investigate_*.js
+scratch_*.js
+check_*.bat
+count_*.bat
+find_*.bat
+list_*.bat
+run_*.ps1
+deploy-phase*.ps1
+verify-phase*.ps1
+run_*.bat
+tunnel.bat
