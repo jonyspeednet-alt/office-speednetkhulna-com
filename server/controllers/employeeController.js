@@ -95,7 +95,7 @@ const getEmployeeById = async (req, res) => {
     const { id: currentUserId } = req.user;
     const targetUserId = parseInt(id, 10);
     if (targetUserId !== currentUserId && !canEditAnyProfile(req.user)) return res.status(403).json({ message: 'Unauthorized' });
-    const result = await pool.query('SELECT * FROM users WHERE id = $1', [id]);
+    const result = await pool.query('SELECT id, employee_id, full_name, designation, email, role, department, status, phone, blood_group, profile_pic, token_version FROM users WHERE id = $1', [id]);
     if (result.rows.length === 0) return res.status(404).json({ message: 'User not found' });
     const user = result.rows[0];
     delete user.password;
@@ -113,7 +113,7 @@ const updateEmployee = async (req, res) => {
     const targetUserId = parseInt(id, 10);
     const hasOverrideEdit = canEditAnyProfile(req.user);
     if (targetUserId !== currentUserId && !hasOverrideEdit) return res.status(403).json({ message: 'Unauthorized' });
-    const currentDataRes = await pool.query('SELECT * FROM users WHERE id = $1', [id]);
+    const currentDataRes = await pool.query('SELECT id, employee_id, full_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, joining_date, password, role, role_id, department, can_take_action, profile_pic, status, token_version FROM users WHERE id = $1', [id]);
     if (currentDataRes.rows.length === 0) return res.status(404).json({ message: 'User not found' });
     const currentUserData = currentDataRes.rows[0];
     let { full_name, designation, email, phone, joining_date, password, role, department, emergency_phone, nid_number, blood_group, present_address, permanent_address, status } = req.body;
@@ -166,7 +166,10 @@ const updateEmployee = async (req, res) => {
       const updatedStatus = status || 'Active';
       const roleIdRes = await pool.query('SELECT id FROM roles WHERE LOWER(name) = LOWER($1) LIMIT 1', [role || 'Staff']);
       const role_id = roleIdRes.rows[0]?.id || currentUserData.role_id || null;
-      query = 'UPDATE users SET full_name=$1, designation=$2, email=$3, phone=$4, joining_date=$5::date, password=$6, role=$7, role_id=$8, department=$9, can_take_action=$10, profile_pic=$11, emergency_phone=$12, nid_number=$13, nid_pic=$14, blood_group=$15, present_address=$16, permanent_address=$17, status=$18 WHERE id=$19';
+      // Increment token_version when admin changes password to invalidate old tokens
+      const passwordChanged = password && password.trim() !== '';
+      const tokenVersionInc = passwordChanged ? ', token_version = COALESCE(token_version, 0) + 1' : '';
+      query = `UPDATE users SET full_name=$1, designation=$2, email=$3, phone=$4, joining_date=$5::date, password=$6, role=$7, role_id=$8, department=$9, can_take_action=$10, profile_pic=$11, emergency_phone=$12, nid_number=$13, nid_pic=$14, blood_group=$15, present_address=$16, permanent_address=$17, status=$18${tokenVersionInc} WHERE id=$19`;
       values = [full_name, designation, email, phone, joining_date, newPassword, role, role_id, department, can_take_action, profile_pic, emergency_phone, nid_number, nid_pic, blood_group, present_address, permanent_address, updatedStatus, id];
     } else {
       query = 'UPDATE users SET password=$1 WHERE id=$2';
