@@ -632,3 +632,50 @@
     width: 100%;
   }
 }
+
+/* Print / PDF styles */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #partner-report-printable,
+  #partner-report-printable * {
+    visibility: visible;
+  }
+  #partner-report-printable {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    padding: 20px;
+    background: #fff;
+  }
+  .pr-detail-panel {
+    position: static !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: auto !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+  .pr-detail-overlay {
+    display: none !important;
+  }
+  .pr-btn,
+  button[onclick*="print"],
+  button[onclick*="Save"] {
+    display: none !important;
+  }
+  .pr-table {
+    font-size: 0.7rem !important;
+  }
+  .pr-table th,
+  .pr-table td {
+    padding: 6px 8px !important;
+  }
+  @page {
+    margin: 10mm;
+    landscape: true;
+  }
+}
