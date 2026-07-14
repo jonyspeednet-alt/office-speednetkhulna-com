@@ -631,6 +631,74 @@ const PartnerReport = () => {
                   </div>
                 </div>
 
+                {/* 12-Month Raw Data: Bandwidth + Billing */}
+                {detailData.monthly_history && detailData.monthly_history.length > 0 && (
+                  <div className="pr-table-card" style={{ marginTop: 20 }}>
+                    <div className="pr-table-header">
+                      <h5><i className="fas fa-table" /> 12-Month Bandwidth & Billing Overview</h5>
+                    </div>
+                    <div className="pr-table-scroll" style={{ overflowX: 'auto' }}>
+                      <table className="pr-table" style={{ minWidth: 1050, fontSize: '0.78rem' }}>
+                        <thead>
+                          <tr>
+                            <th rowSpan="2" style={{ position: 'sticky', left: 0, background: '#f8fafc', zIndex: 2 }}>Month</th>
+                            <th colSpan="7" style={{ textAlign: 'center', background: '#f0f4ff', borderBottom: '2px solid #4318ff' }}>Bandwidth Allocation (Mbps)</th>
+                            <th rowSpan="2" style={{ background: '#f0f4ff', borderBottom: '2px solid #4318ff' }}>BW Total</th>
+                            <th colSpan="2" style={{ textAlign: 'center', background: '#f0fdf4', borderBottom: '2px solid #059669' }}>Billing (৳)</th>
+                          </tr>
+                          <tr>
+                            <th style={{ color: '#4318ff' }}>IIG</th>
+                            <th style={{ color: '#05cd99' }}>BDIX</th>
+                            <th style={{ color: '#ffb547' }}>GGC</th>
+                            <th style={{ color: '#0dcaf0' }}>FNA</th>
+                            <th style={{ color: '#e31a1a' }}>CDN</th>
+                            <th style={{ color: '#6c757d' }}>Other</th>
+                            <th style={{ color: '#000' }}>NTTN</th>
+                            <th style={{ color: '#7c3aed' }}>Projected</th>
+                            <th style={{ color: '#059669' }}>Paid</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {detailData.monthly_history.slice().reverse().map((row) => {
+                            const [y, m] = row.month.split('-');
+                            const monthLabel = new Date(y, m - 1).toLocaleString('en', { month: 'short', year: 'numeric' });
+                            return (
+                              <tr key={row.month}>
+                                <td style={{ fontWeight: 600, whiteSpace: 'nowrap', position: 'sticky', left: 0, background: '#fff', zIndex: 1 }}>{monthLabel}</td>
+                                <td style={{ textAlign: 'right' }}>{row.iig}</td>
+                                <td style={{ textAlign: 'right' }}>{row.bdix}</td>
+                                <td style={{ textAlign: 'right' }}>{row.ggc}</td>
+                                <td style={{ textAlign: 'right' }}>{row.fna}</td>
+                                <td style={{ textAlign: 'right' }}>{row.cdn}</td>
+                                <td style={{ textAlign: 'right' }}>{row.bcdn}</td>
+                                <td style={{ textAlign: 'right' }}>{row.nttn}</td>
+                                <td style={{ textAlign: 'right', fontWeight: 700 }}>{row.bw_total}</td>
+                                <td style={{ textAlign: 'right', fontWeight: 600, color: '#7c3aed' }}>৳{Number(row.projected).toLocaleString()}</td>
+                                <td style={{ textAlign: 'right', fontWeight: 600, color: '#059669' }}>৳{Number(row.paid).toLocaleString()}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                        <tfoot>
+                          <tr style={{ background: '#f8fafc', fontWeight: 700 }}>
+                            <td style={{ position: 'sticky', left: 0, background: '#f8fafc', zIndex: 1 }}>Total</td>
+                            <td style={{ textAlign: 'right' }}>{detailData.monthly_history.reduce((s, r) => s + r.iig, 0)}</td>
+                            <td style={{ textAlign: 'right' }}>{detailData.monthly_history.reduce((s, r) => s + r.bdix, 0)}</td>
+                            <td style={{ textAlign: 'right' }}>{detailData.monthly_history.reduce((s, r) => s + r.ggc, 0)}</td>
+                            <td style={{ textAlign: 'right' }}>{detailData.monthly_history.reduce((s, r) => s + r.fna, 0)}</td>
+                            <td style={{ textAlign: 'right' }}>{detailData.monthly_history.reduce((s, r) => s + r.cdn, 0)}</td>
+                            <td style={{ textAlign: 'right' }}>{detailData.monthly_history.reduce((s, r) => s + r.bcdn, 0)}</td>
+                            <td style={{ textAlign: 'right' }}>{detailData.monthly_history.reduce((s, r) => s + r.nttn, 0)}</td>
+                            <td style={{ textAlign: 'right' }}>{detailData.monthly_history.reduce((s, r) => s + r.bw_total, 0)}</td>
+                            <td style={{ textAlign: 'right', color: '#7c3aed' }}>৳{detailData.monthly_history.reduce((s, r) => s + Number(r.projected), 0).toLocaleString()}</td>
+                            <td style={{ textAlign: 'right', color: '#059669' }}>৳{detailData.monthly_history.reduce((s, r) => s + Number(r.paid), 0).toLocaleString()}</td>
+                          </tr>
+                        </tfoot>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
                 {/* Recent Transactions */}
                 <div className="pr-table-card" style={{ marginTop: 20 }}>
                   <div className="pr-table-header">
