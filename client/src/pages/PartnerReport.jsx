@@ -531,10 +531,43 @@ const PartnerReport = () => {
                   </div>
                 </div>
 
-                {/* Bandwidth Breakdown + Trend */}
+                {/* 12-Month Bandwidth Trend */}
+                <div className="pr-chart-card" style={{ marginBottom: 20 }}>
+                  <h5><i className="fas fa-chart-line" /> 12-Month Bandwidth Allocation Trend</h5>
+                  <div className="pr-chart-container" style={{ height: 280 }}>
+                    {detailData.bw_history && detailData.bw_history.length > 0 && (
+                      <Line
+                        data={{
+                          labels: detailData.bw_history.map((h) => {
+                            const [y, m] = h.month.split('-');
+                            return new Date(y, m - 1).toLocaleString('en', { month: 'short', year: '2-digit' });
+                          }),
+                          datasets: [
+                            { label: 'IIG', data: detailData.bw_history.map((h) => h.iig), borderColor: '#4318ff', backgroundColor: 'rgba(67,24,255,0.06)', fill: true, tension: 0.4, pointRadius: 2, borderWidth: 2 },
+                            { label: 'BDIX', data: detailData.bw_history.map((h) => h.bdix), borderColor: '#05cd99', backgroundColor: 'rgba(5,205,153,0.06)', fill: true, tension: 0.4, pointRadius: 2, borderWidth: 2 },
+                            { label: 'GGC', data: detailData.bw_history.map((h) => h.ggc), borderColor: '#ffb547', backgroundColor: 'rgba(255,181,71,0.06)', fill: true, tension: 0.4, pointRadius: 2, borderWidth: 2 },
+                            { label: 'FNA', data: detailData.bw_history.map((h) => h.fna), borderColor: '#0dcaf0', backgroundColor: 'rgba(13,202,240,0.06)', fill: true, tension: 0.4, pointRadius: 2, borderWidth: 2 },
+                            { label: 'CDN', data: detailData.bw_history.map((h) => h.cdn), borderColor: '#e31a1a', backgroundColor: 'rgba(227,26,26,0.06)', fill: true, tension: 0.4, pointRadius: 2, borderWidth: 2 },
+                            { label: 'Other', data: detailData.bw_history.map((h) => h.bcdn), borderColor: '#6c757d', backgroundColor: 'rgba(108,117,125,0.06)', fill: true, tension: 0.4, pointRadius: 2, borderWidth: 2 },
+                            { label: 'NTTN', data: detailData.bw_history.map((h) => h.nttn), borderColor: '#000000', backgroundColor: 'rgba(0,0,0,0.04)', fill: true, tension: 0.4, pointRadius: 2, borderWidth: 2 },
+                          ],
+                        }}
+                        options={{
+                          responsive: true,
+                          maintainAspectRatio: false,
+                          interaction: { mode: 'index', intersect: false },
+                          plugins: { legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10 } } } },
+                          scales: { y: { beginAtZero: true, grid: { borderDash: [2, 2] } }, x: { grid: { display: false } } },
+                        }}
+                      />
+                    )}
+                  </div>
+                </div>
+
+                {/* Bandwidth Breakdown + Billing Trend */}
                 <div className="pr-charts-grid" style={{ gridTemplateColumns: '1fr 2fr' }}>
                   <div className="pr-chart-card">
-                    <h5><i className="fas fa-chart-bar" /> Bandwidth Allocation</h5>
+                    <h5><i className="fas fa-chart-bar" /> Current Bandwidth</h5>
                     <div className="pr-chart-container" style={{ height: 220 }}>
                       <Bar
                         data={{
