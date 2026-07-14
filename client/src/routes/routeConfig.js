@@ -35,5 +35,6 @@ export const protectedRouteConfig = [
   { path: '/internet-registration/free-ids', key: 'FreeInternetIds' },
   { path: '/internet-registration', key: 'InternetRegistration' },
   { path: '/create-po', key: 'CreatePO' },
-  { path: '/view-pos', key: 'ViewPOs' }
+  { path: '/view-pos', key: 'ViewPOs' },
+  { path: '/partner-report', key: 'PartnerReport' },
 ];

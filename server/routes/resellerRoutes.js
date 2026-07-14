@@ -39,6 +39,9 @@ router.post('/invoice/:resellerId/send-email', requirePermission('billing.invoic
 router.post('/resellers/:id/rate-change', requirePermission('reseller.profile'), controller.changeResellerRate);
 router.get('/resellers/:id/rate-change-logs', requireAnyPermission(['reseller.profile', 'billing.logs.view']), controller.getResellerRateChangeLogs);
 
+router.get('/partner-report', requirePermission('billing.monthly_summary.view'), controller.getPartnerReport);
+router.get('/partner-report/trends', requirePermission('billing.monthly_summary.view'), controller.getPartnerTrends);
+
 module.exports = router;
 
 
