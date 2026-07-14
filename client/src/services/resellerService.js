@@ -59,5 +59,6 @@ export const finalizeInvoice = async (resellerId, payload) => (await apiClient.p
 
 export const getPartnerReport = async (params = {}) => (await apiClient.get('/api/resellers/partner-report', { params, timeout: 60000 })).data;
 export const getPartnerTrends = async (params = {}) => (await apiClient.get('/api/resellers/partner-report/trends', { params, timeout: 60000 })).data;
+export const getPartnerDetailReport = async (id, params = {}) => (await apiClient.get(`/api/resellers/partner-report/${id}`, { params, timeout: 60000 })).data;
 
 
