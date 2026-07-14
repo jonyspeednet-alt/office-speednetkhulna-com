@@ -34,7 +34,7 @@ const Employees = () => {
   const [showModal, setShowModal] = useState(false);
   const [qrEmployee, setQrEmployee] = useState(null);
   const [generatedId, setGeneratedId] = useState(t('employees.generating'));
-  const [formData, setFormData] = useState({ role: 'Staff', blood_group: '', emergency_phone: '', present_address: '', permanent_address: '', nid_number: '' });
+  const [formData, setFormData] = useState({ role: 'Staff', blood_group: '', emergency_phone: '', present_address: '', permanent_address: '', nid_number: '', password: '' });
 
   const { data: departments = [] } = useQuery({ queryKey: ['departments'], queryFn: getDepartments });
 
@@ -321,6 +321,10 @@ const Employees = () => {
               <div className="col-md-6">
                 <label className="emp-form-label">{t('employees.phone')}</label>
                 <input type="text" name="phone" className="emp-form-input" onChange={handleInputChange} required />
+              </div>
+              <div className="col-md-6">
+                <label className="emp-form-label">পাসওয়ার্ড</label>
+                <input type="password" name="password" className="emp-form-input" onChange={handleInputChange} required />
               </div>
               <div className="col-12 mt-2"><div className="emp-form-section">{t('employees.sectionOfficial')}</div></div>
               <div className="col-md-4">
