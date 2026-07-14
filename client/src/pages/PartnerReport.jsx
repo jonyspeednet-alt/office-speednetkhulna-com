@@ -502,138 +502,39 @@ const PartnerReport = () => {
             {detailError && <div style={{ padding: 40, textAlign: 'center', color: '#dc2626' }}>{detailError}</div>}
 
             {detailData && !detailLoading && (
-              <div className="pr-detail-body">
-                {/* Current Month Billing */}
-                <div className="pr-summary-grid" style={{ marginBottom: 20 }}>
-                  <div className="pr-stat-card green">
-                    <div className="pr-stat-icon green"><i className="fas fa-file-invoice-dollar" /></div>
-                    <div className="pr-stat-value">৳{money(detailData.current_billing.projected)}</div>
-                    <div className="pr-stat-label">{detailData.current_billing.month} — Projected Bill</div>
-                  </div>
-                  <div className="pr-stat-card blue">
-                    <div className="pr-stat-icon blue"><i className="fas fa-hand-holding-dollar" /></div>
-                    <div className="pr-stat-value">৳{money(detailData.current_billing.paid)}</div>
-                    <div className="pr-stat-label">Paid This Month</div>
-                  </div>
-                  <div className="pr-stat-card red">
-                    <div className="pr-stat-icon red"><i className="fas fa-exclamation-circle" /></div>
-                    <div className="pr-stat-value">৳{money(detailData.current_billing.due)}</div>
-                    <div className="pr-stat-label">Current Due</div>
-                    {detailData.current_billing.prev_due > 0 && (
-                      <div className="pr-stat-sub">Previous Due: ৳{money(detailData.current_billing.prev_due)}</div>
-                    )}
-                  </div>
-                  <div className="pr-stat-card violet">
-                    <div className="pr-stat-icon violet"><i className="fas fa-network-wired" /></div>
-                    <div className="pr-stat-value">{detailData.profile.bandwidth.total} <span style={{ fontSize: '0.7rem', color: '#94a3b8' }}>Mbps</span></div>
-                    <div className="pr-stat-label">Total Bandwidth</div>
-                    <div className="pr-stat-sub">NTTN: {detailData.profile.bandwidth.nttn} Mbps</div>
-                  </div>
-                </div>
-
-                {/* 12-Month Bandwidth Trend */}
-                <div className="pr-chart-card" style={{ marginBottom: 20 }}>
-                  <h5><i className="fas fa-chart-line" /> 12-Month Bandwidth Allocation Trend</h5>
-                  <div className="pr-chart-container" style={{ height: 280 }}>
-                    {detailData.bw_history && detailData.bw_history.length > 0 && (
-                      <Line
-                        data={{
-                          labels: detailData.bw_history.map((h) => {
-                            const [y, m] = h.month.split('-');
-                            return new Date(y, m - 1).toLocaleString('en', { month: 'short', year: '2-digit' });
-                          }),
-                          datasets: [
-                            { label: 'IIG', data: detailData.bw_history.map((h) => h.iig), borderColor: '#4318ff', backgroundColor: 'rgba(67,24,255,0.06)', fill: true, tension: 0.4, pointRadius: 2, borderWidth: 2 },
-                            { label: 'BDIX', data: detailData.bw_history.map((h) => h.bdix), borderColor: '#05cd99', backgroundColor: 'rgba(5,205,153,0.06)', fill: true, tension: 0.4, pointRadius: 2, borderWidth: 2 },
-                            { label: 'GGC', data: detailData.bw_history.map((h) => h.ggc), borderColor: '#ffb547', backgroundColor: 'rgba(255,181,71,0.06)', fill: true, tension: 0.4, pointRadius: 2, borderWidth: 2 },
-                            { label: 'FNA', data: detailData.bw_history.map((h) => h.fna), borderColor: '#0dcaf0', backgroundColor: 'rgba(13,202,240,0.06)', fill: true, tension: 0.4, pointRadius: 2, borderWidth: 2 },
-                            { label: 'CDN', data: detailData.bw_history.map((h) => h.cdn), borderColor: '#e31a1a', backgroundColor: 'rgba(227,26,26,0.06)', fill: true, tension: 0.4, pointRadius: 2, borderWidth: 2 },
-                            { label: 'Other', data: detailData.bw_history.map((h) => h.bcdn), borderColor: '#6c757d', backgroundColor: 'rgba(108,117,125,0.06)', fill: true, tension: 0.4, pointRadius: 2, borderWidth: 2 },
-                            { label: 'NTTN', data: detailData.bw_history.map((h) => h.nttn), borderColor: '#000000', backgroundColor: 'rgba(0,0,0,0.04)', fill: true, tension: 0.4, pointRadius: 2, borderWidth: 2 },
-                          ],
-                        }}
-                        options={{
-                          responsive: true,
-                          maintainAspectRatio: false,
-                          interaction: { mode: 'index', intersect: false },
-                          plugins: { legend: { position: 'top', labels: { boxWidth: 10, font: { size: 10 } } } },
-                          scales: { y: { beginAtZero: true, grid: { borderDash: [2, 2] } }, x: { grid: { display: false } } },
-                        }}
-                      />
-                    )}
-                  </div>
-                </div>
-
-                {/* Bandwidth Breakdown + Billing Trend */}
-                <div className="pr-charts-grid" style={{ gridTemplateColumns: '1fr 2fr' }}>
-                  <div className="pr-chart-card">
-                    <h5><i className="fas fa-chart-bar" /> Current Bandwidth</h5>
-                    <div className="pr-chart-container" style={{ height: 220 }}>
-                      <Bar
-                        data={{
-                          labels: ['IIG', 'BDIX', 'GGC', 'FNA', 'CDN', 'Other'],
-                          datasets: [{
-                            data: [
-                              detailData.profile.bandwidth.iig,
-                              detailData.profile.bandwidth.bdix,
-                              detailData.profile.bandwidth.ggc,
-                              detailData.profile.bandwidth.fna,
-                              detailData.profile.bandwidth.cdn,
-                              detailData.profile.bandwidth.bcdn,
-                            ],
-                            backgroundColor: ['#4318ff', '#05cd99', '#ffb547', '#0dcaf0', '#e31a1a', '#6c757d'],
-                            borderRadius: 4,
-                            barPercentage: 0.6,
-                          }],
-                        }}
-                        options={{ responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true }, x: { grid: { display: false } } } }}
-                      />
+              <div className="pr-detail-body" id="partner-report-printable">
+                {/* Partner Header for Print */}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 8 }}>
+                  <div>
+                    <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: '#1e293b' }}>
+                      {detailData.profile.name || detailData.profile.company}
+                    </h4>
+                    <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: 2 }}>
+                      {detailData.profile.partner_type?.replace(/_/g, ' ')} • {detailData.profile.status} • {detailData.profile.connection_type || ''}
                     </div>
                   </div>
-                  <div className="pr-chart-card">
-                    <h5><i className="fas fa-chart-line" /> 12-Month Billing Trend</h5>
-                    <div className="pr-chart-container" style={{ height: 220 }}>
-                      <Line
-                        data={{
-                          labels: detailData.trend.map((t) => {
-                            const [y, m] = t.month.split('-');
-                            return new Date(y, m - 1).toLocaleString('en', { month: 'short', year: '2-digit' });
-                          }),
-                          datasets: [
-                            { label: 'Projected', data: detailData.trend.map((t) => t.projected), borderColor: '#7c3aed', backgroundColor: 'rgba(124,58,237,0.08)', fill: true, tension: 0.4, pointRadius: 3, borderWidth: 2 },
-                            { label: 'Paid', data: detailData.trend.map((t) => t.paid), borderColor: '#059669', backgroundColor: 'rgba(5,150,105,0.08)', fill: true, tension: 0.4, pointRadius: 3, borderWidth: 2 },
-                          ],
-                        }}
-                        options={{ responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'top', labels: { boxWidth: 10, font: { size: 11 } } } }, scales: { y: { beginAtZero: true, grid: { borderDash: [2, 2] } }, x: { grid: { display: false } } } }}
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Rate Card */}
-                <div className="pr-chart-card" style={{ marginTop: 20 }}>
-                  <h5><i className="fas fa-tags" /> Rate Card (Tk/Mbps/Month)</h5>
-                  <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginTop: 12 }}>
-                    {[
-                      { label: 'IIG', rate: detailData.profile.rates.iig, bw: detailData.profile.bandwidth.iig, color: '#4318ff' },
-                      { label: 'BDIX', rate: detailData.profile.rates.bdix, bw: detailData.profile.bandwidth.bdix, color: '#05cd99' },
-                      { label: 'GGC', rate: detailData.profile.rates.ggc, bw: detailData.profile.bandwidth.ggc, color: '#ffb547' },
-                      { label: 'FNA', rate: detailData.profile.rates.fna, bw: detailData.profile.bandwidth.fna, color: '#0dcaf0' },
-                      { label: 'CDN', rate: detailData.profile.rates.cdn, bw: detailData.profile.bandwidth.cdn, color: '#e31a1a' },
-                      { label: 'Other', rate: detailData.profile.rates.bcdn, bw: detailData.profile.bandwidth.bcdn, color: '#6c757d' },
-                    ].filter((r) => r.bw > 0).map((r) => (
-                      <div key={r.label} style={{ background: '#f8fafc', borderRadius: 10, padding: '10px 16px', border: `1px solid ${r.color}22`, minWidth: 120 }}>
-                        <div style={{ fontSize: '0.72rem', fontWeight: 700, color: r.color, textTransform: 'uppercase' }}>{r.label}</div>
-                        <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#1e293b' }}>{r.rate.toLocaleString()} <span style={{ fontSize: '0.65rem', color: '#94a3b8' }}>Tk/Mbps</span></div>
-                        <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>{r.bw} Mbps × {r.rate} = ৳{money(r.bw * r.rate)}/mo</div>
-                      </div>
-                    ))}
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button className="pr-btn pr-btn-outline" onClick={() => window.print()} title="Print / Save PDF">
+                      <i className="fas fa-print" /> Print / PDF
+                    </button>
+                    <button className="pr-btn pr-btn-outline" onClick={() => {
+                      const el = document.getElementById('partner-report-printable');
+                      if (!el) return;
+                      html2canvas(el, { scale: 2, useCORS: true }).then((canvas) => {
+                        const link = document.createElement('a');
+                        link.download = `partner-report-${detailData.profile.name || 'report'}.png`;
+                        link.href = canvas.toDataURL('image/png');
+                        link.click();
+                      });
+                    }} title="Save as Image">
+                      <i className="fas fa-image" /> Save Image
+                    </button>
                   </div>
                 </div>
 
                 {/* 12-Month Raw Data: Bandwidth + Billing */}
                 {detailData.monthly_history && detailData.monthly_history.length > 0 && (
-                  <div className="pr-table-card" style={{ marginTop: 20 }}>
+                  <div className="pr-table-card">
                     <div className="pr-table-header">
                       <h5><i className="fas fa-table" /> 12-Month Bandwidth & Billing Overview</h5>
                     </div>
@@ -698,41 +599,6 @@ const PartnerReport = () => {
                     </div>
                   </div>
                 )}
-
-                {/* Recent Transactions */}
-                <div className="pr-table-card" style={{ marginTop: 20 }}>
-                  <div className="pr-table-header">
-                    <h5><i className="fas fa-clock-rotate-left" /> Recent Transactions</h5>
-                  </div>
-                  <div className="pr-table-scroll">
-                    <table className="pr-table">
-                      <thead>
-                        <tr>
-                          <th>Date</th>
-                          <th>Type</th>
-                          <th>Amount</th>
-                          <th>Description</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {detailData.recent_transactions.length === 0 ? (
-                          <tr><td colSpan="4" style={{ textAlign: 'center', padding: 30, color: '#94a3b8' }}>No transactions yet</td></tr>
-                        ) : detailData.recent_transactions.map((tx) => (
-                          <tr key={tx.id}>
-                            <td style={{ whiteSpace: 'nowrap' }}>{new Date(tx.date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
-                            <td>
-                              <span className={`pr-due-badge ${tx.type === 'payment' ? 'pr-due-zero' : tx.type === 'discount' ? 'pr-due-low' : 'pr-due-high'}`}>
-                                {tx.type}
-                              </span>
-                            </td>
-                            <td className={`pr-money ${tx.type === 'payment' || tx.type === 'discount' ? 'positive' : ''}`}>৳{money(tx.amount)}</td>
-                            <td style={{ color: '#64748b', maxWidth: 250, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tx.desc || '-'}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
               </div>
             )}
           </div>
