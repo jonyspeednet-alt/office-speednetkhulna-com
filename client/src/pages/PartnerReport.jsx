@@ -4,7 +4,7 @@ import { Bar, Line, Doughnut } from 'react-chartjs-2';
 import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, LineElement, PointElement, ArcElement, Tooltip, Legend, Filler } from 'chart.js';
 import html2canvas from 'html2canvas';
 import * as XLSX from 'xlsx';
-import { getPartnerReport, getPartnerTrends } from '../services/resellerService';
+import { getPartnerReport, getPartnerTrends, getPartnerDetailReport } from '../services/resellerService';
 import '../styles/PartnerReport.css';
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, LineElement, PointElement, ArcElement, Tooltip, Legend, Filler);
@@ -38,6 +38,10 @@ const PartnerReport = () => {
   const [partnerType, setPartnerType] = useState('all');
   const [search, setSearch] = useState('');
   const [sortConfig, setSortConfig] = useState({ key: 'projected', dir: 'desc' });
+  const [selectedPartnerId, setSelectedPartnerId] = useState(null);
+  const [detailData, setDetailData] = useState(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState('');
 
   useEffect(() => {
     const load = async () => {
@@ -61,6 +65,27 @@ const PartnerReport = () => {
     };
     load();
   }, [partnerType]);
+
+  const loadPartnerDetail = async (partnerId) => {
+    setSelectedPartnerId(partnerId);
+    setDetailLoading(true);
+    setDetailError('');
+    setDetailData(null);
+    try {
+      const data = await getPartnerDetailReport(partnerId, { months: 12 });
+      setDetailData(data);
+    } catch (err) {
+      setDetailError(err?.response?.data?.message || 'Partner data load failed');
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  const closeDetail = () => {
+    setSelectedPartnerId(null);
+    setDetailData(null);
+    setDetailError('');
+  };
 
   const summary = reportData?.summary;
   const partners = reportData?.partners || [];
@@ -408,7 +433,7 @@ const PartnerReport = () => {
                 {filteredPartners.length === 0 ? (
                   <tr><td colSpan="6" style={{ textAlign: 'center', padding: '40px', color: '#94a3b8' }}>কোনো partner পাওয়া যায়নি</td></tr>
                 ) : filteredPartners.map((p) => (
-                  <tr key={p.id} onClick={() => navigate(`/reseller-profile/${p.id}`)}>
+                  <tr key={p.id} onClick={() => loadPartnerDetail(p.id)} style={{ cursor: 'pointer' }}>
                     <td>
                       <div className="pr-partner-name">{p.name}</div>
                       {p.company && <div className="pr-partner-company">{p.company}</div>}
@@ -439,6 +464,179 @@ const PartnerReport = () => {
           )}
         </div>
       </div>
+
+      {/* Detail Panel Overlay */}
+      {selectedPartnerId && (
+        <div className="pr-detail-overlay" onClick={closeDetail}>
+          <div className="pr-detail-panel" onClick={(e) => e.stopPropagation()}>
+            <div className="pr-detail-header">
+              <div className="d-flex align-items-center gap-3">
+                <button className="pr-btn pr-btn-outline" onClick={closeDetail} style={{ padding: '6px 12px' }}>
+                  <i className="fas fa-arrow-left" />
+                </button>
+                <div>
+                  <h3 style={{ margin: 0, fontWeight: 800 }}>
+                    {detailData?.profile?.name || 'Loading...'}
+                  </h3>
+                  {detailData?.profile && (
+                    <div className="d-flex gap-2 mt-1" style={{ fontSize: '0.8rem', color: '#64748b' }}>
+                      <span>{detailData.profile.company}</span>
+                      <span>|</span>
+                      <span className={`pr-partner-type-badge ${detailData.profile.partner_type === 'channel_partner' ? 'pr-type-channel' : detailData.profile.partner_type === 'mac_partner' ? 'pr-type-mac' : 'pr-type-dist'}`}>
+                        {detailData.profile.partner_type === 'channel_partner' ? 'Channel' : detailData.profile.partner_type === 'mac_partner' ? 'MAC' : 'Distribution'}
+                      </span>
+                      <span>|</span>
+                      <span>{detailData.profile.contact_no}</span>
+                      <span>|</span>
+                      <span>{detailData.profile.pop_location}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+              <button className="pr-btn pr-btn-outline" onClick={() => navigate(`/reseller-profile/${selectedPartnerId}`)} title="Full Profile">
+                <i className="fas fa-external-link-alt" /> Full Profile
+              </button>
+            </div>
+
+            {detailLoading && <div className="pr-loading" style={{ minHeight: 300 }}><div className="pr-spinner" /></div>}
+            {detailError && <div style={{ padding: 40, textAlign: 'center', color: '#dc2626' }}>{detailError}</div>}
+
+            {detailData && !detailLoading && (
+              <div className="pr-detail-body">
+                {/* Current Month Billing */}
+                <div className="pr-summary-grid" style={{ marginBottom: 20 }}>
+                  <div className="pr-stat-card green">
+                    <div className="pr-stat-icon green"><i className="fas fa-file-invoice-dollar" /></div>
+                    <div className="pr-stat-value">৳{money(detailData.current_billing.projected)}</div>
+                    <div className="pr-stat-label">{detailData.current_billing.month} — Projected Bill</div>
+                  </div>
+                  <div className="pr-stat-card blue">
+                    <div className="pr-stat-icon blue"><i className="fas fa-hand-holding-dollar" /></div>
+                    <div className="pr-stat-value">৳{money(detailData.current_billing.paid)}</div>
+                    <div className="pr-stat-label">Paid This Month</div>
+                  </div>
+                  <div className="pr-stat-card red">
+                    <div className="pr-stat-icon red"><i className="fas fa-exclamation-circle" /></div>
+                    <div className="pr-stat-value">৳{money(detailData.current_billing.due)}</div>
+                    <div className="pr-stat-label">Current Due</div>
+                    {detailData.current_billing.prev_due > 0 && (
+                      <div className="pr-stat-sub">Previous Due: ৳{money(detailData.current_billing.prev_due)}</div>
+                    )}
+                  </div>
+                  <div className="pr-stat-card violet">
+                    <div className="pr-stat-icon violet"><i className="fas fa-network-wired" /></div>
+                    <div className="pr-stat-value">{detailData.profile.bandwidth.total} <span style={{ fontSize: '0.7rem', color: '#94a3b8' }}>Mbps</span></div>
+                    <div className="pr-stat-label">Total Bandwidth</div>
+                    <div className="pr-stat-sub">NTTN: {detailData.profile.bandwidth.nttn} Mbps</div>
+                  </div>
+                </div>
+
+                {/* Bandwidth Breakdown + Trend */}
+                <div className="pr-charts-grid" style={{ gridTemplateColumns: '1fr 2fr' }}>
+                  <div className="pr-chart-card">
+                    <h5><i className="fas fa-chart-bar" /> Bandwidth Allocation</h5>
+                    <div className="pr-chart-container" style={{ height: 220 }}>
+                      <Bar
+                        data={{
+                          labels: ['IIG', 'BDIX', 'GGC', 'FNA', 'CDN', 'Other'],
+                          datasets: [{
+                            data: [
+                              detailData.profile.bandwidth.iig,
+                              detailData.profile.bandwidth.bdix,
+                              detailData.profile.bandwidth.ggc,
+                              detailData.profile.bandwidth.fna,
+                              detailData.profile.bandwidth.cdn,
+                              detailData.profile.bandwidth.bcdn,
+                            ],
+                            backgroundColor: ['#4318ff', '#05cd99', '#ffb547', '#0dcaf0', '#e31a1a', '#6c757d'],
+                            borderRadius: 4,
+                            barPercentage: 0.6,
+                          }],
+                        }}
+                        options={{ responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true }, x: { grid: { display: false } } } }}
+                      />
+                    </div>
+                  </div>
+                  <div className="pr-chart-card">
+                    <h5><i className="fas fa-chart-line" /> 12-Month Billing Trend</h5>
+                    <div className="pr-chart-container" style={{ height: 220 }}>
+                      <Line
+                        data={{
+                          labels: detailData.trend.map((t) => {
+                            const [y, m] = t.month.split('-');
+                            return new Date(y, m - 1).toLocaleString('en', { month: 'short', year: '2-digit' });
+                          }),
+                          datasets: [
+                            { label: 'Projected', data: detailData.trend.map((t) => t.projected), borderColor: '#7c3aed', backgroundColor: 'rgba(124,58,237,0.08)', fill: true, tension: 0.4, pointRadius: 3, borderWidth: 2 },
+                            { label: 'Paid', data: detailData.trend.map((t) => t.paid), borderColor: '#059669', backgroundColor: 'rgba(5,150,105,0.08)', fill: true, tension: 0.4, pointRadius: 3, borderWidth: 2 },
+                          ],
+                        }}
+                        options={{ responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'top', labels: { boxWidth: 10, font: { size: 11 } } } }, scales: { y: { beginAtZero: true, grid: { borderDash: [2, 2] } }, x: { grid: { display: false } } } }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Rate Card */}
+                <div className="pr-chart-card" style={{ marginTop: 20 }}>
+                  <h5><i className="fas fa-tags" /> Rate Card (Tk/Mbps/Month)</h5>
+                  <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginTop: 12 }}>
+                    {[
+                      { label: 'IIG', rate: detailData.profile.rates.iig, bw: detailData.profile.bandwidth.iig, color: '#4318ff' },
+                      { label: 'BDIX', rate: detailData.profile.rates.bdix, bw: detailData.profile.bandwidth.bdix, color: '#05cd99' },
+                      { label: 'GGC', rate: detailData.profile.rates.ggc, bw: detailData.profile.bandwidth.ggc, color: '#ffb547' },
+                      { label: 'FNA', rate: detailData.profile.rates.fna, bw: detailData.profile.bandwidth.fna, color: '#0dcaf0' },
+                      { label: 'CDN', rate: detailData.profile.rates.cdn, bw: detailData.profile.bandwidth.cdn, color: '#e31a1a' },
+                      { label: 'Other', rate: detailData.profile.rates.bcdn, bw: detailData.profile.bandwidth.bcdn, color: '#6c757d' },
+                    ].filter((r) => r.bw > 0).map((r) => (
+                      <div key={r.label} style={{ background: '#f8fafc', borderRadius: 10, padding: '10px 16px', border: `1px solid ${r.color}22`, minWidth: 120 }}>
+                        <div style={{ fontSize: '0.72rem', fontWeight: 700, color: r.color, textTransform: 'uppercase' }}>{r.label}</div>
+                        <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#1e293b' }}>{r.rate.toLocaleString()} <span style={{ fontSize: '0.65rem', color: '#94a3b8' }}>Tk/Mbps</span></div>
+                        <div style={{ fontSize: '0.7rem', color: '#94a3b8' }}>{r.bw} Mbps × {r.rate} = ৳{money(r.bw * r.rate)}/mo</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Recent Transactions */}
+                <div className="pr-table-card" style={{ marginTop: 20 }}>
+                  <div className="pr-table-header">
+                    <h5><i className="fas fa-clock-rotate-left" /> Recent Transactions</h5>
+                  </div>
+                  <div className="pr-table-scroll">
+                    <table className="pr-table">
+                      <thead>
+                        <tr>
+                          <th>Date</th>
+                          <th>Type</th>
+                          <th>Amount</th>
+                          <th>Description</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {detailData.recent_transactions.length === 0 ? (
+                          <tr><td colSpan="4" style={{ textAlign: 'center', padding: 30, color: '#94a3b8' }}>No transactions yet</td></tr>
+                        ) : detailData.recent_transactions.map((tx) => (
+                          <tr key={tx.id}>
+                            <td style={{ whiteSpace: 'nowrap' }}>{new Date(tx.date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
+                            <td>
+                              <span className={`pr-due-badge ${tx.type === 'payment' ? 'pr-due-zero' : tx.type === 'discount' ? 'pr-due-low' : 'pr-due-high'}`}>
+                                {tx.type}
+                              </span>
+                            </td>
+                            <td className={`pr-money ${tx.type === 'payment' || tx.type === 'discount' ? 'positive' : ''}`}>৳{money(tx.amount)}</td>
+                            <td style={{ color: '#64748b', maxWidth: 250, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tx.desc || '-'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };
