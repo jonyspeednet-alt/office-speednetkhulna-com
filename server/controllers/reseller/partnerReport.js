@@ -1,5 +1,81 @@
 const pool = require("../../utilities/db");
-const { getDhakaMonthYm, normalizedPartnerTypeSql } = require("./utils");
+const { getDhakaMonthYm, normalizedPartnerTypeSql, normalizeBwType } = require("./utils");
+
+const BW_KEYS = ["iig_bw", "bdix_bw", "ggc_bw", "fna_bw", "cdn_bw", "bcdn_bw", "nttn_capacity"];
+const BW_LABELS = { iig_bw: "iig", bdix_bw: "bdix", ggc_bw: "ggc", fna_bw: "fna", cdn_bw: "cdn", bcdn_bw: "bcdn", nttn_capacity: "nttn" };
+
+function reconstructBwHistory(currentBw, implementedRequests, monthList) {
+  const bw = {};
+  BW_KEYS.forEach((k) => { bw[k] = Number(currentBw[k] || 0); });
+
+  // Sort by implementation_date DESC to walk backwards
+  const sortedDesc = [...implementedRequests].sort((a, b) => {
+    const da = a.implementation_date ? new Date(a.implementation_date).getTime() : 0;
+    const db = b.implementation_date ? new Date(b.implementation_date).getTime() : 0;
+    return db - da;
+  });
+
+  // For each month in reverse, we need to reverse all changes that happened AFTER that month end
+  // monthList is oldest-first: ["2025-08", "2025-09", ..., "2026-07"]
+  // We'll build a map of month → snapshot
+
+  // First: identify month-end boundaries
+  const monthEndDates = monthList.map((ym) => {
+    const [y, m] = ym.split("-").map(Number);
+    return new Date(y, m, 0); // last day of month
+  });
+
+  // Start: reverse all changes that are after the LAST month in our list
+  // (i.e. changes that happened after monthList[-1] month end)
+  const lastMonthEnd = monthEndDates[monthEndDates.length - 1];
+  const changesAfterLastMonth = sortedDesc.filter((r) => {
+    if (!r.implementation_date) return false;
+    const d = new Date(r.implementation_date);
+    return d > lastMonthEnd;
+  });
+
+  // Reverse these to get state at end of last month
+  changesAfterLastMonth.forEach((r) => {
+    const col = normalizeBwType(r.bw_type);
+    const factor = r.change_type === "decrease" ? 1 : -1;
+    bw[col] = Math.max(0, bw[col] + factor * Number(r.amount || 0));
+  });
+
+  // Now walk months from last to first
+  const historyMap = {};
+
+  // Snapshot for end of last month
+  historyMap[monthList[monthList.length - 1]] = { ...bw };
+
+  for (let i = monthList.length - 1; i > 0; i--) {
+    // Reverse changes that happened in monthList[i] (the month we're backing out of)
+    const changesInMonth = sortedDesc.filter((r) => {
+      if (!r.implementation_date) return false;
+      const d = new Date(r.implementation_date);
+      const dYm = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      return dYm === monthList[i];
+    });
+
+    changesInMonth.forEach((r) => {
+      const col = normalizeBwType(r.bw_type);
+      const factor = r.change_type === "decrease" ? 1 : -1;
+      bw[col] = Math.max(0, bw[col] + factor * Number(r.amount || 0));
+    });
+
+    historyMap[monthList[i - 1]] = { ...bw };
+  }
+
+  // Build output array (oldest first)
+  return monthList.map((ym) => {
+    const snap = historyMap[ym] || {};
+    const entry = { month: ym };
+    BW_KEYS.forEach((k) => {
+      entry[BW_LABELS[k]] = Number(snap[k] || 0);
+    });
+    entry.total = BW_KEYS.reduce((s, k) => s + Number(snap[k] || 0), 0);
+    return entry;
+  });
+}
 
 const getPartnerReport = async (req, res) => {
   try {
@@ -450,6 +526,28 @@ const getPartnerDetailReport = async (req, res) => {
       [id]
     );
 
+    // 5. 12-month bandwidth allocation history (reconstructed from bandwidth_requests)
+    const bwRequestsResult = await pool.query(
+      `SELECT bw_type, change_type, amount, implementation_date
+       FROM bandwidth_requests
+       WHERE reseller_id = $1
+         AND COALESCE(admin_status, 'pending') = 'approved'
+         AND COALESCE(engineer_status, 'pending') = 'implemented'
+         AND implementation_date IS NOT NULL
+       ORDER BY implementation_date ASC`,
+      [id]
+    );
+    const currentBw = {
+      iig_bw: profile.iig_bw,
+      bdix_bw: profile.bdix_bw,
+      ggc_bw: profile.ggc_bw,
+      fna_bw: profile.fna_bw,
+      cdn_bw: profile.cdn_bw,
+      bcdn_bw: profile.bcdn_bw,
+      nttn_capacity: profile.nttn_capacity,
+    };
+    const bwHistory = reconstructBwHistory(currentBw, bwRequestsResult.rows, monthList);
+
     res.json({
       profile: {
         id: profile.id,
@@ -499,6 +597,7 @@ const getPartnerDetailReport = async (req, res) => {
         })),
       },
       trend,
+      bw_history: bwHistory,
       recent_transactions: recentLogsResult.rows.map((l) => ({
         id: l.id,
         type: l.log_type,
