@@ -10,7 +10,7 @@ const getPartnerReport = async (req, res) => {
     const params = [activeStatus];
 
     if (partner_type && partner_type !== "all") {
-      whereClause += ` AND ${normalizedPartnerTypeSql()} = $2`;
+      whereClause += ` AND ${normalizedPartnerTypeSql("resellers.partner_type")} = $2`;
       params.push(partner_type);
     }
 
@@ -55,7 +55,7 @@ const getPartnerReport = async (req, res) => {
     let dueParams = [currentMonthDate];
     let dueQuery = `SELECT id, fn_reseller_previous_due(id, $1::date) AS prev_due FROM resellers`;
     if (partner_type && partner_type !== "all") {
-      dueQuery += ` WHERE ${normalizedPartnerTypeSql()} = $2`;
+      dueQuery += ` WHERE ${normalizedPartnerTypeSql("resellers.partner_type")} = $2`;
       dueParams.push(partner_type);
     } else if (activeStatus) {
       dueQuery += ` WHERE status = $2`;
@@ -241,12 +241,12 @@ const getPartnerTrends = async (req, res) => {
     let bwWhere = `WHERE status = 'active'`;
     const bwParams = [];
     if (partner_type && partner_type !== "all") {
-      bwWhere += ` AND ${normalizedPartnerTypeSql()} = $1`;
+      bwWhere += ` AND ${normalizedPartnerTypeSql("resellers.partner_type")} = $1`;
       bwParams.push(partner_type);
     }
 
     const bwResult = await pool.query(
-      `SELECT ${normalizedPartnerTypeSql()} AS ptype,
+      `SELECT ${normalizedPartnerTypeSql("resellers.partner_type")} AS ptype,
               SUM(COALESCE(iig_bw, 0)) AS iig,
               SUM(COALESCE(bdix_bw, 0)) AS bdix,
               SUM(COALESCE(ggc_bw, 0)) AS ggc,
@@ -263,7 +263,7 @@ const getPartnerTrends = async (req, res) => {
     let partnerTypeWhere = `WHERE status = 'active'`;
     const ptParams = [];
     if (partner_type && partner_type !== "all") {
-      partnerTypeWhere += ` AND ${normalizedPartnerTypeSql()} = $1`;
+      partnerTypeWhere += ` AND ${normalizedPartnerTypeSql("r.partner_type")} = $1`;
       ptParams.push(partner_type);
     }
 

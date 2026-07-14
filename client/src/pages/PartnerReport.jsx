@@ -34,6 +34,7 @@ const PartnerReport = () => {
   const [reportData, setReportData] = useState(null);
   const [trendData, setTrendData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [partnerType, setPartnerType] = useState('all');
   const [search, setSearch] = useState('');
   const [sortConfig, setSortConfig] = useState({ key: 'projected', dir: 'desc' });
@@ -41,6 +42,7 @@ const PartnerReport = () => {
   useEffect(() => {
     const load = async () => {
       setLoading(true);
+      setError('');
       try {
         const params = partnerType !== 'all' ? { partner_type: partnerType } : {};
         const [report, trends] = await Promise.all([
@@ -50,7 +52,9 @@ const PartnerReport = () => {
         setReportData(report);
         setTrendData(trends);
       } catch (err) {
+        const msg = err?.response?.data?.message || err?.message || 'ডাটা লোড করতে সমস্যা হয়েছে';
         console.error('Failed to load partner report:', err);
+        setError(msg);
       } finally {
         setLoading(false);
       }
@@ -219,6 +223,30 @@ const PartnerReport = () => {
     return (
       <div className="partner-report-page">
         <div className="pr-loading"><div className="pr-spinner" /></div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="partner-report-page">
+        <div className="pr-header">
+          <div className="pr-header-brand">
+            <div className="pr-title-icon"><i className="fas fa-chart-pie" /></div>
+            <div>
+              <h2>Partner Analytics Dashboard</h2>
+              <p>ব্যান্ডউইথ, বিলিং ও কালেকশন রিপোর্ট</p>
+            </div>
+          </div>
+        </div>
+        <div className="pr-empty" style={{ background: '#fff', borderRadius: 14, padding: '60px 20px', marginTop: 24 }}>
+          <i className="fas fa-exclamation-triangle" style={{ color: '#f59e0b' }} />
+          <h4 style={{ color: '#1e293b', marginTop: 12 }}>ডাটা লোড করতে সমস্যা</h4>
+          <p style={{ color: '#64748b', marginTop: 8 }}>{error}</p>
+          <button className="pr-btn pr-btn-primary" style={{ marginTop: 16 }} onClick={() => window.location.reload()}>
+            <i className="fas fa-refresh me-1" /> পুনরায় চেষ্টা করুন
+          </button>
+        </div>
       </div>
     );
   }
