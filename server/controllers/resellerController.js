@@ -11,7 +11,7 @@ const { getPartnerSheetList, ingestPartnerSheetWebhook } = require("./reseller/s
 const { changeResellerRate, getResellerRateChangeLogs } = require("./reseller/rateChange");
 const { initialize } = require("./reseller/dbSetup");
 const { getDhakaMonthYm, parseAmount } = require("./reseller/utils");
-const { getPartnerReport, getPartnerTrends, getPartnerDetailReport } = require("./reseller/partnerReport");
+const { getPartnerReport, getPartnerTrends, getPartnerDetailReport, getPartnerLifetimeReport } = require("./reseller/partnerReport");
 
 const runFinalize = async (req, res) => {
     try {
@@ -144,5 +144,6 @@ module.exports = {
     getPartnerReport,
     getPartnerTrends,
     getPartnerDetailReport,
+    getPartnerLifetimeReport,
     initialize,
 };
