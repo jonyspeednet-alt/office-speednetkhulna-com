@@ -520,11 +520,19 @@ const PartnerReport = () => {
                     <button className="pr-btn pr-btn-outline" onClick={() => {
                       const el = document.getElementById('partner-report-printable');
                       if (!el) return;
-                      html2canvas(el, { scale: 2, useCORS: true }).then((canvas) => {
+                      const panel = el.closest('.pr-detail-panel');
+                      const origOverflow = panel ? panel.style.overflow : '';
+                      const origHeight = panel ? panel.style.height : '';
+                      if (panel) { panel.style.overflow = 'visible'; panel.style.height = 'auto'; }
+                      el.style.width = '100%';
+                      html2canvas(el, { scale: 2, useCORS: true, backgroundColor: '#ffffff', scrollY: 0, windowWidth: el.scrollWidth, windowHeight: el.scrollHeight }).then((canvas) => {
+                        if (panel) { panel.style.overflow = origOverflow; panel.style.height = origHeight; }
                         const link = document.createElement('a');
                         link.download = `partner-report-${detailData.profile.name || 'report'}.png`;
                         link.href = canvas.toDataURL('image/png');
                         link.click();
+                      }).catch(() => {
+                        if (panel) { panel.style.overflow = origOverflow; panel.style.height = origHeight; }
                       });
                     }} title="Save as Image">
                       <i className="fas fa-image" /> Save Image

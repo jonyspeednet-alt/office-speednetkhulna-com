@@ -597,8 +597,8 @@
 }
 
 .pr-detail-panel {
-  width: 90%;
-  max-width: 960px;
+  width: 95vw;
+  max-width: 1400px;
   height: 100vh;
   background: #f0f4f8;
   overflow-y: auto;
@@ -635,20 +635,26 @@
 
 /* Print / PDF styles */
 @media print {
-  body * {
-    visibility: hidden;
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
   }
-  #partner-report-printable,
-  #partner-report-printable * {
-    visibility: visible;
-  }
-  #partner-report-printable {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100%;
-    padding: 20px;
+  body {
+    margin: 0;
+    padding: 0;
     background: #fff;
+  }
+  .partner-report-page,
+  .pr-header,
+  .pr-filter-bar,
+  .pr-summary-grid,
+  .pr-charts-grid,
+  .pr-table-card,
+  .pr-detail-header,
+  .pr-detail-overlay,
+  .pr-btn,
+  .pr-spinner {
+    display: none !important;
   }
   .pr-detail-panel {
     position: static !important;
@@ -658,24 +664,25 @@
     overflow: visible !important;
     box-shadow: none !important;
     border-radius: 0 !important;
+    background: #fff !important;
   }
-  .pr-detail-overlay {
-    display: none !important;
+  .pr-detail-body {
+    padding: 10px !important;
   }
-  .pr-btn,
-  button[onclick*="print"],
-  button[onclick*="Save"] {
-    display: none !important;
+  #partner-report-printable {
+    width: 100% !important;
+    background: #fff !important;
   }
-  .pr-table {
-    font-size: 0.7rem !important;
+  #partner-report-printable table {
+    font-size: 0.65rem !important;
+    min-width: unset !important;
   }
-  .pr-table th,
-  .pr-table td {
-    padding: 6px 8px !important;
+  #partner-report-printable th,
+  #partner-report-printable td {
+    padding: 4px 6px !important;
   }
   @page {
-    margin: 10mm;
-    landscape: true;
+    size: landscape;
+    margin: 8mm;
   }
 }
