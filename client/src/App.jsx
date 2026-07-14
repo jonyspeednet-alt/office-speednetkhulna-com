@@ -45,6 +45,7 @@ const InternetRegistration = lazy(() => import("./pages/InternetRegistration"));
 const FreeInternetIds = lazy(() => import("./pages/FreeInternetIds"));
 const CreatePO = lazy(() => import("./pages/CreatePO"));
 const ViewPOs = lazy(() => import("./pages/ViewPOs"));
+const PartnerReport = lazy(() => import("./pages/PartnerReport"));
 const EmployeePublicProfile = lazy(() => import("./pages/EmployeePublicProfile"));
 
 const LoadingSpinner = () => (
@@ -103,6 +104,7 @@ const routeComponentByKey = {
   FreeInternetIds,
   CreatePO,
   ViewPOs,
+  PartnerReport,
   UnderConstruction,
 };
 
