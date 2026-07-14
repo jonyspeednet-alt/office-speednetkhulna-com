@@ -57,4 +57,7 @@ export const getResellerRateChangeLogs = async (id) => (await apiClient.get(`/ap
 
 export const finalizeInvoice = async (resellerId, payload) => (await apiClient.post(`/api/resellers/invoice/${resellerId}/finalize`, payload)).data;
 
+export const getPartnerReport = async (params = {}) => (await apiClient.get('/api/resellers/partner-report', { params, timeout: 60000 })).data;
+export const getPartnerTrends = async (params = {}) => (await apiClient.get('/api/resellers/partner-report/trends', { params, timeout: 60000 })).data;
+
 
