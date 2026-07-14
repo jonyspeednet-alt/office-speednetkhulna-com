@@ -22,6 +22,7 @@ import ProfileDetails from "../components/ResellerProfile/ProfileDetails";
 // Tab components
 import BandwidthTab from "../components/ResellerProfile/Tabs/BandwidthTab";
 import StatementTab from "../components/ResellerProfile/Tabs/StatementTab";
+import LifetimeReportTab from "../components/ResellerProfile/Tabs/LifetimeReportTab";
 
 // Channel Partner components
 import UsersTab from "../components/ResellerProfile/ChannelPartner/UsersTab";
@@ -367,6 +368,16 @@ const ResellerProfile = () => {
                     </button>
                   </li>
                 )}
+                {!isChannel && can.can_view_financials && (
+                  <li className="nav-item">
+                    <button
+                      className={`nav-link btn-sm py-1 px-3 ${activeTab === "lifetime_report" ? "active" : ""}`}
+                      onClick={() => switchTab("lifetime_report")}
+                    >
+                      <i className="fas fa-chart-column" style={{ marginRight: 4, fontSize: '0.7rem' }} /> Lifetime Report
+                    </button>
+                  </li>
+                )}
                 </ul>
                 {isChannel && ["cp_collection", "cp_products", "cp_commission"].includes(activeTab) && (
                   <div className="ms-sm-auto align-self-start align-self-sm-center mb-2 mb-sm-0">
@@ -404,6 +415,10 @@ const ResellerProfile = () => {
 
               {activeTab === "statement" && can.can_view_financials && (
                 <StatementTab statementItems={statementItems} />
+              )}
+
+              {activeTab === "lifetime_report" && can.can_view_financials && (
+                <LifetimeReportTab resellerId={id} />
               )}
 
               {activeTab === "cp_profile" && isChannel && (

@@ -61,4 +61,6 @@ export const getPartnerReport = async (params = {}) => (await apiClient.get('/ap
 export const getPartnerTrends = async (params = {}) => (await apiClient.get('/api/resellers/partner-report/trends', { params, timeout: 60000 })).data;
 export const getPartnerDetailReport = async (id, params = {}) => (await apiClient.get(`/api/resellers/partner-report/${id}`, { params, timeout: 60000 })).data;
 
+export const getPartnerLifetimeReport = async (id, params = {}) => (await apiClient.get(`/api/resellers/partner-report/${id}/lifetime`, { params, timeout: 60000 })).data;
+
 
