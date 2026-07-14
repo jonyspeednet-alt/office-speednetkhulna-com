@@ -632,4 +632,180 @@ const getPartnerDetailReport = async (req, res) => {
   }
 };
 
-module.exports = { getPartnerReport, getPartnerTrends, getPartnerDetailReport };
+const getPartnerLifetimeReport = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    // 1. Partner profile + current bandwidth
+    const profileResult = await pool.query(
+      `SELECT id, reseller_name, company_name, partner_type, status,
+              iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, bcdn_bw, nttn_capacity, nttn_type,
+              rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_nttn,
+              joining_date
+       FROM resellers WHERE id = $1`,
+      [id]
+    );
+    if (profileResult.rows.length === 0) {
+      return res.status(404).json({ message: "Partner not found" });
+    }
+    const p = profileResult.rows[0];
+
+    // 2. All implemented bandwidth_requests (lifetime)
+    const bwRequestsResult = await pool.query(
+      `SELECT id, bw_type, change_type, amount, implementation_date::date AS impl_date,
+              requested_effective_date AS req_date, created_at
+       FROM bandwidth_requests
+       WHERE reseller_id = $1
+         AND COALESCE(admin_status, 'pending') = 'approved'
+         AND COALESCE(engineer_status, 'pending') = 'implemented'
+       ORDER BY implementation_date ASC`,
+      [id]
+    );
+
+    // Compute BW summary per type
+    const bwTypes = ["iig", "bdix", "ggc", "fna", "cdn", "bcdn", "nttn"];
+    const bwSummary = {};
+    bwTypes.forEach((t) => { bwSummary[t] = { increase: 0, decrease: 0 }; });
+
+    bwRequestsResult.rows.forEach((r) => {
+      const t = (r.bw_type || "").toLowerCase().replace("_bw", "").replace("capacity", "");
+      if (!bwSummary[t]) return;
+      const amt = Number(r.amount || 0);
+      if (r.change_type === "increase") bwSummary[t].increase += amt;
+      else if (r.change_type === "decrease") bwSummary[t].decrease += amt;
+    });
+
+    const currentBw = {
+      iig: Number(p.iig_bw || 0),
+      bdix: Number(p.bdix_bw || 0),
+      ggc: Number(p.ggc_bw || 0),
+      fna: Number(p.fna_bw || 0),
+      cdn: Number(p.cdn_bw || 0),
+      bcdn: Number(p.bcdn_bw || 0),
+      nttn: Number(p.nttn_capacity || 0),
+    };
+
+    // 3. All monthly_bills (lifetime)
+    const billsResult = await pool.query(
+      `SELECT TO_CHAR(bill_month, 'YYYY-MM') AS ym, amount, adjustment, previous_due
+       FROM monthly_bills WHERE reseller_id = $1
+       ORDER BY bill_month ASC`,
+      [id]
+    );
+
+    // 4. All billing_logs (lifetime)
+    const logsResult = await pool.query(
+      `SELECT log_type, transaction_amount, change_desc, effective_date, created_at
+       FROM billing_logs WHERE reseller_id = $1
+       ORDER BY created_at ASC`,
+      [id]
+    );
+
+    // Compute billing summary
+    let totalBilled = 0;
+    let totalAdjustment = 0;
+    let totalPaid = 0;
+    let totalDiscount = 0;
+    const billsByMonth = {};
+    billsResult.rows.forEach((b) => {
+      const amt = Number(b.amount || 0);
+      const adj = Number(b.adjustment || 0);
+      totalBilled += amt;
+      totalAdjustment += adj;
+      if (!billsByMonth[b.ym]) billsByMonth[b.ym] = { billed: 0, adjustment: 0 };
+      billsByMonth[b.ym].billed += amt;
+      billsByMonth[b.ym].adjustment += adj;
+    });
+
+    logsResult.rows.forEach((l) => {
+      const amt = Number(l.transaction_amount || 0);
+      const t = (l.log_type || "").toLowerCase();
+      if (t === "payment") totalPaid += amt;
+      else if (t === "discount") totalDiscount += amt;
+    });
+
+    // Cumulative due calculation
+    let runningDue = 0;
+    const monthList = Object.keys(billsByMonth).sort();
+    const billingHistory = monthList.map((ym) => {
+      const b = billsByMonth[ym];
+      const projected = b.billed + b.adjustment;
+      // Find payments for this month
+      const monthPayments = logsResult.rows
+        .filter((l) => {
+          const d = l.effective_date || l.created_at;
+          const ly = d ? new Date(d).getFullYear() : 0;
+          const lm = d ? new Date(d).getMonth() + 1 : 0;
+          return `${ly}-${String(lm).padStart(2, "0")}` === ym && (l.log_type || "").toLowerCase() === "payment";
+        })
+        .reduce((s, l) => s + Number(l.transaction_amount || 0), 0);
+      const monthDiscounts = logsResult.rows
+        .filter((l) => {
+          const d = l.effective_date || l.created_at;
+          const ly = d ? new Date(d).getFullYear() : 0;
+          const lm = d ? new Date(d).getMonth() + 1 : 0;
+          return `${ly}-${String(lm).padStart(2, "0")}` === ym && (l.log_type || "").toLowerCase() === "discount";
+        })
+        .reduce((s, l) => s + Number(l.transaction_amount || 0), 0);
+      runningDue += projected - monthPayments - monthDiscounts;
+      return {
+        month: ym,
+        billed: Math.round(b.billed * 100) / 100,
+        adjustment: Math.round(b.adjustment * 100) / 100,
+        paid: Math.round(monthPayments * 100) / 100,
+        discount: Math.round(monthDiscounts * 100) / 100,
+        due: Math.round(Math.max(0, runningDue) * 100) / 100,
+      };
+    });
+
+    res.json({
+      profile: {
+        id: p.id,
+        name: p.reseller_name || p.company_name || "",
+        company: p.company_name || "",
+        partner_type: p.partner_type || "",
+        status: p.status,
+        joining_date: p.joining_date,
+      },
+      current_bandwidth: currentBw,
+      bw_summary: bwTypes.map((t) => ({
+        type: t.toUpperCase().replace("BCDN", "Other"),
+        current: currentBw[t],
+        increase: bwSummary[t].increase,
+        decrease: bwSummary[t].decrease,
+        net_change: bwSummary[t].increase - bwSummary[t].decrease,
+      })),
+      bw_change_log: bwRequestsResult.rows.map((r) => ({
+        id: r.id,
+        bw_type: r.bw_type,
+        change_type: r.change_type,
+        amount: Number(r.amount || 0),
+        impl_date: r.impl_date,
+        req_date: r.req_date,
+      })),
+      billing_summary: {
+        total_billed: Math.round(totalBilled * 100) / 100,
+        total_adjustment: Math.round(totalAdjustment * 100) / 100,
+        total_paid: Math.round(totalPaid * 100) / 100,
+        total_discount: Math.round(totalDiscount * 100) / 100,
+        total_due: Math.round(Math.max(0, runningDue) * 100) / 100,
+        months_count: monthList.length,
+      },
+      billing_history: billingHistory,
+      rates: {
+        iig: Number(p.rate_iig || 0),
+        bdix: Number(p.rate_bdix || 0),
+        ggc: Number(p.rate_ggc || 0),
+        fna: Number(p.rate_fna || 0),
+        cdn: Number(p.rate_cdn || 0),
+        bcdn: Number(p.rate_bcdn || 0),
+        nttn: Number(p.rate_nttn || 0),
+      },
+    });
+  } catch (error) {
+    console.error("getPartnerLifetimeReport error:", error);
+    res.status(500).json({ message: "Internal Server Error" });
+  }
+};
+
+module.exports = { getPartnerReport, getPartnerTrends, getPartnerDetailReport, getPartnerLifetimeReport };
