@@ -548,6 +548,25 @@ const getPartnerDetailReport = async (req, res) => {
     };
     const bwHistory = reconstructBwHistory(currentBw, bwRequestsResult.rows, monthList);
 
+    // 6. Merge trend + bw_history into monthly_history
+    const monthlyHistory = monthList.map((ym, i) => {
+      const t = trend[i] || {};
+      const bw = bwHistory[i] || {};
+      return {
+        month: ym,
+        projected: t.projected || 0,
+        paid: t.paid || 0,
+        iig: bw.iig || 0,
+        bdix: bw.bdix || 0,
+        ggc: bw.ggc || 0,
+        fna: bw.fna || 0,
+        cdn: bw.cdn || 0,
+        bcdn: bw.bcdn || 0,
+        nttn: bw.nttn || 0,
+        bw_total: bw.total || 0,
+      };
+    });
+
     res.json({
       profile: {
         id: profile.id,
@@ -598,6 +617,7 @@ const getPartnerDetailReport = async (req, res) => {
       },
       trend,
       bw_history: bwHistory,
+      monthly_history: monthlyHistory,
       recent_transactions: recentLogsResult.rows.map((l) => ({
         id: l.id,
         type: l.log_type,
