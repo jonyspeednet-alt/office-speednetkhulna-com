@@ -329,4 +329,188 @@ const getPartnerTrends = async (req, res) => {
   }
 };
 
-module.exports = { getPartnerReport, getPartnerTrends };
+const getPartnerDetailReport = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { months } = req.query;
+    const monthCount = Math.min(Math.max(parseInt(months, 10) || 12, 1), 24);
+
+    // 1. Fetch partner profile
+    const profileResult = await pool.query(
+      `SELECT id, reseller_name, company_name, partner_type, status,
+              pop_location, contact_no, connection_type,
+              iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, bcdn_bw, nttn_capacity, nttn_type, nttn_link,
+              rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_nttn,
+              security_deposit, otc_charge, real_ip_count, real_ip_price,
+              next_pay_date, joining_date, created_at
+       FROM resellers WHERE id = $1`,
+      [id]
+    );
+
+    if (profileResult.rows.length === 0) {
+      return res.status(404).json({ message: "Partner not found" });
+    }
+    const profile = profileResult.rows[0];
+
+    // 2. Current month billing
+    const currentMonthYm = getDhakaMonthYm();
+    const currentMonthDate = `${currentMonthYm}-01`;
+
+    const dueResult = await pool.query(
+      `SELECT fn_reseller_previous_due(id, $1::date) AS prev_due FROM resellers WHERE id = $2`,
+      [currentMonthDate, id]
+    );
+    const prevDue = Number(dueResult.rows[0]?.prev_due || 0);
+
+    const billResult = await pool.query(
+      `SELECT amount, adjustment, previous_due FROM monthly_bills WHERE reseller_id = $1 AND bill_month = $2 LIMIT 1`,
+      [id, currentMonthDate]
+    );
+    const bill = billResult.rows[0];
+    let projected = 0;
+    if (bill) {
+      projected = Number(bill.amount || 0) + Number(bill.adjustment || 0);
+    } else {
+      projected =
+        Number(profile.iig_bw || 0) * Number(profile.rate_iig || 0) +
+        Number(profile.bdix_bw || 0) * Number(profile.rate_bdix || 0) +
+        Number(profile.ggc_bw || 0) * Number(profile.rate_ggc || 0) +
+        Number(profile.fna_bw || 0) * Number(profile.rate_fna || 0) +
+        Number(profile.cdn_bw || 0) * Number(profile.rate_cdn || 0) +
+        Number(profile.bcdn_bw || 0) * Number(profile.rate_bcdn || 0) +
+        Number(profile.nttn_capacity || 0) * Number(profile.rate_nttn || 0);
+    }
+
+    const logsResult = await pool.query(
+      `SELECT log_type, transaction_amount, change_desc, effective_date, created_at
+       FROM billing_logs
+       WHERE reseller_id = $1 AND TO_CHAR(COALESCE(effective_date, created_at), 'YYYY-MM') = $2
+       ORDER BY effective_date ASC, created_at ASC`,
+      [id, currentMonthYm]
+    );
+    const paid = logsResult.rows
+      .filter((l) => l.log_type === "payment" || l.log_type === "discount")
+      .reduce((s, l) => s + Number(l.transaction_amount || 0), 0);
+    const currentDue = prevDue + projected - paid;
+
+    // 3. 12-month billing trend
+    const now = new Date();
+    const dhakaOffset = 6 * 60 * 60 * 1000;
+    const dhakaNow = new Date(now.getTime() + dhakaOffset);
+    const currentYear = dhakaNow.getFullYear();
+    const currentMonth = dhakaNow.getMonth();
+
+    const monthList = [];
+    for (let i = monthCount - 1; i >= 0; i--) {
+      const d = new Date(currentYear, currentMonth - i, 1);
+      const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      monthList.push(ym);
+    }
+
+    const monthStart = `${monthList[0]}-01`;
+
+    const trendBillsResult = await pool.query(
+      `SELECT TO_CHAR(bill_month, 'YYYY-MM') AS ym,
+              SUM(amount) AS total_amount, SUM(adjustment) AS total_adjustment
+       FROM monthly_bills WHERE reseller_id = $1 AND bill_month >= $2::date
+       GROUP BY TO_CHAR(bill_month, 'YYYY-MM') ORDER BY ym ASC`,
+      [id, monthStart]
+    );
+    const trendBillsMap = {};
+    trendBillsResult.rows.forEach((r) => { trendBillsMap[r.ym] = r; });
+
+    const trendLogsResult = await pool.query(
+      `SELECT TO_CHAR(COALESCE(effective_date, created_at), 'YYYY-MM') AS ym,
+              SUM(CASE WHEN LOWER(COALESCE(log_type, '')) IN ('payment') THEN transaction_amount ELSE 0 END) AS total_paid,
+              SUM(CASE WHEN LOWER(COALESCE(log_type, '')) = 'discount' THEN transaction_amount ELSE 0 END) AS total_discount
+       FROM billing_logs WHERE reseller_id = $1 AND TO_CHAR(COALESCE(effective_date, created_at), 'YYYY-MM') >= $2
+       GROUP BY TO_CHAR(COALESCE(effective_date, created_at), 'YYYY-MM') ORDER BY ym ASC`,
+      [id, monthList[0]]
+    );
+    const trendLogsMap = {};
+    trendLogsResult.rows.forEach((r) => { trendLogsMap[r.ym] = r; });
+
+    const trend = monthList.map((ym) => {
+      const b = trendBillsMap[ym] || {};
+      const l = trendLogsMap[ym] || {};
+      const proj = Number(b.total_amount || 0) + Number(b.total_adjustment || 0);
+      const p = Number(l.total_paid || 0) + Number(l.total_discount || 0);
+      return {
+        month: ym,
+        projected: Math.round(proj * 100) / 100,
+        paid: Math.round(p * 100) / 100,
+      };
+    });
+
+    // 4. Recent billing transactions (last 20)
+    const recentLogsResult = await pool.query(
+      `SELECT id, log_type, transaction_amount, change_desc, effective_date, created_at
+       FROM billing_logs WHERE reseller_id = $1
+       ORDER BY COALESCE(effective_date, created_at) DESC LIMIT 20`,
+      [id]
+    );
+
+    res.json({
+      profile: {
+        id: profile.id,
+        name: profile.reseller_name || profile.company_name || "",
+        company: profile.company_name || "",
+        partner_type: profile.partner_type || "distribution_partner",
+        status: profile.status,
+        pop_location: profile.pop_location || "",
+        contact_no: profile.contact_no || "",
+        connection_type: profile.connection_type || "",
+        joining_date: profile.joining_date,
+        next_pay_date: profile.next_pay_date,
+        bandwidth: {
+          iig: Number(profile.iig_bw || 0),
+          bdix: Number(profile.bdix_bw || 0),
+          ggc: Number(profile.ggc_bw || 0),
+          fna: Number(profile.fna_bw || 0),
+          cdn: Number(profile.cdn_bw || 0),
+          bcdn: Number(profile.bcdn_bw || 0),
+          nttn: Number(profile.nttn_capacity || 0),
+          nttn_type: profile.nttn_type || "",
+          total:
+            Number(profile.iig_bw || 0) + Number(profile.bdix_bw || 0) + Number(profile.ggc_bw || 0) +
+            Number(profile.fna_bw || 0) + Number(profile.cdn_bw || 0) + Number(profile.bcdn_bw || 0),
+        },
+        rates: {
+          iig: Number(profile.rate_iig || 0),
+          bdix: Number(profile.rate_bdix || 0),
+          ggc: Number(profile.rate_ggc || 0),
+          fna: Number(profile.rate_fna || 0),
+          cdn: Number(profile.rate_cdn || 0),
+          bcdn: Number(profile.rate_bcdn || 0),
+          nttn: Number(profile.rate_nttn || 0),
+        },
+      },
+      current_billing: {
+        month: currentMonthYm,
+        projected: Math.round(projected * 100) / 100,
+        prev_due: Math.round(prevDue * 100) / 100,
+        paid: Math.round(paid * 100) / 100,
+        due: Math.round(Math.max(0, currentDue) * 100) / 100,
+        transactions: logsResult.rows.map((l) => ({
+          type: l.log_type,
+          amount: Number(l.transaction_amount || 0),
+          desc: l.change_desc || "",
+          date: l.effective_date || l.created_at,
+        })),
+      },
+      trend,
+      recent_transactions: recentLogsResult.rows.map((l) => ({
+        id: l.id,
+        type: l.log_type,
+        amount: Number(l.transaction_amount || 0),
+        desc: l.change_desc || "",
+        date: l.effective_date || l.created_at,
+      })),
+    });
+  } catch (error) {
+    console.error("getPartnerDetailReport error:", error);
+    res.status(500).json({ message: "Internal Server Error" });
+  }
+};
+
+module.exports = { getPartnerReport, getPartnerTrends, getPartnerDetailReport };

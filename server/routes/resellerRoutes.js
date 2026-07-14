@@ -41,6 +41,7 @@ router.get('/resellers/:id/rate-change-logs', requireAnyPermission(['reseller.pr
 
 router.get('/partner-report', requirePermission('billing.monthly_summary.view'), controller.getPartnerReport);
 router.get('/partner-report/trends', requirePermission('billing.monthly_summary.view'), controller.getPartnerTrends);
+router.get('/partner-report/:id', requirePermission('billing.monthly_summary.view'), controller.getPartnerDetailReport);
 
 module.exports = router;
 
