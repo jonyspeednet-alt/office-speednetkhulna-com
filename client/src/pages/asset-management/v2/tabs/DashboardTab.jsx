@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { useAssets, useHistory } from '@hooks/useAssetData';
 
 const DashboardTab = ({ activeTab, setActiveTab }) => {
-  const { assets, loading: assetsLoading } = useAssets();
+  const { items: assets, loading: assetsLoading } = useAssets();
   const { items, issues, loading: historyLoading } = useHistory();
 
   const stats = useMemo(() => {
