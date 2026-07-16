@@ -10,7 +10,7 @@ const DesksTab = ({ masters }) => {
   const [showModal, setShowModal] = useState(false);
   const [editingDesk, setEditingDesk] = useState(null);
 
-  const { assets } = useAssets('', { office_id: officeFilter });
+  const { items: assets } = useAssets('', { office_id: officeFilter });
   const { items: desks, offices, users, update, create } = useDesks();
 
   const filteredDesks = useMemo(() => {
