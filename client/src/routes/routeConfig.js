@@ -31,7 +31,7 @@ export const protectedRouteConfig = [
   { path: '/add-reseller', key: 'AddReseller' },
   { path: '/system-logs', key: 'SystemLogs' },
   { path: '/office-work-tracker', key: 'OfficeWorkTracker' },
-  { path: '/asset-management', key: 'AssetManagement' },
+  { path: '/asset-management', key: 'AssetManagementV2' },
   { path: '/internet-registration/free-ids', key: 'FreeInternetIds' },
   { path: '/internet-registration', key: 'InternetRegistration' },
   { path: '/create-po', key: 'CreatePO' },

@@ -1,0 +1,183 @@
+import React, { useState, useMemo } from 'react';
+import { useAssets } from '../../../../hooks/useAssetData';
+import AssetFormModal from '../modals/AssetFormModal';
+
+const AssetsTab = ({ masters }) => {
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [officeFilter, setOfficeFilter] = useState('all');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [showModal, setShowModal] = useState(false);
+  const [editingAsset, setEditingAsset] = useState(null);
+
+  const { items: assets, loading, refetch, create, update } = useAssets(search, {
+    status: statusFilter,
+    office_id: officeFilter,
+    category_id: categoryFilter,
+  });
+
+  const categories = useMemo(() => {
+    const set = new Set();
+    assets.forEach(a => a.category_name && set.add({ id: a.category_id, name: a.category_name }));
+    return Array.from(set).filter(Boolean);
+  }, [assets]);
+
+  const offices = useMemo(() => {
+    const set = new Set();
+    assets.forEach(a => a.office_name && set.add({ id: a.office_id, name: a.office_name }));
+    return Array.from(set).filter(Boolean);
+  }, [assets]);
+
+  const statuses = useMemo(() => {
+    const set = new Set();
+    assets.forEach(a => a.status && set.add(a.status));
+    return Array.from(set).sort();
+  }, [assets]);
+
+  const handleSubmit = async (formData) => {
+    if (editingAsset) {
+      await update(editingAsset.id, formData);
+    } else {
+      await create(formData);
+    }
+    setShowModal(false);
+    setEditingAsset(null);
+  };
+
+  const handleEdit = (asset) => {
+    setEditingAsset(asset);
+    setShowModal(true);
+  };
+
+  const handleAdd = () => {
+    setEditingAsset(null);
+    setShowModal(true);
+  };
+
+  const getStatusBadge = (status) => {
+    const colors = { active: 'success', in_stock: 'secondary', maintenance: 'warning', repair: 'warning', broken: 'danger', replaced: 'dark' };
+    return <span className={`badge bg-${colors[status] || 'secondary'}-subtle text-${colors[status] || 'secondary'}-emphasis`}>{status.replace('_', ' ')}</span>;
+  };
+
+  const getWarrantyBadge = (endDate) => {
+    if (!endDate) return <span className="text-muted">—</span>;
+    const end = new Date(endDate);
+    const now = new Date();
+    const diff = (end - now) / (1000 * 60 * 60 * 24);
+    if (diff < 0) return <span className="badge bg-danger-subtle text-danger-emphasis">Expired</span>;
+    if (diff <= 30) return <span className="badge bg-warning-subtle text-warning-emphasis">{Math.ceil(diff)} days</span>;
+    return <span className="badge bg-success-subtle text-success-emphasis">{Math.ceil(diff)} days</span>;
+  };
+
+  return (
+    <div className="asset-management-v2">
+      <div className="card">
+        <div className="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+          <div>
+            <h5 className="mb-0">Assets</h5>
+            <small className="text-muted">{assets.length} records</small>
+          </div>
+          <button className="btn btn-primary btn-sm" onClick={handleAdd}>
+            <i className="fa-solid fa-plus me-1" /> Add Asset
+          </button>
+        </div>
+        <div className="card-body border-bottom">
+          <div className="row g-2 align-items-end">
+            <div className="col-md-3">
+              <label className="form-label small text-muted">Search</label>
+              <input type="text" className="form-control form-control-sm search-input" placeholder="Tag, name, brand, model..." value={search} onChange={e => setSearch(e.target.value)} />
+            </div>
+            <div className="col-md-2">
+              <label className="form-label small text-muted">Status</label>
+              <select className="form-select form-select-sm" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
+                <option value="all">All</option>
+                {statuses.map(s => <option key={s} value={s}>{s.replace('_', ' ')}</option>)}
+              </select>
+            </div>
+            <div className="col-md-2">
+              <label className="form-label small text-muted">Office</label>
+              <select className="form-select form-select-sm" value={officeFilter} onChange={e => setOfficeFilter(e.target.value)}>
+                <option value="all">All</option>
+                {offices.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
+              </select>
+            </div>
+            <div className="col-md-2">
+              <label className="form-label small text-muted">Category</label>
+              <select className="form-select form-select-sm" value={categoryFilter} onChange={e => setCategoryFilter(e.target.value)}>
+                <option value="all">All</option>
+                {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </div>
+            <div className="col-md-3">
+              <button className="btn btn-outline-secondary btn-sm w-100" onClick={refetch} disabled={loading}>
+                <i className="fa-solid fa-arrow-rotate-right me-1" /> Refresh
+              </button>
+            </div>
+          </div>
+        </div>
+        <div className="table-responsive">
+          <table className="table table-hover mb-0">
+            <thead>
+              <tr>
+                <th>Asset</th>
+                <th>Category</th>
+                <th>Location</th>
+                <th>Vendor</th>
+                <th>Warranty</th>
+                <th>Status</th>
+                <th>Condition</th>
+                <th className="text-end">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading && <tr><td colSpan="8" className="loading-state"><div className="spinner-border spinner-border-sm" /><span>Loading...</span></td></tr>}
+              {!loading && assets.length === 0 && <tr><td colSpan="8" className="empty-state"><i className="fa-solid fa-laptop" /><p>No assets found</p></td></tr>}
+              {assets.map(asset => (
+                <tr key={asset.id} style={{ cursor: 'pointer' }} onClick={() => handleEdit(asset)}>
+                  <td>
+                    <div className="fw-medium">{asset.asset_name}</div>
+                    <div className="small text-muted">{asset.asset_tag} {asset.serial_number ? `· ${asset.serial_number}` : ''}</div>
+                    <div className="small text-muted">{asset.brand || ''} {asset.model ? `· ${asset.model}` : ''}</div>
+                  </td>
+                  <td>{asset.category_name || '—'}</td>
+                  <td>
+                    <div>{asset.office_name || '—'}</div>
+                    <div className="small text-muted">{asset.desk_no ? `Desk ${asset.desk_no}` : 'Unassigned'}</div>
+                  </td>
+                  <td>{asset.vendor_name || '—'}</td>
+                  <td>{getWarrantyBadge(asset.warranty_end_date)}</td>
+                  <td>{getStatusBadge(asset.status)}</td>
+                  <td>
+                    <span className={`badge bg-${asset.condition === 'good' ? 'success' : asset.condition === 'fair' ? 'warning' : 'danger'}-subtle text-${asset.condition === 'good' ? 'success' : asset.condition === 'fair' ? 'warning' : 'danger'}-emphasis`}>
+                      {asset.condition}
+                    </span>
+                  </td>
+                  <td className="text-end">
+                    <button className="btn btn-sm btn-outline-primary" onClick={e => { e.stopPropagation(); handleEdit(asset); }}>
+                      <i className="fa-solid fa-pen me-1" /> Edit
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {showModal && (
+        <AssetFormModal
+          asset={editingAsset}
+          categories={masters?.categories}
+          offices={masters?.offices}
+          desks={masters?.desks}
+          vendors={masters?.vendors}
+          users={masters?.users}
+          onClose={() => { setShowModal(false); setEditingAsset(null); }}
+          onSubmit={handleSubmit}
+        />
+      )}
+    </div>
+  );
+};
+
+export default AssetsTab;
