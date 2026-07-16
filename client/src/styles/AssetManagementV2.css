@@ -1,0 +1,391 @@
+.asset-management-v2 {
+  background: var(--bs-body-bg);
+  color: var(--bs-body-color);
+  min-height: 100vh;
+}
+
+.asset-management-v2 .page-header {
+  padding: 1.5rem 0 1rem;
+  border-bottom: 1px solid var(--bs-border-color);
+  margin-bottom: 1.5rem;
+}
+
+.asset-management-v2 .page-header h1 {
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: 600;
+}
+
+.asset-management-v2 .page-header .text-muted {
+  font-size: 0.95rem;
+}
+
+.asset-management-v2 .metric-card {
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.75rem;
+  background: var(--bs-body-bg);
+  transition: box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.asset-management-v2 .metric-card:hover {
+  box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.08);
+  transform: translateY(-2px);
+}
+
+.asset-management-v2 .metric-card .metric-value {
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.asset-management-v2 .metric-card .metric-label {
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--bs-secondary-color);
+}
+
+.asset-management-v2 .metric-card .metric-hint {
+  font-size: 0.8rem;
+  color: var(--bs-secondary-color);
+}
+
+.asset-management-v2 .tab-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.75rem;
+  background: var(--bs-body-bg);
+  margin-bottom: 1.5rem;
+}
+
+.asset-management-v2 .tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 999px;
+  background: var(--bs-body-bg);
+  color: var(--bs-body-color);
+  font-weight: 500;
+  font-size: 0.875rem;
+  transition: all 0.15s ease;
+}
+
+.asset-management-v2 .tab-btn:hover {
+  border-color: var(--bs-primary);
+  color: var(--bs-primary);
+}
+
+.asset-management-v2 .tab-btn.active {
+  background: var(--bs-primary);
+  border-color: var(--bs-primary);
+  color: #fff;
+}
+
+.asset-management-v2 .tab-btn .badge {
+  font-size: 0.65rem;
+  padding: 0.15rem 0.45rem;
+}
+
+.asset-management-v2 .card {
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.75rem;
+  background: var(--bs-body-bg);
+  box-shadow: none;
+}
+
+.asset-management-v2 .card-header {
+  background: transparent;
+  border-bottom: 1px solid var(--bs-border-color);
+  padding: 1rem 1.25rem;
+  font-weight: 600;
+}
+
+.asset-management-v2 .table th {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--bs-secondary-color);
+  border-bottom: 2px solid var(--bs-border-color);
+  padding: 0.75rem 1rem;
+}
+
+.asset-management-v2 .table td {
+  padding: 0.85rem 1rem;
+  vertical-align: middle;
+}
+
+.asset-management-v2 .table tbody tr:hover {
+  background: var(--bs-tertiary-bg);
+}
+
+.asset-management-v2 .badge {
+  border-radius: 999px;
+  font-weight: 500;
+  padding: 0.35rem 0.7rem;
+  font-size: 0.72rem;
+}
+
+.asset-management-v2 .btn {
+  border-radius: 0.5rem;
+  font-weight: 500;
+}
+
+.asset-management-v2 .btn-sm {
+  padding: 0.35rem 0.75rem;
+  font-size: 0.8rem;
+}
+
+.asset-management-v2 .form-control,
+.asset-management-v2 .form-select {
+  border-radius: 0.5rem;
+  border: 1px solid var(--bs-border-color);
+}
+
+.asset-management-v2 .form-control:focus,
+.asset-management-v2 .form-select:focus {
+  border-color: var(--bs-primary);
+  box-shadow: 0 0 0 0.15rem rgba(var(--bs-primary-rgb), 0.15);
+}
+
+.asset-management-v2 .search-input {
+  max-width: 320px;
+}
+
+.asset-management-v2 .desk-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 0.75rem;
+}
+
+.asset-management-v2 .desk-card {
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.75rem;
+  padding: 1rem;
+  background: var(--bs-body-bg);
+  transition: all 0.15s ease;
+  cursor: pointer;
+  text-align: left;
+}
+
+.asset-management-v2 .desk-card:hover {
+  border-color: var(--bs-primary);
+  box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.06);
+  transform: translateY(-2px);
+}
+
+.asset-management-v2 .desk-card.selected {
+  border-color: var(--bs-primary);
+  box-shadow: 0 0 0 2px rgba(var(--bs-primary-rgb), 0.15);
+}
+
+.asset-management-v2 .desk-card .desk-number {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--bs-body-color);
+}
+
+.asset-management-v2 .desk-card .desk-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.65rem;
+  font-weight: 600;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+}
+
+.asset-management-v2 .desk-card .desk-occupant {
+  font-size: 0.875rem;
+  font-weight: 600;
+  margin-top: 0.5rem;
+  color: var(--bs-body-color);
+}
+
+.asset-management-v2 .desk-card .desk-meta {
+  font-size: 0.7rem;
+  color: var(--bs-secondary-color);
+  margin-top: 0.25rem;
+}
+
+.asset-management-v2 .desk-card .desk-stats {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--bs-border-color);
+  font-size: 0.65rem;
+  color: var(--bs-secondary-color);
+}
+
+.asset-management-v2 .modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  z-index: 1050;
+  animation: fadeIn 0.15s ease;
+}
+
+.asset-management-v2 .modal-dialog {
+  background: var(--bs-body-bg);
+  border-radius: 1rem;
+  box-shadow: 0 1rem 3rem rgba(0, 0, 0, 0.15);
+  max-width: 900px;
+  width: 100%;
+  max-height: 90vh;
+  overflow-y: auto;
+  animation: slideUp 0.2s ease;
+}
+
+.asset-management-v2 .modal-header {
+  padding: 1rem 1.5rem;
+  border-bottom: 1px solid var(--bs-border-color);
+}
+
+.asset-management-v2 .modal-body {
+  padding: 1.5rem;
+}
+
+.asset-management-v2 .modal-footer {
+  padding: 1rem 1.5rem;
+  border-top: 1px solid var(--bs-border-color);
+}
+
+.asset-management-v2 .toast-container {
+  position: fixed;
+  bottom: 1.5rem;
+  right: 1.5rem;
+  z-index: 1080;
+}
+
+.asset-management-v2 .toast {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.85rem 1.25rem;
+  border-radius: 0.75rem;
+  font-weight: 500;
+  font-size: 0.875rem;
+  box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.15);
+  animation: slideIn 0.2s ease;
+}
+
+.asset-management-v2 .toast.success {
+  background: var(--bs-success);
+  color: #fff;
+}
+
+.asset-management-v2 .toast.error {
+  background: var(--bs-danger);
+  color: #fff;
+}
+
+.asset-management-v2 .inline-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 1rem;
+}
+
+.asset-management-v2 .inline-form .form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.asset-management-v2 .inline-form label {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--bs-secondary-color);
+  font-weight: 600;
+}
+
+.asset-management-v2 .section-divider {
+  margin: 1.5rem 0;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--bs-border-color);
+}
+
+.asset-management-v2 .section-title {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--bs-secondary-color);
+  margin-bottom: 1rem;
+}
+
+.asset-management-v2 .empty-state {
+  text-align: center;
+  padding: 3rem 1.5rem;
+  color: var(--bs-secondary-color);
+}
+
+.asset-management-v2 .empty-state i {
+  font-size: 2.5rem;
+  margin-bottom: 0.75rem;
+  opacity: 0.5;
+}
+
+.asset-management-v2 .loading-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 2rem;
+  color: var(--bs-secondary-color);
+  font-size: 0.875rem;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes slideIn {
+  from { opacity: 0; transform: translateX(100px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@media (max-width: 767.98px) {
+  .asset-management-v2 .page-header h1 {
+    font-size: 1.5rem;
+  }
+
+  .asset-management-v2 .tab-nav {
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    padding-bottom: 0.5rem;
+  }
+
+  .asset-management-v2 .tab-btn {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .asset-management-v2 .desk-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .asset-management-v2 .table-responsive {
+    font-size: 0.8rem;
+  }
+
+  .asset-management-v2 .modal-dialog {
+    max-height: 95vh;
+    margin: 0.5rem;
+  }
+}
