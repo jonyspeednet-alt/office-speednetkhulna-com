@@ -40,7 +40,7 @@ const AddReseller = lazy(() => import("./pages/AddReseller"));
 const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
 const SystemLogs = lazy(() => import("./pages/SystemLogs"));
 const OfficeWorkTracker = lazy(() => import("./pages/OfficeWorkTracker"));
-const AssetManagement = lazy(() => import("./pages/AssetManagement"));
+const AssetManagementV2 = lazy(() => import("./pages/AssetManagementV2"));
 const InternetRegistration = lazy(() => import("./pages/InternetRegistration"));
 const FreeInternetIds = lazy(() => import("./pages/FreeInternetIds"));
 const CreatePO = lazy(() => import("./pages/CreatePO"));
@@ -99,7 +99,7 @@ const routeComponentByKey = {
   AddReseller,
   SystemLogs,
   OfficeWorkTracker,
-  AssetManagement,
+  AssetManagementV2,
   InternetRegistration,
   FreeInternetIds,
   CreatePO,

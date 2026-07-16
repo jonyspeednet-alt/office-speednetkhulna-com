@@ -11,6 +11,7 @@ export const addAssetComponent = async (assetId, payload) => (await apiClient.po
 export const updateAssetComponent = async (componentId, payload) => (await apiClient.put(`/api/assets/components/${componentId}`, payload)).data;
 export const replaceAssetComponent = async (componentId, payload) => (await apiClient.post(`/api/assets/components/${componentId}/replace`, payload)).data;
 export const getAssetComponentMovements = async (assetId) => (await apiClient.get(`/api/assets/${assetId}/component-movements`)).data;
+export const saveAssetDesk = async (payload) => (await apiClient.post('/api/assets/desks', payload)).data;
 export const updateAssetDesk = async (id, payload) => (await apiClient.put(`/api/assets/desks/${id}`, payload)).data;
 export const getAssetDeskHistory = async (id) => (await apiClient.get(`/api/assets/desks/${id}/history`)).data;
 export const moveAsset = async (id, payload) => (await apiClient.post(`/api/assets/${id}/move`, payload)).data;
