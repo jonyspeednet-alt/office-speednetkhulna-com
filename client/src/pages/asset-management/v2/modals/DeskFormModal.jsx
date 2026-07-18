@@ -14,6 +14,12 @@ const DeskFormModal = ({ desk, offices, users, onClose, onSubmit }) => {
   const [floors, setFloors] = useState([]);
 
   useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = prev; };
+  }, []);
+
+  useEffect(() => {
     if (desk) {
       setForm({
         office_id: desk.office_id || '',
