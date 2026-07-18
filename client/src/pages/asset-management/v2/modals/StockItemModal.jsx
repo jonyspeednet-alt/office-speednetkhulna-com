@@ -18,6 +18,12 @@ const StockItemModal = ({ item, onClose, onSubmit, categories, offices, desks, v
   });
 
   useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = prev; };
+  }, []);
+
+  useEffect(() => {
     if (item) {
       setForm({
         item_code: item.item_code || '',
