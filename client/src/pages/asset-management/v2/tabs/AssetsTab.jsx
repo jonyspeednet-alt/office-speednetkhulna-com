@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import { useAssets } from '../../../../hooks/useAssetData';
 import AssetFormModal from '../modals/AssetFormModal';
 
@@ -9,6 +9,7 @@ const AssetsTab = ({ masters }) => {
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [showModal, setShowModal] = useState(false);
   const [editingAsset, setEditingAsset] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
 
   const { items: assets, loading, refetch, create, update } = useAssets(search, {
     status: statusFilter,
@@ -17,32 +18,51 @@ const AssetsTab = ({ masters }) => {
   });
 
   const categories = useMemo(() => {
-    const set = new Set();
-    assets.forEach(a => a.category_name && set.add({ id: a.category_id, name: a.category_name }));
-    return Array.from(set).filter(Boolean);
+    const byId = new Map();
+    assets.forEach(a => {
+      if (a.category_id && a.category_name) {
+        byId.set(String(a.category_id), { id: a.category_id, name: a.category_name });
+      }
+    });
+    return Array.from(byId.values());
   }, [assets]);
 
   const offices = useMemo(() => {
-    const set = new Set();
-    assets.forEach(a => a.office_name && set.add({ id: a.office_id, name: a.office_name }));
-    return Array.from(set).filter(Boolean);
+    const byId = new Map();
+    assets.forEach(a => {
+      if (a.office_id && a.office_name) {
+        byId.set(String(a.office_id), { id: a.office_id, name: a.office_name });
+      }
+    });
+    return Array.from(byId.values());
   }, [assets]);
 
   const statuses = useMemo(() => {
-    const set = new Set();
-    assets.forEach(a => a.status && set.add(a.status));
-    return Array.from(set).sort();
+    const byStatus = new Map();
+    assets.forEach(a => {
+      if (a.status) {
+        byStatus.set(a.status, a.status);
+      }
+    });
+    return Array.from(byStatus.values()).sort();
   }, [assets]);
 
-  const handleSubmit = async (formData) => {
-    if (editingAsset) {
-      await update(editingAsset.id, formData);
-    } else {
-      await create(formData);
+  const handleSubmit = useCallback(async (formData, keepOpen) => {
+    setSubmitting(true);
+    try {
+      if (editingAsset) {
+        await update(editingAsset.id, formData);
+      } else {
+        await create(formData);
+      }
+      if (!keepOpen) {
+        setShowModal(false);
+        setEditingAsset(null);
+      }
+    } finally {
+      setSubmitting(false);
     }
-    setShowModal(false);
-    setEditingAsset(null);
-  };
+  }, [editingAsset, create, update]);
 
   const handleEdit = (asset) => {
     setEditingAsset(asset);
@@ -53,6 +73,11 @@ const AssetsTab = ({ masters }) => {
     setEditingAsset(null);
     setShowModal(true);
   };
+
+  const handleClose = useCallback(() => {
+    setShowModal(false);
+    setEditingAsset(null);
+  }, []);
 
   const getStatusBadge = (status) => {
     const colors = { active: 'success', in_stock: 'secondary', maintenance: 'warning', repair: 'warning', broken: 'danger', replaced: 'dark' };
@@ -172,8 +197,9 @@ const AssetsTab = ({ masters }) => {
           desks={masters?.desks}
           vendors={masters?.vendors}
           users={masters?.users}
-          onClose={() => { setShowModal(false); setEditingAsset(null); }}
+          onClose={handleClose}
           onSubmit={handleSubmit}
+          submitting={submitting}
         />
       )}
     </div>
