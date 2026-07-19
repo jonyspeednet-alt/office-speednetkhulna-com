@@ -425,12 +425,15 @@ const AssetFormModal = ({ asset, onClose, onSubmit, offices, categories, vendors
                   <label className="form-label small text-muted">Desk</label>
                   <select className="form-select form-select-sm" value={form.desk_id} onChange={e => handleChange('desk_id', e.target.value)} disabled={submitting}>
                     <option value="">Select</option>
-                    {filteredDesks.map(d => (
-                      <option key={d.id} value={d.id}>
-                        Desk {d.desk_no}{d.desk_label ? ` → ${d.desk_label}` : ''}
-                        {d.floor_label ? ` (${d.floor_label})` : ''}
-                      </option>
-                    ))}
+                    {filteredDesks.map(d => {
+                      const occupant = d.assigned_user_name || d.desk_label || '';
+                      return (
+                        <option key={d.id} value={d.id}>
+                          Desk {d.desk_no}{occupant ? ` — ${occupant}` : ''}
+                          {d.floor_label ? ` (${d.floor_label})` : ''}
+                        </option>
+                      );
+                    })}
                   </select>
                   {form.office_id && filteredDesks.length === 0 && (
                     <div className="small text-muted mt-1">No desks in this office</div>
