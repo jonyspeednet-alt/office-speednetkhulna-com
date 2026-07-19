@@ -383,7 +383,11 @@ const AssetFormModal = ({ asset, onClose, onSubmit, offices, categories, vendors
                   <label className="form-label small text-muted">Category</label>
                   <select className="form-select form-select-sm" value={form.category_id} onChange={e => handleChange('category_id', e.target.value)} disabled={submitting}>
                     <option value="">Select</option>
-                    {categories?.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    {categories?.map(c => {
+                      const parent = c.parent_id ? categories.find(p => String(p.id) === String(c.parent_id)) : null;
+                      const label = parent ? `${parent.name} › ${c.name}` : c.name;
+                      return <option key={c.id} value={c.id}>{label}</option>;
+                    })}
                   </select>
                 </div>
                 <div className="col-md-4">

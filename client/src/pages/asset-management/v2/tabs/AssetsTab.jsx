@@ -11,7 +11,7 @@ const AssetsTab = ({ masters }) => {
   const [editingAsset, setEditingAsset] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const { items: assets, loading, refetch, create, update } = useAssets(search, {
+  const { items: assets, loading, refetch, create, update, remove } = useAssets(search, {
     status: statusFilter,
     office_id: officeFilter,
     category_id: categoryFilter,
@@ -73,6 +73,19 @@ const AssetsTab = ({ masters }) => {
     setEditingAsset(null);
     setShowModal(true);
   };
+
+  const handleDelete = useCallback(async (asset) => {
+    const ok = window.confirm(
+      `Delete asset "${asset.asset_name}" (${asset.asset_tag})?\n\nThis will soft-delete the asset and hide it from the list. This action can be reversed from the database.`
+    );
+    if (!ok) return;
+    try {
+      await remove(asset.id, 'Removed via UI');
+      await refetch();
+    } catch (err) {
+      window.alert(err?.response?.data?.message || 'Failed to delete asset');
+    }
+  }, [remove, refetch]);
 
   const handleClose = useCallback(() => {
     setShowModal(false);
@@ -178,8 +191,11 @@ const AssetsTab = ({ masters }) => {
                     </span>
                   </td>
                   <td className="text-end">
-                    <button className="btn btn-sm btn-outline-primary" onClick={e => { e.stopPropagation(); handleEdit(asset); }}>
+                    <button className="btn btn-sm btn-outline-primary me-1" onClick={e => { e.stopPropagation(); handleEdit(asset); }}>
                       <i className="fa-solid fa-pen me-1" /> Edit
+                    </button>
+                    <button className="btn btn-sm btn-outline-danger" onClick={e => { e.stopPropagation(); handleDelete(asset); }}>
+                      <i className="fa-solid fa-trash me-1" /> Delete
                     </button>
                   </td>
                 </tr>
