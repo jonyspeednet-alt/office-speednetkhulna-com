@@ -104,12 +104,12 @@ const DesksTab = ({ masters }) => {
   return (
     <div className="asset-management-v2">
       <div className="row g-3">
-        <div className="col-xl-8">
-          <div className="card h-100">
+        <div className="col-xl-7">
+          <div className="card h-100 desk-map-panel">
             <div className="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
               <div>
                 <h5 className="mb-0">Desk Map</h5>
-                <small className="text-muted">A larger view lets you scan desk occupancy and equipment at a glance</small>
+                <small className="text-muted">Scan desk occupancy and equipment with a cleaner, lighter map.</small>
               </div>
               <div className="d-flex gap-2 flex-wrap">
                 <span className="badge bg-success-subtle text-success-emphasis align-self-center">{stats.assigned} assigned</span>
@@ -123,14 +123,14 @@ const DesksTab = ({ masters }) => {
                   <label className="form-label small text-muted">Search</label>
                   <input type="text" className="form-control form-control-sm" placeholder="Desk, person, email..." value={search} onChange={e => setSearch(e.target.value)} />
                 </div>
-                <div className="col-md-2">
+                <div className="col-md-3">
                   <label className="form-label small text-muted">Office</label>
                   <select className="form-select form-select-sm" value={officeFilter} onChange={e => setOfficeFilter(e.target.value)}>
                     <option value="all">All Offices</option>
                     {offices.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
                   </select>
                 </div>
-                <div className="col-md-2">
+                <div className="col-md-3">
                   <label className="form-label small text-muted">Floor</label>
                   <select className="form-select form-select-sm" value={floorFilter} onChange={e => setFloorFilter(e.target.value)}>
                     <option value="all">All Floors</option>
@@ -177,7 +177,7 @@ const DesksTab = ({ masters }) => {
           </div>
         </div>
 
-        <div className="col-xl-4">
+        <div className="col-xl-5">
           <div className="card h-100 desk-detail-panel">
             <div className="card-header">
               <h5 className="mb-0">Desk Details</h5>
@@ -185,49 +185,50 @@ const DesksTab = ({ masters }) => {
             <div className="card-body">
               {selectedDesk ? (
                 <div className="desk-detail-shell">
-                  <div className="desk-detail-hero">
-                    <div className="desk-detail-kicker">Workspace overview</div>
-                    <div className="desk-detail-title">Desk {selectedDesk.desk_no}</div>
+                  <div className="desk-detail-hero desk-detail-hero-strong">
+                    <div className="desk-detail-kicker">Workspace snapshot</div>
+                    <div className="desk-detail-title">{selectedDesk.desk_label || `Desk ${selectedDesk.desk_no}`}</div>
                     <div className="desk-detail-subtitle">{selectedDesk.office_name} · {selectedDesk.floor_label || 'Main Area'}</div>
-                  </div>
-
-                  <div className="desk-workspace-preview">
-                    <div className="desk-surface">
-                      <div className="desk-surface-monitor">
-                        <i className="fa-solid fa-display" />
-                      </div>
-                      <div className="desk-surface-laptop">
-                        <i className="fa-solid fa-laptop" />
-                      </div>
-                      <div className="desk-surface-user">
-                        {selectedDesk.assigned_user_name ? selectedDesk.assigned_user_name : 'Open workspace'}
-                      </div>
+                    <div className="desk-detail-status">
+                      <span className={`desk-status ${selectedDesk.assigned_user_id ? 'assigned' : 'open'}`}>{selectedDesk.assigned_user_id ? 'Assigned' : 'Available'}</span>
+                      <span className="desk-detail-note">{selectedDesk.location_note || 'Desktop design view ready'}</span>
                     </div>
                   </div>
 
-                  <div className="desk-detail-stat-grid">
-                    <div className="desk-detail-stat">
-                      <div className="desk-detail-stat-value">{selectedDesk.asset_count || 0}</div>
-                      <div className="desk-detail-stat-label">Assets</div>
+                  <div className="desk-visual-grid">
+                    <div className="desk-plan-card">
+                      <div className="desk-plan-chip">Desk Layout</div>
+                      <div className="desk-plan-body">
+                        <div className="desk-plan-monitor"><i className="fa-solid fa-display" /></div>
+                        <div className="desk-plan-laptop"><i className="fa-solid fa-laptop" /></div>
+                        <div className="desk-plan-chair"><i className="fa-solid fa-chair" /></div>
+                        <div className="desk-plan-accessories">
+                          <span><i className="fa-solid fa-keyboard" /></span>
+                          <span><i className="fa-solid fa-mouse" /></span>
+                          <span><i className="fa-solid fa-microchip" /></span>
+                        </div>
+                      </div>
+                      <div className="desk-plan-label">Modern desk concept with visual components</div>
                     </div>
-                    <div className="desk-detail-stat">
-                      <div className="desk-detail-stat-value">{selectedDesk.stock_count || 0}</div>
-                      <div className="desk-detail-stat-label">Stock</div>
-                    </div>
-                    <div className="desk-detail-stat">
-                      <div className="desk-detail-stat-value text-danger">{selectedDesk.issue_count || 0}</div>
-                      <div className="desk-detail-stat-label">Issues</div>
-                    </div>
-                  </div>
-
-                  <div className="desk-occupant-card">
-                    <div className="desk-occupant-avatar">
-                      <i className="fa-solid fa-user" />
-                    </div>
-                    <div>
-                      <div className="fw-semibold">{selectedDesk.assigned_user_name || 'Unassigned desk'}</div>
-                      <div className="small text-muted">{selectedDesk.assigned_user_designation || selectedDesk.assigned_user_department || 'No assigned user yet'}</div>
-                      <div className="small text-muted">{selectedDesk.official_email || 'No official email'}</div>
+                    <div className="desk-summary-card">
+                      <div className="desk-summary-row">
+                        <div>
+                          <div className="desk-summary-value">{selectedDesk.asset_count || 0}</div>
+                          <div className="desk-summary-label">Assets</div>
+                        </div>
+                        <div>
+                          <div className="desk-summary-value">{selectedDesk.stock_count || 0}</div>
+                          <div className="desk-summary-label">Stock</div>
+                        </div>
+                        <div>
+                          <div className="desk-summary-value text-danger">{selectedDesk.issue_count || 0}</div>
+                          <div className="desk-summary-label">Issues</div>
+                        </div>
+                      </div>
+                      <div className="desk-summary-meta">
+                        <div className="desk-summary-meta-item"><i className="fa-solid fa-user"></i> {selectedDesk.assigned_user_name || 'No occupant'}</div>
+                        <div className="desk-summary-meta-item"><i className="fa-solid fa-envelope"></i> {selectedDesk.official_email || 'No email'}</div>
+                      </div>
                     </div>
                   </div>
 
@@ -237,7 +238,7 @@ const DesksTab = ({ masters }) => {
                       <span className="badge bg-primary-subtle text-primary-emphasis">{deskAssets.length}</span>
                     </div>
                     {deskAssets.length > 0 ? (
-                      <div className="desk-assets-grid">
+                      <div className="desk-assets-grid desk-assets-grid-large">
                         {deskAssets.map(asset => {
                           const visual = getAssetVisual(asset);
                           return (
