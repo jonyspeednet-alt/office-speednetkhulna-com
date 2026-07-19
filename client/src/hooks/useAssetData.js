@@ -6,6 +6,7 @@ import {
   getAssets,
   saveAsset,
   updateAsset,
+  deleteAsset,
   getAssetWarranties,
   getAssetIssues,
   getAssetRepairs,
@@ -101,8 +102,8 @@ export const useAssets = () => {
     await load();
   };
 
-  const remove = async (id) => {
-    // Would need delete endpoint
+  const remove = async (id, reason) => {
+    await deleteAsset(id, reason);
     await load();
   };
 
