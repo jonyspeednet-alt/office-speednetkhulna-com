@@ -48,6 +48,35 @@ const DesksTab = ({ masters }) => {
     open: filteredDesks.filter(d => !d.assigned_user_id).length,
   }), [filteredDesks]);
 
+  const getAssetVisual = (asset) => {
+    const haystack = `${asset.asset_name || ''} ${asset.category_name || ''}`.toLowerCase();
+    if (haystack.includes('monitor') || haystack.includes('display') || haystack.includes('screen')) {
+      return { icon: 'fa-display', label: 'Monitor', tone: 'primary' };
+    }
+    if (haystack.includes('ssd') || haystack.includes('hard drive') || haystack.includes('storage')) {
+      return { icon: 'fa-hdd', label: 'Storage', tone: 'info' };
+    }
+    if (haystack.includes('processor') || haystack.includes('cpu') || haystack.includes('microchip')) {
+      return { icon: 'fa-microchip', label: 'Processor', tone: 'warning' };
+    }
+    if (haystack.includes('laptop') || haystack.includes('notebook')) {
+      return { icon: 'fa-laptop', label: 'Laptop', tone: 'success' };
+    }
+    if (haystack.includes('printer')) {
+      return { icon: 'fa-print', label: 'Printer', tone: 'secondary' };
+    }
+    if (haystack.includes('keyboard')) {
+      return { icon: 'fa-keyboard', label: 'Keyboard', tone: 'purple' };
+    }
+    if (haystack.includes('mouse')) {
+      return { icon: 'fa-computer-mouse', label: 'Mouse', tone: 'danger' };
+    }
+    if (haystack.includes('router') || haystack.includes('switch') || haystack.includes('network')) {
+      return { icon: 'fa-network-wired', label: 'Network', tone: 'indigo' };
+    }
+    return { icon: 'fa-box-archive', label: asset.category_name || 'Asset', tone: 'primary' };
+  };
+
   const handleDeskClick = (desk) => {
     setSelectedDesk(desk);
   };
@@ -75,14 +104,14 @@ const DesksTab = ({ masters }) => {
   return (
     <div className="asset-management-v2">
       <div className="row g-3">
-        <div className="col-lg-8">
+        <div className="col-xl-8">
           <div className="card h-100">
             <div className="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
               <div>
                 <h5 className="mb-0">Desk Map</h5>
-                <small className="text-muted">Click a desk to view details and manage assignment</small>
+                <small className="text-muted">A larger view lets you scan desk occupancy and equipment at a glance</small>
               </div>
-              <div className="d-flex gap-2">
+              <div className="d-flex gap-2 flex-wrap">
                 <span className="badge bg-success-subtle text-success-emphasis align-self-center">{stats.assigned} assigned</span>
                 <span className="badge bg-secondary-subtle text-secondary-emphasis align-self-center">{stats.open} open</span>
                 <button className="btn btn-primary btn-sm" onClick={handleAddDesk}><i className="fa-solid fa-plus me-1" /> Add Desk</button>
@@ -125,7 +154,7 @@ const DesksTab = ({ masters }) => {
                         className={`desk-card ${isSelected ? 'selected' : ''}`}
                         onClick={() => handleDeskClick(desk)}
                       >
-                        <div className="d-flex justify-content-between align-items-start">
+                        <div className="d-flex justify-content-between align-items-start gap-2">
                           <span className="desk-number">Desk {desk.desk_no}</span>
                           <span className={`desk-status ${hasOccupant ? 'assigned' : 'open'}`}>
                             {hasOccupant ? 'Assigned' : 'Open'}
@@ -148,66 +177,102 @@ const DesksTab = ({ masters }) => {
           </div>
         </div>
 
-        <div className="col-lg-4">
-          <div className="card h-100">
+        <div className="col-xl-4">
+          <div className="card h-100 desk-detail-panel">
             <div className="card-header">
               <h5 className="mb-0">Desk Details</h5>
             </div>
             <div className="card-body">
               {selectedDesk ? (
-                <div className="d-grid gap-3">
-                  <div className="bg-primary-subtle rounded-3 p-3 text-primary">
-                    <div className="fw-bold fs-5">Desk {selectedDesk.desk_no}</div>
-                    <div className="small text-muted">{selectedDesk.office_name} {selectedDesk.floor_label ? `· ${selectedDesk.floor_label}` : ''}</div>
+                <div className="desk-detail-shell">
+                  <div className="desk-detail-hero">
+                    <div className="desk-detail-kicker">Workspace overview</div>
+                    <div className="desk-detail-title">Desk {selectedDesk.desk_no}</div>
+                    <div className="desk-detail-subtitle">{selectedDesk.office_name} · {selectedDesk.floor_label || 'Main Area'}</div>
                   </div>
 
-                  <div className="row g-2 text-center">
-                    <div className="col-4"><div className="fw-bold fs-5">{selectedDesk.asset_count || 0}</div><div className="small text-muted">Assets</div></div>
-                    <div className="col-4"><div className="fw-bold fs-5">{selectedDesk.stock_count || 0}</div><div className="small text-muted">Stock</div></div>
-                    <div className="col-4"><div className="fw-bold fs-5 text-danger">{selectedDesk.issue_count || 0}</div><div className="small text-muted">Issues</div></div>
-                  </div>
-
-                  <div className="border-top pt-3">
-                    <h6 className="mb-2">Occupant</h6>
-                    {selectedDesk.assigned_user_id ? (
-                      <div>
-                        <div className="fw-medium">{selectedDesk.assigned_user_name}</div>
-                        <div className="small text-muted">{selectedDesk.assigned_user_designation || ''} {selectedDesk.assigned_user_department || ''}</div>
-                        <div className="small text-muted">{selectedDesk.assigned_user_email}</div>
-                        <div className="small text-muted">{selectedDesk.official_email}</div>
+                  <div className="desk-workspace-preview">
+                    <div className="desk-surface">
+                      <div className="desk-surface-monitor">
+                        <i className="fa-solid fa-display" />
                       </div>
-                    ) : (
-                      <div className="text-muted">Unassigned desk</div>
-                    )}
+                      <div className="desk-surface-laptop">
+                        <i className="fa-solid fa-laptop" />
+                      </div>
+                      <div className="desk-surface-user">
+                        {selectedDesk.assigned_user_name ? selectedDesk.assigned_user_name : 'Open workspace'}
+                      </div>
+                    </div>
                   </div>
 
-                  <div className="border-top pt-3">
-                    <h6 className="mb-2">Assets on this Desk</h6>
+                  <div className="desk-detail-stat-grid">
+                    <div className="desk-detail-stat">
+                      <div className="desk-detail-stat-value">{selectedDesk.asset_count || 0}</div>
+                      <div className="desk-detail-stat-label">Assets</div>
+                    </div>
+                    <div className="desk-detail-stat">
+                      <div className="desk-detail-stat-value">{selectedDesk.stock_count || 0}</div>
+                      <div className="desk-detail-stat-label">Stock</div>
+                    </div>
+                    <div className="desk-detail-stat">
+                      <div className="desk-detail-stat-value text-danger">{selectedDesk.issue_count || 0}</div>
+                      <div className="desk-detail-stat-label">Issues</div>
+                    </div>
+                  </div>
+
+                  <div className="desk-occupant-card">
+                    <div className="desk-occupant-avatar">
+                      <i className="fa-solid fa-user" />
+                    </div>
+                    <div>
+                      <div className="fw-semibold">{selectedDesk.assigned_user_name || 'Unassigned desk'}</div>
+                      <div className="small text-muted">{selectedDesk.assigned_user_designation || selectedDesk.assigned_user_department || 'No assigned user yet'}</div>
+                      <div className="small text-muted">{selectedDesk.official_email || 'No official email'}</div>
+                    </div>
+                  </div>
+
+                  <div className="desk-assets-panel">
+                    <div className="desk-assets-panel-header">
+                      <h6 className="mb-0">Equipment at this desk</h6>
+                      <span className="badge bg-primary-subtle text-primary-emphasis">{deskAssets.length}</span>
+                    </div>
                     {deskAssets.length > 0 ? (
-                      <div className="list-group list-group-flush">
-                        {deskAssets.map(asset => (
-                          <div key={asset.id} className="list-group-item px-0 border-0 border-bottom d-flex justify-content-between align-items-center">
-                            <div>
-                              <div className="fw-medium small">{asset.asset_name}</div>
-                              <div className="small text-muted">{asset.asset_tag}</div>
+                      <div className="desk-assets-grid">
+                        {deskAssets.map(asset => {
+                          const visual = getAssetVisual(asset);
+                          return (
+                            <div key={asset.id} className={`asset-graphic-card asset-tone-${visual.tone}`}>
+                              <div className="asset-graphic-icon">
+                                <i className={`fa-solid ${visual.icon}`} />
+                              </div>
+                              <div className="asset-graphic-body">
+                                <div className="asset-graphic-title">{asset.asset_name || 'Unnamed asset'}</div>
+                                <div className="asset-graphic-meta">{asset.asset_tag || 'No tag'}</div>
+                                <div className="asset-graphic-footer">
+                                  <span className="asset-chip">{visual.label}</span>
+                                  <span className="asset-chip subtle">{asset.status || 'Active'}</span>
+                                </div>
+                              </div>
                             </div>
-                            <span className="badge bg-info-subtle text-info-emphasis small">{asset.status}</span>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     ) : (
-                      <div className="text-muted small">No assets assigned</div>
+                      <div className="empty-state compact">
+                        <i className="fa-solid fa-box-open" />
+                        <p>No assets assigned yet</p>
+                      </div>
                     )}
                   </div>
 
-                  <button className="btn btn-outline-primary mt-2" onClick={() => handleEditDesk(selectedDesk)}>
+                  <button className="btn btn-outline-primary w-100" onClick={() => handleEditDesk(selectedDesk)}>
                     <i className="fa-solid fa-pen me-1" /> Edit Desk
                   </button>
                 </div>
               ) : (
                 <div className="text-center text-muted py-5">
                   <i className="fa-solid fa-mouse-pointer fa-2x mb-2" />
-                  <p>Click a desk to view details</p>
+                  <p>Select a desk to see the visual workspace details</p>
                 </div>
               )}
             </div>
