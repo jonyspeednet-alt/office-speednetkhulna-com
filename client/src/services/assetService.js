@@ -6,6 +6,7 @@ export const getAssetMasters = async () => (await apiClient.get('/api/assets/mas
 export const getAssets = async (params = {}) => (await apiClient.get('/api/assets', { params })).data;
 export const saveAsset = async (payload) => (await apiClient.post('/api/assets', payload)).data;
 export const updateAsset = async (id, payload) => (await apiClient.put(`/api/assets/${id}`, payload)).data;
+export const deleteAsset = async (id, reason) => (await apiClient.delete(`/api/assets/${id}`, { data: { reason } })).data;
 export const getAssetComponents = async (assetId) => (await apiClient.get(`/api/assets/${assetId}/components`)).data;
 export const addAssetComponent = async (assetId, payload) => (await apiClient.post(`/api/assets/${assetId}/components`, payload)).data;
 export const updateAssetComponent = async (componentId, payload) => (await apiClient.put(`/api/assets/components/${componentId}`, payload)).data;

@@ -944,6 +944,29 @@ const updateAsset = async (req, res) => {
   }
 };
 
+const deleteAsset = async (req, res) => {
+  try {
+    await ensureAssetSchema();
+    if (!requireAssetAccess(req, res, 'manage')) return;
+
+    const assetId = parseNum(req.params.id, 0);
+    if (!assetId) return res.status(400).json({ message: 'Invalid asset id' });
+
+    const existing = await pool.query(
+      `SELECT id, asset_tag, asset_name FROM assets WHERE id = $1`,
+      [assetId]
+    );
+    if (!existing.rows.length) return res.status(404).json({ message: 'Asset not found' });
+
+    await pool.query(`DELETE FROM assets WHERE id = $1`, [assetId]);
+
+    res.json({ success: true, asset: existing.rows[0] });
+  } catch (error) {
+    console.error('deleteAsset:', error);
+    res.status(500).json({ message: 'Failed to delete asset' });
+  }
+};
+
 const moveAsset = async (req, res) => {
   const client = await pool.connect();
   try {
@@ -2106,6 +2129,7 @@ module.exports = {
   listAssets,
   createAsset,
   updateAsset,
+  deleteAsset,
   moveAsset,
   getAssetHistory,
   listAssetComponents,

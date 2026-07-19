@@ -11,6 +11,7 @@ const {
   listAssets,
   createAsset,
   updateAsset,
+  deleteAsset,
   moveAsset,
   getAssetHistory,
   listAssetComponents,
@@ -71,6 +72,7 @@ router.post('/vendors', requirePermission('assets.manage'), createVendor);
 router.get('/', requireAnyPermission(['assets.view', 'assets.manage']), listAssets);
 router.post('/', requirePermission('assets.manage'), createAsset);
 router.put('/:id', requirePermission('assets.manage'), updateAsset);
+router.delete('/:id', requirePermission('assets.manage'), deleteAsset);
 router.post('/:id/move', requirePermission('assets.manage'), moveAsset);
 router.get('/:id/components', requireAnyPermission(['assets.view', 'assets.manage']), listAssetComponents);
 router.post('/:id/components', requirePermission('assets.manage'), createAssetComponent);
