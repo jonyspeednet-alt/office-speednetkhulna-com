@@ -142,6 +142,7 @@ jobs:
         with:
           host: ${{ secrets.PROD_HOST }}
           username: ${{ secrets.PROD_USER }}
+          password: ${{ secrets.PROD_PASSWORD }}
           key: ${{ secrets.PROD_SSH_KEY }}
           port: ${SSH_PORT}
           source: "client/dist,ops/office_spa.htaccess,ops/proxy.php,ecosystem.config.js"
@@ -155,6 +156,7 @@ jobs:
         with:
           host: ${{ secrets.PROD_HOST }}
           username: ${{ secrets.PROD_USER }}
+          password: ${{ secrets.PROD_PASSWORD }}
           key: ${{ secrets.PROD_SSH_KEY }}
           port: ${SSH_PORT}
           envs: GITHUB_TOKEN
