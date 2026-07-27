@@ -405,7 +405,7 @@ const sendInvoiceEmailByReseller = async (req, res) => {
         const attachmentName = `invoice_${resellerId}_${monthParam}.${snapshot?.ext || "png"}`;
 
         const html = `
-      <div style="font-family:Arial,sans-serif;line-height:1.5;color:#1f2937">
+      <div style="font-family:'Hind Siliguri','Noto Sans Bengali',Arial,sans-serif;line-height:1.5;color:#1f2937">
         <h2 style="margin:0 0 12px">Invoice Link - ${resellerName}</h2>
         <p style="margin:0 0 8px">Billing Month: <strong>${monthParam}</strong></p>
         <p style="margin:0 0 8px"><a href="${dynamicLink}">Open Invoice</a></p>
@@ -480,7 +480,7 @@ const sendInvoiceEmailByBillId = async (req, res) => {
         }
         const attachmentName = `invoice_bill_${billId}_${monthYm}.${snapshot?.ext || "png"}`;
         const html = `
-      <div style="font-family:Arial,sans-serif;line-height:1.5;color:#1f2937">
+      <div style="font-family:'Hind Siliguri','Noto Sans Bengali',Arial,sans-serif;line-height:1.5;color:#1f2937">
         <h2 style="margin:0 0 12px">Final Static Invoice - ${resellerName}</h2>
         <p style="margin:0 0 8px">Billing Month: <strong>${monthYm}</strong></p>
         <p style="margin:0 0 8px"><a href="${staticLink}">Open Final Static Invoice</a></p>

@@ -41,7 +41,19 @@ async function generateReconciliationReport(reconciliation) {
         const stream = fs.createWriteStream(filePath);
         doc.pipe(stream);
 
-        // Header
+        // Register Bengali TTF fonts for PDFKit
+        const fontRegular = path.join(__dirname, '../assets/fonts/HindSiliguri-Regular.ttf');
+        const fontBold = path.join(__dirname, '../assets/fonts/HindSiliguri-Bold.ttf');
+        const hasRegularFont = fs.existsSync(fontRegular);
+        const hasBoldFont = fs.existsSync(fontBold);
+
+        if (hasRegularFont) {
+            doc.registerFont('BanglaFont', fontRegular);
+            doc.font('BanglaFont');
+        }
+        if (hasBoldFont) {
+            doc.registerFont('BanglaFontBold', fontBold);
+        }
         doc.fontSize(20)
             .text('মাসিক নিষ্পত্তি রিপোর্ট', { align: 'center' })
             .fontSize(16)

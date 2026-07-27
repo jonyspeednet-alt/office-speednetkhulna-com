@@ -1,0 +1,710 @@
+import React, { useState, useMemo, useEffect } from 'react';
+import moment from 'moment';
+import { useLocation } from 'react-router-dom';
+import { getEmployees } from '../services/employeeService';
+import html2canvas from 'html2canvas';
+
+const isSuperAdminRole = (role) => {
+  const r = String(role || '').trim().toLowerCase();
+  return r === 'super admin' || r === 'superadmin';
+};
+
+const BRANCH_OFFICES = [
+  { value: 'Khulna Head Office', label: 'Khulna Head Office' },
+  { value: 'Sonadanga Office', label: 'Sonadanga Office' },
+  { value: 'Gollamari Office', label: 'Gollamari Office' },
+  { value: 'Boyra Office', label: 'Boyra Office' },
+];
+
+const AppointmentGenerator = () => {
+  const location = useLocation();
+  const initialData = location.state || {};
+
+  const user = useMemo(() => {
+    try {
+      return JSON.parse(localStorage.getItem('user') || '{}');
+    } catch {
+      return {};
+    }
+  }, []);
+
+  const isSuperAdmin = isSuperAdminRole(user?.role);
+
+  const [formData, setFormData] = useState({
+    refno: initialData.refno || '001',
+    year: moment().year().toString(),
+    date: moment().format('DD/MM/YYYY'),
+    name: initialData.full_name || initialData.name || '',
+    father: initialData.father || '',
+    present: initialData.present_address || '',
+    perm: initialData.permanent_address || '',
+    nid: initialData.nid_number || '',
+    designation: initialData.designation || '',
+    dept: initialData.department || '',
+    empid: initialData.employee_id || '',
+    joining: initialData.joining_date ? moment(initialData.joining_date).format('DD/MM/YYYY') : '',
+    reporting: initialData.reporting_manager || '',
+    location: initialData.work_location || '',
+    employmentType: '',
+    probation: '3',
+    bond: '1',
+    gross: '12000',
+    signdate: moment().format('DD/MM/YYYY'),
+  });
+
+  const [employees, setEmployees] = useState([]);
+
+  useEffect(() => {
+    const loadEmployees = async () => {
+      try {
+        const data = await getEmployees();
+        setEmployees(data);
+      } catch {
+        // silent fallback
+      }
+    };
+    loadEmployees();
+  }, []);
+
+  if (!isSuperAdmin) {
+    return (
+      <div className="container-fluid p-3">
+        <div className="alert alert-danger mb-0">Super Admin access required to use the Appointment Generator.</div>
+      </div>
+    );
+  }
+
+  const grossAmount = Number(formData.gross || 0);
+  const basicSalary = Math.round(grossAmount * (2 / 3));
+  const overtimePay = Math.round(grossAmount - basicSalary);
+
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: value }));
+  };
+
+  const handleReset = () => {
+    setFormData({
+      refno: '001',
+      year: moment().year().toString(),
+      date: moment().format('DD/MM/YYYY'),
+      name: '',
+      father: '',
+      present: '',
+      perm: '',
+      nid: '',
+      designation: '',
+      dept: '',
+      empid: '',
+      joining: '',
+      reporting: '',
+      location: '',
+      employmentType: '',
+      probation: '3',
+      bond: '1',
+      gross: '12000',
+      signdate: moment().format('DD/MM/YYYY'),
+    });
+  };
+
+  const formatNumber = (val) => {
+    if (!val) return '___';
+    const num = parseInt(String(val).replace(/,/g, ''), 10);
+    return isNaN(num) ? val : num.toLocaleString('en-IN');
+  };
+
+  const handleSave = async () => {
+    const previewEl = document.querySelector('.preview-pane .letter-page');
+    if (!previewEl) return;
+    try {
+      const canvas = await html2canvas(previewEl, { scale: 2, useCORS: true, backgroundColor: '#ffffff' });
+      const link = document.createElement('a');
+      link.download = `appointment-letter-${formData.name || 'letter'}.png`;
+      link.href = canvas.toDataURL('image/png');
+      link.click();
+    } catch (err) {
+      console.error('Save failed:', err);
+    }
+  };
+
+  return (
+    <div className="appointment-generator-wrapper d-flex" style={{ minHeight: 'calc(100vh - 70px)', background: '#f4f6f9' }}>
+      <style>{`
+        
+        .admin-sidebar-form {
+          width: 380px;
+          min-width: 320px;
+          background: #0d1f3c;
+          color: #e0e8f5;
+          padding: 16px;
+          overflow-y: auto;
+          max-height: calc(100vh - 70px);
+          border-right: 3px solid #c0392b;
+        }
+
+        .admin-sidebar-form .sec {
+          background: rgba(22, 45, 80, 0.6);
+          border: 1px solid #2a4a7a;
+          border-radius: 8px;
+          margin-bottom: 14px;
+          overflow: hidden;
+        }
+
+        .admin-sidebar-form .sec-title {
+          background: #162d50;
+          padding: 8px 12px;
+          font-size: 11px;
+          font-weight: 700;
+          color: #3498db;
+          text-transform: uppercase;
+          border-bottom: 1px solid #2a4a7a;
+        }
+
+        .admin-sidebar-form .sec-body {
+          padding: 10px;
+        }
+
+        .admin-sidebar-form label {
+          font-size: 10px;
+          color: #8ab0d8;
+          text-transform: uppercase;
+          font-weight: 600;
+          margin-bottom: 4px;
+          display: block;
+        }
+
+        .admin-sidebar-form input, .admin-sidebar-form textarea {
+          width: 100%;
+          background: #162d50;
+          border: 1px solid #2a4a7a;
+          border-radius: 4px;
+          color: #fff;
+          padding: 6px 10px;
+          font-size: 12px;
+          margin-bottom: 8px;
+        }
+
+        .admin-sidebar-form input:focus, .admin-sidebar-form textarea:focus {
+          border-color: #3498db;
+          outline: none;
+        }
+
+        .preview-pane {
+          flex: 1;
+          padding: 24px;
+          overflow-y: auto;
+          max-height: calc(100vh - 70px);
+          background: #b8b8b8;
+        }
+
+        @import url('https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&family=Noto+Sans+Bengali:wght@400;700&family=Noto+Serif+Bengali:wght@400;700&display=swap');
+
+        .letter-page {
+          width: 210mm;
+          min-height: 297mm;
+          margin: 0 auto;
+          background: #fff;
+          padding: 0.45in 0.45in 0.55in;
+          font-family: 'Noto Serif Bengali', 'Hind Siliguri', 'Noto Sans Bengali', 'SolaimanLipi', 'Kalpurush', 'Vrinda', serif;
+          font-size: 10.5pt;
+          line-height: 1.5;
+          color: #000;
+          box-shadow: 0 0 15px rgba(0,0,0,0.2);
+        }
+
+        .dyn-val {
+          color: #c0392b;
+          font-weight: 700;
+        }
+
+        .hdr-left { background: #1a3a6b; width: 19%; padding: 8px 10px; vertical-align: middle; }
+        .hdr-center { background: #1a3a6b; padding: 8px 6px; vertical-align: middle; text-align: center; }
+        .hdr-right { background: #c0392b; width: 19%; padding: 8px 10px; vertical-align: middle; text-align: center; }
+        .hdr-brand { font-size: 15pt; font-weight: 700; color: #fff; display: block; line-height: 1.2; }
+        .hdr-brand-sub { font-size: 9pt; color: #fff; display: block; line-height: 1.2; }
+        .hdr-co-bn { font-size: 13pt; font-weight: 700; color: #fff; display: block; line-height: 1.3; }
+        .hdr-co-addr { font-size: 9pt; color: #fff; display: block; line-height: 1.4; }
+        .hdr-appt { font-size: 12.5pt; font-weight: 700; color: #fff; display: block; line-height: 1.3; }
+        .hdr-appt-en { font-size: 8pt; color: #fff; display: block; line-height: 1.4; }
+        .hdr-rule { height: 0; border: 0; border-top: 5px solid #c0392b; margin: 0 0 5px; }
+
+        .info-bar td { font-size: 9pt; color: #555; padding: 2px 0; }
+        .ref-bar { background: #d6e4f7; margin: 5px 0 4px; }
+        .ref-bar td { padding: 4px 10px; font-size: 10pt; }
+        .subject-line { background: #d6e4f7; padding: 5px 10px; margin: 4px 0; font-size: 11pt; font-weight: 700; }
+
+        .sec-hdr { background: #1a3a6b; color: #fff; font-weight: 700; font-size: 10.5pt; padding: 5px 10px; margin: 9px 0 0; }
+        .ig { margin: 0 0 6px; width: 100%; border-collapse: collapse; }
+        .ig td { font-size: 10.5pt; line-height: 1.7; padding: 3px 8px; border: none; }
+        .ig-l { background: #d6e4f7; font-weight: 700; color: #1a3a6b; width: 29%; }
+        .ig-c { background: #d6e4f7; font-weight: 700; color: #1a3a6b; width: 2%; text-align: center; }
+        .ig-v { background: #f5f5f5; font-weight: 700; color: #c0392b; width: 69%; }
+
+        .sal-tbl { border-collapse: collapse; margin: 5px 0 7px; width: 100%; font-size: 10.5pt; }
+        .sal-tbl th { background: #1a3a6b; color: #fff; font-weight: 700; padding: 5px 10px; text-align: left; }
+        .sal-tbl td { padding: 4px 10px; border: 1px solid #ccc; }
+
+        .sig-block { display: flex; justify-content: space-between; gap: 20px; margin-top: 22px; }
+        .sig-box { flex: 1; }
+        .sig-title { font-weight: 700; font-size: 10.5pt; color: #1a3a6b; margin-bottom: 36px; }
+        .sig-line { border-top: 1.5px solid #000; width: 180px; }
+
+        .hr-box { margin-top: 14px; border: 1.5px solid #1a3a6b; padding: 7px 14px 9px; }
+        .hr-box-title { font-weight: 700; color: #1a3a6b; font-size: 10pt; border-bottom: 1px solid #d6e4f7; margin-bottom: 5px; }
+
+        .footer { margin-top: 14px; border-top: 2px solid #c0392b; padding-top: 5px; font-size: 9pt; color: #555; display: flex; justify-content: space-between; }
+
+        @media print {
+          html, body {
+            background: #fff !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+            color-adjust: exact !important;
+          }
+
+          /* Hide all UI elements, sidebars, buttons, hamburger icons, headers, navbars */
+          .admin-sidebar-form, .no-print, nav, header, button, .app-sidebar, .sidebar, .sidebar-toggle, .btn-hamburger, .hamburger, .navbar, [class*="sidebar"], [class*="toggle"], [class*="navbar"] {
+            display: none !important;
+            visibility: hidden !important;
+          }
+
+          .preview-pane {
+            padding: 0 !important;
+            margin: 0 !important;
+            background: #fff !important;
+            overflow: visible !important;
+            max-height: none !important;
+            height: auto !important;
+          }
+
+          .letter-page {
+            box-shadow: none !important;
+            width: 100% !important;
+            max-width: 100% !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            border: none !important;
+            background: #fff !important;
+          }
+
+          .sec-hdr, .sal-tbl, .ig, .sig-block, .hr-box, .subject-line, .ref-bar, p, table {
+            break-inside: avoid !important;
+            page-break-inside: avoid !important;
+          }
+
+          @page {
+            size: A4 portrait;
+            margin: 10mm 12mm;
+          }
+        }
+      `}</style>
+
+      {/* Form Sidebar */}
+      <div className="admin-sidebar-form no-print">
+        <div className="text-center mb-3 py-2" style={{ background: 'linear-gradient(135deg, #1a3a6b 0%, #0d1f3c 100%)', borderRadius: '8px', border: '1px solid #2a4a7a' }}>
+          <h5 className="text-white fw-bold m-0" style={{ fontSize: '13px', letterSpacing: '0.5px' }}>
+            <i className="fas fa-file-signature text-danger me-2"></i>নিয়োগপত্র জেনারেটর
+          </h5>
+        </div>
+
+        <button className="btn btn-danger w-100 fw-bold mb-3 shadow-sm" onClick={() => window.print()}>
+          <i className="fas fa-print me-2"></i>প্রিন্ট
+        </button>
+        <button className="btn btn-success w-100 fw-bold mb-3 shadow-sm" onClick={handleSave}>
+          <i className="fas fa-download me-2"></i>Save as Image
+        </button>
+
+        {/* Reference */}
+        <div className="sec">
+          <div className="sec-title"><i className="fas fa-calendar-alt me-1"></i> Reference &amp; Date</div>
+          <div className="sec-body">
+            <div className="row g-2">
+              <div className="col-6">
+                <label>Ref No</label>
+                <input type="text" name="refno" value={formData.refno} onChange={handleChange} placeholder="001" />
+              </div>
+              <div className="col-6">
+                <label>Year</label>
+                <input type="text" name="year" value={formData.year} onChange={handleChange} placeholder="2024" />
+              </div>
+            </div>
+            <label>Issue Date</label>
+            <input type="text" name="date" value={formData.date} onChange={handleChange} placeholder="DD/MM/YYYY" />
+          </div>
+        </div>
+
+        {/* Employee Details */}
+        <div className="sec">
+          <div className="sec-title"><i className="fas fa-user me-1"></i> Employee Information</div>
+          <div className="sec-body">
+            <label>কর্মীর নাম (Name)</label>
+            <input type="text" name="name" value={formData.name} onChange={handleChange} placeholder="নাম লিখুন" />
+            <label>পিতা/স্বামীর নাম</label>
+            <input type="text" name="father" value={formData.father} onChange={handleChange} placeholder="পিতা/স্বামীর নাম" />
+            <label>বর্তমান ঠিকানা</label>
+            <textarea name="present" value={formData.present} onChange={handleChange} rows="2" placeholder="বর্তমান ঠিকানা"></textarea>
+            <label>স্থায়ী ঠিকানা</label>
+            <textarea name="perm" value={formData.perm} onChange={handleChange} rows="2" placeholder="স্থায়ী ঠিকানা"></textarea>
+            <label>NID Number</label>
+            <input type="text" name="nid" value={formData.nid} onChange={handleChange} placeholder="জাতীয় পরিচয়পত্র নং" />
+          </div>
+        </div>
+
+        {/* Position */}
+        <div className="sec">
+          <div className="sec-title"><i className="fas fa-briefcase me-1"></i> Position Details</div>
+          <div className="sec-body">
+            <div className="row g-2">
+              <div className="col-6">
+                <label>Designation</label>
+                <input type="text" name="designation" value={formData.designation} onChange={handleChange} placeholder="পদবী" />
+              </div>
+              <div className="col-6">
+                <label>Department</label>
+                <input type="text" name="dept" value={formData.dept} onChange={handleChange} placeholder="বিভাগ" />
+              </div>
+            </div>
+            <div className="row g-2">
+              <div className="col-6">
+                <label>Employee ID</label>
+                <input type="text" name="empid" value={formData.empid} onChange={handleChange} placeholder="SN-2024-001" />
+              </div>
+              <div className="col-6">
+                <label>Joining Date</label>
+                <input type="text" name="joining" value={formData.joining} onChange={handleChange} placeholder="DD/MM/YYYY" />
+              </div>
+            </div>
+            <label>Reporting Manager</label>
+            <select name="reporting" value={formData.reporting} onChange={handleChange}>
+              <option value="">{'ম্যানেজার নির্বাচন করুন'}</option>
+              {employees.map((emp) => (
+                <option key={emp.id} value={emp.full_name}>
+                  {emp.full_name} ({emp.employee_id}) — {emp.designation}
+                </option>
+              ))}
+            </select>
+            <label>Work Location</label>
+            <select name="location" value={formData.location} onChange={handleChange}>
+              <option value="">{'কাজের স্থান নির্বাচন করুন'}</option>
+              {BRANCH_OFFICES.map((branch) => (
+                <option key={branch.value} value={branch.value}>
+                  {branch.label}
+                </option>
+              ))}
+            </select>
+            <label>নিয়োগের ধরন (Employment Type)</label>
+            <select name="employmentType" value={formData.employmentType} onChange={handleChange}>
+              <option value="">{'নিয়োগের ধরন নির্বাচন করুন'}</option>
+              <option value="পূর্ণকালীন (Full-Time, Permanent)">পূর্ণকালীন (Full-Time, Permanent)</option>
+              <option value="পূর্ণকালীন (Full-Time, Fixed Term)">পূর্ণকালীন সময়সীমিত (Full-Time, Fixed Term)</option>
+              <option value="আংশিককালীন (Part-Time)">আংশিককালীন (Part-Time)</option>
+              <option value="চুক্তিভিত্তিক (Contract)">চুক্তিভিত্তিক (Contract)</option>
+              <option value="প্রশিক্ষণকারী (Trainee)">প্রশিক্ষণকারী (Trainee)</option>
+              <option value="ইন্টার্ন (Intern)">ইন্টার্ন (Intern)</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Terms & Salary */}
+        <div className="sec">
+          <div className="sec-title"><i className="fas fa-coins me-1"></i> Terms &amp; Salary</div>
+          <div className="sec-body">
+            <div className="row g-2">
+              <div className="col-6">
+                <label>Probation (Months)</label>
+                <input type="number" name="probation" value={formData.probation} onChange={handleChange} />
+              </div>
+              <div className="col-6">
+                <label>Bond (Years)</label>
+                <input type="number" name="bond" value={formData.bond} onChange={handleChange} />
+              </div>
+            </div>
+            <div className="mb-2">
+              <label>Gross Monthly Salary (৳)</label>
+              <input type="number" name="gross" value={formData.gross} onChange={handleChange} />
+            </div>
+            <label>Employee Sign Date</label>
+            <input type="text" name="signdate" value={formData.signdate} onChange={handleChange} />
+          </div>
+        </div>
+
+        <button className="btn btn-outline-secondary w-100 btn-sm text-light mb-3" onClick={handleReset}>
+          <i className="fas fa-undo me-1"></i> Form Reset
+        </button>
+      </div>
+
+      {/* Preview Pane */}
+      <div className="preview-pane">
+        <div className="letter-page">
+          {/* Header */}
+          <table style={{ width: '100%' }}>
+            <tbody>
+              <tr>
+                <td className="hdr-left" style={{ verticalAlign: 'middle', textAlign: 'center', width: '22%' }}>
+                  <img src="/speednet_logo.png" alt="Speed Net" onError={(e) => { e.target.style.display = 'none'; e.target.nextSibling.style.display = 'block'; }} style={{ height: '70px', maxWidth: '100%', objectFit: 'contain', background: 'transparent', filter: 'brightness(0) invert(1)' }} />
+                  <div style={{ display: 'none', color: '#fff', fontWeight: 800, fontSize: '15px', lineHeight: 1.2 }}>
+                    Speed Net<br/><span style={{ fontSize: '10px', fontWeight: 600, opacity: 0.85 }}>Khulna</span>
+                  </div>
+                </td>
+                <td className="hdr-center">
+                  <span className="hdr-co-bn">স্পিড নেট - ইন্টারনেট সার্ভিস প্রোভাইডার</span>
+                  <span className="hdr-co-addr">83/3, গগন বাবু রোড, খুলনা। প্রথম ও দ্বিতীয় তলা।</span>
+                </td>
+                <td className="hdr-right">
+                  <span className="hdr-appt">নিয়োগপত্র</span>
+                  <span className="hdr-appt-en">APPOINTMENT</span>
+                  <span className="hdr-appt-en">LETTER</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <hr className="hdr-rule" />
+
+          {/* Info bar */}
+          <table className="info-bar" style={{ width: '100%' }}>
+            <tbody>
+              <tr>
+                <td>ঠিকানা: খুলনা, বাংলাদেশ</td>
+                <td style={{ textAlign: 'right' }}>ইমেইল: info@speednetkhulna.com | www.speednetkhulna.com</td>
+              </tr>
+            </tbody>
+          </table>
+
+          {/* Reference */}
+          <table className="ref-bar" style={{ width: '100%' }}>
+            <tbody>
+              <tr>
+                <td><strong>রেফারেন্স নং: </strong><span className="dyn-val">SN/HR/APPT/{formData.year || '2024'}/{formData.refno || '001'}</span></td>
+                <td style={{ textAlign: 'right' }}><strong>তারিখ: </strong><span className="dyn-val">{formData.date || 'DD/MM/YYYY'}</span></td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div className="subject-line"><strong>বিষয়: </strong><span className="dyn-val">নিয়োগপত্র (Appointment Letter) — গোপনীয়</span></div>
+
+          <p style={{ margin: '8px 0 3px', fontWeight: 700, color: '#1a3a6b' }}>
+            জনাব/জনাবা <span className="dyn-val">{formData.name || '_____________'}</span>,
+          </p>
+
+          <p style={{ textAlign: 'justify', margin: '3px 0 7px' }}>
+            আস-সালামু আলাইকুম। স্পিড নেট (Speed Net) কর্তৃপক্ষের পক্ষ থেকে আপনাকে আন্তরিক শুভেচ্ছা ও অভিনন্দন জানানো হচ্ছে। আপনার দাখিলকৃত আবেদনপত্র, লিখিত পরীক্ষা এবং মৌখিক সাক্ষাৎকারে সন্তোষজনক ফলাফলের প্রেক্ষিতে কোম্পানির ব্যবস্থাপনা কর্তৃপক্ষ আপনাকে নিম্নবর্ণিত শর্তাদি ও বিধিমালা সাপেক্ষে স্পিড নেট-এ নিয়োগ প্রদানের সিদ্ধান্ত গ্রহণ করেছেন। এই নিয়োগপত্র বাংলাদেশ শ্রম আইন ২০০৬ (সংশোধিত ২০১৩, ২০১৮) এবং বাংলাদেশ শ্রম বিধিমালা ২০১৫ অনুযায়ী প্রস্তুত করা হয়েছে।
+          </p>
+
+          {/* Section 1 */}
+          <div className="sec-hdr">ধারা ১: কর্মী পরিচিতি ও পদের বিবরণ (Employee Info &amp; Position Details)</div>
+          <table className="ig">
+            <tbody>
+              <tr><td className="ig-l">কর্মীর নাম</td><td className="ig-c">:</td><td className="ig-v">{formData.name || '___________'}</td></tr>
+              <tr><td className="ig-l">পিতা/স্বামীর নাম</td><td className="ig-c">:</td><td className="ig-v">{formData.father || '___________'}</td></tr>
+              <tr><td className="ig-l">বর্তমান ঠিকানা</td><td className="ig-c">:</td><td className="ig-v">{formData.present || '___________'}</td></tr>
+              <tr><td className="ig-l">স্থায়ী ঠিকানা</td><td className="ig-c">:</td><td className="ig-v">{formData.perm || '___________'}</td></tr>
+              <tr><td className="ig-l">জাতীয় পরিচয়পত্র নং</td><td className="ig-c">:</td><td className="ig-v">{formData.nid || '___________'}</td></tr>
+              <tr><td className="ig-l">পদবী (Designation)</td><td className="ig-c">:</td><td className="ig-v">{formData.designation || '___________'}</td></tr>
+              <tr><td className="ig-l">বিভাগ (Department)</td><td className="ig-c">:</td><td className="ig-v">{formData.dept || '___________'}</td></tr>
+              <tr><td className="ig-l">কর্মী আইডি</td><td className="ig-c">:</td><td className="ig-v">{formData.empid || '___________'}</td></tr>
+              <tr><td className="ig-l">যোগদানের তারিখ</td><td className="ig-c">:</td><td className="ig-v">{formData.joining || '___________'}</td></tr>
+              <tr><td className="ig-l">রিপোর্টিং কর্মকর্তা</td><td className="ig-c">:</td><td className="ig-v">{formData.reporting || '___________'}</td></tr>
+              <tr><td className="ig-l">কর্মস্থল</td><td className="ig-c">:</td><td className="ig-v">{formData.location || '___________'}</td></tr>
+              <tr><td className="ig-l">নিয়োগের ধরন</td><td className="ig-c">:</td><td className="ig-v">{formData.employmentType || '___________'}</td></tr>
+            </tbody>
+          </table>
+
+          {/* Section 2 */}
+          <div className="sec-hdr">ধারা ২: দায়িত্ব ও কর্তব্য (Job Responsibilities)</div>
+          <p style={{ margin: '4px 0' }}>কর্মী তাঁর নিয়োগকৃত পদের সাথে সংশ্লিষ্ট নিম্নবর্ণিত দায়িত্বসমূহ যথাযথভাবে পালন করতে বাধ্য থাকবেন। কর্তৃপক্ষ প্রয়োজনে যেকোনো সময় দায়িত্বের পরিধি সংযোজন বা পরিবর্তন করতে পারবেন:</p>
+          <p style={{ margin: '4px 0' }}>২.১ পদ সংশ্লিষ্ট সকল কার্যক্রম সততা, দক্ষতা ও পেশাদারিত্বের সাথে সম্পাদন করা।</p>
+          <p style={{ margin: '4px 0' }}>২.২ নির্ধারণের লক্ষ্যমাত্রা অর্জনে সক্রিয় ভূমিকা পালন করা এবং ঊর্ধ্বতন কর্তৃপক্ষের নির্দেশনা মেনে চলা।</p>
+          <p style={{ margin: '4px 0' }}>২.৩ গ্রাহক সেবা সংক্রান্ত সকল কার্যক্রমে সর্বোচ্চ গুরুত্ব প্রদান করা এবং অভিযোগ দ্রুত নিষ্পত্তি করা।</p>
+          <p style={{ margin: '4px 0' }}>২.৪ কোম্পানির নেটওয়ার্ক অবকাঠামো ও প্রযুক্তিগত সম্পদের রক্ষণাবেক্ষণ নিশ্চিত করা।</p>
+          <p style={{ margin: '4px 0' }}>২.৫ কোম্পানির যাবতীয় নথিপত্র, তথ্য ও সম্পদের সুরক্ষা প্রদান করা এবং অননুমোদিত ব্যক্তির কাছে প্রকাশ না করা।</p>
+          <p style={{ margin: '4px 0' }}>২.৬ টিমওয়ার্ক ও সহযোগিতামূলক মনোভাব বজায় রাখা এবং সহকর্মীদের সাথে সৌহার্দ্যপূর্ণ সম্পর্ক রক্ষা করা।</p>
+          <p style={{ margin: '4px 0' }}>২.৭ কোম্পানি নির্ধারণ প্রশিক্ষণ কার্যক্রমে অংশগ্রহণ করা এবং পেশাদার দক্ষতা ক্রমাগত উন্নত করা।</p>
+          <p style={{ margin: '4px 0' }}>২.৮ কর্তৃপক্ষ কর্তৃক অর্পিত যেকোনো বিশেষ দায়িত্ব যথাযথভাবে পালন করা।</p>
+
+          {/* Section 3 */}
+          <div className="sec-hdr">ধারা ৩: পরীক্ষামূলক নিয়োগকাল (Probation Period)</div>
+          <p style={{ margin: '4px 0' }}>
+            আপনার নিয়োগ প্রাথমিকভাবে <strong><span className="dyn-val">{formData.probation || '3'}</span></strong> মাস পরীক্ষামূলক (Probationary) ভিত্তিতে গণ্য হবে। বাংলাদেশ শ্রম আইন ২০০৬-এর ধারা ১২ অনুযায়ী এই সময়কাল নির্ধারণ করা হয়েছে।
+          </p>
+          <p style={{ margin: '4px 0' }}>পরীক্ষামূলক সময়কালে কর্মীর কর্মদক্ষতা, আচরণ, সময়ানুবর্তিতা ও পেশাদারিত্ব মূল্যায়ন করা হবে।</p>
+          <p style={{ margin: '4px 0' }}>পরীক্ষামূলক সময়কালে যেকোনো পক্ষ ৩০ (ত্রিশ) দিনের পূর্ব নোটিশ প্রদান ব্যতীত নিয়োগ বাতিল করতে পারবেন। তবে গুরুতর অসদাচরণের ক্ষেত্রে তাৎক্ষণিক বরখাস্তের অধিকার কর্তৃপক্ষ সংরক্ষণ করেন।</p>
+          <p style={{ margin: '4px 0' }}>সন্তুষ্টিশীল মূল্যায়নের ভিত্তিতে পরীক্ষামূলক সময়কাল শেষে কর্মীকে স্থায়ীভাবে নিয়োগ দেওয়া হবে এবং লিখিতভাবে অবহিত করা হবে।</p>
+          <p style={{ margin: '4px 0' }}>প্রয়োজনে পরীক্ষামূলক সময়কাল অনধিক আরও <strong><span className="dyn-val">{formData.bond || '1'}</span></strong> মাস বাড়ানো যেতে পারে।</p>
+
+          {/* Section 4 */}
+          <div className="sec-hdr">ধারা ৪: প্রশিক্ষণ ও স্থায়ীকরণ (Training &amp; Confirmation)</div>
+          <p style={{ margin: '4px 0' }}>কোম্পানির ব্যয়ে গৃহীত প্রশিক্ষণের পর কর্মী ন্যূনতম <strong><span className="dyn-val">{formData.bond || '1'}</span></strong> বছর কোম্পানিতে কর্মরত থাকতে বাধ্য থাকবেন।</p>
+          <p style={{ margin: '4px 0' }}>প্রশিক্ষণ সময়কালে কর্মীকে কোম্পানির সকল নীতিমালা, প্রক্রিয়া ও অপারেশনাল প্রোটোকল সম্পর্কে পরিচয় করানো হবে।</p>
+          <p style={{ margin: '4px 0' }}>প্রশিক্ষণ সমাপ্তির পর অনুষ্ঠিত হবে অভ্যন্তরীণ মূল্যায়ন। পাস না করলে নিয়োগ বাতিল হতে পারে।</p>
+
+          {/* Section 5 - Working Hours */}
+          <div className="sec-hdr">ধারা ৫: কর্মঘণ্টা ও উপস্থিতি (Working Hours &amp; Attendance)</div>
+          <p style={{ margin: '4px 0' }}>বাংলাদেশ শ্রম আইন ২০০৬-এর ধারা ১০০ অনুযায়ী প্রতিদিন ৮ (আট) ঘণ্টা এবং সাপ্তাহিক সর্বোচ্চ ৪৮ (আটচল্লিশ) ঘণ্টা কর্মঘণ্টা নির্ধারিত থাকবে।</p>
+          <p style={{ margin: '4px 0' }}>অফিস সময়: রবিবার থেকে বৃহস্পতিবার, সকাল ৯:৩০ টা থেকে বিকাল ৭:৩০ টা পর্যন্ত। (বিরতি: দুপুর ১:০০ টা — ২:০০ টা)</p>
+          <p style={{ margin: '4px 0' }}>শুক্রবার ও শনিবার সাপ্তাহিক ছুটি। তবে আইএসপি অপারেশনের জরুরি প্রয়োজনে সাপ্তাহিক ছুটির দিনেও কর্তৃপক্ষের নির্দেশে কাজ করতে হতে পারে।</p>
+          <p style={{ margin: '4px 0' }}>উপস্থিতি নিবন্ধনে বায়োমেট্রিক/ডিজিটাল পদ্ধতি ব্যবহার করা হবে। অনুমোদন ব্যতীত দেরিতে আসা বা আগে চলে যাওয়া শাস্তিযোগ্য অপরাধ বলে গণ্য হবে।</p>
+          <p style={{ margin: '4px 0' }}>আইএসপি নেটওয়ার্ক মনিটরিং ও রক্ষণাবেক্ষণের জন্য অন-কল ডিউটি প্রযোজ্য হতে পারে।</p>
+
+          {/* Section 6 - Salary */}
+          <div className="sec-hdr">ধারা ৬: বেতন কাঠামো (Salary Structure)</div>
+          <p style={{ margin: '4px 0' }}>আপনার মাসিক বেতন কাঠামো নিম্নরূপ নির্ধারণ করা হয়েছে:</p>
+          <table className="sal-tbl">
+            <thead>
+              <tr><th>বেতনের খাত</th><th>মাসিক পরিমাণ (৳)</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>মূল বেতন (Basic Salary)</td><td>৳ <span className="dyn-val">{formatNumber(basicSalary)}</span>/-</td></tr>
+              <tr><td>সাপ্তাহিক অতিরিক্ত কর্মঘণ্টা ওভারটাইম ভাতা</td><td>বাংলাদেশ শ্রম আইন অনুযায়ী মূল বেতনের দ্বিগুণ হারে প্রযোজ্য</td></tr>
+              <tr><td>মোট মাসিক বেতন (Gross Monthly Salary)</td><td>৳ <span className="dyn-val">{formatNumber(grossAmount)}</span>/-</td></tr>
+            </tbody>
+          </table>
+          <p style={{ margin: '4px 0' }}><strong>৬.১</strong> বেতন প্রতি মাসের ৫ (পাঁচ) থেকে ১০ (দশ) তারিখের মধ্যে নির্ধারণ ব্যাংক হিসাবে প্রদান করা হবে।</p>
+          <p style={{ margin: '4px 0' }}><strong>৬.২</strong> সরকার নির্ধারণ আয়কর ও প্রযোজ্য অন্যান্য কর বেতন থেকে কর্তন করা হবে।</p>
+          <p style={{ margin: '4px 0' }}><strong>৬.৩</strong> বার্ষিক বেতন বৃদ্ধি কর্মক্ষমতা মূল্যায়নের ভিত্তিতে নির্ধারণ করা হবে এবং এটি কোম্পানির আর্থিক অবস্থার উপর নির্ভরশীল।</p>
+          <p style={{ margin: '4px 0' }}><strong>৬.৪</strong> নিয়োগের প্রথম তিন মাস পরীক্ষামূলক বেতন হিসেবে উপরোক্ত কাঠামো কার্যকর হবে।</p>
+
+          {/* Section 7 */}
+          <div className="sec-hdr">ধারা ৭: অতিরিক্ত কর্মঘণ্টা নীতি (Overtime Policy)</div>
+          <p style={{ margin: '4px 0' }}>বাংলাদেশ শ্রম আইন ২০০৬-এর ধারা ১০৮ অনুযায়ী নিয়মিত কর্মঘণ্টার অতিরিক্ত কাজের জন্য সাধারণ মজুরির দ্বিগুণ হারে ওভারটাইম প্রদেয় হবে।</p>
+          <p style={{ margin: '4px 0' }}>ওভারটাইম কেবলমাত্র ঊর্ধ্বতন কর্তৃপক্ষের পূর্ব লিখিত অনুমোদনক্রমে গণনাযোগ্য হবে।</p>
+          <p style={{ margin: '4px 0' }}>প্রয়োজনে নেটওয়ার্ক জরুরি অবস্থায় অতিরিক্ত কাজ করার জন্য কর্মী বাধ্য থাকবেন এবং সেক্ষেত্রে ক্ষতিপূরণ কর্তৃপক্ষ নির্ধারণ করবেন।</p>
+
+          {/* Section 8 */}
+          <div className="sec-hdr">ধারা ৮: ভবিষ্যৎ তহবিল নীতি (Provident Fund Policy)</div>
+          <p style={{ margin: '4px 0' }}>স্থায়ী নিয়োগের পর বাংলাদেশ শ্রম আইন ২০০৬-এর বিধান অনুযায়ী ভবিষ্যৎ তহবিল (Provident Fund) কার্যকর হবে।</p>
+          <p style={{ margin: '4px 0' }}>কর্মী প্রতি মাসে মূল বেতনের ৫% (পাঁচ শতাংশ) ভবিষ্যৎ তহবিলে জমা দেবেন এবং কোম্পানিও সমান অবদান রাখবে।</p>
+          <p style={{ margin: '4px 0' }}>ভবিষ্যৎ তহবিল থেকে উত্তোলন কর্তৃপক্ষ নির্ধারণ নিয়ম অনুযায়ী পরিচালিত হবে।</p>
+
+          {/* Section 9 */}
+          <div className="sec-hdr">ধারা ৯: উৎসব ভাতা নীতি (Festival Bonus Policy)</div>
+          <p style={{ margin: '4px 0' }}>বাংলাদেশ শ্রম আইন ২০০৬-এর ধারা ১৩২ অনুযায়ী প্রতি বছর দুটি প্রধান ধর্মীয় উৎসব উপলক্ষে উৎসব বোনাস প্রদান করা হবে। প্রতিটি উৎসবে কর্মী তার এক (১) মাসের মূল বেতনের ৫০% (অর্ধেক) হারে উৎসব বোনাস প্রাপ্য হবেন। অর্থাৎ, বছরে মোট উৎসব বোনাসের পরিমাণ কর্মীর এক (১) মাসের মূল বেতনের সমান হবে।</p>
+          <p style={{ margin: '4px 0' }}>উৎসব বোনাস পাওয়ার যোগ্যতার জন্য ন্যূনতম ৬ (ছয়) মাস চাকরির মেয়াদ পূর্ণ হতে হবে।</p>
+          <p style={{ margin: '4px 0' }}>কর্মী যদি অর্ধবার্ষিকীর আগে পদত্যাগ করেন বা চাকরিচ্যুত হন, তবে আনুপাতিক হারে বোনাস প্রদেয় হবে।</p>
+
+          {/* Section 10 */}
+          <div className="sec-hdr">ধারা ১০: ছুটি নীতি (Leave Policy)</div>
+          <p style={{ margin: '4px 0' }}>যেহেতু Speed Net একটি সেবামূলক (Service-Oriented) প্রতিষ্ঠান এবং গ্রাহক সেবা নিরবচ্ছিন্নভাবে পরিচালনা করা প্রতিষ্ঠানের জন্য অত্যন্ত গুরুত্বপূর্ণ, তাই কর্মচারীদের ছুটি বাংলাদেশ শ্রম আইন ২০০৬ অনুযায়ী নিম্নোক্ত ছুটির সুবিধা প্রযোজ্য হবে:</p>
+          <p style={{ margin: '4px 0' }}><strong>১০.১</strong> মাসিক নির্ধারণ ছুটি (প্রতি ৩০ কর্মদিনে ১ দিন) সাপ্তাহিক ছুটি ব্যতীত — ১ দিন, বেতনসহ।</p>
+          <p style={{ margin: '4px 0' }}><strong>১০.২</strong> অর্ধ-দিবস ছুটি — প্রতি মাসে ১ (এক) দিন, বেতনসহ।</p>
+          <p style={{ margin: '4px 0' }}><strong>১০.৩</strong> উৎসবকালীন ছুটি — বছরে ৮ (আট) দিন (প্রতি উৎসবে সর্বোচ্চ ৪ দিন), বেতনসহ।</p>
+          <p style={{ margin: '4px 0' }}><strong>১০.৪</strong> সরকারি ছুটি — কোম্পানির নীতিমালা অনুযায়ী প্রযোজ্য, বেতনসহ।</p>
+          <p style={{ margin: '4px 0' }}><strong>১০.৫</strong> অসুস্থতা / জরুরি ছুটি — কর্তৃপক্ষের পূর্বানুমোদন সাপেক্ষে, বেতনসহ।</p>
+          <p style={{ margin: '4px 0' }}><strong>১০.৬</strong> অতিরিক্ত ছুটি — উপরোক্ত নির্ধারণ ছুটির অতিরিক্ত কোনো ছুটি বেতনবিহীন হিসেবে গণ্য হবে এবং সংশ্লিষ্ট সময়ের বেতন প্রচলিত নিয়ম অনুযায়ী সমন্বয় করা হবে।</p>
+          <p style={{ margin: '4px 0' }}><strong>১০.৭</strong> ছুটি গ্রহণের প্রক্রিয়া — কর্মচারীকে যথাসম্ভব নির্দিষ্ট ছুটির পোর্টালে ছুটির আবেদন করতে হবে। জরুরি পরিস্থিতি ব্যতীত কর্তৃপক্ষের পূর্বানুমোদন ছাড়া ছুটি গ্রহণ করা শৃঙ্খলাভঙ্গ হিসেবে বিবেচিত হতে পারে।</p>
+          <p style={{ margin: '4px 0' }}><strong>১০.৮</strong> কোম্পানির প্রয়োজন অনুযায়ী ছুটি সমন্বয় — গ্রাহক সেবা ও অপারেশনাল কার্যক্রম সচল রাখার স্বার্থে কোম্পানি প্রয়োজনে কর্মচারীর ছুটির সময়সূচি পরিবর্তন, স্থগিত বা পুনঃনির্ধারণ করার অধিকার সংরক্ষণ করে।</p>
+
+          {/* Section 11 */}
+          <div className="sec-hdr">ধারা ১১: আচার-বিধি ও পেশাদার নৈতিকতা (Code of Conduct &amp; Professional Ethics)</div>
+          <p style={{ margin: '4px 0' }}><strong>১১.১</strong> কর্মী কর্মস্থলে সকলের সাথে সম্মানজনক আচরণ বজায় রাখবেন এবং যেকোনো ধরনের হয়রানি, বৈষম্য বা অপমানজনক আচরণ থেকে বিরত থাকবেন।</p>
+          <p style={{ margin: '4px 0' }}><strong>১১.২</strong> কর্মঘণ্টায় ব্যক্তিগত সামাজিক মাধ্যম ব্যবহার, মোবাইল ফোনে অতিরিক্ত কথা বলা বা অফিসের সম্পদের অননুমোদিত ব্যবহার নিষিদ্ধ।</p>
+          <p style={{ margin: '4px 0' }}><strong>১১.৩</strong> কর্মস্থলে মদ্যপান, মাদকদ্রব্য সেবন বা যেকোনো অবৈধ কার্যক্রমে জড়িত থাকা শাস্তিযোগ্য অপরাধ।</p>
+          <p style={{ margin: '4px 0' }}><strong>১১.৪</strong> কোম্পানির গ্রাহক, সরবরাহকারী বা অংশীদার প্রতিষ্ঠানের সাথে ব্যক্তিগত আর্থিক লেনদেন বা স্বার্থ-সংঘাতমূলক কার্যক্রমে জড়িত হওয়া নিষিদ্ধ।</p>
+          <p style={{ margin: '4px 0' }}><strong>১১.৫</strong> সামাজিক যোগাযোগ মাধ্যমে কোম্পানির ভাবমূর্তিহানিকর কোনো তথ্য প্রকাশ বা মন্তব্য করা সম্পূর্ণ নিষিদ্ধ।</p>
+          <p style={{ margin: '4px 0' }}><strong>১১.৬</strong> কর্মী কর্তৃপক্ষের অনুমতি ব্যতীত মিডিয়া বা তৃতীয় পক্ষের কাছে কোম্পানির পক্ষে কোনো বিবৃতি প্রদান করবেন না।</p>
+
+          {/* Section 12 */}
+          <div className="sec-hdr">ধারা ১২: গোপনীয়তা ও অ-প্রতিযোগিতা চুক্তি (Confidentiality &amp; Non-Compete Clause)</div>
+          <p style={{ margin: '4px 0' }}><strong>১২.১</strong> কর্মী চাকরিকালীন এবং চাকরি পরবর্তী ৩ (তিন) বছর পর্যন্ত কোম্পানির গ্রাহকতালিকা, নেটওয়ার্ক অবকাঠামো, বাণিজ্যিক চুক্তি, আর্থিক তথ্য, প্রযুক্তিগত কৌশল ও যেকোনো মালিকানাধীন তথ্য কোনো তৃতীয় পক্ষের কাছে প্রকাশ করবেন না।</p>
+          <p style={{ margin: '4px 0' }}><strong>১২.২</strong> কর্মী চাকরিকালীন কোনো প্রতিযোগী প্রতিষ্ঠানে কর্মরত থাকতে বা পার্টটাইম পরামর্শ সেবা প্রদান করতে পারবেন না।</p>
+          <p style={{ margin: '4px 0' }}><strong>১২.৩</strong> চাকরি সমাপ্তির পর ৬ (ছয়) মাস পর্যন্ত একই ভৌগোলিক এলাকায় সরাসরি প্রতিযোগী কোম্পানিতে যোগদান সীমাবদ্ধ থাকবে।</p>
+          <p style={{ margin: '4px 0' }}><strong>১২.৪</strong> গোপনীয়তা লঙ্ঘনের ক্ষেত্রে কোম্পানি আইনগত ব্যবস্থা গ্রহণের অধিকার সংরক্ষণ করে।</p>
+
+          {/* Section 13 */}
+          <div className="sec-hdr">ধারা ১৩: কোম্পানির সম্পদ ব্যবহার নীতি (Company Property Clause)</div>
+          <p style={{ margin: '4px 0' }}><strong>১৩.১</strong> কর্মীকে প্রদত্ত ল্যাপটপ, মোবাইল ফোন, নেটওয়ার্ক সরঞ্জাম ও অন্যান্য সম্পদ শুধুমাত্র অফিসিয়াল কাজে ব্যবহারযোগ্য।</p>
+          <p style={{ margin: '4px 0' }}><strong>১৩.২</strong> কোম্পানির সম্পদ অবহেলার কারণে ক্ষতিগ্রস্ত হলে মূল্য পুনরুদ্ধার করা হবে।</p>
+          <p style={{ margin: '4px 0' }}><strong>১৩.৩</strong> চাকরির সমাপ্তিতে কর্মী সকল কোম্পানি সম্পদ, পরিচয়পত্র, অ্যাক্সেস কার্ড ও ডিজিটাল সুবিধা অবিলম্বে ফেরত দিতে বাধ্য থাকবেন।</p>
+          <p style={{ margin: '4px 0' }}><strong>১৩.৪</strong> কোম্পানির নেটওয়ার্ক সিস্টেম, ক্লায়েন্ট ডেটা ও সফ্টওয়্যার অননুমোদিত ব্যক্তির সাথে শেয়ার করা বা ব্যক্তিগত উদ্দেশ্যে ব্যবহার করা কঠোরভাবে নিষিদ্ধ।</p>
+
+          {/* Section 14 */}
+          <div className="sec-hdr">ধারা ১৪: বদলি নীতি (Transfer Clause)</div>
+          <p style={{ margin: '4px 0' }}><strong>১৪.১</strong> কোম্পানির কার্যক্রমের স্বার্থে কর্তৃপক্ষ যেকোনো সময় কর্মীকে একই বা সমতুল্য পদে যেকোনো শাখা, বিভাগ বা কর্মস্থলে বদলি করতে পারবেন।</p>
+          <p style={{ margin: '4px 0' }}><strong>১৪.২</strong> বদলির ক্ষেত্রে ন্যূনতম ১৫ (পনেরো) দিনের পূর্ব নোটিশ প্রদান করা হবে, জরুরি ক্ষেত্রে ব্যতিক্রম হতে পারে।</p>
+          <p style={{ margin: '4px 0' }}><strong>১৪.৩</strong> বদলি আদেশ প্রত্যাখ্যান করা শৃঙ্খলাভঙ্গ হিসেবে গণ্য হবে।</p>
+
+          {/* Section 15 */}
+          <div className="sec-hdr">ধারা ১৫: কর্মক্ষমতা মূল্যায়ন (Performance Evaluation)</div>
+          <p style={{ margin: '4px 0' }}><strong>১৫.১</strong> প্রতি বছর বার্ষিক কর্মক্ষমতা মূল্যায়ন (Annual Performance Review) পরিচালিত হবে।</p>
+          <p style={{ margin: '4px 0' }}><strong>১৫.২</strong> মূল্যায়নে কর্মদক্ষতা, লক্ষ্যমাত্রা অর্জন, নেতৃত্বগুণ, সততা ও দলগত কাজের অবদান বিবেচনা করা হবে।</p>
+          <p style={{ margin: '4px 0' }}><strong>১৫.৩</strong> অসন্তুষ্টিকর কর্মক্ষমতার ক্ষেত্রে কারণ দর্শানো নোটিশ (Show Cause Notice) প্রদান ও উন্নয়ন পরিকল্পনা (PIP) প্রণয়ন করা হবে।</p>
+          <p style={{ margin: '4px 0' }}><strong>১৫.৪</strong> উৎকৃষ্ট কর্মক্ষমতার ক্ষেত্রে পদোন্নতি, বেতন বৃদ্ধি বা বিশেষ পুরস্কারের বিষয়টি কর্তৃপক্ষ বিবেচনা করবেন।</p>
+
+          {/* Section 16 */}
+          <div className="sec-hdr">ধারা ১৬: চাকরির অবসান ও পদত্যাগ নীতি (Termination &amp; Resignation Policy)</div>
+          <p style={{ margin: '4px 0' }}><strong>১৬.১</strong> বাংলাদেশ শ্রম আইন ২০০৬-এর ধারা ২৬ অনুযায়ী কর্তৃপক্ষ যেকোনো সময় নোটিশ বা নোটিশের পরিবর্তে বেতন প্রদান করে কর্মীকে অব্যাহতি দিতে পারবেন।</p>
+          <p style={{ margin: '4px 0' }}><strong>১৬.২</strong> স্থায়ী কর্মীকে চাকরিচ্যুত করার পূর্বে ৩০ (ত্রিশ) দিনের নোটিশ অথবা সমপরিমাণ বেতন প্রদান করতে হবে।</p>
+          <p style={{ margin: '4px 0' }}><strong>১৬.৩</strong> গুরুতর অসদাচরণ, চুরি, জালিয়াতি, নেটওয়ার্ক নাশকতা বা কোম্পানির গোপন তথ্য ফাঁস করার ক্ষেত্রে নোটিশ বা ক্ষতিপূরণ ছাড়াই তাৎক্ষণিক বরখাস্ত করা যাবে।</p>
+          <p style={{ margin: '4px 0' }}><strong>১৬.৪</strong> পদত্যাগের ক্ষেত্রে কর্মী কমপক্ষে ৩০ (ত্রিশ) দিনের লিখিত পূর্ব নোটিশ প্রদান করবেন। নোটিশ পিরিয়ড পূরণ না করলে সমপরিমাণ বেতন কর্তনযোগ্য।</p>
+          <p style={{ margin: '4px 0' }}><strong>১৬.৫</strong> চাকরি সমাপ্তিতে প্রাপ্য সুবিধাদি বাংলাদেশ শ্রম আইন ২০০৬ অনুযায়ী নিষ্পত্তি করা হবে।</p>
+
+          {/* Section 17 */}
+          <div className="sec-hdr">ধারা ১৭: শৃঙ্খলামূলক ব্যবস্থা (Disciplinary Action)</div>
+          <p style={{ margin: '4px 0' }}><strong>১৭.১</strong> শৃঙ্খলাভঙ্গের ক্ষেত্রে বাংলাদেশ শ্রম আইন ২০০৬-এর ধারা ২৩-২৪ অনুযায়ী নিম্নোক্ত পর্যায়ক্রমিক ব্যবস্থা গ্রহণ করা হবে: (ক) মৌখিক সতর্কতা, (খ) লিখিত সতর্কতা, (গ) বেতন কর্ষণ, (ঘ) সাময়িক বরখাস্ত, (ঙ) স্থায়ী বরখাস্ত।</p>
+          <p style={{ margin: '4px 0' }}><strong>১৭.২</strong> যেকোনো শৃঙ্খলামূলক ব্যবস্থার পূর্বে কারণ দর্শানো নোটিশ প্রদান করা হবে এবং কর্মীকে ৭ (সাত) কার্যদিবসের মধ্যে লিখিতভাবে জবাব দেওয়ার সুযোগ দেওয়া হবে।</p>
+          <p style={{ margin: '4px 0' }}><strong>১৭.৩</strong> শৃঙ্খলা তদন্ত কমিটি গঠনের মাধ্যমে ন্যায্য ও নিরপেক্ষ তদন্ত পরিচালনা নিশ্চিত করা হবে।</p>
+
+          {/* Section 18 */}
+          <div className="sec-hdr">ধারা ১৮: অভিযোগ নিষ্পত্তি প্রক্রিয়া (Grievance Redressal)</div>
+          <p style={{ margin: '4px 0' }}><strong>১৮.১</strong> কর্মী কোনো অভিযোগ বা সমস্যার ক্ষেত্রে প্রথমে সরাসরি রিপোর্টিং ম্যানেজারের সাথে আলোচনা করবেন।</p>
+          <p style={{ margin: '4px 0' }}><strong>১৮.২</strong> সমাধান না হলে ৭ (সাত) কার্যদিবসের মধ্যে এইচআর বিভাগে লিখিত অভিযোগ দাখিল করা যাবে।</p>
+          <p style={{ margin: '4px 0' }}><strong>১৮.৩</strong> বাংলাদেশ শ্রম আইন ২০০৬ অনুযায়ী সকল অভিযোগ ন্যায্যভাবে নিষ্পত্তি করার প্রতিশ্রুতি কোম্পানি প্রদান করছে।</p>
+
+          {/* Section 19 */}
+          <div className="sec-hdr">ধারা ১৯: সাধারণ বিধানাবলী (General Provisions)</div>
+          <p style={{ margin: '4px 0' }}><strong>১৯.১</strong> এই নিয়োগপত্র বাংলাদেশের আইন দ্বারা পরিচালিত হবে এবং যেকোনো বিরোধ নিষ্পত্তির জন্য খুলনার উপযুক্ত আদালতের এখতিয়ার প্রযোজ্য হবে।</p>
+          <p style={{ margin: '4px 0' }}><strong>১৯.২</strong> কোম্পানির নীতিমালা, এইচআর হ্যান্ডবুক ও পরিচালনা বিধিমালা এই নিয়োগপত্রের অবিচ্ছেদ্য অংশ হিসেবে গণ্য হবে।</p>
+          <p style={{ margin: '4px 0' }}><strong>১৯.৩</strong> এই চুক্তির যেকোনো ধারা বাংলাদেশ শ্রম আইনের সাথে সাংঘর্ষিক হলে আইনের বিধান প্রাধান্য পাবে।</p>
+          <p style={{ margin: '4px 0' }}><strong>১৯.৪</strong> কর্তৃপক্ষ কোম্পানির নীতিমালা যেকোনো সময় পরিবর্তন করতে পারবেন এবং কর্মীকে লিখিতভাবে অবহিত করা হবে।</p>
+
+          {/* Section 20 */}
+          <div className="sec-hdr">ধারা ২০: গ্রহণ ঘোষণা (Acceptance Declaration)</div>
+          <p style={{ margin: '4px 0' }}>
+            আমি, <strong><span className="dyn-val">{formData.name || '___________'}</span></strong>, এতদ্বারা ঘোষণা করছি যে আমি উপরোক্ত সমস্ত শর্তাবলী, বিধিমালা ও নির্দেশিকা সম্পূর্ণভাবে পাঠ করেছি, বুঝেছি এবং স্বেচ্চায় সম্মত হয়েছি। আমি স্বীকার করছি যে এই নিয়োগপত্রে উল্লিখিত সমস্ত শর্ত স্পিড নেট ও আমার মধ্যকার সম্পূর্ণ কর্মচুক্তির প্রতিনিধিত্ব করে।
+          </p>          {/* Signatures */}
+          <div className="sig-block">
+            <div className="sig-box">
+              <p className="sig-title">কর্তৃপক্ষের স্বাক্ষর ও সিল</p>
+              <div className="sig-line"></div>
+              <small className="text-muted d-block mt-1">Authorized Signatory</small>
+              <small className="text-muted d-block mt-1">
+                <img src="/speednet_logo.png" alt="Speed Net" style={{ height: '35px', objectFit: 'contain', filter: 'brightness(0) invert(1)', background: 'transparent' }} />
+              </small>
+            </div>
+            <div className="sig-box">
+              <p className="sig-title">কর্মীর স্বাক্ষর</p>
+              <div className="sig-line"></div>
+              <small className="text-muted d-block mt-1">নাম: <span className="dyn-val">{formData.name || '___________'}</span></small>
+              <small className="text-muted d-block">তারিখ: <span className="dyn-val">{formData.signdate || '___________'}</span></small>
+            </div>
+            <div className="sig-box">
+              <p className="sig-title">সাক্ষীর স্বাক্ষর</p>
+              <div className="sig-line"></div>
+              <small className="text-muted d-block mt-1">নাম: _______________</small>
+            </div>
+          </div>
+
+          <div className="hr-box">
+            <div className="hr-box-title">এইচআর বিভাগের ব্যবহারের জন্য (For HR Use Only)</div>
+            <div className="d-flex justify-content-between text-muted" style={{ fontSize: '9.5pt' }}>
+              <span>গ্রহণের তারিখ: ___________</span>
+              <span>ফাইল নং: ___________</span>
+              <span>এইচআর অনুমোদন: ___________</span>
+            </div>
+          </div>
+
+          <div className="footer">
+              <span>
+                <img src="/speednet_logo.png" alt="Speed Net" style={{ height: '28px', objectFit: 'contain', verticalAlign: 'middle', filter: 'brightness(0) invert(1)', background: 'transparent' }} />
+              </span>
+              <span>info@speednetkhulna.com | www.speednetkhulna.com</span>
+            <span>HR-APPT v2.0</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default AppointmentGenerator;

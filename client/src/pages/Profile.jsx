@@ -218,6 +218,28 @@ const Profile = () => {
                     <i className="fas fa-chevron-left me-2"></i>
                     {t("profile.back")}
                   </button>
+                  {isProfilePowerUser && (
+                    <button
+                      onClick={() =>
+                        navigate("/appointment-generator", {
+                          state: {
+                            full_name: user.full_name,
+                            employee_id: user.employee_id,
+                            designation: user.designation,
+                            department: user.department,
+                            joining_date: user.joining_date,
+                            nid_number: user.nid_number,
+                            present_address: user.present_address,
+                            permanent_address: user.permanent_address,
+                          },
+                        })
+                      }
+                      className="btn btn-warning btn-sm"
+                    >
+                      <i className="fas fa-file-signature me-2"></i>
+                      Appointment Letter
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

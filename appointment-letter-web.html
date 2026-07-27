@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Speed Net - Niyogpotro | Appointment Letter</title>
+  <meta name="description" content="Speed Net ISP Khulna - Official Appointment Letter" />
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&family=Noto+Sans+Bengali:wght@400;700&family=Noto+Serif+Bengali:wght@400;700&display=swap');
+
+    :root {
+      --navy: #1a3a6b;
+      --red: #c0392b;
+      --lblue: #d6e4f7;
+      --lgray: #f5f5f5;
+      --dark: #4a4a4a;
+      --white: #ffffff;
+      --page-bg: #d9d9d9;
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Noto Serif Bengali", "Hind Siliguri", "Noto Sans Bengali", "Shonar Bangla", "Vrinda", "Kalpurush", "SolaimanLipi", "Siyam Rupali", serif;
+      background: var(--page-bg);
+      color: #000;
+      font-size: 10.5pt;
+      line-height: 1.5;
+    }
+    .toolbar {
+      position: sticky; top: 0; z-index: 30;
+      display: flex; justify-content: center; align-items: center; gap: 10px;
+      padding: 7px 14px; background: #b5b5b5; border-bottom: 1px solid #999;
+    }
+    .toolbar button {
+      padding: 5px 14px; border: 1px solid #777; border-radius: 3px;
+      background: var(--white); cursor: pointer; font-size: 11.5px; color: #222;
+      font-family: inherit;
+    }
+    .toolbar button:hover { background: #f0f0f0; }
+    .page {
+      width: 8.27in; min-height: 11.69in; margin: 16px auto 28px;
+      background: var(--white); border: 1px solid #999; padding: 0.45in 0.45in 0.55in;
+    }
+    table { border-collapse: collapse; width: 100%; }
+    td, th { padding: 0; vertical-align: top; }
+    .hdr-left { background: var(--navy); width: 19%; padding: 8px 8px 8px 10px; vertical-align: middle; }
+    .hdr-center { background: var(--navy); padding: 8px 6px; vertical-align: middle; text-align: center; }
+    .hdr-right { background: var(--red); width: 19%; padding: 8px 10px 8px 6px; vertical-align: middle; text-align: center; }
+    .hdr-brand { font-size: 15pt; font-weight: 700; color: var(--white); display: block; line-height: 1.2; }
+    .hdr-brand-sub { font-size: 9pt; color: var(--white); display: block; line-height: 1.2; }
+    .hdr-company-bn { font-size: 13.5pt; font-weight: 700; color: var(--white); display: block; line-height: 1.3; }
+    .hdr-company-addr { font-size: 9.5pt; color: var(--white); display: block; line-height: 1.4; }
+    .hdr-appt-bn { font-size: 13pt; font-weight: 700; color: var(--white); display: block; line-height: 1.3; }
+    .hdr-appt-en { font-size: 8pt; color: var(--white); display: block; line-height: 1.4; letter-spacing: 0.5px; }
+    .hdr-rule { height: 0; border: 0; border-top: 5px solid var(--red); margin: 0 0 5px; }
+    .info-bar td { font-size: 9.5pt; color: var(--dark); padding: 2px 0; line-height: 1.5; }
+    .info-bar td:last-child { text-align: right; }
+    .ref-bar { background: var(--lblue); margin: 5px 0 4px; }
+    .ref-bar td { padding: 4px 10px; font-size: 10pt; line-height: 1.5; }
+    .ref-bar td:last-child { text-align: right; }
+    .ref-label { font-weight: 700; color: var(--navy); }
+    .ref-value { font-weight: 700; color: var(--red); }
+    .subject-line { background: var(--lblue); padding: 5px 10px; margin: 4px 0; font-size: 11.5pt; font-weight: 700; }
+    .s-label { color: var(--navy); }
+    .s-value { color: var(--red); }
+    .salutation { margin: 8px 0 3px; font-weight: 700; color: var(--navy); font-size: 10.5pt; line-height: 1.6; }
+    .para { margin: 3px 0 7px; text-align: justify; font-size: 10.5pt; line-height: 1.8; }
+    .sec-hdr { background: var(--navy); color: var(--white); font-weight: 700; font-size: 11pt; padding: 5px 10px; margin: 9px 0 0; line-height: 1.5; }
+    .info-grid { margin: 0 0 7px; }
+    .info-grid td { border: none; font-size: 10.5pt; line-height: 1.7; padding: 4px 8px; }
+    .ig-label { background: var(--lblue); font-weight: 700; color: var(--navy); width: 29%; }
+    .ig-colon { background: var(--lblue); font-weight: 700; color: var(--navy); width: 2%; text-align: center; padding: 4px 2px; }
+    .ig-value { background: var(--lgray); font-weight: 700; color: var(--red); width: 69%; }
+    .bullet-list { margin: 3px 0 7px 22px; }
+    .bullet-list li { margin-bottom: 4px; font-size: 10.5pt; line-height: 1.8; text-align: justify; }
+    .salary-table { border-collapse: collapse; margin: 5px 0 7px; font-size: 10.5pt; }
+    .salary-table th { background: var(--navy); color: var(--white); font-weight: 700; padding: 5px 10px; text-align: left; border: 1px solid var(--navy); }
+    .salary-table td { padding: 4px 10px; border: 1px solid #ccc; line-height: 1.7; }
+    .salary-table tr:nth-child(odd) td { background: var(--lgray); }
+    .salary-table tr:nth-child(even) td { background: var(--lblue); }
+    .salary-table tr:last-child td { font-weight: 700; background: var(--lblue); color: var(--navy); }
+    .sig-block { display: flex; justify-content: space-between; gap: 24px; margin-top: 24px; flex-wrap: wrap; }
+    .sig-box { flex: 1; min-width: 190px; }
+    .sig-title { font-weight: 700; font-size: 10.5pt; color: var(--navy); margin-bottom: 38px; }
+    .sig-line { border-top: 1.5px solid #000; width: 195px; }
+    .sig-meta { font-size: 9.5pt; color: var(--dark); margin-top: 3px; line-height: 1.6; }
+    .hr-box { margin-top: 16px; border: 1.5px solid var(--navy); padding: 7px 14px 9px; }
+    .hr-box-title { font-weight: 700; color: var(--navy); font-size: 10pt; margin-bottom: 5px; border-bottom: 1px solid var(--lblue); padding-bottom: 3px; }
+    .hr-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 2px 0; font-size: 10pt; line-height: 1.8; }
+    .hr-row span { min-width: 175px; }
+    .footer { margin-top: 16px; border-top: 2px solid var(--red); padding-top: 5px; font-size: 9pt; color: var(--dark); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px; }
+    @page { size: A4; margin: 0; }
+    @media print {
+      body { background: white; }
+      .toolbar { display: none; }
+      .page { width: 100%; min-height: auto; margin: 0; padding: 0.45in 0.45in 0.55in; border: none; }
+    }
+  </style>
+</head>
+<body>
+<div class="toolbar">
+  <button onclick="window.print()">Print / Save as PDF</button>
+</div>
+<div class="page">
+
+  <table>
+    <tr>
+      <td class="hdr-left">
+        <span class="hdr-brand">Speed Net</span>
+        <span class="hdr-brand-sub">ISP Khulna</span>
+      </td>
+      <td class="hdr-center">
+        <span class="hdr-company-bn">&#x09B8;&#x09CD;&#x09AA;&#x09BF;&#x09A1; &#x09A8;&#x09C7;&#x099F; - &#x0987;&#x09A8;&#x09CD;&#x099F;&#x09BE;&#x09B0;&#x09A8;&#x09C7;&#x099F; &#x09B8;&#x09BE;&#x09B0;&#x09CD;&#x09AD;&#x09BF;&#x09B8; &#x09AA;&#x09CD;&#x09B0;&#x09CB;&#x09AD;&#x09BE;&#x0987;&#x09A1;&#x09BE;&#x09B0;</span>
+        <span class="hdr-company-addr">83/3, &#x0997;&#x0997;&#x09A8; &#x09AC;&#x09BE;&#x09AC;&#x09C1; &#x09B0;&#x09CB;&#x09A1;, &#x0996;&#x09C1;&#x09B2;&#x09A8;&#x09BE;&#x0964; &#x09AA;&#x09CD;&#x09B0;&#x09A5;&#x09AE; &#x0993; &#x09A6;&#x09CD;&#x09AC;&#x09BF;&#x09A4;&#x09C0;&#x09AF;&#x09BC; &#x09A4;&#x09B2;&#x09BE;&#x0964;</span>
+      </td>
+      <td class="hdr-right">
+        <span class="hdr-appt-bn">&#x09A8;&#x09BF;&#x09AF;&#x09BC;&#x09CB;&#x0997;&#x09AA;&#x09A4;&#x09CD;&#x09B0;</span>
+        <span class="hdr-appt-en">APPOINTMENT</span>
+        <span class="hdr-appt-en">LETTER</span>
+      </td>
+    </tr>
+  </table>
+  <hr class="hdr-rule" />
+
+  <table class="info-bar">
+    <tr>
+      <td>&#x09A0;&#x09BF;&#x0995;&#x09BE;&#x09A8;&#x09BE;: &#x0996;&#x09C1;&#x09B2;&#x09A8;&#x09BE;, &#x09AC;&#x09BE;&#x0982;&#x09B2;&#x09BE;&#x09A6;&#x09C7;&#x09B6;</td>
+      <td>&#x0987;&#x09AE;&#x09C7;&#x0987;&#x09B2;: info@speednetkhulna.com &nbsp;|&nbsp; &#x0993;&#x09AF;&#x09BC;&#x09C7;&#x09AC;: www.speednetkhulna.com</td>
+    </tr>
+  </table>
+
+  <table class="ref-bar">
+    <tr>
+      <td><span class="ref-label">&#x09B0;&#x09C7;&#x09AB;&#x09BE;&#x09B0;&#x09C7;&#x09A8;&#x09CD;&#x09B8; &#x09A8;&#x0982;: </span><span class="ref-value">SN/HR/APPT/[YEAR]/[REF NO]</span></td>
+      <td style="text-align:right"><span class="ref-label">&#x09A4;&#x09BE;&#x09B0;&#x09BF;&#x0996;: </span><span class="ref-value">[Date of Issue]</span></td>
+    </tr>
+  </table>
+
+  <div class="subject-line"><span class="s-label">&#x09AC;&#x09BF;&#x09B7;&#x09AF;&#x09BC;: </span><span class="s-value">&#x09A8;&#x09BF;&#x09AF;&#x09BC;&#x09CB;&#x0997;&#x09AA;&#x09A4;&#x09CD;&#x09B0; (Appointment Letter) &#x2014; &#x0997;&#x09CB;&#x09AA;&#x09A8;&#x09C0;&#x09AF;&#x09BC;</span></div>
+
+  <p class="salutation">&#x099C;&#x09A8;&#x09BE;&#x09AC;/&#x099C;&#x09A8;&#x09BE;&#x09AC;&#x09BE; [Employee Name],</p>
+
+  <p class="para">&#x0986;&#x09B8;-&#x09B8;&#x09BE;&#x09B2;&#x09BE;&#x09AE;&#x09C1; &#x0986;&#x09B2;&#x09BE;&#x0987;&#x0995;&#x09C1;&#x09AE;&#x0964; &#x09B8;&#x09CD;&#x09AA;&#x09BF;&#x09A1; &#x09A8;&#x09C7;&#x099F; (Speed Net) &#x0995;&#x09B0;&#x09CD;&#x09A4;&#x09C3;&#x09AA;&#x0995;&#x09CD;&#x09B7;&#x09C7;&#x09B0; &#x09AA;&#x0995;&#x09CD;&#x09B7; &#x09A5;&#x09C7;&#x0995;&#x09C7; &#x0986;&#x09AA;&#x09A8;&#x09BE;&#x0995;&#x09C7; &#x0986;&#x09A8;&#x09CD;&#x09A4;&#x09B0;&#x09BF;&#x0995; &#x09B6;&#x09C1;&#x09AD;&#x09C7;&#x099A;&#x09CD;&#x099B;&#x09BE; &#x0993; &#x0985;&#x09AD;&#x09BF;&#x09A8;&#x09A8;&#x09CD;&#x09A6;&#x09A8; &#x099C;&#x09BE;&#x09A8;&#x09BE;&#x09A8;&#x09CB; &#x09B9;&#x099A;&#x09CD;&#x099B;&#x09C7;&#x0964; &#x0986;&#x09AA;&#x09A8;&#x09BE;&#x09B0; &#x09A6;&#x09BE;&#x0996;&#x09BF;&#x09B2;&#x0995;&#x09C3;&#x09A4; &#x0986;&#x09AC;&#x09C7;&#x09A6;&#x09A8;&#x09AA;&#x09A4;&#x09CD;&#x09B0;, &#x09B2;&#x09BF;&#x0996;&#x09BF;&#x09A4; &#x09AA;&#x09B0;&#x09C0;&#x0995;&#x09CD;&#x09B7;&#x09BE; &#x098F;&#x09AC;&#x0982; &#x09AE;&#x09CC;&#x0996;&#x09BF;&#x0995; &#x09B8;&#x09BE;&#x0995;&#x09CD;&#x09B7;&#x09BE;&#x09CE;&#x0995;&#x09BE;&#x09B0;&#x09C7; &#x09B8;&#x09A8;&#x09CD;&#x09A4;&#x09CB;&#x09B7;&#x099C;&#x09A8;&#x0995; &#x09AB;&#x09B2;&#x09BE;&#x09AB;&#x09B2;&#x09C7;&#x09B0; &#x09AA;&#x09CD;&#x09B0;&#x09C7;&#x0995;&#x09CD;&#x09B7;&#x09BF;&#x09A4;&#x09C7; &#x0995;&#x09CB;&#x09AE;&#x09CD;&#x09AA;&#x09BE;&#x09A8;&#x09BF;&#x09B0; &#x09AC;&#x09CD;&#x09AF;&#x09AC;&#x09B8;&#x09CD;&#x09A5;&#x09BE;&#x09AA;&#x09A8;&#x09BE; &#x0995;&#x09B0;&#x09CD;&#x09A4;&#x09C3;&#x09AA;&#x0995;&#x09CD;&#x09B7; &#x0986;&#x09AA;&#x09A8;&#x09BE;&#x0995;&#x09C7; &#x09A8;&#x09BF;&#x09AE;&#x09CD;&#x09A8;&#x09AC;&#x09B0;&#x09CD;&#x09A3;&#x09BF;&#x09A4; &#x09B6;&#x09B0;&#x09CD;&#x09A4;&#x09BE;&#x09A6;&#x09BF; &#x0993; &#x09AC;&#x09BF;&#x09A7;&#x09BF;&#x09AE;&#x09BE;&#x09B2;&#x09BE; &#x09B8;&#x09BE;&#x09AA;&#x09C7;&#x0995;&#x09CD;&#x09B7;&#x09C7; &#x09B8;&#x09CD;&#x09AA;&#x09BF;&#x09A1; &#x09A8;&#x09C7;&#x099F;-&#x098F; &#x09A8;&#x09BF;&#x09AF;&#x09BC;&#x09CB;&#x0997; &#x09AA;&#x09CD;&#x09B0;&#x09A6;&#x09BE;&#x09A8;&#x09C7;&#x09B0; &#x09B8;&#x09BF;&#x09A6;&#x09CD;&#x09A7;&#x09BE;&#x09A8;&#x09CD;&#x09A4; &#x0997;&#x09CD;&#x09B0;&#x09B9;&#x09A3; &#x0995;&#x09B0;&#x09C7;&#x099B;&#x09C7;&#x09A8;&#x0964; &#x098F;&#x0987; &#x09A8;&#x09BF;&#x09AF;&#x09BC;&#x09CB;&#x0997;&#x09AA;&#x09A4;&#x09CD;&#x09B0; &#x09AC;&#x09BE;&#x0982;&#x09B2;&#x09BE;&#x09A6;&#x09C7;&#x09B6; &#x09B6;&#x09CD;&#x09B0;&#x09AE; &#x0986;&#x0987;&#x09A8; &#x09E8;&#x09E6;&#x09E6;&#x09EC; (&#x09B8;&#x0982;&#x09B6;&#x09CB;&#x09A7;&#x09BF;&#x09A4; &#x09E8;&#x09E6;&#x09E7;&#x09E9;, &#x09E8;&#x09E6;&#x09E7;&#x09EE;) &#x098F;&#x09AC;&#x0982; &#x09AC;&#x09BE;&#x0982;&#x09B2;&#x09BE;&#x09A6;&#x09C7;&#x09B6; &#x09B6;&#x09CD;&#x09B0;&#x09AE; &#x09AC;&#x09BF;&#x09A7;&#x09BF;&#x09AE;&#x09BE;&#x09B2;&#x09BE; &#x09E8;&#x09E6;&#x09E7;&#x09EB; &#x0985;&#x09A8;&#x09C1;&#x09AF;&#x09BE;&#x09AF;&#x09BC;&#x09C0; &#x09AA;&#x09CD;&#x09B0;&#x09B8;&#x09CD;&#x09A4;&#x09C1;&#x09A4; &#x0995;&#x09B0;&#x09BE; &#x09B9;&#x09AF;&#x09BC;&#x09C7;&#x099B;&#x09C7;&#x0964;</p>
+
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09E7;: &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0; &#x09AA;&#x09B0;&#x09BF;&#x099A;&#x09BF;&#x09A4;&#x09BF; &#x0993; &#x09AA;&#x09A6;&#x09C7;&#x09B0; &#x09AC;&#x09BF;&#x09AC;&#x09B0;&#x09A3; (Employee Information &amp; Position Details)</div>
+  <table class="info-grid">
+    <tr><td class="ig-label">&#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0;&#x09B0; &#x09A8;&#x09BE;&#x09AE;</td><td class="ig-colon">:</td><td class="ig-value">[Employee Name]</td></tr>
+    <tr><td class="ig-label">&#x09AA;&#x09BF;&#x09A4;&#x09BE;/&#x09B8;&#x09CD;&#x09AC;&#x09BE;&#x09AE;&#x09C0;&#x09B0; &#x09A8;&#x09BE;&#x09AE;</td><td class="ig-colon">:</td><td class="ig-value">[Father/Husband Name]</td></tr>
+    <tr><td class="ig-label">&#x09AC;&#x09B0;&#x09CD;&#x09A4;&#x09AE;&#x09BE;&#x09A8; &#x09A0;&#x09BF;&#x0995;&#x09BE;&#x09A8;&#x09BE;</td><td class="ig-colon">:</td><td class="ig-value">[Present Address]</td></tr>
+    <tr><td class="ig-label">&#x09B8;&#x09CD;&#x09A5;&#x09BE;&#x09AF;&#x09BC;&#x09C0; &#x09A0;&#x09BF;&#x0995;&#x09BE;&#x09A8;&#x09BE;</td><td class="ig-colon">:</td><td class="ig-value">[Permanent Address]</td></tr>
+    <tr><td class="ig-label">&#x099C;&#x09BE;&#x09A4;&#x09C0;&#x09AF;&#x09BC; &#x09AA;&#x09B0;&#x09BF;&#x099A;&#x09AF;&#x09BC;&#x09AA;&#x09A4;&#x09CD;&#x09B0; &#x09A8;&#x0982;</td><td class="ig-colon">:</td><td class="ig-value">[NID Number]</td></tr>
+    <tr><td class="ig-label">&#x09AA;&#x09A6;&#x09AC;&#x09C0; (Designation)</td><td class="ig-colon">:</td><td class="ig-value">[Designation]</td></tr>
+    <tr><td class="ig-label">&#x09AC;&#x09BF;&#x09AD;&#x09BE;&#x0997; (Department)</td><td class="ig-colon">:</td><td class="ig-value">[Department]</td></tr>
+    <tr><td class="ig-label">&#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0; &#x0986;&#x0987;&#x09A1;&#x09BF;</td><td class="ig-colon">:</td><td class="ig-value">[Employee ID]</td></tr>
+    <tr><td class="ig-label">&#x09AF;&#x09CB;&#x0997;&#x09A6;&#x09BE;&#x09A8;&#x09C7;&#x09B0; &#x09A4;&#x09BE;&#x09B0;&#x09BF;&#x0996;</td><td class="ig-colon">:</td><td class="ig-value">[Joining Date]</td></tr>
+    <tr><td class="ig-label">&#x09B0;&#x09BF;&#x09AA;&#x09CB;&#x09B0;&#x09CD;&#x099F;&#x09BF;&#x0982; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x0995;&#x09B0;&#x09CD;&#x09A4;&#x09BE;</td><td class="ig-colon">:</td><td class="ig-value">[Reporting Manager]</td></tr>
+    <tr><td class="ig-label">&#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09B8;&#x09CD;&#x09A5;&#x09B2;</td><td class="ig-colon">:</td><td class="ig-value">[Work Location]</td></tr>
+    <tr><td class="ig-label">&#x09A8;&#x09BF;&#x09AF;&#x09BC;&#x09CB;&#x0997;&#x09C7;&#x09B0; &#x09A7;&#x09B0;&#x09A8;</td><td class="ig-colon">:</td><td class="ig-value">&#x09AA;&#x09C2;&#x09B0;&#x09CD;&#x09A3;&#x0995;&#x09BE;&#x09B2;&#x09C0;&#x09A8; (Full-Time, Permanent)</td></tr>
+  </table>
+
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09E8;: &#x09A6;&#x09BE;&#x09AF;&#x09BC;&#x09BF;&#x09A4;&#x09CD;&#x09AC; &#x0993; &#x0995;&#x09B0;&#x09CD;&#x09A4;&#x09AC;&#x09CD;&#x09AF; (Job Responsibilities)</div>
+  <p class="para" style="margin-top:5px">&#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0; &#x09A4;&#x09BE;&#x0981;&#x09B0; &#x09A8;&#x09BF;&#x09AF;&#x09BC;&#x09CB;&#x0997;&#x0995;&#x09C3;&#x09A4; &#x09AA;&#x09A6;&#x09C7;&#x09B0; &#x09B8;&#x09BE;&#x09A5;&#x09C7; &#x09B8;&#x0982;&#x09B6;&#x09CD;&#x09B2;&#x09BF;&#x09B7;&#x09CD;&#x099F; &#x09A8;&#x09BF;&#x09AE;&#x09CD;&#x09A8;&#x09B2;&#x09BF;&#x0996;&#x09BF;&#x09A4; &#x09A6;&#x09BE;&#x09AF;&#x09BC;&#x09BF;&#x09A4;&#x09CD;&#x09AC;&#x09B8;&#x09AE;&#x09C2;&#x09B9; &#x09AF;&#x09A5;&#x09BE;&#x09AF;&#x09A5;&#x09AD;&#x09BE;&#x09AC;&#x09C7; &#x09AA;&#x09BE;&#x09B2;&#x09A8; &#x0995;&#x09B0;&#x09A4;&#x09C7; &#x09AC;&#x09BE;&#x09A7;&#x09CD;&#x09AF; &#x09A5;&#x09BE;&#x0995;&#x09AC;&#x09C7;&#x09A8;&#x0964;</p>
+  <ul class="bullet-list">
+    <li>&#x09AA;&#x09A6; &#x09B8;&#x0982;&#x09B6;&#x09CD;&#x09B2;&#x09BF;&#x09B7;&#x09CD;&#x099F; &#x09B8;&#x0995;&#x09B2; &#x0995;&#x09BE;&#x09B0;&#x09CD;&#x09AF;&#x0995;&#x09CD;&#x09B0;&#x09AE; &#x09B8;&#x09A4;&#x09A4;&#x09BE;, &#x09A6;&#x0995;&#x09CD;&#x09B7;&#x09A4;&#x09BE; &#x0993; &#x09AA;&#x09C7;&#x09B6;&#x09BE;&#x09A6;&#x09BE;&#x09B0;&#x09BF;&#x09A4;&#x09CD;&#x09AC;&#x09C7;&#x09B0; &#x09B8;&#x09BE;&#x09A5;&#x09C7; &#x09B8;&#x09AE;&#x09CD;&#x09AA;&#x09BE;&#x09A6;&#x09A8; &#x0995;&#x09B0;&#x09BE;&#x0964;</li>
+    <li>&#x09A8;&#x09BF;&#x09B0;&#x09CD;&#x09A7;&#x09BE;&#x09B0;&#x09BF;&#x09A4; &#x09B2;&#x0995;&#x09CD;&#x09B7;&#x09CD;&#x09AF;&#x09AE;&#x09BE;&#x09A4;&#x09CD;&#x09B0;&#x09BE; &#x0985;&#x09B0;&#x09CD;&#x099C;&#x09A8;&#x09C7; &#x09B8;&#x0995;&#x09CD;&#x09B0;&#x09BF;&#x09AF;&#x09BC; &#x09AD;&#x09C2;&#x09AE;&#x09BF;&#x0995;&#x09BE; &#x09AA;&#x09BE;&#x09B2;&#x09A8; &#x0995;&#x09B0;&#x09BE; &#x098F;&#x09AC;&#x0982; &#x0989;&#x09B0;&#x09CD;&#x09A7;&#x09CD;&#x09AC;&#x09A4;&#x09A8; &#x0995;&#x09B0;&#x09CD;&#x09A4;&#x09C3;&#x09AA;&#x0995;&#x09CD;&#x09B7;&#x09C7;&#x09B0; &#x09A8;&#x09BF;&#x09B0;&#x09CD;&#x09A6;&#x09C7;&#x09B6;&#x09A8;&#x09BE; &#x09AE;&#x09C7;&#x09A8;&#x09C7; &#x099A;&#x09B2;&#x09BE;&#x0964;</li>
+    <li>&#x0997;&#x09CD;&#x09B0;&#x09BE;&#x09B9;&#x0995; &#x09B8;&#x09C7;&#x09AC;&#x09BE; &#x09B8;&#x0982;&#x0995;&#x09CD;&#x09B0;&#x09BE;&#x09A8;&#x09CD;&#x09A4; &#x09B8;&#x0995;&#x09B2; &#x0995;&#x09BE;&#x09B0;&#x09CD;&#x09AF;&#x0995;&#x09CD;&#x09B0;&#x09AE;&#x09C7; &#x09B8;&#x09B0;&#x09CD;&#x09AC;&#x09CB;&#x099A;&#x09CD;&#x099A; &#x0997;&#x09C1;&#x09B0;&#x09C1;&#x09A4;&#x09CD;&#x09AC; &#x09AA;&#x09CD;&#x09B0;&#x09A6;&#x09BE;&#x09A8; &#x0995;&#x09B0;&#x09BE; &#x098F;&#x09AC;&#x0982; &#x0985;&#x09AD;&#x09BF;&#x09AF;&#x09CB;&#x0997; &#x09A6;&#x09CD;&#x09B0;&#x09C1;&#x09A4; &#x09A8;&#x09BF;&#x09B7;&#x09CD;&#x09AA;&#x09A4;&#x09CD;&#x09A4;&#x09BF; &#x0995;&#x09B0;&#x09BE;&#x0964;</li>
+    <li>&#x0995;&#x09CB;&#x09AE;&#x09CD;&#x09AA;&#x09BE;&#x09A8;&#x09BF;&#x09B0; &#x09A8;&#x09C7;&#x099F;&#x0993;&#x09AF;&#x09BC;&#x09BE;&#x09B0;&#x09CD;&#x0995; &#x0985;&#x09AC;&#x0995;&#x09BE;&#x09A0;&#x09BE;&#x09AE;&#x09CB; &#x0993; &#x09AA;&#x09CD;&#x09B0;&#x09AF;&#x09C1;&#x0995;&#x09CD;&#x09A4;&#x09BF;&#x0997;&#x09A4; &#x09B8;&#x09AE;&#x09CD;&#x09AA;&#x09A6;&#x09C7;&#x09B0; &#x09B0;&#x0995;&#x09CD;&#x09B7;&#x09A3;&#x09BE;&#x09AC;&#x09C7;&#x0995;&#x09CD;&#x09B7;&#x09A3; &#x09A8;&#x09BF;&#x09B6;&#x09CD;&#x099A;&#x09BF;&#x09A4; &#x0995;&#x09B0;&#x09BE;&#x0964;</li>
+    <li>&#x0995;&#x09CB;&#x09AE;&#x09CD;&#x09AA;&#x09BE;&#x09A8;&#x09BF;&#x09B0; &#x09AF;&#x09BE;&#x09AC;&#x09A4;&#x09C0;&#x09AF;&#x09BC; &#x09A8;&#x09A5;&#x09BF;&#x09AA;&#x09A4;&#x09CD;&#x09B0;, &#x09A4;&#x09A5;&#x09CD;&#x09AF; &#x0993; &#x09B8;&#x09AE;&#x09CD;&#x09AA;&#x09A6;&#x09C7;&#x09B0; &#x09B8;&#x09C1;&#x09B0;&#x0995;&#x09CD;&#x09B7;&#x09BE; &#x09AA;&#x09CD;&#x09B0;&#x09A6;&#x09BE;&#x09A8; &#x0995;&#x09B0;&#x09BE; &#x098F;&#x09AC;&#x0982; &#x0985;&#x09A8;&#x09A8;&#x09C1;&#x09AE;&#x09CB;&#x09A6;&#x09BF;&#x09A4; &#x09AC;&#x09CD;&#x09AF;&#x0995;&#x09CD;&#x09A4;&#x09BF;&#x09B0; &#x0995;&#x09BE;&#x099B;&#x09C7; &#x09AA;&#x09CD;&#x09B0;&#x0995;&#x09BE;&#x09B6; &#x09A8;&#x09BE; &#x0995;&#x09B0;&#x09BE;&#x0964;</li>
+  </ul>
+
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09E9;: &#x09AA;&#x09B0;&#x09C0;&#x0995;&#x09CD;&#x09B7;&#x09BE;&#x09AE;&#x09C2;&#x09B2;&#x0995; &#x09A8;&#x09BF;&#x09AF;&#x09BC;&#x09CB;&#x0997;&#x0995;&#x09BE;&#x09B2; (Probation Period)</div>
+  <p class="para" style="margin-top:5px">&#x09E9;.&#x09E7; &#x0986;&#x09AA;&#x09A8;&#x09BE;&#x09B0; &#x09A8;&#x09BF;&#x09AF;&#x09BC;&#x09CB;&#x0997; &#x09AA;&#x09CD;&#x09B0;&#x09BE;&#x09A5;&#x09AE;&#x09BF;&#x0995;&#x09AD;&#x09BE;&#x09AC;&#x09C7; <strong>[Probation Period]</strong> &#x09AE;&#x09BE;&#x09B8; &#x09AA;&#x09B0;&#x09C0;&#x0995;&#x09CD;&#x09B7;&#x09BE;&#x09AE;&#x09C2;&#x09B2;&#x0995; (Probationary) &#x09AD;&#x09BF;&#x09A4;&#x09CD;&#x09A4;&#x09BF;&#x09A4;&#x09C7; &#x0997;&#x09A3;&#x09CD;&#x09AF; &#x09B9;&#x09AC;&#x09C7;&#x0964;</p>
+  <p class="para">&#x09E9;.&#x09E8; &#x09AA;&#x09B0;&#x09C0;&#x0995;&#x09CD;&#x09B7;&#x09BE;&#x09AE;&#x09C2;&#x09B2;&#x0995; &#x09B8;&#x09AE;&#x09AF;&#x09BC;&#x0995;&#x09BE;&#x09B2;&#x09C7; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0;&#x09B0; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09A6;&#x0995;&#x09CD;&#x09B7;&#x09A4;&#x09BE;, &#x0986;&#x099A;&#x09B0;&#x09A3;, &#x09B8;&#x09AE;&#x09AF;&#x09BC;&#x09BE;&#x09A8;&#x09C1;&#x09AC;&#x09B0;&#x09CD;&#x09A4;&#x09BF;&#x09A4;&#x09BE; &#x0993; &#x09AA;&#x09C7;&#x09B6;&#x09BE;&#x09A6;&#x09BE;&#x09B0;&#x09BF;&#x09A4;&#x09CD;&#x09AC; &#x09AE;&#x09C2;&#x09B2;&#x09CD;&#x09AF;&#x09BE;&#x09AF;&#x09BC;&#x09A8; &#x0995;&#x09B0;&#x09BE; &#x09B9;&#x09AC;&#x09C7;&#x0964;</p>
+  <p class="para">&#x09E9;.&#x09E9; &#x09AA;&#x09B0;&#x09C0;&#x0995;&#x09CD;&#x09B7;&#x09BE;&#x09AE;&#x09C2;&#x09B2;&#x0995; &#x09B8;&#x09AE;&#x09AF;&#x09BC;&#x0995;&#x09BE;&#x09B2;&#x09C7; &#x09AF;&#x09C7;&#x0995;&#x09CB;&#x09A8;&#x09CB; &#x09AA;&#x0995;&#x09CD;&#x09B7; &#x09E9;&#x09E6; (&#x09A4;&#x09CD;&#x09B0;&#x09BF;&#x09B6;) &#x09A6;&#x09BF;&#x09A8;&#x09C7;&#x09B0; &#x09AA;&#x09C2;&#x09B0;&#x09CD;&#x09AC; &#x09A8;&#x09CB;&#x099F;&#x09BF;&#x09B6; &#x09AA;&#x09CD;&#x09B0;&#x09A6;&#x09BE;&#x09A8; &#x09AC;&#x09CD;&#x09AF;&#x09A4;&#x09C0;&#x09A4; &#x09A8;&#x09BF;&#x09AF;&#x09BC;&#x09CB;&#x0997; &#x09AC;&#x09BE;&#x09A4;&#x09BF;&#x09B2; &#x0995;&#x09B0;&#x09A4;&#x09C7; &#x09AA;&#x09BE;&#x09B0;&#x09AC;&#x09C7;&#x09A8;&#x0964;</p>
+  <p class="para">&#x09E9;.&#x09EA; &#x09B8;&#x09A8;&#x09CD;&#x09A4;&#x09CB;&#x09B7;&#x099C;&#x09A8;&#x0995; &#x09AE;&#x09C2;&#x09B2;&#x09CD;&#x09AF;&#x09BE;&#x09AF;&#x09BC;&#x09A8;&#x09C7;&#x09B0; &#x09AD;&#x09BF;&#x09A4;&#x09CD;&#x09A4;&#x09BF;&#x09A4;&#x09C7; &#x09AA;&#x09B0;&#x09C0;&#x0995;&#x09CD;&#x09B7;&#x09BE;&#x09AE;&#x09C2;&#x09B2;&#x0995; &#x09B8;&#x09AE;&#x09AF;&#x09BC;&#x0995;&#x09BE;&#x09B2; &#x09B6;&#x09C7;&#x09B7;&#x09C7; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0;&#x0995;&#x09C7; &#x09B8;&#x09CD;&#x09A5;&#x09BE;&#x09AF;&#x09BC;&#x09C0;&#x09AD;&#x09BE;&#x09AC;&#x09C7; &#x09A8;&#x09BF;&#x09AF;&#x09BC;&#x09CB;&#x0997; &#x09A6;&#x09C7;&#x0993;&#x09AF;&#x09BC;&#x09BE; &#x09B9;&#x09AC;&#x09C7; &#x098F;&#x09AC;&#x0982; &#x09B2;&#x09BF;&#x0996;&#x09BF;&#x09A4;&#x09AD;&#x09BE;&#x09AC;&#x09C7; &#x0985;&#x09AC;&#x09B9;&#x09BF;&#x09A4; &#x0995;&#x09B0;&#x09BE; &#x09B9;&#x09AC;&#x09C7;&#x0964;</p>
+
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09EA;: &#x09AA;&#x09CD;&#x09B0;&#x09B6;&#x09BF;&#x0995;&#x09CD;&#x09B7;&#x09A3; &#x0993; &#x09A6;&#x0995;&#x09CD;&#x09B7;&#x09A4;&#x09BE; &#x0989;&#x09A8;&#x09CD;&#x09A8;&#x09AF;&#x09BC;&#x09A8; (Training &amp; Development)</div>
+  <p class="para" style="margin-top:5px">&#x09EA;.&#x09E7; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0; &#x09AF;&#x09CB;&#x0997;&#x09A6;&#x09BE;&#x09A8;&#x09C7;&#x09B0; &#x09AA;&#x09B0; &#x0995;&#x09CB;&#x09AE;&#x09CD;&#x09AA;&#x09BE;&#x09A8;&#x09BF; &#x09A8;&#x09BF;&#x09B0;&#x09CD;&#x09A7;&#x09BE;&#x09B0;&#x09BF;&#x09A4; &#x0987;&#x09A8;&#x09CD;&#x09A1;&#x09BE;&#x0995;&#x09B6;&#x09A8; &#x099F;&#x09CD;&#x09B0;&#x09C7;&#x09A8;&#x09BF;&#x0982; (Induction Training) &#x098F; &#x0985;&#x09AC;&#x09B6;&#x09CD;&#x09AF;&#x0987; &#x0985;&#x0982;&#x09B6;&#x0997;&#x09CD;&#x09B0;&#x09B9;&#x09A3; &#x0995;&#x09B0;&#x09AC;&#x09C7;&#x09A8;&#x0964;</p>
+  <p class="para">&#x09EA;.&#x09E8; &#x09A8;&#x09C7;&#x099F;&#x0993;&#x09AF;&#x09BC;&#x09BE;&#x09B0;&#x09CD;&#x0995;&#x09BF;&#x0982;, &#x0986;&#x0987;&#x098F;&#x09B8;&#x09AA;&#x09BF; &#x0985;&#x09AA;&#x09BE;&#x09B0;&#x09C7;&#x09B6;&#x09A8;, &#x0997;&#x09CD;&#x09B0;&#x09BE;&#x09B9;&#x0995; &#x09B8;&#x09C7;&#x09AC;&#x09BE; &#x0993; &#x09B8;&#x09BE;&#x0987;&#x09AC;&#x09BE;&#x09B0; &#x09A8;&#x09BF;&#x09B0;&#x09BE;&#x09AA;&#x09A4;&#x09CD;&#x09A4;&#x09BE; &#x09AC;&#x09BF;&#x09B7;&#x09AF;&#x09BC;&#x0995; &#x09AA;&#x09CD;&#x09B0;&#x09B6;&#x09BF;&#x0995;&#x09CD;&#x09B7;&#x09A3; &#x0995;&#x09B0;&#x09CD;&#x09A4;&#x09C3;&#x09AA;&#x0995;&#x09CD;&#x09B7; &#x09A8;&#x09BF;&#x09B0;&#x09CD;&#x09A7;&#x09BE;&#x09B0;&#x09BF;&#x09A4; &#x09B8;&#x09AE;&#x09AF;&#x09BC;&#x09B8;&#x09C2;&#x099A;&#x09BF; &#x0985;&#x09A8;&#x09C1;&#x09AF;&#x09BE;&#x09AF;&#x09BC;&#x09C0; &#x0997;&#x09CD;&#x09B0;&#x09B9;&#x09A3; &#x0995;&#x09B0;&#x09A4;&#x09C7; &#x09B9;&#x09AC;&#x09C7;&#x0964;</p>
+  <p class="para">&#x09EA;.&#x09E9; &#x0995;&#x09CB;&#x09AE;&#x09CD;&#x09AA;&#x09BE;&#x09A8;&#x09BF; &#x09AC;&#x09B9;&#x09BF;&#x09B0;&#x09CD;&#x09AD;&#x09C2;&#x09A4; &#x0995;&#x09CB;&#x09A8;&#x09CB; &#x09AA;&#x09CD;&#x09B0;&#x09B6;&#x09BF;&#x0995;&#x09CD;&#x09B7;&#x09A3; &#x09AC;&#x09BE; &#x09B8;&#x09A8;&#x09A6; &#x0995;&#x09BE;&#x09B0;&#x09CD;&#x09AF;&#x0995;&#x09CD;&#x09B0;&#x09AE;&#x09C7; &#x0985;&#x0982;&#x09B6;&#x0997;&#x09CD;&#x09B0;&#x09B9;&#x09A3;&#x09C7;&#x09B0; &#x09AA;&#x09C2;&#x09B0;&#x09CD;&#x09AC;&#x09C7; &#x0995;&#x09B0;&#x09CD;&#x09A4;&#x09C3;&#x09AA;&#x0995;&#x09CD;&#x09B7;&#x09C7;&#x09B0; &#x09B2;&#x09BF;&#x0996;&#x09BF;&#x09A4; &#x0985;&#x09A8;&#x09C1;&#x09AE;&#x09A4;&#x09BF; &#x0997;&#x09CD;&#x09B0;&#x09B9;&#x09A3; &#x0995;&#x09B0;&#x09A4;&#x09C7; &#x09B9;&#x09AC;&#x09C7;&#x0964;</p>
+  <p class="para">&#x09EA;.&#x09EA; &#x0995;&#x09CB;&#x09AE;&#x09CD;&#x09AA;&#x09BE;&#x09A8;&#x09BF;&#x09B0; &#x09AC;&#x09CD;&#x09AF;&#x09AF;&#x09BC;&#x09C7; &#x0997;&#x09C3;&#x09B9;&#x09C0;&#x09A4; &#x09AA;&#x09CD;&#x09B0;&#x09B6;&#x09BF;&#x0995;&#x09CD;&#x09B7;&#x09A3;&#x09C7;&#x09B0; &#x09AA;&#x09B0; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0; &#x09A8;&#x09CD;&#x09AF;&#x09C2;&#x09A8;&#x09A4;&#x09AE; <strong>[Bond Period]</strong> &#x09AC;&#x099B;&#x09B0; &#x0995;&#x09CB;&#x09AE;&#x09CD;&#x09AA;&#x09BE;&#x09A8;&#x09BF;&#x09A4;&#x09C7; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09B0;&#x09A4; &#x09A5;&#x09BE;&#x0995;&#x09A4;&#x09C7; &#x09AC;&#x09BE;&#x09A7;&#x09CD;&#x09AF; &#x09A5;&#x09BE;&#x0995;&#x09AC;&#x09C7;&#x09A8;&#x0964;</p>
+
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09EB;: &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x0998;&#x09A3;&#x09CD;&#x099F;&#x09BE; &#x0993; &#x0989;&#x09AA;&#x09B8;&#x09CD;&#x09A5;&#x09BF;&#x09A4;&#x09BF; (Working Hours &amp; Attendance)</div>
+  <p class="para" style="margin-top:5px">&#x09EB;.&#x09E7; &#x09AA;&#x09CD;&#x09B0;&#x09A4;&#x09BF;&#x09A6;&#x09BF;&#x09A8; &#x09EE; (&#x0986;&#x099F;) &#x0998;&#x09A3;&#x09CD;&#x099F;&#x09BE; &#x098F;&#x09AC;&#x0982; &#x09B8;&#x09BE;&#x09AA;&#x09CD;&#x09A4;&#x09BE;&#x09B9;&#x09BF;&#x0995; &#x09B8;&#x09B0;&#x09CD;&#x09AC;&#x09CB;&#x099A;&#x09CD;&#x099A; &#x09EA;&#x09EE; (&#x0986;&#x099F;&#x099A;&#x09B2;&#x09CD;&#x09B2;&#x09BF;&#x09B6;) &#x0998;&#x09A3;&#x09CD;&#x099F;&#x09BE; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x0998;&#x09A3;&#x09CD;&#x099F;&#x09BE; &#x09A8;&#x09BF;&#x09B0;&#x09CD;&#x09A7;&#x09BE;&#x09B0;&#x09BF;&#x09A4; &#x09A5;&#x09BE;&#x0995;&#x09AC;&#x09C7;&#x0964;</p>
+  <p class="para">&#x09EB;.&#x09E8; &#x0985;&#x09AB;&#x09BF;&#x09B8; &#x09B8;&#x09AE;&#x09AF;&#x09BC;: &#x09B0;&#x09AC;&#x09BF;&#x09AC;&#x09BE;&#x09B0; &#x09A5;&#x09C7;&#x0995;&#x09C7; &#x09AC;&#x09C3;&#x09B9;&#x09B8;&#x09CD;&#x09AA;&#x09A4;&#x09BF;&#x09AC;&#x09BE;&#x09B0;, &#x09B8;&#x0995;&#x09BE;&#x09B2; &#x09EF;:&#x09E6;&#x09E6;&#x099F;&#x09BE; &#x09A5;&#x09C7;&#x0995;&#x09C7; &#x09AC;&#x09BF;&#x0995;&#x09C7;&#x09B2; &#x09EC;:&#x09E6;&#x09E6;&#x099F;&#x09BE; &#x09AA;&#x09B0;&#x09CD;&#x09AF;&#x09A8;&#x09CD;&#x09A4;&#x0964; (&#x09AC;&#x09BF;&#x09B0;&#x09A4;&#x09BF;: &#x09A6;&#x09C1;&#x09AA;&#x09C1;&#x09B0; &#x09E7;:&#x09E6;&#x09E6;&#x099F;&#x09BE; &#x2014; &#x09E8;:&#x09E6;&#x09E6;&#x099F;&#x09BE;)</p>
+  <p class="para">&#x09EB;.&#x09E9; &#x09B6;&#x09C1;&#x0995;&#x09CD;&#x09B0;&#x09AC;&#x09BE;&#x09B0; &#x0993; &#x09B6;&#x09A8;&#x09BF;&#x09AC;&#x09BE;&#x09B0; &#x09B8;&#x09BE;&#x09AA;&#x09CD;&#x09A4;&#x09BE;&#x09B9;&#x09BF;&#x0995; &#x099B;&#x09C1;&#x099F;&#x09BF;&#x0964; &#x09A4;&#x09AC;&#x09C7; &#x0986;&#x0987;&#x098F;&#x09B8;&#x09AA;&#x09BF; &#x0985;&#x09AA;&#x09BE;&#x09B0;&#x09C7;&#x09B6;&#x09A8;&#x09C7;&#x09B0; &#x099C;&#x09B0;&#x09C1;&#x09B0;&#x09BF; &#x09AA;&#x09CD;&#x09B0;&#x09AF;&#x09BC;&#x09CB;&#x099C;&#x09A8;&#x09C7; &#x099B;&#x09C1;&#x099F;&#x09BF;&#x09B0; &#x09A6;&#x09BF;&#x09A8;&#x09C7;&#x0993; &#x0995;&#x09BE;&#x099C; &#x0995;&#x09B0;&#x09A4;&#x09C7; &#x09B9;&#x09A4;&#x09C7; &#x09AA;&#x09BE;&#x09B0;&#x09C7;&#x0964;</p>
+  <p class="para">&#x09EB;.&#x09EA; &#x0989;&#x09AA;&#x09B8;&#x09CD;&#x09A5;&#x09BF;&#x09A4;&#x09BF; &#x09A8;&#x09BF;&#x09AC;&#x09A8;&#x09CD;&#x09A7;&#x09A8;&#x09C7; &#x09AC;&#x09BE;&#x09AF;&#x09BC;&#x09CB;&#x09AE;&#x09C7;&#x099F;&#x09CD;&#x09B0;&#x09BF;&#x0995;/&#x09A1;&#x09BF;&#x099C;&#x09BF;&#x099F;&#x09BE;&#x09B2; &#x09AA;&#x09A6;&#x09CD;&#x09A7;&#x09A4;&#x09BF; &#x09AC;&#x09CD;&#x09AF;&#x09AC;&#x09B9;&#x09BE;&#x09B0; &#x0995;&#x09B0;&#x09BE; &#x09B9;&#x09AC;&#x09C7;&#x0964;</p>
+
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09EC;: &#x09AC;&#x09C7;&#x09A4;&#x09A8; &#x0995;&#x09BE;&#x09A0;&#x09BE;&#x09AE;&#x09CB; (Salary &amp; Compensation Structure)</div>
+  <table class="salary-table">
+    <thead><tr><th>&#x09AC;&#x09C7;&#x09A4;&#x09A8;&#x09C7;&#x09B0; &#x0996;&#x09BE;&#x09A4;</th><th>&#x09AE;&#x09BE;&#x09B8;&#x09BF;&#x0995; &#x09AA;&#x09B0;&#x09BF;&#x09AE;&#x09BE;&#x09A3; (&#x099F;&#x09BE;&#x0995;&#x09BE;)</th></tr></thead>
+    <tbody>
+      <tr><td>&#x09AE;&#x09C2;&#x09B2; &#x09AC;&#x09C7;&#x09A4;&#x09A8; (Basic Salary)</td><td>&#x09F3; 8,000/-</td></tr>
+      <tr><td>&#x0993;&#x09AD;&#x09BE;&#x09B0;&#x099F;&#x09BE;&#x0987;&#x09AE; &#x09AD;&#x09BE;&#x09A4;&#x09BE; (&#x09AA;&#x09CD;&#x09B0;&#x09A4;&#x09BF;&#x09A6;&#x09BF;&#x09A8; &#x09B8;&#x09B0;&#x09CD;&#x09AC;&#x09CB;&#x099A;&#x09CD;&#x099A; &#x09E8; &#x0998;&#x09A3;&#x09CD;&#x099F;&#x09BE;)</td><td>&#x09AC;&#x09BE;&#x0982;&#x09B2;&#x09BE;&#x09A6;&#x09C7;&#x09B6; &#x09B6;&#x09CD;&#x09B0;&#x09AE; &#x0986;&#x0987;&#x09A8; &#x0985;&#x09A8;&#x09C1;&#x09AF;&#x09BC;&#x09BE;&#x09AF;&#x09BC;&#x09C0; &#x09AE;&#x09C2;&#x09B2; &#x09AC;&#x09C7;&#x09A4;&#x09A8;&#x09C7;&#x09B0; &#x09A6;&#x09CD;&#x09AC;&#x09BF;&#x0997;&#x09C1;&#x09A3; &#x09B9;&#x09BE;&#x09B0;&#x09C7; &#x09AA;&#x09CD;&#x09B0;&#x09AF;&#x09CB;&#x099C;&#x09CD;&#x09AF;</td></tr>
+      <tr><td>&#x09AE;&#x09CB;&#x099F; &#x09AE;&#x09BE;&#x09B8;&#x09BF;&#x0995; &#x09AC;&#x09C7;&#x09A4;&#x09A8; (Gross Monthly Salary)</td><td>&#x09F3; 12,000/-</td></tr>
+    </tbody>
+  </table>
+  <p class="para">&#x09EC;.&#x09E7; &#x09AC;&#x09C7;&#x09A4;&#x09A8; &#x09AA;&#x09CD;&#x09B0;&#x09A4;&#x09BF; &#x09AE;&#x09BE;&#x09B8;&#x09C7;&#x09B0; &#x09EB; (&#x09AA;&#x09BE;&#x0981;&#x099A;) &#x09A5;&#x09C7;&#x0995;&#x09C7; &#x09E7;&#x09E6; (&#x09A6;&#x09B6;) &#x09A4;&#x09BE;&#x09B0;&#x09BF;&#x0996;&#x09C7;&#x09B0; &#x09AE;&#x09A7;&#x09CD;&#x09AF;&#x09C7; &#x09A8;&#x09BF;&#x09B0;&#x09CD;&#x09A7;&#x09BE;&#x09B0;&#x09BF;&#x09A4; &#x09AC;&#x09CD;&#x09AF;&#x09BE;&#x0982;&#x0995; &#x09B9;&#x09BF;&#x09B8;&#x09BE;&#x09AC;&#x09C7; &#x09AA;&#x09CD;&#x09B0;&#x09A6;&#x09BE;&#x09A8; &#x0995;&#x09B0;&#x09BE; &#x09B9;&#x09AC;&#x09C7;&#x0964;</p>
+  <p class="para">&#x09EC;.&#x09E8; &#x09B8;&#x09B0;&#x0995;&#x09BE;&#x09B0; &#x09A8;&#x09BF;&#x09B0;&#x09CD;&#x09A7;&#x09BE;&#x09B0;&#x09BF;&#x09A4; &#x0986;&#x09AF;&#x09BC;&#x0995;&#x09B0; &#x0993; &#x09AA;&#x09CD;&#x09B0;&#x09AF;&#x09CB;&#x099C;&#x09CD;&#x09AF; &#x0985;&#x09A8;&#x09CD;&#x09AF;&#x09BE;&#x09A8;&#x09CD;&#x09AF; &#x0995;&#x09B0; &#x09AC;&#x09C7;&#x09A4;&#x09A8; &#x09A5;&#x09C7;&#x0995;&#x09C7; &#x0995;&#x09B0;&#x09CD;&#x09A4;&#x09A8; &#x0995;&#x09B0;&#x09BE; &#x09B9;&#x09AC;&#x09C7;&#x0964;</p>
+
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09ED;: &#x0993;&#x09AD;&#x09BE;&#x09B0;&#x099F;&#x09BE;&#x0987;&#x09AE; &#x09A8;&#x09C0;&#x09A4;&#x09BF; (Overtime Policy)</div>
+  <p class="para" style="margin-top:5px">&#x09ED;.&#x09E7; &#x09A8;&#x09BF;&#x09AF;&#x09BC;&#x09AE;&#x09BF;&#x09A4; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x0998;&#x09A3;&#x09CD;&#x099F;&#x09BE;&#x09B0; &#x0985;&#x09A4;&#x09BF;&#x09B0;&#x09BF;&#x0995;&#x09CD;&#x09A4; &#x0995;&#x09BE;&#x099C;&#x09C7;&#x09B0; &#x099C;&#x09A8;&#x09CD;&#x09AF; &#x09B8;&#x09BE;&#x09A7;&#x09BE;&#x09B0;&#x09A3; &#x09AE;&#x099C;&#x09C1;&#x09B0;&#x09BF;&#x09B0; &#x09A6;&#x09CD;&#x09AC;&#x09BF;&#x0997;&#x09C1;&#x09A3; &#x09B9;&#x09BE;&#x09B0;&#x09C7; &#x0993;&#x09AD;&#x09BE;&#x09B0;&#x099F;&#x09BE;&#x0987;&#x09AE; &#x09AA;&#x09CD;&#x09B0;&#x09A6;&#x09C7;&#x09AF;&#x09BC; &#x09B9;&#x09AC;&#x09C7;&#x0964;</p>
+  <p class="para">&#x09ED;.&#x09E8; &#x0993;&#x09AD;&#x09BE;&#x09B0;&#x099F;&#x09BE;&#x0987;&#x09AE; &#x0995;&#x09C7;&#x09AC;&#x09B2;&#x09AE;&#x09BE;&#x09A4;&#x09CD;&#x09B0; &#x0989;&#x09B0;&#x09CD;&#x09A7;&#x09CD;&#x09AC;&#x09A4;&#x09A8; &#x0995;&#x09B0;&#x09CD;&#x09A4;&#x09C3;&#x09AA;&#x0995;&#x09CD;&#x09B7;&#x09C7;&#x09B0; &#x09AA;&#x09C2;&#x09B0;&#x09CD;&#x09AC; &#x09B2;&#x09BF;&#x0996;&#x09BF;&#x09A4; &#x0985;&#x09A8;&#x09C1;&#x09AE;&#x09CB;&#x09A6;&#x09A8;&#x0995;&#x09CD;&#x09B0;&#x09AE;&#x09C7; &#x0997;&#x09A3;&#x09A8;&#x09BE;&#x09AF;&#x09CB;&#x0997;&#x09CD;&#x09AF; &#x09B9;&#x09AC;&#x09C7;&#x0964;</p>
+
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09EE;: &#x09AD;&#x09AC;&#x09BF;&#x09B7;&#x09CD;&#x09AF;&#x09CE; &#x09A4;&#x09B9;&#x09AC;&#x09BF;&#x09B2; &#x09A8;&#x09C0;&#x09A4;&#x09BF; (Provident Fund Policy)</div>
+  <p class="para" style="margin-top:5px">&#x09EE;.&#x09E7; &#x09B8;&#x09CD;&#x09A5;&#x09BE;&#x09AF;&#x09BC;&#x09C0; &#x09A8;&#x09BF;&#x09AF;&#x09BC;&#x09CB;&#x0997;&#x09C7;&#x09B0; &#x09AA;&#x09B0; &#x09AD;&#x09AC;&#x09BF;&#x09B7;&#x09CD;&#x09AF;&#x09CE; &#x09A4;&#x09B9;&#x09AC;&#x09BF;&#x09B2; (Provident Fund) &#x0995;&#x09BE;&#x09B0;&#x09CD;&#x09AF;&#x0995;&#x09B0; &#x09B9;&#x09AC;&#x09C7;&#x0964;</p>
+  <p class="para">&#x09EE;.&#x09E8; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0; &#x09AA;&#x09CD;&#x09B0;&#x09A4;&#x09BF; &#x09AE;&#x09BE;&#x09B8;&#x09C7; &#x09AE;&#x09C2;&#x09B2; &#x09AC;&#x09C7;&#x09A4;&#x09A8;&#x09C7;&#x09B0; &#x09EB;% &#x09AD;&#x09AC;&#x09BF;&#x09B7;&#x09CD;&#x09AF;&#x09CE; &#x09A4;&#x09B9;&#x09AC;&#x09BF;&#x09B2;&#x09C7; &#x099C;&#x09AE;&#x09BE; &#x09A6;&#x09C7;&#x09AC;&#x09C7;&#x09A8; &#x098F;&#x09AC;&#x0982; &#x0995;&#x09CB;&#x09AE;&#x09CD;&#x09AA;&#x09BE;&#x09A8;&#x09BF;&#x0993; &#x09E8;% &#x0985;&#x09AC;&#x09A6;&#x09BE;&#x09A8; &#x09B0;&#x09BE;&#x0996;&#x09AC;&#x09C7;&#x0964;</p>
+
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09EF;: &#x0989;&#x09CE;&#x09B8;&#x09AC; &#x09AD;&#x09BE;&#x09A4;&#x09BE; &#x09A8;&#x09C0;&#x09A4;&#x09BF; (Festival Bonus Policy)</div>
+  <p class="para" style="margin-top:5px">&#x09EF;.&#x09E7; &#x09AA;&#x09CD;&#x09B0;&#x09A4;&#x09BF; &#x09AC;&#x099B;&#x09B0; &#x09A6;&#x09C1;&#x0987;&#x099F;&#x09BF; &#x09AA;&#x09CD;&#x09B0;&#x09A7;&#x09BE;&#x09A8; &#x09A7;&#x09B0;&#x09CD;&#x09AE;&#x09C0;&#x09AF;&#x09BC; &#x0989;&#x09CE;&#x09B8;&#x09AC; &#x0989;&#x09AA;&#x09B2;&#x0995;&#x09CD;&#x09B7;&#x09C7; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x099A;&#x09BE;&#x09B0;&#x09C0;&#x0995;&#x09C7; &#x0989;&#x09CE;&#x09B8;&#x09AC; &#x09AC;&#x09CB;&#x09A8;&#x09BE;&#x09B8; &#x09AA;&#x09CD;&#x09B0;&#x09A6;&#x09BE;&#x09A8; &#x0995;&#x09B0;&#x09BE; &#x09B9;&#x09AC;&#x09C7;&#x0964;</p>
+  <p class="para">&#x09EF;.&#x09E8; &#x0989;&#x09CE;&#x09B8;&#x09AC; &#x09AC;&#x09CB;&#x09A8;&#x09BE;&#x09B8; &#x09AA;&#x09BE;&#x0993;&#x09AF;&#x09BC;&#x09BE;&#x09B0; &#x09AF;&#x09CB;&#x0997;&#x09CD;&#x09AF;&#x09A4;&#x09BE;&#x09B0; &#x099C;&#x09A8;&#x09CD;&#x09AF; &#x09A8;&#x09CD;&#x09AF;&#x09C2;&#x09A8;&#x09A4;&#x09AE; &#x09EC; (&#x099B;&#x09AF;&#x09BC;) &#x09AE;&#x09BE;&#x09B8; &#x099A;&#x09BE;&#x0995;&#x09B0;&#x09BF;&#x09B0; &#x09AE;&#x09C7;&#x09AF;&#x09BC;&#x09BE;&#x09A6; &#x09AA;&#x09C2;&#x09B0;&#x09CD;&#x09A3; &#x09B9;&#x09A4;&#x09C7; &#x09B9;&#x09AC;&#x09C7;&#x0964;</p>
+
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09E7;&#x09E6;: &#x099B;&#x09C1;&#x099F;&#x09BF; &#x09A8;&#x09C0;&#x09A4;&#x09BF; (Leave Policy)</div>
+  <p class="para" style="margin-top:5px">&#x09E7;&#x09E6;.&#x09E7; &#x09AE;&#x09BE;&#x09B8;&#x09BF;&#x0995; &#x09A8;&#x09BF;&#x09B0;&#x09CD;&#x09A7;&#x09BE;&#x09B0;&#x09BF;&#x09A4; &#x099B;&#x09C1;&#x099F;&#x09BF; (&#x09AA;&#x09CD;&#x09B0;&#x09A4;&#x09BF; &#x09E9;&#x09E6; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09A6;&#x09BF;&#x09AC;&#x09B8;&#x09C7; &#x09E7; &#x09A6;&#x09BF;&#x09A8;) &#x09B8;&#x09BE;&#x09AA;&#x09CD;&#x09A4;&#x09BE;&#x09B9;&#x09BF;&#x0995; &#x099B;&#x09C1;&#x099F;&#x09BF; &#x09AC;&#x09CD;&#x09AF;&#x09A4;&#x09C0;&#x09A4; &#x09E7; &#x09A6;&#x09BF;&#x09A8;&#x0964;</p>
+  <p class="para">&#x09E7;&#x09E6;.&#x09E8; &#x0985;&#x09B0;&#x09CD;&#x09A7;-&#x09A6;&#x09BF;&#x09AC;&#x09B8; &#x099B;&#x09C1;&#x099F;&#x09BF; &#x09AA;&#x09CD;&#x09B0;&#x09A4;&#x09BF; &#x09AE;&#x09BE;&#x09B8;&#x09C7; &#x09E7; (&#x098F;&#x0995;) &#x09A6;&#x09BF;&#x09A8;&#x0964;</p>
+  <p class="para">&#x09E7;&#x09E6;.&#x09E9; &#x0989;&#x09CE;&#x09B8;&#x09AC;&#x0995;&#x09BE;&#x09B2;&#x09C0;&#x09A8; &#x099B;&#x09C1;&#x099F;&#x09BF; &#x09AC;&#x099B;&#x09B0;&#x09C7; &#x09EE; (&#x0986;&#x099F;) &#x09A6;&#x09BF;&#x09A8;&#x0964;</p>
+  <p class="para">&#x09E7;&#x09E6;.&#x09EA; &#x0985;&#x09B8;&#x09C1;&#x09B8;&#x09CD;&#x09A5;&#x09A4;&#x09BE; / &#x099C;&#x09B0;&#x09C1;&#x09B0;&#x09BF; &#x099B;&#x09C1;&#x099F;&#x09BF; &#x0995;&#x09B0;&#x09CD;&#x09A4;&#x09C3;&#x09AA;&#x0995;&#x09CD;&#x09B7;&#x09C7;&#x09B0; &#x09AA;&#x09C2;&#x09B0;&#x09CD;&#x09AC;&#x09BE;&#x09A8;&#x09C1;&#x09AE;&#x09CB;&#x09A6;&#x09A8; &#x09B8;&#x09BE;&#x09AA;&#x09C7;&#x0995;&#x09CD;&#x09B7;&#x09C7;&#x0964;</p>
+  <p class="para">&#x09E7;&#x09E6;.&#x09EB; &#x099B;&#x09C1;&#x099F;&#x09BF; &#x0997;&#x09CD;&#x09B0;&#x09B9;&#x09A3;&#x09C7;&#x09B0; &#x09AA;&#x09CD;&#x09B0;&#x0995;&#x09CD;&#x09B0;&#x09BF;&#x09AF;&#x09BC;&#x09BE; &#x2014; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x099A;&#x09BE;&#x09B0;&#x09C0;&#x0995;&#x09C7; &#x0986;&#x09AE;&#x09BE;&#x09A6;&#x09C7;&#x09B0; &#x09A8;&#x09BF;&#x09B0;&#x09CD;&#x09A6;&#x09BF;&#x09B7;&#x09CD;&#x099F; &#x099B;&#x09C1;&#x099F;&#x09BF;&#x09B0; &#x09AA;&#x09CB;&#x09B0;&#x09CD;&#x099F;&#x09BE;&#x09B2;&#x09C7; &#x0986;&#x09AC;&#x09C7;&#x09A6;&#x09A8; &#x0995;&#x09B0;&#x09A4;&#x09C7; &#x09B9;&#x09AC;&#x09C7;&#x0964;</p>
+
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09E7;&#x09E7;: &#x0986;&#x099A;&#x09BE;&#x09B0;-&#x09AC;&#x09BF;&#x09A7;&#x09BF; &#x0993; &#x09AA;&#x09C7;&#x09B6;&#x09BE;&#x09A6;&#x09BE;&#x09B0; &#x09A8;&#x09C8;&#x09A4;&#x09BF;&#x0995;&#x09A4;&#x09BE; (Code of Conduct &amp; Professional Ethics)</div>
+  <p class="para" style="margin-top:5px">&#x09E7;&#x09E7;.&#x09E7; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09B8;&#x09CD;&#x09A5;&#x09B2;&#x09C7; &#x09B8;&#x0995;&#x09B2;&#x09C7;&#x09B0; &#x09B8;&#x09BE;&#x09A5;&#x09C7; &#x09B8;&#x09AE;&#x09CD;&#x09AE;&#x09BE;&#x09A8;&#x099C;&#x09A8;&#x0995; &#x0986;&#x099A;&#x09B0;&#x09A3; &#x09AC;&#x099C;&#x09BE;&#x09AF;&#x09BC; &#x09B0;&#x09BE;&#x0996;&#x09AC;&#x09C7;&#x09A8; &#x098F;&#x09AC;&#x0982; &#x0995;&#x09CB;&#x09A8;&#x09CB; &#x09A7;&#x09B0;&#x09A8;&#x09C7;&#x09B0; &#x09B9;&#x09AF;&#x09BC;&#x09B0;&#x09BE;&#x09A8;&#x09BF;, &#x09AC;&#x09C8;&#x09B7;&#x09AE;&#x09CD;&#x09AF; &#x09AC;&#x09BE; &#x0985;&#x09AA;&#x09AE;&#x09BE;&#x09A8;&#x099C;&#x09A8;&#x0995; &#x0986;&#x099A;&#x09B0;&#x09A3; &#x09A5;&#x09C7;&#x0995;&#x09C7; &#x09AC;&#x09BF;&#x09B0;&#x09A4; &#x09A5;&#x09BE;&#x0995;&#x09AC;&#x09C7;&#x09A8;&#x0964;</p>
+  <p class="para">&#x09E7;&#x09E7;.&#x09E8; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x0998;&#x09A3;&#x09CD;&#x099F;&#x09BE;&#x09AF;&#x09BC; &#x09AC;&#x09CD;&#x09AF;&#x0995;&#x09CD;&#x09A4;&#x09BF;&#x0997;&#x09A4; &#x09B8;&#x09BE;&#x09AE;&#x09BE;&#x099C;&#x09BF;&#x0995; &#x09AE;&#x09BE;&#x09A7;&#x09CD;&#x09AF;&#x09AE; &#x09AC;&#x09CD;&#x09AF;&#x09AC;&#x09B9;&#x09BE;&#x09B0;, &#x09AE;&#x09CB;&#x09AC;&#x09BE;&#x0987;&#x09B2; &#x09AB;&#x09CB;&#x09A8;&#x09C7; &#x0985;&#x09A4;&#x09BF;&#x09B0;&#x09BF;&#x0995;&#x09CD;&#x09A4; &#x0995;&#x09A5;&#x09BE; &#x09AC;&#x09B2;&#x09BE; &#x09AC;&#x09BE; &#x0985;&#x09AB;&#x09BF;&#x09B8;&#x09C7;&#x09B0; &#x09B8;&#x09AE;&#x09CD;&#x09AA;&#x09A6;&#x09C7;&#x09B0; &#x0985;&#x09A8;&#x09A8;&#x09C1;&#x09AE;&#x09CB;&#x09A6;&#x09BF;&#x09A4; &#x09AC;&#x09CD;&#x09AF;&#x09AC;&#x09B9;&#x09BE;&#x09B0; &#x09A8;&#x09BF;&#x09B7;&#x09BF;&#x09A6;&#x09CD;&#x09A7;&#x0964;</p>
+  <p class="para">&#x09E7;&#x09E7;.&#x09E9; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09B8;&#x09CD;&#x09A5;&#x09B2;&#x09C7; &#x09AE;&#x09A6;&#x09CD;&#x09AF;&#x09AA;&#x09BE;&#x09A8;, &#x09AE;&#x09BE;&#x09A6;&#x0995;&#x09A6;&#x09CD;&#x09B0;&#x09AC;&#x09CD;&#x09AF; &#x09B8;&#x09C7;&#x09AC;&#x09A8; &#x09AC;&#x09BE; &#x0995;&#x09CB;&#x09A8;&#x09CB; &#x0985;&#x09AC;&#x09C8;&#x09A7; &#x0995;&#x09BE;&#x09B0;&#x09CD;&#x09AF;&#x0995;&#x09CD;&#x09B0;&#x09AE;&#x09C7; &#x099C;&#x09DC;&#x09BF;&#x09A4; &#x09A5;&#x09BE;&#x0995;&#x09BE; &#x09B6;&#x09BE;&#x09B8;&#x09CD;&#x09A4;&#x09BF;&#x09AF;&#x09CB;&#x0997;&#x09CD;&#x09AF; &#x0985;&#x09AA;&#x09B0;&#x09BE;&#x09A7;&#x0964;</p>
+
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09E7;&#x09E8;: &#x0997;&#x09CB;&#x09AA;&#x09A8;&#x09C0;&#x09AF;&#x09BC;&#x09A4;&#x09BE; &#x0993; &#x0985;-&#x09AA;&#x09CD;&#x09B0;&#x09A4;&#x09BF;&#x09AF;&#x09CB;&#x0997;&#x09BF;&#x09A4;&#x09BE; &#x099A;&#x09C1;&#x0995;&#x09CD;&#x09A4;&#x09BF; (Confidentiality &amp; Non-Compete Clause)</div>
+  <p class="para" style="margin-top:5px">&#x09E7;&#x09E8;.&#x09E7; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0; &#x099A;&#x09BE;&#x0995;&#x09B0;&#x09BF;&#x0995;&#x09BE;&#x09B2;&#x09C0;&#x09A8; &#x098F;&#x09AC;&#x0982; &#x099A;&#x09BE;&#x0995;&#x09B0;&#x09BF; &#x09AA;&#x09B0;&#x09B5;&#x09B0;&#x09CD;&#x09A4;&#x09C0; &#x09E9; (&#x09A4;&#x09BF;&#x09A8;) &#x09AC;&#x099B;&#x09B0; &#x09AA;&#x09B0;&#x09CD;&#x09AF;&#x09A8;&#x09CD;&#x09A4; &#x0995;&#x09CB;&#x09AE;&#x09CD;&#x09AA;&#x09BE;&#x09A8;&#x09BF;&#x09B0; &#x0997;&#x09CD;&#x09B0;&#x09BE;&#x09B9;&#x0995;&#x09A4;&#x09BE;&#x09B2;&#x09BF;&#x0995;&#x09BE;, &#x09A8;&#x09C7;&#x099F;&#x0993;&#x09AF;&#x09BC;&#x09BE;&#x09B0;&#x09CD;&#x0995; &#x0985;&#x09AC;&#x0995;&#x09BE;&#x09A0;&#x09BE;&#x09AE;&#x09CB;, &#x09AC;&#x09BE;&#x09A3;&#x09BF;&#x099C;&#x09CD;&#x09AF;&#x09BF;&#x0995; &#x099A;&#x09C1;&#x0995;&#x09CD;&#x09A4;&#x09BF;, &#x0986;&#x09B0;&#x09CD;&#x09A5;&#x09BF;&#x0995; &#x09A4;&#x09A5;&#x09CD;&#x09AF;, &#x09AA;&#x09CD;&#x09B0;&#x09AF;&#x09C1;&#x0995;&#x09CD;&#x09A4;&#x09BF;&#x0997;&#x09A4; &#x0995;&#x09CC;&#x09B6;&#x09B2; &#x0995;&#x09CB;&#x09A8;&#x09CB; &#x09A4;&#x09C3;&#x09A4;&#x09C0;&#x09AF;&#x09BC; &#x09AA;&#x0995;&#x09CD;&#x09B7;&#x09C7;&#x09B0; &#x0995;&#x09BE;&#x099B;&#x09C7; &#x09AA;&#x09CD;&#x09B0;&#x0995;&#x09BE;&#x09B6; &#x0995;&#x09B0;&#x09AC;&#x09C7;&#x09A8; &#x09A8;&#x09BE;&#x0964;</p>
+  <p class="para">&#x09E7;&#x09E8;.&#x09E8; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0; &#x099A;&#x09BE;&#x0995;&#x09B0;&#x09BF;&#x0995;&#x09BE;&#x09B2;&#x09C0;&#x09A8; &#x0995;&#x09CB;&#x09A8;&#x09CB; &#x09AA;&#x09CD;&#x09B0;&#x09A4;&#x09BF;&#x09AF;&#x09CB;&#x0997;&#x09C0; &#x09AA;&#x09CD;&#x09B0;&#x09A4;&#x09BF;&#x09B7;&#x09CD;&#x09A0;&#x09BE;&#x09A8;&#x09C7; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09B0;&#x09A4; &#x09A5;&#x09BE;&#x0995;&#x09A4;&#x09C7; &#x09AC;&#x09BE; &#x09AA;&#x09BE;&#x09B0;&#x09CD;&#x099F;&#x099F;&#x09BE;&#x0987;&#x09AE; &#x09AA;&#x09B0;&#x09BE;&#x09AE;&#x09B0;&#x09CD;&#x09B6; &#x09B8;&#x09C7;&#x09AC;&#x09BE; &#x09AA;&#x09CD;&#x09B0;&#x09A6;&#x09BE;&#x09A8; &#x0995;&#x09B0;&#x09A4;&#x09C7; &#x09AA;&#x09BE;&#x09B0;&#x09AC;&#x09C7;&#x09A8; &#x09A8;&#x09BE;&#x0964;</p>
+
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09E7;&#x09E9;: &#x0995;&#x09CB;&#x09AE;&#x09CD;&#x09AA;&#x09BE;&#x09A8;&#x09BF;&#x09B0; &#x09B8;&#x09AE;&#x09CD;&#x09AA;&#x09A6; &#x09AC;&#x09CD;&#x09AF;&#x09AC;&#x09B9;&#x09BE;&#x09B0; &#x09A8;&#x09C0;&#x09A4;&#x09BF; (Company Property Clause)</div>
+  <p class="para" style="margin-top:5px">&#x09E7;&#x09E9;.&#x09E7; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0;&#x0995;&#x09C7; &#x09AA;&#x09CD;&#x09B0;&#x09A6;&#x09A4;&#x09CD;&#x09A4; &#x09B2;&#x09CD;&#x09AF;&#x09BE;&#x09AA;&#x099F;&#x09AA;, &#x09AE;&#x09CB;&#x09AC;&#x09BE;&#x0987;&#x09B2; &#x09AB;&#x09CB;&#x09A8;, &#x09A8;&#x09C7;&#x099F;&#x0993;&#x09AF;&#x09BC;&#x09BE;&#x09B0;&#x09CD;&#x0995; &#x09B8;&#x09B0;&#x099E;&#x09CD;&#x099C;&#x09BE;&#x09AE; &#x0993; &#x0985;&#x09A8;&#x09CD;&#x09AF;&#x09BE;&#x09A8;&#x09CD;&#x09AF; &#x09B8;&#x09AE;&#x09CD;&#x09AA;&#x09A6; &#x09B6;&#x09C1;&#x09A7;&#x09C1;&#x09AE;&#x09BE;&#x09A4;&#x09CD;&#x09B0; &#x0985;&#x09AB;&#x09BF;&#x09B8;&#x09BF;&#x09AF;&#x09BC;&#x09BE;&#x09B2; &#x0995;&#x09BE;&#x099C;&#x09C7; &#x09AC;&#x09CD;&#x09AF;&#x09AC;&#x09B9;&#x09BE;&#x09B0;&#x09AF;&#x09CB;&#x0997;&#x09CD;&#x09AF;&#x0964;</p>
+  <p class="para">&#x09E7;&#x09E9;.&#x09E8; &#x099A;&#x09BE;&#x0995;&#x09B0;&#x09BF;&#x09B0; &#x09B8;&#x09AE;&#x09BE;&#x09AA;&#x09CD;&#x09A4;&#x09BF;&#x09A4;&#x09C7; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0; &#x09B8;&#x0995;&#x09B2; &#x0995;&#x09CB;&#x09AE;&#x09CD;&#x09AA;&#x09BE;&#x09A8;&#x09BF; &#x09B8;&#x09AE;&#x09CD;&#x09AA;&#x09A6;, &#x09AA;&#x09B0;&#x09BF;&#x099A;&#x09AF;&#x09BC;&#x09AA;&#x09A4;&#x09CD;&#x09B0;, &#x0985;&#x09CD;&#x09AF;&#x09BE;&#x0995;&#x09CD;&#x09B8;&#x09C7;&#x09B8; &#x0995;&#x09BE;&#x09B0;&#x09CD;&#x09A1; &#x0993; &#x09A1;&#x09BF;&#x099C;&#x09BF;&#x099F;&#x09BE;&#x09B2; &#x09B8;&#x09C1;&#x09AC;&#x09BF;&#x09A7;&#x09BE; &#x0985;&#x09AC;&#x09BF;&#x09B2;&#x09AE;&#x09CD;&#x09AC;&#x09C7; &#x09AB;&#x09C7;&#x09B0;&#x09A4; &#x09A6;&#x09BF;&#x09A4;&#x09C7; &#x09AC;&#x09BE;&#x09A7;&#x09CD;&#x09AF; &#x09A5;&#x09BE;&#x0995;&#x09AC;&#x09C7;&#x09A8;&#x0964;</p>
+
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09E7;&#x09EA;: &#x09AC;&#x09A6;&#x09B2;&#x09BF; &#x09A8;&#x09C0;&#x09A4;&#x09BF; (Transfer Clause)</div>
+  <p class="para" style="margin-top:5px">&#x09E7;&#x09EA;.&#x09E7; &#x0995;&#x09CB;&#x09AE;&#x09CD;&#x09AA;&#x09BE;&#x09A8;&#x09BF;&#x09B0; &#x0995;&#x09BE;&#x09B0;&#x09CD;&#x09AF;&#x0995;&#x09CD;&#x09B0;&#x09AE;&#x09C7;&#x09B0; &#x09B8;&#x09CD;&#x09AC;&#x09BE;&#x09B0;&#x09CD;&#x09A5;&#x09C7; &#x0995;&#x09B0;&#x09CD;&#x09A4;&#x09C3;&#x09AA;&#x0995;&#x09CD;&#x09B7; &#x09AF;&#x09C7;&#x0995;&#x09CB;&#x09A8;&#x09CB; &#x09B8;&#x09AE;&#x09AF;&#x09BC; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0;&#x0995;&#x09C7; &#x098F;&#x0995;&#x0987; &#x09AC;&#x09BE; &#x09B8;&#x09AE;&#x09A4;&#x09C1;&#x09B2;&#x09CD;&#x09AF; &#x09AA;&#x09A6;&#x09C7; &#x09AC;&#x09A6;&#x09B2;&#x09BF; &#x0995;&#x09B0;&#x09A4;&#x09C7; &#x09AA;&#x09BE;&#x09B0;&#x09AC;&#x09C7;&#x09A8;&#x0964;</p>
+  <p class="para">&#x09E7;&#x09EA;.&#x09E8; &#x09AC;&#x09A6;&#x09B2;&#x09BF;&#x09B0; &#x0995;&#x09CD;&#x09B7;&#x09C7;&#x09A4;&#x09CD;&#x09B0;&#x09C7; &#x09A8;&#x09CD;&#x09AF;&#x09C2;&#x09A8;&#x09A4;&#x09AE; &#x09E7;&#x09EB; (&#x09AA;&#x09A8;&#x09C7;&#x09B0;&#x09CB;) &#x09A6;&#x09BF;&#x09A8;&#x09C7;&#x09B0; &#x09AA;&#x09C2;&#x09B0;&#x09CD;&#x09AC; &#x09A8;&#x09CB;&#x099F;&#x09BF;&#x09B6; &#x09AA;&#x09CD;&#x09B0;&#x09A6;&#x09BE;&#x09A8; &#x0995;&#x09B0;&#x09BE; &#x09B9;&#x09AC;&#x09C7;&#x0964;</p>
+
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09E7;&#x09EB;: &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x0995;&#x09CD;&#x09B7;&#x09AE;&#x09A4;&#x09BE; &#x09AE;&#x09C2;&#x09B2;&#x09CD;&#x09AF;&#x09BE;&#x09AF;&#x09BC;&#x09A8; (Performance Evaluation)</div>
+  <p class="para" style="margin-top:5px">&#x09E7;&#x09EB;.&#x09E7; &#x09AA;&#x09CD;&#x09B0;&#x09A4;&#x09BF; &#x09AC;&#x099B;&#x09B0; &#x09AC;&#x09BE;&#x09B0;&#x09CD;&#x09B7;&#x09BF;&#x0995; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x0995;&#x09CD;&#x09B7;&#x09AE;&#x09A4;&#x09BE; &#x09AE;&#x09C2;&#x09B2;&#x09CD;&#x09AF;&#x09BE;&#x09AF;&#x09BC;&#x09A8; &#x09AA;&#x09B0;&#x09BF;&#x099A;&#x09BE;&#x09B2;&#x09BF;&#x09A4; &#x09B9;&#x09AC;&#x09C7;&#x0964;</p>
+  <p class="para">&#x09E7;&#x09EB;.&#x09E8; &#x0985;&#x09B8;&#x09A8;&#x09CD;&#x09A4;&#x09CB;&#x09B7;&#x099C;&#x09A8;&#x0995; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x0995;&#x09CD;&#x09B7;&#x09AE;&#x09A4;&#x09BE;&#x09B0; &#x0995;&#x09CD;&#x09B7;&#x09C7;&#x09A4;&#x09CD;&#x09B0;&#x09C7; &#x0995;&#x09BE;&#x09B0;&#x09A3; &#x09A6;&#x09B0;&#x09CD;&#x09B6;&#x09BE;&#x09A8;&#x09CB; &#x09A8;&#x09CB;&#x099F;&#x09BF;&#x09B6; &#x0993; &#x0989;&#x09A8;&#x09CD;&#x09A8;&#x09AF;&#x09BC;&#x09A8; &#x09AA;&#x09B0;&#x09BF;&#x0995;&#x09B2;&#x09CD;&#x09AA;&#x09A8;&#x09BE; &#x09AA;&#x09CD;&#x09B0;&#x09A3;&#x09AF;&#x09BC;&#x09A8; &#x0995;&#x09B0;&#x09BE; &#x09B9;&#x09AC;&#x09C7;&#x0964;</p>
+
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09E7;&#x09EC;: &#x099A;&#x09BE;&#x0995;&#x09B0;&#x09BF;&#x09B0; &#x0985;&#x09AC;&#x09B8;&#x09BE;&#x09A8; &#x0993; &#x09AA;&#x09A6;&#x09A4;&#x09CD;&#x09AF;&#x09BE;&#x0997; &#x09A8;&#x09C0;&#x09A4;&#x09BF; (Termination &amp; Resignation Policy)</div>
+  <p class="para" style="margin-top:5px">&#x09E7;&#x09EC;.&#x09E7; &#x0995;&#x09B0;&#x09CD;&#x09A4;&#x09C3;&#x09AA;&#x0995;&#x09CD;&#x09B7; &#x09AF;&#x09C7;&#x0995;&#x09CB;&#x09A8;&#x09CB; &#x09B8;&#x09AE;&#x09AF;&#x09BC; &#x09A8;&#x09CB;&#x099F;&#x09BF;&#x09B6; &#x09AC;&#x09BE; &#x09A8;&#x09CB;&#x099F;&#x09BF;&#x09B6;&#x09C7;&#x09B0; &#x09AA;&#x09B0;&#x09BF;&#x09AC;&#x09B0;&#x09CD;&#x09A4;&#x09C7; &#x09AC;&#x09C7;&#x09A4;&#x09A8; &#x09AA;&#x09CD;&#x09B0;&#x09A6;&#x09BE;&#x09A8; &#x0995;&#x09B0;&#x09C7; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0;&#x0995;&#x09C7; &#x0985;&#x09AC;&#x09CD;&#x09AF;&#x09BE;&#x09B9;&#x09A4;&#x09BF; &#x09A6;&#x09BF;&#x09A4;&#x09C7; &#x09AA;&#x09BE;&#x09B0;&#x09AC;&#x09C7;&#x09A8;&#x0964;</p>
+  <p class="para">&#x09E7;&#x09EC;.&#x09E8; &#x09B8;&#x09CD;&#x09A5;&#x09BE;&#x09AF;&#x09BC;&#x09C0; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0;&#x0995;&#x09C7; &#x099A;&#x09BE;&#x0995;&#x09B0;&#x09BF;&#x099A;&#x09CD;&#x09AF;&#x09C1;&#x09A4; &#x0995;&#x09B0;&#x09BE;&#x09B0; &#x09AA;&#x09C2;&#x09B0;&#x09CD;&#x09AC;&#x09C7; &#x09E9;&#x09E6; (&#x09A4;&#x09CD;&#x09B0;&#x09BF;&#x09B6;) &#x09A6;&#x09BF;&#x09A8;&#x09C7;&#x09B0; &#x09A8;&#x09CB;&#x099F;&#x09BF;&#x09B6; &#x0985;&#x09A5;&#x09AC;&#x09BE; &#x09B8;&#x09AE;&#x09AA;&#x09B0;&#x09BF;&#x09AE;&#x09BE;&#x09A3; &#x09AC;&#x09C7;&#x09A4;&#x09A8; &#x09AA;&#x09CD;&#x09B0;&#x09A6;&#x09BE;&#x09A8; &#x0995;&#x09B0;&#x09A4;&#x09C7; &#x09B9;&#x09AC;&#x09C7;&#x0964;</p>
+  <p class="para">&#x09E7;&#x09EC;.&#x09E9; &#x0997;&#x09C1;&#x09B0;&#x09C1;&#x09A4;&#x09B0; &#x0985;&#x09B8;&#x09A6;&#x09BE;&#x099A;&#x09B0;&#x09A3;, &#x099A;&#x09C1;&#x09B0;&#x09BF;, &#x099C;&#x09BE;&#x09B2;&#x09BF;&#x09AF;&#x09BC;&#x09BE;&#x09A4;&#x09BF;, &#x09A8;&#x09C7;&#x099F;&#x0993;&#x09AF;&#x09BC;&#x09BE;&#x09B0;&#x09CD;&#x0995; &#x09A8;&#x09BE;&#x09B6;&#x0995;&#x09A4;&#x09BE; &#x09AC;&#x09BE; &#x0995;&#x09CB;&#x09AE;&#x09CD;&#x09AA;&#x09BE;&#x09A8;&#x09BF;&#x09B0; &#x0997;&#x09CB;&#x09AA;&#x09A8; &#x09A4;&#x09A5;&#x09CD;&#x09AF; &#x09AB;&#x09BE;&#x0981;&#x09B8; &#x0995;&#x09B0;&#x09BE;&#x09B0; &#x0995;&#x09CD;&#x09B7;&#x09C7;&#x09A4;&#x09CD;&#x09B0;&#x09C7; &#x09A8;&#x09CB;&#x099F;&#x09BF;&#x09B6; &#x09AC;&#x09BE; &#x0995;&#x09CD;&#x09B7;&#x09A4;&#x09BF;&#x09AA;&#x09C2;&#x09B0;&#x09A3; &#x099B;&#x09BE;&#x09A1;&#x09BC;&#x09BE;&#x0987; &#x09A4;&#x09BE;&#x09CE;&#x0995;&#x09CD;&#x09B7;&#x09A3;&#x09BF;&#x0995; &#x09AC;&#x09B0;&#x0996;&#x09BE;&#x09B8;&#x09CD;&#x09A4; &#x0995;&#x09B0;&#x09BE; &#x09AF;&#x09BE;&#x09AC;&#x09C7;&#x0964;</p>
+  <p class="para">&#x09E7;&#x09EC;.&#x09EA; &#x09AA;&#x09A6;&#x09A4;&#x09CD;&#x09AF;&#x09BE;&#x0997;&#x09C7;&#x09B0; &#x0995;&#x09CD;&#x09B7;&#x09C7;&#x09A4;&#x09CD;&#x09B0;&#x09C7; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0; &#x0995;&#x09AE;&#x09AA;&#x0995;&#x09CD;&#x09B7;&#x09C7; &#x09E9;&#x09E6; (&#x09A4;&#x09CD;&#x09B0;&#x09BF;&#x09B6;) &#x09A6;&#x09BF;&#x09A8;&#x09C7;&#x09B0; &#x09B2;&#x09BF;&#x0996;&#x09BF;&#x09A4; &#x09AA;&#x09C2;&#x09B0;&#x09CD;&#x09AC; &#x09A8;&#x09CB;&#x099F;&#x09BF;&#x09B6; &#x09AA;&#x09CD;&#x09B0;&#x09A6;&#x09BE;&#x09A8; &#x0995;&#x09B0;&#x09AC;&#x09C7;&#x09A8;&#x0964;</p>
+
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09E7;&#x09ED;: &#x09B6;&#x09C3;&#x0999;&#x09CD;&#x0996;&#x09B2;&#x09BE;&#x09AE;&#x09C2;&#x09B2;&#x0995; &#x09AC;&#x09CD;&#x09AF;&#x09AC;&#x09B8;&#x09CD;&#x09A5;&#x09BE; (Disciplinary Action)</div>
+  <p class="para" style="margin-top:5px">&#x09E7;&#x09ED;.&#x09E7; &#x09B6;&#x09C3;&#x0999;&#x09CD;&#x0996;&#x09B2;&#x09BE;&#x09AD;&#x0999;&#x09CD;&#x0997;&#x09C7;&#x09B0; &#x0995;&#x09CD;&#x09B7;&#x09C7;&#x09A4;&#x09CD;&#x09B0;&#x09C7; &#x09AC;&#x09BE;&#x0982;&#x09B2;&#x09BE;&#x09A6;&#x09C7;&#x09B6; &#x09B6;&#x09CD;&#x09B0;&#x09AE; &#x0986;&#x0987;&#x09A8; &#x09E8;&#x09E6;&#x09E6;&#x09EC;-&#x098F;&#x09B0; &#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09E8;&#x09E9;-&#x09E8;&#x09EA; &#x0985;&#x09A8;&#x09C1;&#x09AF;&#x09BE;&#x09AF;&#x09BC;&#x09C0; &#x09AC;&#x09BF;&#x09AD;&#x09BF;&#x09A8;&#x09CD;&#x09A8; &#x09AA;&#x09B0;&#x09CD;&#x09AF;&#x09BE;&#x09AF;&#x09BC;&#x0995;&#x09CD;&#x09B0;&#x09AE;&#x09BF;&#x0995; &#x09AC;&#x09CD;&#x09AF;&#x09AC;&#x09B8;&#x09CD;&#x09A5;&#x09BE; &#x0997;&#x09CD;&#x09B0;&#x09B9;&#x09A3; &#x0995;&#x09B0;&#x09BE; &#x09B9;&#x09AC;&#x09C7;&#x0964;</p>
+  <p class="para">&#x09E7;&#x09ED;.&#x09E8; &#x09AF;&#x09C7;&#x0995;&#x09CB;&#x09A8;&#x09CB; &#x09B6;&#x09C3;&#x0999;&#x09CD;&#x0996;&#x09B2;&#x09BE;&#x09AE;&#x09C2;&#x09B2;&#x0995; &#x09AC;&#x09CD;&#x09AF;&#x09AC;&#x09B8;&#x09CD;&#x09A5;&#x09BE;&#x09B0; &#x09AA;&#x09C2;&#x09B0;&#x09CD;&#x09AC;&#x09C7; &#x0995;&#x09BE;&#x09B0;&#x09A3; &#x09A6;&#x09B0;&#x09CD;&#x09B6;&#x09BE;&#x09A8;&#x09CB; &#x09A8;&#x09CB;&#x099F;&#x09BF;&#x09B6; &#x09AA;&#x09CD;&#x09B0;&#x09A6;&#x09BE;&#x09A8; &#x0995;&#x09B0;&#x09BE; &#x09B9;&#x09AC;&#x09C7;&#x0964;</p>
+
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09E7;&#x09EE;: &#x0985;&#x09AD;&#x09BF;&#x09AF;&#x09CB;&#x0997; &#x09A8;&#x09BF;&#x09B7;&#x09CD;&#x09AA;&#x09A4;&#x09CD;&#x09A4;&#x09BF; &#x09AA;&#x09CD;&#x09B0;&#x0995;&#x09CD;&#x09B0;&#x09BF;&#x09AF;&#x09BC;&#x09BE; (Grievance Redressal)</div>
+  <p class="para" style="margin-top:5px">&#x09E7;&#x09EE;.&#x09E7; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0; &#x0995;&#x09CB;&#x09A8;&#x09CB; &#x0985;&#x09AD;&#x09BF;&#x09AF;&#x09CB;&#x0997; &#x09AC;&#x09BE; &#x09B8;&#x09AE;&#x09B8;&#x09CD;&#x09AF;&#x09BE;&#x09B0; &#x0995;&#x09CD;&#x09B7;&#x09C7;&#x09A4;&#x09CD;&#x09B0;&#x09C7; &#x09AA;&#x09CD;&#x09B0;&#x09A5;&#x09AE;&#x09C7; &#x09B8;&#x09B0;&#x09BE;&#x09B8;&#x09B0;&#x09BF; &#x09B0;&#x09BF;&#x09AA;&#x09CB;&#x09B0;&#x09CD;&#x099F;&#x09BF;&#x0982; &#x09AE;&#x09CD;&#x09AF;&#x09BE;&#x09A8;&#x09C7;&#x099C;&#x09BE;&#x09B0;&#x09C7;&#x09B0; &#x09B8;&#x09BE;&#x09A5;&#x09C7; &#x0986;&#x09B2;&#x09CB;&#x099A;&#x09A8;&#x09BE; &#x0995;&#x09B0;&#x09AC;&#x09C7;&#x09A8;&#x0964;</p>
+  <p class="para">&#x09E7;&#x09EE;.&#x09E8; &#x09B8;&#x09AE;&#x09BE;&#x09A7;&#x09BE;&#x09A8; &#x09A8;&#x09BE; &#x09B9;&#x09B2;&#x09C7; &#x09ED; (&#x09B8;&#x09BE;&#x09A4;) &#x0995;&#x09BE;&#x09B0;&#x09CD;&#x09AF;&#x09A6;&#x09BF;&#x09AC;&#x09B8;&#x09C7;&#x09B0; &#x09AE;&#x09A7;&#x09CD;&#x09AF;&#x09C7; &#x098F;&#x0987;&#x099A;&#x0986;&#x09B0; &#x09AC;&#x09BF;&#x09AD;&#x09BE;&#x0997;&#x09C7; &#x09B2;&#x09BF;&#x0996;&#x09BF;&#x09A4; &#x0985;&#x09AD;&#x09BF;&#x09AF;&#x09CB;&#x0997; &#x09A6;&#x09BE;&#x0996;&#x09BF;&#x09B2; &#x0995;&#x09B0;&#x09BE; &#x09AF;&#x09BE;&#x09AC;&#x09C7;&#x0964;</p>
+
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09E7;&#x09EF;: &#x09B8;&#x09BE;&#x09A7;&#x09BE;&#x09B0;&#x09A3; &#x09AC;&#x09BF;&#x09A7;&#x09BE;&#x09A8;&#x09BE;&#x09AC;&#x09B2;&#x09C0; (General Provisions)</div>
+  <p class="para" style="margin-top:5px">&#x09E7;&#x09EF;.&#x09E7; &#x098F;&#x0987; &#x09A8;&#x09BF;&#x09AF;&#x09BC;&#x09CB;&#x0997;&#x09AA;&#x09A4;&#x09CD;&#x09B0; &#x09AC;&#x09BE;&#x0982;&#x09B2;&#x09BE;&#x09A6;&#x09C7;&#x09B6;&#x09C7;&#x09B0; &#x0986;&#x0987;&#x09A8; &#x09A6;&#x09CD;&#x09AC;&#x09BE;&#x09B0;&#x09BE; &#x09AA;&#x09B0;&#x09BF;&#x099A;&#x09BE;&#x09B2;&#x09BF;&#x09A4; &#x09B9;&#x09AC;&#x09C7; &#x098F;&#x09AC;&#x0982; &#x09AF;&#x09C7;&#x0995;&#x09CB;&#x09A8;&#x09CB; &#x09AC;&#x09BF;&#x09B0;&#x09CB;&#x09A7; &#x09A8;&#x09BF;&#x09B7;&#x09CD;&#x09AA;&#x09A4;&#x09CD;&#x09A4;&#x09BF;&#x09B0; &#x099C;&#x09A8;&#x09CD;&#x09AF; &#x0996;&#x09C1;&#x09B2;&#x09A8;&#x09BE;&#x09B0; &#x0989;&#x09AA;&#x09AF;&#x09C1;&#x0995;&#x09CD;&#x09A4; &#x0986;&#x09A6;&#x09BE;&#x09B2;&#x09A4;&#x09C7;&#x09B0; &#x098F;&#x0996;&#x09A4;&#x09BF;&#x09AF;&#x09BC;&#x09BE;&#x09B0; &#x09AA;&#x09CD;&#x09B0;&#x09AF;&#x09CB;&#x099C;&#x09CD;&#x09AF; &#x09B9;&#x09AC;&#x09C7;&#x0964;</p>
+  <p class="para">&#x09E7;&#x09EF;.&#x09E8; &#x0995;&#x09CB;&#x09AE;&#x09CD;&#x09AA;&#x09BE;&#x09A8;&#x09BF;&#x09B0; &#x09A8;&#x09C0;&#x09A4;&#x09BF;&#x09AE;&#x09BE;&#x09B2;&#x09BE;, &#x098F;&#x0987;&#x099A;&#x0986;&#x09B0; &#x09B9;&#x09CD;&#x09AF;&#x09BE;&#x09A8;&#x09CD;&#x09A1;&#x09AC;&#x09C1;&#x0995; &#x0993; &#x09AA;&#x09B0;&#x09BF;&#x099A;&#x09BE;&#x09B2;&#x09A8;&#x09BE; &#x09AC;&#x09BF;&#x09A7;&#x09BF;&#x09AE;&#x09BE;&#x09B2;&#x09BE; &#x098F;&#x0987; &#x09A8;&#x09BF;&#x09AF;&#x09BC;&#x09CB;&#x0997;&#x09AA;&#x09A4;&#x09CD;&#x09B0;&#x09C7;&#x09B0; &#x0985;&#x09AC;&#x09BF;&#x099A;&#x09CD;&#x099B;&#x09C7;&#x09A6;&#x09CD;&#x09AF; &#x0985;&#x0982;&#x09B6; &#x09B9;&#x09BF;&#x09B8;&#x09C7;&#x09AC;&#x09C7; &#x0997;&#x09A3;&#x09CD;&#x09AF; &#x09B9;&#x09AC;&#x09C7;&#x0964;</p>
+
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09E8;&#x09E6;: &#x0997;&#x09CD;&#x09B0;&#x09B9;&#x09A3; &#x0998;&#x09CB;&#x09B7;&#x09A3;&#x09BE; (Acceptance Declaration)</div>
+  <p class="para" style="margin-top:5px">&#x0986;&#x09AE;&#x09BF;, <strong>[Employee Name]</strong>, &#x098F;&#x09A4;&#x09A6;&#x09CD;&#x09AC;&#x09BE;&#x09B0;&#x09BE; &#x0998;&#x09CB;&#x09B7;&#x09A3;&#x09BE; &#x0995;&#x09B0;&#x099B;&#x09BF; &#x09AF;&#x09C7; &#x0986;&#x09AE;&#x09BF; &#x0989;&#x09AA;&#x09B0;&#x09CB;&#x0995;&#x09CD;&#x09A4; &#x09B8;&#x09AE;&#x09B8;&#x09CD;&#x09A4; &#x09B6;&#x09B0;&#x09CD;&#x09A4;&#x09BE;&#x09AC;&#x09B2;&#x09C0;, &#x09AC;&#x09BF;&#x09A7;&#x09BF;&#x09AE;&#x09BE;&#x09B2;&#x09BE; &#x0993; &#x09A8;&#x09BF;&#x09B0;&#x09CD;&#x09A6;&#x09C7;&#x09B6;&#x09BF;&#x0995;&#x09BE; &#x09B8;&#x09AE;&#x09CD;&#x09AA;&#x09C2;&#x09B0;&#x09CD;&#x09A3;&#x09AD;&#x09BE;&#x09AC;&#x09C7; &#x09AA;&#x09BE;&#x09A0; &#x0995;&#x09B0;&#x09C7;&#x099B;&#x09BF;, &#x09AC;&#x09C1;&#x099D;&#x09C7;&#x099B;&#x09BF; &#x098F;&#x09AC;&#x0982; &#x09B8;&#x09CD;&#x09AC;&#x09C7;&#x099A;&#x09CD;&#x099B;&#x09BE;&#x09AF;&#x09BC; &#x09B8;&#x09AE;&#x09CD;&#x09AE;&#x09A4; &#x09B9;&#x09AF;&#x09BC;&#x09C7;&#x099B;&#x09BF;&#x0964;</p>
+
+  <div class="sig-block">
+    <div class="sig-box">
+      <p class="sig-title">&#x0995;&#x09B0;&#x09CD;&#x09A4;&#x09C3;&#x09AA;&#x0995;&#x09CD;&#x09B7;&#x09C7;&#x09B0; &#x09B8;&#x09CD;&#x09AC;&#x09BE;&#x0995;&#x09CD;&#x09B7;&#x09B0; &#x0993; &#x09B8;&#x09BF;&#x09B2;</p>
+      <div class="sig-line"></div>
+      <p class="sig-meta">Authorized Signatory &amp; Company Seal</p>
+      <p class="sig-meta">Speed Net ISP Khulna</p>
+    </div>
+    <div class="sig-box">
+      <p class="sig-title">&#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0;&#x09B0; &#x09B8;&#x09CD;&#x09AC;&#x09BE;&#x0995;&#x09CD;&#x09B7;&#x09B0;</p>
+      <div class="sig-line"></div>
+      <p class="sig-meta">Employee Signature</p>
+      <p class="sig-meta">&#x09A8;&#x09BE;&#x09AE;: [Employee Name]</p>
+      <p class="sig-meta">&#x09AA;&#x09A6;&#x09AC;&#x09C0;: [Designation]</p>
+      <p class="sig-meta">&#x09A4;&#x09BE;&#x09B0;&#x09BF;&#x0996;: [Date]</p>
+    </div>
+    <div class="sig-box">
+      <p class="sig-title">&#x09B8;&#x09BE;&#x0995;&#x09CD;&#x09B7;&#x09C0;&#x09B0; &#x09B8;&#x09CD;&#x09AC;&#x09BE;&#x0995;&#x09CD;&#x09B7;&#x09B0;</p>
+      <div class="sig-line"></div>
+      <p class="sig-meta">Witness Signature</p>
+      <p class="sig-meta">&#x09A8;&#x09BE;&#x09AE;: _______________</p>
+      <p class="sig-meta">&#x09A4;&#x09BE;&#x09B0;&#x09BF;&#x0996;: _______________</p>
+    </div>
+  </div>
+
+  <div class="hr-box">
+    <div class="hr-box-title">&#x098F;&#x0987;&#x099A;&#x0986;&#x09B0; &#x09AC;&#x09BF;&#x09AD;&#x09BE;&#x0997;&#x09C7;&#x09B0; &#x09AC;&#x09CD;&#x09AF;&#x09AC;&#x09B9;&#x09BE;&#x09B0;&#x09C7;&#x09B0; &#x099C;&#x09A8;&#x09CD;&#x09AF; (For HR Use Only)</div>
+    <div class="hr-row">
+      <span>&#x0997;&#x09CD;&#x09B0;&#x09B9;&#x09A3;&#x09C7;&#x09B0; &#x09A4;&#x09BE;&#x09B0;&#x09BF;&#x0996;: ___________</span>
+      <span>&#x09AB;&#x09BE;&#x0987;&#x09B2; &#x09A8;&#x0982;: ___________</span>
+    </div>
+    <div class="hr-row">
+      <span>&#x0987;&#x098F;&#x0987;&#x099A;&#x0986;&#x09B0; &#x0986;&#x0987;&#x09A1;&#x09BF;: ___________</span>
+      <span>&#x098F;&#x0987;&#x099A;&#x0986;&#x09B0; &#x0985;&#x09A8;&#x09C1;&#x09AE;&#x09CB;&#x09A6;&#x09A8;: ___________</span>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span>Speed Net &#x2014; &#x09B8;&#x09CD;&#x09AA;&#x09BF;&#x09A1; &#x09A8;&#x09C7;&#x099F; &nbsp;|&nbsp; &#x0996;&#x09C1;&#x09B2;&#x09A8;&#x09BE;, &#x09AC;&#x09BE;&#x0982;&#x09B2;&#x09BE;&#x09A6;&#x09C7;&#x09B6;</span>
+    <span>info@speednetkhulna.com &nbsp;|&nbsp; www.speednetkhulna.com</span>
+    <span>HR-APPT &nbsp;v2.0-2024</span>
+  </div>
+
+</div>
+</body>
+</html>
