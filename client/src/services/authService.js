@@ -19,7 +19,7 @@ export const loginUser = async (phone, password) => {
     emitAuthChange();
 
     const response = await apiClient.post("/api/auth/login", {
-      phone,
+      identifier: phone,
       password,
     });
     // Store basic user info in localStorage (optional, for UI access)
