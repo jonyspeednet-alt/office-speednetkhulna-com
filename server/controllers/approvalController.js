@@ -168,9 +168,9 @@ const renderApprovalHtml = (payload) => {
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>Approval Letter</title>
     <style>
-      @import url('https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&display=swap');
+      @import url('https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&family=Noto+Sans+Bengali:wght@400;700&display=swap');
       html, body { margin: 0; padding: 0; }
-      body { padding: 20px 0; background: #f0f0f0; font-family: 'Hind Siliguri', sans-serif; color: #333; }
+      body { padding: 20px 0; background: #f0f0f0; font-family: 'Hind Siliguri', 'Noto Sans Bengali', Arial, sans-serif; color: #333; }
       .page { width: 210mm; min-height: 297mm; padding: 15mm 20mm; margin: 0 auto; background: #fff; box-shadow: 0 0 10px rgba(0,0,0,0.1); position: relative; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; }
       .watermark { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 350px; opacity: 0.05; z-index: 0; pointer-events: none; }
       .header, .content, .footer, .letter-footer-info { position: relative; z-index: 1; }

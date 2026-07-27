@@ -28,53 +28,39 @@ const login = async (req, res) => {
       console.log("Error: Missing identifier or password");
       return res
         .status(400)
-        .json({ message: "Email/ID and Password are required" });
+        .json({ message: "Phone Number/Email and Password are required" });
     }
     const inputPassword =
       typeof password === "string" ? password : String(password);
 
-    const cleanIdentifier = identifier.trim();
-    const normalizedEmployeeIdentifier = cleanIdentifier
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "");
-    console.log(`Processing Login for: '${cleanIdentifier}'`);
+    const rawIdentifier = identifier.trim();
+    let normalizedPhone = rawIdentifier.replace(/[\s\-\+\(\)]/g, '');
+    if (normalizedPhone.startsWith('8801')) {
+      normalizedPhone = '0' + normalizedPhone.slice(3);
+    } else if (normalizedPhone.startsWith('880')) {
+      normalizedPhone = '0' + normalizedPhone.slice(3);
+    }
 
-    // 1. Fast-path lookup (index-friendly)
-    const fastQuery = `
-      SELECT * FROM users
-      WHERE email = $1
-      OR email = $2
-      OR CAST(employee_id AS TEXT) = $3
-      LIMIT 1
-    `;
-    let result = await pool.query(fastQuery, [
-      cleanIdentifier,
-      cleanIdentifier.toLowerCase(),
-      cleanIdentifier,
-    ]);
-    let user = result.rows[0];
+    console.log(`Processing Login for: '${rawIdentifier}' (norm phone: '${normalizedPhone}')`);
 
-    // 1b. Fallback lookup (case-insensitive & normalized)
+    // 1. Comprehensive lookup (employee_id, phone, normalized phone, email)
     const query = `
       SELECT * FROM users
       WHERE LOWER(TRIM(COALESCE(email, ''))) = LOWER($1)
-      OR LOWER(TRIM(COALESCE(CAST(employee_id AS TEXT), ''))) = LOWER($1)
-      OR LOWER(REGEXP_REPLACE(COALESCE(CAST(employee_id AS TEXT), ''), '[^a-z0-9]+', '', 'g')) = $2
+      OR LOWER(TRIM(COALESCE(employee_id, ''))) = LOWER($1)
+      OR TRIM(phone) = $1
+      OR TRIM(phone) = $2
+      OR REPLACE(REPLACE(REPLACE(phone, '+88', ''), '88', ''), ' ', '') = $2
       ORDER BY id ASC
       LIMIT 1
     `;
-    if (!user) {
-      result = await pool.query(query, [
-        cleanIdentifier,
-        normalizedEmployeeIdentifier,
-      ]);
-      user = result.rows[0];
-    }
+    let result = await pool.query(query, [rawIdentifier, normalizedPhone]);
+    let user = result.rows[0];
 
     if (!user) {
       res.locals.auditAction = "LOGIN_FAILED_USER_NOT_FOUND";
       res.locals.auditError = "User not found";
-      console.log(`Login Failed: User '${cleanIdentifier}' not found in DB`);
+      console.log(`Login Failed: User '${rawIdentifier}' not found in DB`);
       return res.status(401).json({ message: "User not found" });
     }
 

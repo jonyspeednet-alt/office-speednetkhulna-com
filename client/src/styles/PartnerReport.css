@@ -2,7 +2,7 @@
   min-height: calc(100vh - 70px);
   padding: 24px;
   background: #f0f4f8;
-  font-family: 'Inter', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  font-family: var(--font-ui);
   color: #1a202c;
 }
 

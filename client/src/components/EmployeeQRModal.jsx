@@ -69,7 +69,7 @@ const EmployeeQRModal = ({ show, onHide, employee }) => {
           <meta charset="utf-8" />
           <style>
             * { margin: 0; padding: 0; box-sizing: border-box; }
-            body { font-family: 'Segoe UI', Arial, sans-serif; background: #f0f4f8; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
+            body { font-family: 'Hind Siliguri', 'Noto Sans Bengali', 'Segoe UI', Arial, sans-serif; background: #f0f4f8; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
             .id-card { width: 320px; background: #fff; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 24px rgba(0,0,0,0.15); }
             .card-header { background: linear-gradient(135deg, #1a56db 0%, #0e3a99 100%); padding: 20px 20px 14px; text-align: center; color: #fff; }
             .company-name { font-size: 13px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; opacity: 0.9; }

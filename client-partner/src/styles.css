@@ -10,7 +10,7 @@
 }
 
 body {
-  font-family: 'Plus Jakarta Sans', 'Hind Siliguri', sans-serif;
+  font-family: 'Plus Jakarta Sans', 'Hind Siliguri', 'Noto Sans Bengali', 'Noto Serif Bengali', 'SolaimanLipi', 'Kalpurush', sans-serif;
   background-color: var(--light-bg);
   color: var(--dark-text);
   overflow-x: hidden;
