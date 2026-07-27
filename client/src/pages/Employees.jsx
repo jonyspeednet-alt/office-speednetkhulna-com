@@ -33,8 +33,7 @@ const Employees = () => {
 
   const [showModal, setShowModal] = useState(false);
   const [qrEmployee, setQrEmployee] = useState(null);
-  const [generatedId, setGeneratedId] = useState(t('employees.generating'));
-  const [formData, setFormData] = useState({ role: 'Staff', blood_group: '', emergency_phone: '', present_address: '', permanent_address: '', nid_number: '', password: '' });
+  const [formData, setFormData] = useState({ employee_id: '', role: 'Staff', blood_group: '', emergency_phone: '', present_address: '', permanent_address: '', nid_number: '', password: '' });
 
   const { data: departments = [] } = useQuery({ queryKey: ['departments'], queryFn: getDepartments });
 
@@ -105,15 +104,10 @@ const Employees = () => {
   const handleFilterChange = (e) => setFilters((prev) => ({ ...prev, [e.target.name]: e.target.value }));
   const handleReset = () => setFilters({ search: '', dept: '', status: 'all' });
 
-  const openAddModal = async () => {
+  const openAddModal = () => {
     if (!canAddEmployee) { Swal.fire(t('employees.unauthorizedTitle'), t('employees.unauthorizedAdd'), 'warning'); return; }
     setShowModal(true);
-    setGeneratedId(t('employees.generating'));
-    try {
-      const nextId = await getNextEmployeeId();
-      setGeneratedId(nextId);
-      setFormData((prev) => ({ ...prev, employee_id: nextId, role: 'Staff', joining_date: new Date().toISOString().split('T')[0] }));
-    } catch { setGeneratedId(t('employees.generateError')); }
+    setFormData((prev) => ({ ...prev, employee_id: '', role: 'Staff', joining_date: new Date().toISOString().split('T')[0] }));
   };
 
   const handleInputChange = (e) => setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
@@ -308,7 +302,7 @@ const Employees = () => {
               <div className="col-12"><div className="emp-form-section">{t('employees.sectionBasic')}</div></div>
               <div className="col-md-4">
                 <label className="emp-form-label">{t('employees.employeeId')}</label>
-                <input type="text" name="employee_id" className="emp-form-input bg-light fw-bold text-primary" value={generatedId} readOnly />
+                <input type="text" name="employee_id" className="emp-form-input fw-bold text-primary" placeholder="যেমন: SNKHL-AD-CEO-M-0715-0001" value={formData.employee_id || ''} onChange={handleInputChange} required />
               </div>
               <div className="col-md-8">
                 <label className="emp-form-label">{t('employees.fullName')}</label>
