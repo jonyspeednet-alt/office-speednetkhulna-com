@@ -60,9 +60,7 @@
   --space-6: 2rem;
 
   /* ---- Typography ---- */
-  --font-ui: "Hind Siliguri", "Plus Jakarta Sans", "Inter", "Noto Sans Bengali",
-    "Nirmala UI", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
-
+--font-ui: "Hind Siliguri", "Noto Sans Bengali", "Noto Serif Bengali", "SolaimanLipi", "Kalpurush", "Nirmala UI", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
   /* ---- Motion ---- */
   --ease: cubic-bezier(0.4, 0, 0.2, 1);
   --t-fast: 0.15s;

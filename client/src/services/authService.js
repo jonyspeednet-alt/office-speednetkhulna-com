@@ -8,10 +8,10 @@ const emitAuthChange = () => {
 
 /**
  * Logs in the user.
- * @param {string} identifier - Email or Employee ID
+ * @param {string} phone - Phone number or Email
  * @param {string} password
  */
-export const loginUser = async (identifier, password) => {
+export const loginUser = async (phone, password) => {
   try {
     // Ensure previous session data cannot leak into a new login flow.
     localStorage.removeItem("token");
@@ -19,7 +19,7 @@ export const loginUser = async (identifier, password) => {
     emitAuthChange();
 
     const response = await apiClient.post("/api/auth/login", {
-      identifier,
+      phone,
       password,
     });
     // Store basic user info in localStorage (optional, for UI access)

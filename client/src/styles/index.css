@@ -15,8 +15,11 @@ body {
   flex-direction: column;
 }
 
+body, input, button, select, textarea, table, th, td, h1, h2, h3, h4, h5, h6, a, p, span, label {
+  font-family: var(--font-ui);
+}
+
 body {
-  font-family: var(--font-ui) !important;
   background-color: var(--bg);
   color: var(--text);
 }
