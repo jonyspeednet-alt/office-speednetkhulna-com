@@ -45,7 +45,7 @@
 
 ## Local Development Setup
 
-- **SSH Tunnel**: `plink -ssh -P ${SSH_PORT} -pw ${SSH_PASS} -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" -L 5433:127.0.0.1:5432 speeuvmq@${PROD_IP} -N`
+- **SSH Tunnel**: See `secrets/ACCESS_CREDENTIALS.md` for full plink SSH tunnel command.
 - **Backend**: `cd server && set APP_ENV=local && node index.js` (uses tunnel on port 5433)
 - **Frontend**: `cd client && npm run dev` (Vite on port 5173)
 - **Simple start**: `run-local.bat` or `ops\run_local.bat`
