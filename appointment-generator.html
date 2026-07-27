@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>Speed Net &#x2014; Appointment Letter Generator</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif}
+:root{--navy:#0d1f3c;--navy2:#1a3a6b;--red:#c0392b;--red2:#e74c3c;--lblue:#d6e4f7;--lgray:#f5f5f5;--accent:#3498db;--white:#fff;--form-bg:#0d1f3c;--input-bg:#162d50;--input-border:#2a4a7a;--text-muted:#8ab0d8}
+
+/* ===== LAYOUT ===== */
+.app{display:flex;height:100vh}
+.admin-panel{width:370px;min-width:300px;background:var(--form-bg);color:#e0e8f5;overflow-y:auto;display:flex;flex-direction:column;border-right:3px solid var(--red);box-shadow:4px 0 20px rgba(0,0,0,.4)}
+.preview-panel{flex:1;background:#b8b8b8;overflow-y:auto;padding:20px 24px}
+
+/* ===== ADMIN HEADER ===== */
+.admin-header{background:linear-gradient(135deg,var(--red) 0%,#8b1a10 100%);padding:18px 20px;text-align:center;position:sticky;top:0;z-index:10;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+.admin-header h1{font-size:16px;font-weight:700;color:#fff;letter-spacing:.5px}
+.admin-header p{font-size:10px;color:rgba(255,255,255,.75);margin-top:3px}
+.admin-badge{display:inline-block;background:rgba(255,255,255,.2);border-radius:20px;padding:2px 10px;font-size:9px;color:#fff;margin-bottom:6px;letter-spacing:1px;text-transform:uppercase}
+
+/* ===== FORM SECTIONS ===== */
+.form-body{padding:0 16px 20px;flex:1}
+.sec{margin:14px 0 0;border-radius:8px;overflow:hidden;border:1px solid var(--input-border)}
+.sec-title{background:var(--input-bg);padding:8px 12px;font-size:10.5px;font-weight:600;color:var(--accent);letter-spacing:.5px;text-transform:uppercase;border-bottom:1px solid var(--input-border);display:flex;align-items:center;gap:6px}
+.sec-title svg{flex-shrink:0}
+.sec-body{background:rgba(22,45,80,.5);padding:12px 12px 6px}
+.form-row{margin-bottom:10px}
+label{display:block;font-size:10px;color:var(--text-muted);margin-bottom:3px;text-transform:uppercase;letter-spacing:.4px;font-weight:600}
+input[type=text],input[type=number],input[type=date],select,textarea{width:100%;background:var(--input-bg);border:1px solid var(--input-border);border-radius:5px;color:#e8f0ff;padding:7px 10px;font-size:12px;outline:none;transition:border-color .2s,box-shadow .2s;font-family:inherit}
+input[type=text]:focus,input[type=number]:focus,input[type=date]:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 2px rgba(52,152,219,.2)}
+input[type=text]::placeholder,textarea::placeholder{color:#4a6a9a}
+textarea{resize:vertical;min-height:52px;line-height:1.5}
+select option{background:var(--navy);color:#e8f0ff}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.row2 .form-row{margin-bottom:0}
+
+/* ===== BUTTONS ===== */
+.btn-bar{padding:14px 16px;background:rgba(0,0,0,.2);border-top:1px solid var(--input-border);position:sticky;bottom:0}
+.btn-print{display:block;width:100%;padding:11px;background:linear-gradient(135deg,var(--red),#8b1a10);border:none;border-radius:7px;color:#fff;font-size:13px;font-weight:700;cursor:pointer;letter-spacing:.5px;transition:transform .1s,box-shadow .2s;margin-bottom:8px}
+.btn-print:hover{transform:translateY(-1px);box-shadow:0 4px 14px rgba(192,57,43,.5)}
+.btn-print:active{transform:translateY(0)}
+.btn-row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btn-reset{padding:9px;background:transparent;border:1px solid var(--input-border);border-radius:7px;color:var(--text-muted);font-size:11px;cursor:pointer;transition:all .2s}
+.btn-reset:hover{border-color:var(--accent);color:var(--accent)}
+.btn-preview{padding:9px;background:rgba(52,152,219,.15);border:1px solid rgba(52,152,219,.3);border-radius:7px;color:var(--accent);font-size:11px;cursor:pointer;transition:all .2s}
+.btn-preview:hover{background:rgba(52,152,219,.25)}
+
+/* ===== STATUS BAR ===== */
+.status-bar{font-size:9px;color:var(--text-muted);text-align:center;padding:5px 0 0;display:flex;align-items:center;justify-content:center;gap:4px}
+.dot{width:6px;height:6px;border-radius:50%;background:#2ecc71;display:inline-block;animation:blink 2s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.3}}
+
+/* ===== LETTER PAGE ===== */
+@import url('https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&family=Noto+Sans+Bengali:wght@400;700&family=Noto+Serif+Bengali:wght@400;700&display=swap');
+.page-wrap{max-width:8.27in;margin:0 auto}
+.page{background:#fff;border:1px solid #999;padding:.42in .45in .55in;min-height:11.69in;font-family:"Noto Serif Bengali","Hind Siliguri","Noto Sans Bengali","Shonar Bangla","Vrinda","SolaimanLipi","Kalpurush",serif;font-size:10.5pt;line-height:1.5;color:#000}
+table{border-collapse:collapse;width:100%}
+td,th{padding:0;vertical-align:top}
+/* letter CSS */
+.hdr-left{background:var(--navy2);width:19%;padding:8px 8px 8px 10px;vertical-align:middle}
+.hdr-center{background:var(--navy2);padding:8px 6px;vertical-align:middle;text-align:center}
+.hdr-right{background:var(--red);width:19%;padding:8px 10px 8px 6px;vertical-align:middle;text-align:center}
+.hdr-brand{font-size:15pt;font-weight:700;color:#fff;display:block;line-height:1.2}
+.hdr-brand-sub{font-size:9pt;color:#fff;display:block;line-height:1.2}
+.hdr-co-bn{font-size:13pt;font-weight:700;color:#fff;display:block;line-height:1.3}
+.hdr-co-addr{font-size:9pt;color:#fff;display:block;line-height:1.4}
+.hdr-appt{font-size:12.5pt;font-weight:700;color:#fff;display:block;line-height:1.3}
+.hdr-appt-en{font-size:8pt;color:#fff;display:block;line-height:1.4}
+.hdr-rule{height:0;border:0;border-top:5px solid var(--red);margin:0 0 5px}
+.info-bar td{font-size:9pt;color:#555;padding:2px 0;line-height:1.5}
+.info-bar td:last-child{text-align:right}
+.ref-bar{background:var(--lblue);margin:5px 0 4px}
+.ref-bar td{padding:4px 10px;font-size:10pt;line-height:1.5}
+.ref-bar td:last-child{text-align:right}
+.rl{font-weight:700;color:var(--navy2)}
+.rv{font-weight:700;color:var(--red)}
+.subject-line{background:var(--lblue);padding:5px 10px;margin:4px 0;font-size:11pt;font-weight:700}
+.sl{color:var(--navy2)}.sv{color:var(--red)}
+.salutation{margin:8px 0 3px;font-weight:700;color:var(--navy2);font-size:10.5pt;line-height:1.6}
+.para{margin:3px 0 7px;text-align:justify;font-size:10.5pt;line-height:1.8}
+.sec-hdr{background:var(--navy2);color:#fff;font-weight:700;font-size:10.5pt;padding:5px 10px;margin:9px 0 0;line-height:1.5}
+.ig{margin:0 0 6px}
+.ig td{font-size:10.5pt;line-height:1.7;padding:3px 8px;border:none}
+.ig-l{background:var(--lblue);font-weight:700;color:var(--navy2);width:29%}
+.ig-c{background:var(--lblue);font-weight:700;color:var(--navy2);width:2%;text-align:center;padding:3px 2px}
+.ig-v{background:var(--lgray);font-weight:700;color:var(--red);width:69%}
+.bul{margin:3px 0 7px 22px}
+.bul li{margin-bottom:4px;font-size:10.5pt;line-height:1.8;text-align:justify}
+.sal-tbl{border-collapse:collapse;margin:5px 0 7px;font-size:10.5pt}
+.sal-tbl th{background:var(--navy2);color:#fff;font-weight:700;padding:5px 10px;text-align:left;border:1px solid var(--navy2)}
+.sal-tbl td{padding:4px 10px;border:1px solid #ccc;line-height:1.7}
+.sal-tbl tr:nth-child(odd) td{background:var(--lgray)}
+.sal-tbl tr:nth-child(even) td{background:var(--lblue)}
+.sal-tbl tr:last-child td{font-weight:700;background:var(--lblue);color:var(--navy2)}
+.sig-block{display:flex;justify-content:space-between;gap:24px;margin-top:22px;flex-wrap:wrap}
+.sig-box{flex:1;min-width:180px}
+.sig-title{font-weight:700;font-size:10.5pt;color:var(--navy2);margin-bottom:36px}
+.sig-line{border-top:1.5px solid #000;width:190px}
+.sig-meta{font-size:9.5pt;color:#555;margin-top:3px;line-height:1.6}
+.hr-box{margin-top:14px;border:1.5px solid var(--navy2);padding:7px 14px 9px}
+.hr-box-title{font-weight:700;color:var(--navy2);font-size:10pt;margin-bottom:5px;border-bottom:1px solid var(--lblue);padding-bottom:3px}
+.hr-row{display:flex;gap:8px;flex-wrap:wrap;margin:2px 0;font-size:10pt;line-height:1.8}
+.hr-row span{min-width:175px}
+.footer{margin-top:14px;border-top:2px solid var(--red);padding-top:5px;font-size:9pt;color:#555;display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px}
+/* Dynamic value styling */
+.dyn{color:var(--red);font-weight:700}
+
+/* ===== PRINT ===== */
+@page{size:A4;margin:0}
+@media print{
+  html,body{height:auto;overflow:visible}
+  .app{display:block;height:auto}
+  .admin-panel{display:none!important}
+  .preview-panel{background:white;padding:0;overflow:visible}
+  .page-wrap{max-width:100%}
+  .page{border:none;min-height:auto;padding:.45in .45in .55in}
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+<!-- ===== ADMIN PANEL ===== -->
+<div class="admin-panel">
+  <div class="admin-header">
+    <div class="admin-badge">&#x2699; Admin Tool</div>
+    <h1>&#x09A8;&#x09BF;&#x09AF;&#x09BC;&#x09CB;&#x0997;&#x09AA;&#x09A4;&#x09CD;&#x09B0; &#x099C;&#x09C7;&#x09A8;&#x09BE;&#x09B0;&#x09C7;&#x099F;&#x09B0;</h1>
+    <p>Speed Net ISP Khulna &mdash; HR Management</p>
+  </div>
+
+  <div class="form-body">
+
+    <!-- Reference & Date -->
+    <div class="sec">
+      <div class="sec-title">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        Reference &amp; Date
+      </div>
+      <div class="sec-body">
+        <div class="row2">
+          <div class="form-row">
+            <label>Ref No</label>
+            <input type="text" id="inp_refno" placeholder="e.g. 001" oninput="update()">
+          </div>
+          <div class="form-row">
+            <label>Year</label>
+            <input type="text" id="inp_year" placeholder="2024" oninput="update()">
+          </div>
+        </div>
+        <div class="form-row" style="margin-top:8px">
+          <label>Issue Date</label>
+          <input type="text" id="inp_date" placeholder="DD/MM/YYYY" oninput="update()">
+        </div>
+      </div>
+    </div>
+
+    <!-- Employee Info -->
+    <div class="sec">
+      <div class="sec-title">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        Employee Information
+      </div>
+      <div class="sec-body">
+        <div class="form-row">
+          <label>&#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0;&#x09B0; &#x09A8;&#x09BE;&#x09AE; (Employee Name)</label>
+          <input type="text" id="inp_name" placeholder="Full name in Bengali" oninput="update()">
+        </div>
+        <div class="form-row">
+          <label>&#x09AA;&#x09BF;&#x09A4;&#x09BE;/&#x09B8;&#x09CD;&#x09AC;&#x09BE;&#x09AE;&#x09C0;&#x09B0; &#x09A8;&#x09BE;&#x09AE; (Father/Husband)</label>
+          <input type="text" id="inp_father" placeholder="Father or Husband name" oninput="update()">
+        </div>
+        <div class="form-row">
+          <label>&#x09AC;&#x09B0;&#x09CD;&#x09A4;&#x09AE;&#x09BE;&#x09A8; &#x09A0;&#x09BF;&#x0995;&#x09BE;&#x09A8;&#x09BE; (Present Address)</label>
+          <textarea id="inp_present" placeholder="Present address" oninput="update()"></textarea>
+        </div>
+        <div class="form-row">
+          <label>&#x09B8;&#x09CD;&#x09A5;&#x09BE;&#x09AF;&#x09BC;&#x09C0; &#x09A0;&#x09BF;&#x0995;&#x09BE;&#x09A8;&#x09BE; (Permanent Address)</label>
+          <textarea id="inp_perm" placeholder="Permanent address" oninput="update()"></textarea>
+        </div>
+        <div class="form-row">
+          <label>NID Number</label>
+          <input type="text" id="inp_nid" placeholder="National ID number" oninput="update()">
+        </div>
+      </div>
+    </div>
+
+    <!-- Position -->
+    <div class="sec">
+      <div class="sec-title">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
+        Position Details
+      </div>
+      <div class="sec-body">
+        <div class="row2">
+          <div class="form-row">
+            <label>Designation (&#x09AA;&#x09A6;&#x09AC;&#x09C0;)</label>
+            <input type="text" id="inp_designation" placeholder="e.g. Network Engineer" oninput="update()">
+          </div>
+          <div class="form-row">
+            <label>Department (&#x09AC;&#x09BF;&#x09AD;&#x09BE;&#x0997;)</label>
+            <input type="text" id="inp_dept" placeholder="e.g. Technical" oninput="update()">
+          </div>
+        </div>
+        <div class="row2" style="margin-top:8px">
+          <div class="form-row">
+            <label>Employee ID</label>
+            <input type="text" id="inp_empid" placeholder="SN-2024-001" oninput="update()">
+          </div>
+          <div class="form-row">
+            <label>Joining Date</label>
+            <input type="text" id="inp_joining" placeholder="DD/MM/YYYY" oninput="update()">
+          </div>
+        </div>
+        <div class="form-row" style="margin-top:8px">
+          <label>Reporting Manager</label>
+          <input type="text" id="inp_reporting" placeholder="Manager name" oninput="update()">
+        </div>
+        <div class="form-row">
+          <label>Work Location</label>
+          <input type="text" id="inp_location" placeholder="e.g. Head Office, Khulna" oninput="update()">
+        </div>
+      </div>
+    </div>
+
+    <!-- Terms -->
+    <div class="sec">
+      <div class="sec-title">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+        Terms &amp; Probation
+      </div>
+      <div class="sec-body">
+        <div class="row2">
+          <div class="form-row">
+            <label>Probation (months)</label>
+            <input type="number" id="inp_probation" placeholder="3" min="1" max="12" oninput="update()">
+          </div>
+          <div class="form-row">
+            <label>Bond Period (years)</label>
+            <input type="number" id="inp_bond" placeholder="1" min="0" max="5" oninput="update()">
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Salary -->
+    <div class="sec">
+      <div class="sec-title">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+        Salary Structure
+      </div>
+      <div class="sec-body">
+        <div class="row2">
+          <div class="form-row">
+            <label>Basic Salary (&#x09F3;)</label>
+            <input type="number" id="inp_basic" placeholder="8000" oninput="update()">
+          </div>
+          <div class="form-row">
+            <label>Gross Salary (&#x09F3;)</label>
+            <input type="number" id="inp_gross" placeholder="12000" oninput="update()">
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Signing Date -->
+    <div class="sec">
+      <div class="sec-title">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+        Signature Date
+      </div>
+      <div class="sec-body">
+        <div class="form-row">
+          <label>Employee Signing Date</label>
+          <input type="text" id="inp_signdate" placeholder="DD/MM/YYYY" oninput="update()">
+        </div>
+      </div>
+    </div>
+
+  </div><!-- end form-body -->
+
+  <div class="btn-bar">
+    <button class="btn-print" onclick="window.print()">&#x1F5A8; &#x09AA;&#x09CD;&#x09B0;&#x09BF;&#x09A8;&#x09CD;&#x099F; / Save as PDF</button>
+    <div class="btn-row2">
+      <button class="btn-reset" onclick="resetForm()">&#x21BA; Reset Form</button>
+      <button class="btn-preview" onclick="scrollToTop()">&#x1F441; Preview</button>
+    </div>
+    <div class="status-bar"><span class="dot"></span> Live Preview Active</div>
+  </div>
+</div><!-- end admin-panel -->
+
+<!-- ===== LETTER PREVIEW ===== -->
+<div class="preview-panel" id="previewPanel">
+<div class="page-wrap">
+<div class="page" id="letterPage">
+
+  <!-- HEADER -->
+  <table>
+    <tr>
+      <td class="hdr-left">
+        <span class="hdr-brand">Speed Net</span>
+        <span class="hdr-brand-sub">ISP Khulna</span>
+      </td>
+      <td class="hdr-center">
+        <span class="hdr-co-bn">&#x09B8;&#x09CD;&#x09AA;&#x09BF;&#x09A1; &#x09A8;&#x09C7;&#x099F; - &#x0987;&#x09A8;&#x09CD;&#x099F;&#x09BE;&#x09B0;&#x09A8;&#x09C7;&#x099F; &#x09B8;&#x09BE;&#x09B0;&#x09CD;&#x09AD;&#x09BF;&#x09B8; &#x09AA;&#x09CD;&#x09B0;&#x09CB;&#x09AD;&#x09BE;&#x0987;&#x09A1;&#x09BE;&#x09B0;</span>
+        <span class="hdr-co-addr">83/3, &#x0997;&#x0997;&#x09A8; &#x09AC;&#x09BE;&#x09AC;&#x09C1; &#x09B0;&#x09CB;&#x09A1;, &#x0996;&#x09C1;&#x09B2;&#x09A8;&#x09BE;&#x0964; &#x09AA;&#x09CD;&#x09B0;&#x09A5;&#x09AE; &#x0993; &#x09A6;&#x09CD;&#x09AC;&#x09BF;&#x09A4;&#x09C0;&#x09AF;&#x09BC; &#x09A4;&#x09B2;&#x09BE;&#x0964;</span>
+      </td>
+      <td class="hdr-right">
+        <span class="hdr-appt">&#x09A8;&#x09BF;&#x09AF;&#x09BC;&#x09CB;&#x0997;&#x09AA;&#x09A4;&#x09CD;&#x09B0;</span>
+        <span class="hdr-appt-en">APPOINTMENT</span>
+        <span class="hdr-appt-en">LETTER</span>
+      </td>
+    </tr>
+  </table>
+  <hr class="hdr-rule"/>
+
+  <table class="info-bar">
+    <tr>
+      <td>&#x09A0;&#x09BF;&#x0995;&#x09BE;&#x09A8;&#x09BE;: &#x0996;&#x09C1;&#x09B2;&#x09A8;&#x09BE;, &#x09AC;&#x09BE;&#x0982;&#x09B2;&#x09BE;&#x09A6;&#x09C7;&#x09B6;</td>
+      <td>&#x0987;&#x09AE;&#x09C7;&#x0987;&#x09B2;: info@speednetkhulna.com &nbsp;|&nbsp; www.speednetkhulna.com</td>
+    </tr>
+  </table>
+
+  <table class="ref-bar">
+    <tr>
+      <td><span class="rl">&#x09B0;&#x09C7;&#x09AB;&#x09BE;&#x09B0;&#x09C7;&#x09A8;&#x09CD;&#x09B8; &#x09A8;&#x0982;: </span><span class="rv">SN/HR/APPT/<span class="dyn" id="v_year">2024</span>/<span class="dyn" id="v_refno">001</span></span></td>
+      <td style="text-align:right"><span class="rl">&#x09A4;&#x09BE;&#x09B0;&#x09BF;&#x0996;: </span><span class="rv dyn" id="v_date">DD/MM/YYYY</span></td>
+    </tr>
+  </table>
+
+  <div class="subject-line"><span class="sl">&#x09AC;&#x09BF;&#x09B7;&#x09AF;&#x09BC;: </span><span class="sv">&#x09A8;&#x09BF;&#x09AF;&#x09BC;&#x09CB;&#x0997;&#x09AA;&#x09A4;&#x09CD;&#x09B0; (Appointment Letter) &#x2014; &#x0997;&#x09CB;&#x09AA;&#x09A8;&#x09C0;&#x09AF;&#x09BC;</span></div>
+
+  <p class="salutation">&#x099C;&#x09A8;&#x09BE;&#x09AC;/&#x099C;&#x09A8;&#x09BE;&#x09AC;&#x09BE; <span class="dyn" id="v_name1">_____________</span>,</p>
+
+  <p class="para">&#x0986;&#x09B8;-&#x09B8;&#x09BE;&#x09B2;&#x09BE;&#x09AE;&#x09C1; &#x0986;&#x09B2;&#x09BE;&#x0987;&#x0995;&#x09C1;&#x09AE;&#x0964; &#x09B8;&#x09CD;&#x09AA;&#x09BF;&#x09A1; &#x09A8;&#x09C7;&#x099F; (Speed Net) &#x0995;&#x09B0;&#x09CD;&#x09A4;&#x09C3;&#x09AA;&#x0995;&#x09CD;&#x09B7;&#x09C7;&#x09B0; &#x09AA;&#x0995;&#x09CD;&#x09B7; &#x09A5;&#x09C7;&#x0995;&#x09C7; &#x0986;&#x09AA;&#x09A8;&#x09BE;&#x0995;&#x09C7; &#x0986;&#x09A8;&#x09CD;&#x09A4;&#x09B0;&#x09BF;&#x0995; &#x09B6;&#x09C1;&#x09AD;&#x09C7;&#x099A;&#x09CD;&#x099B;&#x09BE; &#x0993; &#x0985;&#x09AD;&#x09BF;&#x09A8;&#x09A8;&#x09CD;&#x09A6;&#x09A8; &#x099C;&#x09BE;&#x09A8;&#x09BE;&#x09A8;&#x09CB; &#x09B9;&#x099A;&#x09CD;&#x099B;&#x09C7;&#x0964; &#x0986;&#x09AA;&#x09A8;&#x09BE;&#x09B0; &#x09A6;&#x09BE;&#x0996;&#x09BF;&#x09B2;&#x0995;&#x09C3;&#x09A4; &#x0986;&#x09AC;&#x09C7;&#x09A6;&#x09A8;&#x09AA;&#x09A4;&#x09CD;&#x09B0;, &#x09B2;&#x09BF;&#x0996;&#x09BF;&#x09A4; &#x09AA;&#x09B0;&#x09C0;&#x0995;&#x09CD;&#x09B7;&#x09BE; &#x098F;&#x09AC;&#x0982; &#x09AE;&#x09CC;&#x0996;&#x09BF;&#x0995; &#x09B8;&#x09BE;&#x0995;&#x09CD;&#x09B7;&#x09BE;&#x09CE;&#x0995;&#x09BE;&#x09B0;&#x09C7; &#x09B8;&#x09A8;&#x09CD;&#x09A4;&#x09CB;&#x09B7;&#x099C;&#x09A8;&#x0995; &#x09AB;&#x09B2;&#x09BE;&#x09AB;&#x09B2;&#x09C7;&#x09B0; &#x09AA;&#x09CD;&#x09B0;&#x09C7;&#x0995;&#x09CD;&#x09B7;&#x09BF;&#x09A4;&#x09C7; &#x0995;&#x09CB;&#x09AE;&#x09CD;&#x09AA;&#x09BE;&#x09A8;&#x09BF;&#x09B0; &#x09AC;&#x09CD;&#x09AF;&#x09AC;&#x09B8;&#x09CD;&#x09A5;&#x09BE;&#x09AA;&#x09A8;&#x09BE; &#x0995;&#x09B0;&#x09CD;&#x09A4;&#x09C3;&#x09AA;&#x0995;&#x09CD;&#x09B7; &#x0986;&#x09AA;&#x09A8;&#x09BE;&#x0995;&#x09C7; &#x09A8;&#x09BF;&#x09AE;&#x09CD;&#x09A8;&#x09AC;&#x09B0;&#x09CD;&#x09A3;&#x09BF;&#x09A4; &#x09B6;&#x09B0;&#x09CD;&#x09A4;&#x09BE;&#x09A6;&#x09BF; &#x09B8;&#x09BE;&#x09AA;&#x09C7;&#x0995;&#x09CD;&#x09B7;&#x09C7; &#x09B8;&#x09CD;&#x09AA;&#x09BF;&#x09A1; &#x09A8;&#x09C7;&#x099F;-&#x098F; &#x09A8;&#x09BF;&#x09AF;&#x09BC;&#x09CB;&#x0997; &#x09AA;&#x09CD;&#x09B0;&#x09A6;&#x09BE;&#x09A8;&#x09C7;&#x09B0; &#x09B8;&#x09BF;&#x09A6;&#x09CD;&#x09A7;&#x09BE;&#x09A8;&#x09CD;&#x09A4; &#x0997;&#x09CD;&#x09B0;&#x09B9;&#x09A3; &#x0995;&#x09B0;&#x09C7;&#x099B;&#x09C7;&#x09A8;&#x0964;</p>
+
+  <!-- Section 1 -->
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09E7;: &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0; &#x09AA;&#x09B0;&#x09BF;&#x099A;&#x09BF;&#x09A4;&#x09BF; &#x0993; &#x09AA;&#x09A6;&#x09C7;&#x09B0; &#x09AC;&#x09BF;&#x09AC;&#x09B0;&#x09A3;</div>
+  <table class="ig">
+    <tr><td class="ig-l">&#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0;&#x09B0; &#x09A8;&#x09BE;&#x09AE;</td><td class="ig-c">:</td><td class="ig-v"><span class="dyn" id="v_name2">___________</span></td></tr>
+    <tr><td class="ig-l">&#x09AA;&#x09BF;&#x09A4;&#x09BE;/&#x09B8;&#x09CD;&#x09AC;&#x09BE;&#x09AE;&#x09C0;&#x09B0; &#x09A8;&#x09BE;&#x09AE;</td><td class="ig-c">:</td><td class="ig-v"><span class="dyn" id="v_father">___________</span></td></tr>
+    <tr><td class="ig-l">&#x09AC;&#x09B0;&#x09CD;&#x09A4;&#x09AE;&#x09BE;&#x09A8; &#x09A0;&#x09BF;&#x0995;&#x09BE;&#x09A8;&#x09BE;</td><td class="ig-c">:</td><td class="ig-v"><span class="dyn" id="v_present">___________</span></td></tr>
+    <tr><td class="ig-l">&#x09B8;&#x09CD;&#x09A5;&#x09BE;&#x09AF;&#x09BC;&#x09C0; &#x09A0;&#x09BF;&#x0995;&#x09BE;&#x09A8;&#x09BE;</td><td class="ig-c">:</td><td class="ig-v"><span class="dyn" id="v_perm">___________</span></td></tr>
+    <tr><td class="ig-l">&#x099C;&#x09BE;&#x09A4;&#x09C0;&#x09AF;&#x09BC; &#x09AA;&#x09B0;&#x09BF;&#x099A;&#x09AF;&#x09BC;&#x09AA;&#x09A4;&#x09CD;&#x09B0; &#x09A8;&#x0982;</td><td class="ig-c">:</td><td class="ig-v"><span class="dyn" id="v_nid">___________</span></td></tr>
+    <tr><td class="ig-l">&#x09AA;&#x09A6;&#x09AC;&#x09C0; (Designation)</td><td class="ig-c">:</td><td class="ig-v"><span class="dyn" id="v_desig1">___________</span></td></tr>
+    <tr><td class="ig-l">&#x09AC;&#x09BF;&#x09AD;&#x09BE;&#x0997; (Department)</td><td class="ig-c">:</td><td class="ig-v"><span class="dyn" id="v_dept">___________</span></td></tr>
+    <tr><td class="ig-l">&#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0; &#x0986;&#x0987;&#x09A1;&#x09BF;</td><td class="ig-c">:</td><td class="ig-v"><span class="dyn" id="v_empid">___________</span></td></tr>
+    <tr><td class="ig-l">&#x09AF;&#x09CB;&#x0997;&#x09A6;&#x09BE;&#x09A8;&#x09C7;&#x09B0; &#x09A4;&#x09BE;&#x09B0;&#x09BF;&#x0996;</td><td class="ig-c">:</td><td class="ig-v"><span class="dyn" id="v_joining">___________</span></td></tr>
+    <tr><td class="ig-l">&#x09B0;&#x09BF;&#x09AA;&#x09CB;&#x09B0;&#x09CD;&#x099F;&#x09BF;&#x0982; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x0995;&#x09B0;&#x09CD;&#x09A4;&#x09BE;</td><td class="ig-c">:</td><td class="ig-v"><span class="dyn" id="v_reporting">___________</span></td></tr>
+    <tr><td class="ig-l">&#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09B8;&#x09CD;&#x09A5;&#x09B2;</td><td class="ig-c">:</td><td class="ig-v"><span class="dyn" id="v_location">___________</span></td></tr>
+    <tr><td class="ig-l">&#x09A8;&#x09BF;&#x09AF;&#x09BC;&#x09CB;&#x0997;&#x09C7;&#x09B0; &#x09A7;&#x09B0;&#x09A8;</td><td class="ig-c">:</td><td class="ig-v">&#x09AA;&#x09C2;&#x09B0;&#x09CD;&#x09A3;&#x0995;&#x09BE;&#x09B2;&#x09C0;&#x09A8; (Full-Time, Permanent)</td></tr>
+  </table>
+
+  <!-- Section 2 -->
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09E8;: &#x09A6;&#x09BE;&#x09AF;&#x09BC;&#x09BF;&#x09A4;&#x09CD;&#x09AC; &#x0993; &#x0995;&#x09B0;&#x09CD;&#x09A4;&#x09AC;&#x09CD;&#x09AF; (Job Responsibilities)</div>
+  <p class="para" style="margin-top:5px">&#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0; &#x09A4;&#x09BE;&#x0981;&#x09B0; &#x09A8;&#x09BF;&#x09AF;&#x09BC;&#x09CB;&#x0997;&#x0995;&#x09C3;&#x09A4; &#x09AA;&#x09A6;&#x09C7;&#x09B0; &#x09B8;&#x09BE;&#x09A5;&#x09C7; &#x09B8;&#x0982;&#x09B6;&#x09CD;&#x09B2;&#x09BF;&#x09B7;&#x09CD;&#x099F; &#x09A6;&#x09BE;&#x09AF;&#x09BC;&#x09BF;&#x09A4;&#x09CD;&#x09AC;&#x09B8;&#x09AE;&#x09C2;&#x09B9; &#x09AF;&#x09A5;&#x09BE;&#x09AF;&#x09A5;&#x09AD;&#x09BE;&#x09AC;&#x09C7; &#x09AA;&#x09BE;&#x09B2;&#x09A8; &#x0995;&#x09B0;&#x09A4;&#x09C7; &#x09AC;&#x09BE;&#x09A7;&#x09CD;&#x09AF; &#x09A5;&#x09BE;&#x0995;&#x09AC;&#x09C7;&#x09A8;&#x0964;</p>
+  <ul class="bul">
+    <li>&#x09AA;&#x09A6; &#x09B8;&#x0982;&#x09B6;&#x09CD;&#x09B2;&#x09BF;&#x09B7;&#x09CD;&#x099F; &#x09B8;&#x0995;&#x09B2; &#x0995;&#x09BE;&#x09B0;&#x09CD;&#x09AF;&#x0995;&#x09CD;&#x09B0;&#x09AE; &#x09B8;&#x09A4;&#x09A4;&#x09BE;, &#x09A6;&#x0995;&#x09CD;&#x09B7;&#x09A4;&#x09BE; &#x0993; &#x09AA;&#x09C7;&#x09B6;&#x09BE;&#x09A6;&#x09BE;&#x09B0;&#x09BF;&#x09A4;&#x09CD;&#x09AC;&#x09C7;&#x09B0; &#x09B8;&#x09BE;&#x09A5;&#x09C7; &#x09B8;&#x09AE;&#x09CD;&#x09AA;&#x09BE;&#x09A6;&#x09A8; &#x0995;&#x09B0;&#x09BE;&#x0964;</li>
+    <li>&#x09A8;&#x09BF;&#x09B0;&#x09CD;&#x09A7;&#x09BE;&#x09B0;&#x09BF;&#x09A4; &#x09B2;&#x0995;&#x09CD;&#x09B7;&#x09CD;&#x09AF;&#x09AE;&#x09BE;&#x09A4;&#x09CD;&#x09B0;&#x09BE; &#x0985;&#x09B0;&#x09CD;&#x099C;&#x09A8;&#x09C7; &#x09B8;&#x0995;&#x09CD;&#x09B0;&#x09BF;&#x09AF;&#x09BC; &#x09AD;&#x09C2;&#x09AE;&#x09BF;&#x0995;&#x09BE; &#x09AA;&#x09BE;&#x09B2;&#x09A8; &#x0995;&#x09B0;&#x09BE; &#x098F;&#x09AC;&#x0982; &#x0989;&#x09B0;&#x09CD;&#x09A7;&#x09CD;&#x09AC;&#x09A4;&#x09A8; &#x0995;&#x09B0;&#x09CD;&#x09A4;&#x09C3;&#x09AA;&#x0995;&#x09CD;&#x09B7;&#x09C7;&#x09B0; &#x09A8;&#x09BF;&#x09B0;&#x09CD;&#x09A6;&#x09C7;&#x09B6;&#x09A8;&#x09BE; &#x09AE;&#x09BE;&#x09A8;&#x09C7; &#x099A;&#x09B2;&#x09BE;&#x0964;</li>
+    <li>&#x0997;&#x09CD;&#x09B0;&#x09BE;&#x09B9;&#x0995; &#x09B8;&#x09C7;&#x09AC;&#x09BE; &#x09B8;&#x0982;&#x0995;&#x09CD;&#x09B0;&#x09BE;&#x09A8;&#x09CD;&#x09A4; &#x09B8;&#x0995;&#x09B2; &#x0995;&#x09BE;&#x09B0;&#x09CD;&#x09AF;&#x0995;&#x09CD;&#x09B0;&#x09AE;&#x09C7; &#x09B8;&#x09B0;&#x09CD;&#x09AC;&#x09CB;&#x099A;&#x09CD;&#x099A; &#x0997;&#x09C1;&#x09B0;&#x09C1;&#x09A4;&#x09CD;&#x09AC; &#x09AA;&#x09CD;&#x09B0;&#x09A6;&#x09BE;&#x09A8; &#x0995;&#x09B0;&#x09BE; &#x098F;&#x09AC;&#x0982; &#x0985;&#x09AD;&#x09BF;&#x09AF;&#x09CB;&#x0997; &#x09A6;&#x09CD;&#x09B0;&#x09C1;&#x09A4; &#x09A8;&#x09BF;&#x09B7;&#x09CD;&#x09AA;&#x09A4;&#x09CD;&#x09A4;&#x09BF; &#x0995;&#x09B0;&#x09BE;&#x0964;</li>
+    <li>&#x0995;&#x09CB;&#x09AE;&#x09CD;&#x09AA;&#x09BE;&#x09A8;&#x09BF;&#x09B0; &#x09A8;&#x09C7;&#x099F;&#x0993;&#x09AF;&#x09BC;&#x09BE;&#x09B0;&#x09CD;&#x0995; &#x0985;&#x09AC;&#x0995;&#x09BE;&#x09A0;&#x09BE;&#x09AE;&#x09CB; &#x0993; &#x09AA;&#x09CD;&#x09B0;&#x09AF;&#x09C1;&#x0995;&#x09CD;&#x09A4;&#x09BF;&#x0997;&#x09A4; &#x09B8;&#x09AE;&#x09CD;&#x09AA;&#x09A6;&#x09C7;&#x09B0; &#x09B0;&#x0995;&#x09CD;&#x09B7;&#x09A3;&#x09BE;&#x09AC;&#x09C7;&#x0995;&#x09CD;&#x09B7;&#x09A3; &#x09A8;&#x09BF;&#x09B6;&#x09CD;&#x099A;&#x09BF;&#x09A4; &#x0995;&#x09B0;&#x09BE;&#x0964;</li>
+    <li>&#x0995;&#x09CB;&#x09AE;&#x09CD;&#x09AA;&#x09BE;&#x09A8;&#x09BF;&#x09B0; &#x09AF;&#x09BE;&#x09AC;&#x09A4;&#x09C0;&#x09AF;&#x09BC; &#x09A4;&#x09A5;&#x09CD;&#x09AF; &#x0993; &#x09B8;&#x09AE;&#x09CD;&#x09AA;&#x09A6;&#x09C7;&#x09B0; &#x09B8;&#x09C1;&#x09B0;&#x0995;&#x09CD;&#x09B7;&#x09BE; &#x09AA;&#x09CD;&#x09B0;&#x09A6;&#x09BE;&#x09A8; &#x0995;&#x09B0;&#x09BE; &#x098F;&#x09AC;&#x0982; &#x0985;&#x09A8;&#x09A8;&#x09C1;&#x09AE;&#x09CB;&#x09A6;&#x09BF;&#x09A4; &#x09AC;&#x09CD;&#x09AF;&#x0995;&#x09CD;&#x09A4;&#x09BF;&#x09B0; &#x0995;&#x09BE;&#x099B;&#x09C7; &#x09AA;&#x09CD;&#x09B0;&#x0995;&#x09BE;&#x09B6; &#x09A8;&#x09BE; &#x0995;&#x09B0;&#x09BE;&#x0964;</li>
+  </ul>
+
+  <!-- Section 3 -->
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09E9;: &#x09AA;&#x09B0;&#x09C0;&#x0995;&#x09CD;&#x09B7;&#x09BE;&#x09AE;&#x09C2;&#x09B2;&#x0995; &#x09A8;&#x09BF;&#x09AF;&#x09BC;&#x09CB;&#x0997;&#x0995;&#x09BE;&#x09B2; (Probation Period)</div>
+  <p class="para" style="margin-top:5px">&#x09E9;.&#x09E7; &#x0986;&#x09AA;&#x09A8;&#x09BE;&#x09B0; &#x09A8;&#x09BF;&#x09AF;&#x09BC;&#x09CB;&#x0997; &#x09AA;&#x09CD;&#x09B0;&#x09BE;&#x09A5;&#x09AE;&#x09BF;&#x0995;&#x09AD;&#x09BE;&#x09AC;&#x09C7; <strong><span class="dyn" id="v_prob">___</span></strong> &#x09AE;&#x09BE;&#x09B8; &#x09AA;&#x09B0;&#x09C0;&#x0995;&#x09CD;&#x09B7;&#x09BE;&#x09AE;&#x09C2;&#x09B2;&#x0995; (Probationary) &#x09AD;&#x09BF;&#x09A4;&#x09CD;&#x09A4;&#x09BF;&#x09A4;&#x09C7; &#x0997;&#x09A3;&#x09CD;&#x09AF; &#x09B9;&#x09AC;&#x09C7;&#x0964;</p>
+  <p class="para">&#x09E9;.&#x09E8; &#x09AA;&#x09B0;&#x09C0;&#x0995;&#x09CD;&#x09B7;&#x09BE;&#x09AE;&#x09C2;&#x09B2;&#x0995; &#x09B8;&#x09AE;&#x09AF;&#x09BC;&#x0995;&#x09BE;&#x09B2;&#x09C7; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0;&#x09B0; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09A6;&#x0995;&#x09CD;&#x09B7;&#x09A4;&#x09BE;, &#x0986;&#x099A;&#x09B0;&#x09A3;, &#x09B8;&#x09AE;&#x09AF;&#x09BC;&#x09BE;&#x09A8;&#x09C1;&#x09AC;&#x09B0;&#x09CD;&#x09A4;&#x09BF;&#x09A4;&#x09BE; &#x0993; &#x09AA;&#x09C7;&#x09B6;&#x09BE;&#x09A6;&#x09BE;&#x09B0;&#x09BF;&#x09A4;&#x09CD;&#x09AC; &#x09AE;&#x09C2;&#x09B2;&#x09CD;&#x09AF;&#x09BE;&#x09AF;&#x09BC;&#x09A8; &#x0995;&#x09B0;&#x09BE; &#x09B9;&#x09AC;&#x09C7;&#x0964;</p>
+  <p class="para">&#x09E9;.&#x09E9; &#x09AA;&#x09B0;&#x09C0;&#x0995;&#x09CD;&#x09B7;&#x09BE;&#x09AE;&#x09C2;&#x09B2;&#x0995; &#x09B8;&#x09AE;&#x09AF;&#x09BC;&#x0995;&#x09BE;&#x09B2;&#x09C7; &#x09AF;&#x09C7;&#x0995;&#x09CB;&#x09A8;&#x09CB; &#x09AA;&#x0995;&#x09CD;&#x09B7; 30 &#x09A6;&#x09BF;&#x09A8;&#x09C7;&#x09B0; &#x09AA;&#x09C2;&#x09B0;&#x09CD;&#x09AC; &#x09A8;&#x09CB;&#x099F;&#x09BF;&#x09B6; &#x09AA;&#x09CD;&#x09B0;&#x09A6;&#x09BE;&#x09A8; &#x09AC;&#x09CD;&#x09AF;&#x09A4;&#x09C0;&#x09A4; &#x09A8;&#x09BF;&#x09AF;&#x09BC;&#x09CB;&#x0997; &#x09AC;&#x09BE;&#x09A4;&#x09BF;&#x09B2; &#x0995;&#x09B0;&#x09A4;&#x09C7; &#x09AA;&#x09BE;&#x09B0;&#x09AC;&#x09C7;&#x09A8;&#x0964;</p>
+
+  <!-- Section 4 -->
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09EA;: &#x09AA;&#x09CD;&#x09B0;&#x09B6;&#x09BF;&#x0995;&#x09CD;&#x09B7;&#x09A3; &#x0993; &#x09A6;&#x0995;&#x09CD;&#x09B7;&#x09A4;&#x09BE; &#x0989;&#x09A8;&#x09CD;&#x09A8;&#x09AF;&#x09BC;&#x09A8;</div>
+  <p class="para" style="margin-top:5px">&#x09EA;.&#x09E7; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0; &#x09AF;&#x09CB;&#x0997;&#x09A6;&#x09BE;&#x09A8;&#x09C7;&#x09B0; &#x09AA;&#x09B0; &#x0995;&#x09CB;&#x09AE;&#x09CD;&#x09AA;&#x09BE;&#x09A8;&#x09BF; &#x09A8;&#x09BF;&#x09B0;&#x09CD;&#x09A7;&#x09BE;&#x09B0;&#x09BF;&#x09A4; Induction Training &#x098F; &#x0985;&#x09AC;&#x09B6;&#x09CD;&#x09AF;&#x0987; &#x0985;&#x0982;&#x09B6;&#x0997;&#x09CD;&#x09B0;&#x09B9;&#x09A3; &#x0995;&#x09B0;&#x09AC;&#x09C7;&#x09A8;&#x0964;</p>
+  <p class="para">&#x09EA;.&#x09EA; &#x0995;&#x09CB;&#x09AE;&#x09CD;&#x09AA;&#x09BE;&#x09A8;&#x09BF;&#x09B0; &#x09AC;&#x09CD;&#x09AF;&#x09AF;&#x09BC;&#x09C7; &#x0997;&#x09C3;&#x09B9;&#x09C0;&#x09A4; &#x09AA;&#x09CD;&#x09B0;&#x09B6;&#x09BF;&#x0995;&#x09CD;&#x09B7;&#x09A3;&#x09C7;&#x09B0; &#x09AA;&#x09B0; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0; &#x09A8;&#x09CD;&#x09AF;&#x09C2;&#x09A8;&#x09A4;&#x09AE; <strong><span class="dyn" id="v_bond">___</span></strong> &#x09AC;&#x099B;&#x09B0; &#x0995;&#x09CB;&#x09AE;&#x09CD;&#x09AA;&#x09BE;&#x09A8;&#x09BF;&#x09A4;&#x09C7; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09B0;&#x09A4; &#x09A5;&#x09BE;&#x0995;&#x09A4;&#x09C7; &#x09AC;&#x09BE;&#x09A7;&#x09CD;&#x09AF; &#x09A5;&#x09BE;&#x0995;&#x09AC;&#x09C7;&#x09A8;&#x0964;</p>
+
+  <!-- Section 5 -->
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09EB;: &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x0998;&#x09A3;&#x09CD;&#x099F;&#x09BE; &#x0993; &#x0989;&#x09AA;&#x09B8;&#x09CD;&#x09A5;&#x09BF;&#x09A4;&#x09BF;</div>
+  <p class="para" style="margin-top:5px">&#x09EB;.&#x09E7; &#x09AA;&#x09CD;&#x09B0;&#x09A4;&#x09BF;&#x09A6;&#x09BF;&#x09A8; 8 &#x0998;&#x09A3;&#x09CD;&#x099F;&#x09BE; &#x098F;&#x09AC;&#x0982; &#x09B8;&#x09BE;&#x09AA;&#x09CD;&#x09A4;&#x09BE;&#x09B9;&#x09BF;&#x0995; &#x09B8;&#x09B0;&#x09CD;&#x09AC;&#x09CB;&#x099A;&#x09CD;&#x099A; 48 &#x0998;&#x09A3;&#x09CD;&#x099F;&#x09BE; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x0998;&#x09A3;&#x09CD;&#x099F;&#x09BE; &#x09A8;&#x09BF;&#x09B0;&#x09CD;&#x09A7;&#x09BE;&#x09B0;&#x09BF;&#x09A4; &#x09A5;&#x09BE;&#x0995;&#x09AC;&#x09C7;&#x0964;</p>
+  <p class="para">&#x09EB;.&#x09E8; &#x0985;&#x09AB;&#x09BF;&#x09B8; &#x09B8;&#x09AE;&#x09AF;&#x09BC;: &#x09B0;&#x09AC;&#x09BF; &#x09A5;&#x09C7;&#x0995;&#x09C7; &#x09AC;&#x09C3;&#x09B9;&#x09B8;&#x09CD;&#x09AA;&#x09A4;&#x09BF;&#x09AC;&#x09BE;&#x09B0;, &#x09B8;&#x0995;&#x09BE;&#x09B2; 9:00&#x099F;&#x09BE; &#x09A5;&#x09C7;&#x0995;&#x09C7; &#x09AC;&#x09BF;&#x0995;&#x09C7;&#x09B2; 6:00&#x099F;&#x09BE;&#x0964; &#x09B6;&#x09C1;&#x0995;&#x09CD;&#x09B0; &#x0993; &#x09B6;&#x09A8;&#x09BF;&#x09AC;&#x09BE;&#x09B0; &#x09B8;&#x09BE;&#x09AA;&#x09CD;&#x09A4;&#x09BE;&#x09B9;&#x09BF;&#x0995; &#x099B;&#x09C1;&#x099F;&#x09BF;&#x0964;</p>
+
+  <!-- Section 6 - Salary -->
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09EC;: &#x09AC;&#x09C7;&#x09A4;&#x09A8; &#x0995;&#x09BE;&#x09A0;&#x09BE;&#x09AE;&#x09CB; (Salary Structure)</div>
+  <table class="sal-tbl">
+    <thead><tr><th>&#x09AC;&#x09C7;&#x09A4;&#x09A8;&#x09C7;&#x09B0; &#x0996;&#x09BE;&#x09A4;</th><th>&#x09AE;&#x09BE;&#x09B8;&#x09BF;&#x0995; &#x09AA;&#x09B0;&#x09BF;&#x09AE;&#x09BE;&#x09A3; (&#x09F3;)</th></tr></thead>
+    <tbody>
+      <tr><td>&#x09AE;&#x09C2;&#x09B2; &#x09AC;&#x09C7;&#x09A4;&#x09A8; (Basic Salary)</td><td>&#x09F3; <span class="dyn" id="v_basic">8,000</span>/-</td></tr>
+      <tr><td>&#x0993;&#x09AD;&#x09BE;&#x09B0;&#x099F;&#x09BE;&#x0987;&#x09AE; &#x09AD;&#x09BE;&#x09A4;&#x09BE; (&#x09AA;&#x09CD;&#x09B0;&#x09A4;&#x09BF;&#x09A6;&#x09BF;&#x09A8; &#x09B8;&#x09B0;&#x09CD;&#x09AC;&#x09CB;&#x099A;&#x09CD;&#x099A; 2 &#x0998;&#x09A3;&#x09CD;&#x099F;&#x09BE;)</td><td>&#x09AC;&#x09BE;&#x0982;&#x09B2;&#x09BE;&#x09A6;&#x09C7;&#x09B6; &#x09B6;&#x09CD;&#x09B0;&#x09AE; &#x0986;&#x0987;&#x09A8; &#x0985;&#x09A8;&#x09C1;&#x09AF;&#x09BC;&#x09BE;&#x09AF;&#x09BC;&#x09C0; &#x09AE;&#x09C2;&#x09B2; &#x09AC;&#x09C7;&#x09A4;&#x09A8;&#x09C7;&#x09B0; &#x09A6;&#x09CD;&#x09AC;&#x09BF;&#x0997;&#x09C1;&#x09A3;</td></tr>
+      <tr><td>&#x09AE;&#x09CB;&#x099F; &#x09AE;&#x09BE;&#x09B8;&#x09BF;&#x0995; &#x09AC;&#x09C7;&#x09A4;&#x09A8; (Gross Monthly Salary)</td><td>&#x09F3; <span class="dyn" id="v_gross">12,000</span>/-</td></tr>
+    </tbody>
+  </table>
+  <p class="para">&#x09EC;.&#x09E7; &#x09AC;&#x09C7;&#x09A4;&#x09A8; &#x09AA;&#x09CD;&#x09B0;&#x09A4;&#x09BF; &#x09AE;&#x09BE;&#x09B8;&#x09C7;&#x09B0; 5 &#x09A5;&#x09C7;&#x0995;&#x09C7; 10 &#x09A4;&#x09BE;&#x09B0;&#x09BF;&#x0996;&#x09C7;&#x09B0; &#x09AE;&#x09A7;&#x09CD;&#x09AF;&#x09C7; &#x09A8;&#x09BF;&#x09B0;&#x09CD;&#x09A7;&#x09BE;&#x09B0;&#x09BF;&#x09A4; &#x09AC;&#x09CD;&#x09AF;&#x09BE;&#x0982;&#x0995; &#x09B9;&#x09BF;&#x09B8;&#x09BE;&#x09AC;&#x09C7; &#x09AA;&#x09CD;&#x09B0;&#x09A6;&#x09BE;&#x09A8; &#x0995;&#x09B0;&#x09BE; &#x09B9;&#x09AC;&#x09C7;&#x0964;</p>
+
+  <!-- Sections 7-12 condensed -->
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09ED;&#x2013;&#x09E7;&#x09E8;: &#x09B8;&#x09BE;&#x09A7;&#x09BE;&#x09B0;&#x09A3; &#x09B6;&#x09B0;&#x09CD;&#x09A4;&#x09BE;&#x09AC;&#x09B2;&#x09C0;</div>
+  <p class="para" style="margin-top:5px">&#x09ED;.&#x09E7; &#x0993;&#x09AD;&#x09BE;&#x09B0;&#x099F;&#x09BE;&#x0987;&#x09AE;: &#x09A8;&#x09BF;&#x09AF;&#x09BC;&#x09AE;&#x09BF;&#x09A4; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x0998;&#x09A3;&#x09CD;&#x099F;&#x09BE;&#x09B0; &#x0985;&#x09A4;&#x09BF;&#x09B0;&#x09BF;&#x0995;&#x09CD;&#x09A4; &#x0995;&#x09BE;&#x099C;&#x09C7;&#x09B0; &#x099C;&#x09A8;&#x09CD;&#x09AF; &#x09B8;&#x09BE;&#x09A7;&#x09BE;&#x09B0;&#x09A3; &#x09AE;&#x099C;&#x09C1;&#x09B0;&#x09BF;&#x09B0; &#x09A6;&#x09CD;&#x09AC;&#x09BF;&#x0997;&#x09C1;&#x09A3; &#x09B9;&#x09BE;&#x09B0;&#x09C7; &#x0993;&#x09AD;&#x09BE;&#x09B0;&#x099F;&#x09BE;&#x0987;&#x09AE; &#x09AA;&#x09CD;&#x09B0;&#x09A6;&#x09C7;&#x09AF;&#x09BC; &#x09B9;&#x09AC;&#x09C7; (&#x09B6;&#x09CD;&#x09B0;&#x09AE; &#x0986;&#x0987;&#x09A8; &#x09A7;&#x09BE;&#x09B0;&#x09BE; 108 &#x0985;&#x09A8;&#x09C1;&#x09AF;&#x09BC;&#x09BE;&#x09AF;&#x09BC;&#x09C0;)&#x0964;</p>
+  <p class="para">&#x09EE;.&#x09E7; &#x09B8;&#x09CD;&#x09A5;&#x09BE;&#x09AF;&#x09BC;&#x09C0; &#x09A8;&#x09BF;&#x09AF;&#x09BC;&#x09CB;&#x0997;&#x09C7;&#x09B0; &#x09AA;&#x09B0; &#x09AD;&#x09AC;&#x09BF;&#x09B7;&#x09CD;&#x09AF;&#x09CE; &#x09A4;&#x09B9;&#x09AC;&#x09BF;&#x09B2; (Provident Fund) &#x0995;&#x09BE;&#x09B0;&#x09CD;&#x09AF;&#x0995;&#x09B0; &#x09B9;&#x09AC;&#x09C7;&#x0964; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0; &#x09AE;&#x09C2;&#x09B2; &#x09AC;&#x09C7;&#x09A4;&#x09A8;&#x09C7;&#x09B0; 5% &#x09A4;&#x09B9;&#x09AC;&#x09BF;&#x09B2;&#x09C7; &#x099C;&#x09AE;&#x09BE; &#x09A6;&#x09C7;&#x09AC;&#x09C7;&#x09A8;&#x0964;</p>
+  <p class="para">&#x09EF;.&#x09E7; &#x09AA;&#x09CD;&#x09B0;&#x09A4;&#x09BF; &#x09AC;&#x099B;&#x09B0; &#x09A6;&#x09C1;&#x0987;&#x099F;&#x09BF; &#x09AA;&#x09CD;&#x09B0;&#x09A7;&#x09BE;&#x09A8; &#x09A7;&#x09B0;&#x09CD;&#x09AE;&#x09C0;&#x09AF;&#x09BC; &#x0989;&#x09CE;&#x09B8;&#x09AC;&#x09C7; &#x0989;&#x09CE;&#x09B8;&#x09AC; &#x09AC;&#x09CB;&#x09A8;&#x09BE;&#x09B8; &#x09AA;&#x09CD;&#x09B0;&#x09A6;&#x09BE;&#x09A8; &#x0995;&#x09B0;&#x09BE; &#x09B9;&#x09AC;&#x09C7; (&#x09A8;&#x09CD;&#x09AF;&#x09C2;&#x09A8;&#x09A4;&#x09AE; 6 &#x09AE;&#x09BE;&#x09B8; &#x09B8;&#x09C7;&#x09AC;&#x09BE;&#x09B0; &#x09AA;&#x09B0;)&#x0964;</p>
+  <p class="para">&#x09E7;&#x09E7;.&#x09E7; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09B8;&#x09CD;&#x09A5;&#x09B2;&#x09C7; &#x09B8;&#x09AE;&#x09CD;&#x09AE;&#x09BE;&#x09A8;&#x099C;&#x09A8;&#x0995; &#x0986;&#x099A;&#x09B0;&#x09A3; &#x09AC;&#x099C;&#x09BE;&#x09AF;&#x09BC; &#x09B0;&#x09BE;&#x0996;&#x09AC;&#x09C7;&#x09A8;&#x0964; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09B8;&#x09CD;&#x09A5;&#x09B2;&#x09C7; &#x09AE;&#x09A6;&#x09CD;&#x09AF;&#x09AA;&#x09BE;&#x09A8;, &#x09AE;&#x09BE;&#x09A6;&#x0995;&#x09A6;&#x09CD;&#x09B0;&#x09AC;&#x09CD;&#x09AF; &#x09B8;&#x09C7;&#x09AC;&#x09A8; &#x09AC;&#x09BE; &#x0995;&#x09CB;&#x09A8;&#x09CB; &#x0985;&#x09AC;&#x09C8;&#x09A7; &#x0995;&#x09BE;&#x09B0;&#x09CD;&#x09AF;&#x0995;&#x09CD;&#x09B0;&#x09AE;&#x09C7; &#x099C;&#x09DC;&#x09BF;&#x09A4; &#x09A5;&#x09BE;&#x0995;&#x09BE; &#x09B6;&#x09BE;&#x09B8;&#x09CD;&#x09A4;&#x09BF;&#x09AF;&#x09CB;&#x0997;&#x09CD;&#x09AF;&#x0964;</p>
+  <p class="para">&#x09E7;&#x09E8;.&#x09E7; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0; &#x099A;&#x09BE;&#x0995;&#x09B0;&#x09BF;&#x0995;&#x09BE;&#x09B2;&#x09C0;&#x09A8; &#x098F;&#x09AC;&#x0982; &#x099A;&#x09BE;&#x0995;&#x09B0;&#x09BF; &#x09AA;&#x09B0;&#x09B5;&#x09B0;&#x09CD;&#x09A4;&#x09C0; 3 &#x09AC;&#x099B;&#x09B0; &#x09AA;&#x09B0;&#x09CD;&#x09AF;&#x09A8;&#x09CD;&#x09A4; &#x0995;&#x09CB;&#x09AE;&#x09CD;&#x09AA;&#x09BE;&#x09A8;&#x09BF;&#x09B0; &#x0997;&#x09CD;&#x09B0;&#x09BE;&#x09B9;&#x0995;&#x09A4;&#x09BE;&#x09B2;&#x09BF;&#x0995;&#x09BE;, &#x09A8;&#x09C7;&#x099F;&#x0993;&#x09AF;&#x09BC;&#x09BE;&#x09B0;&#x09CD;&#x0995; &#x0985;&#x09AC;&#x0995;&#x09BE;&#x09A0;&#x09BE;&#x09AE;&#x09CB; &#x0993; &#x09AC;&#x09BE;&#x09A3;&#x09BF;&#x099C;&#x09CD;&#x09AF;&#x09BF;&#x0995; &#x09A4;&#x09A5;&#x09CD;&#x09AF; &#x0995;&#x09CB;&#x09A8;&#x09CB; &#x09A4;&#x09C3;&#x09A4;&#x09C0;&#x09AF;&#x09BC; &#x09AA;&#x0995;&#x09CD;&#x09B7;&#x09C7;&#x09B0; &#x0995;&#x09BE;&#x099B;&#x09C7; &#x09AA;&#x09CD;&#x09B0;&#x0995;&#x09BE;&#x09B6; &#x0995;&#x09B0;&#x09AC;&#x09C7;&#x09A8; &#x09A8;&#x09BE;&#x0964;</p>
+
+  <!-- Section 16 - Termination -->
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09E7;&#x09EC;: &#x099A;&#x09BE;&#x0995;&#x09B0;&#x09BF;&#x09B0; &#x0985;&#x09AC;&#x09B8;&#x09BE;&#x09A8; &#x0993; &#x09AA;&#x09A6;&#x09A4;&#x09CD;&#x09AF;&#x09BE;&#x0997; &#x09A8;&#x09C0;&#x09A4;&#x09BF;</div>
+  <p class="para" style="margin-top:5px">&#x09E7;&#x09EC;.&#x09E8; &#x09B8;&#x09CD;&#x09A5;&#x09BE;&#x09AF;&#x09BC;&#x09C0; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0;&#x0995;&#x09C7; &#x099A;&#x09BE;&#x0995;&#x09B0;&#x09BF;&#x099A;&#x09CD;&#x09AF;&#x09C1;&#x09A4; &#x0995;&#x09B0;&#x09BE;&#x09B0; &#x09AA;&#x09C2;&#x09B0;&#x09CD;&#x09AC;&#x09C7; 30 &#x09A6;&#x09BF;&#x09A8;&#x09C7;&#x09B0; &#x09A8;&#x09CB;&#x099F;&#x09BF;&#x09B6; &#x0985;&#x09A5;&#x09AC;&#x09BE; &#x09B8;&#x09AE;&#x09AA;&#x09B0;&#x09BF;&#x09AE;&#x09BE;&#x09A3; &#x09AC;&#x09C7;&#x09A4;&#x09A8; &#x09AA;&#x09CD;&#x09B0;&#x09A6;&#x09BE;&#x09A8; &#x0995;&#x09B0;&#x09A4;&#x09C7; &#x09B9;&#x09AC;&#x09C7;&#x0964;</p>
+  <p class="para">&#x09E7;&#x09EC;.&#x09E9; &#x0997;&#x09C1;&#x09B0;&#x09C1;&#x09A4;&#x09B0; &#x0985;&#x09B8;&#x09A6;&#x09BE;&#x099A;&#x09B0;&#x09A3;, &#x099A;&#x09C1;&#x09B0;&#x09BF;, &#x099C;&#x09BE;&#x09B2;&#x09BF;&#x09AF;&#x09BC;&#x09BE;&#x09A4;&#x09BF; &#x09AC;&#x09BE; &#x0997;&#x09CB;&#x09AA;&#x09A8; &#x09A4;&#x09A5;&#x09CD;&#x09AF; &#x09AB;&#x09BE;&#x0981;&#x09B8;&#x09C7;&#x09B0; &#x0995;&#x09CD;&#x09B7;&#x09C7;&#x09A4;&#x09CD;&#x09B0;&#x09C7; &#x09A8;&#x09CB;&#x099F;&#x09BF;&#x09B6; &#x09AC;&#x09BE; &#x0995;&#x09CD;&#x09B7;&#x09A4;&#x09BF;&#x09AA;&#x09C2;&#x09B0;&#x09A3; &#x099B;&#x09BE;&#x09A1;&#x09BC;&#x09BE;&#x0987; &#x09A4;&#x09BE;&#x09CE;&#x0995;&#x09CD;&#x09B7;&#x09A3;&#x09BF;&#x0995; &#x09AC;&#x09B0;&#x0996;&#x09BE;&#x09B8;&#x09CD;&#x09A4; &#x0995;&#x09B0;&#x09BE; &#x09AF;&#x09BE;&#x09AC;&#x09C7;&#x0964;</p>
+  <p class="para">&#x09E7;&#x09EC;.&#x09EA; &#x09AA;&#x09A6;&#x09A4;&#x09CD;&#x09AF;&#x09BE;&#x0997;&#x09C7;&#x09B0; &#x0995;&#x09CD;&#x09B7;&#x09C7;&#x09A4;&#x09CD;&#x09B0;&#x09C7; &#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0; &#x0995;&#x09AE;&#x09AA;&#x0995;&#x09CD;&#x09B7;&#x09C7; 30 &#x09A6;&#x09BF;&#x09A8;&#x09C7;&#x09B0; &#x09B2;&#x09BF;&#x0996;&#x09BF;&#x09A4; &#x09AA;&#x09C2;&#x09B0;&#x09CD;&#x09AC; &#x09A8;&#x09CB;&#x099F;&#x09BF;&#x09B6; &#x09AA;&#x09CD;&#x09B0;&#x09A6;&#x09BE;&#x09A8; &#x0995;&#x09B0;&#x09AC;&#x09C7;&#x09A8;&#x0964;</p>
+
+  <!-- Section 19 -->
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09E7;&#x09EF;: &#x09B8;&#x09BE;&#x09A7;&#x09BE;&#x09B0;&#x09A3; &#x09AC;&#x09BF;&#x09A7;&#x09BE;&#x09A8;&#x09BE;&#x09AC;&#x09B2;&#x09C0;</div>
+  <p class="para" style="margin-top:5px">&#x09E7;&#x09EF;.&#x09E7; &#x098F;&#x0987; &#x09A8;&#x09BF;&#x09AF;&#x09BC;&#x09CB;&#x0997;&#x09AA;&#x09A4;&#x09CD;&#x09B0; &#x09AC;&#x09BE;&#x0982;&#x09B2;&#x09BE;&#x09A6;&#x09C7;&#x09B6;&#x09C7;&#x09B0; &#x0986;&#x0987;&#x09A8; &#x09A6;&#x09CD;&#x09AC;&#x09BE;&#x09B0;&#x09BE; &#x09AA;&#x09B0;&#x09BF;&#x099A;&#x09BE;&#x09B2;&#x09BF;&#x09A4; &#x09B9;&#x09AC;&#x09C7; &#x098F;&#x09AC;&#x0982; &#x09AF;&#x09C7;&#x0995;&#x09CB;&#x09A8;&#x09CB; &#x09AC;&#x09BF;&#x09B0;&#x09CB;&#x09A7; &#x09A8;&#x09BF;&#x09B7;&#x09CD;&#x09AA;&#x09A4;&#x09CD;&#x09A4;&#x09BF;&#x09B0; &#x099C;&#x09A8;&#x09CD;&#x09AF; &#x0996;&#x09C1;&#x09B2;&#x09A8;&#x09BE;&#x09B0; &#x0989;&#x09AA;&#x09AF;&#x09C1;&#x0995;&#x09CD;&#x09A4; &#x0986;&#x09A6;&#x09BE;&#x09B2;&#x09A4;&#x09C7;&#x09B0; &#x098F;&#x0996;&#x09A4;&#x09BF;&#x09AF;&#x09BC;&#x09BE;&#x09B0; &#x09AA;&#x09CD;&#x09B0;&#x09AF;&#x09CB;&#x099C;&#x09CD;&#x09AF; &#x09B9;&#x09AC;&#x09C7;&#x0964;</p>
+  <p class="para">&#x09E7;&#x09EF;.&#x09E8; &#x0995;&#x09CB;&#x09AE;&#x09CD;&#x09AA;&#x09BE;&#x09A8;&#x09BF;&#x09B0; &#x09A8;&#x09C0;&#x09A4;&#x09BF;&#x09AE;&#x09BE;&#x09B2;&#x09BE;, HR &#x09B9;&#x09CD;&#x09AF;&#x09BE;&#x09A8;&#x09CD;&#x09A1;&#x09AC;&#x09C1;&#x0995; &#x0993; &#x09AA;&#x09B0;&#x09BF;&#x099A;&#x09BE;&#x09B2;&#x09A8;&#x09BE; &#x09AC;&#x09BF;&#x09A7;&#x09BF;&#x09AE;&#x09BE;&#x09B2;&#x09BE; &#x098F;&#x0987; &#x09A8;&#x09BF;&#x09AF;&#x09BC;&#x09CB;&#x0997;&#x09AA;&#x09A4;&#x09CD;&#x09B0;&#x09C7;&#x09B0; &#x0985;&#x09AC;&#x09BF;&#x099A;&#x09CD;&#x099B;&#x09C7;&#x09A6;&#x09CD;&#x09AF; &#x0985;&#x0982;&#x09B6;&#x0964;</p>
+
+  <!-- Section 20 -->
+  <div class="sec-hdr">&#x09A7;&#x09BE;&#x09B0;&#x09BE; &#x09E8;&#x09E6;: &#x0997;&#x09CD;&#x09B0;&#x09B9;&#x09A3; &#x0998;&#x09CB;&#x09B7;&#x09A3;&#x09BE;</div>
+  <p class="para" style="margin-top:5px">&#x0986;&#x09AE;&#x09BF;, <strong><span class="dyn" id="v_name3">___________</span></strong>, &#x098F;&#x09A4;&#x09A6;&#x09CD;&#x09AC;&#x09BE;&#x09B0;&#x09BE; &#x0998;&#x09CB;&#x09B7;&#x09A3;&#x09BE; &#x0995;&#x09B0;&#x099B;&#x09BF; &#x09AF;&#x09C7; &#x0986;&#x09AE;&#x09BF; &#x0989;&#x09AA;&#x09B0;&#x09CB;&#x0995;&#x09CD;&#x09A4; &#x09B8;&#x09AE;&#x09B8;&#x09CD;&#x09A4; &#x09B6;&#x09B0;&#x09CD;&#x09A4;&#x09BE;&#x09AC;&#x09B2;&#x09C0;, &#x09AC;&#x09BF;&#x09A7;&#x09BF;&#x09AE;&#x09BE;&#x09B2;&#x09BE; &#x0993; &#x09A8;&#x09BF;&#x09B0;&#x09CD;&#x09A6;&#x09C7;&#x09B6;&#x09BF;&#x0995;&#x09BE; &#x09B8;&#x09AE;&#x09CD;&#x09AA;&#x09C2;&#x09B0;&#x09CD;&#x09A3;&#x09AD;&#x09BE;&#x09AC;&#x09C7; &#x09AA;&#x09BE;&#x09A0; &#x0995;&#x09B0;&#x09C7;&#x099B;&#x09BF; &#x098F;&#x09AC;&#x0982; &#x09B8;&#x09CD;&#x09AC;&#x09C7;&#x099A;&#x09CD;&#x099B;&#x09BE;&#x09AF;&#x09BC; &#x09B8;&#x09AE;&#x09CD;&#x09AE;&#x09A4; &#x09B9;&#x09AF;&#x09BC;&#x09C7;&#x099B;&#x09BF;&#x0964;</p>
+
+  <!-- SIGNATURES -->
+  <div class="sig-block">
+    <div class="sig-box">
+      <p class="sig-title">&#x0995;&#x09B0;&#x09CD;&#x09A4;&#x09C3;&#x09AA;&#x0995;&#x09CD;&#x09B7;&#x09C7;&#x09B0; &#x09B8;&#x09CD;&#x09AC;&#x09BE;&#x0995;&#x09CD;&#x09B7;&#x09B0; &#x0993; &#x09B8;&#x09BF;&#x09B2;</p>
+      <div class="sig-line"></div>
+      <p class="sig-meta">Authorized Signatory &amp; Company Seal</p>
+      <p class="sig-meta">Speed Net ISP Khulna</p>
+    </div>
+    <div class="sig-box">
+      <p class="sig-title">&#x0995;&#x09B0;&#x09CD;&#x09AE;&#x09C0;&#x09B0; &#x09B8;&#x09CD;&#x09AC;&#x09BE;&#x0995;&#x09CD;&#x09B7;&#x09B0;</p>
+      <div class="sig-line"></div>
+      <p class="sig-meta">&#x09A8;&#x09BE;&#x09AE;: <span class="dyn" id="v_name4">___________</span></p>
+      <p class="sig-meta">&#x09AA;&#x09A6;&#x09AC;&#x09C0;: <span class="dyn" id="v_desig2">___________</span></p>
+      <p class="sig-meta">&#x09A4;&#x09BE;&#x09B0;&#x09BF;&#x0996;: <span class="dyn" id="v_signdate">___________</span></p>
+    </div>
+    <div class="sig-box">
+      <p class="sig-title">&#x09B8;&#x09BE;&#x0995;&#x09CD;&#x09B7;&#x09C0;&#x09B0; &#x09B8;&#x09CD;&#x09AC;&#x09BE;&#x0995;&#x09CD;&#x09B7;&#x09B0;</p>
+      <div class="sig-line"></div>
+      <p class="sig-meta">&#x09A8;&#x09BE;&#x09AE;: _______________</p>
+      <p class="sig-meta">&#x09A4;&#x09BE;&#x09B0;&#x09BF;&#x0996;: _______________</p>
+    </div>
+  </div>
+
+  <div class="hr-box">
+    <div class="hr-box-title">&#x098F;&#x0987;&#x099A;&#x0986;&#x09B0; &#x09AC;&#x09BF;&#x09AD;&#x09BE;&#x0997;&#x09C7;&#x09B0; &#x09AC;&#x09CD;&#x09AF;&#x09AC;&#x09B9;&#x09BE;&#x09B0;&#x09C7;&#x09B0; &#x099C;&#x09A8;&#x09CD;&#x09AF; (For HR Use Only)</div>
+    <div class="hr-row"><span>&#x0997;&#x09CD;&#x09B0;&#x09B9;&#x09A3;&#x09C7;&#x09B0; &#x09A4;&#x09BE;&#x09B0;&#x09BF;&#x0996;: ___________</span><span>&#x09AB;&#x09BE;&#x0987;&#x09B2; &#x09A8;&#x0982;: ___________</span></div>
+    <div class="hr-row"><span>&#x0987;&#x098F;&#x0987;&#x099A;&#x0986;&#x09B0; &#x0986;&#x0987;&#x09A1;&#x09BF;: ___________</span><span>&#x098F;&#x0987;&#x099A;&#x0986;&#x09B0; &#x0985;&#x09A8;&#x09C1;&#x09AE;&#x09CB;&#x09A6;&#x09A8;: ___________</span></div>
+  </div>
+
+  <div class="footer">
+    <span>Speed Net &#x2014; &#x09B8;&#x09CD;&#x09AA;&#x09BF;&#x09A1; &#x09A8;&#x09C7;&#x099F; | &#x0996;&#x09C1;&#x09B2;&#x09A8;&#x09BE;, &#x09AC;&#x09BE;&#x0982;&#x09B2;&#x09BE;&#x09A6;&#x09C7;&#x09B6;</span>
+    <span>info@speednetkhulna.com | www.speednetkhulna.com</span>
+    <span>HR-APPT v2.0-2024</span>
+  </div>
+
+</div><!-- end page -->
+</div><!-- end page-wrap -->
+</div><!-- end preview-panel -->
+</div><!-- end app -->
+
+<script>
+const fieldMap = [
+  ['inp_refno',      ['v_refno']],
+  ['inp_year',       ['v_year']],
+  ['inp_date',       ['v_date']],
+  ['inp_name',       ['v_name1','v_name2','v_name3','v_name4']],
+  ['inp_father',     ['v_father']],
+  ['inp_present',    ['v_present']],
+  ['inp_perm',       ['v_perm']],
+  ['inp_nid',        ['v_nid']],
+  ['inp_designation',['v_desig1','v_desig2']],
+  ['inp_dept',       ['v_dept']],
+  ['inp_empid',      ['v_empid']],
+  ['inp_joining',    ['v_joining']],
+  ['inp_reporting',  ['v_reporting']],
+  ['inp_location',   ['v_location']],
+  ['inp_probation',  ['v_prob']],
+  ['inp_bond',       ['v_bond']],
+  ['inp_basic',      ['v_basic']],
+  ['inp_gross',      ['v_gross']],
+  ['inp_signdate',   ['v_signdate']],
+];
+
+const defaults = {
+  v_refno:'001', v_year:'2024', v_date:'DD/MM/YYYY',
+  v_name1:'_____________', v_name2:'___________', v_name3:'___________', v_name4:'___________',
+  v_father:'___________', v_present:'___________', v_perm:'___________',
+  v_nid:'___________', v_desig1:'___________', v_desig2:'___________',
+  v_dept:'___________', v_empid:'___________', v_joining:'___________',
+  v_reporting:'___________', v_location:'___________',
+  v_prob:'___', v_bond:'___', v_basic:'8,000', v_gross:'12,000',
+  v_signdate:'___________'
+};
+
+function fmtNum(v){
+  const n = parseInt(v.replace(/,/g,''));
+  if(isNaN(n)) return v;
+  return n.toLocaleString('en-IN');
+}
+
+function update(){
+  fieldMap.forEach(([inputId, spanIds])=>{
+    const el = document.getElementById(inputId);
+    if(!el) return;
+    let val = el.value.trim();
+    spanIds.forEach(sid=>{
+      const span = document.getElementById(sid);
+      if(!span) return;
+      if(!val){ span.textContent = defaults[sid] || '___'; return; }
+      if(sid==='v_basic'||sid==='v_gross') val = fmtNum(val);
+      span.textContent = val;
+    });
+  });
+}
+
+function resetForm(){
+  document.querySelectorAll('.admin-panel input,.admin-panel textarea,.admin-panel select').forEach(el=>{el.value='';});
+  update();
+}
+
+function scrollToTop(){
+  document.getElementById('previewPanel').scrollTo({top:0,behavior:'smooth'});
+}
+
+// Set today's date as default for date fields
+(function(){
+  const today = new Date();
+  const d = String(today.getDate()).padStart(2,'0');
+  const m = String(today.getMonth()+1).padStart(2,'0');
+  const y = today.getFullYear();
+  document.getElementById('inp_date').value = d+'/'+m+'/'+y;
+  document.getElementById('inp_signdate').value = d+'/'+m+'/'+y;
+  document.getElementById('inp_year').value = y;
+  document.getElementById('inp_basic').value = '8000';
+  document.getElementById('inp_gross').value = '12000';
+  document.getElementById('inp_probation').value = '3';
+  document.getElementById('inp_bond').value = '1';
+  document.getElementById('inp_refno').value = '001';
+  update();
+})();
+</script>
+</body>
+</html>

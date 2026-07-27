@@ -37,4 +37,5 @@ export const protectedRouteConfig = [
   { path: '/create-po', key: 'CreatePO' },
   { path: '/view-pos', key: 'ViewPOs' },
   { path: '/partner-report', key: 'PartnerReport' },
+  { path: '/appointment-generator', key: 'AppointmentGenerator' },
 ];

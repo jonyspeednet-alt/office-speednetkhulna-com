@@ -33,13 +33,41 @@
 - **Communication style:** Direct, no unnecessary questions when info is already in files
 - **Deploy method:** `deploy_all_full.bat` is the standard
 
-## Key Architecture Notes
+## Login System
+
+- **Login by**: Phone number or Email (employee_id-based login removed)
+- **Auth Controller**: `server/controllers/authController.js` - login queries use `phone` column instead of `employee_id`
+- **Login form label**: "ফোন নম্বর বা ইমেইল" (Phone/Email) via i18n
+- **Error messages**: "Phone Number/Email and Password are required"
+- **User phone list**: `user_phone_list.txt` in project root - all 77 users with phone numbers
+- **Total users**: 77 (1 admin SN-01 with no phone, 76 employees with phone numbers)
+- **Password**: Plaintext fallback (bcrypt if available, else plain text compare)
+
+## Local Development Setup
+
+- **SSH Tunnel**: `plink -ssh -P ${SSH_PORT} -pw ${SSH_PASS} -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" -L 5433:127.0.0.1:5432 speeuvmq@${PROD_IP} -N`
+- **Backend**: `cd server && set APP_ENV=local && node index.js` (uses tunnel on port 5433)
+- **Frontend**: `cd client && npm run dev` (Vite on port 5173)
+- **Simple start**: `run-local.bat` or `ops\run_local.bat`
+- **DB port local**: 5433 (tunneled), remote: 5432
+- **Login dev credentials**: `SNKHL-6XF8` / `123456`
+- **Local env override**: `secrets/.env.local` takes priority over `secrets/.env`
+- **Ports**: Backend 5000, Frontend 5173, DB tunnel 5433
 
 - Backend: Express.js + PostgreSQL
 - Frontend: React (client/dist)
 - Process manager: Bash wrapper (two instances: port 5000, 5001)
 - Deploy: Local build → upload → extract → npm install → wrapper restart
 - Health check: `http://127.0.0.1:5000/api/health/ready`
+
+## Appointment Generator (AppointmentGenerator)
+
+- **Route**: `/appointment-generator` — admin-only (super admin)
+- **Access control**: Client-side role check (like SystemLogs) — non-super-admins see "Super Admin access required" alert
+- **Integration**: Admin can navigate from employee profile (`/profile/:id`) to appointment generator with pre-filled employee data via `location.state`
+- **Fields auto-populated from profile**: `full_name`, `employee_id`, `designation`, `department`, `joining_date`, `nid_number`, `present_address`, `permanent_address`
+- **Page structure**: Two-pane layout — admin form sidebar + A4 print preview, print/PDF via `window.print()`
+- **No backend API** — entirely client-side letter generation
 
 ## Important Files
 
@@ -930,6 +958,8 @@ emitAuthChange();                       // notifies Layout/Sidebar
 - Loading/skeleton states
 - Memoized computations (useMemo)
 - Bengali localization
+- Bengali Font Stack: Loaded `Hind Siliguri`, `Noto Sans Bengali`, and `Noto Serif Bengali` via Google Fonts across web portals (`client`, `client-partner`, HTML generators). CSS fallback stack includes `SolaimanLipi` and `Kalpurush`.
+- PDFKit Bengali Fonts: Embedded TTF fonts (`HindSiliguri-Regular.ttf` & `HindSiliguri-Bold.ttf`) in `server/assets/fonts/` for PDFKit document generation in `server/utilities/reportGenerator.js`.
 - File import with XLSX parsing
 - Chart.js integration (Bar, Doughnut)
 - Form pattern (controlled components)

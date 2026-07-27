@@ -21,7 +21,7 @@ const LockIcon = (props) => (
 );
 
 const Login = () => {
-    const [identifier, setIdentifier] = useState("");
+    const [phone, setPhone] = useState("");
     const [password, setPassword] = useState("");
     const [rememberMe, setRememberMe] = useState(false);
     const [error, setError] = useState("");
@@ -33,9 +33,9 @@ const Login = () => {
     const PATHS = { ADMIN_DASHBOARD: "/admin-dashboard", DASHBOARD: "/dashboard" };
 
     useEffect(() => {
-        const savedId = localStorage.getItem("rememberedIdentifier");
-        if (savedId) {
-            setIdentifier(savedId);
+        const savedPhone = localStorage.getItem("rememberedPhone");
+        if (savedPhone) {
+            setPhone(savedPhone);
             setRememberMe(true);
         }
     }, []);
@@ -46,15 +46,15 @@ const Login = () => {
         setLoading(true);
 
         try {
-            const data = await loginUser(identifier.trim(), password);
+            const data = await loginUser(phone.trim(), password);
             const user = data.user;
 
             queryClient.clear();
 
             if (rememberMe) {
-                localStorage.setItem("rememberedIdentifier", identifier);
+                localStorage.setItem("rememberedPhone", phone);
             } else {
-                localStorage.removeItem("rememberedIdentifier");
+                localStorage.removeItem("rememberedPhone");
             }
 
             const role = user?.role?.toLowerCase() ?? "";
@@ -94,18 +94,18 @@ const Login = () => {
 
                         <form onSubmit={handleSubmit}>
                             <div className="mb-3">
-                                <label htmlFor="identifier" className="form-label small fw-bold ui-required">
-                                    {t("login.identifierLabel")}
+                                <label htmlFor="phone" className="form-label small fw-bold ui-required">
+                                    {t("login.phoneLabel")}
                                 </label>
                                 <div className="input-wrapper">
                                     <UserIcon className="input-icon" />
                                     <input
                                         type="text"
-                                        id="identifier"
+                                        id="phone"
                                         className="form-control with-icon"
-                                        placeholder={t("login.identifierPlaceholder")}
-                                        value={identifier}
-                                        onChange={(e) => setIdentifier(e.target.value)}
+                                        placeholder={t("login.phonePlaceholder")}
+                                        value={phone}
+                                        onChange={(e) => setPhone(e.target.value)}
                                         required
                                     />
                                 </div>

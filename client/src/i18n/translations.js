@@ -1,4 +1,4 @@
-const bn = {
+﻿const bn = {
   app: {
     loading: "লোড হচ্ছে...",
     underConstructionTitle: "কাজ চলছে",
@@ -12,8 +12,8 @@ const bn = {
     subtitle: "অফিস পোর্টালে লগইন করুন",
     brandingTitle: "Beyond your imagination",
     brandingSubtitle: "Divisional Internet Service Provider",
-    identifierLabel: "ইমেইল বা কর্মী আইডি",
-    identifierPlaceholder: "আইডি বা ইমেইল",
+    phoneLabel: "ফোন নম্বর বা ইমেইল",
+    phonePlaceholder: "ফোন নম্বর বা ইমেইল",
     passwordLabel: "পাসওয়ার্ড",
     passwordPlaceholder: "পাসওয়ার্ড লিখুন",
     rememberMe: "আমাকে মনে রাখুন",
@@ -25,8 +25,8 @@ const bn = {
   forgotPassword: {
     title: "পাসওয়ার্ড ভুলে গেছেন",
     subtitle: "চিন্তার কিছু নেই, আমরা রিসেট নির্দেশনা পাঠাবো।",
-    identifierLabel: "ইমেইল বা কর্মী আইডি",
-    identifierPlaceholder: "আপনার আইডি বা ইমেইল লিখুন",
+    phoneLabel: "ফোন নম্বর বা ইমেইল",
+    phonePlaceholder: "আপনার ফোন নম্বর বা ইমেইল লিখুন",
     send: "রিসেট লিংক পাঠান",
     sending: "পাঠানো হচ্ছে...",
     backToLogin: "লগইনে ফিরে যান",

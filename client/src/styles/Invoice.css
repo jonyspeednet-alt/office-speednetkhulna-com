@@ -8,7 +8,7 @@
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.05);
   overflow: hidden;
   position: relative;
-  font-family: "Hind Siliguri", "Noto Sans Bengali", Arial, Helvetica, sans-serif;
+  font-family: "Hind Siliguri", "Noto Sans Bengali", "Noto Serif Bengali", "SolaimanLipi", "Kalpurush", "Nirmala UI", Arial, sans-serif;
 }
 
 .inv-container::before {
@@ -66,7 +66,7 @@
   border-bottom: 1px solid #e2e8f0;
   position: relative;
   z-index: 1;
-  font-family: "Hind Siliguri", "Noto Sans Bengali", "Nirmala UI", Arial, Helvetica, sans-serif;
+  font-family: "Hind Siliguri", "Noto Sans Bengali", "Noto Serif Bengali", "SolaimanLipi", "Kalpurush", "Nirmala UI", Arial, sans-serif;
 }
 
 .inv-brand {
@@ -106,7 +106,7 @@
   padding: 40px 50px;
   position: relative;
   z-index: 1;
-  font-family: "Hind Siliguri", "Noto Sans Bengali", "Nirmala UI", Arial, Helvetica, sans-serif;
+  font-family: "Hind Siliguri", "Noto Sans Bengali", "Noto Serif Bengali", "SolaimanLipi", "Kalpurush", "Nirmala UI", Arial, sans-serif;
 }
 
 .inv-info-label {
@@ -169,7 +169,7 @@
   border-radius: 10px;
   overflow: hidden;
   background: #fff;
-  font-family: "Hind Siliguri", "Noto Sans Bengali", "Nirmala UI", Arial, Helvetica, sans-serif;
+  font-family: "Hind Siliguri", "Noto Sans Bengali", "Noto Serif Bengali", "SolaimanLipi", "Kalpurush", "Nirmala UI", Arial, sans-serif;
 }
 
 .inv-table th {
@@ -245,7 +245,7 @@
 .inv-summary th,
 .inv-summary tr,
 .inv-summary tbody {
-  font-family: "Hind Siliguri", "Noto Sans Bengali", "Nirmala UI", Arial, Helvetica, sans-serif !important;
+  font-family: "Hind Siliguri", "Noto Sans Bengali", "Noto Serif Bengali", "SolaimanLipi", "Kalpurush", "Nirmala UI", Arial, sans-serif !important;
 }
 .inv-summary td {
   padding: 6px 0;
@@ -270,12 +270,18 @@
   color: #64748b;
   position: relative;
   z-index: 1;
-  font-family: "Hind Siliguri", "Noto Sans Bengali", "Nirmala UI", Arial, Helvetica, sans-serif;
+  font-family: "Hind Siliguri", "Noto Sans Bengali", "Noto Serif Bengali", "SolaimanLipi", "Kalpurush", "Nirmala UI", Arial, sans-serif;
+}
+
+.inv-summary-table td {
+  padding: 6px 12px;
+  border-bottom: 1px dashed #e2e8f0;
+  font-family: "Hind Siliguri", "Noto Sans Bengali", "Noto Serif Bengali", "SolaimanLipi", "Kalpurush", "Nirmala UI", Arial, sans-serif !important;
 }
 
 /* Force font on all invoice content */
 .inv-container * {
-  font-family: "Hind Siliguri", "Noto Sans Bengali", "Nirmala UI", Arial, Helvetica, sans-serif !important;
+  font-family: "Hind Siliguri", "Noto Sans Bengali", "Noto Serif Bengali", "SolaimanLipi", "Kalpurush", "Nirmala UI", Arial, sans-serif !important;
 }
 
 @media (max-width: 768px) {

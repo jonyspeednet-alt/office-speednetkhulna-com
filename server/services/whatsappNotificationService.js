@@ -663,7 +663,7 @@ const createDiagnosticImage = async () => {
   const filePath = path.join(tempScreenshotDir, `whatsapp-test-${Date.now()}.png`);
   const html = `
     <html>
-      <body style="margin:0;font-family:Arial,sans-serif;background:#eef4ff;">
+      <body style="margin:0;font-family:'Hind Siliguri','Noto Sans Bengali',Arial,sans-serif;background:#eef4ff;">
         <div style="width:900px;height:420px;display:flex;align-items:center;justify-content:center;padding:48px;box-sizing:border-box;">
           <div style="width:100%;height:100%;border-radius:32px;background:linear-gradient(135deg,#0f172a,#2563eb);color:#fff;padding:40px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;">
             <div>
