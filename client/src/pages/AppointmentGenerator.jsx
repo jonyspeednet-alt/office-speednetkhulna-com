@@ -206,7 +206,7 @@ const AppointmentGenerator = () => {
           margin: 0 auto;
           background: #fff;
           padding: 0.45in 0.45in 0.55in;
-          font-family: 'Noto Serif Bengali', 'Hind Siliguri', 'Noto Sans Bengali', 'SolaimanLipi', 'Kalpurush', 'Vrinda', serif;
+          font-family: 'Kalpurush', 'Noto Serif Bengali', 'Hind Siliguri', 'Noto Sans Bengali', 'SolaimanLipi', 'Vrinda', serif;
           font-size: 10.5pt;
           line-height: 1.5;
           color: #000;
