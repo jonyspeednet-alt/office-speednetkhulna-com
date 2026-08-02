@@ -199,6 +199,7 @@ const AppointmentGenerator = () => {
         }
 
         @import url('https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;600;700&family=Noto+Sans+Bengali:wght@400;700&family=Noto+Serif+Bengali:wght@400;700&display=swap');
+        /* Kalpurush - local font, primary for Bengali text */
 
         .letter-page {
           width: 210mm;
