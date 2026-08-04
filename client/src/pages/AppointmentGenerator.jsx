@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import moment from 'moment';
 import { useLocation } from 'react-router-dom';
 import { getEmployees } from '../services/employeeService';
+import { saveAppointmentLetter, getMyAppointmentLetters, getAppointmentLetterById, updateAppointmentLetter, deleteAppointmentLetter } from '../services/appointmentLetterService';
 import html2canvas from 'html2canvas';
 
 const isSuperAdminRole = (role) => {
@@ -56,6 +57,10 @@ const AppointmentGenerator = () => {
   });
 
   const [employees, setEmployees] = useState([]);
+  const [savedLetters, setSavedLetters] = useState([]);
+  const [editingId, setEditingId] = useState(null);
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [saveMsg, setSaveMsg] = useState('');
 
   const isConfirmation = formData.letterType === 'confirmation';
 
@@ -130,6 +135,93 @@ const AppointmentGenerator = () => {
     } catch (err) {
       console.error('Save failed:', err);
     }
+  };
+
+  const handleSaveToServer = async () => {
+    try {
+      const payload = {
+        employee_name: formData.name,
+        employee_id: formData.empid,
+        letter_type: formData.letterType,
+        form_data: formData,
+      };
+      if (editingId) {
+        await updateAppointmentLetter(editingId, payload);
+        setSaveMsg('আপডেট সফল হয়েছে!');
+      } else {
+        await saveAppointmentLetter(payload);
+        setSaveMsg('সেভ সফল হয়েছে!');
+      }
+      setTimeout(() => setSaveMsg(''), 3000);
+    } catch (err) {
+      console.error('Save to server failed:', err);
+      setSaveMsg('সেভ ব্যর্থ হয়েছে!');
+      setTimeout(() => setSaveMsg(''), 3000);
+    }
+  };
+
+  const loadMyLetters = async () => {
+    try {
+      const data = await getMyAppointmentLetters();
+      setSavedLetters(data);
+      setShowEditModal(true);
+    } catch (err) {
+      console.error('Load letters failed:', err);
+    }
+  };
+
+  const handleLoadLetter = async (id) => {
+    try {
+      const letter = await getAppointmentLetterById(id);
+      if (letter?.form_data) {
+        setFormData(letter.form_data);
+        setEditingId(letter.id);
+        setShowEditModal(false);
+        setSaveMsg('লেটার লোড হয়েছে — এডিট মোডে');
+        setTimeout(() => setSaveMsg(''), 3000);
+      }
+    } catch (err) {
+      console.error('Load letter failed:', err);
+    }
+  };
+
+  const handleDeleteLetter = async (id) => {
+    if (!window.confirm('আপনি কি এই লেটারটি ডিলিট করতে চান?')) return;
+    try {
+      await deleteAppointmentLetter(id);
+      setSavedLetters(prev => prev.filter(l => l.id !== id));
+      if (editingId === id) setEditingId(null);
+    } catch (err) {
+      console.error('Delete letter failed:', err);
+    }
+  };
+
+  const handleNewLetter = () => {
+    setEditingId(null);
+    setFormData({
+      refno: '001',
+      year: moment().year().toString(),
+      date: moment().format('DD/MM/YYYY'),
+      name: '',
+      father: '',
+      present: '',
+      perm: '',
+      nid: '',
+      gender: '',
+      letterType: 'probationary',
+      confirmationDate: '',
+      designation: '',
+      dept: '',
+      empid: '',
+      joining: '',
+      reporting: '',
+      location: '',
+      employmentType: '',
+      probation: '3',
+      bond: '1',
+      gross: '12000',
+      signdate: moment().format('DD/MM/YYYY'),
+    });
   };
 
   return (
@@ -322,6 +414,21 @@ const AppointmentGenerator = () => {
           <i className="fas fa-download me-2"></i>Save as Image
         </button>
 
+        <div className="d-flex gap-2 mb-3">
+          <button className="btn btn-primary fw-bold shadow-sm flex-fill" onClick={handleSaveToServer}>
+            <i className="fas fa-save me-1"></i>{editingId ? 'আপডেট' : 'সেভ'}
+          </button>
+          <button className="btn btn-warning fw-bold shadow-sm flex-fill" onClick={loadMyLetters}>
+            <i className="fas fa-edit me-1"></i>এডিট
+          </button>
+        </div>
+        {editingId && (
+          <button className="btn btn-outline-light w-100 mb-3 shadow-sm" onClick={handleNewLetter} style={{ fontSize: '12px' }}>
+            <i className="fas fa-plus me-1"></i>নতুন লেটার
+          </button>
+        )}
+        {saveMsg && <div className="alert alert-info py-1 px-2 mb-2" style={{ fontSize: '12px' }}>{saveMsg}</div>}
+
         {/* Reference */}
         <div className="sec">
           <div className="sec-title"><i className="fas fa-calendar-alt me-1"></i> Reference &amp; Date</div>
@@ -462,6 +569,42 @@ const AppointmentGenerator = () => {
           <i className="fas fa-undo me-1"></i> Form Reset
         </button>
       </div>
+
+      {showEditModal && (
+        <div className="no-print" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.6)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div style={{ background: '#fff', borderRadius: '12px', width: '90%', maxWidth: '600px', maxHeight: '80vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+            <div className="d-flex justify-content-between align-items-center p-3" style={{ background: '#0d1f3c', color: '#fff' }}>
+              <h6 className="m-0 fw-bold"><i className="fas fa-edit me-2"></i>আমার সেভ করা লেটার</h6>
+              <button className="btn btn-sm btn-outline-light" onClick={() => setShowEditModal(false)}><i className="fas fa-times"></i></button>
+            </div>
+            <div style={{ overflowY: 'auto', padding: '12px' }}>
+              {savedLetters.length === 0 ? (
+                <p className="text-muted text-center py-4">কোনো সেভ করা লেটার নেই।</p>
+              ) : (
+                <table className="table table-hover table-sm mb-0" style={{ fontSize: '12px' }}>
+                  <thead>
+                    <tr><th>নাম</th><th>পজিশন</th><th>ধরন</th><th>তারিখ</th><th>অ্যাকশন</th></tr>
+                  </thead>
+                  <tbody>
+                    {savedLetters.map(letter => (
+                      <tr key={letter.id} style={{ cursor: 'pointer' }} onClick={() => handleLoadLetter(letter.id)}>
+                        <td>{letter.employee_name || '-'}</td>
+                        <td>{letter.employee_id || '-'}</td>
+                        <td>{letter.letter_type === 'confirmation' ? 'স্থায়ীকরণ' : 'পরীক্ষামূলক'}</td>
+                        <td>{letter.updated_at ? new Date(letter.updated_at).toLocaleDateString('bn-BD') : '-'}</td>
+                        <td>
+                          <button className="btn btn-sm btn-outline-primary me-1 py-0" onClick={(e) => { e.stopPropagation(); handleLoadLetter(letter.id); }}><i className="fas fa-edit"></i></button>
+                          <button className="btn btn-sm btn-outline-danger py-0" onClick={(e) => { e.stopPropagation(); handleDeleteLetter(letter.id); }}><i className="fas fa-trash"></i></button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Preview Pane */}
       <div className="preview-pane">
