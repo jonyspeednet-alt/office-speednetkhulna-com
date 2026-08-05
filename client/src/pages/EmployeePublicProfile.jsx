@@ -128,6 +128,11 @@ const EmployeePublicProfile = () => {
           {/* Info Grid */}
           <div style={styles.infoGrid}>
             <div style={styles.infoItem}>
+              <div style={styles.infoLabel}>Father / Husband</div>
+              <div style={styles.infoValue}>{employee.father_name || '—'}</div>
+            </div>
+            <div style={styles.infoDivider}></div>
+            <div style={styles.infoItem}>
               <div style={styles.infoLabel}>Blood Group</div>
               <div style={styles.infoValue}>{employee.blood_group || '—'}</div>
             </div>
