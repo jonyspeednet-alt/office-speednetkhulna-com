@@ -30,6 +30,16 @@ const AppointmentGenerator = () => {
   }, []);
 
   const isSuperAdmin = isSuperAdminRole(user?.role);
+  const hasPermission = (perm) => {
+    if (isSuperAdmin) return true;
+    return Boolean(
+      user?.all_access ||
+      user?.permissions?.all_access ||
+      user?.permissions?.[perm] ||
+      user?.[perm]
+    );
+  };
+  const canAccess = hasPermission('appointment_letters.generate') || hasPermission('p_appointment_letter');
 
   const [formData, setFormData] = useState({
     refno: initialData.refno || '001',
@@ -76,10 +86,10 @@ const AppointmentGenerator = () => {
     loadEmployees();
   }, []);
 
-  if (!isSuperAdmin) {
+  if (!canAccess) {
     return (
       <div className="container-fluid p-3">
-        <div className="alert alert-danger mb-0">Super Admin access required to use the Appointment Generator.</div>
+        <div className="alert alert-danger mb-0">Appointment Letter generate করার অনুমতি নেই। (Permission: appointment_letters.generate)</div>
       </div>
     );
   }
