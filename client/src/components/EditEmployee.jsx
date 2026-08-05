@@ -269,7 +269,14 @@ const EditEmployee = () => {
                                                 <i className="fas fa-droplet input-icon-premium"></i>
                                             </div>
                                         </div>
-                                        <div className="col-md-12">
+                                        <div className="col-md-6">
+                                            <label className="form-label-premium">পিতা/স্বামীর নাম</label>
+                                            <div className="input-group-premium">
+                                                <input type="text" name="father_name" className="form-control-premium" value={formData.father_name || ''} onChange={handleInputChange} disabled={!isPowerUser} />
+                                                <i className="fas fa-people-roof input-icon-premium"></i>
+                                            </div>
+                                        </div>
+                                        <div className="col-md-6">
                                             <label className="form-label-premium">NID নম্বর</label>
                                             <div className="input-group-premium">
                                                 <input type="text" name="nid_number" className="form-control-premium" value={formData.nid_number || ''} onChange={handleInputChange} disabled={!isPowerUser} />

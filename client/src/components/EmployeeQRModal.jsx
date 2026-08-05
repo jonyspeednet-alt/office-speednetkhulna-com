@@ -174,6 +174,13 @@ const EmployeeQRModal = ({ show, onHide, employee }) => {
                 {employee.department || '—'}
               </div>
 
+              {/* Father / Husband */}
+              {employee.father_name ? (
+                <div style={{ fontSize: 12, color: '#475569', marginBottom: 8 }}>
+                  Father/Husband: {employee.father_name}
+                </div>
+              ) : null}
+
               {/* Employee ID Badge */}
               <div style={{
                 display: 'inline-block', background: '#eff6ff', color: '#1a56db',
