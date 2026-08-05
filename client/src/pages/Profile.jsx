@@ -238,6 +238,7 @@ const Profile = () => {
                           state: {
                             full_name: user.full_name,
                             employee_id: user.employee_id,
+                            father_name: user.father_name,
                             designation: user.designation,
                             department: user.department,
                             joining_date: user.joining_date,
@@ -442,6 +443,23 @@ const Profile = () => {
         {activeTab === "details" && (
           <div className="fade-in">
             <div className="row g-4">
+              <div className="col-lg-6">
+                <div className="widget-card glass-card p-4">
+                  <h5 className="section-title mb-4">
+                    <i className="fas fa-people-roof me-2"></i>
+                    {t("profile.familyInfo")}
+                  </h5>
+                  <div className="address-card p-3 rounded-4 bg-light">
+                    <div className="text-primary fw-bold mb-1">
+                      <i className="fas fa-user-tie me-2"></i>
+                      {t("profile.fatherName")}
+                    </div>
+                    <p className="mb-0 text-muted">
+                      {user.father_name || t("profile.noInfo")}
+                    </p>
+                  </div>
+                </div>
+              </div>
               <div className="col-lg-6">
                 <div className="widget-card glass-card p-4">
                   <h5 className="section-title mb-4">

@@ -39,7 +39,7 @@ const getNextEmployeeId = async (req, res) => {
 const getEmployees = async (req, res) => {
   try {
     const { search, dept } = req.query;
-    let query = 'SELECT id, employee_id, full_name, designation, email, role, department, status, phone, blood_group, profile_pic FROM users';
+    let query = 'SELECT id, employee_id, full_name, father_name, designation, email, role, department, status, phone, blood_group, profile_pic FROM users';
     const params = [];
     const conditions = [];
     if (search) { conditions.push(`(full_name ILIKE $${params.length + 1} OR employee_id ILIKE $${params.length + 1})`); params.push(`%${search}%`); }
@@ -69,6 +69,7 @@ const addEmployee = async (req, res) => {
   try {
     if (!canManageUsers(req.user)) return res.status(403).json({ message: 'Unauthorized' });
     const { full_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, joining_date, password, department, role: employeeRole, status } = req.body;
+    const father_name = (req.body.father_name || '').trim();
     const rawEmployeeId = (req.body.employee_id || '').trim();
     const employee_id = rawEmployeeId || await generateID();
     const profile_pic = req.files?.profile_pic ? req.files.profile_pic[0].filename : 'default.png';
@@ -80,8 +81,8 @@ const addEmployee = async (req, res) => {
     const pass = password;
     const roleIdRes = await pool.query('SELECT id FROM roles WHERE LOWER(name) = LOWER($1) LIMIT 1', [employeeRole || 'Staff']);
     const role_id = roleIdRes.rows[0]?.id || null;
-    const query = 'INSERT INTO users (employee_id, full_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, joining_date, password, role, role_id, department, can_take_action, profile_pic, status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id, employee_id';
-    const values = [employee_id, full_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, j_date, pass, employeeRole, role_id, department, can_take_action, profile_pic, userStatus];
+    const query = 'INSERT INTO users (employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, joining_date, password, role, role_id, department, can_take_action, profile_pic, status) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING id, employee_id';
+    const values = [employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, j_date, pass, employeeRole, role_id, department, can_take_action, profile_pic, userStatus];
     const result = await pool.query(query, values);
     res.status(201).json({ message: 'Employee added successfully', employee_id: result.rows[0].employee_id });
   } catch (error) {
@@ -99,7 +100,7 @@ const getEmployeeById = async (req, res) => {
     const { id: currentUserId } = req.user;
     const targetUserId = parseInt(id, 10);
     if (targetUserId !== currentUserId && !canEditAnyProfile(req.user)) return res.status(403).json({ message: 'Unauthorized' });
-    const result = await pool.query('SELECT id, employee_id, full_name, designation, email, role, department, status, phone, blood_group, profile_pic, token_version FROM users WHERE id = $1', [id]);
+    const result = await pool.query('SELECT id, employee_id, full_name, father_name, designation, email, role, department, status, phone, blood_group, profile_pic, token_version FROM users WHERE id = $1', [id]);
     if (result.rows.length === 0) return res.status(404).json({ message: 'User not found' });
     const user = result.rows[0];
     delete user.password;
@@ -117,12 +118,13 @@ const updateEmployee = async (req, res) => {
     const targetUserId = parseInt(id, 10);
     const hasOverrideEdit = canEditAnyProfile(req.user);
     if (targetUserId !== currentUserId && !hasOverrideEdit) return res.status(403).json({ message: 'Unauthorized' });
-    const currentDataRes = await pool.query('SELECT id, employee_id, full_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, joining_date, password, role, role_id, department, can_take_action, profile_pic, status, token_version FROM users WHERE id = $1', [id]);
+    const currentDataRes = await pool.query('SELECT id, employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, joining_date, password, role, role_id, department, can_take_action, profile_pic, status, token_version FROM users WHERE id = $1', [id]);
     if (currentDataRes.rows.length === 0) return res.status(404).json({ message: 'User not found' });
     const currentUserData = currentDataRes.rows[0];
     let { full_name, designation, email, phone, joining_date, password, role, department, emergency_phone, nid_number, blood_group, present_address, permanent_address, status } = req.body;
     let employee_id = req.body.employee_id !== undefined ? String(req.body.employee_id).trim() : currentUserData.employee_id;
     if (!employee_id) employee_id = currentUserData.employee_id;
+    const father_name = req.body.father_name !== undefined ? String(req.body.father_name).trim() : (currentUserData.father_name || '');
     full_name = full_name !== undefined ? full_name : currentUserData.full_name;
     designation = designation !== undefined ? designation : currentUserData.designation;
     email = email !== undefined ? email : currentUserData.email;
@@ -175,8 +177,8 @@ const updateEmployee = async (req, res) => {
       // Increment token_version when admin changes password to invalidate old tokens
       const passwordChanged = password && password.trim() !== '';
       const tokenVersionInc = passwordChanged ? ', token_version = COALESCE(token_version, 0) + 1' : '';
-      query = `UPDATE users SET employee_id=$1, full_name=$2, designation=$3, email=$4, phone=$5, joining_date=$6::date, password=$7, role=$8, role_id=$9, department=$10, can_take_action=$11, profile_pic=$12, emergency_phone=$13, nid_number=$14, nid_pic=$15, blood_group=$16, present_address=$17, permanent_address=$18, status=$19${tokenVersionInc} WHERE id=$20`;
-      values = [employee_id, full_name, designation, email, phone, joining_date, newPassword, role, role_id, department, can_take_action, profile_pic, emergency_phone, nid_number, nid_pic, blood_group, present_address, permanent_address, updatedStatus, id];
+      query = `UPDATE users SET employee_id=$1, full_name=$2, father_name=$3, designation=$4, email=$5, phone=$6, joining_date=$7::date, password=$8, role=$9, role_id=$10, department=$11, can_take_action=$12, profile_pic=$13, emergency_phone=$14, nid_number=$15, nid_pic=$16, blood_group=$17, present_address=$18, permanent_address=$19, status=$20${tokenVersionInc} WHERE id=$21`;
+      values = [employee_id, full_name, father_name, designation, email, phone, joining_date, newPassword, role, role_id, department, can_take_action, profile_pic, emergency_phone, nid_number, nid_pic, blood_group, present_address, permanent_address, updatedStatus, id];
     } else {
       query = 'UPDATE users SET password=$1 WHERE id=$2';
       values = [newPassword, id];

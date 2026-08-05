@@ -46,7 +46,7 @@ const AppointmentGenerator = () => {
     year: moment().year().toString(),
     date: moment().format('DD/MM/YYYY'),
     name: initialData.full_name || initialData.name || '',
-    father: initialData.father || '',
+    father: initialData.father_name || initialData.father || '',
     present: initialData.present_address || '',
     perm: initialData.permanent_address || '',
     nid: initialData.nid_number || '',
