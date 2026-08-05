@@ -86,6 +86,19 @@ const Profile = () => {
   const canEditOwnProfile = Number(user?.id) === currentUserId;
   const isProfilePowerUser = ['admin', 'super admin'].includes((currentUser.role || '').toLowerCase());
 
+  const hasPermission = (perm) => {
+    if (isProfilePowerUser) return true;
+    return Boolean(
+      currentUser?.all_access ||
+      currentUser?.permissions?.all_access ||
+      currentUser?.permissions?.[perm] ||
+      currentUser?.[perm]
+    );
+  };
+
+  const canGenerateAppointment = hasPermission('appointment_letters.generate') || hasPermission('p_appointment_letter');
+  const canCreateEditEmployee = hasPermission('employees.create_edit') || hasPermission('p_employee_create_edit') || hasPermission('users.manage') || hasPermission('p_manage_users');
+
   // Show employee ID to: own profile, or users with 'Edit Any Profile' OR 'Employees' permission.
   // Others see nothing (backend already nulls the employee_id for them).
   const canViewEmployeeId =
@@ -202,7 +215,7 @@ const Profile = () => {
                   </div>
                 </div>
                 <div className="profile-actions d-flex gap-2">
-                  {(canEditOwnProfile || isProfilePowerUser) && (
+                  {(canEditOwnProfile || canCreateEditEmployee) && (
                     <button
                       onClick={() => navigate(`/edit-employee/${user.id}`)}
                       className="btn btn-primary-glass"
@@ -218,7 +231,7 @@ const Profile = () => {
                     <i className="fas fa-chevron-left me-2"></i>
                     {t("profile.back")}
                   </button>
-                  {isProfilePowerUser && (
+                  {canGenerateAppointment && (
                     <button
                       onClick={() =>
                         navigate("/appointment-generator", {

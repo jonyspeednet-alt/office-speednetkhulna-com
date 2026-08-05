@@ -1,11 +1,11 @@
 const express = require('express');
 const router = express.Router();
 const authMiddleware = require('../middleware/auth');
-const { requireRole } = require('../middleware/checkPermission');
+const { requirePermission } = require('../middleware/checkPermission');
 const ctrl = require('../controllers/appointmentLetterController');
 
 router.use(authMiddleware);
-router.use(requireRole('super admin'));
+router.use(requirePermission('appointment_letters.generate'));
 
 router.post('/', ctrl.saveLetter);
 router.get('/', ctrl.getMyLetters);
