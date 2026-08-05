@@ -57,7 +57,7 @@ const getPublicEmployeeProfile = async (req, res) => {
     ensureIndex();
 
     const result = await pool.query(
-      `SELECT employee_id, full_name, designation, department, blood_group,
+      `SELECT employee_id, full_name, father_name, designation, department, blood_group,
               profile_pic, status, joining_date
        FROM users WHERE employee_id = $1`,
       [normalizedId]

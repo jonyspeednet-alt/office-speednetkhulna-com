@@ -43,6 +43,7 @@ const Employees = () => {
     nid_number: '',
     password: '',
     full_name: '',
+    father_name: '',
     email: '',
     phone: '',
     department: '',
@@ -325,6 +326,10 @@ const Employees = () => {
               <div className="col-md-8">
                 <label className="emp-form-label">{t('employees.fullName')}</label>
                 <input type="text" name="full_name" className="emp-form-input" onChange={handleInputChange} required />
+              </div>
+              <div className="col-md-6">
+                <label className="emp-form-label">{t('employees.fatherName')}</label>
+                <input type="text" name="father_name" className="emp-form-input" onChange={handleInputChange} />
               </div>
               <div className="col-md-6">
                 <label className="emp-form-label">{t('employees.email')}</label>
