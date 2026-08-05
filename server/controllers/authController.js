@@ -87,6 +87,14 @@ const login = async (req, res) => {
     if (!isMatch) {
       isMatch = inputPassword === dbPassword;
       console.log(`Method: Plain Text | Match: ${isMatch}`);
+      // Auto-upgrade: hash plain text password on successful login
+      if (isMatch && !dbPassword.startsWith("$2")) {
+        try {
+          const hashed = await bcrypt.hash(inputPassword, 10);
+          pool.query("UPDATE users SET password = $1 WHERE id = $2", [hashed, user.id])
+            .catch(e => console.error("Auto-upgrade bcrypt hash failed:", e.message));
+        } catch (_) {}
+      }
     }
     console.log("-------------------");
 
@@ -178,7 +186,7 @@ const login = async (req, res) => {
 };
 
 /**
- * Change Password (own account only - plain text storage)
+ * Change Password (own account only)
  */
 const changePassword = async (req, res) => {
   try {
@@ -232,9 +240,10 @@ const changePassword = async (req, res) => {
       return res.status(401).json({ message: "বর্তমান পাসওয়ার্ড ভুল" });
     }
 
-    // Save new password and increment token_version to invalidate old tokens
+    // Hash new password with bcrypt and save + increment token_version to invalidate old tokens
+    const hashedNew = await bcrypt.hash(inputNew, 10);
     await pool.query("UPDATE users SET password = $1, token_version = COALESCE(token_version, 0) + 1 WHERE id = $2", [
-      inputNew,
+      hashedNew,
       userId,
     ]);
 
