@@ -84,7 +84,7 @@ const EditEmployee = () => {
                 showConfirmButton: false
             });
         } catch (error) {
-            Swal.fire('ত্রুটি', 'প্রোফাইল হালনাগাদ করা যায়নি।', 'error');
+            Swal.fire('ত্রুটি', error.response?.data?.message || 'প্রোফাইল হালনাগাদ করা যায়নি।', 'error');
         }
     };
 
@@ -168,6 +168,13 @@ const EditEmployee = () => {
                                         অফিসিয়াল তথ্য সংশোধন
                                     </h4>
                                     <div className="row">
+                                        <div className="col-md-6">
+                                            <label className="form-label-premium">কর্মী আইডি (ID Card Number)</label>
+                                            <div className="input-group-premium">
+                                                <input type="text" name="employee_id" className="form-control-premium" value={formData.employee_id || ''} onChange={handleInputChange} disabled={!isPowerUser} placeholder="যেমন: SNKHL-AD-CEO-M-0715-0001" />
+                                                <i className="fas fa-id-badge input-icon-premium"></i>
+                                            </div>
+                                        </div>
                                         <div className="col-md-6">
                                             <label className="form-label-premium">পুরো নাম</label>
                                             <div className="input-group-premium">
