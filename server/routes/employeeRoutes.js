@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const employeeController = require('../controllers/employeeController');
 const authMiddleware = require('../middleware/auth');
-const { requirePermission } = require('../middleware/checkPermission');
+const { requirePermission, requireAnyPermission } = require('../middleware/checkPermission');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
@@ -30,13 +30,13 @@ const upload = multer({ storage });
 
 router.get('/', authMiddleware, employeeController.getEmployees);
 router.get('/departments', authMiddleware, employeeController.getDepartments);
-router.get('/next-id', authMiddleware, requirePermission('users.manage'), employeeController.getNextEmployeeId);
-router.post('/', authMiddleware, requirePermission('users.manage'), upload.fields([{ name: 'profile_pic', maxCount: 1 }, { name: 'nid_pic', maxCount: 1 }]), employeeController.addEmployee);
+router.get('/next-id', authMiddleware, requireAnyPermission(['users.manage', 'employees.create_edit']), employeeController.getNextEmployeeId);
+router.post('/', authMiddleware, requireAnyPermission(['users.manage', 'employees.create_edit']), upload.fields([{ name: 'profile_pic', maxCount: 1 }, { name: 'nid_pic', maxCount: 1 }]), employeeController.addEmployee);
 
 // NEW: Toggle employee status (Active <-> Inactive)
-router.patch('/:id/status', authMiddleware, requirePermission('users.manage'), employeeController.toggleEmployeeStatus);
+router.patch('/:id/status', authMiddleware, requireAnyPermission(['users.manage', 'employees.create_edit']), employeeController.toggleEmployeeStatus);
 
 router.get('/:id', authMiddleware, employeeController.getEmployeeById);
-router.put('/:id', authMiddleware, upload.fields([{ name: 'profile_pic', maxCount: 1 }, { name: 'nid_pic', maxCount: 1 }]), employeeController.updateEmployee);
+router.put('/:id', authMiddleware, requireAnyPermission(['users.manage', 'employees.create_edit']), upload.fields([{ name: 'profile_pic', maxCount: 1 }, { name: 'nid_pic', maxCount: 1 }]), employeeController.updateEmployee);
 
 module.exports = router;
