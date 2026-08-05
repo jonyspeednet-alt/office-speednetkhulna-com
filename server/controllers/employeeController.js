@@ -69,7 +69,8 @@ const addEmployee = async (req, res) => {
   try {
     if (!canManageUsers(req.user)) return res.status(403).json({ message: 'Unauthorized' });
     const { full_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, joining_date, password, department, role: employeeRole, status } = req.body;
-    const employee_id = req.body.employee_id || await generateID();
+    const rawEmployeeId = (req.body.employee_id || '').trim();
+    const employee_id = rawEmployeeId || await generateID();
     const profile_pic = req.files?.profile_pic ? req.files.profile_pic[0].filename : 'default.png';
     const nid_pic = req.files?.nid_pic ? req.files.nid_pic[0].filename : null;
     const can_take_action = (employeeRole === 'Admin' || employeeRole === 'HR') ? 1 : 0;
@@ -84,6 +85,9 @@ const addEmployee = async (req, res) => {
     const result = await pool.query(query, values);
     res.status(201).json({ message: 'Employee added successfully', employee_id: result.rows[0].employee_id });
   } catch (error) {
+    if (error.code === '23505') {
+      return res.status(409).json({ message: 'এই কর্মী আইডিটি ইতিমধ্যে অন্য কর্মীর প্রোফাইলে ব্যবহৃত হচ্ছে। অন্য আইডি দিন অথবা খালি রাখুন।' });
+    }
     console.error('addEmployee Error:', error);
     res.status(500).json({ message: 'Database Error' });
   }
@@ -117,6 +121,8 @@ const updateEmployee = async (req, res) => {
     if (currentDataRes.rows.length === 0) return res.status(404).json({ message: 'User not found' });
     const currentUserData = currentDataRes.rows[0];
     let { full_name, designation, email, phone, joining_date, password, role, department, emergency_phone, nid_number, blood_group, present_address, permanent_address, status } = req.body;
+    let employee_id = req.body.employee_id !== undefined ? String(req.body.employee_id).trim() : currentUserData.employee_id;
+    if (!employee_id) employee_id = currentUserData.employee_id;
     full_name = full_name !== undefined ? full_name : currentUserData.full_name;
     designation = designation !== undefined ? designation : currentUserData.designation;
     email = email !== undefined ? email : currentUserData.email;
@@ -169,8 +175,8 @@ const updateEmployee = async (req, res) => {
       // Increment token_version when admin changes password to invalidate old tokens
       const passwordChanged = password && password.trim() !== '';
       const tokenVersionInc = passwordChanged ? ', token_version = COALESCE(token_version, 0) + 1' : '';
-      query = `UPDATE users SET full_name=$1, designation=$2, email=$3, phone=$4, joining_date=$5::date, password=$6, role=$7, role_id=$8, department=$9, can_take_action=$10, profile_pic=$11, emergency_phone=$12, nid_number=$13, nid_pic=$14, blood_group=$15, present_address=$16, permanent_address=$17, status=$18${tokenVersionInc} WHERE id=$19`;
-      values = [full_name, designation, email, phone, joining_date, newPassword, role, role_id, department, can_take_action, profile_pic, emergency_phone, nid_number, nid_pic, blood_group, present_address, permanent_address, updatedStatus, id];
+      query = `UPDATE users SET employee_id=$1, full_name=$2, designation=$3, email=$4, phone=$5, joining_date=$6::date, password=$7, role=$8, role_id=$9, department=$10, can_take_action=$11, profile_pic=$12, emergency_phone=$13, nid_number=$14, nid_pic=$15, blood_group=$16, present_address=$17, permanent_address=$18, status=$19${tokenVersionInc} WHERE id=$20`;
+      values = [employee_id, full_name, designation, email, phone, joining_date, newPassword, role, role_id, department, can_take_action, profile_pic, emergency_phone, nid_number, nid_pic, blood_group, present_address, permanent_address, updatedStatus, id];
     } else {
       query = 'UPDATE users SET password=$1 WHERE id=$2';
       values = [newPassword, id];
@@ -178,6 +184,9 @@ const updateEmployee = async (req, res) => {
     await pool.query(query, values);
     res.json({ message: 'Profile updated successfully' });
   } catch (error) {
+    if (error.code === '23505') {
+      return res.status(409).json({ message: 'এই কর্মী আইডিটি ইতিমধ্যে অন্য কর্মীর প্রোফাইলে ব্যবহৃত হচ্ছে। অন্য আইডি দিন।' });
+    }
     console.error('updateEmployee Error:', error);
     res.status(500).json({ message: 'Database Error', detail: error.message });
   }

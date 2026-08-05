@@ -33,7 +33,24 @@ const Employees = () => {
 
   const [showModal, setShowModal] = useState(false);
   const [qrEmployee, setQrEmployee] = useState(null);
-  const [formData, setFormData] = useState({ employee_id: '', role: 'Staff', blood_group: '', emergency_phone: '', present_address: '', permanent_address: '', nid_number: '', password: '' });
+  const getBlankFormData = () => ({
+    employee_id: '',
+    role: 'Staff',
+    blood_group: '',
+    emergency_phone: '',
+    present_address: '',
+    permanent_address: '',
+    nid_number: '',
+    password: '',
+    full_name: '',
+    email: '',
+    phone: '',
+    department: '',
+    designation: '',
+    status: 'Active',
+    joining_date: new Date().toISOString().split('T')[0],
+  });
+  const [formData, setFormData] = useState(getBlankFormData());
 
   const { data: departments = [] } = useQuery({ queryKey: ['departments'], queryFn: getDepartments });
 
@@ -106,8 +123,8 @@ const Employees = () => {
 
   const openAddModal = () => {
     if (!canAddEmployee) { Swal.fire(t('employees.unauthorizedTitle'), t('employees.unauthorizedAdd'), 'warning'); return; }
+    setFormData(getBlankFormData());
     setShowModal(true);
-    setFormData((prev) => ({ ...prev, employee_id: '', role: 'Staff', joining_date: new Date().toISOString().split('T')[0] }));
   };
 
   const handleInputChange = (e) => setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
@@ -290,19 +307,20 @@ const Employees = () => {
         employee={qrEmployee}
       />
 
-      <Modal show={showModal} onHide={() => setShowModal(false)} size="lg" centered className="emp-modal">
+      <Modal show={showModal} onHide={() => setShowModal(false)} size="lg" centered className="emp-modal" unmountOnExit>
         <Modal.Header closeButton className="border-0 pt-4 px-4 bg-white rounded-top-4">
           <Modal.Title className="fw-bold">
             <i className="fas fa-user-plus text-primary me-2"></i>{t('employees.modalTitle')}
           </Modal.Title>
         </Modal.Header>
         <Modal.Body className="p-4 bg-white rounded-bottom-4">
-          <form onSubmit={handleSubmit}>
+          <form onSubmit={handleSubmit} autoComplete="off">
             <div className="row g-3">
               <div className="col-12"><div className="emp-form-section">{t('employees.sectionBasic')}</div></div>
               <div className="col-md-4">
                 <label className="emp-form-label">{t('employees.employeeId')}</label>
-                <input type="text" name="employee_id" className="emp-form-input fw-bold text-primary" placeholder="যেমন: SNKHL-AD-CEO-M-0715-0001" value={formData.employee_id || ''} onChange={handleInputChange} required />
+                <input type="text" name="employee_id" className="emp-form-input fw-bold text-primary" placeholder="যেমন: SNKHL-AD-CEO-M-0715-0001" value={formData.employee_id || ''} onChange={handleInputChange} autoComplete="off" />
+                <small className="text-muted">খালি রাখলে স্বয়ংক্রিয়ভাবে তৈরি হবে</small>
               </div>
               <div className="col-md-8">
                 <label className="emp-form-label">{t('employees.fullName')}</label>
@@ -334,7 +352,7 @@ const Employees = () => {
               </div>
               <div className="col-md-4">
                 <label className="emp-form-label">{t('employees.role')}</label>
-                <select name="role" className="emp-form-input" onChange={handleInputChange}>
+                <select name="role" className="emp-form-input" value={formData.role || 'Staff'} onChange={handleInputChange}>
                   <option value="Staff">{t('employees.staff')}</option>
                   <option value="Admin">{t('employees.roleAdmin')}</option>
                   <option value="HR">{t('employees.roleHr')}</option>
@@ -343,7 +361,7 @@ const Employees = () => {
               </div>
               <div className="col-md-4">
                 <label className="emp-form-label">{t('employees.status')}</label>
-                <select name="status" className="emp-form-input" onChange={handleInputChange}>
+                <select name="status" className="emp-form-input" value={formData.status || 'Active'} onChange={handleInputChange}>
                   <option value="Active">{t('employees.active')}</option>
                   <option value="Inactive">{t('employees.inactive')}</option>
                 </select>
@@ -351,7 +369,7 @@ const Employees = () => {
               <div className="col-12 mt-2"><div className="emp-form-section">{t('employees.sectionAdditional')}</div></div>
               <div className="col-md-4">
                 <label className="emp-form-label">{t('employees.bloodGroup')}</label>
-                <select name="blood_group" className="emp-form-input" onChange={handleInputChange}>
+                <select name="blood_group" className="emp-form-input" value={formData.blood_group || ''} onChange={handleInputChange}>
                   <option value="">{t('employees.select')}</option>
                   {['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map((blood) => (<option key={blood} value={blood}>{blood}</option>))}
                 </select>
@@ -374,7 +392,7 @@ const Employees = () => {
               </div>
               <div className="col-md-6">
                 <label className="emp-form-label">{t('employees.joiningDate')}</label>
-                <input type="date" name="joining_date" className="emp-form-input" defaultValue={new Date().toISOString().split('T')[0]} onChange={handleInputChange} />
+                <input type="date" name="joining_date" className="emp-form-input" value={formData.joining_date || ''} onChange={handleInputChange} />
               </div>
               <div className="col-md-6">
                 <label className="emp-form-label">{t('employees.profilePic')}</label>
