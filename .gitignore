@@ -137,3 +137,7 @@ deploy-phase*.ps1
 verify-phase*.ps1
 run_*.bat
 tunnel.bat
+
+# speednetkhulna.com — track all source, ignore runtime artifacts
+speednetkhulna.com/error_log
+speednetkhulna.com/assets.zip
