@@ -817,7 +817,7 @@ const AppointmentGenerator = () => {
           {/* Section 13 or 14 - Transfer */}
           <div className="sec-hdr">ধারা {isConfirmation ? '১৩' : '১৪'}: বদলি নীতি (Transfer Clause)</div>
           <p style={{ margin: '4px 0' }}><strong>{isConfirmation ? '১৩' : '১৪'}.১</strong> কোম্পানির কার্যক্রমের স্বার্থে কর্তৃপক্ষ যেকোনো সময় কর্মীকে একই বা সমতুল্য পদে যেকোনো শাখা, বিভাগ বা কর্মস্থলে বদলি করতে পারবেন।</p>
-          <p style={{ margin: '4px 0' }}><strong>{isConfirmation ? '১৩' : '১৪'}.২</strong> বদলির ক্ষেত্রে {isConfirmation ? 'ন্যূনতম ১৫ (পন্ধ্রো) দিনের' : 'ন্যূনতম ৩ দিনের'} পূর্ব নোটিশ প্রদান করা হবে, জরুরি ক্ষেত্রে ব্যতিক্রম হতে পারে।</p>
+          <p style={{ margin: '4px 0' }}><strong>{isConfirmation ? '১৩' : '১৪'}.২</strong> বদলির ক্ষেত্রে {isConfirmation ? 'ন্যূনতম ১৫ (পনের) দিনের' : 'ন্যূনতম ৩ দিনের'} পূর্ব নোটিশ প্রদান করা হবে, জরুরি ক্ষেত্রে ব্যতিক্রম হতে পারে।</p>
           <p style={{ margin: '4px 0' }}><strong>{isConfirmation ? '১৩' : '১৪'}.৩</strong> বদলি আদেশ প্রত্যাখ্যান করা শৃঙ্খলাভঙ্গ হিসেবে গণ্য হবে।</p>
 
           {/* Section 14 or 15 - Performance Evaluation */}
