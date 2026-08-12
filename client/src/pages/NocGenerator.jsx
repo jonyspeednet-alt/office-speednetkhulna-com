@@ -49,8 +49,15 @@ const NocGenerator = () => {
     name: initialData.full_name || initialData.name || '',
     gender: '',
     empid: initialData.employee_id || '',
+    fatherName: '',
     designation: initialData.designation || '',
     joining: initialData.joining_date ? moment(initialData.joining_date).format('DD/MM/YYYY') : '',
+    accountNumber: '',
+    accountType: 'সঞ্চয়',
+    accountPurpose: 'প্রতিষ্ঠানে কর্মরত থাকাকালীন খোলা হয়েছিল',
+    bankName: 'পূর্বালী ব্যাংক',
+    bankBranch: 'কেডিএ এভিনিউ রোড, খুলনা-৯১০০',
+    hrContactNumber: '',
     signername: '',
     signerdesignation: '',
     signerdate: moment().format('DD/MM/YYYY'),
@@ -88,7 +95,7 @@ const NocGenerator = () => {
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
-  const genderPrefix = formData.gender === 'পুরুষ' ? 'জনাব' : formData.gender === 'মহিলা' ? 'জনাবা' : 'জনাব/জনাবা';
+  const genderPrefix = formData.gender === 'পুরুষ' ? 'Mr.' : formData.gender === 'মহিলা' ? 'Ms.' : 'Mr./Ms.';
 
   const handleReset = () => {
     setFormData({
@@ -98,8 +105,15 @@ const NocGenerator = () => {
       name: '',
       gender: '',
       empid: '',
+      fatherName: '',
       designation: '',
       joining: '',
+      accountNumber: '',
+      accountType: 'সঞ্চয়',
+      accountPurpose: 'প্রতিষ্ঠানে কর্মরত থাকাকালীন খোলা হয়েছিল',
+      bankName: 'পূর্বালী ব্যাংক',
+      bankBranch: 'কেডিএ এভিনিউ রোড, খুলনা-৯১০০',
+      hrContactNumber: '',
       signername: '',
       signerdesignation: '',
       signerdate: moment().format('DD/MM/YYYY'),
@@ -374,14 +388,12 @@ const NocGenerator = () => {
       <div className="admin-sidebar-form no-print">
         <div className="text-center mb-3 py-2" style={{ background: 'linear-gradient(135deg, #1a3a6b 0%, #0d1f3c 100%)', borderRadius: '8px', border: '1px solid #2a4a7a' }}>
           <h5 className="text-white fw-bold m-0" style={{ fontSize: '13px', letterSpacing: '0.5px' }}>
-            <i className="fas fa-file-circle-check text-danger me-2"></i>অনাপত্তি সনদ (NOC) জেনারেটর
+            <i className="fas fa-file-circle-check text-danger me-2"></i>NO OBJECTION CERTIFICATE
           </h5>
         </div>
 
         <button className="btn btn-danger w-100 fw-bold mb-3 shadow-sm" onClick={() => window.print()}>
-          <i className="fas fa-print me-2"></i>প্রিন্ট
-        </button>
-        <button className="btn btn-success w-100 fw-bold mb-3 shadow-sm" onClick={handleSave}>
+          <i className="fas fa-print me-2"></i>Print
           <i className="fas fa-download me-2"></i>Save as Image
         </button>
 
@@ -471,6 +483,31 @@ const NocGenerator = () => {
             </div>
             <label>Designation</label>
             <input type="text" name="designation" value={formData.designation} onChange={handleChange} placeholder="পদবী" />
+            <label>পিতা/স্বামীর নাম</label>
+            <input type="text" name="fatherName" value={formData.fatherName} onChange={handleChange} placeholder="পিতা/স্বামীর নাম" />
+            <label>ব্যাংক হিসাব নম্বর</label>
+            <input type="text" name="accountNumber" value={formData.accountNumber} onChange={handleChange} placeholder="[Account Number]" />
+            <label>হিসাবের ধরন</label>
+            <select name="accountType" value={formData.accountType} onChange={handleChange}>
+              <option value="সঞ্চয়">সঞ্চয়</option>
+              <option value="কল্যাণ">কল্যাণ</option>
+              <option value="ডিপিএস">ডিপিএস</option>
+              <option value="অন্যান্য">অন্যান্য</option>
+            </select>
+            <label>হিসাব খোলার উদ্দেশ্য</label>
+            <input type="text" name="accountPurpose" value={formData.accountPurpose} onChange={handleChange} placeholder="প্রতিষ্ঠানে কর্মরত থাকাকালীন খোলা হয়েছিল" />
+          </div>
+        </div>
+
+        <div className="sec">
+          <div className="sec-title"><i className="fas fa-building-columns me-1"></i> Bank Details</div>
+          <div className="sec-body">
+            <label>ব্যাংকের নাম</label>
+            <input type="text" name="bankName" value={formData.bankName} onChange={handleChange} placeholder="পূর্বালী ব্যাংক" />
+            <label>শাখার ঠিকানা</label>
+            <input type="text" name="bankBranch" value={formData.bankBranch} onChange={handleChange} placeholder="কেডিএ এভিনিউ রোড, খুলনা-৯১০০" />
+            <label>HR Contact</label>
+            <input type="text" name="hrContactNumber" value={formData.hrContactNumber} onChange={handleChange} placeholder="hr@speednetkhulna.com | ফোন: 01700000000" />
           </div>
         </div>
 
@@ -530,7 +567,6 @@ const NocGenerator = () => {
       {/* Preview Pane */}
       <div className="preview-pane">
         <div className="letter-page">
-          {/* Header */}
           <table style={{ width: '100%' }}>
             <tbody>
               <tr>
@@ -541,77 +577,68 @@ const NocGenerator = () => {
                   </div>
                 </td>
                 <td className="hdr-center">
-                  <span className="hdr-co-bn">স্পিড নেট - ইন্টারনেট সার্ভিস প্রোভাইডার</span>
-                  <span className="hdr-co-addr">83/3, গগন বাবু রোড, খুলনা। প্রথম ও দ্বিতীয় তলা।</span>
+                  <span className="hdr-brand">Speed Net ISP</span>
+                  <span className="hdr-brand-sub">Internet Service Provider</span>
+                  <span className="hdr-co-addr">83/3, Gagoon Babu Road, Khulna, Bangladesh</span>
                 </td>
                 <td className="hdr-right">
-                  <span className="hdr-noc">অনাপত্তি সনদ</span>
-                  <span className="hdr-noc-en">NO OBJECTION</span>
-                  <span className="hdr-noc-en">CERTIFICATE (NOC)</span>
+                  <span className="hdr-noc">NO OBJECTION</span>
+                  <span className="hdr-noc-en">CERTIFICATE</span>
+                  <span className="hdr-noc-en">(NOC)</span>
                 </td>
               </tr>
             </tbody>
           </table>
           <hr className="hdr-rule" />
 
-          {/* Info bar */}
-          <table className="info-bar" style={{ width: '100%' }}>
-            <tbody>
-              <tr>
-                <td>ঠিকানা: খুলনা, বাংলাদেশ</td>
-                <td style={{ textAlign: 'right' }}>ইমেইল: info@speednetkhulna.com | www.speednetkhulna.com</td>
-              </tr>
-            </tbody>
-          </table>
-
-          {/* Reference */}
           <table className="ref-bar" style={{ width: '100%' }}>
             <tbody>
               <tr>
-                <td><strong>রেফারেন্স নং: </strong><span className="dyn-val">SN/HR/NOC/{formData.year || '2026'}/{formData.refno || '042'}</span></td>
-                <td style={{ textAlign: 'right' }}><strong>তারিখ: </strong><span className="dyn-val">{bnDate(formData.date)}{formData.date ? ' ইং' : ''}</span></td>
+                <td><strong>Reference No.: </strong><span className="dyn-val">SN/NOC/{formData.year || '2026'}/{formData.refno || '[Serial No.]'}</span></td>
+                <td style={{ textAlign: 'right' }}><strong>Date: </strong><span className="dyn-val">{formData.date || '____ / ____ / ______'}</span></td>
               </tr>
             </tbody>
           </table>
 
-          <div className="noc-title">অনাপত্তি সনদ</div>
-          <div className="noc-subtitle">(No Objection Certificate - NOC)</div>
+          <div className="noc-title">NO OBJECTION CERTIFICATE</div>
+          <div className="noc-subtitle">(NOC)</div>
 
-          <div className="for-whom">যাহার জন্য প্রযোজ্য</div>
+          <div className="for-whom">TO WHOM IT MAY CONCERN</div>
 
           <div className="noc-body">
             <p>
-              এই মর্মে প্রত্যয়ন করা যাচ্ছে যে, <span className="dyn-val">{genderPrefix}</span> <span className="dyn-val">{formData.name || '______________________'}</span>, কর্মী নং <span className="dyn-val">{formData.empid || '________________'}</span>, স্পিড নেট -এ <span className="dyn-val">{formData.designation || '________________'}</span> পদে <span className="dyn-val">{bnDate(formData.joining)}{formData.joining ? ' তারিখ হতে' : ' ______________'}</span> নিয়োজিত আছেন এবং বর্তমানে তিনি অত্র প্রতিষ্ঠানে সুনামের সঙ্গে কর্মরত রয়েছেন।
+              This is to certify that <span className="dyn-val">{genderPrefix}</span> <span className="dyn-val">{formData.name || '[Employee Name]'}</span>, Employee ID <span className="dyn-val">{formData.empid || '[Employee ID]'}</span>, has been employed with <strong>Speed Net</strong> as <span className="dyn-val">{formData.designation || '[Job Title]'}</span> since <span className="dyn-val">{formData.joining || '[Joining Date]'}</span> and is currently serving the organization.
             </p>
             <p>
-              কর্মীর আবেদনের পরিপ্রেক্ষিতে এই অনাপত্তি সনদ প্রদান করা হলো, যা তিনি যেকোনো বৈধ ও প্রয়োজনীয় কাজে সংশ্লিষ্ট কর্তৃপক্ষের নিকট দাখিল করতে পারবেন। স্পিড নেট কর্তৃপক্ষের পক্ষ থেকে এই সনদ ব্যবহার করে ভিসা আবেদন, পাসপোর্ট সংক্রান্ত কার্যক্রম, উচ্চশিক্ষা গ্রহণ, চাকরির আবেদন, বিদেশ ভ্রমণ, অভিবাসন সংক্রান্ত কার্যক্রম, ব্যাংকিং কার্যক্রম অথবা অন্য কোনো বৈধ প্রাতিষ্ঠানিক কাজে অংশগ্রহণের বিষয়ে কোনো আপত্তি নেই।
+              This certificate is issued upon the employee's request for submission to the concerned authority for any lawful purpose. <strong>Speed Net</strong> has no objection to the employee using this certificate in connection with visa processing, passport application or renewal, higher education, employment application, travel, immigration, banking, or any other legitimate official purpose, as applicable.
             </p>
             <p>
-              আমাদের জ্ঞান ও বিশ্বাস অনুযায়ী, উক্ত কর্মী অত্র প্রতিষ্ঠানে তাঁর উপর অর্পিত দায়িত্ব সততা, নিষ্ঠা ও পেশাদারিত্বের সঙ্গে পালন করে আসছেন। তাঁর চাকরিকালীন সময়ে তাঁর বিরুদ্ধে কোনো ধরনের অসদাচরণ, শৃঙ্খলাভঙ্গ বা অনৈতিক কর্মকাণ্ডের অভিযোগ আমাদের জানা নেই।
+              To the best of our knowledge, the employee has been performing assigned duties with sincerity and professionalism and has no known record of misconduct or disciplinary action during the course of employment.
             </p>
             <p>
-              এই অনাপত্তি সনদ শুধুমাত্র উল্লিখিত উদ্দেশ্যে প্রদান করা হলো। এই সনদের মাধ্যমে স্পিড নেট কর্তৃপক্ষ কোনো প্রকার আর্থিক দায়বদ্ধতা, জামিনদারি, পৃষ্ঠপোষকতা বা অন্য কোনো নিশ্চয়তা প্রদান করছে না।
+              This No Objection Certificate is issued without any liability on the part of <strong>Speed Net</strong> and solely for the purpose stated above. It does not constitute a guarantee, sponsorship, or financial commitment by the Company.
             </p>
             <p>
-              এই সনদ সংক্রান্ত কোনো তথ্যের সত্যতা যাচাই বা অতিরিক্ত তথ্যের প্রয়োজন হলে, নিম্নস্বাক্ষরকারীর সঙ্গে যোগাযোগ করার জন্য অনুরোধ করা হলো।
+              Should you require any further information or verification, please feel free to contact us.
             </p>
           </div>
 
-          {/* Signature */}
           <div className="sig-block">
-            <p className="sig-title">ধন্যবাদান্তে,</p>
-            <p className="sig-title">কর্তৃপক্ষের স্বাক্ষর ও সিল</p>
-            <p className="sig-en">Authorized Signatory &amp; Company Seal</p>
+            <p className="sig-title">Sincerely,</p>
             <div className="sig-line"></div>
-            <p style={{ margin: '2px 0', fontWeight: 700 }}>নাম: <span className="dyn-val">{formData.signername || '________________________'}</span></p>
-            <p style={{ margin: '2px 0', fontWeight: 700 }}>পদবী: <span className="dyn-val">{formData.signerdesignation || '________________________'}</span></p>
-            <p style={{ margin: '2px 0', fontWeight: 700 }}>তারিখ: <span className="dyn-val">{bnDate(formData.signerdate)}{formData.signerdate ? ' ইং' : '________________'}</span></p>
+            <p style={{ margin: '10px 0 2px', fontWeight: 700 }}>Authorized Signatory</p>
+            <p style={{ margin: '2px 0', fontWeight: 700 }}>Official Company Seal</p>
+            <p style={{ margin: '18px 0 2px', fontWeight: 700 }}>Name: <span className="dyn-val">{formData.signername || '__________________________________'}</span></p>
+            <p style={{ margin: '2px 0', fontWeight: 700 }}>Designation: <span className="dyn-val">{formData.signerdesignation || '____________________________'}</span></p>
+            <p style={{ margin: '2px 0', fontWeight: 700 }}>Company: Speed Net</p>
+            <p style={{ margin: '2px 0', fontWeight: 700 }}>Signature: <span className="dyn-val">__________________________________</span></p>
+            <p style={{ margin: '2px 0', fontWeight: 700 }}>Date: <span className="dyn-val">{formData.signerdate || '____ / ____ / ______'}</span></p>
           </div>
 
           <div className="footer">
             <span>Speed Net</span>
             <span>info@speednetkhulna.com | www.speednetkhulna.com</span>
-            <span>HR-NOC v1.0</span>
+            <span>NOC v1.0</span>
           </div>
         </div>
       </div>
