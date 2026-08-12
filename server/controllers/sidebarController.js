@@ -1,6 +1,24 @@
 const pool = require('../utilities/db');
 const { resolvePermission, isSuperAdmin: resolveIsSuperAdmin } = require('../utilities/permissionRegistry');
 const ALWAYS_VISIBLE_LINKS = new Set(['/employees']);
+const HR_DOCUMENTS_LANDING_PATH = '/hr-documents';
+const HR_DOCUMENTS_LEGACY_LINKS = new Set([
+  '/appointment-generator',
+  '/noc-generator',
+  '/termination-generator',
+  '/department-change-generator',
+  '/device-handover-form',
+  '/employee-of-the-month-generator',
+  '/employee-of-the-year-generator',
+  '/employee-issue-suggestion-form',
+  '/experience-certificate-generator',
+  '/monthly-all-employee-meeting-form',
+  '/no-dues-certificate-generator',
+  '/salary-increment-letter-generator',
+  '/promotion-letter-generator',
+  '/performance-improvement-plan-generator',
+  '/punishment-letter-generator',
+]);
 const normalizeMenuLink = (link) => {
   if (!link) return '';
   let cleanPath = String(link).trim().replace(/\\/g, '/');
@@ -69,11 +87,33 @@ const getSidebarData = async (req, res) => {
 
     // 3. Filter Menus based on RBAC permissions
     const visibleMenus = allMenus.filter(menu => {
+      const normalizedLink = normalizeMenuLink(menu.link);
+      const isLegacyHrDocumentLink = HR_DOCUMENTS_LEGACY_LINKS.has(normalizedLink);
+      const isHrDocumentCategory = (menu.category || '').trim() === 'HR Documents';
+
+      if (isLegacyHrDocumentLink || isHrDocumentCategory) {
+        return false;
+      }
+
       if (isSuperAdmin || (permissions && permissions['all_access'])) return true;
-      if (ALWAYS_VISIBLE_LINKS.has(normalizeMenuLink(menu.link))) return true;
+      if (ALWAYS_VISIBLE_LINKS.has(normalizedLink)) return true;
       if (!menu.permission_column) return true;
       return permissions && permissions[menu.permission_column];
     });
+
+    const hasHrDocumentsLandingMenu = visibleMenus.some((m) => normalizeMenuLink(m.link) === HR_DOCUMENTS_LANDING_PATH);
+    if (!hasHrDocumentsLandingMenu) {
+      visibleMenus.unshift({
+        id: 99999,
+        menu_name: 'HR Documents',
+        link: HR_DOCUMENTS_LANDING_PATH,
+        icon: 'fa-folder-open',
+        category: 'HR Documents',
+        parent_id: null,
+        sort_order: 20,
+        children: [],
+      });
+    }
 
     const hasEmployeesMenu = visibleMenus.some((m) => normalizeMenuLink(m.link) === '/employees');
     if (!hasEmployeesMenu) {
