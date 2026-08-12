@@ -57,6 +57,11 @@ jobs:
           script: |
             set -euo pipefail
 
+            # ─── ENV & PATH SETUP ──────────────────────────────
+            export PATH="/home/speeuvmq/.nvm/versions/node/v24.13.1/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+            export PM2_HOME="/home/speeuvmq/.pm2"
+            export NODE_OPTIONS="--max-old-space-size=2048"
+
             APP_DIR="/home/speeuvmq/office_app"
             DOMAIN_ROOT="/home/speeuvmq/office.speednetkhulna.com"
             BACKUP_DIR="/home/speeuvmq/office_deploy_uploads/backups/${{ github.run_id }}"
@@ -64,8 +69,9 @@ jobs:
             FAILED=false
 
             mkdir -p "$APP_DIR/logs" "$APP_DIR/run" "$BACKUP_DIR"
-            exec > >(tee -a "$APP_DIR/logs/deploy_${{ github.run_id }}.log") 2>&1
             echo "🚀 === Fast Deploy Started at $(date -Iseconds) ==="
+            echo "Node version: $(node -v 2>/dev/null || echo 'not found')"
+            echo "NPM version:  $(npm -v 2>/dev/null || echo 'not found')"
 
             # ─── STEP 1: Backup current SHA ─────────────────────
             echo "Step 1: Creating rollback backup point..."
@@ -96,31 +102,44 @@ jobs:
             # ─── STEP 4: Build & Publish frontend ─────────────
             echo "Step 4: Building & publishing frontend..."
             cd "$APP_DIR/client"
-            npm ci --no-audit --no-fund
+            NODE_ENV=development npm ci --no-audit --no-fund
             VITE_API_URL="https://office.speednetkhulna.com" npm run build
 
-            test -f "$APP_DIR/client/dist/index.html" || { echo "❌ Frontend build failed"; FAILED=true; }
-            if [ "$FAILED" = false ]; then
+            if [ -f "$APP_DIR/client/dist/index.html" ]; then
               mkdir -p "$DOMAIN_ROOT/assets"
               cp "$APP_DIR/client/dist/index.html" "$DOMAIN_ROOT/index.html"
-              cp -a "$APP_DIR/client/dist/assets/." "$DOMAIN_ROOT/assets/"
-              [ -f "$APP_DIR/client/dist/logo-b.png" ] && cp "$APP_DIR/client/dist/logo-b.png" "$DOMAIN_ROOT/logo-b.png" || true
-              [ -f "$APP_DIR/client/dist/brand-logo.svg" ] && cp "$APP_DIR/client/dist/brand-logo.svg" "$DOMAIN_ROOT/brand-logo.svg" || true
-              [ -f "$APP_DIR/ops/office_spa.htaccess" ] && cp "$APP_DIR/ops/office_spa.htaccess" "$DOMAIN_ROOT/.htaccess" || true
-              [ -f "$APP_DIR/ops/proxy.php" ] && cp "$APP_DIR/ops/proxy.php" "$DOMAIN_ROOT/proxy.php" || true
+              if [ -d "$APP_DIR/client/dist/assets" ]; then
+                cp -a "$APP_DIR/client/dist/assets/." "$DOMAIN_ROOT/assets/"
+              fi
+              if [ -f "$APP_DIR/client/dist/logo-b.png" ]; then
+                cp "$APP_DIR/client/dist/logo-b.png" "$DOMAIN_ROOT/logo-b.png"
+              fi
+              if [ -f "$APP_DIR/client/dist/brand-logo.svg" ]; then
+                cp "$APP_DIR/client/dist/brand-logo.svg" "$DOMAIN_ROOT/brand-logo.svg"
+              fi
+              if [ -f "$APP_DIR/ops/office_spa.htaccess" ]; then
+                cp "$APP_DIR/ops/office_spa.htaccess" "$DOMAIN_ROOT/.htaccess"
+              fi
+              if [ -f "$APP_DIR/ops/proxy.php" ]; then
+                cp "$APP_DIR/ops/proxy.php" "$DOMAIN_ROOT/proxy.php"
+              fi
+              echo "  ✓ Frontend assets copied to $DOMAIN_ROOT"
+            else
+              echo "❌ Frontend build failed: index.html not found"
+              FAILED=true
             fi
 
             # ─── STEP 5: Protect uploads/ ──────────────────────
             echo "Step 5: Ensuring uploads directory..."
             mkdir -p "$APP_DIR/uploads"
-            [ -f "$APP_DIR/uploads/.gitkeep" ] || touch "$APP_DIR/uploads/.gitkeep"
+            if [ ! -f "$APP_DIR/uploads/.gitkeep" ]; then
+              touch "$APP_DIR/uploads/.gitkeep"
+            fi
 
             # ─── STEP 6: Rolling PM2 reload ───────────────────
             echo "Step 6: Rolling PM2 reload..."
             cd "$APP_DIR"
-            export PM2_HOME="/home/speeuvmq/.pm2"
-            export PATH="/home/speeuvmq/.nvm/versions/node/v24.13.1/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
-            PM2_BIN="$(command -v pm2 || ls -1 /home/speeuvmq/.nvm/versions/node/*/bin/pm2 2>/dev/null | tail -n 1)"
+            PM2_BIN="$(command -v pm2 2>/dev/null || ls -1 /home/speeuvmq/.nvm/versions/node/*/bin/pm2 2>/dev/null | tail -n 1 || echo "pm2")"
 
             health_ok() {
               curl -fsS --max-time 10 "http://127.0.0.1:$1/api/health/live" >/dev/null 2>&1
@@ -160,6 +179,7 @@ jobs:
               if health_ok 5000 && health_ok 5001; then
                 echo "✅ Backend & Frontend deploy healthy!"
               else
+                echo "❌ Health check failed after deploy"
                 FAILED=true
               fi
             fi
@@ -172,9 +192,11 @@ jobs:
                 cd "$APP_DIR"
                 git reset --hard "$PREV_SHA"
                 cd server && PUPPETEER_SKIP_DOWNLOAD=1 npm ci --omit=dev --no-audit --no-fund
-                cd "$APP_DIR/client" && npm ci --no-audit --no-fund && VITE_API_URL="https://office.speednetkhulna.com" npm run build
+                cd "$APP_DIR/client" && NODE_ENV=development npm ci --no-audit --no-fund && VITE_API_URL="https://office.speednetkhulna.com" npm run build
                 cp "$APP_DIR/client/dist/index.html" "$DOMAIN_ROOT/index.html"
-                cp -a "$APP_DIR/client/dist/assets/." "$DOMAIN_ROOT/assets/"
+                if [ -d "$APP_DIR/client/dist/assets" ]; then
+                  cp -a "$APP_DIR/client/dist/assets/." "$DOMAIN_ROOT/assets/"
+                fi
                 cd "$APP_DIR"
                 $PM2_BIN reload ecosystem.config.js --only office-api-a,office-api-b --env production --update-env
                 echo "🔄 Rollback to $PREV_SHA completed!"
