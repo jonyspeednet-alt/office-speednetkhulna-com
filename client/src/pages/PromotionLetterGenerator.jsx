@@ -348,8 +348,6 @@ const PromotionLetterGenerator = () => {
             <input name="hrApproval" value={formData.hrApproval} onChange={handleChange} />
           </div>
         </div>
-
-        </div>
       </div>
 
       <div className="preview-pane">
@@ -467,7 +465,6 @@ const PromotionLetterGenerator = () => {
               </div>
             </div>
 
-            </div>
             <div className="bottom-note">
               <p style={{ margin: '0 0 8px' }}><strong>⚠</strong> এই পদোন্নতি পত্রটি বাংলাদেশ শ্রম আইন ২০০৬ (সংশোধনী ২০১৩, ২০১৮) এবং কোম্পানির এইচআর নীতি অনুযায়ী প্রস্তুতকৃত। উভয় পক্ষের স্বাক্ষর সাপেক্ষে এটি কার্যকর হবে।</p>
               <p style={{ margin: '0 0 4px' }}><strong>✦ গ্রহণের তারিখ:</strong> {formData.agreementDate || '________________'}</p>
