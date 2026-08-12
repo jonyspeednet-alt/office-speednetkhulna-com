@@ -39,7 +39,7 @@ const getNextEmployeeId = async (req, res) => {
 const getEmployees = async (req, res) => {
   try {
     const { search, dept } = req.query;
-    let query = 'SELECT id, employee_id, full_name, father_name, designation, email, role, department, status, phone, blood_group, profile_pic FROM users';
+    let query = 'SELECT id, employee_id, full_name, father_name, designation, email, role, department, status, phone, blood_group, profile_pic, present_address, permanent_address, nid_number, joining_date FROM users';
     const params = [];
     const conditions = [];
     if (search) { conditions.push(`(full_name ILIKE $${params.length + 1} OR employee_id ILIKE $${params.length + 1})`); params.push(`%${search}%`); }
@@ -100,7 +100,7 @@ const getEmployeeById = async (req, res) => {
     const { id: currentUserId } = req.user;
     const targetUserId = parseInt(id, 10);
     if (targetUserId !== currentUserId && !canEditAnyProfile(req.user)) return res.status(403).json({ message: 'Unauthorized' });
-    const result = await pool.query('SELECT id, employee_id, full_name, father_name, designation, email, role, department, status, phone, blood_group, profile_pic, token_version FROM users WHERE id = $1', [id]);
+    const result = await pool.query('SELECT id, employee_id, full_name, father_name, designation, email, role, department, status, phone, blood_group, profile_pic, present_address, permanent_address, nid_number, joining_date, token_version FROM users WHERE id = $1', [id]);
     if (result.rows.length === 0) return res.status(404).json({ message: 'User not found' });
     const user = result.rows[0];
     delete user.password;

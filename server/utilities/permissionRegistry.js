@@ -26,6 +26,7 @@ const ALL_MENU_PERMISSIONS = [
   "p_assets_view",
   "p_assets_manage",
   "p_appointment_letter",
+  "p_termination_letter",
   "p_employee_create_edit",
 ];
 
@@ -68,6 +69,7 @@ const LEGACY_TO_CANONICAL = {
   p_work_tracker_admin: "work_tracker.admin",
   p_asset_management: "asset_management.manage",
   p_appointment_letter: "appointment_letters.generate",
+  p_termination_letter: "termination_letters.generate",
   p_employee_create_edit: "employees.create_edit",
 };
 

@@ -45,14 +45,17 @@
 
 ## Local Development Setup
 
-- **SSH Tunnel**: See `secrets/ACCESS_CREDENTIALS.md` for full plink SSH tunnel command.
-- **Backend**: `cd server && set APP_ENV=local && node index.js` (uses tunnel on port 5433)
-- **Frontend**: `cd client && npm run dev` (Vite on port 5173)
-- **Simple start**: `run-local.bat` or `ops\run_local.bat`
+- **One-click start**: Double-click `run-local.bat` (starts tunnel + backend + frontend automatically)
+- **PowerShell start**: `.\ops\run_local.ps1` (same with logs + watchdog)
+- **How it works**: plink SSH tunnel → `node index.js` → `npx vite --host`
+- **Critical**: Server uses `node index.js` (NOT `node dev.js` — dev.js SSH2 auth fails on Windows)
+- **SSH Tunnel**: plink on port 5433, credentials from `.env`
+- **Backend**: Express on port 5000 (connects to DB via tunnel on 5433)
+- **Frontend**: Vite on port 5173 (proxies API to :5000)
 - **DB port local**: 5433 (tunneled), remote: 5432
 - **Login dev credentials**: `SNKHL-6XF8` / `123456`
-- **Local env override**: `secrets/.env.local` takes priority over `secrets/.env`
 - **Ports**: Backend 5000, Frontend 5173, DB tunnel 5433
+- **Prerequisite**: plink.exe must exist at `ops/plink.exe`
 
 - Backend: Express.js + PostgreSQL
 - Frontend: React (client/dist)
@@ -68,6 +71,26 @@
 - **Fields auto-populated from profile**: `full_name`, `employee_id`, `designation`, `department`, `joining_date`, `nid_number`, `present_address`, `permanent_address`
 - **Page structure**: Two-pane layout — admin form sidebar + A4 print preview, print/PDF via `window.print()`
 - **No backend API** — entirely client-side letter generation
+
+## Termination Generator (TerminationGenerator)
+
+- **Route**: `/termination-generator` — requires `termination_letters.generate` permission
+- **Access control**: Server-side `requirePermission('termination_letters.generate')` + client-side check
+- **Page structure**: Two-pane layout — admin form sidebar + A4 print preview (same pattern as AppointmentGenerator)
+- **Backend CRUD**: Full persistence — `termination_letters` table (PostgreSQL), REST API at `/api/termination-letters`
+- **Files created**:
+  - `server/controllers/terminationLetterController.js` — CRUD controller, auto-creates table
+  - `server/routes/terminationLetterRoutes.js` — REST routes with auth + permission middleware
+  - `client/src/services/terminationLetterService.js` — Axios API service
+  - `client/src/pages/TerminationGenerator.jsx` — Full React page
+- **Files modified**:
+  - `server/utilities/permissionRegistry.js` — Added `p_termination_letter` + canonical mapping
+  - `server/routes/index.js` — Mounted `/termination-letters` route
+  - `client/src/routes/routeConfig.js` — Added `/termination-generator` route
+  - `client/src/App.jsx` — Added lazy import + component mapping
+- **Permission key**: `termination_letters.generate` (canonical) / `p_termination_letter` (legacy)
+- **DB table**: `termination_letters` (id, employee_name, employee_id, form_data JSONB, created_by, created_at, updated_at)
+- **Letter content**: Full Bengali legal termination letter (Sections ১.০–৮.০) matching Bangladesh Labor Act 2006
 
 ## Important Files
 

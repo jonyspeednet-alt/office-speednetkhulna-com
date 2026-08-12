@@ -38,20 +38,32 @@ const getSidebarData = async (req, res) => {
       return res.json({
         role: role_name || 'Super Admin',
         menuData: {
-          Administration: [
-            { id: 1001, menu_name: 'Admin Dashboard', link: '/admin-dashboard', icon: 'fa-gauge-high', children: [] },
-            { id: 1002, menu_name: 'Employees', link: '/employees', icon: 'fa-users', children: [] },
-            { id: 1003, menu_name: 'Manage Leaves', link: '/manage-leaves', icon: 'fa-calendar-check', children: [] },
-            { id: 1004, menu_name: 'Entitlements', link: '/manage-entitlements', icon: 'fa-layer-group', children: [] },
-            { id: 1005, menu_name: 'Permissions', link: '/manage-permissions', icon: 'fa-user-shield', children: [] },
-            { id: 1006, menu_name: 'Menus', link: '/manage-menus', icon: 'fa-bars', children: [] },
-            { id: 1007, menu_name: 'Leave Report', link: '/leave-report', icon: 'fa-chart-line', children: [] },
-            { id: 1008, menu_name: 'Phone Directory', link: '/phone-directory', icon: 'fa-address-book', children: [] },
+          'HR & Leave': [
+            { id: 1003, menu_name: 'Apply Leave', link: '/apply-leave', icon: 'fa-paper-plane', children: [] },
+            { id: 1004, menu_name: 'Manage Leaves', link: '/manage-leaves', icon: 'fa-calendar-check', children: [] },
+            { id: 1005, menu_name: 'Entitlements', link: '/manage-entitlements', icon: 'fa-layer-group', children: [] },
             { id: 1009, menu_name: 'Leave Calendar', link: '/leave-calendar', icon: 'fa-calendar-days', children: [] },
-            { id: 1010, menu_name: 'Apply Leave', link: '/apply-leave', icon: 'fa-paper-plane', children: [] },
+            { id: 1010, menu_name: 'Leave Report', link: '/leave-report', icon: 'fa-chart-line', children: [] },
+          ],
+          'HR Documents': [
+            { id: 1014, menu_name: 'Appointment Generator', link: '/appointment-generator', icon: 'fa-file-signature', children: [] },
+            { id: 1015, menu_name: 'Termination Generator', link: '/termination-generator', icon: 'fa-file-circle-xmark', children: [] },
+          ],
+          'Employees': [
+            { id: 1002, menu_name: 'Employees', link: '/employees', icon: 'fa-users', children: [] },
+            { id: 1008, menu_name: 'Phone Directory', link: '/phone-directory', icon: 'fa-address-book', children: [] },
+          ],
+          'Work & Assets': [
             { id: 1011, menu_name: 'Office Work Tracker', link: '/office-work-tracker', icon: 'fa-clipboard-list', children: [] },
-            { id: 1012, menu_name: 'Internet Registration', link: '/internet-registration', icon: 'fa-wifi', children: [] }
-          ]
+            { id: 1013, menu_name: 'Asset Management', link: '/asset-management', icon: 'fa-boxes-stacked', children: [] },
+          ],
+          'Internet': [
+            { id: 1012, menu_name: 'Internet Registration', link: '/internet-registration', icon: 'fa-wifi', children: [] },
+          ],
+          'System': [
+            { id: 1006, menu_name: 'Permissions', link: '/manage-permissions', icon: 'fa-user-shield', children: [] },
+            { id: 1007, menu_name: 'Menus', link: '/manage-menus', icon: 'fa-bars', children: [] },
+          ],
         }
       });
     }
@@ -71,9 +83,9 @@ const getSidebarData = async (req, res) => {
         menu_name: 'Employees',
         link: '/employees',
         icon: 'fa-users',
-        category: 'Administration',
+        category: 'Employees',
         parent_id: null,
-        sort_order: 2,
+        sort_order: 30,
       });
     }
 
@@ -84,9 +96,9 @@ const getSidebarData = async (req, res) => {
         menu_name: 'Office Work Tracker',
         link: '/office-work-tracker',
         icon: 'fa-clipboard-list',
-        category: 'Administration',
+        category: 'Work & Assets',
         parent_id: null,
-        sort_order: 11,
+        sort_order: 40,
       });
     }
 
@@ -97,9 +109,9 @@ const getSidebarData = async (req, res) => {
         menu_name: 'Internet Registration',
         link: '/internet-registration',
         icon: 'fa-wifi',
-        category: 'Administration',
+        category: 'Internet',
         parent_id: null,
-        sort_order: 12,
+        sort_order: 50,
       });
     }
 
@@ -117,9 +129,9 @@ const getSidebarData = async (req, res) => {
         menu_name: 'Asset Management',
         link: '/asset-management',
         icon: 'fa-boxes-stacked',
-        category: 'Administration',
+        category: 'Work & Assets',
         parent_id: null,
-        sort_order: 14,
+        sort_order: 41,
       });
     }
 

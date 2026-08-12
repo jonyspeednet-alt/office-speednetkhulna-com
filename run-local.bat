@@ -1,21 +1,95 @@
 @echo off
 cd /d "%~dp0"
-
-echo Starting SSH Tunnel + API Server...
-start /min "Server" cmd /c "cd /d server && node dev.js"
-
-timeout /t 8 /nobreak >nul
-
-echo Starting React Client...
-start /min "Client" cmd /c "cd /d client && npm run dev"
-
-timeout /t 3 /nobreak >nul
+title Speed Net - Local Development
 
 echo.
-echo ========================================
-echo  Local Development Running!
-echo  Frontend: http://localhost:5173
-echo  API:      http://localhost:5001
-echo ========================================
+echo  ==========================================
+echo   Speed Net - Local Dev Startup
+echo  ==========================================
 echo.
-pause
+
+:: ── 1. DB Tunnel (plink) ──────────────────────────────
+netstat -ano | findstr ":5433 .*LISTENING" >nul 2>&1
+if errorlevel 1 (
+    echo  [1/4] Starting DB tunnel via plink...
+    if exist "ops\plink.exe" (
+        start /min "DB-Tunnel" "ops\plink.exe" -ssh -batch -P ${SSH_PORT} -l speeuvmq -pw ${SSH_PASS} -hostkey "SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" -N -L 5433:127.0.0.1:5432 ${PROD_IP}
+    ) else (
+        echo  [SKIP] plink.exe not found at ops\plink.exe
+    )
+    echo  Waiting for tunnel...
+    set /a _tries=0
+    :wait_tunnel
+    timeout /t 1 /nobreak >nul
+    netstat -ano | findstr ":5433 .*LISTENING" >nul 2>&1
+    if not errorlevel 1 goto tunnel_ok
+    set /a _tries+=1
+    if %_tries% lss 10 goto wait_tunnel
+    echo  [WARN] Tunnel not confirmed after 10s, continuing anyway...
+    goto tunnel_done
+    :tunnel_ok
+    echo  [OK] DB tunnel ready on :5433
+    :tunnel_done
+) else (
+    echo  [1/4] DB tunnel already running on :5433
+)
+
+:: ── 2. Backend (port 5000) ────────────────────────────
+netstat -ano | findstr ":5000 .*LISTENING" >nul 2>&1
+if errorlevel 1 (
+    echo  [2/4] Starting API server (node index.js)...
+    start /min "Backend" cmd /c "cd /d server && node index.js"
+    echo  Waiting for server...
+    set /a _tries=0
+    :wait_backend
+    timeout /t 1 /nobreak >nul
+    netstat -ano | findstr ":5000 .*LISTENING" >nul 2>&1
+    if not errorlevel 1 goto backend_ok
+    set /a _tries+=1
+    if %_tries% lss 10 goto wait_backend
+    echo  [WARN] Backend not confirmed after 10s
+    goto backend_done
+    :backend_ok
+    echo  [OK] Backend running on :5000
+    :backend_done
+) else (
+    echo  [2/4] Backend already running on :5000
+)
+
+:: ── 3. Frontend (port 5173) ───────────────────────────
+netstat -ano | findstr ":5173 .*LISTENING" >nul 2>&1
+if errorlevel 1 (
+    echo  [3/4] Starting React client...
+    start /min "Frontend" cmd /c "cd /d client && npx vite --host"
+    echo  Waiting for Vite...
+    set /a _tries=0
+    :wait_frontend
+    timeout /t 1 /nobreak >nul
+    netstat -ano | findstr ":5173 .*LISTENING" >nul 2>&1
+    if not errorlevel 1 goto frontend_ok
+    set /a _tries+=1
+    if %_tries% lss 10 goto wait_frontend
+    echo  [WARN] Frontend not confirmed after 10s
+    goto frontend_done
+    :frontend_ok
+    echo  [OK] Frontend running on :5173
+    :frontend_done
+) else (
+    echo  [3/4] Frontend already running on :5173
+)
+
+:: ── 4. Summary ────────────────────────────────────────
+echo.
+echo  [4/4] Service status:
+echo  ------------------------------------------
+netstat -ano | findstr ":5433 .*LISTENING" >nul 2>&1 && echo   [OK] DB Tunnel    :5433 || echo   [--] DB Tunnel    :5433 (not running)
+netstat -ano | findstr ":5000 .*LISTENING" >nul 2>&1 && echo   [OK] Backend     :5000 || echo   [--] Backend     :5000 (not running)
+netstat -ano | findstr ":5173 .*LISTENING" >nul 2>&1 && echo   [OK] Frontend    :5173 || echo   [--] Frontend    :5173 (not running)
+echo  ------------------------------------------
+echo.
+echo   URL: http://localhost:5173
+echo.
+echo  ==========================================
+echo.
+
+start http://localhost:5173
