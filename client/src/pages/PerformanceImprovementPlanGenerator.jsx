@@ -371,11 +371,9 @@ const PerformanceImprovementPlanGenerator = () => {
             <label>Approver Name</label>
             <input name="approverName" value={formData.approverName} onChange={handleChange} />
 
-            <label>Approval Date</label>
+            <label>HR Approval</label>
             <input name="approvalDate" value={formData.approvalDate} onChange={handleChange} placeholder="DD/MM/YYYY" />
           </div>
-        </div>
-
         </div>
       </div>
 
