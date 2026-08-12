@@ -1,4 +1,4 @@
-name: Fast CI/CD Deploy
+name: CI/CD Deploy
 
 on:
   push:
@@ -9,39 +9,91 @@ on:
 permissions:
   contents: read
 
-# Cancel in-progress runs for same branch
+env:
+  NODE_VERSION: '20'
+  UPLOAD_DIR: /home/speeuvmq/office_deploy_uploads
+
 concurrency:
   group: deploy-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  # ─── PR Verification ───────────────────────────────────────
-  check:
-    name: Build Check (PR)
+  # ─── Build & Test ──────────────────────────────────────────
+  build:
+    name: Build Client & Validate
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: |
+            server/package-lock.json
+            client/package-lock.json
 
-      - name: Build client check
-        run: |
-          cd client
-          npm ci
-          npm run build
+      - name: Install server dependencies
+        working-directory: server
+        run: npm ci
 
-  # ─── Fast Production Deploy ────────────────────────────────
+      - name: Install client dependencies
+        working-directory: client
+        run: npm ci
+
+      - name: Build client
+        working-directory: client
+        run: npm run build
+        env:
+          VITE_API_URL: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && 'https://office.speednetkhulna.com' || 'http://localhost:5000' }}
+
+      - name: Upload client build artifact
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: client-dist
+          path: client/dist
+          if-no-files-found: error
+          retention-days: 3
+
+  # ─── Deploy to Production ──────────────────────────────────
   deploy:
     name: Deploy to Production
     runs-on: ubuntu-latest
+    needs: build
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    permissions:
+      contents: read
 
     steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download client build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: client-dist
+          path: client/dist
+
+      - name: Upload deploy files to server
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.PROD_HOST }}
+          username: ${{ secrets.PROD_USER }}
+          password: ${{ secrets.PROD_PASSWORD }}
+          key: ${{ secrets.PROD_SSH_KEY }}
+          port: ${SSH_PORT}
+          source: "client/dist,ops/office_spa.htaccess,ops/proxy.php,ecosystem.config.js"
+          target: "${{ env.UPLOAD_DIR }}/${{ github.run_id }}"
+          timeout: 10m
+
       - name: Deploy via SSH
         uses: appleboy/ssh-action@v1.2.5
         env:
@@ -57,28 +109,27 @@ jobs:
           script: |
             set -euo pipefail
 
-            # ─── ENV & PATH SETUP ──────────────────────────────
             export PATH="/home/speeuvmq/.nvm/versions/node/v24.13.1/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
             export PM2_HOME="/home/speeuvmq/.pm2"
-            export NODE_OPTIONS="--max-old-space-size=2048"
 
             APP_DIR="/home/speeuvmq/office_app"
             DOMAIN_ROOT="/home/speeuvmq/office.speednetkhulna.com"
+            UPLOAD_DIR="/home/speeuvmq/office_deploy_uploads/${{ github.run_id }}"
             BACKUP_DIR="/home/speeuvmq/office_deploy_uploads/backups/${{ github.run_id }}"
             AUTH_URL="https://x-access-token:${GITHUB_TOKEN}@github.com/jonyspeednet-alt/office-speednetkhulna-com.git"
             FAILED=false
 
             mkdir -p "$APP_DIR/logs" "$APP_DIR/run" "$BACKUP_DIR"
-            echo "🚀 === Fast Deploy Started at $(date -Iseconds) ==="
-            echo "Node version: $(node -v 2>/dev/null || echo 'not found')"
-            echo "NPM version:  $(npm -v 2>/dev/null || echo 'not found')"
+            exec > >(tee -a "$APP_DIR/logs/deploy_${{ github.run_id }}.log") 2>&1
+            echo "=== Deploy started at $(date -Iseconds) ==="
 
-            # ─── STEP 1: Backup current SHA ─────────────────────
-            echo "Step 1: Creating rollback backup point..."
+            # ─── STEP 1: Backup current state ──────────────────
+            echo "Step 1: Creating backup..."
             if [ -d "$APP_DIR/.git" ]; then
               cd "$APP_DIR"
               CURRENT_SHA=$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")
               echo "$CURRENT_SHA" > "$BACKUP_DIR/previous_sha.txt"
+              cp -a "ecosystem.config.js" "$BACKUP_DIR/ecosystem.config.js" 2>/dev/null || true
               echo "Backup SHA: $CURRENT_SHA"
             fi
 
@@ -99,45 +150,46 @@ jobs:
             cd "$APP_DIR/server"
             PUPPETEER_SKIP_DOWNLOAD=1 npm ci --omit=dev --no-audit --no-fund
 
-            # ─── STEP 4: Build & Publish frontend ─────────────
-            echo "Step 4: Building & publishing frontend..."
-            cd "$APP_DIR/client"
-            NODE_ENV=development npm ci --no-audit --no-fund
-            VITE_API_URL="https://office.speednetkhulna.com" npm run build
-
-            if [ -f "$APP_DIR/client/dist/index.html" ]; then
-              mkdir -p "$DOMAIN_ROOT/assets"
-              cp "$APP_DIR/client/dist/index.html" "$DOMAIN_ROOT/index.html"
-              if [ -d "$APP_DIR/client/dist/assets" ]; then
-                cp -a "$APP_DIR/client/dist/assets/." "$DOMAIN_ROOT/assets/"
-              fi
-              if [ -f "$APP_DIR/client/dist/logo-b.png" ]; then
-                cp "$APP_DIR/client/dist/logo-b.png" "$DOMAIN_ROOT/logo-b.png"
-              fi
-              if [ -f "$APP_DIR/client/dist/brand-logo.svg" ]; then
-                cp "$APP_DIR/client/dist/brand-logo.svg" "$DOMAIN_ROOT/brand-logo.svg"
-              fi
-              if [ -f "$APP_DIR/ops/office_spa.htaccess" ]; then
-                cp "$APP_DIR/ops/office_spa.htaccess" "$DOMAIN_ROOT/.htaccess"
-              fi
-              if [ -f "$APP_DIR/ops/proxy.php" ]; then
-                cp "$APP_DIR/ops/proxy.php" "$DOMAIN_ROOT/proxy.php"
-              fi
-              echo "  ✓ Frontend assets copied to $DOMAIN_ROOT"
-            else
-              echo "❌ Frontend build failed: index.html not found"
+            # ─── STEP 4: Publish frontend ──────────────────────
+            echo "Step 4: Publishing frontend..."
+            if [ ! -f "$UPLOAD_DIR/client/dist/index.html" ]; then
+              echo "❌ Frontend build not found in upload dir"
               FAILED=true
+            else
+              mkdir -p "$DOMAIN_ROOT/assets"
+              mkdir -p "$APP_DIR/client/dist/assets"
+              cp "$UPLOAD_DIR/client/dist/index.html" "$APP_DIR/client/dist/index.html"
+              cp -a "$UPLOAD_DIR/client/dist/assets/." "$APP_DIR/client/dist/assets/"
+              cp "$UPLOAD_DIR/client/dist/index.html" "$DOMAIN_ROOT/index.html"
+              cp -a "$UPLOAD_DIR/client/dist/assets/." "$DOMAIN_ROOT/assets/"
+              if [ -f "$UPLOAD_DIR/client/dist/logo-b.png" ]; then
+                cp "$UPLOAD_DIR/client/dist/logo-b.png" "$DOMAIN_ROOT/logo-b.png"
+              fi
+              if [ -f "$UPLOAD_DIR/client/dist/brand-logo.svg" ]; then
+                cp "$UPLOAD_DIR/client/dist/brand-logo.svg" "$DOMAIN_ROOT/brand-logo.svg"
+              fi
+              if [ -f "$UPLOAD_DIR/ops/office_spa.htaccess" ]; then
+                cp "$UPLOAD_DIR/ops/office_spa.htaccess" "$DOMAIN_ROOT/.htaccess"
+              fi
+              if [ -f "$UPLOAD_DIR/ops/proxy.php" ]; then
+                cp "$UPLOAD_DIR/ops/proxy.php" "$DOMAIN_ROOT/proxy.php"
+              fi
+              echo "  ✓ Frontend published to $DOMAIN_ROOT"
             fi
 
-            # ─── STEP 5: Protect uploads/ ──────────────────────
-            echo "Step 5: Ensuring uploads directory..."
+            # ─── STEP 5: Deploy ecosystem.config.js ────────────
+            if [ -f "$UPLOAD_DIR/ecosystem.config.js" ]; then
+              cp "$UPLOAD_DIR/ecosystem.config.js" "$APP_DIR/ecosystem.config.js"
+            fi
+
+            # ─── STEP 6: Protect uploads/ ─────────────────────
             mkdir -p "$APP_DIR/uploads"
             if [ ! -f "$APP_DIR/uploads/.gitkeep" ]; then
               touch "$APP_DIR/uploads/.gitkeep"
             fi
 
-            # ─── STEP 6: Rolling PM2 reload ───────────────────
-            echo "Step 6: Rolling PM2 reload..."
+            # ─── STEP 7: Restart PM2 processes (rolling) ───────
+            echo "Step 7: Restarting PM2..."
             cd "$APP_DIR"
             PM2_BIN="$(command -v pm2 2>/dev/null || ls -1 /home/speeuvmq/.nvm/versions/node/*/bin/pm2 2>/dev/null | tail -n 1 || echo "pm2")"
 
@@ -152,7 +204,7 @@ jobs:
               if health_ok 5000; then
                 echo "  ✓ office-api-a healthy"
               else
-                echo "  ✗ office-api-a failed health check"
+                echo "  ✗ office-api-a NOT healthy"
                 FAILED=true
               fi
 
@@ -162,7 +214,7 @@ jobs:
               if health_ok 5001; then
                 echo "  ✓ office-api-b healthy"
               else
-                echo "  ✗ office-api-b failed health check"
+                echo "  ✗ office-api-b NOT healthy"
                 FAILED=true
               fi
             else
@@ -172,39 +224,35 @@ jobs:
 
             $PM2_BIN save >/dev/null 2>&1 || true
 
-            # ─── STEP 7: Health Verification ──────────────────
+            # ─── STEP 8: Health check ─────────────────────────
             if [ "$FAILED" = false ]; then
-              echo "Step 7: Verifying overall health..."
+              echo "Step 8: Verifying health..."
               sleep 2
               if health_ok 5000 && health_ok 5001; then
-                echo "✅ Backend & Frontend deploy healthy!"
+                echo "✅ Backend & Frontend healthy"
               else
-                echo "❌ Health check failed after deploy"
                 FAILED=true
               fi
             fi
 
-            # ─── STEP 8: Rollback on failure ──────────────────
+            # ─── STEP 9: Rollback on failure ──────────────────
             if [ "$FAILED" = true ]; then
-              echo "🔄 Deploy FAILED — initiating instant rollback..."
+              echo "🔄 Deploy FAILED — initiating rollback..."
               if [ -f "$BACKUP_DIR/previous_sha.txt" ]; then
                 PREV_SHA=$(cat "$BACKUP_DIR/previous_sha.txt")
                 cd "$APP_DIR"
+                git fetch origin
                 git reset --hard "$PREV_SHA"
                 cd server && PUPPETEER_SKIP_DOWNLOAD=1 npm ci --omit=dev --no-audit --no-fund
-                cd "$APP_DIR/client" && NODE_ENV=development npm ci --no-audit --no-fund && VITE_API_URL="https://office.speednetkhulna.com" npm run build
-                cp "$APP_DIR/client/dist/index.html" "$DOMAIN_ROOT/index.html"
-                if [ -d "$APP_DIR/client/dist/assets" ]; then
-                  cp -a "$APP_DIR/client/dist/assets/." "$DOMAIN_ROOT/assets/"
-                fi
                 cd "$APP_DIR"
-                $PM2_BIN reload ecosystem.config.js --only office-api-a,office-api-b --env production --update-env
-                echo "🔄 Rollback to $PREV_SHA completed!"
+                $PM2_BIN reload ecosystem.config.js --only office-api-a,office-api-b --env production --update-env 2>/dev/null || true
+                echo "🔄 Rollback complete"
               fi
               exit 1
             fi
 
-            # ─── STEP 9: Cleanup ─────────────────────────────
+            # ─── STEP 10: Cleanup ─────────────────────────────
             find "/home/speeuvmq/office_deploy_uploads/backups" -maxdepth 1 -type d -mtime +7 -exec rm -rf {} + 2>/dev/null || true
+            find "/home/speeuvmq/office_deploy_uploads" -maxdepth 1 -type d -mtime +3 -exec rm -rf {} + 2>/dev/null || true
 
-            echo "🎉 === Fast Deploy completed successfully at $(date -Iseconds) ==="
+            echo "=== Deployment complete at $(date -Iseconds) ==="
