@@ -247,16 +247,37 @@ jobs:
               grep -q "uploads/" "$APP_DIR/.gitignore" || echo -e "\n# User uploads (preserve during deploys)\nuploads/\n!uploads/.gitkeep" >> "$APP_DIR/.gitignore"
             fi
 
-            # ─── STEP 7: Restart PM2 processes ─────────────────
-            echo "Step 7: Restarting PM2..."
+            # ─── STEP 7: Restart PM2 processes (rolling) ───────
+            echo "Step 7: Restarting PM2 (rolling, one app at a time)..."
             cd "$APP_DIR"
             export PM2_HOME="/home/speeuvmq/.pm2"
             export PATH="/home/speeuvmq/.nvm/versions/node/v24.13.1/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
             PM2_BIN="$(command -v pm2 || ls -1 /home/speeuvmq/.nvm/versions/node/*/bin/pm2 2>/dev/null | tail -n 1)"
 
+            health_ok() {
+              curl -fsS --max-time 10 "http://127.0.0.1:$1/api/health/live" >/dev/null 2>&1
+            }
+
             if $PM2_BIN pid office-api-a >/dev/null 2>&1 && $PM2_BIN pid office-api-b >/dev/null 2>&1; then
-              echo "Reloading existing PM2 processes..."
-              $PM2_BIN reload ecosystem.config.js --only office-api-a,office-api-b --env production --update-env
+              echo "Rolling reload: office-api-a (5000) first..."
+              $PM2_BIN reload ecosystem.config.js --only office-api-a --env production --update-env
+              sleep 5
+              if health_ok 5000; then
+                echo "  ✓ office-api-a healthy (5000)"
+              else
+                echo "  ✗ office-api-a NOT healthy after reload"
+                FAILED=true
+              fi
+
+              echo "Rolling reload: office-api-b (5001)..."
+              $PM2_BIN reload ecosystem.config.js --only office-api-b --env production --update-env
+              sleep 5
+              if health_ok 5001; then
+                echo "  ✓ office-api-b healthy (5001)"
+              else
+                echo "  ✗ office-api-b NOT healthy after reload"
+                FAILED=true
+              fi
             else
               echo "Starting PM2 processes..."
               $PM2_BIN start ecosystem.config.js --only office-api-a,office-api-b --env production
