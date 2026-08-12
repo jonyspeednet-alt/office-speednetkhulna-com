@@ -10,12 +10,7 @@ const isSuperAdminRole = (role) => {
   return r === 'super admin' || r === 'superadmin';
 };
 
-const BRANCH_OFFICES = [
-  { value: 'Khulna Head Office', label: 'Khulna Head Office' },
-  { value: 'Sonadanga Office', label: 'Sonadanga Office' },
-  { value: 'Gollamari Office', label: 'Gollamari Office' },
-  { value: 'Boyra Office', label: 'Boyra Office' },
-];
+import { BRANCH_OFFICES, EMPLOYMENT_TYPES } from '../constants/workLocations';
 
 const AppointmentGenerator = () => {
   const location = useLocation();
@@ -504,6 +499,9 @@ const AppointmentGenerator = () => {
                     perm: found.permanent_address || '',
                     nid: found.nid_number || '',
                     joining: found.joining_date ? moment(found.joining_date).format('DD/MM/YYYY') : prev.joining,
+                    reporting: found.reporting_manager || prev.reporting,
+                    location: found.work_location || prev.location,
+                    employmentType: found.employment_type || prev.employmentType,
                   }));
                   setSelectedEmployeeSearch('');
                 }
@@ -578,10 +576,9 @@ const AppointmentGenerator = () => {
             <label>নিয়োগের ধরন (Employment Type)</label>
             <select name="employmentType" value={formData.employmentType} onChange={handleChange}>
               <option value="">{'নিয়োগের ধরন নির্বাচন করুন'}</option>
-              <option value="পূর্ণকালীন (Full-Time, Permanent)">পূর্ণকালীন (Full-Time, Permanent)</option>
-              <option value="আংশিককালীন (Part-Time)">আংশিককালীন (Part-Time)</option>
-              <option value="চুক্তিভিত্তিক (Contract)">চুক্তিভিত্তিক (Contract)</option>
-              <option value="ইন্টার্ন (Intern)">ইন্টার্ন (Intern)</option>
+              {EMPLOYMENT_TYPES.map((et) => (
+                <option key={et.value} value={et.value}>{et.label}</option>
+              ))}
             </select>
           </div>
         </div>

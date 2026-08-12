@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { getEmployeeById, updateEmployee, getDepartments } from '../services/employeeService';
+import { getEmployeeById, updateEmployee, getDepartments, getEmployees } from '../services/employeeService';
 import ImageWithFallback from './ImageWithFallback';
 import Swal from 'sweetalert2';
 import moment from 'moment';
@@ -11,6 +11,7 @@ const EditEmployee = () => {
     const navigate = useNavigate();
     const [loading, setLoading] = useState(true);
     const [departments, setDepartments] = useState([]);
+    const [allEmployees, setAllEmployees] = useState([]);
     const [formData, setFormData] = useState({});
     const [preview, setPreview] = useState(null);
     const [activeTab, setActiveTab] = useState('official');
@@ -24,18 +25,23 @@ const EditEmployee = () => {
     useEffect(() => {
         const fetchData = async () => {
             try {
-                const [empData, deptData] = await Promise.all([
-                    getEmployeeById(id),
-                    getDepartments()
-                ]);
-                
-                if (empData.joining_date) {
-                    empData.joining_date = moment(empData.joining_date).format('YYYY-MM-DD');
-                }
-                
-                setFormData(empData);
-                setDepartments(deptData);
-                setPreview(empData.profile_pic ? `/uploads/${empData.profile_pic}` : null);
+            const [empData, deptData] = await Promise.all([
+                getEmployeeById(id),
+                getDepartments()
+            ]);
+            
+            if (empData.joining_date) {
+                empData.joining_date = moment(empData.joining_date).format('YYYY-MM-DD');
+            }
+            
+            setFormData(empData);
+            setDepartments(deptData);
+            setPreview(empData.profile_pic ? `/uploads/${empData.profile_pic}` : null);
+
+            try {
+                const empList = await getEmployees();
+                setAllEmployees(empList);
+            } catch { /* non-blocking */ }
             } catch (error) {
                 const unauthorized = Number(error?.response?.status) === 403;
                 Swal.fire(
@@ -225,6 +231,44 @@ const EditEmployee = () => {
                                             <div className="input-group-premium">
                                                 <input type="date" name="joining_date" className="form-control-premium" value={formData.joining_date || ''} onChange={handleInputChange} disabled={!isPowerUser} />
                                                 <i className="fas fa-calendar-days input-icon-premium"></i>
+                                            </div>
+                                        </div>
+                                        <div className="col-md-6">
+                                            <label className="form-label-premium">রিপোর্টিং ম্যানেজার</label>
+                                            <div className="input-group-premium">
+                                                <select name="reporting_manager" className="form-control-premium" value={formData.reporting_manager || ''} onChange={handleInputChange} disabled={!isPowerUser}>
+                                                    <option value="">নির্বাচন করুন</option>
+                                                    {allEmployees.filter(e => String(e.status || 'Active').toLowerCase() === 'active' && Number(e.id) !== Number(id)).map(emp => (
+                                                        <option key={emp.id} value={emp.full_name}>{emp.full_name} ({emp.designation || '—'})</option>
+                                                    ))}
+                                                </select>
+                                                <i className="fas fa-user-tie input-icon-premium"></i>
+                                            </div>
+                                        </div>
+                                        <div className="col-md-6">
+                                            <label className="form-label-premium">কর্মস্থল</label>
+                                            <div className="input-group-premium">
+                                                <select name="work_location" className="form-control-premium" value={formData.work_location || ''} onChange={handleInputChange} disabled={!isPowerUser}>
+                                                    <option value="">নির্বাচন করুন</option>
+                                                    <option value="Khulna Head Office">Khulna Head Office</option>
+                                                    <option value="Sonadanga Office">Sonadanga Office</option>
+                                                    <option value="Gollamari Office">Gollamari Office</option>
+                                                    <option value="Boyra Office">Boyra Office</option>
+                                                </select>
+                                                <i className="fas fa-location-dot input-icon-premium"></i>
+                                            </div>
+                                        </div>
+                                        <div className="col-md-6">
+                                            <label className="form-label-premium">নিয়োগের ধরন</label>
+                                            <div className="input-group-premium">
+                                                <select name="employment_type" className="form-control-premium" value={formData.employment_type || ''} onChange={handleInputChange} disabled={!isPowerUser}>
+                                                    <option value="">নির্বাচন করুন</option>
+                                                    <option value="পূর্ণকালীন (Full-Time, Permanent)">পূর্ণকালীন (Full-Time, Permanent)</option>
+                                                    <option value="আংশিককালীন (Part-Time)">আংশিককালীন (Part-Time)</option>
+                                                    <option value="চুক্তিভিত্তিক (Contract)">চুক্তিভিত্তিক (Contract)</option>
+                                                    <option value="ইন্টার্ন (Intern)">ইন্টার্ন (Intern)</option>
+                                                </select>
+                                                <i className="fas fa-briefcase input-icon-premium"></i>
                                             </div>
                                         </div>
                                     </div>
