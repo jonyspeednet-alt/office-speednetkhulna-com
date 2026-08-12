@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import moment from 'moment';
+import BrandLogo from '../components/BrandLogo';
 
 const PunishmentLetterGenerator = () => {
   const user = useMemo(() => {
@@ -11,14 +12,14 @@ const PunishmentLetterGenerator = () => {
   }, []);
 
   const [formData, setFormData] = useState({
-    refNo: 'SN/HR/INC/2026/042',
-    issueDate: '27/07/2026',
+    refNo: 'SNKHL/HR/PL/' + moment().year() + '/01',
+    issueDate: moment().format('DD/MM/YYYY'),
     employeeName: '',
     designation: '',
     incidentSummary: '',
-    punishmentType: 'দেরিতে অফিসে উপস্থিত হলে ১ (এক) দিনের বেতন কর্তন',
-    signerName: '',
-    signerDesignation: '',
+    punishmentType: 'নির্ধারিত সময়ের ৩০ মিনিট বা তদূর্ধ্ব দেরিতে অফিসে উপস্থিত হওয়ার কারণে ১ (এক) দিনের বেতন কর্তন করা হলো।',
+    signerName: user?.full_name || '',
+    signerDesignation: user?.role || 'মানবসম্পদ ব্যবস্থাপক',
     signerDate: moment().format('DD/MM/YYYY'),
   });
 
@@ -29,14 +30,14 @@ const PunishmentLetterGenerator = () => {
 
   const handleReset = () => {
     setFormData({
-      refNo: 'SN/HR/INC/2026/042',
+      refNo: 'SNKHL/HR/PL/' + moment().year() + '/01',
       issueDate: moment().format('DD/MM/YYYY'),
       employeeName: '',
       designation: '',
       incidentSummary: '',
-      punishmentType: 'দেরিতে অফিসে উপস্থিত হলে ১ (এক) দিনের বেতন কর্তন',
-      signerName: '',
-      signerDesignation: '',
+      punishmentType: 'নির্ধারিত সময়ের ৩০ মিনিট বা তদূর্ধ্ব দেরিতে অফিসে উপস্থিত হওয়ার কারণে ১ (এক) দিনের বেতন কর্তন করা হলো।',
+      signerName: user?.full_name || '',
+      signerDesignation: user?.role || 'মানবসম্পদ ব্যবস্থাপক',
       signerDate: moment().format('DD/MM/YYYY'),
     });
   };
@@ -51,246 +52,148 @@ const PunishmentLetterGenerator = () => {
   return (
     <div className="appointment-generator-wrapper d-flex" style={{ minHeight: 'calc(100vh - 70px)', background: '#f4f6f9' }}>
       <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap');
         .admin-sidebar-form {
-          width: 380px;
-          min-width: 320px;
-          background: #0d1f3c;
-          color: #e0e8f5;
-          padding: 16px;
-          overflow-y: auto;
-          max-height: calc(100vh - 70px);
-          border-right: 3px solid #c0392b;
+          width: 380px; min-width: 320px; background: #0d1f3c; color: #e0e8f5;
+          padding: 16px; overflow-y: auto; max-height: calc(100vh - 70px);
+          border-right: 3px solid #dc2626;
         }
-        .admin-sidebar-form .sec {
-          background: rgba(22, 45, 80, 0.6);
-          border: 1px solid #2a4a7a;
-          border-radius: 8px;
-          margin-bottom: 14px;
-          overflow: hidden;
-        }
-        .admin-sidebar-form .sec-title {
-          background: #162d50;
-          padding: 8px 12px;
-          font-size: 11px;
-          font-weight: 700;
-          color: #3498db;
-          text-transform: uppercase;
-          border-bottom: 1px solid #2a4a7a;
-        }
-        .admin-sidebar-form .sec-body {
-          padding: 10px;
-        }
-        .admin-sidebar-form label {
-          font-size: 10px;
-          color: #8ab0d8;
-          text-transform: uppercase;
-          font-weight: 600;
-          margin-bottom: 4px;
-          display: block;
-        }
-        .admin-sidebar-form input, .admin-sidebar-form textarea, .admin-sidebar-form select {
-          width: 100%;
-          background: #162d50;
-          border: 1px solid #2a4a7a;
-          border-radius: 4px;
-          color: #fff;
-          padding: 6px 10px;
-          font-size: 12px;
-          margin-bottom: 8px;
-        }
-        .admin-sidebar-form input:focus, .admin-sidebar-form textarea:focus, .admin-sidebar-form select:focus {
-          border-color: #3498db;
-          outline: none;
-        }
-        .preview-pane {
-          flex: 1;
-          padding: 24px;
-          overflow: auto;
-        }
+        .admin-sidebar-form .sec { background: rgba(22,45,80,0.6); border: 1px solid #2a4a7a; border-radius: 8px; margin-bottom: 14px; overflow: hidden; }
+        .admin-sidebar-form .sec-title { background: #162d50; padding: 8px 12px; font-size: 11px; font-weight: 700; color: #f87171; text-transform: uppercase; border-bottom: 1px solid #2a4a7a; }
+        .admin-sidebar-form .sec-body { padding: 10px; }
+        .admin-sidebar-form label { font-size: 10px; color: #8ab0d8; text-transform: uppercase; font-weight: 600; margin-bottom: 4px; display: block; }
+        .admin-sidebar-form input, .admin-sidebar-form textarea { width: 100%; background: #162d50; border: 1px solid #2a4a7a; border-radius: 4px; color: #fff; padding: 6px 10px; font-size: 12px; margin-bottom: 8px; }
+        .admin-sidebar-form textarea { resize: vertical; }
+        .preview-pane { flex: 1; padding: 24px; overflow-y: auto; background: #e2e8f0; }
         .letter-page {
-          width: 100%;
-          max-width: 820px;
-          min-height: 1100px;
-          margin: 0 auto;
-          background: #fff;
-          color: #111;
-          box-shadow: 0 12px 40px rgba(15, 23, 42, 0.12);
-          padding: 30px 38px 28px;
-          border: 1px solid #dfe7f0;
-          font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+          width: 210mm; min-height: 297mm; margin: 0 auto; background: #ffffff;
+          box-shadow: 0 10px 30px rgba(0,0,0,0.1); padding: 18mm 20mm; box-sizing: border-box;
+          font-family: 'Hind Siliguri', 'Inter', sans-serif; color: #1e293b;
+          position: relative; display: flex; flex-direction: column;
         }
-        .brand {
-          text-align: center;
-          font-size: 19px;
-          font-weight: 800;
-          line-height: 1.3;
-          margin-bottom: 8px;
-        }
-        .brand-sub {
-          text-align: center;
-          font-size: 12px;
-          font-weight: 700;
-          color: #334155;
-          margin-bottom: 6px;
-        }
-        .address {
-          text-align: center;
-          font-size: 11px;
-          line-height: 1.7;
-          color: #334155;
-          margin-bottom: 18px;
-        }
-        .ref-bar {
-          display: flex;
-          justify-content: space-between;
-          gap: 12px;
-          font-size: 12px;
-          border-top: 1px solid #dfe7f0;
-          border-bottom: 1px solid #dfe7f0;
-          padding: 8px 0;
-          margin-bottom: 14px;
-        }
-        .title-main {
-          text-align: center;
-          font-size: 24px;
-          font-weight: 800;
-          margin-top: 16px;
-          margin-bottom: 10px;
-        }
-        .title-sub {
-          text-align: center;
-          font-size: 14px;
-          font-weight: 700;
-          margin-bottom: 12px;
-        }
-        .content {
-          font-size: 12px;
-          line-height: 1.9;
-          text-align: justify;
-        }
-        .signature-box {
-          width: 260px;
-          margin-top: 28px;
-          margin-left: auto;
-          text-align: center;
-        }
-        .sig-line {
-          border-bottom: 1.5px solid #111;
-          height: 38px;
-          margin-bottom: 8px;
-        }
-        .bottom-text {
-          margin-top: 20px;
-          padding-top: 12px;
-          border-top: 1px solid #dfe7f0;
-          font-size: 11px;
-          line-height: 1.7;
-          color: #334155;
+        .punishment-notice {
+          background: #fef2f2; border-left: 4px solid #dc2626;
+          padding: 14px 16px; border-radius: 0 8px 8px 0; margin: 14px 0;
+          -webkit-print-color-adjust: exact; print-color-adjust: exact;
         }
         @media print {
-          body { background: white; }
-          .admin-sidebar-form, .btn, .save-controls, .topbar, .layout-shell { display: none !important; }
-          .preview-pane { padding: 0; }
-          .letter-page {
-            box-shadow: none;
-            border: none;
-            max-width: none;
-            min-height: auto;
-            margin: 0;
-          }
+          body { background: white !important; padding: 0 !important; }
+          .admin-sidebar-form, .no-print { display: none !important; }
+          .preview-pane { padding: 0 !important; background: transparent !important; }
+          .letter-page { box-shadow: none !important; border: none !important; width: 100% !important; margin: 0 !important; padding: 10mm 14mm !important; }
+          @page { size: A4 portrait; margin: 8mm 10mm; }
+          * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         }
       `}</style>
 
-      <div className="admin-sidebar-form">
-        <div className="sec">
-          <div className="sec-title">Punishment Letter</div>
-          <div className="sec-body">
-            <label>Reference No</label>
-            <input name="refNo" value={formData.refNo} onChange={handleChange} />
-
-            <label>Date</label>
-            <input name="issueDate" value={formData.issueDate} onChange={handleChange} />
-
-            <label>Employee Name</label>
-            <input name="employeeName" value={formData.employeeName} onChange={handleChange} />
-
-            <label>Designation</label>
-            <input name="designation" value={formData.designation} onChange={handleChange} />
-
-            <label>Incident Details</label>
-            <textarea name="incidentSummary" value={formData.incidentSummary} onChange={handleChange} rows={6} />
-
-            <label>Punishment Type</label>
-            <textarea name="punishmentType" value={formData.punishmentType} onChange={handleChange} rows={4} />
-
-            <label>Authorized Name</label>
-            <input name="signerName" value={formData.signerName} onChange={handleChange} />
-
-            <label>Authorized Designation</label>
-            <input name="signerDesignation" value={formData.signerDesignation} onChange={handleChange} />
-
-            <label>Authorized Date</label>
-            <input name="signerDate" value={formData.signerDate} onChange={handleChange} placeholder="DD/MM/YYYY" />
-          </div>
+      {/* Sidebar */}
+      <div className="admin-sidebar-form no-print">
+        <div className="text-center mb-3 py-2" style={{ background: 'linear-gradient(135deg, #7f1d1d 0%, #450a0a 100%)', borderRadius: '8px', border: '1px solid #dc2626' }}>
+          <h5 className="text-white fw-bold m-0" style={{ fontSize: '13px' }}>
+            <i className="fas fa-gavel text-danger me-2"></i>শৃঙ্খলামূলক নোটিশ জেনারেটর
+          </h5>
         </div>
-
-        <div className="d-flex gap-2 mt-2 save-controls">
-          <button className="btn btn-primary btn-sm flex-fill" onClick={() => window.print()}>Print / Save PDF</button>
-          <button className="btn btn-outline-light btn-sm flex-fill" onClick={handleReset}>Reset</button>
+        <button className="btn btn-danger w-100 fw-bold mb-2 shadow-sm" onClick={() => window.print()}>
+          <i className="fas fa-print me-2"></i>প্রিন্ট / PDF সেভ করুন
+        </button>
+        <button className="btn btn-outline-light w-100 fw-bold mb-3 shadow-sm" onClick={handleReset} style={{ fontSize: '12px' }}>
+          <i className="fas fa-undo me-2"></i>রিসেট
+        </button>
+        <div className="sec">
+          <div className="sec-title">পত্রের তথ্য</div>
+          <div className="sec-body">
+            <label>রেফারেন্স নং</label>
+            <input name="refNo" value={formData.refNo} onChange={handleChange} />
+            <label>তারিখ</label>
+            <input name="issueDate" value={formData.issueDate} onChange={handleChange} />
+            <label>কর্মচারীর নাম</label>
+            <input name="employeeName" value={formData.employeeName} onChange={handleChange} />
+            <label>পদবী</label>
+            <input name="designation" value={formData.designation} onChange={handleChange} />
+            <label>ঘটনার বিবরণ / Incident Details</label>
+            <textarea name="incidentSummary" value={formData.incidentSummary} onChange={handleChange} rows={5} placeholder="বিস্তারিত বর্ণনা করুন..." />
+            <label>শাস্তির ধরন / Punishment Type</label>
+            <textarea name="punishmentType" value={formData.punishmentType} onChange={handleChange} rows={4} />
+            <label>স্বাক্ষরকারীর নাম</label>
+            <input name="signerName" value={formData.signerName} onChange={handleChange} />
+            <label>স্বাক্ষরকারীর পদবী</label>
+            <input name="signerDesignation" value={formData.signerDesignation} onChange={handleChange} />
+          </div>
         </div>
       </div>
 
+      {/* Preview */}
       <div className="preview-pane">
         <div className="letter-page">
-          <div className="brand">Speed Net</div>
-          <div className="brand-sub">ISP Khulna | স্পিড নেট - ইন্টারনেট সার্ভিস প্রোভাইডার</div>
-          <div className="address">৮৩/৩, গগন বাবু রোড, খুলনা। প্রথম ও দ্বিতীয় তলা। | ইমেইল: info@speednetkhulna.com | ওয়েব: www.speednetkhulna.com</div>
+          <BrandLogo alt="watermark" style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', width: '420px', opacity: '0.04', zIndex: 0, pointerEvents: 'none' }} />
 
-          <div className="ref-bar">
-            <div><strong>রেফারেন্স নং:</strong> {formData.refNo || 'SN/HR/INC/2026/042'}</div>
-            <div><strong>তারিখ:</strong> {formatBanglaDate(formData.issueDate)}</div>
-          </div>
+          <div style={{ position: 'relative', zIndex: 1, display: 'flex', flexDirection: 'column', height: '100%' }}>
+            {/* Header */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2px solid #dc2626', paddingBottom: '14px', marginBottom: '18px' }}>
+              <div>
+                <BrandLogo alt="Logo" style={{ height: '60px', width: 'auto', objectFit: 'contain' }} />
+                <div style={{ fontWeight: 800, fontSize: '18px', color: '#1e293b', marginTop: '4px' }}>স্পিড নেট খুলনা</div>
+                <div style={{ fontSize: '12px', color: '#64748b' }}>ইন্টারনেট সার্ভিস প্রোভাইডার</div>
+              </div>
+              <div style={{ textAlign: 'right', fontSize: '13px', color: '#475569', lineHeight: 1.8 }}>
+                <div><strong>সূত্র:</strong> {formData.refNo}</div>
+                <div><strong>তারিখ:</strong> {formatBanglaDate(formData.issueDate)}</div>
+              </div>
+            </div>
 
-          <div className="title-main">শৃঙ্খলামূলক ব্যবস্থা গ্রহণের নোটিশ</div>
-          <div className="title-sub">(Punishment Letter)</div>
+            {/* Title */}
+            <div style={{ textAlign: 'center', fontSize: '24px', fontWeight: 800, color: '#991b1b' }}>শৃঙ্খলামূলক ব্যবস্থা গ্রহণের নোটিশ</div>
+            <div style={{ textAlign: 'center', fontSize: '13px', fontWeight: 700, color: '#dc2626', textTransform: 'uppercase', letterSpacing: '1.5px', marginBottom: '20px' }}>DISCIPLINARY NOTICE / PUNISHMENT LETTER</div>
 
-          <div className="content">
-            <p style={{ margin: '0 0 10px' }}><strong>প্রাপক:</strong> {formData.employeeName || '[কর্মীর নাম]'}<br />{formData.designation || '[পদবি]'}<br />Speed Net</p>
+            {/* Recipient */}
+            <div style={{ fontSize: '15px', lineHeight: 1.8, marginBottom: '14px', color: '#334155' }}>
+              <strong>প্রাপক:</strong> {formData.employeeName || '[কর্মীর নাম]'}<br />
+              <strong>পদবী:</strong> {formData.designation || '[পদবি]'}<br />
+              <strong>প্রতিষ্ঠান:</strong> স্পিড নেট খুলনা (Speed Net Khulna)
+            </div>
 
-            <p style={{ margin: '0 0 10px' }}>
-              <strong>বিষয়:</strong> কর্তব্যে অবহেলা/প্রতিষ্ঠানের নিয়ম ভঙ্গের জন্য শাস্তিমূলক নোটিশ।
-            </p>
+            <div style={{ fontSize: '15px', lineHeight: 1.8, marginBottom: '14px', color: '#334155' }}>
+              <strong>বিষয়:</strong> কর্তব্যে অবহেলা / প্রতিষ্ঠানের নিয়ম ভঙ্গের জন্য শাস্তিমূলক নোটিশ।
+            </div>
 
-            <p style={{ margin: '0 0 10px' }}>
+            <div style={{ fontSize: '15px', lineHeight: 1.85, color: '#334155' }}>
               প্রিয় <strong>{formData.employeeName || '[কর্মীর নাম]'}</strong>,
-            </p>
+            </div>
 
-            <p style={{ margin: '0 0 10px' }}>
-              আপনাকে জানানো যাচ্ছে যে, আপনার সাম্প্রতিক <strong>{formData.incidentSummary || '[ঘটনার বিবরণ/অসদাচরণ/কর্তব্যে অবহেলা]'}</strong>-এর বিষয়টি প্রতিষ্ঠানের নজরে এসেছে। Speed Net-এর একজন কর্মী হিসেবে আপনার কাছ থেকে দায়িত্বশীলতা, পেশাদার আচরণ এবং প্রতিষ্ঠানের নীতিমালা যথাযথভাবে অনুসরণের প্রত্যাশা করা হয়। কিন্তু উক্ত ঘটনার মাধ্যমে প্রতিষ্ঠানের নিয়ম ও কর্মক্ষেত্রের শৃঙ্খলা ব্যাহত হয়েছে, যা গ্রহণযোগ্য নয়। এ বিষয়ে আপনাকে সতর্ক করা হচ্ছে এবং ভবিষ্যতে এ ধরনের আচরণ বা অবহেলা পুনরায় না করার জন্য নির্দেশ প্রদান করা হলো। আপনার কর্মকাণ্ড বিবেচনা করে প্রতিষ্ঠানের নীতিমালা অনুযায়ী আপনাকে নিম্নলিখিত শাস্তিমূলক ব্যবস্থা গ্রহণ করা হচ্ছে:
-            </p>
+            <div style={{ fontSize: '15px', lineHeight: 1.85, textAlign: 'justify', marginTop: '10px', color: '#334155' }}>
+              আপনাকে জানানো যাচ্ছে যে, আপনার সাম্প্রতিক <strong>{formData.incidentSummary || '[ঘটনার বিবরণ / কর্তব্যে অবহেলা]'}</strong> বিষয়টি প্রতিষ্ঠানের নজরে এসেছে। স্পিড নেট খুলনার একজন কর্মী হিসেবে আপনার কাছ থেকে দায়িত্বশীলতা, পেশাদার আচরণ এবং প্রতিষ্ঠানের নীতিমালা যথাযথভাবে অনুসরণের প্রত্যাশা করা হয়।
+            </div>
 
-            <p style={{ margin: '0 0 10px' }}>
-              <strong>শাস্তির ধরন:</strong> {formData.punishmentType || 'নির্ধারিত সময়ের ৩০ মিনিট বা তদূর্ধ্ব দেরিতে অফিসে উপস্থিত হলে ১ (এক) দিনের বেতন কর্তনের বিধান রয়েছে। অতএব, উক্ত দিনের জন্য আপনার বেতন থেকে ১ (এক) দিনের বেতন কর্তন করা হবে।'}
-            </p>
+            {/* Punishment box */}
+            <div className="punishment-notice">
+              <div style={{ fontWeight: 800, color: '#991b1b', fontSize: '14px', marginBottom: '6px' }}>⚠ গৃহীত শাস্তিমূলক ব্যবস্থা</div>
+              <div style={{ fontSize: '15px', lineHeight: 1.8, color: '#7f1d1d' }}>
+                {formData.punishmentType}
+              </div>
+            </div>
 
-            <p style={{ margin: '0 0 12px' }}>
+            <div style={{ fontSize: '15px', lineHeight: 1.85, textAlign: 'justify', color: '#334155', marginTop: '10px' }}>
               আমরা আশা করি, আপনি এই বিষয়টি গুরুত্বের সাথে বিবেচনা করবেন এবং ভবিষ্যতে আরও দায়িত্বশীল ও পেশাদার আচরণ বজায় রাখবেন। পুনরায় একই ধরনের ঘটনা ঘটলে প্রতিষ্ঠানের নিয়মানুযায়ী আরও কঠোর ব্যবস্থা গ্রহণ করা হতে পারে।
-            </p>
+            </div>
 
-            <p style={{ margin: '0 0 10px' }}><strong>বিনীত,</strong></p>
-          </div>
+            <div style={{ fontSize: '15px', lineHeight: 1.85, marginTop: '14px', color: '#334155' }}>
+              <strong>বিনীত,</strong>
+            </div>
 
-          <div className="signature-box">
-            <div className="sig-line"></div>
-            <div style={{ fontWeight: 700 }}>কর্তৃপক্ষের স্বাক্ষর ও সিল</div>
-            <div style={{ fontStyle: 'italic', fontWeight: 600, marginTop: '4px' }}>Authorized Signatory &amp; Company Seal</div>
-            <div style={{ marginTop: '18px', fontWeight: 700 }}>নাম: {formData.signerName || '_______________________'}</div>
-            <div style={{ marginTop: '6px', fontWeight: 700 }}>পদবী: {formData.signerDesignation || '_____________________'}</div>
-            <div style={{ marginTop: '6px', fontWeight: 700 }}>তারিখ: {formData.signerDate || '____ / ____ / ______'}</div>
-          </div>
+            {/* Signature */}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 'auto', paddingTop: '24px' }}>
+              <div style={{ textAlign: 'center', width: '230px' }}>
+                <div style={{ borderBottom: '1.5px solid #0f172a', marginBottom: '8px', height: '44px' }}></div>
+                <div style={{ fontWeight: 700, fontSize: '14px', color: '#0f172a' }}>{formData.signerName || '_____________________'}</div>
+                <div style={{ fontSize: '12px', color: '#475569' }}>{formData.signerDesignation}</div>
+                <div style={{ fontSize: '12px', color: '#64748b' }}>স্পিড নেট খুলনা</div>
+                <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>তারিখ: {formatBanglaDate(formData.signerDate)}</div>
+              </div>
+            </div>
 
-          <div className="bottom-text">
-            Speed Net | 83/3 গগন বাবু রোড, খুলনা | info@speednetkhulna.com | SN-HR-NOC-v1.0
+            <div style={{ marginTop: '16px', textAlign: 'center', fontSize: '11px', color: '#94a3b8', borderTop: '1px solid #e2e8f0', paddingTop: '8px' }}>
+              Speed Net Khulna | info@speednetkhulna.com | www.speednetkhulna.com
+            </div>
           </div>
         </div>
       </div>

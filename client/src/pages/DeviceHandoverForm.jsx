@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import moment from 'moment';
+import BrandLogo from '../components/BrandLogo';
 
 const DeviceHandoverForm = () => {
   const user = useMemo(() => {
@@ -11,7 +12,7 @@ const DeviceHandoverForm = () => {
   }, []);
 
   const [formData, setFormData] = useState({
-    companyName: 'Speed Net',
+    companyName: 'স্পিড নেট খুলনা (Speed Net Khulna)',
     employeeName: '',
     employeeId: '',
     designation: '',
@@ -19,386 +20,228 @@ const DeviceHandoverForm = () => {
     deviceType: 'mobile',
     model: '',
     serialNumber: '',
-    accessories: {
-      charger: false,
-      cable: false,
-      cover: false,
-      others: '',
-    },
-    signerName: '',
-    signerDesignation: '',
+    condition: 'ভালো (Good)',
+    accessories: { charger: false, cable: false, cover: false, others: '' },
+    signerName: user?.full_name || '',
+    signerDesignation: user?.role || 'ব্যবস্থাপনা কর্তৃপক্ষ',
   });
 
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
-
     if (name.startsWith('accessory_')) {
       const key = name.replace('accessory_', '');
-      setFormData((prev) => ({
-        ...prev,
-        accessories: {
-          ...prev.accessories,
-          [key]: type === 'checkbox' ? checked : value,
-        },
-      }));
+      setFormData((prev) => ({ ...prev, accessories: { ...prev.accessories, [key]: type === 'checkbox' ? checked : value } }));
       return;
     }
-
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
   const handleReset = () => {
     setFormData({
-      companyName: 'Speed Net',
-      employeeName: '',
-      employeeId: '',
-      designation: '',
+      companyName: 'স্পিড নেট খুলনা (Speed Net Khulna)',
+      employeeName: '', employeeId: '', designation: '',
       date: moment().format('DD/MM/YYYY'),
-      deviceType: 'mobile',
-      model: '',
-      serialNumber: '',
-      accessories: {
-        charger: false,
-        cable: false,
-        cover: false,
-        others: '',
-      },
-      signerName: '',
-      signerDesignation: '',
+      deviceType: 'mobile', model: '', serialNumber: '',
+      condition: 'ভালো (Good)',
+      accessories: { charger: false, cable: false, cover: false, others: '' },
+      signerName: user?.full_name || '',
+      signerDesignation: user?.role || 'ব্যবস্থাপনা কর্তৃপক্ষ',
     });
   };
 
   const accessoryList = [
-    { key: 'charger', label: 'চার্জার' },
-    { key: 'cable', label: 'ক্যাবল' },
-    { key: 'cover', label: 'কভার' },
+    { key: 'charger', label: 'চার্জার / Charger' },
+    { key: 'cable', label: 'ক্যাবল / Cable' },
+    { key: 'cover', label: 'কভার / Cover' },
   ];
 
-  const formatDate = (value) => {
-    if (!value) return '_______ / _______ / ২০২৬ খ্রিঃ';
-    const date = moment(value, ['DD/MM/YYYY', 'YYYY-MM-DD'], true);
-    if (!date.isValid()) return value;
-    return date.locale('bn').format('DD/MM/YYYY');
-  };
+  const deviceLabel = formData.deviceType === 'mobile' ? 'মোবাইল ফোন' : 'ল্যাপটপ / কম্পিউটার';
+
+  const FieldRow = ({ label, value }) => (
+    <div style={{ display: 'flex', alignItems: 'baseline', marginBottom: '10px', fontSize: '14px', lineHeight: 1.7 }}>
+      <span style={{ fontWeight: 700, minWidth: '200px', color: '#1e293b' }}>{label}</span>
+      <span style={{ borderBottom: '1px solid #94a3b8', flex: 1, paddingBottom: '2px', color: '#334155', minHeight: '20px' }}>
+        {value}
+      </span>
+    </div>
+  );
 
   return (
     <div className="appointment-generator-wrapper d-flex" style={{ minHeight: 'calc(100vh - 70px)', background: '#f4f6f9' }}>
       <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap');
         .admin-sidebar-form {
-          width: 380px;
-          min-width: 320px;
-          background: #0d1f3c;
-          color: #e0e8f5;
-          padding: 16px;
-          overflow-y: auto;
-          max-height: calc(100vh - 70px);
-          border-right: 3px solid #c0392b;
+          width: 380px; min-width: 320px; background: #0d1f3c; color: #e0e8f5;
+          padding: 16px; overflow-y: auto; max-height: calc(100vh - 70px);
+          border-right: 3px solid #0891b2;
         }
-        .admin-sidebar-form .sec {
-          background: rgba(22, 45, 80, 0.6);
-          border: 1px solid #2a4a7a;
-          border-radius: 8px;
-          margin-bottom: 14px;
-          overflow: hidden;
-        }
-        .admin-sidebar-form .sec-title {
-          background: #162d50;
-          padding: 8px 12px;
-          font-size: 11px;
-          font-weight: 700;
-          color: #3498db;
-          text-transform: uppercase;
-          border-bottom: 1px solid #2a4a7a;
-        }
-        .admin-sidebar-form .sec-body {
-          padding: 10px;
-        }
-        .admin-sidebar-form label {
-          font-size: 10px;
-          color: #8ab0d8;
-          text-transform: uppercase;
-          font-weight: 600;
-          margin-bottom: 4px;
-          display: block;
-        }
-        .admin-sidebar-form input, .admin-sidebar-form textarea, .admin-sidebar-form select {
-          width: 100%;
-          background: #162d50;
-          border: 1px solid #2a4a7a;
-          border-radius: 4px;
-          color: #fff;
-          padding: 6px 10px;
-          font-size: 12px;
-          margin-bottom: 8px;
-        }
-        .admin-sidebar-form input:focus, .admin-sidebar-form textarea:focus, .admin-sidebar-form select:focus {
-          border-color: #3498db;
-          outline: none;
-        }
-        .preview-pane {
-          flex: 1;
-          padding: 24px;
-          overflow: auto;
-        }
+        .admin-sidebar-form .sec { background: rgba(22,45,80,0.6); border: 1px solid #2a4a7a; border-radius: 8px; margin-bottom: 14px; overflow: hidden; }
+        .admin-sidebar-form .sec-title { background: #162d50; padding: 8px 12px; font-size: 11px; font-weight: 700; color: #22d3ee; text-transform: uppercase; border-bottom: 1px solid #2a4a7a; }
+        .admin-sidebar-form .sec-body { padding: 10px; }
+        .admin-sidebar-form label { font-size: 10px; color: #8ab0d8; text-transform: uppercase; font-weight: 600; margin-bottom: 4px; display: block; }
+        .admin-sidebar-form input, .admin-sidebar-form select { width: 100%; background: #162d50; border: 1px solid #2a4a7a; border-radius: 4px; color: #fff; padding: 6px 10px; font-size: 12px; margin-bottom: 8px; }
+        .preview-pane { flex: 1; padding: 24px; overflow-y: auto; background: #e2e8f0; }
         .letter-page {
-          width: 100%;
-          max-width: 820px;
-          min-height: 1123px;
-          margin: 0 auto;
-          background: #fff;
-          color: #111;
-          box-shadow: 0 12px 40px rgba(15, 23, 42, 0.12);
-          padding: 36px 40px 24px;
-          border: 1px solid #dfe7f0;
-          font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+          width: 210mm; min-height: 297mm; margin: 0 auto; background: #ffffff;
+          box-shadow: 0 10px 30px rgba(0,0,0,0.1); padding: 16mm 20mm; box-sizing: border-box;
+          font-family: 'Hind Siliguri', 'Inter', sans-serif; color: #1e293b;
+          position: relative; display: flex; flex-direction: column;
         }
-        .brand {
-          text-align: center;
-          font-size: 28px;
-          font-weight: 800;
-          letter-spacing: 0.5px;
-          margin-bottom: 8px;
-          color: #111;
+        .section-heading {
+          font-weight: 800; font-size: '15px'; color: #0e7490;
+          border-left: 3px solid #0891b2; padding-left: 10px;
+          margin: 18px 0 12px; text-transform: uppercase; font-size: 13px; letter-spacing: 0.5px;
         }
-        .subtitle {
-          text-align: center;
-          font-size: 14px;
-          font-weight: 700;
-          color: #111;
-        }
-        .title {
-          text-align: center;
-          font-size: 20px;
-          font-weight: 800;
-          margin: 24px 0 18px;
-          color: #111;
-        }
-        .section-title {
-          font-size: 16px;
-          font-weight: 700;
-          margin: 18px 0 10px;
-          color: #111;
-        }
-        .info-row {
-          display: flex;
-          justify-content: space-between;
-          gap: 18px;
-          margin-bottom: 14px;
-          flex-wrap: wrap;
-        }
-        .field {
-          font-size: 12px;
-          line-height: 1.9;
-        }
-        .field .label {
-          font-weight: 700;
-          display: inline-block;
-          min-width: 160px;
-        }
-        .field .value {
-          font-weight: 500;
-          border-bottom: 1px solid #111;
-          display: inline-block;
-          min-width: 200px;
-          padding-bottom: 1px;
-        }
-        .device-grid {
-          display: grid;
-          grid-template-columns: 1fr 1fr;
-          gap: 12px 18px;
-          margin-top: 12px;
-        }
-        .checkbox-line {
-          font-size: 12px;
-          display: flex;
-          align-items: center;
-          gap: 6px;
-          margin: 4px 0;
-        }
-        .checkbox-line input {
-          width: 14px;
-          height: 14px;
-          accent-color: #0d1f3c;
-          margin: 0;
-        }
-        .signature-row {
-          display: grid;
-          grid-template-columns: 1fr 1fr;
-          gap: 30px;
-          margin-top: 32px;
-          align-items: end;
-        }
-        .signature-box {
-          text-align: center;
-          font-size: 12px;
-        }
-        .signature-line {
-          border-bottom: 1.5px solid #111;
-          height: 50px;
-          width: 100%;
-          margin-bottom: 8px;
-        }
-        .copy-note {
-          margin-top: 24px;
-          font-size: 12px;
-          font-weight: 700;
-        }
+        .rules-list { padding-left: 22px; margin: 0; font-size: 14px; line-height: 2; color: #334155; }
+        .signature-row { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; margin-top: 28px; }
+        .sig-box { text-align: center; font-size: 13px; }
+        .sig-line { border-bottom: 1.5px solid #1e293b; height: 50px; width: 100%; margin-bottom: 8px; }
         @media print {
-          body { background: white; }
-          .admin-sidebar-form, .btn, .save-controls, .topbar, .layout-shell { display: none !important; }
-          .preview-pane { padding: 0; }
-          .letter-page {
-            box-shadow: none;
-            border: none;
-            max-width: none;
-            min-height: auto;
-            margin: 0;
-          }
+          body { background: white !important; padding: 0 !important; }
+          .admin-sidebar-form, .no-print { display: none !important; }
+          .preview-pane { padding: 0 !important; background: transparent !important; }
+          .letter-page { box-shadow: none !important; border: none !important; width: 100% !important; margin: 0 !important; padding: 10mm 14mm !important; }
+          @page { size: A4 portrait; margin: 8mm; }
+          * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         }
       `}</style>
 
-      <div className="admin-sidebar-form">
+      {/* Sidebar */}
+      <div className="admin-sidebar-form no-print">
+        <div className="text-center mb-3 py-2" style={{ background: 'linear-gradient(135deg, #164e63 0%, #083344 100%)', borderRadius: '8px', border: '1px solid #0891b2' }}>
+          <h5 className="text-white fw-bold m-0" style={{ fontSize: '13px' }}>
+            <i className="fas fa-tablet-alt me-2" style={{ color: '#22d3ee' }}></i>ডিভাইস হস্তান্তর ফর্ম
+          </h5>
+        </div>
+        <button className="btn w-100 fw-bold mb-2 shadow-sm" style={{ background: '#0891b2', color: '#fff' }} onClick={() => window.print()}>
+          <i className="fas fa-print me-2"></i>প্রিন্ট / PDF সেভ করুন
+        </button>
+        <button className="btn btn-outline-light w-100 fw-bold mb-3 shadow-sm" onClick={handleReset} style={{ fontSize: '12px' }}>
+          <i className="fas fa-undo me-2"></i>রিসেট
+        </button>
         <div className="sec">
-          <div className="sec-title">Device Handover Form</div>
+          <div className="sec-title">কর্মীর তথ্য</div>
           <div className="sec-body">
-            <label>Company Name</label>
-            <input name="companyName" value={formData.companyName} onChange={handleChange} />
-
-            <label>Employee Name</label>
+            <label>কর্মচারীর নাম</label>
             <input name="employeeName" value={formData.employeeName} onChange={handleChange} />
-
-            <label>Employee ID</label>
-            <input name="employeeId" value={formData.employeeId} onChange={handleChange} />
-
-            <label>Designation</label>
+            <label>কর্মী আইডি</label>
+            <input name="employeeId" value={formData.employeeId} onChange={handleChange} placeholder="SN-1004" />
+            <label>পদবী</label>
             <input name="designation" value={formData.designation} onChange={handleChange} />
-
-            <label>Date</label>
+            <label>তারিখ</label>
             <input name="date" value={formData.date} onChange={handleChange} />
-
-            <label>Device Type</label>
+          </div>
+        </div>
+        <div className="sec">
+          <div className="sec-title">ডিভাইসের তথ্য</div>
+          <div className="sec-body">
+            <label>ডিভাইসের ধরন</label>
             <select name="deviceType" value={formData.deviceType} onChange={handleChange}>
-              <option value="mobile">Mobile</option>
-              <option value="laptop">Laptop</option>
+              <option value="mobile">মোবাইল ফোন</option>
+              <option value="laptop">ল্যাপটপ / কম্পিউটার</option>
+              <option value="router">রাউটার / নেটওয়ার্ক ডিভাইস</option>
+              <option value="tablet">ট্যাবলেট</option>
             </select>
-
-            <label>Model</label>
-            <input name="model" value={formData.model} onChange={handleChange} />
-
-            <label>Serial / IMEI</label>
+            <label>মডেল</label>
+            <input name="model" value={formData.model} onChange={handleChange} placeholder="e.g. Samsung Galaxy A54" />
+            <label>সিরিয়াল / IMEI নম্বর</label>
             <input name="serialNumber" value={formData.serialNumber} onChange={handleChange} />
-
-            <label>Accessories</label>
+            <label>ডিভাইসের অবস্থা</label>
+            <select name="condition" value={formData.condition} onChange={handleChange}>
+              <option value="ভালো (Good)">ভালো (Good)</option>
+              <option value="গড় (Average)">গড় (Average)</option>
+              <option value="মেরামত প্রয়োজন">মেরামত প্রয়োজন</option>
+            </select>
+            <label>এক্সেসরিজ</label>
             {accessoryList.map((item) => (
-              <div className="checkbox-line" key={item.key}>
-                <input
-                  type="checkbox"
-                  name={`accessory_${item.key}`}
-                  checked={Boolean(formData.accessories[item.key])}
-                  onChange={handleChange}
-                />
+              <div key={item.key} style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px', fontSize: '12px', color: '#e0e8f5' }}>
+                <input type="checkbox" name={`accessory_${item.key}`} checked={Boolean(formData.accessories[item.key])} onChange={handleChange} style={{ width: '14px', height: '14px', margin: 0 }} />
                 <span>{item.label}</span>
               </div>
             ))}
-            <input
-              name="accessory_others"
-              value={formData.accessories.others}
-              onChange={handleChange}
-              placeholder="Other accessories"
-            />
-
-            <label>Signer Name</label>
+            <input name="accessory_others" value={formData.accessories.others} onChange={handleChange} placeholder="অন্যান্য এক্সেসরিজ" />
+          </div>
+        </div>
+        <div className="sec">
+          <div className="sec-title">অনুমোদনকারী</div>
+          <div className="sec-body">
+            <label>অনুমোদনকারীর নাম</label>
             <input name="signerName" value={formData.signerName} onChange={handleChange} />
-
-            <label>Signer Designation</label>
+            <label>পদবী</label>
             <input name="signerDesignation" value={formData.signerDesignation} onChange={handleChange} />
           </div>
         </div>
-
-        <div className="d-flex gap-2 mt-2 save-controls">
-          <button className="btn btn-primary btn-sm flex-fill" onClick={() => window.print()}>Print / Save PDF</button>
-          <button className="btn btn-outline-light btn-sm flex-fill" onClick={handleReset}>Reset</button>
-        </div>
       </div>
 
+      {/* Preview */}
       <div className="preview-pane">
         <div className="letter-page">
-          <div className="brand">স্পিড নেট - ইন্টারনেট সার্ভিস প্রোভাইডার</div>
-          <div className="subtitle">প্রাতিষ্ঠানিক ডিভাইস হস্তান্তর ও গ্রহণ ফর্ম</div>
-
-          <div className="title">১. সাধারণ তথ্য</div>
-
-          <div className="info-row">
-            <div className="field"><span className="label">প্রতিষ্ঠানের নাম:</span> <span className="value">{formData.companyName || '________________________'}</span></div>
-          </div>
-
-          <div className="field" style={{ marginBottom: '10px' }}>
-            <span className="label">কর্মীর নাম ও আইডি:</span>
-            <span className="value">{formData.employeeName || '___________________'}</span>
-            <span style={{ display: 'inline-block', minWidth: '18px', textAlign: 'center' }}> </span>
-            <span className="label">পদবি:</span>
-            <span className="value">{formData.designation || '____________________________'}</span>
-          </div>
-
-          <div className="field" style={{ marginBottom: '10px' }}>
-            <span className="label">তারিখ:</span>
-            <span className="value">{formatDate(formData.date)}</span>
-          </div>
-
-          <div className="title">২. ডিভাইসের বিবরণ</div>
-
-          <div className="device-grid">
-            <div className="field">
-              <span className="label">ডিভাইসের ধরন:</span>
-              <span className="value">{formData.deviceType === 'mobile' ? 'মোবাইল' : 'ল্যাপটপ'}</span>
+          <BrandLogo alt="watermark" style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', width: '420px', opacity: '0.04', zIndex: 0, pointerEvents: 'none' }} />
+          <div style={{ position: 'relative', zIndex: 1, display: 'flex', flexDirection: 'column', height: '100%' }}>
+            {/* Header */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2px solid #0891b2', paddingBottom: '14px', marginBottom: '16px' }}>
+              <BrandLogo alt="Logo" style={{ height: '60px', width: 'auto', objectFit: 'contain' }} />
+              <div style={{ textAlign: 'right', fontSize: '13px', color: '#475569', lineHeight: 1.8 }}>
+                <div><strong>তারিখ:</strong> {formData.date}</div>
+                <div style={{ fontSize: '11px', color: '#94a3b8' }}>Device Handover Record</div>
+              </div>
             </div>
-            <div className="field">
-              <span className="label">মডেল:</span>
-              <span className="value">{formData.model || '_________________'}</span>
-            </div>
-            <div className="field" style={{ gridColumn: '1 / -1' }}>
-              <span className="label">সিরিয়াল/IMEI নম্বর:</span>
-              <span className="value" style={{ minWidth: '420px' }}>{formData.serialNumber || '____________________________________'}</span>
-            </div>
-            <div className="field" style={{ gridColumn: '1 / -1' }}>
-              <span className="label">সাথে প্রাপ্ত এক্সেসরিজ:</span>
-              <span className="value" style={{ minWidth: '420px' }}>
-                {[
-                  formData.accessories.charger ? 'চার্জার' : '',
-                  formData.accessories.cable ? 'ক্যাবল' : '',
-                  formData.accessories.cover ? 'কভার' : '',
-                  formData.accessories.others ? formData.accessories.others : '',
-                ].filter(Boolean).join(' | ') || '________________________'}
-              </span>
-            </div>
-          </div>
 
-          <div className="title">৩. নিয়মাবলি ও শর্তাবলী</div>
-
-          <ul style={{ paddingLeft: '22px', margin: '0', fontSize: '12px', lineHeight: 1.9 }}>
-            <li>ডিভাইসটি শুধুমাত্র অফিসিয়াল কাজের জন্য ব্যবহৃত হবে।</li>
-            <li>এর রক্ষণাবেক্ষণের সম্পূর্ণ দায়িত্ব কর্মীর ওপর বর্তাবে।</li>
-            <li>অবহেলায় ডিভাইস নষ্ট বা হারিয়ে গেলে নির্ধারিত ক্ষতিপূরণ দিতে হবে।</li>
-            <li>চাকরি ছাড়ার সময় বা কর্তৃপক্ষের চাহিদামতে ডিভাইসটি ফেরত দিতে হবে।</li>
-          </ul>
-
-          <div className="title">৪. স্বাক্ষর</div>
-
-          <div className="signature-row">
-            <div className="signature-box">
-              <div className="signature-line"></div>
-              <div>ডিভাইস গ্রহণকারী কর্মীর স্বাক্ষর</div>
+            <div style={{ textAlign: 'center', fontSize: '24px', fontWeight: 800, color: '#1e293b' }}>প্রাতিষ্ঠানিক ডিভাইস হস্তান্তর ফর্ম</div>
+            <div style={{ textAlign: 'center', fontSize: '12px', fontWeight: 700, color: '#0891b2', textTransform: 'uppercase', letterSpacing: '1.5px', marginBottom: '16px' }}>
+              Corporate Device Handover & Acceptance Form
             </div>
-            <div className="signature-box">
-              <div className="signature-line"></div>
-              <div>অথরাইজড অফিসিয়ালের স্বাক্ষর ও সিল</div>
-            </div>
-          </div>
 
-          <div className="copy-note">
-            <div>কর্মীর নাম: {formData.employeeName || '_________________'}</div>
-            <div>আইডি: {formData.employeeId || '_________________'}</div>
-            <div>স্বাক্ষর গ্রহণের তারিখ: {formatDate(formData.date)}</div>
+            {/* Section 1 */}
+            <div className="section-heading">১. সাধারণ তথ্য / General Information</div>
+            <FieldRow label="প্রতিষ্ঠানের নাম:" value={formData.companyName} />
+            <FieldRow label="কর্মীর নাম:" value={formData.employeeName || '____________________________________________'} />
+            <FieldRow label="কর্মী আইডি:" value={formData.employeeId || '______________'} />
+            <FieldRow label="পদবী:" value={formData.designation || '____________________________________________'} />
+            <FieldRow label="হস্তান্তরের তারিখ:" value={formData.date} />
+
+            {/* Section 2 */}
+            <div className="section-heading">২. ডিভাইসের বিবরণ / Device Details</div>
+            <FieldRow label="ডিভাইসের ধরন:" value={deviceLabel} />
+            <FieldRow label="মডেল:" value={formData.model || '____________________________________________'} />
+            <FieldRow label="সিরিয়াল / IMEI নম্বর:" value={formData.serialNumber || '____________________________________________'} />
+            <FieldRow label="ডিভাইসের অবস্থা:" value={formData.condition} />
+            <FieldRow label="সাথে প্রাপ্ত এক্সেসরিজ:" value={[
+              formData.accessories.charger ? 'চার্জার' : '',
+              formData.accessories.cable ? 'ক্যাবল' : '',
+              formData.accessories.cover ? 'কভার' : '',
+              formData.accessories.others || '',
+            ].filter(Boolean).join(' | ') || '________________________'} />
+
+            {/* Section 3 */}
+            <div className="section-heading">৩. নিয়মাবলি ও শর্তাবলী / Terms & Conditions</div>
+            <ul className="rules-list">
+              <li>ডিভাইসটি শুধুমাত্র অফিসিয়াল কাজের জন্য ব্যবহৃত হবে।</li>
+              <li>রক্ষণাবেক্ষণের সম্পূর্ণ দায়িত্ব গ্রহণকারী কর্মীর।</li>
+              <li>অবহেলায় ডিভাইস নষ্ট বা হারিয়ে গেলে নির্ধারিত ক্ষতিপূরণ দিতে হবে।</li>
+              <li>চাকরি ছাড়ার সময় বা কর্তৃপক্ষের চাহিদামতে ডিভাইস ফেরত দিতে হবে।</li>
+            </ul>
+
+            {/* Section 4 — Signatures */}
+            <div className="section-heading" style={{ marginTop: '20px' }}>৪. স্বাক্ষর / Signatures</div>
+            <div className="signature-row">
+              <div className="sig-box">
+                <div className="sig-line"></div>
+                <div style={{ fontWeight: 700 }}>{formData.employeeName || 'কর্মীর নাম'}</div>
+                <div style={{ fontSize: '12px', color: '#64748b' }}>ডিভাইস গ্রহণকারী কর্মীর স্বাক্ষর</div>
+                <div style={{ fontSize: '12px', color: '#64748b' }}>তারিখ: {formData.date}</div>
+              </div>
+              <div className="sig-box">
+                <div className="sig-line"></div>
+                <div style={{ fontWeight: 700 }}>{formData.signerName || '__________________'}</div>
+                <div style={{ fontSize: '12px', color: '#64748b' }}>{formData.signerDesignation}</div>
+                <div style={{ fontSize: '12px', color: '#64748b' }}>স্পিড নেট খুলনা</div>
+              </div>
+            </div>
+
+            <div style={{ marginTop: 'auto', paddingTop: '16px', textAlign: 'center', fontSize: '11px', color: '#94a3b8', borderTop: '1px solid #e2e8f0' }}>
+              Speed Net Khulna | info@speednetkhulna.com | www.speednetkhulna.com
+            </div>
           </div>
         </div>
       </div>
