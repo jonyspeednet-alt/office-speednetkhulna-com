@@ -50,6 +50,9 @@ const Employees = () => {
     designation: '',
     status: 'Active',
     joining_date: new Date().toISOString().split('T')[0],
+    reporting_manager: '',
+    work_location: '',
+    employment_type: '',
   });
   const [formData, setFormData] = useState(getBlankFormData());
 
@@ -398,6 +401,35 @@ const Employees = () => {
               <div className="col-md-6">
                 <label className="emp-form-label">{t('employees.joiningDate')}</label>
                 <input type="date" name="joining_date" className="emp-form-input" value={formData.joining_date || ''} onChange={handleInputChange} />
+              </div>
+              <div className="col-md-6">
+                <label className="emp-form-label">রিপোর্টিং ম্যানেজার</label>
+                <select name="reporting_manager" className="emp-form-input" value={formData.reporting_manager || ''} onChange={handleInputChange}>
+                  <option value="">নির্বাচন করুন</option>
+                  {allEmployees.filter(e => String(e.status || 'Active').toLowerCase() === 'active').map((emp) => (
+                    <option key={emp.id} value={emp.full_name}>{emp.full_name} ({emp.designation || '—'})</option>
+                  ))}
+                </select>
+              </div>
+              <div className="col-md-6">
+                <label className="emp-form-label">কর্মস্থল</label>
+                <select name="work_location" className="emp-form-input" value={formData.work_location || ''} onChange={handleInputChange}>
+                  <option value="">নির্বাচন করুন</option>
+                  <option value="Khulna Head Office">Khulna Head Office</option>
+                  <option value="Sonadanga Office">Sonadanga Office</option>
+                  <option value="Gollamari Office">Gollamari Office</option>
+                  <option value="Boyra Office">Boyra Office</option>
+                </select>
+              </div>
+              <div className="col-md-6">
+                <label className="emp-form-label">নিয়োগের ধরন</label>
+                <select name="employment_type" className="emp-form-input" value={formData.employment_type || ''} onChange={handleInputChange}>
+                  <option value="">নির্বাচন করুন</option>
+                  <option value="পূর্ণকালীন (Full-Time, Permanent)">পূর্ণকালীন (Full-Time, Permanent)</option>
+                  <option value="আংশিককালীন (Part-Time)">আংশিককালীন (Part-Time)</option>
+                  <option value="চুক্তিভিত্তিক (Contract)">চুক্তিভিত্তিক (Contract)</option>
+                  <option value="ইন্টার্ন (Intern)">ইন্টার্ন (Intern)</option>
+                </select>
               </div>
               <div className="col-md-6">
                 <label className="emp-form-label">{t('employees.profilePic')}</label>
