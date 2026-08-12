@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import moment from 'moment';
+import BrandLogo from '../components/BrandLogo';
 
 const ExperienceCertificateGenerator = () => {
   const user = useMemo(() => {
@@ -11,18 +12,18 @@ const ExperienceCertificateGenerator = () => {
   }, []);
 
   const [formData, setFormData] = useState({
-    refNo: 'SN/HR/INC/2026/042',
-    date: '27/07/2026',
-    certificateNo: 'SN/HR/EC/_______/20__',
-    certificateDate: '',
+    refNo: 'SNKHL/HR/EC/' + moment().year() + '/042',
+    date: moment().format('DD/MM/YYYY'),
+    certificateNo: 'SN/HR/EC/' + moment().format('YYMM') + '/01',
+    certificateDate: moment().format('DD/MM/YYYY'),
     employeeName: '',
     employeeId: '',
     joiningDate: '',
     lastWorkingDay: '',
     designation: '',
     department: '',
-    signerName: '',
-    signerDesignation: '',
+    signerName: user?.full_name || 'ম্যানেজিং ডিরেক্টর',
+    signerDesignation: user?.role || 'ব্যবস্থাপনা কর্তৃপক্ষ',
     signerDate: moment().format('DD/MM/YYYY'),
   });
 
@@ -33,18 +34,18 @@ const ExperienceCertificateGenerator = () => {
 
   const handleReset = () => {
     setFormData({
-      refNo: 'SN/HR/INC/2026/042',
+      refNo: 'SNKHL/HR/EC/' + moment().year() + '/042',
       date: moment().format('DD/MM/YYYY'),
-      certificateNo: 'SN/HR/EC/_______/20__',
-      certificateDate: '',
+      certificateNo: 'SN/HR/EC/' + moment().format('YYMM') + '/01',
+      certificateDate: moment().format('DD/MM/YYYY'),
       employeeName: '',
       employeeId: '',
       joiningDate: '',
       lastWorkingDay: '',
       designation: '',
       department: '',
-      signerName: '',
-      signerDesignation: '',
+      signerName: user?.full_name || 'ম্যানেজিং ডিরেক্টর',
+      signerDesignation: user?.role || 'ব্যবস্থাপনা কর্তৃপক্ষ',
       signerDate: moment().format('DD/MM/YYYY'),
     });
   };
@@ -59,6 +60,8 @@ const ExperienceCertificateGenerator = () => {
   return (
     <div className="appointment-generator-wrapper d-flex" style={{ minHeight: 'calc(100vh - 70px)', background: '#f4f6f9' }}>
       <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap');
+
         .admin-sidebar-form {
           width: 380px;
           min-width: 320px;
@@ -67,8 +70,9 @@ const ExperienceCertificateGenerator = () => {
           padding: 16px;
           overflow-y: auto;
           max-height: calc(100vh - 70px);
-          border-right: 3px solid #c0392b;
+          border-right: 3px solid #2563eb;
         }
+
         .admin-sidebar-form .sec {
           background: rgba(22, 45, 80, 0.6);
           border: 1px solid #2a4a7a;
@@ -76,18 +80,21 @@ const ExperienceCertificateGenerator = () => {
           margin-bottom: 14px;
           overflow: hidden;
         }
+
         .admin-sidebar-form .sec-title {
           background: #162d50;
           padding: 8px 12px;
           font-size: 11px;
           font-weight: 700;
-          color: #3498db;
+          color: #60a5fa;
           text-transform: uppercase;
           border-bottom: 1px solid #2a4a7a;
         }
+
         .admin-sidebar-form .sec-body {
           padding: 10px;
         }
+
         .admin-sidebar-form label {
           font-size: 10px;
           color: #8ab0d8;
@@ -96,7 +103,8 @@ const ExperienceCertificateGenerator = () => {
           margin-bottom: 4px;
           display: block;
         }
-        .admin-sidebar-form input, .admin-sidebar-form textarea, .admin-sidebar-form select {
+
+        .admin-sidebar-form input, .admin-sidebar-form select {
           width: 100%;
           background: #162d50;
           border: 1px solid #2a4a7a;
@@ -106,212 +114,232 @@ const ExperienceCertificateGenerator = () => {
           font-size: 12px;
           margin-bottom: 8px;
         }
-        .admin-sidebar-form input:focus, .admin-sidebar-form textarea:focus, .admin-sidebar-form select:focus {
-          border-color: #3498db;
-          outline: none;
-        }
+
         .preview-pane {
           flex: 1;
           padding: 24px;
-          overflow: auto;
+          overflow-y: auto;
+          background: #e2e8f0;
         }
+
         .letter-page {
-          width: 100%;
-          max-width: 820px;
-          min-height: 1100px;
+          width: 210mm;
+          min-height: 297mm;
           margin: 0 auto;
-          background: #fff;
-          color: #111;
-          box-shadow: 0 12px 40px rgba(15, 23, 42, 0.12);
-          padding: 28px 40px 28px;
-          border: 1px solid #dfe7f0;
-          font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+          background: #ffffff;
+          box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
+          padding: 20mm;
+          box-sizing: border-box;
+          font-family: 'Hind Siliguri', 'Inter', sans-serif;
+          color: #1e293b;
+          position: relative;
+          display: flex;
+          flex-direction: column;
         }
+
         .header-bar {
           display: flex;
           justify-content: space-between;
-          align-items: flex-start;
-          gap: 16px;
-          padding-bottom: 12px;
-          border-bottom: 1px solid #d9dee7;
+          align-items: center;
+          padding-bottom: 16px;
+          border-bottom: 2px solid #2563eb;
+          margin-bottom: 24px;
         }
-        .brand-box {
-          font-weight: 800;
-          font-size: 18px;
-          line-height: 1.2;
-          color: #0f172a;
-        }
-        .ref-block {
-          font-size: 12px;
-          line-height: 1.8;
-          text-align: right;
-        }
+
         .title-main {
           text-align: center;
-          font-size: 22px;
+          font-size: 26px;
           font-weight: 800;
-          margin-top: 22px;
-          margin-bottom: 10px;
+          color: #1e293b;
+          margin-top: 10px;
+          margin-bottom: 2px;
+          letter-spacing: 1px;
         }
+
         .title-sub {
           text-align: center;
-          font-size: 14px;
+          font-size: 13px;
           font-weight: 700;
-          margin-bottom: 12px;
+          color: #2563eb;
+          text-transform: uppercase;
+          letter-spacing: 1.5px;
+          margin-bottom: 20px;
         }
+
         .content {
-          font-size: 12px;
-          line-height: 1.9;
+          font-size: 15px;
+          line-height: 1.85;
           text-align: justify;
-          margin-top: 8px;
-        }
-        .signature-box {
-          width: 260px;
-          margin-top: 34px;
-          margin-left: auto;
-          text-align: center;
-        }
-        .sig-line {
-          border-bottom: 1.5px solid #111;
-          height: 38px;
-          margin-bottom: 8px;
-        }
-        .bottom-text {
-          margin-top: 22px;
-          padding-top: 10px;
-          border-top: 1px solid #dfe7f0;
-          font-size: 11px;
-          line-height: 1.7;
+          margin-top: 16px;
           color: #334155;
         }
+
+        .signature-box {
+          width: 240px;
+          margin-top: auto;
+          margin-left: auto;
+          text-align: center;
+          position: relative;
+        }
+
+        .sig-line {
+          border-bottom: 1.5px solid #0f172a;
+          margin-bottom: 8px;
+        }
+
+        .bottom-text {
+          margin-top: 24px;
+          padding-top: 12px;
+          border-top: 1px solid #e2e8f0;
+          font-size: 11px;
+          text-align: center;
+          color: #64748b;
+        }
+
         @media print {
-          body { background: white; }
-          .admin-sidebar-form, .btn, .save-controls, .topbar, .layout-shell { display: none !important; }
-          .preview-pane { padding: 0; }
+          body { background: white !important; padding: 0 !important; }
+          .admin-sidebar-form, .no-print { display: none !important; }
+          .preview-pane { padding: 0 !important; background: transparent !important; }
           .letter-page {
-            box-shadow: none;
-            border: none;
-            max-width: none;
-            min-height: auto;
-            margin: 0;
+            box-shadow: none !important;
+            border: none !important;
+            width: 100% !important;
+            margin: 0 !important;
+            padding: 12mm 15mm !important;
           }
+          @page { size: A4 portrait; margin: 10mm 12mm; }
+          * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         }
       `}</style>
 
-      <div className="admin-sidebar-form">
-        <div className="sec">
-          <div className="sec-title">Experience Certificate</div>
-          <div className="sec-body">
-            <label>Reference No</label>
-            <input name="refNo" value={formData.refNo} onChange={handleChange} />
-
-            <label>Date</label>
-            <input name="date" value={formData.date} onChange={handleChange} />
-
-            <label>Certificate No</label>
-            <input name="certificateNo" value={formData.certificateNo} onChange={handleChange} />
-
-            <label>Certificate Date</label>
-            <input name="certificateDate" value={formData.certificateDate} onChange={handleChange} placeholder="DD/MM/YYYY" />
-
-            <label>Employee Name</label>
-            <input name="employeeName" value={formData.employeeName} onChange={handleChange} />
-
-            <label>Employee ID</label>
-            <input name="employeeId" value={formData.employeeId} onChange={handleChange} />
-
-            <label>Joining Date</label>
-            <input name="joiningDate" value={formData.joiningDate} onChange={handleChange} placeholder="DD/MM/YYYY" />
-
-            <label>Last Working Day</label>
-            <input name="lastWorkingDay" value={formData.lastWorkingDay} onChange={handleChange} placeholder="DD/MM/YYYY" />
-
-            <label>Designation</label>
-            <input name="designation" value={formData.designation} onChange={handleChange} />
-
-            <label>Department</label>
-            <input name="department" value={formData.department} onChange={handleChange} />
-
-            <label>Signer Name</label>
-            <input name="signerName" value={formData.signerName} onChange={handleChange} />
-
-            <label>Signer Designation</label>
-            <input name="signerDesignation" value={formData.signerDesignation} onChange={handleChange} />
-
-            <label>Signer Date</label>
-            <input name="signerDate" value={formData.signerDate} onChange={handleChange} placeholder="DD/MM/YYYY" />
-          </div>
+      {/* Form Sidebar */}
+      <div className="admin-sidebar-form no-print">
+        <div className="text-center mb-3 py-2" style={{ background: 'linear-gradient(135deg, #1e293b 0%, #0f172a 100%)', borderRadius: '8px', border: '1px solid #334155' }}>
+          <h5 className="text-white fw-bold m-0" style={{ fontSize: '13px' }}>
+            <i className="fas fa-certificate text-primary me-2"></i>অভিজ্ঞতা সনদপত্র জেনারেটর
+          </h5>
         </div>
 
-        <div className="d-flex gap-2 mt-2 save-controls">
-          <button className="btn btn-primary btn-sm flex-fill" onClick={() => window.print()}>Print / Save PDF</button>
-          <button className="btn btn-outline-light btn-sm flex-fill" onClick={handleReset}>Reset</button>
+        <button className="btn btn-primary w-100 fw-bold mb-2 shadow-sm" onClick={() => window.print()}>
+          <i className="fas fa-print me-2"></i>প্রিন্ট / PDF সেভ করুন
+        </button>
+        <button className="btn btn-outline-light w-100 fw-bold mb-3 shadow-sm" onClick={handleReset} style={{ fontSize: '12px' }}>
+          <i className="fas fa-undo me-2"></i>রিসেট করুন
+        </button>
+
+        <div className="sec">
+          <div className="sec-title">সনদপত্র তথ্য (Certificate Info)</div>
+          <div className="sec-body">
+            <label>রেফারেন্স নং (Ref No)</label>
+            <input name="refNo" value={formData.refNo} onChange={handleChange} />
+
+            <label>ইস্যুর তারিখ (Date)</label>
+            <input name="date" value={formData.date} onChange={handleChange} />
+
+            <label>সনদ নং (Certificate No)</label>
+            <input name="certificateNo" value={formData.certificateNo} onChange={handleChange} />
+
+            <label>সনদের তারিখ (Certificate Date)</label>
+            <input name="certificateDate" value={formData.certificateDate} onChange={handleChange} placeholder="DD/MM/YYYY" />
+
+            <label>কর্মী আইডি (Employee ID)</label>
+            <input name="employeeId" value={formData.employeeId} onChange={handleChange} placeholder="SN-1004" />
+
+            <label>কর্মচারীর নাম (Employee Name)</label>
+            <input name="employeeName" value={formData.employeeName} onChange={handleChange} placeholder="জনাব ..." />
+
+            <label>পদবী (Designation)</label>
+            <input name="designation" value={formData.designation} onChange={handleChange} placeholder="Senior Network Engineer" />
+
+            <label>বিভাগ (Department)</label>
+            <input name="department" value={formData.department} onChange={handleChange} placeholder="Network Operations" />
+
+            <label>যোগদানের তারিখ (Joining Date)</label>
+            <input name="joiningDate" value={formData.joiningDate} onChange={handleChange} placeholder="01/01/2022" />
+
+            <label>শেষ কর্মদিবস (Last Working Day)</label>
+            <input name="lastWorkingDay" value={formData.lastWorkingDay} onChange={handleChange} placeholder="31/12/2024" />
+
+            <label>স্বাক্ষরকারীর নাম (Signer Name)</label>
+            <input name="signerName" value={formData.signerName} onChange={handleChange} />
+
+            <label>স্বাক্ষরকারীর পদবী (Signer Designation)</label>
+            <input name="signerDesignation" value={formData.signerDesignation} onChange={handleChange} />
+          </div>
         </div>
       </div>
 
+      {/* Preview Pane */}
       <div className="preview-pane">
         <div className="letter-page">
+          {/* Watermark Logo */}
+          <BrandLogo
+            alt="watermark"
+            style={{
+              position: 'absolute',
+              top: '50%',
+              left: '50%',
+              transform: 'translate(-50%, -50%)',
+              width: '450px',
+              opacity: '0.04',
+              zIndex: 0,
+              pointerEvents: 'none',
+            }}
+          />
+
           <div className="header-bar">
-            <div className="brand-box">
-              Speed Net<br />
-              <span style={{ fontSize: '12px', fontWeight: 700, color: '#334155' }}>Internet Service Provider</span>
+            <div>
+              <BrandLogo alt="Speed Net Logo" style={{ height: '70px', width: 'auto', objectFit: 'contain' }} />
+              <div style={{ fontWeight: 800, fontSize: '20px', color: '#1e293b', marginTop: '4px' }}>স্পিড নেট খুলনা</div>
+              <div style={{ fontSize: '12px', fontWeight: 600, color: '#64748b' }}>ইন্টারনেট সার্ভিস প্রোভাইডার</div>
             </div>
-            <div className="ref-block">
-              <strong>রেফারেন্স নং:</strong> {formData.refNo || 'SN/HR/INC/2026/042'}<br />
-              <strong>তারিখ:</strong> {formatBanglaDate(formData.date)}
+            <div style={{ textAlign: 'right', fontSize: '13px', color: '#475569', lineHeight: 1.8 }}>
+              <div><strong>সূত্র:</strong> {formData.refNo}</div>
+              <div><strong>তারিখ:</strong> {formatBanglaDate(formData.date)}</div>
             </div>
           </div>
 
-          <div className="title-main">প্রত্যয়নপত্র</div>
-          <div className="title-sub">(Experience Certificate)</div>
+          <div className="title-main">অভিজ্ঞতা সনদপত্র</div>
+          <div className="title-sub">EXPERIENCE CERTIFICATE</div>
 
-          <div style={{ marginTop: '10px', fontWeight: 700, fontSize: '12px' }}>
-            <strong>সনদ নং:</strong> {formData.certificateNo || 'SN/HR/EC/_______/20__'}
-          </div>
-          <div style={{ fontWeight: 700, fontSize: '12px', marginTop: '2px' }}>
-            <strong>তারিখ:</strong> {formData.certificateDate || '____ / ____ / ______'}
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '12px', padding: '10px 14px', background: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '13px' }}>
+            <div><strong>সনদ নং:</strong> {formData.certificateNo}</div>
+            <div><strong>তারিখ:</strong> {formatBanglaDate(formData.certificateDate)}</div>
           </div>
 
           <div className="content">
             <p>
               এতদ্বারা প্রত্যয়ন করা যাচ্ছে যে, <strong>{formData.employeeName || 'জনাব/জনাবা [কর্মচারীর নাম]'}</strong>, কর্মী আইডি{' '}
-              <strong>{formData.employeeId || '[Employee ID]'}</strong>,{' '}
-              <strong>{formData.joiningDate || '[যোগদানের তারিখ]'}</strong> থেকে{' '}
-              <strong>{formData.lastWorkingDay || '[শেষ কর্মদিবস]'}</strong> পর্যন্ত{' '}
-              <strong>স্পিড নেট (Speed Net)</strong>-এ{' '}
+              <strong>{formData.employeeId || '[Employee ID]'}</strong>, গত{' '}
+              <strong>{formData.joiningDate || '[যোগদানের তারিখ]'}</strong> হতে{' '}
+              <strong>{formData.lastWorkingDay || '[শেষ কর্মদিবস]'}</strong> তারিখ পর্যন্ত{' '}
+              <strong>স্পিড নেট খুলনা (Speed Net Khulna)</strong>-এ{' '}
               <strong>{formData.designation || '[পদবী]'}</strong> হিসেবে{' '}
-              <strong>{formData.department || '[বিভাগের নাম]'}</strong> বিভাগে সততা, নিষ্ঠা ও পেশাদারিত্বের সঙ্গে কর্মরত ছিলেন।
+              <strong>{formData.department || '[বিভাগের নাম]'}</strong> বিভাগে সততা, নিষ্ঠা ও পেশাদারিত্বের সঙ্গে সফলভাবে কর্মরত ছিলেন।
             </p>
 
             <p>
-              কর্মকালীন সময়ে তিনি প্রতিষ্ঠানের নীতিমালা ও বিধি-বিধান যথাযথভাবে অনুসরণ করে অর্পিত দায়িত্ব দক্ষতা ও আন্তরিকতার সঙ্গে পালন করেছেন। সহকর্মীদের সঙ্গে সমন্বয়, দায়িত্বশীলতা, সময়ানুবর্তিতা এবং কর্মদক্ষতার মাধ্যমে তিনি প্রতিষ্ঠানের কার্যক্রমে ইতিবাচক অবদান রেখেছেন।
+              কর্মকালীন সময়ে তিনি প্রতিষ্ঠানের নীতিমালা ও নির্দেশিকা যথাযথভাবে অনুসরণ করে অর্পিত দায়িত্ব অত্যন্ত দক্ষতা ও আন্তরিকতার সঙ্গে পালন করেছেন। সহকর্মীদের সঙ্গে সমন্বয়, সময়ানুবর্তিতা এবং কর্মদক্ষতার মাধ্যমে তিনি প্রতিষ্ঠানের অগ্রযাত্রায় ইতিবাচক অবদান রেখেছেন।
             </p>
 
             <p>
-              চাকরি শেষে তিনি প্রতিষ্ঠানের নির্ধারিত সকল দায়িত্ব যথাযথভাবে হস্তান্তর করেছেন এবং সংশ্লিষ্ট বিভাগসমূহ থেকে প্রয়োজনীয় ক্লিয়ারেন্স গ্রহণ করেছেন। প্রতিষ্ঠানের রেকর্ড অনুযায়ী তার বিরুদ্ধে কোনো প্রকার আর্থিক, প্রশাসনিক বা অন্যান্য বকেয়া দায় নেই।
+              চাকরি শেষে তিনি প্রতিষ্ঠানের নির্ধারিত সকল দায়িত্ব যথাযথভাবে হস্তান্তর করেছেন এবং সংশ্লিষ্ট বিভাগসমূহ থেকে প্রয়োজনীয় ক্লিয়ারেন্স গ্রহণ করেছেন। প্রতিষ্ঠানের রেকর্ড অনুযায়ী তার নিকট কোনো প্রকার আর্থিক বা প্রশাসনিক বকেয়া পাওনা নেই।
             </p>
 
             <p>
-              আমরা তাঁর কর্মদক্ষতা ও অবদানের জন্য আন্তরিক কৃতজ্ঞতা প্রকাশ করছি এবং তাঁর ভবিষ্যৎ কর্মজীবনের সর্বাঙ্গীণ সফলতা, সমৃদ্ধি ও উজ্জ্বল ভবিষ্যৎ কামনা করছি।
-            </p>
-
-            <p>
-              তার আবেদনের প্রেক্ষিতে এই অভিজ্ঞতা সনদ প্রদান করা হলো।
+              আমরা তাঁর কর্মদক্ষতা ও অবদানের জন্য আন্তরিক ধন্যবাদ জানাচ্ছি এবং তাঁর ভবিষ্যৎ কর্মজীবনের সর্বাঙ্গীণ সাফল্য ও সমৃদ্ধি কামনা করছি।
             </p>
           </div>
 
           <div className="signature-box">
             <div className="sig-line"></div>
-            <div style={{ fontWeight: 700 }}>কর্তৃপক্ষের স্বাক্ষর ও সিল</div>
-            <div style={{ fontStyle: 'italic', fontWeight: 600, marginTop: '4px' }}>Authorized Signatory &amp; Company Seal</div>
-            <div style={{ marginTop: '18px', fontWeight: 700 }}>নাম: {formData.signerName || '_______________________'}</div>
-            <div style={{ marginTop: '6px', fontWeight: 700 }}>পদবী: {formData.signerDesignation || '_____________________'}</div>
-            <div style={{ marginTop: '6px', fontWeight: 700 }}>তারিখ: {formatBanglaDate(formData.signerDate)}</div>
+            <div style={{ fontWeight: 700, fontSize: '14px', color: '#0f172a' }}>{formData.signerName}</div>
+            <div style={{ fontSize: '12px', color: '#475569' }}>{formData.signerDesignation}</div>
+            <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>স্পিড নেট খুলনা</div>
           </div>
 
           <div className="bottom-text">
-            বিনীত,<br />
-            Speed Net | 83/3 গগন বাবু রোড, খুলনা | info@speednetkhulna.com | SN-HR-NOC-v1.0
+            Speed Net Khulna | Head Office: Notun Bazar, Khulna | Email: info@speednetkhulna.com | Web: www.speednetkhulna.com
           </div>
         </div>
       </div>
