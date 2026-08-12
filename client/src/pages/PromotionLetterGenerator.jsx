@@ -1,7 +1,15 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import moment from 'moment';
+import BrandLogo from '../components/BrandLogo';
 
 const PromotionLetterGenerator = () => {
+  const user = useMemo(() => {
+    try {
+      return JSON.parse(localStorage.getItem('user') || '{}');
+    } catch {
+      return {};
+    }
+  }, []);
   const [formData, setFormData] = useState({
     refNo: 'SN/HR/PRO/2026/042',
     issueDate: '27/07/2026',
@@ -77,6 +85,7 @@ const PromotionLetterGenerator = () => {
   return (
     <div className="appointment-generator-wrapper d-flex" style={{ minHeight: 'calc(100vh - 70px)', background: '#f4f6f9' }}>
       <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap');
         .admin-sidebar-form {
           width: 380px;
           min-width: 320px;
@@ -85,7 +94,7 @@ const PromotionLetterGenerator = () => {
           padding: 16px;
           overflow-y: auto;
           max-height: calc(100vh - 70px);
-          border-right: 3px solid #c0392b;
+          border-right: 3px solid #f59e0b;
         }
         .admin-sidebar-form .sec {
           background: rgba(22, 45, 80, 0.6);
@@ -99,7 +108,7 @@ const PromotionLetterGenerator = () => {
           padding: 8px 12px;
           font-size: 11px;
           font-weight: 700;
-          color: #3498db;
+          color: #fbbf24;
           text-transform: uppercase;
           border-bottom: 1px solid #2a4a7a;
         }
@@ -134,16 +143,12 @@ const PromotionLetterGenerator = () => {
           overflow: auto;
         }
         .letter-page {
-          width: 100%;
-          max-width: 900px;
-          min-height: 1200px;
-          margin: 0 auto;
-          background: #fff;
-          color: #111;
-          box-shadow: 0 12px 40px rgba(15, 23, 42, 0.12);
-          padding: 30px 38px 28px;
-          border: 1px solid #dfe7f0;
-          font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+          width: 210mm; min-height: 297mm; margin: 0 auto;
+          background: #fff; color: #1e293b;
+          box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+          padding: 16mm 20mm; box-sizing: border-box;
+          font-family: 'Hind Siliguri', 'Inter', sans-serif;
+          position: relative; display: flex; flex-direction: column;
         }
         .brand {
           text-align: center;
@@ -211,7 +216,7 @@ const PromotionLetterGenerator = () => {
           gap: 4px;
           padding: 8px 10px;
           border: 1px solid #dfe7f0;
-          background: #f8fafc;
+          background: #fffbeb;
         }
         .salary-table {
           width: 100%;
@@ -249,20 +254,27 @@ const PromotionLetterGenerator = () => {
           color: #334155;
         }
         @media print {
-          body { background: white; }
-          .admin-sidebar-form, .btn, .save-controls, .topbar, .layout-shell { display: none !important; }
-          .preview-pane { padding: 0; }
-          .letter-page {
-            box-shadow: none;
-            border: none;
-            max-width: none;
-            min-height: auto;
-            margin: 0;
-          }
+          body { background: white !important; padding: 0 !important; }
+          .admin-sidebar-form, .no-print { display: none !important; }
+          .preview-pane { padding: 0 !important; background: transparent !important; }
+          .letter-page { box-shadow: none !important; border: none !important; width: 100% !important; margin: 0 !important; padding: 10mm 14mm !important; }
+          @page { size: A4 portrait; margin: 8mm; }
+          * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         }
       `}</style>
 
-      <div className="admin-sidebar-form">
+      <div className="admin-sidebar-form no-print">
+        <div className="text-center mb-3 py-2" style={{ background: 'linear-gradient(135deg, #78350f 0%, #451a03 100%)', borderRadius: '8px', border: '1px solid #f59e0b' }}>
+          <h5 className="text-white fw-bold m-0" style={{ fontSize: '13px' }}>
+            <i className="fas fa-award me-2" style={{ color: '#fbbf24' }}></i>পদোন্নতি পত্র জেনারেটর
+          </h5>
+        </div>
+        <button className="btn w-100 fw-bold mb-2 shadow-sm" style={{ background: '#f59e0b', color: '#1c1917' }} onClick={() => window.print()}>
+          <i className="fas fa-print me-2"></i>প্রিন্ট / PDF সেভ করুন
+        </button>
+        <button className="btn btn-outline-light w-100 fw-bold mb-3 shadow-sm" onClick={handleReset} style={{ fontSize: '12px' }}>
+          <i className="fas fa-undo me-2"></i>রিসেট
+        </button>
         <div className="sec">
           <div className="sec-title">Promotion Letter</div>
           <div className="sec-body">
@@ -337,25 +349,23 @@ const PromotionLetterGenerator = () => {
           </div>
         </div>
 
-        <div className="d-flex gap-2 mt-2 save-controls">
-          <button className="btn btn-primary btn-sm flex-fill" onClick={() => window.print()}>Print / Save PDF</button>
-          <button className="btn btn-outline-light btn-sm flex-fill" onClick={handleReset}>Reset</button>
         </div>
       </div>
 
       <div className="preview-pane">
         <div className="letter-page">
-          <div className="brand">Speed Net</div>
-          <div className="brand-sub">ISP Khulna | স্পিড নেট - ইন্টারনেট সার্ভিস প্রোভাইডার</div>
-          <div className="address">৮৩/৩, গগন বাবু রোড, খুলনা। প্রথম ও দ্বিতীয় তলা। | ইমেইল: info@speednetkhulna.com | ওয়েব: www.speednetkhulna.com</div>
-
-          <div className="title-main">পদোন্নতি পত্র</div>
-          <div className="title-sub">PROMOTION LETTER</div>
-
-          <div className="ref-bar">
-            <div><strong>রেফারেন্স নং:</strong> {formData.refNo}</div>
-            <div><strong>তারিখ:</strong> {formatBanglaDate(formData.issueDate)}</div>
+          <BrandLogo alt="watermark" style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', width: '420px', opacity: '0.04', zIndex: 0, pointerEvents: 'none' }} />
+          <div style={{ position: 'relative', zIndex: 1 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2px solid #f59e0b', paddingBottom: '14px', marginBottom: '16px' }}>
+            <BrandLogo alt="Logo" style={{ height: '60px', width: 'auto', objectFit: 'contain' }} />
+            <div style={{ textAlign: 'right', fontSize: '13px', color: '#475569', lineHeight: 1.8 }}>
+              <div><strong>সূত্র:</strong> {formData.refNo}</div>
+              <div><strong>তারিখ:</strong> {formatBanglaDate(formData.issueDate)}</div>
+            </div>
           </div>
+
+          <div className="title-main" style={{ color: '#78350f', fontFamily: "'Hind Siliguri',sans-serif" }}>পদোন্নতি পত্র</div>
+          <div className="title-sub" style={{ color: '#d97706', letterSpacing: '1px' }}>PROMOTION LETTER</div>
 
           <div className="content">
             <p style={{ margin: '0 0 10px' }}><strong>বিষয়:</strong> পদোন্নতি সংক্রান্ত অফার লেটার (Promotion Letter) — গোপনীয়</p>
@@ -457,13 +467,15 @@ const PromotionLetterGenerator = () => {
               </div>
             </div>
 
+            </div>
             <div className="bottom-note">
-              <p style={{ margin: '0 0 8px' }}><strong>⚠</strong> এই বেতন বৃদ্ধি পত্রটি বাংলাদেশ শ্রম আইন ২০০৬ (সংশোধনী ২০১৩, ২০১৮) এবং কোম্পানির এইচআর নীতি অনুযায়ী প্রস্তুতকৃত। উভয় পক্ষের স্বাক্ষর সাপেক্ষে এটি কার্যকর হবে।</p>
+              <p style={{ margin: '0 0 8px' }}><strong>⚠</strong> এই পদোন্নতি পত্রটি বাংলাদেশ শ্রম আইন ২০০৬ (সংশোধনী ২০১৩, ২০১৮) এবং কোম্পানির এইচআর নীতি অনুযায়ী প্রস্তুতকৃত। উভয় পক্ষের স্বাক্ষর সাপেক্ষে এটি কার্যকর হবে।</p>
               <p style={{ margin: '0 0 4px' }}><strong>✦ গ্রহণের তারিখ:</strong> {formData.agreementDate || '________________'}</p>
               <p style={{ margin: '0 0 4px' }}><strong>✦ ফাইল নং:</strong> {formData.fileNo || '________________'}</p>
               <p style={{ margin: '0 0 4px' }}><strong>✦ ইএইচআর আইডি:</strong> {formData.ehrId || '________________'}</p>
               <p style={{ margin: '0' }}><strong>✦ এইচআর অনুমোদন:</strong> {formData.hrApproval || '________________'}</p>
             </div>
+          </div>
           </div>
         </div>
       </div>

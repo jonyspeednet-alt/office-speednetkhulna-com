@@ -1,20 +1,13 @@
 import React, { useState, useMemo } from 'react';
 import moment from 'moment';
+import BrandLogo from '../components/BrandLogo';
 
 const MonthlyAllEmployeeMeetingForm = () => {
-  const user = useMemo(() => {
-    try {
-      return JSON.parse(localStorage.getItem('user') || '{}');
-    } catch {
-      return {};
-    }
-  }, []);
-
   const [formData, setFormData] = useState({
     meetingDate: moment().format('DD/MM/YYYY'),
     meetingTime: '10:30 AM',
-    venue: 'Speed Net Office Conference Room',
-    chairperson: 'Managing Director / CEO / HR Head',
+    venue: 'স্পিড নেট অফিস, সম্মেলন কক্ষ',
+    chairperson: 'ব্যবস্থাপনা পরিচালক / HR প্রধান',
     agenda: '',
     perfSummary: '',
     challenges: '',
@@ -33,8 +26,8 @@ const MonthlyAllEmployeeMeetingForm = () => {
     setFormData({
       meetingDate: moment().format('DD/MM/YYYY'),
       meetingTime: '10:30 AM',
-      venue: 'Speed Net Office Conference Room',
-      chairperson: 'Managing Director / CEO / HR Head',
+      venue: 'স্পিড নেট অফিস, সম্মেলন কক্ষ',
+      chairperson: 'ব্যবস্থাপনা পরিচালক / HR প্রধান',
       agenda: '',
       perfSummary: '',
       challenges: '',
@@ -45,254 +38,138 @@ const MonthlyAllEmployeeMeetingForm = () => {
     });
   };
 
+  const Section = ({ num, title, content, placeholder }) => (
+    <div style={{ marginTop: '18px' }}>
+      <div style={{ fontWeight: 800, fontSize: '14px', color: '#1e293b', marginBottom: '8px', borderLeft: '3px solid #3b82f6', paddingLeft: '10px' }}>
+        {num}. {title}
+      </div>
+      <div style={{ border: '1px solid #e2e8f0', minHeight: '80px', padding: '10px 12px', fontSize: '14px', lineHeight: 1.85, whiteSpace: 'pre-wrap', color: '#334155', borderRadius: '4px' }}>
+        {content || placeholder}
+      </div>
+    </div>
+  );
+
   return (
     <div className="appointment-generator-wrapper d-flex" style={{ minHeight: 'calc(100vh - 70px)', background: '#f4f6f9' }}>
       <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap');
         .admin-sidebar-form {
-          width: 380px;
-          min-width: 320px;
-          background: #0d1f3c;
-          color: #e0e8f5;
-          padding: 16px;
-          overflow-y: auto;
-          max-height: calc(100vh - 70px);
-          border-right: 3px solid #c0392b;
+          width: 380px; min-width: 320px; background: #0d1f3c; color: #e0e8f5;
+          padding: 16px; overflow-y: auto; max-height: calc(100vh - 70px);
+          border-right: 3px solid #3b82f6;
         }
-        .admin-sidebar-form .sec {
-          background: rgba(22, 45, 80, 0.6);
-          border: 1px solid #2a4a7a;
-          border-radius: 8px;
-          margin-bottom: 14px;
-          overflow: hidden;
-        }
-        .admin-sidebar-form .sec-title {
-          background: #162d50;
-          padding: 8px 12px;
-          font-size: 11px;
-          font-weight: 700;
-          color: #3498db;
-          text-transform: uppercase;
-          border-bottom: 1px solid #2a4a7a;
-        }
-        .admin-sidebar-form .sec-body {
-          padding: 10px;
-        }
-        .admin-sidebar-form label {
-          font-size: 10px;
-          color: #8ab0d8;
-          text-transform: uppercase;
-          font-weight: 600;
-          margin-bottom: 4px;
-          display: block;
-        }
-        .admin-sidebar-form input, .admin-sidebar-form textarea, .admin-sidebar-form select {
-          width: 100%;
-          background: #162d50;
-          border: 1px solid #2a4a7a;
-          border-radius: 4px;
-          color: #fff;
-          padding: 6px 10px;
-          font-size: 12px;
-          margin-bottom: 8px;
-        }
-        .admin-sidebar-form input:focus, .admin-sidebar-form textarea:focus, .admin-sidebar-form select:focus {
-          border-color: #3498db;
-          outline: none;
-        }
-        .preview-pane {
-          flex: 1;
-          padding: 24px;
-          overflow: auto;
-        }
+        .admin-sidebar-form .sec { background: rgba(22,45,80,0.6); border: 1px solid #2a4a7a; border-radius: 8px; margin-bottom: 14px; overflow: hidden; }
+        .admin-sidebar-form .sec-title { background: #162d50; padding: 8px 12px; font-size: 11px; font-weight: 700; color: #60a5fa; text-transform: uppercase; border-bottom: 1px solid #2a4a7a; }
+        .admin-sidebar-form .sec-body { padding: 10px; }
+        .admin-sidebar-form label { font-size: 10px; color: #8ab0d8; text-transform: uppercase; font-weight: 600; margin-bottom: 4px; display: block; }
+        .admin-sidebar-form input, .admin-sidebar-form textarea { width: 100%; background: #162d50; border: 1px solid #2a4a7a; border-radius: 4px; color: #fff; padding: 6px 10px; font-size: 12px; margin-bottom: 8px; resize: vertical; }
+        .preview-pane { flex: 1; padding: 24px; overflow-y: auto; background: #e2e8f0; }
         .letter-page {
-          width: 100%;
-          max-width: 900px;
-          min-height: 1200px;
-          margin: 0 auto;
-          background: #fff;
-          color: #111;
-          box-shadow: 0 12px 40px rgba(15, 23, 42, 0.12);
-          padding: 30px 36px 28px;
-          border: 1px solid #dfe7f0;
-          font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-        }
-        .brand {
-          text-align: center;
-          font-size: 18px;
-          font-weight: 800;
-          line-height: 1.3;
-          margin-bottom: 10px;
-        }
-        .title-main {
-          text-align: center;
-          font-size: 24px;
-          font-weight: 800;
-          margin: 16px 0 8px;
-        }
-        .title-sub {
-          text-align: center;
-          font-size: 13px;
-          font-weight: 700;
-          margin-bottom: 16px;
-        }
-        .meta {
-          font-size: 12px;
-          line-height: 1.9;
-          margin-bottom: 18px;
-          display: grid;
-          grid-template-columns: repeat(2, minmax(220px, 1fr));
-          gap: 6px 18px;
-        }
-        .objective-box {
-          margin-top: 12px;
-          padding: 12px 14px;
-          background: #f8fafc;
-          border: 1px solid #e2e8f0;
-          border-radius: 8px;
-        }
-        .section {
-          margin-top: 18px;
-        }
-        .section h3 {
-          font-size: 13px;
-          font-weight: 800;
-          margin: 0 0 8px;
-          color: #0f172a;
-        }
-        .list-box {
-          border: 1px solid #111;
-          min-height: 80px;
-          padding: 8px 10px;
-          font-size: 12px;
-          line-height: 1.8;
-          white-space: pre-wrap;
-        }
-        .summary-grid {
-          display: grid;
-          grid-template-columns: repeat(2, minmax(220px, 1fr));
-          gap: 14px 20px;
-          margin-top: 8px;
-        }
-        .small-note {
-          margin-top: 16px;
-          font-size: 11px;
-          color: #334155;
-          font-weight: 600;
+          width: 210mm; min-height: 297mm; margin: 0 auto; background: #ffffff;
+          box-shadow: 0 10px 30px rgba(0,0,0,0.1); padding: 16mm 20mm; box-sizing: border-box;
+          font-family: 'Hind Siliguri', 'Inter', sans-serif; color: #1e293b;
+          position: relative; display: flex; flex-direction: column;
         }
         @media print {
-          body { background: white; }
-          .admin-sidebar-form, .btn, .save-controls, .topbar, .layout-shell { display: none !important; }
-          .preview-pane { padding: 0; }
-          .letter-page {
-            box-shadow: none;
-            border: none;
-            max-width: none;
-            min-height: auto;
-            margin: 0;
-          }
+          body { background: white !important; padding: 0 !important; }
+          .admin-sidebar-form, .no-print { display: none !important; }
+          .preview-pane { padding: 0 !important; background: transparent !important; }
+          .letter-page { box-shadow: none !important; border: none !important; width: 100% !important; margin: 0 !important; padding: 10mm !important; }
+          @page { size: A4 portrait; margin: 8mm; }
+          * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         }
       `}</style>
 
-      <div className="admin-sidebar-form">
-        <div className="sec">
-          <div className="sec-title">Monthly All-Employee Meeting</div>
-          <div className="sec-body">
-            <label>Meeting Date</label>
-            <input name="meetingDate" value={formData.meetingDate} onChange={handleChange} />
-
-            <label>Meeting Time</label>
-            <input name="meetingTime" value={formData.meetingTime} onChange={handleChange} />
-
-            <label>Venue</label>
-            <input name="venue" value={formData.venue} onChange={handleChange} />
-
-            <label>Chairperson</label>
-            <input name="chairperson" value={formData.chairperson} onChange={handleChange} />
-
-            <label>Meeting Agenda</label>
-            <textarea name="agenda" value={formData.agenda} onChange={handleChange} rows={5} />
-
-            <label>Performance Summary</label>
-            <textarea name="perfSummary" value={formData.perfSummary} onChange={handleChange} rows={5} />
-
-            <label>Challenges / Issues</label>
-            <textarea name="challenges" value={formData.challenges} onChange={handleChange} rows={5} />
-
-            <label>Next Month Plan</label>
-            <textarea name="nextPlan" value={formData.nextPlan} onChange={handleChange} rows={5} />
-
-            <label>Recognition / Appreciation</label>
-            <textarea name="recognition" value={formData.recognition} onChange={handleChange} rows={5} />
-
-            <label>Questions / Suggestions</label>
-            <textarea name="qna" value={formData.qna} onChange={handleChange} rows={5} />
-
-            <label>Next Meeting</label>
-            <input name="nextMeeting" value={formData.nextMeeting} onChange={handleChange} />
-          </div>
+      {/* Sidebar */}
+      <div className="admin-sidebar-form no-print">
+        <div className="text-center mb-3 py-2" style={{ background: 'linear-gradient(135deg, #1e3a8a 0%, #172554 100%)', borderRadius: '8px', border: '1px solid #3b82f6' }}>
+          <h5 className="text-white fw-bold m-0" style={{ fontSize: '13px' }}>
+            <i className="fas fa-users text-primary me-2"></i>মাসিক মিটিং ফর্ম
+          </h5>
         </div>
-
-        <div className="d-flex gap-2 mt-2 save-controls">
-          <button className="btn btn-primary btn-sm flex-fill" onClick={() => window.print()}>Print / Save PDF</button>
-          <button className="btn btn-outline-light btn-sm flex-fill" onClick={handleReset}>Reset</button>
+        <button className="btn btn-primary w-100 fw-bold mb-2 shadow-sm" onClick={() => window.print()}>
+          <i className="fas fa-print me-2"></i>প্রিন্ট / PDF সেভ করুন
+        </button>
+        <button className="btn btn-outline-light w-100 fw-bold mb-3 shadow-sm" onClick={handleReset} style={{ fontSize: '12px' }}>
+          <i className="fas fa-undo me-2"></i>রিসেট
+        </button>
+        <div className="sec">
+          <div className="sec-title">মিটিং তথ্য</div>
+          <div className="sec-body">
+            <label>মিটিংয়ের তারিখ</label>
+            <input name="meetingDate" value={formData.meetingDate} onChange={handleChange} />
+            <label>সময়</label>
+            <input name="meetingTime" value={formData.meetingTime} onChange={handleChange} />
+            <label>স্থান / ভেন্যু</label>
+            <input name="venue" value={formData.venue} onChange={handleChange} />
+            <label>সভাপতি / Chairperson</label>
+            <input name="chairperson" value={formData.chairperson} onChange={handleChange} />
+            <label>১. উদ্বোধন ও আলোচ্যসূচি</label>
+            <textarea name="agenda" value={formData.agenda} onChange={handleChange} rows={4} placeholder="উদ্বোধনী বার্তা, নতুন কর্মীদের পরিচয়..." />
+            <label>২. বিভাগীয় পারফরম্যান্স আপডেট</label>
+            <textarea name="perfSummary" value={formData.perfSummary} onChange={handleChange} rows={4} placeholder="সেলস, NOC, অ্যাকাউন্টস আপডেট..." />
+            <label>৩. সমস্যা ও চ্যালেঞ্জ</label>
+            <textarea name="challenges" value={formData.challenges} onChange={handleChange} rows={4} />
+            <label>৪. পরবর্তী মাসের পরিকল্পনা</label>
+            <textarea name="nextPlan" value={formData.nextPlan} onChange={handleChange} rows={4} />
+            <label>৫. স্বীকৃতি ও পুরস্কার</label>
+            <textarea name="recognition" value={formData.recognition} onChange={handleChange} rows={3} />
+            <label>৬. প্রশ্নোত্তর ও পরামর্শ</label>
+            <textarea name="qna" value={formData.qna} onChange={handleChange} rows={3} />
+            <label>পরবর্তী মিটিং</label>
+            <input name="nextMeeting" value={formData.nextMeeting} onChange={handleChange} placeholder="তারিখ ও সময়" />
+          </div>
         </div>
       </div>
 
+      {/* Preview */}
       <div className="preview-pane">
         <div className="letter-page">
-          <div className="brand">Speed Net ISP | Khulna</div>
-          <div className="title-main">Monthly All-Employee Meeting</div>
-          <div className="title-sub">(Professional Monthly Team Coordination &amp; Performance Review Meeting)</div>
-
-          <div className="meta">
-            <div><strong>Meeting Date:</strong> {formData.meetingDate || '________________'}</div>
-            <div><strong>Time:</strong> {formData.meetingTime || '________________'}</div>
-            <div><strong>Venue:</strong> {formData.venue || '________________'}</div>
-            <div><strong>Chairperson:</strong> {formData.chairperson || '________________'}</div>
-          </div>
-
-          <div className="objective-box">
-            <strong>Objectives:</strong>
-            <div style={{ marginTop: '8px', lineHeight: 1.8, fontSize: '12px' }}>
-              1. Improve communication and inter-department coordination.<br />
-              2. Review previous month performance and set next month targets.<br />
-              3. Identify challenges and ensure solution ownership.<br />
-              4. Recognize employee efforts and improve team morale.
+          <BrandLogo alt="watermark" style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', width: '420px', opacity: '0.04', zIndex: 0, pointerEvents: 'none' }} />
+          <div style={{ position: 'relative', zIndex: 1, display: 'flex', flexDirection: 'column', height: '100%' }}>
+            {/* Header */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2px solid #3b82f6', paddingBottom: '14px', marginBottom: '14px' }}>
+              <BrandLogo alt="Logo" style={{ height: '60px', width: 'auto', objectFit: 'contain' }} />
+              <div style={{ textAlign: 'right', fontSize: '13px', color: '#475569', lineHeight: 1.8 }}>
+                <div><strong>স্পিড নেট খুলনা</strong></div>
+                <div>ইন্টারনেট সার্ভিস প্রোভাইডার</div>
+              </div>
             </div>
-          </div>
 
-          <div className="section">
-            <h3>1. Intro &amp; Greeting (5–10 minutes)</h3>
-            <div className="list-box">{formData.agenda || '• Warm welcome and opening remarks\n• Introduction of new employees\n• Brief agenda and key message of the meeting'}</div>
-          </div>
+            <div style={{ textAlign: 'center', fontSize: '24px', fontWeight: 800, color: '#1e293b' }}>মাসিক সর্বকর্মী সভা</div>
+            <div style={{ textAlign: 'center', fontSize: '12px', fontWeight: 700, color: '#3b82f6', textTransform: 'uppercase', letterSpacing: '1.5px', marginBottom: '14px' }}>
+              Monthly All-Employee Meeting — Team Coordination & Performance Review
+            </div>
 
-          <div className="section">
-            <h3>2. Departmental &amp; Performance Update (20–25 minutes)</h3>
-            <div className="list-box">{formData.perfSummary || '• Sales, BDM & Marketing: new client updates, sales target vs achievement, campaign status\n• NOC / Technical Support: network status, downtime history, maintenance updates\n• Accounts & Billing: billing status, collection summary, budget updates\n• Admin & HR: office management, inventory, new policies\n• Customer Care: complaints, issue resolution, CSAT score'}</div>
-          </div>
+            {/* Meta */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px 20px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '12px 14px', fontSize: '14px', marginBottom: '8px' }}>
+              <div><strong>তারিখ:</strong> {formData.meetingDate}</div>
+              <div><strong>সময়:</strong> {formData.meetingTime}</div>
+              <div><strong>স্থান:</strong> {formData.venue}</div>
+              <div><strong>সভাপতি:</strong> {formData.chairperson}</div>
+            </div>
 
-          <div className="section">
-            <h3>3. Problem &amp; Challenge Discussion (15–20 minutes)</h3>
-            <div className="list-box">{formData.challenges || '• Issue / suggestion papers collected from employees\n• Open discussion on key problems\n• Define solutions and assign ownership where required'}</div>
-          </div>
+            {/* Sections */}
+            <Section num="১" title="উদ্বোধন ও আলোচ্যসূচি (৫–১০ মিনিট)" content={formData.agenda}
+              placeholder={'• উদ্বোধনী বার্তা ও শুভেচ্ছা\n• নতুন কর্মীদের পরিচয়\n• মিটিংয়ের মূল বার্তা ও আলোচ্যসূচি সংক্ষেপ'} />
+            <Section num="২" title="বিভাগীয় পারফরম্যান্স আপডেট (২০–২৫ মিনিট)" content={formData.perfSummary}
+              placeholder={'• Sales/BDM: নতুন ক্লায়েন্ট, লক্ষ্য বনাম অর্জন\n• NOC: নেটওয়ার্ক স্ট্যাটাস, ডাউনটাইম\n• Accounts: বিলিং, কালেকশন\n• HR/Admin: নীতিমালা আপডেট'} />
+            <Section num="৩" title="সমস্যা ও চ্যালেঞ্জ (১৫–২০ মিনিট)" content={formData.challenges}
+              placeholder={'• কর্মীদের সমস্যা পর্যালোচনা\n• সমাধানের দায়িত্ব নির্ধারণ'} />
+            <Section num="৪" title="পরবর্তী মাসের পরিকল্পনা (১০ মিনিট)" content={formData.nextPlan}
+              placeholder={'• আগামী মাসের KPI ও লক্ষ্য\n• নতুন প্রকল্প বা নির্দেশনা'} />
+            <Section num="৫" title="স্বীকৃতি ও পুরস্কার (১০ মিনিট)" content={formData.recognition}
+              placeholder={'• মাসের সেরা কর্মী\n• বিশেষ অর্জন স্বীকৃতি'} />
+            <Section num="৬" title="প্রশ্নোত্তর ও সমাপনী (১০ মিনিট)" content={formData.qna}
+              placeholder={'• কর্মীদের প্রশ্ন ও পরামর্শ\n• সমাপনী বক্তব্য'} />
 
-          <div className="section">
-            <h3>4. New Plan &amp; Instructions (10 minutes)</h3>
-            <div className="list-box">{formData.nextPlan || '• Define upcoming month business and operational KPI\n• Announce new projects, campaigns, or policy decisions'}</div>
-          </div>
+            <div style={{ marginTop: '16px', fontSize: '14px', fontWeight: 700 }}>
+              <strong>পরবর্তী মিটিং:</strong> {formData.nextMeeting || '________________'}
+            </div>
 
-          <div className="section">
-            <h3>5. Recognition &amp; Appreciation (10 minutes)</h3>
-            <div className="list-box">{formData.recognition || '• Best Employee of the Month\n• Best Team Performance\n• Certificates, crests, or gifts for recognition\n• Appreciation for extra efforts and achievements'}</div>
-          </div>
-
-          <div className="section">
-            <h3>6. Q&amp;A / Suggestion Box &amp; Closing (10 minutes)</h3>
-            <div className="list-box">{formData.qna || '• Answer remaining questions and selected suggestions\n• Closing remarks from management\n• Announce next meeting date and time'}</div>
-          </div>
-
-          <div className="small-note">
-            <strong>Next Meeting:</strong> {formData.nextMeeting || '________________'}
+            <div style={{ marginTop: 'auto', paddingTop: '16px', textAlign: 'center', fontSize: '11px', color: '#94a3b8', borderTop: '1px solid #e2e8f0' }}>
+              Speed Net Khulna | info@speednetkhulna.com | www.speednetkhulna.com
+            </div>
           </div>
         </div>
       </div>
