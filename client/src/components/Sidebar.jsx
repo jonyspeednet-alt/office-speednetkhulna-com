@@ -18,6 +18,15 @@ const Sidebar = () => {
   });
   const [searchQuery, setSearchQuery] = useState('');
   const [openSubMenus, setOpenSubMenus] = useState({});
+  const [collapsedCategories, setCollapsedCategories] = useState(() => {
+    try {
+      const stored = localStorage.getItem('sidebarCollapsedCategories');
+      if (stored) return JSON.parse(stored);
+    } catch {
+      // ignore
+    }
+    return { __default: true };
+  });
   const [showSearch, setShowSearch] = useState(false);
   const [notificationCount, setNotificationCount] = useState(0);
   const [pendingToast, setPendingToast] = useState(null);
@@ -75,6 +84,10 @@ const Sidebar = () => {
   useEffect(() => {
     localStorage.setItem('sidebarCollapsed', isCollapsed);
   }, [isCollapsed]);
+
+  useEffect(() => {
+    localStorage.setItem('sidebarCollapsedCategories', JSON.stringify(collapsedCategories));
+  }, [collapsedCategories]);
 
   useEffect(() => {
     if (showSearch && searchRef.current) {
@@ -211,15 +224,15 @@ const Sidebar = () => {
     );
 
     if (isSuperAdmin && !assetMenuPresent) {
-      if (!normalized.Administration) normalized.Administration = [];
-      normalized.Administration.push({
+      if (!normalized['Work & Assets']) normalized['Work & Assets'] = [];
+      normalized['Work & Assets'].push({
         id: 1013,
         menu_name: 'Asset Management',
         link: '/asset-management',
         icon: 'fa-boxes-stacked',
-        category: 'Administration',
+        category: 'Work & Assets',
         parent_id: null,
-        sort_order: 14,
+        sort_order: 41,
         children: [],
       });
     }
@@ -243,6 +256,15 @@ const Sidebar = () => {
 
   const toggleSubMenu = (id) => {
     setOpenSubMenus((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const toggleCategoryCollapse = (category) => {
+    setCollapsedCategories((prev) => {
+      const next = { ...prev };
+      delete next.__default;
+      next[category] = !next[category];
+      return next;
+    });
   };
 
   const toggleSearch = () => {
@@ -419,12 +441,36 @@ const Sidebar = () => {
             {!isCollapsed && <span>{t('sidebar.dashboard')}</span>}
           </Link>
 
-          {Object.keys((isCollapsed ? menuData : filteredMenuData) || {}).map((category) => (
-            <div key={category}>
-              {!isCollapsed && <div className="nav-label">{category}</div>}
-              {(isCollapsed ? menuData[category] : filteredMenuData[category]).map((menu) => renderSideLink(menu))}
-            </div>
-          ))}
+          {Object.keys((isCollapsed ? menuData : filteredMenuData) || {}).map((category) => {
+            const isCategoryCollapsed = collapsedCategories.__default
+              ? (collapsedCategories[category] !== false)
+              : Boolean(collapsedCategories[category]);
+            const categoryMenus = isCollapsed ? menuData[category] : filteredMenuData[category];
+            return (
+              <div key={category} className="sidebar-category">
+                {!isCollapsed && (
+                  <div
+                    className="nav-label nav-label-clickable"
+                    onClick={() => toggleCategoryCollapse(category)}
+                    title={isCategoryCollapsed ? `Expand ${category}` : `Collapse ${category}`}
+                  >
+                    <span className="nav-label-text">{category}</span>
+                    <i className={`fa-solid fa-chevron-${isCategoryCollapsed ? 'right' : 'down'} nav-label-chevron`}></i>
+                  </div>
+                )}
+                <div
+                  className="category-collapse-wrapper"
+                  style={{
+                    maxHeight: isCategoryCollapsed ? '0px' : `${categoryMenus.length * 42 + 10}px`,
+                    overflow: 'hidden',
+                    transition: 'max-height 0.3s ease-in-out',
+                  }}
+                >
+                  {categoryMenus.map((menu) => renderSideLink(menu))}
+                </div>
+              </div>
+            );
+          })}
 
           {!isCollapsed && <div className="nav-label">{t('sidebar.account')}</div>}
           <Link to="/profile" className={`side-link ${isActive('profile') ? 'active' : ''} ${isCollapsed ? 'collapsed-link' : ''}`} title={isCollapsed ? t('sidebar.profile') : undefined}>
