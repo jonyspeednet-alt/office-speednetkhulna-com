@@ -48,6 +48,7 @@ const ViewPOs = lazy(() => import("./pages/ViewPOs"));
 const PartnerReport = lazy(() => import("./pages/PartnerReport"));
 const EmployeePublicProfile = lazy(() => import("./pages/EmployeePublicProfile"));
 const AppointmentGenerator = lazy(() => import("./pages/AppointmentGenerator"));
+const TerminationGenerator = lazy(() => import("./pages/TerminationGenerator"));
 
 const LoadingSpinner = () => (
   <div className="d-flex justify-content-center align-items-center vh-100">
@@ -107,6 +108,7 @@ const routeComponentByKey = {
   ViewPOs,
   PartnerReport,
   AppointmentGenerator,
+  TerminationGenerator,
   UnderConstruction,
 };
 

@@ -67,6 +67,7 @@ const AppointmentGenerator = () => {
   });
 
   const [employees, setEmployees] = useState([]);
+  const [selectedEmployeeSearch, setSelectedEmployeeSearch] = useState('');
   const [savedLetters, setSavedLetters] = useState([]);
   const [editingId, setEditingId] = useState(null);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -480,6 +481,39 @@ const AppointmentGenerator = () => {
         <div className="sec">
           <div className="sec-title"><i className="fas fa-user me-1"></i> Employee Information</div>
           <div className="sec-body">
+            <label>কর্মী নির্বাচন করুন</label>
+            <input
+              type="text"
+              list="emp-list-appointment"
+              placeholder="নাম বা ID দিয়ে সার্চ করুন..."
+              value={selectedEmployeeSearch}
+              onChange={(e) => {
+                setSelectedEmployeeSearch(e.target.value);
+                const found = employees.find(
+                  emp => emp.full_name === e.target.value || emp.employee_id === e.target.value
+                );
+                if (found) {
+                  setFormData(prev => ({
+                    ...prev,
+                    name: found.full_name || '',
+                    empid: found.employee_id || '',
+                    designation: found.designation || '',
+                    dept: found.department || '',
+                    father: found.father_name || '',
+                    present: found.present_address || '',
+                    perm: found.permanent_address || '',
+                    nid: found.nid_number || '',
+                    joining: found.joining_date ? moment(found.joining_date).format('DD/MM/YYYY') : prev.joining,
+                  }));
+                  setSelectedEmployeeSearch('');
+                }
+              }}
+            />
+            <datalist id="emp-list-appointment">
+              {employees.map(emp => (
+                <option key={emp.id} value={emp.full_name}>{emp.employee_id}</option>
+              ))}
+            </datalist>
             <label>কর্মীর নাম (Name)</label>
             <input type="text" name="name" value={formData.name} onChange={handleChange} placeholder="নাম লিখুন" />
             <label>পিতা/স্বামীর নাম</label>

@@ -287,9 +287,19 @@ const ManageMenus = () => {
       .sort((a, b) => (a.menu_name || '').localeCompare(b.menu_name || ''));
   }, [menus]);
 
+  const SUGGESTED_CATEGORIES = [
+    'HR & Leave',
+    'HR Documents',
+    'Employees',
+    'Work & Assets',
+    'Internet',
+    'System',
+  ];
+
   const uniqueCategories = useMemo(() => {
-    const cats = [...new Set(menus.map((m) => m.category).filter(Boolean))];
-    return cats.sort();
+    const dbCats = menus.map((m) => m.category).filter(Boolean);
+    const merged = [...new Set([...SUGGESTED_CATEGORIES, ...dbCats])];
+    return merged.sort();
   }, [menus]);
 
   return (

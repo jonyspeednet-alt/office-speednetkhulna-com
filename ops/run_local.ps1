@@ -78,7 +78,7 @@ function Write-Status($name, $port) {
 
 Write-Host "[Local] Checking services..."
 Write-Status "DB Tunnel" 5433 | Out-Null
-Write-Status "Backend" 5001 | Out-Null
+Write-Status "Backend" 5000 | Out-Null
 Write-Status "Frontend" 5173 | Out-Null
 
 if (-not (Test-LocalPort 5433)) {
@@ -102,13 +102,13 @@ else {
   Write-Host "[Local] DB tunnel watchdog already running."
 }
 
-if (-not (Test-LocalPort 5001)) {
-  $cmd = Get-NpmCommand $serverDir "dev"
-  $backend = Start-Process -WindowStyle Hidden -FilePath 'cmd.exe' -ArgumentList '/c', "set APP_ENV=local && $cmd" -WorkingDirectory $serverDir -RedirectStandardOutput $backendLog -RedirectStandardError $backendErr -PassThru
+if (-not (Test-LocalPort 5000)) {
+  $backend = Start-Process -WindowStyle Hidden -FilePath 'cmd.exe' -ArgumentList '/c', "node index.js" -WorkingDirectory $serverDir -RedirectStandardOutput $backendLog -RedirectStandardError $backendErr -PassThru
   $backend.Id | Out-File -FilePath $backendPidFile -Encoding ascii
+  Write-Host "[Local] Starting Backend (node index.js)..."
 }
 else {
-  Write-Host "[Local] Backend already running (port 5001)."
+  Write-Host "[Local] Backend already running (port 5000)."
 }
 
 if (-not (Test-LocalPort 5173)) {
@@ -120,7 +120,7 @@ else {
   Write-Host "[Local] Frontend already running (port 5173)."
 }
 
-Write-Host "[Local] Backend:  http://localhost:5001"
+Write-Host "[Local] Backend:  http://localhost:5000"
 Write-Host "[Local] Frontend: http://localhost:5173"
 Write-Host "[Local] Logs:"
 Write-Host "[Local]   Tunnel:   $tunnelLog"
