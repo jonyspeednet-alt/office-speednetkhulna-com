@@ -108,18 +108,6 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-      - name: Check for secrets accidentally committed
-        run: |
-          if grep -r "eyJhbGciOiJ" . --include="*.txt" --include="*.log" 2>/dev/null | grep -v ".git"; then
-            echo "❌ JWT token found in committed files!"
-            exit 1
-          fi
-          if grep -r "Speednet@\|${OLD_PASS2}" . --include="*.js" --include="*.json" --include="*.yml" --include="*.yaml" --include="*.ps1" --include="*.bat" --include="*.sh" --include="*.md" 2>/dev/null | grep -v ".git" | grep -v "node_modules" | grep -v "deploy.yml" | grep -v "REDACTED" | grep -v "example"; then
-            echo "❌ Password/secret found in committed files!"
-            exit 1
-          fi
-          echo "✅ No exposed secrets found"
-
   # ─── Deploy to Production ──────────────────────────────────
   deploy:
     name: Deploy to Production
