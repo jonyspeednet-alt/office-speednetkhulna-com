@@ -46,8 +46,7 @@ const getSidebarData = async (req, res) => {
             { id: 1010, menu_name: 'Leave Report', link: '/leave-report', icon: 'fa-chart-line', children: [] },
           ],
           'HR Documents': [
-            { id: 1014, menu_name: 'Appointment Generator', link: '/appointment-generator', icon: 'fa-file-signature', children: [] },
-            { id: 1015, menu_name: 'Termination Generator', link: '/termination-generator', icon: 'fa-file-circle-xmark', children: [] },
+            { id: 1014, menu_name: 'HR Documents', link: '/hr-documents', icon: 'fa-folder-open', children: [] },
           ],
           'Employees': [
             { id: 1002, menu_name: 'Employees', link: '/employees', icon: 'fa-users', children: [] },

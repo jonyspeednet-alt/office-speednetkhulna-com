@@ -48,7 +48,21 @@ const ViewPOs = lazy(() => import("./pages/ViewPOs"));
 const PartnerReport = lazy(() => import("./pages/PartnerReport"));
 const EmployeePublicProfile = lazy(() => import("./pages/EmployeePublicProfile"));
 const AppointmentGenerator = lazy(() => import("./pages/AppointmentGenerator"));
+const NocGenerator = lazy(() => import("./pages/NocGenerator"));
 const TerminationGenerator = lazy(() => import("./pages/TerminationGenerator"));
+const DepartmentChangeGenerator = lazy(() => import("./pages/DepartmentChangeGenerator"));
+const DeviceHandoverForm = lazy(() => import("./pages/DeviceHandoverForm"));
+const EmployeeOfTheMonthGenerator = lazy(() => import("./pages/EmployeeOfTheMonthGenerator"));
+const EmployeeOfTheYearGenerator = lazy(() => import("./pages/EmployeeOfTheYearGenerator"));
+const EmployeeIssueSuggestionForm = lazy(() => import("./pages/EmployeeIssueSuggestionForm"));
+const ExperienceCertificateGenerator = lazy(() => import("./pages/ExperienceCertificateGenerator"));
+const MonthlyAllEmployeeMeetingForm = lazy(() => import("./pages/MonthlyAllEmployeeMeetingForm"));
+const NoDuesCertificateGenerator = lazy(() => import("./pages/NoDuesCertificateGenerator"));
+const SalaryIncrementLetterGenerator = lazy(() => import("./pages/SalaryIncrementLetterGenerator"));
+const PromotionLetterGenerator = lazy(() => import("./pages/PromotionLetterGenerator"));
+const PerformanceImprovementPlanGenerator = lazy(() => import("./pages/PerformanceImprovementPlanGenerator"));
+const PunishmentLetterGenerator = lazy(() => import("./pages/PunishmentLetterGenerator"));
+const HrDocumentsLandingPage = lazy(() => import("./pages/HrDocumentsLandingPage"));
 
 const LoadingSpinner = () => (
   <div className="d-flex justify-content-center align-items-center vh-100">
@@ -108,7 +122,21 @@ const routeComponentByKey = {
   ViewPOs,
   PartnerReport,
   AppointmentGenerator,
+  NocGenerator,
   TerminationGenerator,
+  DepartmentChangeGenerator,
+  DeviceHandoverForm,
+  EmployeeOfTheMonthGenerator,
+  EmployeeOfTheYearGenerator,
+  EmployeeIssueSuggestionForm,
+  ExperienceCertificateGenerator,
+  MonthlyAllEmployeeMeetingForm,
+  NoDuesCertificateGenerator,
+  SalaryIncrementLetterGenerator,
+  PromotionLetterGenerator,
+  PerformanceImprovementPlanGenerator,
+  PunishmentLetterGenerator,
+  HrDocumentsLandingPage,
   UnderConstruction,
 };
 

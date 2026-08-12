@@ -650,7 +650,6 @@ const AppointmentGenerator = () => {
       {/* Preview Pane */}
       <div className="preview-pane">
         <div className="letter-page">
-          {/* Header */}
           <table style={{ width: '100%' }}>
             <tbody>
               <tr>
@@ -674,7 +673,6 @@ const AppointmentGenerator = () => {
           </table>
           <hr className="hdr-rule" />
 
-          {/* Info bar */}
           <table className="info-bar" style={{ width: '100%' }}>
             <tbody>
               <tr>
@@ -684,7 +682,6 @@ const AppointmentGenerator = () => {
             </tbody>
           </table>
 
-          {/* Reference */}
           <table className="ref-bar" style={{ width: '100%' }}>
             <tbody>
               <tr>
