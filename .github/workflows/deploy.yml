@@ -130,7 +130,7 @@ jobs:
           path: client/dist
 
       - name: Upload deploy files to server
-        uses: appleboy/scp-action@v1.0.0
+        uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.PROD_HOST }}
           username: ${{ secrets.PROD_USER }}
