@@ -560,7 +560,6 @@ const TerminationGenerator = () => {
       {/* Preview Pane */}
       <div className="preview-pane">
         <div className="letter-page">
-          {/* Header */}
           <table style={{ width: '100%' }}>
             <tbody>
               <tr>
@@ -586,7 +585,6 @@ const TerminationGenerator = () => {
           </table>
           <hr className="hdr-rule" />
 
-          {/* Reference Bar */}
           <table className="ref-bar" style={{ width: '100%' }}>
             <tbody>
               <tr>
