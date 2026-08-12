@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import moment from 'moment';
 import { getEmployees } from '../services/employeeService';
 import { saveTerminationLetter, getMyTerminationLetters, getTerminationLetterById, updateTerminationLetter, deleteTerminationLetter } from '../services/terminationLetterService';
+import { BRANCH_OFFICES, EMPLOYMENT_TYPES } from '../constants/workLocations';
 import html2canvas from 'html2canvas';
 
 const isSuperAdminRole = (role) => {
@@ -45,6 +46,9 @@ const TerminationGenerator = () => {
     noticeType: 'নোটিশ পিরিয়ড',
     hrContact: '',
     gender: '',
+    reporting: '',
+    location: '',
+    employmentType: '',
   });
 
   const [employees, setEmployees] = useState([]);
@@ -95,6 +99,9 @@ const TerminationGenerator = () => {
       noticeType: 'নোটিশ পিরিয়ড',
       hrContact: '',
       gender: '',
+      reporting: '',
+      location: '',
+      employmentType: '',
     });
     setEditingId(null);
   };
@@ -188,6 +195,9 @@ const TerminationGenerator = () => {
       noticeType: 'নোটিশ পিরিয়ড',
       hrContact: '',
       gender: '',
+      reporting: '',
+      location: '',
+      employmentType: '',
     });
   };
 
@@ -411,6 +421,9 @@ const TerminationGenerator = () => {
                     designation: found.designation || '',
                     dept: found.department || '',
                     joining: found.joining_date ? moment(found.joining_date).format('DD/MM/YYYY') : prev.joining,
+                    reporting: found.reporting_manager || prev.reporting,
+                    location: found.work_location || prev.location,
+                    employmentType: found.employment_type || prev.employmentType,
                   }));
                   setSelectedEmployeeSearch('');
                 }
@@ -452,6 +465,31 @@ const TerminationGenerator = () => {
             <input type="text" name="joining" value={formData.joining} onChange={handleChange} placeholder="DD/MM/YYYY" />
             <label>সর্বশেষ কর্মদিন (Last Working Date)</label>
             <input type="text" name="lastWorkingDate" value={formData.lastWorkingDate} onChange={handleChange} placeholder="DD/MM/YYYY" />
+            <label>রিপোর্টিং কর্মকর্তা (Reporting Manager)</label>
+            <select name="reporting" value={formData.reporting} onChange={handleChange}>
+              <option value="">{'ম্যানেজার নির্বাচন করুন'}</option>
+              {employees.map((emp) => (
+                <option key={emp.id} value={emp.full_name}>
+                  {emp.full_name} ({emp.employee_id}) — {emp.designation}
+                </option>
+              ))}
+            </select>
+            <label>কর্মস্থল (Work Location)</label>
+            <select name="location" value={formData.location} onChange={handleChange}>
+              <option value="">{'কাজের স্থান নির্বাচন করুন'}</option>
+              {BRANCH_OFFICES.map((branch) => (
+                <option key={branch.value} value={branch.value}>
+                  {branch.label}
+                </option>
+              ))}
+            </select>
+            <label>নিয়োগের ধরন (Employment Type)</label>
+            <select name="employmentType" value={formData.employmentType} onChange={handleChange}>
+              <option value="">{'নিয়োগের ধরন নির্বাচন করুন'}</option>
+              {EMPLOYMENT_TYPES.map((et) => (
+                <option key={et.value} value={et.value}>{et.label}</option>
+              ))}
+            </select>
           </div>
         </div>
 
@@ -586,6 +624,9 @@ const TerminationGenerator = () => {
               <tr><td className="ig-l">পদবী</td><td className="ig-c">:</td><td className="ig-v">{formData.designation || '___________'}</td></tr>
               <tr><td className="ig-l">বিভাগ</td><td className="ig-c">:</td><td className="ig-v">{formData.dept || '___________'}</td></tr>
               <tr><td className="ig-l">যোগদানের তারিখ</td><td className="ig-c">:</td><td className="ig-v">{formData.joining || '___________'}</td></tr>
+              <tr><td className="ig-l">রিপোর্টিং কর্মকর্তা</td><td className="ig-c">:</td><td className="ig-v">{formData.reporting || '___________'}</td></tr>
+              <tr><td className="ig-l">কর্মস্থল</td><td className="ig-c">:</td><td className="ig-v">{formData.location || '___________'}</td></tr>
+              <tr><td className="ig-l">নিয়োগের ধরন</td><td className="ig-c">:</td><td className="ig-v">{formData.employmentType || '___________'}</td></tr>
               <tr><td className="ig-l">সর্বশেষ কর্মদিন</td><td className="ig-c">:</td><td className="ig-v">{formData.lastWorkingDate || '___________'}</td></tr>
             </tbody>
           </table>
