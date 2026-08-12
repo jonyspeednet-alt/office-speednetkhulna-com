@@ -34,15 +34,13 @@ if exist "ops\deploy.env" (
 
 if not defined SSH_HOST (
     echo  [ERROR] SSH_HOST not found in .env or ops\deploy.env
-    echo  Create a .env file with: SSH_HOST=${PROD_IP}
-    echo                           SSH_PASSWORD=your_password
+    echo  Copy deploy.env.example to .env and fill in your values
     pause
     exit /b 1
 )
 if not defined SSH_PASSWORD (
     echo  [ERROR] SSH_PASSWORD not found in .env or ops\deploy.env
-    echo  Create a .env file with: SSH_HOST=${PROD_IP}
-    echo                           SSH_PASSWORD=your_password
+    echo  Copy deploy.env.example to .env and fill in your values
     pause
     exit /b 1
 )
