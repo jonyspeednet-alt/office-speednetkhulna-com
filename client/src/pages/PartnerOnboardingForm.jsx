@@ -1,6 +1,7 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import moment from 'moment';
 import BrandLogo from '../components/BrandLogo';
+import { getResellers } from '../services/resellerService';
 
 const banglaNum = (n) => {
   const d = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
@@ -12,6 +13,7 @@ const emptyRow = () => ({ name: '', mobile: '', comment: '' });
 const defaultFormData = (user = {}) => ({
   partnerPhoto: '',
   refNumber: `SN-PO-${moment().format('YYYYMMDD')}`,
+  partnerUserId: '',
   partnerName: '',
   address: '',
   contactNumber: '',
@@ -109,6 +111,66 @@ const PartnerOnboardingForm = () => {
   const [formData, setFormData] = useState(() => defaultFormData(user));
   const fileInputRef = useRef(null);
 
+  const [partners, setPartners] = useState([]);
+  const [partnersLoading, setPartnersLoading] = useState(false);
+  const [selectedPartnerId, setSelectedPartnerId] = useState('');
+  const [partnerSearch, setPartnerSearch] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadPartners = async () => {
+      setPartnersLoading(true);
+      try {
+        const data = await getResellers('', { status: 'all' });
+        if (!cancelled) setPartners(Array.isArray(data) ? data : []);
+      } catch {
+        if (!cancelled) setPartners([]);
+      } finally {
+        if (!cancelled) setPartnersLoading(false);
+      }
+    };
+    loadPartners();
+    return () => { cancelled = true; };
+  }, []);
+
+  const mapPartnerType = (dbType) => {
+    if (dbType === 'mac_partner') return 'mac';
+    if (dbType === 'distribution_partner') return 'distribution';
+    if (dbType === 'channel_partner') return 'channel';
+    return 'mac';
+  };
+
+  const handlePartnerSelect = (e) => {
+    const value = e.target.value;
+    setSelectedPartnerId(value);
+    if (value === 'new') {
+      setFormData((prev) => ({ ...prev, partnerUserId: '', partnerName: '', contactNumber: '', address: '' }));
+      return;
+    }
+    const partner = partners.find((p) => String(p.id) === String(value));
+    if (!partner) return;
+    const joinDate = partner.joining_date || partner.created_at;
+    setFormData((prev) => ({
+      ...prev,
+      partnerUserId: String(partner.id),
+      partnerName: partner.name || '',
+      contactNumber: partner.contact_number || '',
+      address: partner.address || '',
+      partnerType: mapPartnerType(partner.partner_type),
+      onboardingDate: joinDate ? moment(joinDate).format('DD/MM/YYYY') : prev.onboardingDate,
+    }));
+  };
+
+  const filteredPartners = useMemo(() => {
+    const term = partnerSearch.trim().toLowerCase();
+    if (!term) return partners;
+    return partners.filter((p) =>
+      String(p.id).includes(term) ||
+      (p.name || '').toLowerCase().includes(term) ||
+      (p.contact_number || '').includes(term)
+    );
+  }, [partners, partnerSearch]);
+
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
     if (name.startsWith('owner_')) {
@@ -152,6 +214,8 @@ const PartnerOnboardingForm = () => {
 
   const handleReset = () => {
     setFormData(defaultFormData(user));
+    setSelectedPartnerId('');
+    setPartnerSearch('');
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
@@ -259,6 +323,37 @@ const PartnerOnboardingForm = () => {
           <i className="fas fa-undo me-2"></i>রিসেট
         </button>
 
+        {/* Existing partner select */}
+        <div className="sec" style={{ borderLeft: '3px solid #22c55e' }}>
+          <div className="sec-title" style={{ color: '#86efac' }}>
+            <i className="fas fa-database me-1"></i>Existing Partner নির্বাচন
+          </div>
+          <div className="sec-body">
+            <label>খুঁজুন (নাম / আইডি / ফোন)</label>
+            <input
+              value={partnerSearch}
+              onChange={(e) => setPartnerSearch(e.target.value)}
+              placeholder="Search partner..."
+            />
+            <label>পার্টনার তালিকা {partnersLoading ? '(লোড হচ্ছে...)' : `(${filteredPartners.length})`}</label>
+            <select value={selectedPartnerId} onChange={handlePartnerSelect}>
+              <option value="">-- নির্বাচন করুন --</option>
+              <option value="new">➕ নতুন পার্টনার (manual entry)</option>
+              {filteredPartners.map((p) => (
+                <option key={p.id} value={String(p.id)}>
+                  #{p.id} — {p.name} ({p.partner_type === 'mac_partner' ? 'MAC' : p.partner_type === 'channel_partner' ? 'Channel' : 'Distribution'})
+                </option>
+              ))}
+            </select>
+            {selectedPartnerId && selectedPartnerId !== 'new' && (
+              <div style={{ fontSize: '11px', color: '#86efac', background: 'rgba(34,197,94,0.12)', border: '1px solid #22c55e', borderRadius: '4px', padding: '6px 8px' }}>
+                <i className="fas fa-check-circle me-1"></i>
+                পার্টনার #{selectedPartnerId}-এর তথ্য auto-fill হয়েছে
+              </div>
+            )}
+          </div>
+        </div>
+
         {(() => {
           let sNum = 0;
           const S = (label) => { sNum += 1; return `${banglaNum(sNum)}. ${label}`; };
@@ -282,6 +377,8 @@ const PartnerOnboardingForm = () => {
                 <input ref={fileInputRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handlePhotoUpload} />
                 <label>রেফ নম্বর</label>
                 <input name="refNumber" value={formData.refNumber} onChange={handleChange} />
+                <label>পার্টনার আইডি (User ID)</label>
+                <input name="partnerUserId" value={formData.partnerUserId} onChange={handleChange} placeholder="auto-fill বা manual" />
                 <label>পার্টনার নাম</label>
                 <input name="partnerName" value={formData.partnerName} onChange={handleChange} />
                 <label>ঠিকানা</label>
@@ -636,6 +733,7 @@ const PartnerOnboardingForm = () => {
               <tbody>
                 <tr>
                   <td>রেফ নং: {formData.refNumber || '______________'}</td>
+                  <td style={{ textAlign: 'center' }}>পার্টনার আইডি: {formData.partnerUserId ? `SN-${formData.partnerUserId}` : '______________'}</td>
                   <td style={{ textAlign: 'right' }}>তারিখ: {formData.onboardingDate}</td>
                 </tr>
               </tbody>
@@ -656,6 +754,7 @@ const PartnerOnboardingForm = () => {
                 <div className="section-heading">{P('পার্টনার সম্পর্কিত সাধারণ তথ্য')}</div>
                 <div style={{ display: 'flex', gap: '18px', alignItems: 'flex-start' }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
+                    <FieldRow label="পার্টনার আইডি (User ID):" value={formData.partnerUserId ? `SN-${formData.partnerUserId}` : '____________________________________________'} />
                     <FieldRow label="পার্টনার নাম:" value={formData.partnerName || '____________________________________________'} />
                     <FieldRow label="ঠিকানা:" value={formData.address || '____________________________________________'} />
                     <FieldRow label="কন্টাক্ট নম্বর:" value={formData.contactNumber || '____________________________________________'} />
