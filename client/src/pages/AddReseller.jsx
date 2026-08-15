@@ -760,7 +760,7 @@ const AddReseller = () => {
                   </div>
                 )}
 
-                {isChannelPartner && (
+                {(isChannelPartner || isMacPartner) && (
                   <div className="col-md-4">
                     <FieldLabel>Profit Share (%)</FieldLabel>
                     <InputWithIcon iconClass="fas fa-percent">
