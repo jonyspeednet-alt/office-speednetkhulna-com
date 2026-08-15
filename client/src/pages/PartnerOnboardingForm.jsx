@@ -11,6 +11,7 @@ const emptyRow = () => ({ name: '', mobile: '', comment: '' });
 
 const defaultFormData = (user = {}) => ({
   partnerPhoto: '',
+  refNumber: `SN-PO-${moment().format('YYYYMMDD')}`,
   partnerName: '',
   address: '',
   contactNumber: '',
@@ -223,6 +224,16 @@ const PartnerOnboardingForm = () => {
         }
         .passport-photo-box img { width: 100%; height: 100%; object-fit: cover; }
         .passport-photo-box .placeholder { font-size: 9px; color: #94a3b8; text-align: center; line-height: 1.4; }
+        .po-hdr-left { background: #1a3a6b; width: 22%; padding: 8px 10px; vertical-align: middle; text-align: center; }
+        .po-hdr-center { background: #1a3a6b; padding: 8px 6px; vertical-align: middle; text-align: center; }
+        .po-hdr-right { background: #c0392b; width: 19%; padding: 8px 10px; vertical-align: middle; text-align: center; }
+        .po-hdr-co-bn { font-size: 13.5pt; font-weight: 800; color: #fff; display: block; line-height: 1.4; }
+        .po-hdr-co-addr { font-size: 9pt; color: #fff; display: block; line-height: 1.4; }
+        .po-hdr-title { font-size: 12.5pt; font-weight: 700; color: #fff; display: block; line-height: 1.3; }
+        .po-hdr-title-en { font-size: 8pt; color: #fff; display: block; line-height: 1.4; letter-spacing: 0.5px; }
+        .po-hdr-rule { height: 0; border: 0; border-top: 5px solid #c0392b; margin: 0 0 5px; }
+        .po-ref-bar { background: #d6e4f7; margin: 5px 0 10px; }
+        .po-ref-bar td { padding: 4px 10px; font-size: 10.5pt; color: #1a3a6b; font-weight: 600; }
         @media print {
           body { background: white !important; padding: 0 !important; }
           .admin-sidebar-form, .no-print { display: none !important; }
@@ -269,6 +280,8 @@ const PartnerOnboardingForm = () => {
                   <div className="upload-hint">ক্লিক করে ছবি আপলোড করুন (max 2MB)</div>
                 </div>
                 <input ref={fileInputRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handlePhotoUpload} />
+                <label>রেফ নম্বর</label>
+                <input name="refNumber" value={formData.refNumber} onChange={handleChange} />
                 <label>পার্টনার নাম</label>
                 <input name="partnerName" value={formData.partnerName} onChange={handleChange} />
                 <label>ঠিকানা</label>
@@ -587,34 +600,51 @@ const PartnerOnboardingForm = () => {
         <div className="letter-page">
           <BrandLogo alt="watermark" style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', width: '400px', opacity: '0.04', zIndex: 0, pointerEvents: 'none' }} />
           <div style={{ position: 'relative', zIndex: 1, display: 'flex', flexDirection: 'column', height: '100%' }}>
-            {/* Header with passport photo */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '2px solid #6366f1', paddingBottom: '12px', marginBottom: '12px' }}>
-              <BrandLogo alt="Logo" style={{ height: '55px', width: 'auto', objectFit: 'contain' }} />
-              <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-                <div style={{ textAlign: 'right', fontSize: '12px', color: '#475569', lineHeight: 1.7 }}>
-                  <div><strong>তারিখ:</strong> {formData.onboardingDate}</div>
-                  <div style={{ fontSize: '10px', color: '#94a3b8' }}>Partner Onboarding Record</div>
-                </div>
-                <div className="passport-photo-box">
-                  {formData.partnerPhoto ? (
-                    <img src={formData.partnerPhoto} alt="Partner" />
-                  ) : (
-                    <div className="placeholder">
-                      <i className="fas fa-user" style={{ fontSize: '22px', display: 'block', marginBottom: '3px' }}></i>
-                      পাসপোর্ট<br />সাইজ ছবি<br />(৩৫×৪৫ মিমি)
+            {/* Header — Official Letterhead */}
+            <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <tbody>
+                <tr>
+                  <td className="po-hdr-left">
+                    <img
+                      src="/speednet_logo.png"
+                      alt="Speed Net"
+                      onError={(e) => { e.target.style.display = 'none'; e.target.nextSibling.style.display = 'block'; }}
+                      style={{ height: '62px', maxWidth: '100%', objectFit: 'contain', filter: 'brightness(0) invert(1)' }}
+                    />
+                    <div style={{ display: 'none', color: '#fff', fontWeight: 800, fontSize: '15px', lineHeight: 1.2 }}>
+                      Speed Net<br />
+                      <span style={{ fontSize: '10px', fontWeight: 600, opacity: 0.85 }}>Khulna</span>
                     </div>
-                  )}
-                </div>
-              </div>
-            </div>
+                  </td>
+                  <td className="po-hdr-center">
+                    <span className="po-hdr-co-bn">স্পিড নেট - ইন্টারনেট সার্ভিস প্রোভাইডার</span>
+                    <span className="po-hdr-co-addr">৮৩/৩, গগন বাবু রোড, খুলনা। প্রথম ও দ্বিতীয় তলা।</span>
+                    <span className="po-hdr-co-addr">info@speednetkhulna.com | www.speednetkhulna.com</span>
+                  </td>
+                  <td className="po-hdr-right">
+                    <span className="po-hdr-title">পার্টনার অনবোর্ডিং</span>
+                    <span className="po-hdr-title-en">PARTNER</span>
+                    <span className="po-hdr-title-en">ONBOARDING FORM</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <hr className="po-hdr-rule" />
+
+            {/* Ref bar */}
+            <table className="po-ref-bar" style={{ width: '100%' }}>
+              <tbody>
+                <tr>
+                  <td>রেফ নং: {formData.refNumber || '______________'}</td>
+                  <td style={{ textAlign: 'right' }}>তারিখ: {formData.onboardingDate}</td>
+                </tr>
+              </tbody>
+            </table>
 
             {/* Title */}
-            <div style={{ textAlign: 'center', fontSize: '20px', fontWeight: 800, color: '#1e293b' }}>পার্টনার অনবোর্ডিং ফর্ম</div>
-            <div style={{ textAlign: 'center', fontSize: '11px', fontWeight: 700, color: '#6366f1', textTransform: 'uppercase', letterSpacing: '1.5px', marginBottom: '10px' }}>
+            <div style={{ textAlign: 'center', fontSize: '18px', fontWeight: 800, color: '#1e293b' }}>পার্টনার অনবোর্ডিং ফর্ম</div>
+            <div style={{ textAlign: 'center', fontSize: '11px', fontWeight: 700, color: '#c0392b', textTransform: 'uppercase', letterSpacing: '1.5px', marginBottom: '10px' }}>
               (MAC Partner, Distribution Partner & Channel Partner)
-            </div>
-            <div style={{ textAlign: 'center', fontSize: '12px', fontWeight: 600, color: '#64748b', marginBottom: '10px' }}>
-              প্রতিষ্ঠান: Speed Net (ISP)
             </div>
 
             {(() => {
@@ -624,11 +654,28 @@ const PartnerOnboardingForm = () => {
               return <>
                 {/* General */}
                 <div className="section-heading">{P('পার্টনার সম্পর্কিত সাধারণ তথ্য')}</div>
-                <FieldRow label="পার্টনার নাম:" value={formData.partnerName || '____________________________________________________'} />
-                <FieldRow label="ঠিকানা:" value={formData.address || '____________________________________________________'} />
-                <FieldRow label="কন্টাক্ট নম্বর:" value={formData.contactNumber || '____________________________________________________'} />
-                <FieldRow label="অনবোর্ডিং তারিখ:" value={formData.onboardingDate} />
-                <FieldRow label="Latitude / Longitude:" value={(formData.latitude || formData.longitude) ? `${formData.latitude} / ${formData.longitude}` : '____________________________________________________'} />
+                <div style={{ display: 'flex', gap: '18px', alignItems: 'flex-start' }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <FieldRow label="পার্টনার নাম:" value={formData.partnerName || '____________________________________________'} />
+                    <FieldRow label="ঠিকানা:" value={formData.address || '____________________________________________'} />
+                    <FieldRow label="কন্টাক্ট নম্বর:" value={formData.contactNumber || '____________________________________________'} />
+                    <FieldRow label="অনবোর্ডিং তারিখ:" value={formData.onboardingDate} />
+                    <FieldRow label="Latitude / Longitude:" value={(formData.latitude || formData.longitude) ? `${formData.latitude} / ${formData.longitude}` : '____________________________________________'} />
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '4px' }}>
+                    <div className="passport-photo-box">
+                      {formData.partnerPhoto ? (
+                        <img src={formData.partnerPhoto} alt="Partner" />
+                      ) : (
+                        <div className="placeholder">
+                          <i className="fas fa-user" style={{ fontSize: '20px', display: 'block', marginBottom: '3px' }}></i>
+                          পাসপোর্ট<br />সাইজ ছবি<br />(৩৫×৪৫ মিমি)
+                        </div>
+                      )}
+                    </div>
+                    <div style={{ fontSize: '9px', color: '#64748b', textAlign: 'center' }}>অনবোর্ডকৃত পার্টনারের ছবি</div>
+                  </div>
+                </div>
 
                 {/* Owners */}
                 <div className="section-heading">{P('পার্টনার / মালিকানা তথ্য')}</div>
