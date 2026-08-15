@@ -152,7 +152,7 @@ const PartnerOnboardingForm = () => {
     const joinDate = partner.joining_date || partner.created_at;
     setFormData((prev) => ({
       ...prev,
-      partnerUserId: String(partner.id),
+      partnerUserId: partner.reseller_code || String(partner.id),
       partnerName: partner.name || '',
       contactNumber: partner.contact_number || '',
       address: partner.address || '',
@@ -340,8 +340,8 @@ const PartnerOnboardingForm = () => {
               <option value="">-- নির্বাচন করুন --</option>
               <option value="new">➕ নতুন পার্টনার (manual entry)</option>
               {filteredPartners.map((p) => (
-                <option key={p.id} value={String(p.id)}>
-                  #{p.id} — {p.name} ({p.partner_type === 'mac_partner' ? 'MAC' : p.partner_type === 'channel_partner' ? 'Channel' : 'Distribution'})
+                <option key={p.id} value={p.reseller_code || String(p.id)}>
+                  {p.reseller_code || `#${p.id}`} — {p.name} ({p.partner_type === 'mac_partner' ? 'MAC' : p.partner_type === 'channel_partner' ? 'Channel' : 'Distribution'})
                 </option>
               ))}
             </select>
@@ -377,8 +377,8 @@ const PartnerOnboardingForm = () => {
                 <input ref={fileInputRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handlePhotoUpload} />
                 <label>রেফ নম্বর</label>
                 <input name="refNumber" value={formData.refNumber} onChange={handleChange} />
-                <label>পার্টনার আইডি (User ID)</label>
-                <input name="partnerUserId" value={formData.partnerUserId} onChange={handleChange} placeholder="auto-fill বা manual" />
+                <label>পার্টনার কোড (User ID)</label>
+                <input name="partnerUserId" value={formData.partnerUserId} onChange={handleChange} placeholder="e.g. SN-KHL-D2D-B17-Molla" />
                 <label>পার্টনার নাম</label>
                 <input name="partnerName" value={formData.partnerName} onChange={handleChange} />
                 <label>ঠিকানা</label>
@@ -732,7 +732,7 @@ const PartnerOnboardingForm = () => {
             <table className="po-ref-bar" style={{ width: '100%' }}>
               <tbody>
                 <tr>
-                  <td>Partner ID: {formData.partnerUserId ? `SN-${formData.partnerUserId}` : '______________'}</td>
+                  <td>Partner ID: {formData.partnerUserId || '______________'}</td>
                   <td style={{ textAlign: 'right' }}>তারিখ: {formData.onboardingDate}</td>
                 </tr>
               </tbody>
@@ -753,7 +753,7 @@ const PartnerOnboardingForm = () => {
                 <div className="section-heading">{P('পার্টনার সম্পর্কিত সাধারণ তথ্য')}</div>
                 <div style={{ display: 'flex', gap: '18px', alignItems: 'flex-start' }}>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <FieldRow label="পার্টনার আইডি (User ID):" value={formData.partnerUserId ? `SN-${formData.partnerUserId}` : '____________________________________________'} />
+                    <FieldRow label="পার্টনার আইডি (User ID):" value={formData.partnerUserId || '____________________________________________'} />
                     <FieldRow label="পার্টনার নাম:" value={formData.partnerName || '____________________________________________'} />
                     <FieldRow label="ঠিকানা:" value={formData.address || '____________________________________________'} />
                     <FieldRow label="কন্টাক্ট নম্বর:" value={formData.contactNumber || '____________________________________________'} />
