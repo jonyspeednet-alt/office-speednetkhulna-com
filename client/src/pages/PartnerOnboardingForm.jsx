@@ -147,7 +147,7 @@ const PartnerOnboardingForm = () => {
       setFormData((prev) => ({ ...prev, partnerUserId: '', partnerName: '', contactNumber: '', address: '' }));
       return;
     }
-    const partner = partners.find((p) => String(p.id) === String(value));
+    const partner = partners.find((p) => p.reseller_code === value || String(p.id) === String(value));
     if (!partner) return;
     const joinDate = partner.joining_date || partner.created_at;
     setFormData((prev) => ({
@@ -166,6 +166,7 @@ const PartnerOnboardingForm = () => {
     if (!term) return partners;
     return partners.filter((p) =>
       String(p.id).includes(term) ||
+      (p.reseller_code || '').toLowerCase().includes(term) ||
       (p.name || '').toLowerCase().includes(term) ||
       (p.contact_number || '').includes(term)
     );
