@@ -62,6 +62,7 @@ const SalaryIncrementLetterGenerator = lazy(() => import("./pages/SalaryIncremen
 const PromotionLetterGenerator = lazy(() => import("./pages/PromotionLetterGenerator"));
 const PerformanceImprovementPlanGenerator = lazy(() => import("./pages/PerformanceImprovementPlanGenerator"));
 const PunishmentLetterGenerator = lazy(() => import("./pages/PunishmentLetterGenerator"));
+const PartnerOnboardingForm = lazy(() => import("./pages/PartnerOnboardingForm"));
 const HrDocumentsLandingPage = lazy(() => import("./pages/HrDocumentsLandingPage"));
 
 const LoadingSpinner = () => (
@@ -136,6 +137,7 @@ const routeComponentByKey = {
   PromotionLetterGenerator,
   PerformanceImprovementPlanGenerator,
   PunishmentLetterGenerator,
+  PartnerOnboardingForm,
   HrDocumentsLandingPage,
   UnderConstruction,
 };
