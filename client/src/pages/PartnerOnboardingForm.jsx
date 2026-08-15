@@ -732,8 +732,7 @@ const PartnerOnboardingForm = () => {
             <table className="po-ref-bar" style={{ width: '100%' }}>
               <tbody>
                 <tr>
-                  <td>রেফ নং: {formData.refNumber || '______________'}</td>
-                  <td style={{ textAlign: 'center' }}>পার্টনার আইডি: {formData.partnerUserId ? `SN-${formData.partnerUserId}` : '______________'}</td>
+                  <td>Partner ID: {formData.partnerUserId ? `SN-${formData.partnerUserId}` : '______________'}</td>
                   <td style={{ textAlign: 'right' }}>তারিখ: {formData.onboardingDate}</td>
                 </tr>
               </tbody>
