@@ -359,10 +359,12 @@ const updateReseller = async (req, res) => {
 
       if (
         normalizePartnerType(partnerCheck.rows[0].partner_type) !==
-        "channel_partner"
+        "channel_partner" &&
+        normalizePartnerType(partnerCheck.rows[0].partner_type) !==
+        "mac_partner"
       ) {
         return res.status(400).json({
-          message: "Profit share can only be set for channel partners",
+          message: "Profit share can only be set for channel/MAC partners",
         });
       }
 
