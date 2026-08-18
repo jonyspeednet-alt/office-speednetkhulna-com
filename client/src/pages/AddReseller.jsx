@@ -283,7 +283,7 @@ const InputWithIcon = ({ iconClass, prefix, children }) => (
 // ─────────────────────────────────────────────────────────────────────────────
 
 const AddReseller = () => {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const requestedPartnerType = normalizePartnerType(
     searchParams.get("partner_type"),
   );
@@ -520,9 +520,10 @@ const AddReseller = () => {
                   return (
                     <div
                       key={pt.value}
-                      onClick={() =>
-                        setForm({ ...form, partner_type: pt.value })
-                      }
+                      onClick={() => {
+                        setForm({ ...form, partner_type: pt.value });
+                        setSearchParams({ partner_type: pt.value }, { replace: true });
+                      }}
                       style={{
                         border: `2px solid ${sel ? pt.color : "#e5e7eb"}`,
                         borderRadius: 14,
