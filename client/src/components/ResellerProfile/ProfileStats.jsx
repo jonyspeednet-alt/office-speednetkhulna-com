@@ -145,6 +145,24 @@ const ProfileStats = ({ isChannel, can, stats, reseller, cpCommission, cpLoading
     );
 }
 
+    // Non-channel without financial permission: show profit share if available
+    if (!isChannel && !can.can_view_financials) {
+        const profitPct = Number(reseller.profit_share_percentage || 0);
+        if (profitPct > 0) {
+            return (
+                <div className="row g-2 g-md-3 mb-3">
+                    <StatCard
+                        label="Profit Share"
+                        value={`${profitPct}%`}
+                        icon="fas fa-percentage"
+                        valueClass="text-success"
+                    />
+                </div>
+            );
+        }
+        return null;
+    }
+
     if (can.can_view_financials && !isChannel) {
         return (
             <div className="row g-2 g-md-3 mb-3">
