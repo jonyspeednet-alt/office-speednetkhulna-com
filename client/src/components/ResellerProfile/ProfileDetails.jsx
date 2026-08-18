@@ -95,7 +95,7 @@ const ProfileDetails = ({ reseller, can, onEditClick }) => {
                                     </a>
                                 </DetailRow>
                             )}
-                            {(isChannel || isMac) && can.can_view_financials && (
+                            {(isChannel || isMac) && (
                                 <DetailRow label="Profit Share">
                                     <span className="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25">
                                         {Number(reseller.profit_share_percentage || 0)}%
