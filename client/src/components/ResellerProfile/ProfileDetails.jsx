@@ -35,7 +35,7 @@ const ProfileDetails = ({ reseller, partners = [], can, onEditClick }) => {
                 )}
             </div>
 
-            {/* Partners section - shown when multiple partners exist */
+            {/* Partners section - shown when multiple partners exist */}
             {hasMultiplePartners && (
                 <div className="card border-0 bg-light rounded-3 p-3 mb-3">
                     <h6 className="fw-bold small text-muted text-uppercase mb-2">
