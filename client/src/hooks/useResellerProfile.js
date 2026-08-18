@@ -56,6 +56,9 @@ export const useResellerProfile = (profileId) => {
       const payload = await getResellerProfileDetails(profileId);
       setData(payload);
       const r = payload.reseller;
+      const partnersData = Array.isArray(payload.partners) && payload.partners.length > 0
+        ? payload.partners.map((p) => ({ partner_name: p.partner_name || '', contact_no: p.contact_no || '' }))
+        : [{ partner_name: r.name || '', contact_no: r.phone || '' }];
       setEditForm({
         name: r.name || "",
         company_name: r.company_name || "",
@@ -66,6 +69,7 @@ export const useResellerProfile = (profileId) => {
         reseller_code: r.reseller_code || "",
         status: r.status || "active",
         partner_type: r.partner_type || "distribution_partner",
+        partners: partnersData,
         iig_bw: Number(r.iig_bw || 0),
         bdix_bw: Number(r.bdix_bw || 0),
         ggc_bw: Number(r.ggc_bw || 0),
@@ -207,6 +211,12 @@ export const useResellerProfile = (profileId) => {
     try {
       const payload = { ...editForm };
       if (!String(payload.password || "").trim()) delete payload.password;
+      // Send partners array if it exists in editForm
+      if (Array.isArray(payload.partners)) {
+        payload.partners = payload.partners.filter((p) => p.partner_name.trim() || p.contact_no.trim());
+      } else {
+        delete payload.partners;
+      }
       if (payload.partner_type !== "channel_partner") {
         delete payload.channel_user_count;
       }

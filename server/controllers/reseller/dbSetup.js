@@ -356,6 +356,24 @@ const initialize = async () => {
         console.warn("initRateChangeLogTable warning:", err.message);
       }
 
+      // reseller_partners table: multiple partner names + contact numbers per reseller
+      try {
+        await pool.query(`
+          CREATE TABLE IF NOT EXISTS reseller_partners (
+            id            BIGSERIAL PRIMARY KEY,
+            reseller_id   INTEGER NOT NULL REFERENCES resellers(id) ON DELETE CASCADE,
+            partner_name  VARCHAR(200) NOT NULL DEFAULT '',
+            contact_no    VARCHAR(50)  NOT NULL DEFAULT '',
+            sort_order    INTEGER NOT NULL DEFAULT 0,
+            created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+          )`);
+        await pool.query(
+          `CREATE INDEX IF NOT EXISTS idx_reseller_partners_rid ON reseller_partners (reseller_id, sort_order)`
+        );
+      } catch (err) {
+        console.warn("reseller_partners init warning:", err.message);
+      }
+
       try {
         await pool.query(
           `ALTER TABLE bandwidth_requests ADD COLUMN IF NOT EXISTS tech_note TEXT`
