@@ -16,15 +16,72 @@ const EditProfileModal = ({ editForm, setEditForm, saving, onSubmit, onClose }) 
         <ModalWrap title="প্রোফাইল এডিট করুন" onClose={onClose}>
             <form className="row g-3" onSubmit={onSubmit}>
                 <h6 className="text-primary fw-bold mb-1 border-bottom pb-2">সাধারণ তথ্য</h6>
-                <div className="col-md-4">
-                    <label className="form-label fw-semibold">পার্টনার নাম</label>
-                    <input
-                        className="form-control"
-                        value={editForm.name}
-                        onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
-                        required
-                    />
-                </div>
+
+                {/* Multi-partner editor */}
+                {(editForm.partners || []).map((p, idx) => (
+                    <React.Fragment key={idx}>
+                        <div className="col-md-4">
+                            <label className="form-label fw-semibold">
+                                {idx === 0 ? 'পার্টনার নাম' : `পার্টনার ${idx + 1} নাম`}
+                            </label>
+                            <input
+                                className="form-control"
+                                value={p.partner_name}
+                                onChange={(e) => {
+                                    const updated = [...(editForm.partners || [])];
+                                    updated[idx] = { ...updated[idx], partner_name: e.target.value };
+                                    setEditForm({ ...editForm, partners: updated, name: idx === 0 ? e.target.value : editForm.name });
+                                }}
+                                required={idx === 0}
+                            />
+                        </div>
+                        <div className="col-md-3">
+                            <label className="form-label fw-semibold">কন্টাক্ট নম্বর</label>
+                            <div className="d-flex gap-1">
+                                <input
+                                    className="form-control"
+                                    value={p.contact_no}
+                                    onChange={(e) => {
+                                        const updated = [...(editForm.partners || [])];
+                                        updated[idx] = { ...updated[idx], contact_no: e.target.value };
+                                        setEditForm({ ...editForm, partners: updated, phone: idx === 0 ? e.target.value : editForm.phone });
+                                    }}
+                                />
+                                {(editForm.partners || []).length > 1 && (
+                                    <button
+                                        type="button"
+                                        className="btn btn-outline-danger btn-sm"
+                                        style={{ minWidth: 38 }}
+                                        onClick={() => {
+                                            const updated = (editForm.partners || []).filter((_, i) => i !== idx);
+                                            setEditForm({ ...editForm, partners: updated });
+                                        }}
+                                        title="সরিয়ে দিন"
+                                    >
+                                        <i className="fas fa-trash-alt" />
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+                        <div className="col-md-1 d-flex align-items-end" style={{ paddingBottom: 0 }}>
+                            {idx === (editForm.partners || []).length - 1 && (
+                                <button
+                                    type="button"
+                                    className="btn btn-outline-primary btn-sm"
+                                    style={{ minWidth: 38, minHeight: 38 }}
+                                    onClick={() => {
+                                        const updated = [...(editForm.partners || []), { partner_name: '', contact_no: '' }];
+                                        setEditForm({ ...editForm, partners: updated });
+                                    }}
+                                    title="আরেকজন পার্টনার যোগ করুন"
+                                >
+                                    <i className="fas fa-plus" />
+                                </button>
+                            )}
+                        </div>
+                    </React.Fragment>
+                ))}
+
                 <div className="col-md-4">
                     <label className="form-label fw-semibold">কোম্পানির নাম</label>
                     <input
@@ -52,14 +109,6 @@ const EditProfileModal = ({ editForm, setEditForm, saving, onSubmit, onClose }) 
                         <option value="distribution_partner">Distribution Partner</option>
                         <option value="channel_partner">Channel Partner</option>
                     </select>
-                </div>
-                <div className="col-md-4">
-                    <label className="form-label fw-semibold">কন্টাক্ট নাম্বার</label>
-                    <input
-                        className="form-control"
-                        value={editForm.phone}
-                        onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
-                    />
                 </div>
                 <div className="col-md-4">
                     <label className="form-label fw-semibold">POP লোকেশন</label>

@@ -111,6 +111,7 @@ const getResellerProfileDetails = async (req, res) => {
       statementResult,
       recentBillsResult,
       billPaymentsByMonthResult,
+      partnersResult,
     ] = await Promise.all([
       // Paid + discount + product charges for current month — single query replaces 3 separate ones
       pool.query(
@@ -188,6 +189,12 @@ const getResellerProfileDetails = async (req, res) => {
          WHERE reseller_id = $1
            AND COALESCE(effective_date, created_at) >= (DATE_TRUNC('month', NOW()) - INTERVAL '5 months')
          GROUP BY TO_CHAR(DATE_TRUNC('month', COALESCE(effective_date, created_at)), 'YYYY-MM')`,
+        [id],
+      ),
+      // Reseller partners (multiple partner names + contacts)
+      pool.query(
+        `SELECT id, partner_name, contact_no, sort_order
+         FROM reseller_partners WHERE reseller_id = $1 ORDER BY sort_order ASC, id ASC`,
         [id],
       ),
     ]);
@@ -332,6 +339,7 @@ const getResellerProfileDetails = async (req, res) => {
 
     res.json({
       reseller: safeReseller,
+      partners: partnersResult.rows,
       permissions: {
         can_view_financials: canViewFinancials,
         can_add_payment:     canViewFinancials && canAddPayment,

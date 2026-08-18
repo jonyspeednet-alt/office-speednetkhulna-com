@@ -23,7 +23,7 @@ const ProfileStats = ({ isChannel, can, stats, reseller, cpCommission, cpLoading
     // Channel partner: show user counts even without financial permission
     if (isChannel && !can.can_view_financials) {
         const totalUsers  = Number(reseller.channel_user_count || 0);
-        const activeUsers = Number(reseller.channel_active_user_count ?? reseller.channel_user_count || 0);
+        const activeUsers = Number(reseller.channel_active_user_count ?? (reseller.channel_user_count || 0));
         const profitPct   = Number(reseller.profit_share_percentage || 0);
         return (
             <div className="row g-2 g-md-3 mb-3">
