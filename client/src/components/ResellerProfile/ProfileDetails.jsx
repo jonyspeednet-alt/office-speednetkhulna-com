@@ -10,6 +10,7 @@ const DetailRow = ({ label, children }) => (
 
 const ProfileDetails = ({ reseller, can, onEditClick }) => {
     const isChannel = reseller.partner_type === 'channel_partner';
+    const isMac = reseller.partner_type === 'mac_partner';
 
     return (
         <div className="p-2 p-sm-3">
@@ -94,7 +95,7 @@ const ProfileDetails = ({ reseller, can, onEditClick }) => {
                                     </a>
                                 </DetailRow>
                             )}
-                            {isChannel && can.can_view_financials && (
+                            {(isChannel || isMac) && can.can_view_financials && (
                                 <DetailRow label="Profit Share">
                                     <span className="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25">
                                         {Number(reseller.profit_share_percentage || 0)}%
