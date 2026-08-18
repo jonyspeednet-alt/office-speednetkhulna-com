@@ -208,8 +208,13 @@ export const useResellerProfile = (profileId) => {
       const payload = { ...editForm };
       if (!String(payload.password || "").trim()) delete payload.password;
       if (payload.partner_type !== "channel_partner") {
-        delete payload.profit_share_percentage;
         delete payload.channel_user_count;
+      }
+      if (
+        payload.partner_type !== "channel_partner" &&
+        payload.partner_type !== "mac_partner"
+      ) {
+        delete payload.profit_share_percentage;
       }
 
       await updateReseller(profileId, payload);
