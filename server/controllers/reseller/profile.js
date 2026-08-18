@@ -137,6 +137,7 @@ const createReseller = async (req, res) => {
       user_id,
       phone,
       contact_no,
+      partners,
       pop_location,
       ip_address,
       latitude,
@@ -404,6 +405,34 @@ const createReseller = async (req, res) => {
       }
     }
 
+    // Save multiple partners (if provided)
+    if (Array.isArray(partners) && partners.length > 0) {
+      for (let i = 0; i < partners.length; i++) {
+        const pName = String(partners[i]?.partner_name || '').trim();
+        const pPhone = String(partners[i]?.contact_no || '').trim();
+        if (pName || pPhone) {
+          try {
+            await client.query(
+              `INSERT INTO reseller_partners (reseller_id, partner_name, contact_no, sort_order) VALUES ($1, $2, $3, $4)`,
+              [newResellerId, pName, pPhone, i]
+            );
+          } catch (err) {
+            console.warn('createReseller: reseller_partners insert failed:', err.message);
+          }
+        }
+      }
+    } else {
+      // If no partners array, auto-create one from the single reseller_name + contact_no
+      try {
+        await client.query(
+          `INSERT INTO reseller_partners (reseller_id, partner_name, contact_no, sort_order) VALUES ($1, $2, $3, 0)`,
+          [newResellerId, resellerName, String(contact_no || phone || '').trim()]
+        );
+      } catch (err) {
+        console.warn('createReseller: default reseller_partner insert failed:', err.message);
+      }
+    }
+
     const initPayment = parseAmount(initial_payment, 0);
     const createdAt = `${joinDate}T00:00:00`;
     const actor = getActor(req);
@@ -563,8 +592,15 @@ const getResellerProfile = async (req, res) => {
       [id],
     );
 
+    const partnersResult = await pool.query(
+      `SELECT id, partner_name, contact_no, sort_order
+       FROM reseller_partners WHERE reseller_id = $1 ORDER BY sort_order ASC, id ASC`,
+      [id],
+    );
+
     res.json({
       reseller: resellerResult.rows[0],
+      partners: partnersResult.rows,
       billingLogs: logs.rows,
       bandwidthRequests: requests.rows,
       monthlyBills: bills.rows,

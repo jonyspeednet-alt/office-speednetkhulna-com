@@ -11,6 +11,7 @@ const init = {
   latitude: "",
   longitude: "",
   contact_no: "",
+  partners: [{ partner_name: "", contact_no: "" }],
   password: "",
   joining_date: new Date().toISOString().slice(0, 10),
   iig_bw: "0",
@@ -367,6 +368,7 @@ const AddReseller = () => {
     setForm({
       ...init,
       joining_date: new Date().toISOString().slice(0, 10),
+      partners: [{ partner_name: "", contact_no: "" }],
       partner_type: requestedPartnerType || init.partner_type,
     });
 
@@ -385,7 +387,9 @@ const AddReseller = () => {
         ...form,
         name: form.reseller_name,
         reseller_code: form.user_id,
-        phone: form.contact_no,
+        phone: form.partners[0]?.contact_no || form.contact_no,
+        contact_no: form.partners[0]?.contact_no || form.contact_no,
+        partners: form.partners.filter((p) => p.partner_name.trim() || p.contact_no.trim()),
         nttn_capacity: form.nttn_bw,
         partner_type:
           normalizePartnerType(form.partner_type) || "distribution_partner",
@@ -612,21 +616,90 @@ const AddReseller = () => {
                 subtitle="Partner identity, location and contact"
               />
               <div className="row g-3">
-                <div className="col-md-6">
-                  <FieldLabel required>Partner Name</FieldLabel>
-                  <InputWithIcon iconClass="fas fa-user">
-                    <input
-                      required
-                      className="form-control"
-                      style={{ borderColor: "#e5e7eb", fontSize: "0.9rem" }}
-                      placeholder="Full partner name"
-                      value={form.reseller_name}
-                      onChange={(e) =>
-                        f({ ...form, reseller_name: e.target.value })
-                      }
-                    />
-                  </InputWithIcon>
-                </div>
+                {/* Multi-partner rows */}
+                {form.partners.map((p, idx) => (
+                  <React.Fragment key={idx}>
+                    <div className="col-12">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                        <span style={{ fontSize: '0.79rem', fontWeight: 600, color: '#374151' }}>
+                          {form.partners.length > 1 ? `পার্টনার ${idx + 1}` : 'Partner Name'}
+                        </span>
+                        {idx === 0 && (
+                          <span style={{ color: '#ef4444', fontSize: '0.79rem' }}>*</span>
+                        )}
+                        {form.partners.length > 1 && idx > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => f({
+                              ...form,
+                              partners: form.partners.filter((_, i) => i !== idx),
+                            })}
+                            style={{
+                              background: 'none', border: 'none', color: '#ef4444',
+                              cursor: 'pointer', fontSize: '0.78rem', padding: '0 4px',
+                              marginLeft: 'auto',
+                            }}
+                            title="সরিয়ে দিন"
+                          >
+                            <i className="fas fa-trash-alt" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="col-md-6">
+                      <InputWithIcon iconClass="fas fa-user">
+                        <input
+                          required={idx === 0}
+                          className="form-control"
+                          style={{ borderColor: '#e5e7eb', fontSize: '0.9rem' }}
+                          placeholder="পার্টনারের নাম"
+                          value={p.partner_name}
+                          onChange={(e) => {
+                            const updated = [...form.partners];
+                            updated[idx] = { ...updated[idx], partner_name: e.target.value };
+                            f({ ...form, partners: updated, reseller_name: idx === 0 ? e.target.value : form.reseller_name });
+                          }}
+                        />
+                      </InputWithIcon>
+                    </div>
+                    <div className="col-md-5">
+                      <InputWithIcon iconClass="fas fa-phone">
+                        <input
+                          className="form-control"
+                          style={{ borderColor: '#e5e7eb', fontSize: '0.9rem' }}
+                          placeholder="কন্টাক্ট নম্বর"
+                          value={p.contact_no}
+                          onChange={(e) => {
+                            const updated = [...form.partners];
+                            updated[idx] = { ...updated[idx], contact_no: e.target.value };
+                            f({ ...form, partners: updated, contact_no: idx === 0 ? e.target.value : form.contact_no });
+                          }}
+                        />
+                      </InputWithIcon>
+                    </div>
+                    <div className="col-md-1 d-flex align-items-end" style={{ paddingBottom: 2 }}>
+                      <button
+                        type="button"
+                        onClick={() => f({
+                          ...form,
+                          partners: [...form.partners, { partner_name: '', contact_no: '' }],
+                        })}
+                        style={{
+                          width: '100%', height: 38, borderRadius: 8,
+                          border: '2px dashed #d1d5db', background: '#f9fafb',
+                          color: '#6b7280', cursor: 'pointer', fontSize: '1rem',
+                          display: 'flex', alignItems: 'center', justifyContent: 'center',
+                          transition: 'all 0.2s ease',
+                        }}
+                        onMouseEnter={(e) => { e.currentTarget.style.borderColor = '#2563eb'; e.currentTarget.style.color = '#2563eb'; e.currentTarget.style.background = '#eff6ff'; }}
+                        onMouseLeave={(e) => { e.currentTarget.style.borderColor = '#d1d5db'; e.currentTarget.style.color = '#6b7280'; e.currentTarget.style.background = '#f9fafb'; }}
+                        title="আরেকজন পার্টনার যোগ করুন"
+                      >
+                        <i className="fas fa-plus" />
+                      </button>
+                    </div>
+                  </React.Fragment>
+                ))}
                 <div className="col-md-6">
                   <FieldLabel>Company Name</FieldLabel>
                   <InputWithIcon iconClass="fas fa-building">
@@ -686,20 +759,6 @@ const AddReseller = () => {
                     value={form.longitude}
                     onChange={(e) => f({ ...form, longitude: e.target.value })}
                   />
-                </div>
-                <div className="col-md-6">
-                  <FieldLabel>Contact Number</FieldLabel>
-                  <InputWithIcon iconClass="fas fa-phone">
-                    <input
-                      className="form-control"
-                      style={{ borderColor: "#e5e7eb", fontSize: "0.9rem" }}
-                      placeholder="01XXXXXXXXX"
-                      value={form.contact_no}
-                      onChange={(e) =>
-                        f({ ...form, contact_no: e.target.value })
-                      }
-                    />
-                  </InputWithIcon>
                 </div>
                 <div className="col-md-6">
                   <FieldLabel>Password</FieldLabel>

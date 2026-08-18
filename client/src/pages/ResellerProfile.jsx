@@ -224,6 +224,7 @@ const ResellerProfile = () => {
 
   const can = data?.permissions || {};
   const reseller = data?.reseller || {};
+  const partners = data?.partners || [];
   const stats = data?.stats || {};
   const requests = data?.recent_requests || [];
   const statementItems = data?.statement_items || [];
@@ -399,6 +400,7 @@ const ResellerProfile = () => {
               {activeTab === "profile" && reseller.partner_type !== "channel_partner" && (
                 <ProfileDetails
                   reseller={reseller}
+                  partners={partners}
                   can={can}
                   onEditClick={() => setShowEdit(true)}
                 />
@@ -424,6 +426,7 @@ const ResellerProfile = () => {
               {activeTab === "cp_profile" && isChannel && (
                 <ProfileDetails
                   reseller={reseller}
+                  partners={partners}
                   can={can}
                   onEditClick={() => setShowEdit(true)}
                 />
