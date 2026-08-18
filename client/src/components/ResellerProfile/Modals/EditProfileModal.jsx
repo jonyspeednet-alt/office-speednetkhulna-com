@@ -172,20 +172,18 @@ const EditProfileModal = ({ editForm, setEditForm, saving, onSubmit, onClose }) 
                             </div>
                         </div>
 
-                        {editForm.partner_type === 'mac_partner' && (
-                            <div className="col-md-4">
-                                <label className="form-label fw-semibold">Profit Share (%)</label>
-                                <input
-                                    type="number"
-                                    step="0.01"
-                                    min="0"
-                                    max="100"
-                                    className="form-control"
-                                    value={editForm.profit_share_percentage}
-                                    onChange={(e) => setEditForm({ ...editForm, profit_share_percentage: e.target.value })}
-                                />
-                            </div>
-                        )}
+                        <div className="col-md-4">
+                            <label className="form-label fw-semibold">Profit Share (%)</label>
+                            <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                max="100"
+                                className="form-control"
+                                value={editForm.profit_share_percentage}
+                                onChange={(e) => setEditForm({ ...editForm, profit_share_percentage: e.target.value })}
+                            />
+                        </div>
 
                         {['iig', 'bdix', 'ggc', 'fna', 'cdn', 'bcdn', 'nttn'].map((k) => (
                             <React.Fragment key={k}>
