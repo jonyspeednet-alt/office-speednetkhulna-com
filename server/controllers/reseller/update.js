@@ -70,7 +70,7 @@ const updateReseller = async (req, res) => {
       password,
       joining_date,
       partner_type,
-    } = req.body;
+    } = req.body || {};
 
     const normalizedStatus = (status || "").toLowerCase();
     const hasExplicitStatus = status !== undefined;
@@ -78,6 +78,7 @@ const updateReseller = async (req, res) => {
       hasExplicitStatus && normalizedStatus !== "active";
     const hasExplicitPartnerType = req.body.partner_type !== undefined;
     const hasExplicitOtcCharge = req.body.otc_charge !== undefined;
+    const hasPartnersUpdate = Array.isArray(req.body.partners);
     const hasBillingImpactingChange = [
       "iig_bw",
       "bdix_bw",
@@ -448,6 +449,25 @@ const updateReseller = async (req, res) => {
           new: newVal,
           delta: Math.round((newVal - oldVal) * 100) / 100,
         };
+      }
+    }
+
+    // Sync multiple partners
+    if (hasPartnersUpdate) {
+      await pool.query(`DELETE FROM reseller_partners WHERE reseller_id = $1`, [id]);
+      for (let i = 0; i < req.body.partners.length; i++) {
+        const pName = String(req.body.partners[i]?.partner_name || '').trim();
+        const pPhone = String(req.body.partners[i]?.contact_no || '').trim();
+        if (pName || pPhone) {
+          try {
+            await pool.query(
+              `INSERT INTO reseller_partners (reseller_id, partner_name, contact_no, sort_order) VALUES ($1, $2, $3, $4)`,
+              [id, pName, pPhone, i]
+            );
+          } catch (err) {
+            console.warn('updateReseller: reseller_partners insert failed:', err.message);
+          }
+        }
       }
     }
 

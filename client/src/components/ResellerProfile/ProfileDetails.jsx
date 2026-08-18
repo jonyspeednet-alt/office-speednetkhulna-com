@@ -8,9 +8,10 @@ const DetailRow = ({ label, children }) => (
     </div>
 );
 
-const ProfileDetails = ({ reseller, can, onEditClick }) => {
+const ProfileDetails = ({ reseller, partners = [], can, onEditClick }) => {
     const isChannel = reseller.partner_type === 'channel_partner';
     const isMac = reseller.partner_type === 'mac_partner';
+    const hasMultiplePartners = partners.length > 1;
 
     return (
         <div className="p-2 p-sm-3">
@@ -33,6 +34,43 @@ const ProfileDetails = ({ reseller, can, onEditClick }) => {
                     </button>
                 )}
             </div>
+
+            {/* Partners section - shown when multiple partners exist */
+            {hasMultiplePartners && (
+                <div className="card border-0 bg-light rounded-3 p-3 mb-3">
+                    <h6 className="fw-bold small text-muted text-uppercase mb-2">
+                        <i className="fas fa-users me-1" /> পার্টনারদের তালিকা
+                    </h6>
+                    <div className="table-responsive">
+                        <table className="table table-sm mb-0" style={{ fontSize: '0.85rem' }}>
+                            <thead>
+                                <tr className="text-muted" style={{ borderBottom: '1px solid #e5e7eb' }}>
+                                    <th style={{ fontWeight: 600, padding: '6px 8px' }}>#</th>
+                                    <th style={{ fontWeight: 600, padding: '6px 8px' }}>নাম</th>
+                                    <th style={{ fontWeight: 600, padding: '6px 8px' }}>কন্টাক্ট নম্বর</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {partners.map((p, i) => (
+                                    <tr key={p.id || i}>
+                                        <td style={{ padding: '6px 8px', color: '#9ca3af' }}>{i + 1}</td>
+                                        <td style={{ padding: '6px 8px', fontWeight: 600 }}>{p.partner_name || '-'}</td>
+                                        <td style={{ padding: '6px 8px' }}>
+                                            {p.contact_no ? (
+                                                <a href={`tel:${p.contact_no}`} style={{ textDecoration: 'none', color: '#2563eb' }}>
+                                                    <i className="fas fa-phone me-1" style={{ fontSize: '0.75rem' }} />
+                                                    {p.contact_no}
+                                                </a>
+                                            ) : '-'}
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            )}
+
             <div className="row g-3">
                 <div className="col-12 col-md-6">
                     <div className="card border-0 bg-light rounded-3 p-3 h-100">
