@@ -373,18 +373,22 @@ const createReseller = async (req, res) => {
       0,
       parseInt(channel_user_count || 0, 10) || 0,
     );
-    if (channelUserCount > 0 || normalizedPartnerType === "channel_partner") {
-      try {
-        await client.query(
-          "UPDATE resellers SET channel_user_count = $1 WHERE id = $2",
-          [channelUserCount, newResellerId],
-        );
-      } catch (err) {
-        console.warn("createReseller: channel_user_count update failed:", err.message);
+    const isCP = normalizedPartnerType === "channel_partner";
+    const isMAC = normalizedPartnerType === "mac_partner";
+    if (channelUserCount > 0 || isCP || isMAC) {
+      if (channelUserCount > 0) {
+        try {
+          await client.query(
+            "UPDATE resellers SET channel_user_count = $1 WHERE id = $2",
+            [channelUserCount, newResellerId],
+          );
+        } catch (err) {
+          console.warn("createReseller: channel_user_count update failed:", err.message);
+        }
       }
 
       // Save initial profit share percentage
-      const psp = parseAmount(profit_share_percentage, req.body.reseller_type === 'channel_partner' ? 50 : 0);
+      const psp = parseAmount(profit_share_percentage, isCP ? 50 : 0);
       if (psp > 0) {
         try {
           await client.query(
