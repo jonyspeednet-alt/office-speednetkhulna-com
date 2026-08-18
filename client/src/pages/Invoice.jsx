@@ -60,7 +60,7 @@ const formatDate = (dateStr) => {
 };
 
 const Invoice = () => {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const initialResellerId = searchParams.get('resellerId') || '';
   const initialMonth = (searchParams.get('month') || '').slice(0, 7);
   const initialBillId = searchParams.get('id') || searchParams.get('billId') || '';
@@ -300,7 +300,7 @@ const Invoice = () => {
         className="form-select form-select-sm shadow-sm border-0"
         style={{ width: 'auto', minWidth: 180 }}
         value={resellerId}
-        onChange={(e) => { setResellerId(e.target.value); setBillId(''); setFromDay(''); setToDay(''); setData(null); }}
+        onChange={(e) => { const v = e.target.value; setResellerId(v); setBillId(''); setFromDay(''); setToDay(''); setData(null); setSearchParams({ resellerId: v, month }, { replace: true }); }}
       >
         <option value="">{'- Select Reseller -'}</option>
         {resellers.map((r) => (
@@ -313,7 +313,7 @@ const Invoice = () => {
         className="form-control form-control-sm shadow-sm border-0"
         style={{ width: 'auto' }}
         value={month}
-        onChange={(e) => { setMonth(e.target.value); setBillId(''); setFromDay(''); setToDay(''); setData(null); }}
+        onChange={(e) => { const v = e.target.value; setMonth(v); setBillId(''); setFromDay(''); setToDay(''); setData(null); setSearchParams({ resellerId, month: v }, { replace: true }); }}
       />
     </div>
   );
