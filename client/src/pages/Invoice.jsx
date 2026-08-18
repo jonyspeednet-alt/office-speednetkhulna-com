@@ -286,7 +286,9 @@ const Invoice = () => {
       if (toDay) payload.to_day = toDay;
       const result = await finalizeInvoice(resellerId, payload);
       notify.success(result.message || 'Bill finalized successfully.');
-      setBillId(String(result.bill_id));
+      const newBillId = String(result.bill_id);
+      setBillId(newBillId);
+      setSearchParams({ id: newBillId }, { replace: true });
     } catch (e) {
       notify.error(e?.response?.data?.message || 'Failed to finalize bill');
     } finally {
