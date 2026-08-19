@@ -42,6 +42,7 @@ const defaultFormData = (user = {}) => ({
   distBdix: '',
   distCdn: '',
   distTotalCapacity: '',
+  distReqComment: '',
   distNttnProvider: '',
   distNttnLinkId: '',
   distNttnFid: '',
@@ -527,6 +528,8 @@ const PartnerOnboardingForm = () => {
                   <input name="distBdix" value={formData.distBdix} onChange={handleChange} placeholder="BDIX" />
                   <input name="distCdn" value={formData.distCdn} onChange={handleChange} placeholder="CDN" />
                   <input name="distTotalCapacity" value={formData.distTotalCapacity} onChange={handleChange} placeholder="Total Required Capacity (Mbps)" />
+                  <label style={{ color: '#22d3ee', marginTop: '6px' }}>মন্তব্য</label>
+                  <input name="distReqComment" value={formData.distReqComment} onChange={handleChange} placeholder="Distribution Requirement সম্পর্কিত মন্তব্য" />
                   <label style={{ color: '#22d3ee', marginTop: '6px' }}>NTTN Information</label>
                   <input name="distNttnProvider" value={formData.distNttnProvider} onChange={handleChange} placeholder="NTTN Provider Name" />
                   <input name="distNttnLinkId" value={formData.distNttnLinkId} onChange={handleChange} placeholder="Link ID / Circuit ID" />
@@ -955,12 +958,12 @@ const PartnerOnboardingForm = () => {
                         <tr><th>Distribution Type</th><th>Required (Mbps)</th><th>মন্তব্য</th></tr>
                       </thead>
                       <tbody>
-                        <tr><td>IIG</td><td>{formData.distIig || '________'}</td><td></td></tr>
-                        <tr><td>GGC</td><td>{formData.distGgc || '________'}</td><td></td></tr>
-                        <tr><td>FNA</td><td>{formData.distFna || '________'}</td><td></td></tr>
-                        <tr><td>BDIX</td><td>{formData.distBdix || '________'}</td><td></td></tr>
-                        <tr><td>CDN</td><td>{formData.distCdn || '________'}</td><td></td></tr>
-                        <tr style={{ fontWeight: 700 }}><td>Total Required Capacity</td><td>{formData.distTotalCapacity || '________'} Mbps</td><td></td></tr>
+                        <tr><td>IIG</td><td>{formData.distIig || '________'}</td><td rowSpan={6}>{formData.distReqComment || ''}</td></tr>
+                        <tr><td>GGC</td><td>{formData.distGgc || '________'}</td></tr>
+                        <tr><td>FNA</td><td>{formData.distFna || '________'}</td></tr>
+                        <tr><td>BDIX</td><td>{formData.distBdix || '________'}</td></tr>
+                        <tr><td>CDN</td><td>{formData.distCdn || '________'}</td></tr>
+                        <tr style={{ fontWeight: 700 }}><td>Total Required Capacity</td><td>{formData.distTotalCapacity || '________'} Mbps</td></tr>
                       </tbody>
                     </table>
 
