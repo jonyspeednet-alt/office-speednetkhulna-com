@@ -63,7 +63,10 @@ const defaultFormData = (user = {}) => ({
   totalIdCard: '',
   staffListCollected: false,
   idCardIssued: false,
+  nidCopyCollected: false,
+  passportPhotoCollected: false,
   staffComment: '',
+  staffMembers: [{ name: '', nid: '', mobile: '', designation: '' }],
   // Office/POP
   popDeclared: false,
   popAddress: '',
@@ -193,6 +196,17 @@ const PartnerOnboardingForm = () => {
         const approvals = [...prev.approvals];
         approvals[idx] = { ...approvals[idx], [field]: value };
         return { ...prev, approvals };
+      });
+      return;
+    }
+    if (name.startsWith('staffmember_')) {
+      const parts = name.split('_');
+      const idx = parseInt(parts[1]);
+      const field = parts[2];
+      setFormData((prev) => {
+        const members = [...prev.staffMembers];
+        members[idx] = { ...members[idx], [field]: value };
+        return { ...prev, staffMembers: members };
       });
       return;
     }
@@ -569,14 +583,64 @@ const PartnerOnboardingForm = () => {
                 <input name="totalIdCard" value={formData.totalIdCard} onChange={handleChange} />
                 <div className="chk-row">
                   <input type="checkbox" name="staffListCollected" checked={formData.staffListCollected} onChange={handleChange} />
-                  <span>কর্মীদের তালিকা সংগ্রহ</span>
+                  <span>কর্মীদের তালিকা সংগ্রহ করা হয়েছে</span>
                 </div>
                 <div className="chk-row">
                   <input type="checkbox" name="idCardIssued" checked={formData.idCardIssued} onChange={handleChange} />
-                  <span>প্রয়োজনীয় ID Card ইস্যু</span>
+                  <span>প্রয়োজনীয় ID Card ইস্যু করা হয়েছে</span>
+                </div>
+                <div className="chk-row">
+                  <input type="checkbox" name="nidCopyCollected" checked={formData.nidCopyCollected} onChange={handleChange} />
+                  <span>কর্মীদের NID-এর কপি সংগ্রহ করা হয়েছে</span>
+                </div>
+                <div className="chk-row">
+                  <input type="checkbox" name="passportPhotoCollected" checked={formData.passportPhotoCollected} onChange={handleChange} />
+                  <span>কর্মীদের Passport Size ছবি সংগ্রহ করা হয়েছে</span>
                 </div>
                 <label>মন্তব্য</label>
                 <input name="staffComment" value={formData.staffComment} onChange={handleChange} />
+
+                {/* Dynamic staff member list */}
+                <div style={{ marginTop: '8px', borderTop: '1px solid #2a4a7a', paddingTop: '8px' }}>
+                  <label style={{ color: '#a5b4fc' }}>কর্মীদের বিস্তারিত তথ্য</label>
+                  {formData.staffMembers.map((m, i) => (
+                    <div key={i} style={{ position: 'relative', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px', marginBottom: '8px', paddingBottom: '6px', borderBottom: '1px solid #2a4a7a' }}>
+                      {formData.staffMembers.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => setFormData((prev) => ({ ...prev, staffMembers: prev.staffMembers.filter((_, idx) => idx !== i) }))}
+                          style={{ position: 'absolute', top: 0, right: 0, background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', fontSize: '11px', padding: '0 2px' }}
+                          title="সরিয়ে দিন"
+                        >
+                          <i className="fas fa-times"></i>
+                        </button>
+                      )}
+                      <div>
+                        <label>নাম</label>
+                        <input name={`staffmember_${i}_name`} value={m.name} onChange={handleChange} placeholder="কর্মীর নাম" />
+                      </div>
+                      <div>
+                        <label>NID</label>
+                        <input name={`staffmember_${i}_nid`} value={m.nid} onChange={handleChange} placeholder="NID নম্বর" />
+                      </div>
+                      <div>
+                        <label>মোবাইল</label>
+                        <input name={`staffmember_${i}_mobile`} value={m.mobile} onChange={handleChange} placeholder="মোবাইল নম্বর" />
+                      </div>
+                      <div>
+                        <label>পদবী</label>
+                        <input name={`staffmember_${i}_designation`} value={m.designation} onChange={handleChange} placeholder="পদবী / পদ" />
+                      </div>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() => setFormData((prev) => ({ ...prev, staffMembers: [...prev.staffMembers, { name: '', nid: '', mobile: '', designation: '' }] }))}
+                    style={{ width: '100%', padding: '6px', border: '2px dashed #2a4a7a', borderRadius: '4px', background: 'rgba(99,102,241,0.1)', color: '#a5b4fc', cursor: 'pointer', fontSize: '11px', fontWeight: 600 }}
+                  >
+                    <i className="fas fa-plus me-1"></i> আরেকজন কর্মী যোগ করুন
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -959,16 +1023,48 @@ const PartnerOnboardingForm = () => {
                       <td>কর্মীদের তালিকা সংগ্রহ করা হয়েছে</td>
                       <td style={{ textAlign: 'center' }}>{formData.staffListCollected ? '☑' : '☐'}</td>
                       <td style={{ textAlign: 'center' }}>{!formData.staffListCollected ? '☑' : '☐'}</td>
-                      <td>{formData.staffComment || ''}</td>
+                      <td rowSpan={4}>{formData.staffComment || ''}</td>
                     </tr>
                     <tr>
                       <td>প্রয়োজনীয় ID Card তৈরি/ইস্যু করা হয়েছে</td>
                       <td style={{ textAlign: 'center' }}>{formData.idCardIssued ? '☑' : '☐'}</td>
                       <td style={{ textAlign: 'center' }}>{!formData.idCardIssued ? '☑' : '☐'}</td>
-                      <td></td>
+                    </tr>
+                    <tr>
+                      <td>কর্মীদের NID-এর কপি সংগ্রহ করা হয়েছে</td>
+                      <td style={{ textAlign: 'center' }}>{formData.nidCopyCollected ? '☑' : '☐'}</td>
+                      <td style={{ textAlign: 'center' }}>{!formData.nidCopyCollected ? '☑' : '☐'}</td>
+                    </tr>
+                    <tr>
+                      <td>কর্মীদের Passport Size ছবি সংগ্রহ করা হয়েছে</td>
+                      <td style={{ textAlign: 'center' }}>{formData.passportPhotoCollected ? '☑' : '☐'}</td>
+                      <td style={{ textAlign: 'center' }}>{!formData.passportPhotoCollected ? '☑' : '☐'}</td>
                     </tr>
                   </tbody>
                 </table>
+
+                {/* Staff member detail table */}
+                {formData.staffMembers.some((m) => m.name || m.nid || m.mobile || m.designation) && (
+                  <>
+                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#4f46e5', marginTop: '8px', marginBottom: '4px' }}>কর্মীদের বিস্তারিত তথ্য</div>
+                    <table className="data-table">
+                      <thead>
+                        <tr><th style={{ width: '6%' }}>#</th><th>নাম</th><th>NID নম্বর</th><th>মোবাইল</th><th>পদবী</th></tr>
+                      </thead>
+                      <tbody>
+                        {formData.staffMembers.filter((m) => m.name || m.nid || m.mobile || m.designation).map((m, i) => (
+                          <tr key={i}>
+                            <td style={{ textAlign: 'center' }}>{banglaNum(i + 1)}</td>
+                            <td>{m.name || '________________________'}</td>
+                            <td>{m.nid || '________________________'}</td>
+                            <td>{m.mobile || '________________________'}</td>
+                            <td>{m.designation || '________________________'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </>
+                )}
 
                 {/* Office/POP */}
                 <div className="section-heading">{P('পার্টনার অফিস / POP ডিক্লারেশন')}</div>
