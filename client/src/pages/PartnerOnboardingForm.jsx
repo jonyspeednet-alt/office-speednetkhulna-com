@@ -431,7 +431,8 @@ const PartnerOnboardingForm = () => {
               </div>
             </div>
 
-            {/* Revenue sharing */}
+            {/* Revenue sharing — not applicable for Distribution Partner */}
+            {!isDist && (
             <div className="sec">
               <div className="sec-title">{S('Revenue / Package Price Sharing')}</div>
               <div className="sec-body">
@@ -443,6 +444,7 @@ const PartnerOnboardingForm = () => {
                 </select>
               </div>
             </div>
+            )}
 
             {/* MAC-specific (conditional) */}
             {isMac && (
@@ -806,14 +808,18 @@ const PartnerOnboardingForm = () => {
                   {formData.partnerType === 'channel' && '☐ MAC Partner      ☐ Distribution Partner      ☑ Channel Partner'}
                 </div>
 
-                {/* Revenue sharing */}
-                <div className="section-heading">{P('Revenue / Package Price Sharing')}</div>
-                <div style={{ fontSize: '13px', marginBottom: '6px' }}>
-                  <span style={{ fontWeight: 700 }}>Revenue Sharing (Speed Net : Partner):</span>{' '}
-                  {formData.revenueSharing === '50:50' && '☑ 50:50     ☐ 45:55     ☐ 40:60'}
-                  {formData.revenueSharing === '45:55' && '☐ 50:50     ☑ 45:55     ☐ 40:60'}
-                  {formData.revenueSharing === '40:60' && '☐ 50:50     ☐ 45:55     ☑ 40:60'}
-                </div>
+                {/* Revenue sharing — not applicable for Distribution Partner */}
+                {!isDist && (
+                  <>
+                    <div className="section-heading">{P('Revenue / Package Price Sharing')}</div>
+                    <div style={{ fontSize: '13px', marginBottom: '6px' }}>
+                      <span style={{ fontWeight: 700 }}>Revenue Sharing (Speed Net : Partner):</span>{' '}
+                      {formData.revenueSharing === '50:50' && '☑ 50:50     ☐ 45:55     ☐ 40:60'}
+                      {formData.revenueSharing === '45:55' && '☐ 50:50     ☑ 45:55     ☐ 40:60'}
+                      {formData.revenueSharing === '40:60' && '☐ 50:50     ☐ 45:55     ☑ 40:60'}
+                    </div>
+                  </>
+                )}
 
                 {/* MAC-specific */}
                 {isMac && (
