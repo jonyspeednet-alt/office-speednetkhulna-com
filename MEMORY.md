@@ -6,22 +6,46 @@
 
 ## Access & Credentials
 
-সমস্ত access credentials `secrets/` folder-এ আছে:
+সমস্ত access credentials `secrets/` folder-এ আছে (local Windows machine):
+- `secrets/ACCESS_CREDENTIALS.md`, `secrets/.env`, `secrets/ssh_key`
 
-- **Server:** `secrets/ACCESS_CREDENTIALS.md` — SSH, DB, app paths, deploy commands সব এখানে
-- **Env files:** `secrets/.env`, `.env.local`, `.env.production`
-- **SSH key:** `secrets/ssh_key`
-- **Local dev creds:** `secrets/office.credentials.local.md`
+### Server (Production)
+- **IP:** `${PROD_IP}`
+- **SSH Port:** `${SSH_PORT}`
+- **SSH User:** `speeuvmq`
+- **App root:** `/home/speeuvmq/office_app`
+- **Node:** v24.13.1 (nvm), npm 11.8.0
+- **PM2:** 2 fork instances (`office-api-a`:5000, `office-api-b`:5001)
 
-**Server details (summary):**
-- IP: `[REDACTED]`, SSH Port: `${SSH_PORT}`, User: `speeuvmq`
-- App root: `/home/speeuvmq/office_app`
-- Backend: Bash wrapper (`api_wrapper.sh`), 2 instances (port 5000/5001)
-- DB: PostgreSQL, Port: `5432`
-- **DB credentials:** in `deploy.env` / `secrets/ACCESS_CREDENTIALS.md` only
-- Domain: `https://office.speednetkhulna.com`
+### Database (Production)
+- **Engine:** PostgreSQL
+- **Host:** `localhost:5432`
+- **User:** `${DB_USER}`
+- **Password:** `${DB_PASS}`
+- **Database:** `${DB_NAME}`
+- **DB Owner:** role `speeuvmq` (for DDL/migration ops)
+- **Users count:** ~82
 
-**When you need server/DB access, always read `secrets/ACCESS_CREDENTIALS.md` first — don't ask the user.**
+### Domains & Paths
+| Site | Path | URL |
+|------|------|-----|
+| Office App (frontend) | `/home/speeuvmq/office.speednetkhulna.com/` | `https://office.speednetkhulna.com` |
+| Office App (backend) | `/home/speeuvmq/office_app/` | Same domain, `/api/*` via proxy.php |
+| Partner Portal | `/home/speeuvmq/partner.speednetkhulna.com/` | `https://partner.speednetkhulna.com` |
+| Public Website | `/home/speeuvmq/public_html/` | `https://speednetkhulna.com` |
+
+### Proxy Architecture
+- Office domain: Apache + `proxy.php` → Node.js `:5000`/`:5001` (failover)
+- Partner domain: Apache + `proxy.php` → same Node backends
+- Both proxy.php files have self-heal: auto-restart PM2 if both backends down
+
+### Key Internal Tokens
+- `INTERNAL_AUTOMATION_TOKEN`: for internal API calls (see server .env)
+- `WHATSAPP_WORKER_API_KEY`: for WhatsApp worker communication
+- `JWT_SECRET` / `SESSION_SECRET`: in server `.env`
+
+### Crontab
+- `@reboot sleep 10 && /home/speeuvmq/office_app/scripts/auto_restart.sh`
 
 ## Known Issues & Fixes
 
@@ -109,8 +133,97 @@
 
 - **Language:** Bengali (বাংলা) — replies should be in Bengali
 - **Communication style:** Direct, no unnecessary questions when info is already in files
-- **Deploy method:** `deploy_all_full.bat` is the standard
+- **Deploy method (local Windows):** `deploy_all_full.bat`
+- **Deploy method (GitHub):** `git push to main` → GitHub Actions auto-deploy (preferred)
+- **Deploy method (remote agent):** edit code locally → `git push` to main → auto-deploy
 - **Self-update rule:** Proactively update MEMORY.md / USER.md as you learn new things — don't wait to be asked.
+
+## GitHub & CI/CD
+
+### GitHub Repo
+- **URL:** `github.com/jonyspeednet-alt/office-speednetkhulna-com` (private)
+- **Branch:** `main` (production)
+- **Auth:** PAT token (stored in ssh_helper.py for remote agent)
+
+### GitHub Actions Deploy Workflow (`.github/workflows/deploy.yml`)
+1. **Build job (ubuntu-latest):**
+   - Checkout → Node 20 → `npm ci` (server + client) → `npm run build` (client)
+   - Upload `client/dist` as artifact
+2. **Deploy job (ubuntu-latest, needs build):**
+   - SCP upload (client/dist, htaccess, proxy.php, ecosystem.config.js) to server
+   - SSH steps:
+     1. Backup current git SHA
+     2. `git fetch origin && git reset --hard origin/main`
+     3. `npm ci --omit=dev` in server/
+     4. Copy frontend to `office.speednetkhulna.com/` + `office_app/client/dist/`
+     5. **Rolling reload:** reload api-a → health check :5000 → reload api-b → health check :5001
+     6. On failure: auto-rollback to previous SHA
+     7. Cleanup old uploads/backups
+
+### Deploy Secrets (GitHub repo settings)
+- `PROD_HOST`, `PROD_USER`, `PROD_PASSWORD`, `PROD_SSH_KEY`
+
+## Remote Agent Operations
+
+### SSH Helper Script
+- **Location:** `/home/z/my-project/scripts/ssh_helper.py`
+- **Functions:** `ssh_run()`, `db_query()`, `pm2_status()`, `pm2_reload()`, `pm2_restart()`, `health_check()`, `git_status()`, `pm2_logs()`, `server_file_read()`, `server_file_write()`
+- **CLI usage:**
+  ```bash
+  python3 scripts/ssh_helper.py full      # Full health check
+  python3 scripts/ssh_helper.py health    # JSON health status
+  python3 scripts/ssh_helper.py pm2       # PM2 status table
+  python3 scripts/ssh_helper.py db "SQL" # Run SQL query
+  python3 scripts/ssh_helper.py git       # Git status + recent commits
+  python3 scripts/ssh_helper.py run "CMD"# Arbitrary server command
+  python3 scripts/ssh_helper.py errors [app]  # PM2 error logs
+  python3 scripts/ssh_helper.py reload [app] # PM2 rolling reload
+  python3 scripts/ssh_helper.py restart [app] # PM2 hard restart
+  ```
+
+### Local Repo (Remote Agent)
+- **Path:** `/home/z/my-project/office-speednetkhulna-com/`
+- **Remote:** `origin` set with PAT for push access
+- **Note:** `secrets/` folder NOT present (gitignored) — use `ssh_helper.py` for DB/server ops
+
+### Common Operational Patterns
+
+#### Check production health
+```python
+from ssh_helper import health_check, pm2_status
+print(health_check())  # JSON health of both instances
+```
+
+#### Query production DB
+```python
+from ssh_helper import db_query
+out, err = db_query('SELECT id, name, phone FROM users WHERE status = true LIMIT 10;')
+```
+
+#### Fix a bug and deploy
+1. Edit code in `/home/z/my-project/office-speednetkhulna-com/`
+2. `git add && git commit && git push origin main`
+3. GitHub Actions auto-deploys (rolling reload with health gates)
+4. Verify: `python3 scripts/ssh_helper.py health`
+
+#### Direct server fix (emergency)
+```python
+from ssh_helper import ssh_run, pm2_reload
+ssh_run('sed -i "s/old/new/g" /home/speeuvmq/office_app/server/file.js')
+pm2_reload()  # rolling reload both instances
+```
+
+#### Check PM2 errors
+```python
+from ssh_helper import get_pm2_errors
+out, _ = get_pm2_errors('office-api-a', lines=50)
+print(out)
+```
+
+#### View recent deploy log
+```bash
+python3 scripts/ssh_helper.py run "ls -t /home/speeuvmq/office_app/logs/deploy_*.log | head -1 | xargs tail -50"
+```
 
 ## Common Commands (Quick Reference)
 
