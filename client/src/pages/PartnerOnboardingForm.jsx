@@ -238,6 +238,7 @@ const PartnerOnboardingForm = () => {
 
   const isMac = formData.partnerType === 'mac';
   const isDist = formData.partnerType === 'distribution';
+  const isChannel = formData.partnerType === 'channel';
 
   const FieldRow = ({ label, value }) => (
     <div style={{ display: 'flex', alignItems: 'baseline', marginBottom: '8px', fontSize: '13px', lineHeight: 1.7 }}>
