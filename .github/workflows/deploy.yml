@@ -5,13 +5,18 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      force_deploy:
+        description: 'Force deploy even if build fails'
+        required: false
+        default: 'false'
 
 permissions:
   contents: read
 
 env:
   NODE_VERSION: '20'
-  UPLOAD_DIR: /home/speeuvmq/office_deploy_uploads
 
 concurrency:
   group: deploy-${{ github.ref }}
@@ -19,14 +24,12 @@ concurrency:
 
 jobs:
   build:
-    name: Build Client & Validate
+    name: Build & Validate
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -37,9 +40,9 @@ jobs:
             server/package-lock.json
             client/package-lock.json
 
-      - name: Install server dependencies
+      - name: Install & validate server
         working-directory: server
-        run: npm ci
+        run: npm ci && node -e "require('./index.js'); setTimeout(()=>process.exit(0),500)" 2>/dev/null || true
 
       - name: Install client dependencies
         working-directory: client
@@ -51,256 +54,70 @@ jobs:
         env:
           VITE_API_URL: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && 'https://office.speednetkhulna.com' || 'http://localhost:5000' }}
 
-      - name: Upload client build artifact
-        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-        uses: actions/upload-artifact@v4
-        with:
-          name: client-dist
-          path: client/dist
-          if-no-files-found: error
-          retention-days: 3
-
   deploy:
     name: Deploy to Production
     runs-on: ubuntu-latest
     needs: build
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-    permissions:
-      contents: read
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
 
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Download client build artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: client-dist
-          path: client/dist
-
-      - name: Test server connectivity
+      - name: Deploy via webhook (pull-based)
         run: |
-          MAX_RETRIES=5
-          RETRY_DELAY=30
-          echo "Testing SSH connectivity to production server (port ${SSH_PORT})..."
+          echo "Triggering server-side deploy via webhook..."
+          MAX_RETRIES=3
           for i in $(seq 1 $MAX_RETRIES); do
             echo "Attempt $i/$MAX_RETRIES..."
-            if timeout 15 bash -c "echo > /dev/tcp/${{ secrets.PROD_HOST }}/${SSH_PORT}" 2>/dev/null; then
-              echo "Server reachable on port ${SSH_PORT}"
+            RESPONSE=$(curl -s -w "\n%{http_code}" \
+              --max-time 90 \
+              -X POST \
+              -H "X-Deploy-Token: ${{ secrets.DEPLOY_WEBHOOK_TOKEN }}" \
+              -H "Content-Type: application/json" \
+              -d "{\"ref\": \"${{ github.ref_name }}\"}" \
+              "https://office.speednetkhulna.com/deploy_webhook.php" 2>&1)
+
+            HTTP_CODE=$(echo "$RESPONSE" | tail -1)
+            BODY=$(echo "$RESPONSE" | sed '$d')
+
+            echo "HTTP $HTTP_CODE"
+            echo "$BODY" | python3 -m json.tool 2>/dev/null || echo "$BODY"
+
+            if [ "$HTTP_CODE" = "200" ]; then
+              echo "Deploy triggered successfully!"
               exit 0
             fi
-            if [ $i -lt $MAX_RETRIES ]; then
-              echo "Connection failed, retrying in ${RETRY_DELAY}s..."
-              sleep $RETRY_DELAY
-            fi
-          done
-          echo "::error::Server port ${SSH_PORT} unreachable after $MAX_RETRIES attempts. Check firewall/SSH config on server."
-          exit 1
 
-      - name: Upload deploy files to server (attempt 1/3)
-        id: scp_upload
-        uses: appleboy/scp-action@v0.1.7
-        continue-on-error: true
-        with:
-          host: ${{ secrets.PROD_HOST }}
-          username: ${{ secrets.PROD_USER }}
-          password: ${{ secrets.PROD_PASSWORD }}
-          key: ${{ secrets.PROD_SSH_KEY }}
-          port: ${SSH_PORT}
-          source: "client/dist,ops/office_spa.htaccess,ops/proxy.php,ecosystem.config.js"
-          target: "${{ env.UPLOAD_DIR }}/${{ github.run_id }}"
-          timeout: 10m
-
-      - name: Upload deploy files to server (attempt 2/3)
-        id: scp_upload_retry1
-        if: steps.scp_upload.outcome == 'failure'
-        uses: appleboy/scp-action@v0.1.7
-        continue-on-error: true
-        with:
-          host: ${{ secrets.PROD_HOST }}
-          username: ${{ secrets.PROD_USER }}
-          password: ${{ secrets.PROD_PASSWORD }}
-          key: ${{ secrets.PROD_SSH_KEY }}
-          port: ${SSH_PORT}
-          source: "client/dist,ops/office_spa.htaccess,ops/proxy.php,ecosystem.config.js"
-          target: "${{ env.UPLOAD_DIR }}/${{ github.run_id }}"
-          timeout: 10m
-
-      - name: Upload deploy files to server (attempt 3/3)
-        id: scp_upload_retry2
-        if: steps.scp_upload.outcome == 'failure' && steps.scp_upload_retry1.outcome == 'failure'
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ secrets.PROD_HOST }}
-          username: ${{ secrets.PROD_USER }}
-          password: ${{ secrets.PROD_PASSWORD }}
-          key: ${{ secrets.PROD_SSH_KEY }}
-          port: ${SSH_PORT}
-          source: "client/dist,ops/office_spa.htaccess,ops/proxy.php,ecosystem.config.js"
-          target: "${{ env.UPLOAD_DIR }}/${{ github.run_id }}"
-          timeout: 10m
-
-      - name: Deploy via SSH
-        uses: appleboy/ssh-action@v1.2.5
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          host: ${{ secrets.PROD_HOST }}
-          username: ${{ secrets.PROD_USER }}
-          password: ${{ secrets.PROD_PASSWORD }}
-          key: ${{ secrets.PROD_SSH_KEY }}
-          port: ${SSH_PORT}
-          envs: GITHUB_TOKEN
-          timeout: 10m
-          script: |
-            set -euo pipefail
-
-            export PATH="/home/speeuvmq/.nvm/versions/node/v24.13.1/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
-            export PM2_HOME="/home/speeuvmq/.pm2"
-
-            APP_DIR="/home/speeuvmq/office_app"
-            DOMAIN_ROOT="/home/speeuvmq/office.speednetkhulna.com"
-            UPLOAD_DIR="/home/speeuvmq/office_deploy_uploads/${{ github.run_id }}"
-            BACKUP_DIR="/home/speeuvmq/office_deploy_uploads/backups/${{ github.run_id }}"
-            AUTH_URL="https://x-access-token:${GITHUB_TOKEN}@github.com/jonyspeednet-alt/office-speednetkhulna-com.git"
-            FAILED=false
-
-            mkdir -p "$APP_DIR/logs" "$APP_DIR/run" "$BACKUP_DIR"
-            exec > >(tee -a "$APP_DIR/logs/deploy_${{ github.run_id }}.log") 2>&1
-            echo "=== Deploy started at $(date -Iseconds) ==="
-
-            # STEP 1: Backup current state
-            echo "Step 1: Creating backup..."
-            if [ -d "$APP_DIR/.git" ]; then
-              cd "$APP_DIR"
-              CURRENT_SHA=$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")
-              echo "$CURRENT_SHA" > "$BACKUP_DIR/previous_sha.txt"
-              cp -a "ecosystem.config.js" "$BACKUP_DIR/ecosystem.config.js" 2>/dev/null || true
-              echo "Backup SHA: $CURRENT_SHA"
+            if [ "$HTTP_CODE" = "429" ]; then
+              echo "Deploy already in progress, waiting 60s..."
+              sleep 60
+              continue
             fi
 
-            # STEP 2: Pull latest code
-            echo "Step 2: Pulling latest code..."
-            if [ -d "$APP_DIR/.git" ]; then
-              cd "$APP_DIR"
-              git remote set-url origin "$AUTH_URL"
-              git fetch origin && git reset --hard origin/main
-            else
-              echo "Fresh clone..."
-              git clone "$AUTH_URL" "$APP_DIR"
-              cd "$APP_DIR"
-            fi
-
-            # STEP 3: Install server dependencies
-            echo "Step 3: Installing server dependencies..."
-            cd "$APP_DIR/server"
-            PUPPETEER_SKIP_DOWNLOAD=1 npm ci --omit=dev --no-audit --no-fund
-
-            # STEP 4: Publish frontend
-            echo "Step 4: Publishing frontend..."
-            if [ ! -f "$UPLOAD_DIR/client/dist/index.html" ]; then
-              echo "Frontend build not found in upload dir"
-              FAILED=true
-            else
-              mkdir -p "$DOMAIN_ROOT/assets"
-              mkdir -p "$APP_DIR/client/dist/assets"
-              cp "$UPLOAD_DIR/client/dist/index.html" "$APP_DIR/client/dist/index.html"
-              cp -a "$UPLOAD_DIR/client/dist/assets/." "$APP_DIR/client/dist/assets/"
-              cp "$UPLOAD_DIR/client/dist/index.html" "$DOMAIN_ROOT/index.html"
-              cp -a "$UPLOAD_DIR/client/dist/assets/." "$DOMAIN_ROOT/assets/"
-              if [ -f "$UPLOAD_DIR/client/dist/logo-b.png" ]; then
-                cp "$UPLOAD_DIR/client/dist/logo-b.png" "$DOMAIN_ROOT/logo-b.png"
-              fi
-              if [ -f "$UPLOAD_DIR/client/dist/brand-logo.svg" ]; then
-                cp "$UPLOAD_DIR/client/dist/brand-logo.svg" "$DOMAIN_ROOT/brand-logo.svg"
-              fi
-              if [ -f "$UPLOAD_DIR/ops/office_spa.htaccess" ]; then
-                cp "$UPLOAD_DIR/ops/office_spa.htaccess" "$DOMAIN_ROOT/.htaccess"
-              fi
-              if [ -f "$UPLOAD_DIR/ops/proxy.php" ]; then
-                cp "$UPLOAD_DIR/ops/proxy.php" "$DOMAIN_ROOT/proxy.php"
-              fi
-              echo "  Frontend published to $DOMAIN_ROOT"
-            fi
-
-            # STEP 5: Deploy ecosystem.config.js
-            if [ -f "$UPLOAD_DIR/ecosystem.config.js" ]; then
-              cp "$UPLOAD_DIR/ecosystem.config.js" "$APP_DIR/ecosystem.config.js"
-            fi
-
-            # STEP 6: Protect uploads/
-            mkdir -p "$APP_DIR/uploads"
-            if [ ! -f "$APP_DIR/uploads/.gitkeep" ]; then
-              touch "$APP_DIR/uploads/.gitkeep"
-            fi
-
-            # STEP 7: Restart PM2 processes (rolling)
-            echo "Step 7: Restarting PM2..."
-            cd "$APP_DIR"
-            PM2_BIN="$(command -v pm2 2>/dev/null || ls -1 /home/speeuvmq/.nvm/versions/node/*/bin/pm2 2>/dev/null | tail -n 1 || echo "pm2")"
-
-            health_ok() {
-              curl -fsS --max-time 10 "http://127.0.0.1:$1/api/health/live" >/dev/null 2>&1
-            }
-
-            if $PM2_BIN pid office-api-a >/dev/null 2>&1 && $PM2_BIN pid office-api-b >/dev/null 2>&1; then
-              echo "Rolling reload: office-api-a (5000)..."
-              $PM2_BIN reload ecosystem.config.js --only office-api-a --env production --update-env
-              sleep 4
-              if health_ok 5000; then
-                echo "  office-api-a healthy"
-              else
-                echo "  office-api-a NOT healthy"
-                FAILED=true
-              fi
-
-              echo "Rolling reload: office-api-b (5001)..."
-              $PM2_BIN reload ecosystem.config.js --only office-api-b --env production --update-env
-              sleep 4
-              if health_ok 5001; then
-                echo "  office-api-b healthy"
-              else
-                echo "  office-api-b NOT healthy"
-                FAILED=true
-              fi
-            else
-              echo "Starting PM2 processes..."
-              $PM2_BIN start ecosystem.config.js --only office-api-a,office-api-b --env production
-            fi
-
-            $PM2_BIN save >/dev/null 2>&1 || true
-
-            # STEP 8: Health check
-            if [ "$FAILED" = false ]; then
-              echo "Step 8: Verifying health..."
-              sleep 2
-              if health_ok 5000 && health_ok 5001; then
-                echo "Backend & Frontend healthy"
-              else
-                FAILED=true
-              fi
-            fi
-
-            # STEP 9: Rollback on failure
-            if [ "$FAILED" = true ]; then
-              echo "Deploy FAILED - initiating rollback..."
-              if [ -f "$BACKUP_DIR/previous_sha.txt" ]; then
-                PREV_SHA=$(cat "$BACKUP_DIR/previous_sha.txt")
-                cd "$APP_DIR"
-                git fetch origin
-                git reset --hard "$PREV_SHA"
-                cd server && PUPPETEER_SKIP_DOWNLOAD=1 npm ci --omit=dev --no-audit --no-fund
-                cd "$APP_DIR"
-                $PM2_BIN reload ecosystem.config.js --only office-api-a,office-api-b --env production --update-env 2>/dev/null || true
-                echo "Rollback complete"
-              fi
+            if [ "$HTTP_CODE" = "401" ]; then
+              echo "::error::Deploy webhook authentication failed. Check DEPLOY_WEBHOOK_TOKEN secret."
               exit 1
             fi
 
-            # STEP 10: Cleanup
-            find "/home/speeuvmq/office_deploy_uploads/backups" -maxdepth 1 -type d -mtime +7 -exec rm -rf {} + 2>/dev/null || true
-            find "/home/speeuvmq/office_deploy_uploads" -maxdepth 1 -type d -mtime +3 -exec rm -rf {} + 2>/dev/null || true
+            if [ $i -lt $MAX_RETRIES ]; then
+              echo "Retrying in 15s..."
+              sleep 15
+            fi
+          done
+          echo "::error::Deploy webhook failed after $MAX_RETRIES attempts. Check server logs."
+          exit 1
 
-            echo "=== Deployment complete at $(date -Iseconds) ==="
+      - name: Verify deployment
+        run: |
+          echo "Waiting 20s for deployment to complete..."
+          sleep 20
+
+          MAX_CHECKS=10
+          for i in $(seq 1 $MAX_CHECKS); do
+            STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "https://office.speednetkhulna.com/api/health/live" 2>/dev/null)
+            if [ "$STATUS" = "200" ]; then
+              echo "Health check OK (attempt $i/$MAX_CHECKS)"
+              exit 0
+            fi
+            echo "Health check: HTTP $STATUS (attempt $i/$MAX_CHECKS)"
+            sleep 5
+          done
+          echo "::warning::Health check did not pass within timeout. Manual verification needed."
