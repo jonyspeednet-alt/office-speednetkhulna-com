@@ -18,7 +18,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # ─── Build & Test ──────────────────────────────────────────
   build:
     name: Build Client & Validate
     runs-on: ubuntu-latest
@@ -61,7 +60,6 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  # ─── Deploy to Production ──────────────────────────────────
   deploy:
     name: Deploy to Production
     runs-on: ubuntu-latest
@@ -82,7 +80,57 @@ jobs:
           name: client-dist
           path: client/dist
 
-      - name: Upload deploy files to server
+      - name: Test server connectivity
+        run: |
+          MAX_RETRIES=5
+          RETRY_DELAY=30
+          echo "Testing SSH connectivity to production server (port ${SSH_PORT})..."
+          for i in $(seq 1 $MAX_RETRIES); do
+            echo "Attempt $i/$MAX_RETRIES..."
+            if timeout 15 bash -c "echo > /dev/tcp/${{ secrets.PROD_HOST }}/${SSH_PORT}" 2>/dev/null; then
+              echo "Server reachable on port ${SSH_PORT}"
+              exit 0
+            fi
+            if [ $i -lt $MAX_RETRIES ]; then
+              echo "Connection failed, retrying in ${RETRY_DELAY}s..."
+              sleep $RETRY_DELAY
+            fi
+          done
+          echo "::error::Server port ${SSH_PORT} unreachable after $MAX_RETRIES attempts. Check firewall/SSH config on server."
+          exit 1
+
+      - name: Upload deploy files to server (attempt 1/3)
+        id: scp_upload
+        uses: appleboy/scp-action@v0.1.7
+        continue-on-error: true
+        with:
+          host: ${{ secrets.PROD_HOST }}
+          username: ${{ secrets.PROD_USER }}
+          password: ${{ secrets.PROD_PASSWORD }}
+          key: ${{ secrets.PROD_SSH_KEY }}
+          port: ${SSH_PORT}
+          source: "client/dist,ops/office_spa.htaccess,ops/proxy.php,ecosystem.config.js"
+          target: "${{ env.UPLOAD_DIR }}/${{ github.run_id }}"
+          timeout: 10m
+
+      - name: Upload deploy files to server (attempt 2/3)
+        id: scp_upload_retry1
+        if: steps.scp_upload.outcome == 'failure'
+        uses: appleboy/scp-action@v0.1.7
+        continue-on-error: true
+        with:
+          host: ${{ secrets.PROD_HOST }}
+          username: ${{ secrets.PROD_USER }}
+          password: ${{ secrets.PROD_PASSWORD }}
+          key: ${{ secrets.PROD_SSH_KEY }}
+          port: ${SSH_PORT}
+          source: "client/dist,ops/office_spa.htaccess,ops/proxy.php,ecosystem.config.js"
+          target: "${{ env.UPLOAD_DIR }}/${{ github.run_id }}"
+          timeout: 10m
+
+      - name: Upload deploy files to server (attempt 3/3)
+        id: scp_upload_retry2
+        if: steps.scp_upload.outcome == 'failure' && steps.scp_upload_retry1.outcome == 'failure'
         uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.PROD_HOST }}
@@ -123,7 +171,7 @@ jobs:
             exec > >(tee -a "$APP_DIR/logs/deploy_${{ github.run_id }}.log") 2>&1
             echo "=== Deploy started at $(date -Iseconds) ==="
 
-            # ─── STEP 1: Backup current state ──────────────────
+            # STEP 1: Backup current state
             echo "Step 1: Creating backup..."
             if [ -d "$APP_DIR/.git" ]; then
               cd "$APP_DIR"
@@ -133,7 +181,7 @@ jobs:
               echo "Backup SHA: $CURRENT_SHA"
             fi
 
-            # ─── STEP 2: Pull latest code ──────────────────────
+            # STEP 2: Pull latest code
             echo "Step 2: Pulling latest code..."
             if [ -d "$APP_DIR/.git" ]; then
               cd "$APP_DIR"
@@ -145,15 +193,15 @@ jobs:
               cd "$APP_DIR"
             fi
 
-            # ─── STEP 3: Install server dependencies ───────────
+            # STEP 3: Install server dependencies
             echo "Step 3: Installing server dependencies..."
             cd "$APP_DIR/server"
             PUPPETEER_SKIP_DOWNLOAD=1 npm ci --omit=dev --no-audit --no-fund
 
-            # ─── STEP 4: Publish frontend ──────────────────────
+            # STEP 4: Publish frontend
             echo "Step 4: Publishing frontend..."
             if [ ! -f "$UPLOAD_DIR/client/dist/index.html" ]; then
-              echo "❌ Frontend build not found in upload dir"
+              echo "Frontend build not found in upload dir"
               FAILED=true
             else
               mkdir -p "$DOMAIN_ROOT/assets"
@@ -174,21 +222,21 @@ jobs:
               if [ -f "$UPLOAD_DIR/ops/proxy.php" ]; then
                 cp "$UPLOAD_DIR/ops/proxy.php" "$DOMAIN_ROOT/proxy.php"
               fi
-              echo "  ✓ Frontend published to $DOMAIN_ROOT"
+              echo "  Frontend published to $DOMAIN_ROOT"
             fi
 
-            # ─── STEP 5: Deploy ecosystem.config.js ────────────
+            # STEP 5: Deploy ecosystem.config.js
             if [ -f "$UPLOAD_DIR/ecosystem.config.js" ]; then
               cp "$UPLOAD_DIR/ecosystem.config.js" "$APP_DIR/ecosystem.config.js"
             fi
 
-            # ─── STEP 6: Protect uploads/ ─────────────────────
+            # STEP 6: Protect uploads/
             mkdir -p "$APP_DIR/uploads"
             if [ ! -f "$APP_DIR/uploads/.gitkeep" ]; then
               touch "$APP_DIR/uploads/.gitkeep"
             fi
 
-            # ─── STEP 7: Restart PM2 processes (rolling) ───────
+            # STEP 7: Restart PM2 processes (rolling)
             echo "Step 7: Restarting PM2..."
             cd "$APP_DIR"
             PM2_BIN="$(command -v pm2 2>/dev/null || ls -1 /home/speeuvmq/.nvm/versions/node/*/bin/pm2 2>/dev/null | tail -n 1 || echo "pm2")"
@@ -202,9 +250,9 @@ jobs:
               $PM2_BIN reload ecosystem.config.js --only office-api-a --env production --update-env
               sleep 4
               if health_ok 5000; then
-                echo "  ✓ office-api-a healthy"
+                echo "  office-api-a healthy"
               else
-                echo "  ✗ office-api-a NOT healthy"
+                echo "  office-api-a NOT healthy"
                 FAILED=true
               fi
 
@@ -212,9 +260,9 @@ jobs:
               $PM2_BIN reload ecosystem.config.js --only office-api-b --env production --update-env
               sleep 4
               if health_ok 5001; then
-                echo "  ✓ office-api-b healthy"
+                echo "  office-api-b healthy"
               else
-                echo "  ✗ office-api-b NOT healthy"
+                echo "  office-api-b NOT healthy"
                 FAILED=true
               fi
             else
@@ -224,20 +272,20 @@ jobs:
 
             $PM2_BIN save >/dev/null 2>&1 || true
 
-            # ─── STEP 8: Health check ─────────────────────────
+            # STEP 8: Health check
             if [ "$FAILED" = false ]; then
               echo "Step 8: Verifying health..."
               sleep 2
               if health_ok 5000 && health_ok 5001; then
-                echo "✅ Backend & Frontend healthy"
+                echo "Backend & Frontend healthy"
               else
                 FAILED=true
               fi
             fi
 
-            # ─── STEP 9: Rollback on failure ──────────────────
+            # STEP 9: Rollback on failure
             if [ "$FAILED" = true ]; then
-              echo "🔄 Deploy FAILED — initiating rollback..."
+              echo "Deploy FAILED - initiating rollback..."
               if [ -f "$BACKUP_DIR/previous_sha.txt" ]; then
                 PREV_SHA=$(cat "$BACKUP_DIR/previous_sha.txt")
                 cd "$APP_DIR"
@@ -246,12 +294,12 @@ jobs:
                 cd server && PUPPETEER_SKIP_DOWNLOAD=1 npm ci --omit=dev --no-audit --no-fund
                 cd "$APP_DIR"
                 $PM2_BIN reload ecosystem.config.js --only office-api-a,office-api-b --env production --update-env 2>/dev/null || true
-                echo "🔄 Rollback complete"
+                echo "Rollback complete"
               fi
               exit 1
             fi
 
-            # ─── STEP 10: Cleanup ─────────────────────────────
+            # STEP 10: Cleanup
             find "/home/speeuvmq/office_deploy_uploads/backups" -maxdepth 1 -type d -mtime +7 -exec rm -rf {} + 2>/dev/null || true
             find "/home/speeuvmq/office_deploy_uploads" -maxdepth 1 -type d -mtime +3 -exec rm -rf {} + 2>/dev/null || true
 
