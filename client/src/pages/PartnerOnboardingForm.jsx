@@ -921,7 +921,7 @@ const PartnerOnboardingForm = () => {
                       </tbody>
                     </table>
 
-                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#4f46e5', marginTop: '8px', marginBottom: '4px' }}>MAC Partner Payment Policy</div>
+                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#4f46e5', marginTop: '8px', marginBottom: '4px' }}>{isChannel ? 'Channel Partner Payment Policy' : 'MAC Partner Payment Policy'}</div>
                     <ul style={{ fontSize: '12px', paddingLeft: '18px', margin: '0 0 6px', lineHeight: 1.8, color: '#334155' }}>
                       <li>Speed Net Payment Gateway ব্যবহার করলে নির্ধারিত Settlement Policy প্রযোজ্য হবে।</li>
                       <li>Payment Gateway ব্যবহার না করলে মাসিক বিল প্রতি মাসের ১৫ তারিখের মধ্যে পরিশোধ করতে হবে।</li>
