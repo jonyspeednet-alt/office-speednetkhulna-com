@@ -2,12 +2,16 @@
 export HOME="${HOME:-/home/speeuvmq}"
 export NVM_DIR="$HOME/.nvm"
 [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
+export PM2_HOME="$HOME/.pm2"
 export PATH="/home/speeuvmq/.nvm/versions/node/v24.13.1/bin:/usr/local/bin:/usr/bin:/bin"
 
 APP_ROOT="/home/speeuvmq/office_app"
 LOCK_FILE="$APP_ROOT/run/auto_restart.lock"
 LOG_FILE="$APP_ROOT/logs/auto_restart.log"
 mkdir -p "$APP_ROOT/run" "$APP_ROOT/logs"
+
+# Self-repair: normalize line endings of all app scripts (CRLF uploads break bash)
+sed -i 's/\r$//' "$APP_ROOT"/scripts/*.sh 2>/dev/null
 
 exec 200>"$LOCK_FILE"
 flock -n 200 || exit 0
