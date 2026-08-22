@@ -37,19 +37,34 @@
 ### Proxy Architecture
 - Office domain: Apache + `proxy.php` → Node.js `:5000`/`:5001` (failover)
 - Partner domain: Apache + `proxy.php` → same Node backends
-- Both proxy.php files have self-heal: auto-restart PM2 if both backends down
+- Both proxy.php files have self-heal (hardened 2026-08-22): calls `~/.crontab_bootstrap.sh` (CR-proof) → auto-restart PM2 if both backends down; lock ` /tmp/proxy_restart.lock` (30s)
 
 ### Key Internal Tokens
 - `INTERNAL_AUTOMATION_TOKEN`: for internal API calls (see server .env)
 - `WHATSAPP_WORKER_API_KEY`: for WhatsApp worker communication
 - `JWT_SECRET` / `SESSION_SECRET`: in server `.env`
 
-### Crontab
-- `@reboot sleep 10 && /home/speeuvmq/office_app/scripts/auto_restart.sh`
+### Crontab (hardened 2026-08-22)
+- `@reboot sleep 10 && /bin/bash /home/speeuvmq/.crontab_bootstrap.sh > /dev/null 2>&1`
+- `*/5 * * * * /bin/bash /home/speeuvmq/.crontab_bootstrap.sh > /dev/null 2>&1` — via `~/.crontab_bootstrap.sh` (CR-strips then execs `scripts/auto_restart.sh`; survives CRLF uploads)
+- `17 4 * * * ~/.acme.sh/acme.sh --cron --home ~/.acme.sh` — SSL auto-renew
+- Installer: `ops/install_crontab.sh` (idempotent, also purges legacy direct-call entries); wired into `ops/deploy_webhook.php` Step 5b so every deploy re-verifies
+
+### SSL (speednetkhulna.com + www)
+- **Tool:** acme.sh at `/home/speeuvmq/.acme.sh/`, webroot HTTP-01 via `~/public_html`
+- **CA:** ZeroSSL DV90 (account default fallback: Let's Encrypt); deploy hook `cpanel_uapi` auto-installs cert to hosting
+- **Renewed:** 2026-08-22 → valid till Nov 21, 2026; next auto-renew due Oct 21, 2026
+- **Gotcha:** ZeroSSL endpoint intermittently unreachable from server (nonce timeouts). If auto-renew fails, retry with `--server letsencrypt`
+- **Manual renew:** `~/.acme.sh/acme.sh --renew -d speednetkhulna.com -d www.speednetkhulna.com --force` (run via nohup, takes minutes)
 
 ## Known Issues & Fixes
 
 - **Employee joining_date update failure:** `employeeController.js:updateEmployee` — the UPDATE query was missing `::date` cast on `joining_date` parameter (`$5`). Unlike reseller update which uses `$32::date`. Fixed: added `$5::date` cast + server-side date validation with fallback to DB value.
+- **MAC partner profit_share not saving (2026-08-18):** 6 bugs fixed across backend + frontend. Key issues: `partnerType === "channel_partner"` check excluded mac_partner, `req.body.reseller_type` used instead of `req.body.partner_type`, update guard only allowed channel_partner, frontend conditionally hid profit_share for MAC. All fixed, verified in production.
+- **Partner portal 502 (2026-08-12):** Both PM2 backends went down during simultaneous git pushes → proxy.php returned 502. Fixed deploy.yml with sequential rolling reload (office-api-a → health check → office-api-b → health check).
+- **Reseller password reset (2026-08-12):** plink strips embedded quotes in remote commands → use `echo <base64> | base64 -d | bash` for complex scripts. Temp scripts must be inside app dir (not /tmp) for `require('pg')` to work.
+- **Prod 502 "API upstream unavailable" (2026-08-22):** PM2 daemon died + auto-restart crons missing from crontab + server `auto_restart.sh` had CRLF (`bash\r` exit 127). Fix: pm2 resurrect, restored `*/5` + `@reboot` cron entries, `sed -i "s/\r$//"` on server *.sh, added `.gitattributes` (`*.sh text eol=lf`) and converted all local *.sh to LF. Hardened with 4 layers: (1) proxy self-heal via `~/.crontab_bootstrap.sh` (CR-proof), (2) cron via bootstrap `ops/install_crontab.sh`, (3) deploy webhook Step 5b (re-verifies on every push), (4) repo LF guard. Verified: `pm2 kill` → single public request revived both backends in ~3s; CRLF injection → bootstrap stripped and healed. If login shows 502 → `bash ~/.crontab_bootstrap.sh` manually.
+- **curl.exe JSON from PowerShell:** quoting gets mangled — write JSON to temp file and use `--data @file.json`.
 
 ## User Preferences
 
@@ -69,10 +84,11 @@
 
 ## Local Development Setup
 
-- **One-click start**: Double-click `run-local.bat` (starts tunnel + backend + frontend automatically)
-- **PowerShell start**: `.\ops\run_local.ps1` (same with logs + watchdog)
+- **One-click start**: Double-click `run-local.bat` (starts tunnel + backend + frontend automatically; auto-runs `npm install` in server/ if express missing)
 - **How it works**: plink SSH tunnel → `node index.js` → `npx vite --host`
 - **Critical**: Server uses `node index.js` (NOT `node dev.js` — dev.js SSH2 auth fails on Windows)
+- **2026-08-22 cleanup**: removed duplicate runners (`ops/run_local.bat/.ps1/.sh`, `ops/START_SERVICES.bat`, `ops/control_center.bat`, `ops/run_prod_mode_local.bat`, `ops/tunnel.sh`, `server/start-local.bat`, `server/tunnel.js`, `server/local-tunnel.js`) — only root `run-local.bat` remains
+- **Gotcha**: Backend down → vite proxy 500 empty body → login shows generic "লগইন তথ্য সঠিক নয়" (NOT a real credentials problem). Check `ops/logs/backend-local.err.log` first.
 - **SSH Tunnel**: plink on port 5433, credentials from `.env`
 - **Backend**: Express on port 5000 (connects to DB via tunnel on 5433)
 - **Frontend**: Vite on port 5173 (proxies API to :5000)
@@ -326,8 +342,7 @@ PGPASSWORD=[REDACTED] psql -h 127.0.0.1 -p 5433 -U [REDACTED] -d [REDACTED]
 | Health check | `curl -sS http://127.0.0.1:5000/api/health/ready` |
 | DB query | SSH + `PGPASSWORD=... psql -h 127.0.0.1 -p 5433 ...` |
 | Restart instance | SSH + `kill -TERM $(cat /home/speeuvmq/office_app/run/office-api-a.pid)` |
-| Local dev | `ops/run_local.bat` |
-| Local prod preview | `ops/run_prod_mode_local.bat` |
+| Local dev | `run-local.bat` (root) |
 | DB tunnel | `ops/start_db_tunnel.ps1` |
 
 ## Auth & Permissions System
