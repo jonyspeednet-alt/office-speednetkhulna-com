@@ -13,15 +13,8 @@ The 503 error occurs when the database SSH tunnel is not running. The applicatio
 ### Solution
 
 #### Quick Fix (Immediate)
-1. Open Command Prompt or PowerShell
-2. Navigate to the ops directory:
-   ```cmd
-   cd "c:\Users\Speed Net IT\Documents\office.speednetkhulna.com\ops"
-   ```
-3. Run the startup script:
-   ```cmd
-   START_SERVICES.bat
-   ```
+1. Double-click `run-local.bat` in the project root
+   (starts DB tunnel + backend + frontend; auto-installs missing server deps)
 
 #### Manual Fix
 1. Start the database tunnel:
@@ -37,7 +30,7 @@ The 503 error occurs when the database SSH tunnel is not running. The applicatio
 
 3. Test the backend API:
    ```powershell
-   Invoke-WebRequest -Uri "http://localhost:5001/api/health" -UseBasicParsing
+   Invoke-WebRequest -Uri "http://localhost:5000/api/health" -UseBasicParsing
    ```
    Should return status 200 OK.
 
@@ -56,7 +49,7 @@ The 503 error occurs when the database SSH tunnel is not running. The applicatio
 
 **Option 2: Startup Folder**
 1. Press `Win + R` and type: `shell:startup`
-2. Create a shortcut to `START_SERVICES.bat` in the startup folder
+2. Create a shortcut to `run-local.bat` (project root) in the startup folder
 
 ### Verification Steps
 
@@ -141,5 +134,51 @@ If issues persist after following this guide, check:
 4. PM2 process status: `pm2 list`
 
 ---
-**Last Updated:** May 13, 2026
-**Issue Fixed:** Database tunnel not starting automatically causing 503 errors
+
+## 502 "API upstream unavailable" (Production Login Down)
+
+### Symptoms
+- `https://office.speednetkhulna.com/login` returns 502:
+  `{"message":"API upstream unavailable","error":"Failed to connect to 127.0.0.1 port 5001: Connection refused"}`
+- Both office and partner portals affected (same backends serve both).
+
+### Root Cause
+proxy.php tries Node :5000 then :5001 — if BOTH are down, PM2 daemon itself has died
+and nothing resurrected it (missing cron entries). Also check that the heal script is not
+broken by CRLF line endings (`/usr/bin/env: 'bash\r'` = Windows line endings uploaded).
+
+### Quick Fix (SSH)
+1. SSH in (plink, host key pinned — see `secrets/ACCESS_CREDENTIALS.md`)
+2. Run the self-heal script manually:
+   ```bash
+   /home/speeuvmq/office_app/scripts/auto_restart.sh
+   ```
+3. Verify:
+   ```bash
+   curl -sS http://127.0.0.1:5000/api/health/ready
+   curl -sS http://127.0.0.1:5001/api/health/ready
+   ```
+
+### If PM2 daemon is dead (`pm2 list` spawns empty)
+```bash
+export PATH=$HOME/.nvm/versions/node/v24.13.1/bin:$PATH
+pm2 resurrect   # restores from ~/.pm2/dump.pm2, then: pm2 save
+```
+
+### Verify crontab has the auto-restart entries
+`crontab -l` must contain BOTH:
+```
+*/5 * * * * /home/speeuvmq/office_app/scripts/auto_restart.sh > /dev/null 2>&1
+@reboot sleep 10 && /home/speeuvmq/office_app/scripts/auto_restart.sh > /dev/null 2>&1
+```
+
+### CRLF check for server scripts
+If scripts fail with `'bash\r': No such file or directory`:
+```bash
+sed -i "s/\r$//" /home/speeuvmq/office_app/scripts/*.sh
+```
+`.gitattributes` now forces `*.sh text eol=lf`, so fresh deploys stay LF.
+
+---
+**Last Updated:** Aug 22, 2026
+**Issue Fixed:** Production 502 upstream unavailable (PM2 daemon + missing crons + CRLF)

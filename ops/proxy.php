@@ -153,11 +153,16 @@ if (!function_exists('curl_init')) {
     }
 
     // Self-heal: try restart before final 502
+    // Calls the bootstrap wrapper which normalizes script line endings
+    // (CRLF uploads previously broke this heal path silently).
     $lockFile = sys_get_temp_dir() . '/proxy_restart.lock';
     if (!file_exists($lockFile) || (time() - filemtime($lockFile)) > 30) {
         touch($lockFile);
-        $restartScript = '/home/speeuvmq/office_app/scripts/auto_restart.sh';
+        $restartScript = '/home/speeuvmq/.crontab_bootstrap.sh';
         $restartLog = '/home/speeuvmq/office_app/logs/proxy_restart.log';
+        if (!file_exists($restartScript) && file_exists('/home/speeuvmq/office_app/scripts/install_crontab.sh')) {
+            exec('bash /home/speeuvmq/office_app/scripts/install_crontab.sh > /dev/null 2>&1');
+        }
         if (file_exists($restartScript) && file_exists('/usr/bin/nohup')) {
             exec('nohup bash ' . escapeshellarg($restartScript) . ' > ' . escapeshellarg($restartLog) . ' 2>&1 &');
         } elseif (file_exists($restartScript)) {
@@ -233,11 +238,16 @@ foreach ($upstreams as $baseUrl) {
 }
 
 // ─── Self-healing: all upstreams failed — try to revive the backend ───
+// Calls the bootstrap wrapper which normalizes script line endings
+// (CRLF uploads previously broke this heal path silently).
 $lockFile = sys_get_temp_dir() . '/proxy_restart.lock';
 if (!file_exists($lockFile) || (time() - filemtime($lockFile)) > 30) {
     touch($lockFile);
-    $restartScript = '/home/speeuvmq/office_app/scripts/auto_restart.sh';
+    $restartScript = '/home/speeuvmq/.crontab_bootstrap.sh';
     $restartLog = '/home/speeuvmq/office_app/logs/proxy_restart.log';
+    if (!file_exists($restartScript) && file_exists('/home/speeuvmq/office_app/scripts/install_crontab.sh')) {
+        exec('bash /home/speeuvmq/office_app/scripts/install_crontab.sh > /dev/null 2>&1');
+    }
     if (file_exists($restartScript) && file_exists('/usr/bin/nohup')) {
         exec('nohup bash ' . escapeshellarg($restartScript) . ' > ' . escapeshellarg($restartLog) . ' 2>&1 &');
     } elseif (file_exists($restartScript)) {
