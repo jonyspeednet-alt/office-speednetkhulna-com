@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState, useEffect } from "react";
 import { Link, useSearchParams, useNavigate } from "react-router-dom";
 import { createReseller } from "../services/resellerService";
 
@@ -285,9 +285,27 @@ const InputWithIcon = ({ iconClass, prefix, children }) => (
 
 const AddReseller = () => {
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
   const requestedPartnerType = normalizePartnerType(
     searchParams.get("partner_type"),
   );
+
+  // Redirect to new Partner Onboarding Form (single source of truth for new partners)
+  // Use ?legacy=1 to bypass redirect and show old form (admin fallback)
+  useEffect(() => {
+    if (searchParams.get("legacy") === "1") return;
+    const raw = searchParams.get("partner_type") || "";
+    const norm = normalizePartnerType(raw);
+    const mapToOnboarding = (v) => {
+      if (v === "mac_partner") return "mac";
+      if (v === "distribution_partner") return "distribution";
+      if (v === "channel_partner") return "channel";
+      return "";
+    };
+    const onboardingType = mapToOnboarding(norm);
+    const qs = onboardingType ? `?partner_type=${onboardingType}` : raw ? `?partner_type=${raw}` : "";
+    navigate(`/partner-onboarding-form${qs}`, { replace: true });
+  }, []);
   const [form, setForm] = useState(() => ({
     ...init,
     partner_type: requestedPartnerType || init.partner_type,
@@ -297,7 +315,6 @@ const AddReseller = () => {
   const [savedPartnerName, setSavedPartnerName] = useState("");
   const [showConfirm, setShowConfirm] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
-  const navigate = useNavigate();
 
   const currentPartnerType =
     normalizePartnerType(form.partner_type) || "distribution_partner";
@@ -408,6 +425,18 @@ const AddReseller = () => {
   };
 
   const f = (v) => setForm(v); // shorthand
+
+  // While redirecting, show placeholder (prevents form flash) — unless legacy=1
+  if (searchParams.get("legacy") !== "1") {
+    return (
+      <div className="container-fluid py-5 text-center">
+        <div className="spinner-border text-primary" role="status"><span className="visually-hidden">Loading...</span></div>
+        <p className="mt-3 text-muted">Partner Onboarding Form এ নিয়ে যাওয়া হচ্ছে...</p>
+        <Link to="/partner-onboarding-form" className="btn btn-primary btn-sm mt-2">এখনই যান</Link>
+        <div className="mt-3"><Link to="/add-reseller?legacy=1" className="text-muted" style={{ fontSize: '12px' }}>পুরোনো ফর্ম দেখুন (legacy)</Link></div>
+      </div>
+    );
+  }
 
   return (
     <div className="container-fluid py-3" style={{ maxWidth: 1400 }}>
