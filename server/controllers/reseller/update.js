@@ -497,6 +497,31 @@ const updateReseller = async (req, res) => {
       });
     }
 
+    // Align: sync key fields to onboarding form_data (reseller -> onboarding)
+    if (String(req.query.sync_to_onboarding || 'true').toLowerCase() !== 'false') {
+      try {
+        const syncFields = {};
+        if (req.body.name) syncFields.partnerName = String(req.body.name).trim();
+        else if (req.body.company_name) syncFields.partnerName = String(req.body.company_name).trim();
+        if (req.body.phone) syncFields.contactNumber = String(req.body.phone).trim();
+        if (req.body.pop_location || req.body.ip_address) syncFields.address = String(req.body.pop_location || req.body.ip_address).trim();
+        if (req.body.partner_type) {
+          const nt = normalizePartnerType(req.body.partner_type);
+          syncFields.partnerType = nt === 'mac_partner' ? 'mac' : nt === 'channel_partner' ? 'channel' : 'distribution';
+        }
+        if (Object.keys(syncFields).length) {
+          const rows = await pool.query("SELECT id, form_data FROM partner_onboardings WHERE reseller_id=$1", [id]);
+          for (const ro of rows.rows) {
+            const merged = { ...(ro.form_data || {}), ...syncFields };
+            await pool.query(
+              "UPDATE partner_onboardings SET partner_name=COALESCE($1, partner_name), contact_number=COALESCE($2, contact_number), address=COALESCE($3, address), partner_type=COALESCE($4, partner_type), form_data=$5::jsonb, updated_at=NOW() WHERE id=$6",
+              [syncFields.partnerName || null, syncFields.contactNumber || null, syncFields.address || null, syncFields.partnerType || null, JSON.stringify(merged), ro.id]
+            );
+          }
+        }
+      } catch (e) { console.warn('[sync onboarding] warn:', e.message); }
+    }
+
     if (typeof invalidateMonthlySummaryCache === "function") {
       invalidateMonthlySummaryCache();
     }

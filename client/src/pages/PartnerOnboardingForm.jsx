@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import moment from 'moment';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, Link } from 'react-router-dom';
 import BrandLogo from '../components/BrandLogo';
 import { getResellers } from '../services/resellerService';
 import { createPartnerOnboarding, getPartnerOnboardings, getPartnerOnboarding, updatePartnerOnboarding, deletePartnerOnboarding, updateOnboardingStatus, convertOnboardingToReseller } from '../services/partnerOnboardingService';
@@ -128,6 +128,7 @@ const PartnerOnboardingForm = () => {
   const [saveMsg, setSaveMsg] = useState('');
   const [editingId, setEditingId] = useState(null);
   const [editingStatus, setEditingStatus] = useState('draft');
+  const [editingResellerId, setEditingResellerId] = useState(null);
   const [myOnboardings, setMyOnboardings] = useState([]);
   const [showMyModal, setShowMyModal] = useState(false);
   const [pendingPhotoFile, setPendingPhotoFile] = useState(null);
@@ -259,6 +260,7 @@ const PartnerOnboardingForm = () => {
     setPendingPhotoFile(null);
     setEditingId(null);
     setEditingStatus('draft');
+    setEditingResellerId(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
@@ -283,6 +285,7 @@ const PartnerOnboardingForm = () => {
         showTempMsg('সেভ সফল — DB তে সংরক্ষিত');
       }
       setEditingStatus(result.status || targetStatus);
+      setEditingResellerId(result.reseller_id || null);
       setPendingPhotoFile(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
       // Refresh list if modal data loaded
@@ -312,6 +315,7 @@ const PartnerOnboardingForm = () => {
       setFormData({ ...defaultFormData(user), ...fd, partnerPhoto: fd.partnerPhoto || fd.partner_photo || '' });
       setEditingId(row.id);
       setEditingStatus(row.status || 'draft');
+      setEditingResellerId(row.reseller_id || null);
       setSelectedPartnerId(row.reseller_id ? String(row.reseller_code || row.reseller_id) : '');
       setPendingPhotoFile(null);
       setShowMyModal(false);
@@ -352,6 +356,7 @@ const PartnerOnboardingForm = () => {
       const res = await convertOnboardingToReseller(editingId);
       showTempMsg(`Partner তৈরি সফল — ID ${res.reseller_id} (${res.reseller_code})`);
       setEditingStatus('converted');
+      setEditingResellerId(res.reseller_id || null);
       // Optionally refresh partners list
       try {
         const data = await getResellers('', { status: 'all' });
@@ -362,6 +367,32 @@ const PartnerOnboardingForm = () => {
       showTempMsg(msg);
     } finally { setSaving(false); }
   };
+
+  // Deep-link: ?onboarding_id=XX auto-load, ?reseller_id=YY pre-select
+  useEffect(() => {
+    const oid = searchParamsQ.get('onboarding_id');
+    if (oid && !editingId) {
+      handleLoadOne(oid);
+    }
+    const rid = searchParamsQ.get('reseller_id');
+    if (rid && !editingId && !oid) {
+      setSelectedPartnerId(String(rid));
+      // If partners already loaded, try to autofill
+      const p = partners.find((x) => String(x.id) === String(rid) || String(x.reseller_code) === String(rid));
+      if (p) {
+        const joinDate = p.joining_date || p.created_at;
+        setFormData((prev) => ({
+          ...prev,
+          partnerUserId: p.reseller_code || String(p.id),
+          partnerName: p.name || prev.partnerName,
+          contactNumber: p.contact_number || p.phone || prev.contactNumber,
+          address: p.address || p.pop_location || prev.address,
+          partnerType: mapPartnerType(p.partner_type) || prev.partnerType,
+          onboardingDate: joinDate ? moment(joinDate).format('DD/MM/YYYY') : prev.onboardingDate,
+        }));
+      }
+    }
+  }, [searchParamsQ, partners]);
 
   const isMac = formData.partnerType === 'mac';
   const isDist = formData.partnerType === 'distribution';
@@ -477,6 +508,13 @@ const PartnerOnboardingForm = () => {
                 <i className={`fas ${editingStatus === 'converted' ? 'fa-circle-check' : 'fa-pen-to-square'} me-1`}></i>
                 {editingStatus === 'converted' ? 'Converted — reseller তৈরি হয়েছে' : `এডিট মোড — ID ${editingId} (${editingStatus})`}
                 {editingId && <button onClick={handleReset} style={{ float: 'right', background: 'none', border: 'none', color: '#fff', fontSize: '10px', cursor: 'pointer' }}>নতুন ফর্ম</button>}
+              </div>
+            )}
+            {editingResellerId && (
+              <div style={{ marginBottom: '8px' }}>
+                <Link to={`/reseller-profile/${editingResellerId}`} className="btn btn-sm btn-outline-success w-100">
+                  <i className="fas fa-external-link-alt me-1"></i>Reseller Profile #{editingResellerId} দেখুন
+                </Link>
               </div>
             )}
             {saveMsg && (
@@ -964,8 +1002,13 @@ const PartnerOnboardingForm = () => {
                         <td>{row.partner_type}</td>
                         <td><span className={`badge ${row.status === 'converted' ? 'bg-success' : row.status === 'approved' ? 'bg-primary' : row.status === 'rejected' ? 'bg-danger' : 'bg-secondary'}`}>{row.status}</span></td>
                         <td title={row.onboarding_date ? `অনবোর্ডিং: ${new Date(row.onboarding_date).toLocaleDateString('bn-BD')} | সেভ: ${row.created_at ? new Date(row.created_at).toLocaleDateString('bn-BD') : '-'}` : ''}>{row.onboarding_date ? new Date(row.onboarding_date).toLocaleDateString('bn-BD') : (row.created_at ? new Date(row.created_at).toLocaleDateString('bn-BD') : '-')}</td>
-                        <td>
-                          <button className="btn btn-sm btn-outline-primary me-1 py-0" onClick={() => handleLoadOne(row.id)}><i className="fas fa-edit"></i> লোড</button>
+                        <td className="d-flex gap-1">
+                          <button className="btn btn-sm btn-outline-primary py-0" onClick={() => handleLoadOne(row.id)}><i className="fas fa-edit"></i> লোড</button>
+                          {row.reseller_id && (
+                            <Link to={`/reseller-profile/${row.reseller_id}`} className="btn btn-sm btn-outline-success py-0" onClick={() => setShowMyModal(false)}>
+                              <i className="fas fa-external-link-alt"></i>
+                            </Link>
+                          )}
                           <button className="btn btn-sm btn-outline-danger py-0" onClick={() => handleDeleteOne(row.id)}><i className="fas fa-trash"></i></button>
                         </td>
                       </tr>
