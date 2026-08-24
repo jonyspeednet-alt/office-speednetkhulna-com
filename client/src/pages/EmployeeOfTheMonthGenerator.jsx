@@ -1,6 +1,7 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import moment from 'moment';
 import BrandLogo from '../components/BrandLogo';
+import { getEmployees } from '../services/employeeService';
 
 const EmployeeOfTheMonthGenerator = () => {
   const user = useMemo(() => {
@@ -44,6 +45,84 @@ const EmployeeOfTheMonthGenerator = () => {
   });
 
   const [zoomLevel, setZoomLevel] = useState(1);
+
+  // ---- DB Employee Select ----
+  const [employees, setEmployees] = useState([]);
+  const [empLoading, setEmpLoading] = useState(false);
+  const [empSearch, setEmpSearch] = useState('');
+  const [showEmpDropdown, setShowEmpDropdown] = useState(false);
+  const [selectedEmpId, setSelectedEmpId] = useState(null);
+  const empSearchWrapRef = useRef(null);
+
+  useEffect(() => {
+    let alive = true;
+    setEmpLoading(true);
+    getEmployees()
+      .then((data) => {
+        if (alive) setEmployees(Array.isArray(data) ? data : []);
+      })
+      .catch(() => {
+        if (alive) setEmployees([]);
+      })
+      .finally(() => {
+        if (alive) setEmpLoading(false);
+      });
+    return () => { alive = false; };
+  }, []);
+
+  // Close dropdown on outside click
+  useEffect(() => {
+    const onDocClick = (e) => {
+      if (empSearchWrapRef.current && !empSearchWrapRef.current.contains(e.target)) {
+        setShowEmpDropdown(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
+
+  const filteredEmployees = useMemo(() => {
+    const q = empSearch.trim().toLowerCase();
+    if (!q) return employees.slice(0, 30);
+    return employees.filter((emp) => {
+      const hay = `${emp.full_name || ''} ${emp.employee_id || ''} ${emp.designation || ''} ${emp.department || ''}`.toLowerCase();
+      return hay.includes(q);
+    }).slice(0, 30);
+  }, [employees, empSearch]);
+
+  const selectedEmployee = useMemo(() => {
+    if (selectedEmpId == null) return null;
+    return employees.find((e) => Number(e.id) === Number(selectedEmpId)) || null;
+  }, [employees, selectedEmpId]);
+
+  const buildProfilePicUrl = (emp) => {
+    if (!emp?.profile_pic || emp.profile_pic === 'default.png') return '';
+    return `/uploads/${emp.profile_pic}`;
+  };
+
+  const handleSelectEmployee = (emp) => {
+    setSelectedEmpId(emp.id);
+    setEmpSearch('');
+    setShowEmpDropdown(false);
+    const picUrl = buildProfilePicUrl(emp);
+    setPhotoData((prev) => ({
+      ...prev,
+      employeeName: emp.full_name || prev.employeeName,
+      designation: emp.designation || prev.designation,
+      department: emp.department || prev.department,
+      photoUrl: picUrl || prev.photoUrl,
+    }));
+    setCertData((prev) => ({
+      ...prev,
+      employeeName: emp.full_name || prev.employeeName,
+    }));
+  };
+
+  const handleClearSelectedEmployee = () => {
+    setSelectedEmpId(null);
+    setEmpSearch('');
+    setShowEmpDropdown(false);
+  };
 
   const handleCertChange = (e) => {
     const { name, value } = e.target;
@@ -96,6 +175,8 @@ const EmployeeOfTheMonthGenerator = () => {
       });
     }
     setZoomLevel(1);
+    // keep selected employee after reset? clear to allow fresh pick
+    // Do NOT auto-clear selectedEmpId here — user can click "Clear" manually
   };
 
   return (
@@ -587,6 +668,77 @@ const EmployeeOfTheMonthGenerator = () => {
           margin-bottom: 6px;
         }
 
+        .emp-db-dropdown {
+          position: absolute;
+          top: 100%;
+          left: 0;
+          right: 0;
+          background: #0b1523;
+          border: 1px solid #1e3a5f;
+          border-radius: 6px;
+          max-height: 260px;
+          overflow-y: auto;
+          z-index: 50;
+          box-shadow: 0 12px 28px rgba(0,0,0,0.45);
+          margin-top: 4px;
+        }
+        .emp-db-item {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          padding: 8px 10px;
+          cursor: pointer;
+          border-bottom: 1px solid #162d50;
+          transition: background 0.15s;
+        }
+        .emp-db-item:last-child { border-bottom: none; }
+        .emp-db-item:hover { background: #132238; }
+        .emp-db-avatar {
+          width: 32px;
+          height: 32px;
+          border-radius: 50%;
+          object-fit: cover;
+          background: #1e3a5f;
+          flex-shrink: 0;
+        }
+        .emp-db-meta {
+          flex: 1;
+          min-width: 0;
+          text-align: left;
+        }
+        .emp-db-name {
+          font-size: 12px;
+          font-weight: 700;
+          color: #e0e8f5;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          line-height: 1.2;
+        }
+        .emp-db-sub {
+          font-size: 10px;
+          color: #94a3b8;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .emp-selected-chip {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          background: #0f2a1a;
+          border: 1px solid #15803d;
+          border-radius: 6px;
+          padding: 7px 10px;
+          margin-top: 8px;
+        }
+        .emp-selected-chip img {
+          width: 28px;
+          height: 28px;
+          border-radius: 50%;
+          object-fit: cover;
+        }
+
         @media print {
           body {
             background: white !important;
@@ -670,6 +822,81 @@ const EmployeeOfTheMonthGenerator = () => {
         <button className="btn btn-outline-secondary w-100 fw-bold mb-3 shadow-sm text-light" onClick={handleReset} style={{ fontSize: '12px' }}>
           <i className="fas fa-undo me-2"></i>রিসেট ডিফল্ট (Reset)
         </button>
+
+        {/* DB Employee Selector — available for both templates */}
+        <div className="sec">
+          <div className="sec-title"><i className="fas fa-database me-1"></i> DB থেকে কর্মী নির্বাচন (Select from DB)</div>
+          <div className="sec-body">
+            <label>কর্মী সার্চ — নাম / ID / পদবী / বিভাগ</label>
+            <div ref={empSearchWrapRef} style={{ position: 'relative' }}>
+              <div style={{ position: 'relative' }}>
+                <input
+                  type="text"
+                  value={empSearch}
+                  onChange={(e) => { setEmpSearch(e.target.value); setShowEmpDropdown(true); }}
+                  onFocus={() => setShowEmpDropdown(true)}
+                  placeholder={empLoading ? 'লোড হচ্ছে...' : 'টাইপ করুন: যেমন Jony, SNKHL...'}
+                  style={{ paddingRight: '30px' }}
+                />
+                <i className="fas fa-search" style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', color: '#64748b', fontSize: '11px' }}></i>
+              </div>
+              {showEmpDropdown && (
+                <div className="emp-db-dropdown">
+                  {empLoading ? (
+                    <div style={{ padding: '14px', textAlign: 'center', color: '#94a3b8', fontSize: '12px' }}><i className="fas fa-spinner fa-spin me-2"></i>লোড হচ্ছে...</div>
+                  ) : filteredEmployees.length === 0 ? (
+                    <div style={{ padding: '14px', textAlign: 'center', color: '#94a3b8', fontSize: '12px' }}>কোনো কর্মী পাওয়া যায়নি</div>
+                  ) : (
+                    filteredEmployees.map((emp) => (
+                      <div key={emp.id} className="emp-db-item" onClick={() => handleSelectEmployee(emp)}>
+                        <img
+                          src={emp.profile_pic && emp.profile_pic !== 'default.png' ? `/uploads/${emp.profile_pic}` : `https://ui-avatars.com/api/?name=${encodeURIComponent(emp.full_name || 'U')}&background=1e3a5f&color=fff&size=64`}
+                          alt={emp.full_name}
+                          className="emp-db-avatar"
+                          onError={(e) => { e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(emp.full_name || 'U')}&background=1e3a5f&color=fff&size=64`; }}
+                        />
+                        <div className="emp-db-meta">
+                          <div className="emp-db-name">{emp.full_name}</div>
+                          <div className="emp-db-sub">{emp.designation || '—'} • {emp.department || '—'}{emp.employee_id ? ` • ${emp.employee_id}` : ''}</div>
+                        </div>
+                        <i className="fas fa-plus" style={{ color: '#38bdf8', fontSize: '10px' }}></i>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+            <div style={{ fontSize: '10px', color: '#64748b', marginTop: '4px' }}>
+              {empLoading ? '...' : `${employees.length} জন কর্মী • ${filteredEmployees.length} দেখানো হচ্ছে`}
+            </div>
+            {selectedEmployee && (
+              <div className="emp-selected-chip">
+                <img
+                  src={selectedEmployee.profile_pic && selectedEmployee.profile_pic !== 'default.png' ? `/uploads/${selectedEmployee.profile_pic}` : `https://ui-avatars.com/api/?name=${encodeURIComponent(selectedEmployee.full_name || 'U')}&background=15803d&color=fff&size=64`}
+                  alt={selectedEmployee.full_name}
+                  onError={(e) => { e.target.src = `https://ui-avatars.com/api/?name=${encodeURIComponent(selectedEmployee.full_name || 'U')}&background=15803d&color=fff&size=64`; }}
+                />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: '11px', fontWeight: 700, color: '#86efac', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{selectedEmployee.full_name}</div>
+                  <div style={{ fontSize: '10px', color: '#a7f3d0' }}>{selectedEmployee.designation || '—'} • {selectedEmployee.department || '—'}</div>
+                </div>
+                <button
+                  type="button"
+                  title="Clear selection"
+                  onClick={handleClearSelectedEmployee}
+                  style={{ background: 'rgba(255,255,255,0.12)', border: 'none', color: '#fff', borderRadius: '4px', padding: '3px 7px', fontSize: '10px', cursor: 'pointer' }}
+                >
+                  <i className="fas fa-times"></i>
+                </button>
+              </div>
+            )}
+            {selectedEmployee && (
+              <div style={{ fontSize: '10px', color: '#6ee7b7', marginTop: '6px', lineHeight: 1.4 }}>
+                <i className="fas fa-check-circle me-1"></i>নাম, পদবী, বিভাগ ও ছবি স্বয়ংক্রিয়ভাবে পূরণ হয়েছে — প্রয়োজনে নিচে এডিট করতে পারবেন।
+              </div>
+            )}
+          </div>
+        </div>
 
         {/* CONTROLS FOR PHOTO FRAME TEMPLATE */}
         {templateMode === 'photo_frame' && (
