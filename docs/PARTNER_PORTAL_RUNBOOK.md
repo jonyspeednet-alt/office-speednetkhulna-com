@@ -80,8 +80,8 @@ DB is **localhost-only on the server** (port 5432 is firewalled from outside —
 from a laptop directly). Two ways in:
 
 1. **On the server:** `PGPASSWORD=${DB_PASS} psql -h localhost -U ${DB_USER} -d ${DB_NAME}`
-2. **From local dev:** SSH tunnel `127.0.0.1:5433 → server localhost:5432` via `server/tunnel.js`
-   / `tunnel.bat`; then the app's `secrets/.env.local` (`MAIN_DB_*` on 5433) is used.
+2. **From local dev:** double-click `run-local.bat` — plink SSH tunnel `127.0.0.1:5433 → server
+   localhost:5432`; then the app's `secrets/.env.local` (`MAIN_DB_*` on 5433) is used.
 
 Reseller logins use `resellers.password` (bcrypt; default on creation = `contact_no`). All 29
 resellers currently have bcrypt passwords.

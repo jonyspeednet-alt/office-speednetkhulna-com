@@ -529,8 +529,8 @@ const PartnerOnboardingForm = () => {
                   <input name="distFna" value={formData.distFna} onChange={handleChange} placeholder="FNA" />
                   <input name="distBdix" value={formData.distBdix} onChange={handleChange} placeholder="BDIX" />
                   <input name="distCdn" value={formData.distCdn} onChange={handleChange} placeholder="CDN" />
-                  <input name="distTotalCapacity" value={formData.distTotalCapacity} onChange={handleChange} placeholder="Total Required Capacity (Mbps)" />
                   <input name="distNttn" value={formData.distNttn} onChange={handleChange} placeholder="NTTN (Mbps)" />
+                  <input name="distTotalCapacity" value={formData.distTotalCapacity} onChange={handleChange} placeholder="Total Required Capacity (Mbps)" />
                   <label style={{ color: '#22d3ee', marginTop: '6px' }}>রেট</label>
                   <input name="distReqRate" value={formData.distReqRate} onChange={handleChange} placeholder="Distribution Requirement এর রেট" />
                   <label style={{ color: '#22d3ee', marginTop: '6px' }}>NTTN Information</label>
@@ -966,8 +966,8 @@ const PartnerOnboardingForm = () => {
                         <tr><td>FNA</td><td>{formData.distFna || '________'}</td></tr>
                         <tr><td>BDIX</td><td>{formData.distBdix || '________'}</td></tr>
                         <tr><td>CDN</td><td>{formData.distCdn || '________'}</td></tr>
-                        <tr style={{ fontWeight: 700 }}><td>Total Required Capacity</td><td>{formData.distTotalCapacity || '________'} Mbps</td></tr>
                         <tr><td>NTTN</td><td>{formData.distNttn || '________'}</td></tr>
+                        <tr style={{ fontWeight: 700 }}><td>Total Required Capacity</td><td>{formData.distTotalCapacity || '________'} Mbps</td></tr>
                       </tbody>
                     </table>
 

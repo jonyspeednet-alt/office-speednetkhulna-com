@@ -8,125 +8,138 @@ echo   Speed Net - Local Dev Startup
 echo  ==========================================
 echo.
 
-:: ── Load credentials from .env ──────────────────────────
-set "SSH_HOST="
-set "SSH_PASSWORD="
+:: -- Load credentials from .env and ops\deploy.env --------
+set "SSH_HOST=${PROD_IP}"
 set "SSH_PORT=${SSH_PORT}"
 set "SSH_USER=speeuvmq"
+set "SSH_PASSWORD=${SSH_PASS}"
+set "SSH_HOSTKEY=SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0"
 
-:: Try .env first, then ops\deploy.env as fallback
 if exist ".env" (
     for /f "usebackq tokens=1,* delims==" %%A in (".env") do (
-        if "%%A"=="SSH_HOST" if not defined SSH_HOST set "SSH_HOST=%%B"
-        if "%%A"=="SSH_PASSWORD" if not defined SSH_PASSWORD set "SSH_PASSWORD=%%B"
+        if "%%A"=="SSH_HOST" if "%%B" NEQ "" set "SSH_HOST=%%B"
+        if "%%A"=="SSH_PASSWORD" if "%%B" NEQ "" set "SSH_PASSWORD=%%B"
         if "%%A"=="SSH_PORT" if "%%B" NEQ "" set "SSH_PORT=%%B"
         if "%%A"=="SSH_USER" if "%%B" NEQ "" set "SSH_USER=%%B"
     )
 )
+
 if exist "ops\deploy.env" (
     for /f "usebackq tokens=1,* delims==" %%A in ("ops\deploy.env") do (
-        if "%%A"=="SSH_HOST" if not defined SSH_HOST set "SSH_HOST=%%B"
-        if "%%A"=="SSH_PASSWORD" if not defined SSH_PASSWORD set "SSH_PASSWORD=%%B"
+        if "%%A"=="SSH_HOST" if "%%B" NEQ "" set "SSH_HOST=%%B"
+        if "%%A"=="SSH_PASSWORD" if "%%B" NEQ "" set "SSH_PASSWORD=%%B"
         if "%%A"=="SSH_PORT" if "%%B" NEQ "" set "SSH_PORT=%%B"
         if "%%A"=="SSH_USER" if "%%B" NEQ "" set "SSH_USER=%%B"
+        if "%%A"=="SSH_SERVER" if not defined SSH_HOST (
+            for /f "tokens=1,2 delims=@" %%U in ("%%B") do (
+                set "SSH_USER=%%U"
+                set "SSH_HOST=%%V"
+            )
+        )
     )
 )
 
-if not defined SSH_HOST (
-    echo  [ERROR] SSH_HOST not found in .env or ops\deploy.env
-    echo  Copy deploy.env.example to .env and fill in your values
-    pause
-    exit /b 1
-)
-if not defined SSH_PASSWORD (
-    echo  [ERROR] SSH_PASSWORD not found in .env or ops\deploy.env
-    echo  Copy deploy.env.example to .env and fill in your values
-    pause
-    exit /b 1
-)
+:: -- 1. DB Tunnel (plink) ---------------------------------
+netstat -ano | findstr ":5433 " | findstr "LISTENING" >nul 2>&1
+if not errorlevel 1 goto db_already
 
-:: ── 1. DB Tunnel (plink) ──────────────────────────────
-netstat -ano | findstr ":5433 .*LISTENING" >nul 2>&1
-if errorlevel 1 (
-    echo  [1/4] Starting DB tunnel via plink...
-    if exist "ops\plink.exe" (
-        start /min "DB-Tunnel" "ops\plink.exe" -ssh -batch -P %SSH_PORT% -l %SSH_USER% -pw "%SSH_PASSWORD%" -hostkey "SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" -N -L 5433:127.0.0.1:5432 %SSH_HOST%
-    ) else (
-        echo  [SKIP] plink.exe not found at ops\plink.exe
-    )
-    echo  Waiting for tunnel...
-    set /a _tries=0
-    :wait_tunnel
-    timeout /t 1 /nobreak >nul
-    netstat -ano | findstr ":5433 .*LISTENING" >nul 2>&1
-    if not errorlevel 1 goto tunnel_ok
-    set /a _tries+=1
-    if %_tries% lss 10 goto wait_tunnel
-    echo  [WARN] Tunnel not confirmed after 10s, continuing anyway...
-    goto tunnel_done
-    :tunnel_ok
-    echo  [OK] DB tunnel ready on :5433
-    :tunnel_done
+echo  [1/4] Starting DB tunnel via plink...
+if exist "%~dp0ops\plink.exe" (
+    start "DB-Tunnel" /min cmd /c ""%~dp0ops\plink.exe" -ssh -batch -P %SSH_PORT% -l %SSH_USER% -pw "%SSH_PASSWORD%" -hostkey "%SSH_HOSTKEY%" -N -L 5433:127.0.0.1:5432 %SSH_HOST%"
 ) else (
-    echo  [1/4] DB tunnel already running on :5433
+    echo  [SKIP] plink.exe not found at ops\plink.exe
 )
 
-:: ── 2. Backend (port 5000) ────────────────────────────
-netstat -ano | findstr ":5000 .*LISTENING" >nul 2>&1
-if errorlevel 1 (
-    echo  [2/4] Starting API server (node index.js)...
-    start /min "Backend" cmd /c "cd /d server && node index.js"
-    echo  Waiting for server...
-    set /a _tries=0
-    :wait_backend
-    timeout /t 1 /nobreak >nul
-    netstat -ano | findstr ":5000 .*LISTENING" >nul 2>&1
-    if not errorlevel 1 goto backend_ok
-    set /a _tries+=1
-    if %_tries% lss 10 goto wait_backend
-    echo  [WARN] Backend not confirmed after 10s
-    goto backend_done
-    :backend_ok
-    echo  [OK] Backend running on :5000
-    :backend_done
-) else (
-    echo  [2/4] Backend already running on :5000
+echo  Waiting for DB tunnel on port 5433...
+set /a _tries=0
+:wait_tunnel
+ping 127.0.0.1 -n 2 >nul
+netstat -ano | findstr ":5433 " | findstr "LISTENING" >nul 2>&1
+if not errorlevel 1 goto tunnel_ok
+set /a _tries+=1
+if %_tries% lss 10 goto wait_tunnel
+echo  [WARN] DB Tunnel not confirmed after 10s, continuing...
+goto tunnel_done
+
+:tunnel_ok
+echo  [OK] DB tunnel ready on :5433
+goto tunnel_done
+
+:db_already
+echo  [1/4] DB tunnel already running on :5433
+:tunnel_done
+
+:: -- 1b. Auto-install server deps if missing --------------
+if not exist "server\node_modules\express" (
+    echo  [FIX] Server dependencies missing - running npm install...
+    pushd server
+    call npm install --no-audit --no-fund
+    popd
 )
 
-:: ── 3. Frontend (port 5173) ───────────────────────────
-netstat -ano | findstr ":5173 .*LISTENING" >nul 2>&1
-if errorlevel 1 (
-    echo  [3/4] Starting React client...
-    start /min "Frontend" cmd /c "cd /d client && npx vite --host"
-    echo  Waiting for Vite...
-    set /a _tries=0
-    :wait_frontend
-    timeout /t 1 /nobreak >nul
-    netstat -ano | findstr ":5173 .*LISTENING" >nul 2>&1
-    if not errorlevel 1 goto frontend_ok
-    set /a _tries+=1
-    if %_tries% lss 10 goto wait_frontend
-    echo  [WARN] Frontend not confirmed after 10s
-    goto frontend_done
-    :frontend_ok
-    echo  [OK] Frontend running on :5173
-    :frontend_done
-) else (
-    echo  [3/4] Frontend already running on :5173
-)
+:: -- 2. Backend (port 5000) ----------------------------
+netstat -ano | findstr ":5000 " | findstr "LISTENING" >nul 2>&1
+if not errorlevel 1 goto backend_already
 
-:: ── 4. Summary ────────────────────────────────────────
+echo  [2/4] Starting API server (node index.js)...
+start "Backend" /min cmd /c "cd /d "%~dp0server" && node index.js"
+echo  Waiting for backend on port 5000...
+set /a _tries=0
+:wait_backend
+ping 127.0.0.1 -n 2 >nul
+netstat -ano | findstr ":5000 " | findstr "LISTENING" >nul 2>&1
+if not errorlevel 1 goto backend_ok
+set /a _tries+=1
+if %_tries% lss 10 goto wait_backend
+echo  [WARN] Backend not confirmed after 10s
+goto backend_done
+
+:backend_ok
+echo  [OK] Backend running on :5000
+goto backend_done
+
+:backend_already
+echo  [2/4] Backend already running on :5000
+:backend_done
+
+:: -- 3. Frontend (port 5173) ---------------------------
+netstat -ano | findstr ":5173 " | findstr "LISTENING" >nul 2>&1
+if not errorlevel 1 goto frontend_already
+
+echo  [3/4] Starting React client (npm run dev)...
+start "Frontend" /min cmd /c "cd /d "%~dp0client" && npm run dev"
+echo  Waiting for Vite on port 5173...
+set /a _tries=0
+:wait_frontend
+ping 127.0.0.1 -n 2 >nul
+netstat -ano | findstr ":5173 " | findstr "LISTENING" >nul 2>&1
+if not errorlevel 1 goto frontend_ok
+set /a _tries+=1
+if %_tries% lss 10 goto wait_frontend
+echo  [WARN] Frontend not confirmed after 10s
+goto frontend_done
+
+:frontend_ok
+echo  [OK] Frontend running on :5173
+goto frontend_done
+
+:frontend_already
+echo  [3/4] Frontend already running on :5173
+:frontend_done
+
+:: -- 4. Summary ----------------------------------------
 echo.
 echo  [4/4] Service status:
 echo  ------------------------------------------
-netstat -ano | findstr ":5433 .*LISTENING" >nul 2>&1 && echo   [OK] DB Tunnel    :5433 || echo   [--] DB Tunnel    :5433 (not running)
-netstat -ano | findstr ":5000 .*LISTENING" >nul 2>&1 && echo   [OK] Backend     :5000 || echo   [--] Backend     :5000 (not running)
-netstat -ano | findstr ":5173 .*LISTENING" >nul 2>&1 && echo   [OK] Frontend    :5173 || echo   [--] Frontend    :5173 (not running)
+netstat -ano | findstr ":5433 " | findstr "LISTENING" >nul 2>&1 && echo   [OK] DB Tunnel    :5433 || echo   [--] DB Tunnel    :5433 (not running)
+netstat -ano | findstr ":5000 " | findstr "LISTENING" >nul 2>&1 && echo   [OK] Backend     :5000 || echo   [--] Backend     :5000 (not running)
+netstat -ano | findstr ":5173 " | findstr "LISTENING" >nul 2>&1 && echo   [OK] Frontend    :5173 || echo   [--] Frontend    :5173 (not running)
 echo  ------------------------------------------
 echo.
 echo   URL: http://localhost:5173
+echo   API: http://localhost:5000/api/health
 echo.
 echo  ==========================================
 echo.
-
 start http://localhost:5173
+pause

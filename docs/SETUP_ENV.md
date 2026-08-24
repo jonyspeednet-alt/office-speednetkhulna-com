@@ -14,12 +14,8 @@
 - `client/.env` -> optional overrides (for example `VITE_API_URL`)
 
 ## Local run
-1. Run `ops/run_local.bat`
+1. Double-click `run-local.bat` (project root)
 2. Open `http://localhost:5173`
-
-## Production-mode local test
-1. Run `ops/run_prod_mode_local.bat`
-2. Open `http://127.0.0.1:4173`
 
 ## Notes
 - Before production deploy, ensure `.env.production` has real secrets.

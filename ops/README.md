@@ -3,8 +3,7 @@
 Use these scripts from the repo root (or run directly from `ops/`).
 
 Local development:
-- `ops/run_local.bat` -> Local dev (DB tunnel + backend + frontend)
-- `ops/run_prod_mode_local.bat` -> Local production-mode preview
+- `run-local.bat` (project root) -> Local dev (DB tunnel + backend + frontend)
   - Tunnel helpers: `ops/start_db_tunnel.ps1`, `ops/db_tunnel_watchdog.ps1`
 
 Production deploy:
