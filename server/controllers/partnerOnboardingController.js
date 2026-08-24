@@ -250,6 +250,7 @@ const listOnboardings = async (req, res) => {
     const search = String(req.query.search || '').trim();
     const status = String(req.query.status || '').trim().toLowerCase();
     const partnerType = String(req.query.partner_type || req.query.partnerType || '').trim().toLowerCase();
+    const resellerId = String(req.query.reseller_id || req.query.resellerId || '').trim();
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit || '50', 10) || 50));
     const offset = Math.max(0, parseInt(req.query.offset || '0', 10) || 0);
     const mine = String(req.query.mine || '') === 'true';
@@ -268,6 +269,13 @@ const listOnboardings = async (req, res) => {
       const norm = normalizePartnerType(partnerType);
       params.push(norm);
       where.push(`p.partner_type = $${params.length}`);
+    }
+    if (resellerId) {
+      const rid = parseInt(resellerId, 10);
+      if (!isNaN(rid)) {
+        params.push(rid);
+        where.push(`p.reseller_id = $${params.length}`);
+      }
     }
     if (mine && req.user?.id) {
       params.push(req.user.id);
@@ -369,6 +377,20 @@ const updateOnboarding = async (req, res) => {
       await syncApprovals(client, parseInt(id,10), mergedForm.approvals);
     }
     await client.query('COMMIT');
+    // Align: if linked reseller exists and still draft/submitted, sync key fields to resellers (onboarding -> reseller)
+    if (String(req.query.sync_to_reseller || 'true').toLowerCase() !== 'false' && row.reseller_id && ['draft','submitted','verified'].includes(String(row.status).toLowerCase())) {
+      try {
+        const syncName = String(mergedForm.partnerName || mergedForm.partner_name || '').trim() || null;
+        const syncPhone = String(mergedForm.contactNumber || mergedForm.contact_number || '').trim() || null;
+        const syncAddr = String(mergedForm.address || '').trim() || null;
+        const syncTypeRaw = mergedForm.partnerType || mergedForm.partner_type;
+        const dbType = syncTypeRaw ? toDbPartnerType(syncTypeRaw) : null;
+        await pool.query(
+          "UPDATE resellers SET reseller_name=COALESCE($1, reseller_name), contact_no=COALESCE($2, contact_no), pop_location=COALESCE($3, pop_location), partner_type=COALESCE($4, partner_type) WHERE id=$5",
+          [syncName, syncPhone, syncAddr, dbType, row.reseller_id]
+        );
+      } catch (e) { console.warn('[sync reseller] warn', e.message); }
+    }
     const approvals = await pool.query('SELECT * FROM partner_onboarding_approvals WHERE onboarding_id=$1 ORDER BY id ASC', [parseInt(id,10)]);
     res.json({ ...updated.rows[0], approvals: approvals.rows });
   } catch (err) {
