@@ -203,6 +203,12 @@ const EmployeeOfTheMonthGenerator = () => {
           margin-bottom: 14px;
           overflow: hidden;
         }
+        .admin-sidebar-form .sec.sec-db {
+          overflow: visible;
+        }
+        .admin-sidebar-form .sec.sec-db .sec-body {
+          overflow: visible;
+        }
 
         .admin-sidebar-form .sec-title {
           background: #1b304f;
@@ -676,12 +682,16 @@ const EmployeeOfTheMonthGenerator = () => {
           background: #0b1523;
           border: 1px solid #1e3a5f;
           border-radius: 6px;
-          max-height: 260px;
+          max-height: 380px;
+          min-height: 120px;
           overflow-y: auto;
-          z-index: 50;
-          box-shadow: 0 12px 28px rgba(0,0,0,0.45);
+          z-index: 999;
+          box-shadow: 0 12px 28px rgba(0,0,0,0.55);
           margin-top: 4px;
         }
+        .emp-db-dropdown::-webkit-scrollbar { width: 6px; }
+        .emp-db-dropdown::-webkit-scrollbar-thumb { background: #1e3a5f; border-radius: 6px; }
+        .emp-db-dropdown::-webkit-scrollbar-track { background: #0b1523; }
         .emp-db-item {
           display: flex;
           align-items: center;
@@ -824,7 +834,7 @@ const EmployeeOfTheMonthGenerator = () => {
         </button>
 
         {/* DB Employee Selector — available for both templates */}
-        <div className="sec">
+        <div className="sec sec-db">
           <div className="sec-title"><i className="fas fa-database me-1"></i> DB থেকে কর্মী নির্বাচন (Select from DB)</div>
           <div className="sec-body">
             <label>কর্মী সার্চ — নাম / ID / পদবী / বিভাগ</label>
