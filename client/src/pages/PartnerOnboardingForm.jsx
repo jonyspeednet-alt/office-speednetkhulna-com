@@ -963,7 +963,7 @@ const PartnerOnboardingForm = () => {
                         <td>{row.partner_name}</td>
                         <td>{row.partner_type}</td>
                         <td><span className={`badge ${row.status === 'converted' ? 'bg-success' : row.status === 'approved' ? 'bg-primary' : row.status === 'rejected' ? 'bg-danger' : 'bg-secondary'}`}>{row.status}</span></td>
-                        <td>{row.created_at ? new Date(row.created_at).toLocaleDateString('bn-BD') : '-'}</td>
+                        <td title={row.onboarding_date ? `অনবোর্ডিং: ${new Date(row.onboarding_date).toLocaleDateString('bn-BD')} | সেভ: ${row.created_at ? new Date(row.created_at).toLocaleDateString('bn-BD') : '-'}` : ''}>{row.onboarding_date ? new Date(row.onboarding_date).toLocaleDateString('bn-BD') : (row.created_at ? new Date(row.created_at).toLocaleDateString('bn-BD') : '-')}</td>
                         <td>
                           <button className="btn btn-sm btn-outline-primary me-1 py-0" onClick={() => handleLoadOne(row.id)}><i className="fas fa-edit"></i> লোড</button>
                           <button className="btn btn-sm btn-outline-danger py-0" onClick={() => handleDeleteOne(row.id)}><i className="fas fa-trash"></i></button>
