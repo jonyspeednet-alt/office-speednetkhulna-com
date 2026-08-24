@@ -1,7 +1,9 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import moment from 'moment';
+import { useSearchParams } from 'react-router-dom';
 import BrandLogo from '../components/BrandLogo';
 import { getResellers } from '../services/resellerService';
+import { createPartnerOnboarding, getPartnerOnboardings, getPartnerOnboarding, updatePartnerOnboarding, deletePartnerOnboarding, updateOnboardingStatus, convertOnboardingToReseller } from '../services/partnerOnboardingService';
 
 const banglaNum = (n) => {
   const d = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
@@ -121,6 +123,26 @@ const PartnerOnboardingForm = () => {
   const [selectedPartnerId, setSelectedPartnerId] = useState('');
   const [partnerSearch, setPartnerSearch] = useState('');
 
+  // DB onboarding persistence
+  const [saving, setSaving] = useState(false);
+  const [saveMsg, setSaveMsg] = useState('');
+  const [editingId, setEditingId] = useState(null);
+  const [editingStatus, setEditingStatus] = useState('draft');
+  const [myOnboardings, setMyOnboardings] = useState([]);
+  const [showMyModal, setShowMyModal] = useState(false);
+  const [pendingPhotoFile, setPendingPhotoFile] = useState(null);
+  const [searchParamsQ] = useSearchParams();
+
+  // Honor ?partner_type=... from /add-reseller redirect or direct link
+  useEffect(() => {
+    const raw = String(searchParamsQ.get('partner_type') || '').trim().toLowerCase();
+    let mapped = null;
+    if (['mac', 'mac_partner'].includes(raw)) mapped = 'mac';
+    else if (['distribution', 'distribution_partner', 'dist'].includes(raw)) mapped = 'distribution';
+    else if (['channel', 'channel_partner', 'chanel', 'chanel_partner'].includes(raw)) mapped = 'channel';
+    if (mapped) setFormData((prev) => (prev.partnerType === mapped ? prev : { ...prev, partnerType: mapped }));
+  }, [searchParamsQ]);
+
   useEffect(() => {
     let cancelled = false;
     const loadPartners = async () => {
@@ -222,6 +244,7 @@ const PartnerOnboardingForm = () => {
       alert('ছবির সাইজ 2MB-এর বেশি হতে পারবে না।');
       return;
     }
+    setPendingPhotoFile(file);
     const reader = new FileReader();
     reader.onload = (ev) => {
       setFormData((prev) => ({ ...prev, partnerPhoto: ev.target.result }));
@@ -233,7 +256,111 @@ const PartnerOnboardingForm = () => {
     setFormData(defaultFormData(user));
     setSelectedPartnerId('');
     setPartnerSearch('');
+    setPendingPhotoFile(null);
+    setEditingId(null);
+    setEditingStatus('draft');
     if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const showTempMsg = (msg) => { setSaveMsg(msg); setTimeout(() => setSaveMsg(''), 4000); };
+
+  const handleSave = async (targetStatus = 'draft') => {
+    if (!formData.partnerName || !String(formData.partnerName).trim()) {
+      showTempMsg('পার্টনার নাম আবশ্যক');
+      return;
+    }
+    setSaving(true);
+    try {
+      const payload = { ...formData, status: targetStatus };
+      // Preserve refNumber for updates
+      let result;
+      if (editingId) {
+        result = await updatePartnerOnboarding(editingId, payload, pendingPhotoFile);
+        showTempMsg(targetStatus === 'submitted' ? 'সাবমিট সফল — যাচাইয়ের অপেক্ষায়' : 'আপডেট সফল');
+      } else {
+        result = await createPartnerOnboarding(payload, pendingPhotoFile);
+        setEditingId(result.id);
+        showTempMsg('সেভ সফল — DB তে সংরক্ষিত');
+      }
+      setEditingStatus(result.status || targetStatus);
+      setPendingPhotoFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      // Refresh list if modal data loaded
+      if (myOnboardings.length) {
+        try { const data = await getPartnerOnboardings({ limit: 100 }); setMyOnboardings(data.rows || data || []); } catch(_){}
+      }
+    } catch (err) {
+      const msg = err?.response?.data?.message || err.message || 'সেভ ব্যর্থ';
+      showTempMsg(msg);
+    } finally { setSaving(false); }
+  };
+
+  const handleLoadMy = async () => {
+    try {
+      const data = await getPartnerOnboardings({ limit: 50 });
+      setMyOnboardings(data.rows || data || []);
+      setShowMyModal(true);
+    } catch (err) {
+      showTempMsg(err?.response?.data?.message || 'লোড ব্যর্থ');
+    }
+  };
+
+  const handleLoadOne = async (id) => {
+    try {
+      const row = await getPartnerOnboarding(id);
+      const fd = row.form_data || {};
+      setFormData({ ...defaultFormData(user), ...fd, partnerPhoto: fd.partnerPhoto || fd.partner_photo || '' });
+      setEditingId(row.id);
+      setEditingStatus(row.status || 'draft');
+      setSelectedPartnerId(row.reseller_id ? String(row.reseller_code || row.reseller_id) : '');
+      setPendingPhotoFile(null);
+      setShowMyModal(false);
+      showTempMsg('লোড হয়েছে — এডিট মোডে');
+      if (row.photo_path && !fd.partnerPhoto) {
+        // Keep preview from server photo if no embedded base64
+        // photo_path is /uploads/... will be shown as fallback in preview if needed
+      }
+    } catch (err) {
+      showTempMsg('লোড ব্যর্থ');
+    }
+  };
+
+  const handleDeleteOne = async (id) => {
+    if (!window.confirm('এই অনবোর্ডিংটি মুছে ফেলবেন?')) return;
+    try {
+      await deletePartnerOnboarding(id);
+      setMyOnboardings((prev) => prev.filter((r) => r.id !== id));
+      if (editingId === id) { handleReset(); }
+      showTempMsg('মুছে ফেলা হয়েছে');
+    } catch (err) { showTempMsg(err?.response?.data?.message || 'মুছতে ব্যর্থ'); }
+  };
+
+  const handleStatusChange = async (newStatus) => {
+    if (!editingId) { showTempMsg('আগে সেভ করুন'); return; }
+    try {
+      const updated = await updateOnboardingStatus(editingId, newStatus);
+      setEditingStatus(updated.status || newStatus);
+      showTempMsg(`স্ট্যাটাস ${newStatus} করা হয়েছে`);
+    } catch (err) { showTempMsg(err?.response?.data?.message || 'স্ট্যাটাস আপডেট ব্যর্থ'); }
+  };
+
+  const handleConvert = async () => {
+    if (!editingId) { showTempMsg('আগে সেভ করুন'); return; }
+    if (!window.confirm('এই অনবোর্ডিং থেকে নতুন Partner (reseller) তৈরি করবেন? এটি resellers টেবিলে নতুন রো তৈরি করবে।')) return;
+    setSaving(true);
+    try {
+      const res = await convertOnboardingToReseller(editingId);
+      showTempMsg(`Partner তৈরি সফল — ID ${res.reseller_id} (${res.reseller_code})`);
+      setEditingStatus('converted');
+      // Optionally refresh partners list
+      try {
+        const data = await getResellers('', { status: 'all' });
+        if (Array.isArray(data)) setPartners(data);
+      } catch(_){}
+    } catch (err) {
+      const msg = err?.response?.data?.message || err.message || 'Convert ব্যর্থ';
+      showTempMsg(msg);
+    } finally { setSaving(false); }
   };
 
   const isMac = formData.partnerType === 'mac';
@@ -337,11 +464,61 @@ const PartnerOnboardingForm = () => {
         <button className="btn w-100 fw-bold mb-2 shadow-sm" style={{ background: '#6366f1', color: '#fff' }} onClick={() => window.print()}>
           <i className="fas fa-print me-2"></i>প্রিন্ট / PDF সেভ করুন
         </button>
-        <button className="btn btn-outline-light w-100 fw-bold mb-3 shadow-sm" onClick={handleReset} style={{ fontSize: '12px' }}>
+        <button className="btn btn-outline-light w-100 fw-bold mb-2 shadow-sm" onClick={handleReset} style={{ fontSize: '12px' }}>
           <i className="fas fa-undo me-2"></i>রিসেট
         </button>
 
-        {/* Existing partner select */}
+        {/* DB save/load — new backend wired */}
+        <div className="sec" style={{ borderLeft: '3px solid #f59e0b' }}>
+          <div className="sec-title" style={{ color: '#fde68a' }}><i className="fas fa-cloud-arrow-up me-1"></i>DB / Backend {editingId ? `— #${editingId} [${editingStatus}]` : ''}</div>
+          <div className="sec-body">
+            {editingId && (
+              <div style={{ fontSize: '11px', background: editingStatus === 'converted' ? 'rgba(34,197,94,0.15)' : 'rgba(245,158,11,0.12)', border: `1px solid ${editingStatus === 'converted' ? '#22c55e' : '#f59e0b'}`, borderRadius: '4px', padding: '6px 8px', marginBottom: '8px', color: editingStatus === 'converted' ? '#86efac' : '#fde68a' }}>
+                <i className={`fas ${editingStatus === 'converted' ? 'fa-circle-check' : 'fa-pen-to-square'} me-1`}></i>
+                {editingStatus === 'converted' ? 'Converted — reseller তৈরি হয়েছে' : `এডিট মোড — ID ${editingId} (${editingStatus})`}
+                {editingId && <button onClick={handleReset} style={{ float: 'right', background: 'none', border: 'none', color: '#fff', fontSize: '10px', cursor: 'pointer' }}>নতুন ফর্ম</button>}
+              </div>
+            )}
+            {saveMsg && (
+              <div style={{ fontSize: '11px', background: '#1e3a5f', border: '1px solid #38bdf8', borderRadius: '4px', padding: '6px 8px', marginBottom: '8px', color: '#bae6fd' }}>{saveMsg}</div>
+            )}
+            <div className="d-flex gap-2 mb-2">
+              <button className="btn btn-sm flex-fill fw-bold" style={{ background: '#f59e0b', color: '#1a1a1a' }} onClick={() => handleSave('draft')} disabled={saving}>
+                {saving ? <i className="fas fa-spinner fa-spin me-1"></i> : <i className="fas fa-save me-1"></i>}{editingId ? 'আপডেট' : 'সেভ (Draft)'}
+              </button>
+              <button className="btn btn-sm flex-fill fw-bold" style={{ background: '#0ea5e9', color: '#fff' }} onClick={() => handleSave('submitted')} disabled={saving}>
+                <i className="fas fa-paper-plane me-1"></i>সাবমিট
+              </button>
+            </div>
+            <div className="d-flex gap-2 mb-2">
+              <button className="btn btn-sm btn-outline-light flex-fill" onClick={handleLoadMy} style={{ fontSize: '11px' }}>
+                <i className="fas fa-folder-open me-1"></i>আমার অনবোর্ডিং
+              </button>
+              <button className="btn btn-sm btn-outline-light flex-fill" onClick={() => handleSave('draft')} disabled={saving || !editingId} style={{ fontSize: '11px' }}>
+                <i className="fas fa-print me-1"></i>প্রিন্ট রাখুন
+              </button>
+            </div>
+            {editingId && editingStatus !== 'converted' && (
+              <div className="d-flex gap-2">
+                <select value={editingStatus} onChange={(e) => handleStatusChange(e.target.value)} style={{ flex: 1, fontSize: '11px', padding: '4px' }}>
+                  <option value="draft">Draft</option>
+                  <option value="submitted">Submitted</option>
+                  <option value="verified">Verified</option>
+                  <option value="approved">Approved</option>
+                  <option value="rejected">Rejected</option>
+                </select>
+                <button className="btn btn-sm btn-success fw-bold" onClick={handleConvert} disabled={saving || editingStatus === 'converted'} style={{ fontSize: '11px' }}>
+                  <i className="fas fa-user-plus me-1"></i>Reseller তৈরি
+                </button>
+              </div>
+            )}
+            {editingId && editingStatus === 'approved' && (
+              <div style={{ fontSize: '10px', color: '#86efac', marginTop: '6px' }}><i className="fas fa-arrow-right me-1"></i>Approved হলে Reseller তৈরি বাটনে ক্লিক করুন — resellers টেবিলে নতুন রো যাবে, পুরোনো ৮২ জনের ডাটা অক্ষত থাকবে।</div>
+            )}
+          </div>
+        </div>
+
+        {/* Existing partner select — still maps to resellers for linking */}
         <div className="sec" style={{ borderLeft: '3px solid #22c55e' }}>
           <div className="sec-title" style={{ color: '#86efac' }}>
             <i className="fas fa-database me-1"></i>Existing Partner নির্বাচন
@@ -764,6 +941,42 @@ const PartnerOnboardingForm = () => {
           </>;
         })()}
       </div>
+
+      {/* My Onboardings Modal */}
+      {showMyModal && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={() => setShowMyModal(false)}>
+          <div style={{ background: '#fff', borderRadius: '12px', width: '92%', maxWidth: '720px', maxHeight: '82vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }} onClick={(e) => e.stopPropagation()}>
+            <div className="d-flex justify-content-between align-items-center p-3" style={{ background: '#0d1f3c', color: '#fff' }}>
+              <h6 className="m-0 fw-bold"><i className="fas fa-folder-open me-2"></i>আমার অনবোর্ডিং ফর্মসমূহ</h6>
+              <button className="btn btn-sm btn-outline-light" onClick={() => setShowMyModal(false)}><i className="fas fa-times"></i></button>
+            </div>
+            <div style={{ overflowY: 'auto', padding: '12px' }}>
+              {(!myOnboardings || myOnboardings.length === 0) ? (
+                <p className="text-muted text-center py-4">কোনো সেভ করা অনবোর্ডিং নেই।</p>
+              ) : (
+                <table className="table table-hover table-sm mb-0" style={{ fontSize: '12px' }}>
+                  <thead><tr><th>Ref</th><th>নাম</th><th>Type</th><th>Status</th><th>তারিখ</th><th></th></tr></thead>
+                  <tbody>
+                    {myOnboardings.map((row) => (
+                      <tr key={row.id}>
+                        <td>{row.ref_number}</td>
+                        <td>{row.partner_name}</td>
+                        <td>{row.partner_type}</td>
+                        <td><span className={`badge ${row.status === 'converted' ? 'bg-success' : row.status === 'approved' ? 'bg-primary' : row.status === 'rejected' ? 'bg-danger' : 'bg-secondary'}`}>{row.status}</span></td>
+                        <td>{row.created_at ? new Date(row.created_at).toLocaleDateString('bn-BD') : '-'}</td>
+                        <td>
+                          <button className="btn btn-sm btn-outline-primary me-1 py-0" onClick={() => handleLoadOne(row.id)}><i className="fas fa-edit"></i> লোড</button>
+                          <button className="btn btn-sm btn-outline-danger py-0" onClick={() => handleDeleteOne(row.id)}><i className="fas fa-trash"></i></button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ═══════ PREVIEW ═══════ */}
       <div className="preview-pane">
