@@ -107,6 +107,68 @@ const initPartnerOnboardingTables = async () => {
       console.warn('[PartnerOnboarding] uploads dir ensure warning:', e.message);
     }
 
+    // Align old resellers: backfill onboarding rows for existing resellers (idempotent, once)
+    try {
+      const cntRes = await pool.query("SELECT count(*)::int as c FROM partner_onboardings");
+      if (cntRes.rows[0].c === 0) {
+        const resellers = await pool.query("SELECT id, user_id, reseller_name, company_name, pop_location, contact_no, partner_type, joining_date, created_at, latitude, longitude, iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, bcdn_bw, nttn_capacity FROM resellers ORDER BY id");
+        if (resellers.rows.length > 0) {
+          console.log(`[PartnerOnboarding] Aligning: backfilling ${resellers.rows.length} existing resellers into onboarding ...`);
+          for (const r of resellers.rows) {
+            const exists = await pool.query("SELECT 1 FROM partner_onboardings WHERE reseller_id=$1 LIMIT 1", [r.id]);
+            if (exists.rows.length) continue;
+            const raw = String(r.partner_type || 'distribution_partner').toLowerCase();
+            let pt = 'distribution';
+            if (raw.includes('mac')) pt = 'mac';
+            else if (raw.includes('channel') || raw.includes('chanel')) pt = 'channel';
+            const ref = `SN-PO-MIG-${String(r.id).padStart(4,'0')}-${Math.floor(100+Math.random()*900)}`;
+            const partnerName = r.reseller_name || r.company_name || `Partner ${r.id}`;
+            const od = r.joining_date ? new Date(r.joining_date).toISOString().slice(0,10) : (r.created_at ? new Date(r.created_at).toISOString().slice(0,10) : new Date().toISOString().slice(0,10));
+            const formData = {
+              partnerName: partnerName,
+              partnerUserId: r.user_id || String(r.id),
+              partnerType: pt,
+              contactNumber: r.contact_no || '',
+              address: r.pop_location || '',
+              onboardingDate: od.split('-').reverse().join('/'),
+              latitude: r.latitude || '',
+              longitude: r.longitude || '',
+              distIig: String(r.iig_bw || ''),
+              distBdix: String(r.bdix_bw || ''),
+              distGgc: String(r.ggc_bw || ''),
+              distFna: String(r.fna_bw || ''),
+              distCdn: String(r.cdn_bw || ''),
+              distNttn: String(r.nttn_capacity || ''),
+              migrated: true,
+              migrated_from_reseller_id: r.id
+            };
+            await pool.query(
+              `INSERT INTO partner_onboardings (ref_number, status, reseller_id, reseller_code, partner_name, partner_type, contact_number, address, onboarding_date, latitude, longitude, form_data, submitted_by, created_at, updated_at)
+               VALUES ($1,'converted',$2,$3,$4,$5,$6,$7,$8::date,$9,$10,$11::jsonb,1,NOW(),NOW())
+               ON CONFLICT (ref_number) DO NOTHING`,
+              [ref, r.id, r.user_id, partnerName, pt, r.contact_no, r.pop_location, od, r.latitude || null, r.longitude || null, JSON.stringify(formData)]
+            );
+            const inserted = await pool.query("SELECT id FROM partner_onboardings WHERE reseller_id=$1 ORDER BY id DESC LIMIT 1", [r.id]);
+            if (inserted.rows.length) {
+              const oid = inserted.rows[0].id;
+              const stages = ['Verified By / Onboarding Officer','Finance Verification','Technical / NOC Verification','Management Approval'];
+              for (const st of stages) {
+                await pool.query(
+                  `INSERT INTO partner_onboarding_approvals (onboarding_id, stage, approver_name, status, sign_date)
+                   VALUES ($1,$2,'Migrated','approved', CURRENT_DATE)
+                   ON CONFLICT (onboarding_id, stage) DO NOTHING`,
+                  [oid, st]
+                );
+              }
+            }
+          }
+          console.log("[PartnerOnboarding] Align backfill done");
+        }
+      }
+    } catch (e) {
+      console.warn("[PartnerOnboarding] backfill warning:", e.message);
+    }
+
     tablesInitialized = true;
     console.log("[PartnerOnboarding] tables ready");
   } catch (error) {
