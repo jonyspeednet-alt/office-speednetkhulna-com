@@ -42,6 +42,7 @@ router.use('/calendar', require('./calendarRoutes'));
 router.use('/reports', require('./reportRoutes'));
 router.use('/resellers', require('./resellerRoutes'));
 router.use('/channel-partners', require('./channelPartnerRoutes'));
+router.use('/partner-onboardings', require('./partnerOnboardingRoutes'));
 
 // ── Partner Portal (reseller self-service, partner.speednetkhulna.com) ──
 router.use('/partner', require('./partnerRoutes'));

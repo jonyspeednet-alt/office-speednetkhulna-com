@@ -151,7 +151,7 @@ const ResellerList = () => {
             </button>
             <Link 
               className="btn px-4 py-3 rounded-pill fw-bold d-flex align-items-center justify-content-center text-white" 
-              to={`/add-reseller?partner_type=${activeTab}`}
+              to={`/partner-onboarding-form?partner_type=${activeTab === 'mac_partner' ? 'mac' : activeTab === 'channel_partner' ? 'channel' : 'distribution'}`}
               style={{ background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)', boxShadow: '0 4px 12px rgba(16, 185, 129, 0.3)', border: 'none', transition: 'all 0.2s ease' }}
             >
               <i className="fas fa-user-plus me-2" />

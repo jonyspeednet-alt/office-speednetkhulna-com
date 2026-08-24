@@ -21,6 +21,7 @@ const db = require('./utilities/db');
 const { initAuditLogTable } = require('./utilities/auditLogger');
 const { initWhatsAppWorkerTables } = require('./utilities/whatsappWorkerQueue');
 const { initChannelPartnerTables } = require('./utilities/channelPartnerInit');
+const { initPartnerOnboardingTables } = require('./utilities/partnerOnboardingInit');
 const { initResellerFinancialAuditTable } = require('./utilities/resellerFinancialAudit');
 const { initAppErrorsTable, logAppError } = require('./utilities/errorLogger');
 const { ensureClient: ensureWhatsAppClient } = require('./services/whatsappNotificationService');
@@ -60,10 +61,11 @@ const app = express();
 const trustProxyValue = process.env.TRUST_PROXY || 'loopback';
 app.set('trust proxy', trustProxyValue);
 
-// Init DB tables (best-effort)
+// Init DB tables (best-effort) — all additive, no existing data touched
 initAuditLogTable();
 initWhatsAppWorkerTables();
 initChannelPartnerTables();
+initPartnerOnboardingTables();
 initResellerFinancialAuditTable();
 initAppErrorsTable();
 
