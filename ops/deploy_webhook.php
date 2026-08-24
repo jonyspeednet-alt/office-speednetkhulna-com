@@ -13,11 +13,11 @@
 header('Content-Type: application/json');
 
 $secret   = 'd3pl0y_s3cr3t_sp33t_sp33dn3t_2026';
-$token    = $_SERVER['HTTP_X_DEPLOY_TOKEN'] ?? $_POST['token'] ?? '';
+$token    = $_SERVER['HTTP_X_DEPLOY_TOKEN'] ?? $_POST['token'] ?? $_GET['token'] ?? '';
 $method   = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
 // ── Security ──────────────────────────────────────────────
-if ($method !== 'POST') {
+if ($method !== 'POST' && $method !== 'GET') {
     http_response_code(405);
     echo json_encode(['ok' => false, 'error' => 'Method not allowed']);
     exit;
@@ -43,7 +43,7 @@ $appDir      = '/home/speeuvmq/office_app';
 $domainRoot  = '/home/speeuvmq/office.speednetkhulna.com';
 $logFile     = "$appDir/logs/deploy_webhook.log";
 $nodeBin     = '/home/speeuvmq/.nvm/versions/node/v24.13.1/bin';
-$path        = "$nodeBin*/usr/local/bin:/usr/bin:/bin";
+$path        = "$nodeBin:/usr/local/bin:/usr/bin:/bin";
 
 $envVars = [
     "PATH=$path",
@@ -60,6 +60,9 @@ $cmdParts[] = "cd " . escapeshellarg($appDir) . " && git fetch origin 2>&1 && gi
 
 // Step 2: npm install (server only)
 $cmdParts[] = "cd " . escapeshellarg("$appDir/server") . " && PUPPETEER_SKIP_DOWNLOAD=1 npm ci --omit=dev --no-audit --no-fund 2>&1";
+
+// Step 2b: Build client
+$cmdParts[] = "cd " . escapeshellarg("$appDir/client") . " && npm run build 2>&1";
 
 // Step 3: Publish frontend (copy dist to domain root)
 $cmdParts[] = "if [ -d \"$appDir/client/dist\" ]; then "
@@ -79,8 +82,8 @@ $cmdParts[] = "$pm2 reload $appDir/ecosystem.config.js --only office-api-a --env
 // Step 5: PM2 save
 $cmdParts[] = "$pm2 save 2>&1";
 
-// Step 5b: Harden — normalize scripts + ensure watchdog crons (every deploy re-verifies)
-$cmdParts[] = "sed -i " + "\"s/\\r//g\" \"" + "$appDir" + "/scripts/*.sh 2>/dev/null; [ -x \"" + "$appDir" + "/scripts/install_crontab.sh\" ] && bash \"" + "$appDir" + "/scripts/install_crontab.sh\" >/dev/null 2>&1; echo HARDEN_OK" + "\"";
+// Step 5b: Harden — normalize scripts + ensure watchdog crons
+$cmdParts[] = "sed -i 's/\\r//g' $appDir/scripts/*.sh 2>/dev/null; [ -x $appDir/scripts/install_crontab.sh ] && bash $appDir/scripts/install_crontab.sh >/dev/null 2>&1; echo HARDEN_OK";
 
 // Step 6: Health check
 $cmdParts[] = "sleep 2 && "
