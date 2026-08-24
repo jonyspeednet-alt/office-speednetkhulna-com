@@ -11,87 +11,136 @@ const EmployeeOfTheMonthGenerator = () => {
     }
   }, []);
 
-  const [formData, setFormData] = useState({
-    refNo: 'SNKHL/HR/EOM/' + moment().year() + '/01',
-    date: moment().format('DD/MM/YYYY'),
-    employeeName: '',
-    employeeId: '',
-    designation: '',
-    department: '',
-    monthYear: moment().locale('bn').format('MMMM, YYYY'),
-    signerName: user?.full_name || 'ম্যানেজিং ডিরেক্টর',
-    signerDesignation: user?.role || 'ব্যবস্থাপনা কর্তৃপক্ষ',
-    signerDate: moment().format('DD/MM/YYYY'),
+  // Template Mode: 'certificate' (Landscape) | 'photo_frame' (Portrait)
+  const [templateMode, setTemplateMode] = useState('photo_frame');
+
+  // State for Landscape Certificate
+  const [certData, setCertData] = useState({
+    headerPrefix: 'FOR EMPLOYEE OF THE MONTH',
+    monthYear: 'APRIL, 2026',
+    awardLead: 'This certificate is awarded to',
+    employeeName: 'SK Mehadi Hasan Jony',
+    appreciationLine1: 'We strongly appreciate your outstanding participation & achievement',
+    appreciationLine2: 'for',
+    orgName: 'Speed Net',
+    yearBanner: 'During The Year 2026',
+    signerTitle: 'SIGNATURE',
+    signerDesignation: 'Dirictor',
+    signerOrg: 'Speed Net Khulna',
+    frameColor: '#476778',
   });
 
-  const handleChange = (e) => {
+  // State for Portrait Photo Frame Poster
+  const [photoData, setPhotoData] = useState({
+    year: '2026',
+    month: 'June',
+    title: 'Employee of The Month',
+    employeeName: 'Abu Bakkar Siddik',
+    designation: 'Finance Manager',
+    department: 'Finance',
+    functionName: 'Accounts & Revenue',
+    thankYouText: 'Thank You For Your Hard Work',
+    photoUrl: '', // Base64 or URL
+  });
+
+  const [zoomLevel, setZoomLevel] = useState(1);
+
+  const handleCertChange = (e) => {
     const { name, value } = e.target;
-    setFormData((prev) => ({ ...prev, [name]: value }));
+    setCertData((prev) => ({ ...prev, [name]: value }));
+  };
+
+  const handlePhotoChange = (e) => {
+    const { name, value } = e.target;
+    setPhotoData((prev) => ({ ...prev, [name]: value }));
+  };
+
+  const handlePhotoUpload = (e) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onload = (uploadEvent) => {
+        setPhotoData((prev) => ({ ...prev, photoUrl: uploadEvent.target?.result || '' }));
+      };
+      reader.readAsDataURL(file);
+    }
   };
 
   const handleReset = () => {
-    setFormData({
-      refNo: 'SNKHL/HR/EOM/' + moment().year() + '/01',
-      date: moment().format('DD/MM/YYYY'),
-      employeeName: '',
-      employeeId: '',
-      designation: '',
-      department: '',
-      monthYear: moment().locale('bn').format('MMMM, YYYY'),
-      signerName: user?.full_name || 'ম্যানেজিং ডিরেক্টর',
-      signerDesignation: user?.role || 'ব্যবস্থাপনা কর্তৃপক্ষ',
-      signerDate: moment().format('DD/MM/YYYY'),
-    });
-  };
-
-  const formatBanglaDate = (value) => {
-    if (!value) return '________________';
-    const date = moment(value, ['DD/MM/YYYY', 'YYYY-MM-DD'], true);
-    if (!date.isValid()) return value;
-    return date.locale('bn').format('D MMMM, YYYY [ইং]');
+    if (templateMode === 'certificate') {
+      setCertData({
+        headerPrefix: 'FOR EMPLOYEE OF THE MONTH',
+        monthYear: 'APRIL, 2026',
+        awardLead: 'This certificate is awarded to',
+        employeeName: 'SK Mehadi Hasan Jony',
+        appreciationLine1: 'We strongly appreciate your outstanding participation & achievement',
+        appreciationLine2: 'for',
+        orgName: 'Speed Net',
+        yearBanner: 'During The Year 2026',
+        signerTitle: 'SIGNATURE',
+        signerDesignation: 'Dirictor',
+        signerOrg: 'Speed Net Khulna',
+        frameColor: '#476778',
+      });
+    } else {
+      setPhotoData({
+        year: '2026',
+        month: 'June',
+        title: 'Employee of The Month',
+        employeeName: 'Abu Bakkar Siddik',
+        designation: 'Finance Manager',
+        department: 'Finance',
+        functionName: 'Accounts & Revenue',
+        thankYouText: 'Thank You For Your Hard Work',
+        photoUrl: '',
+      });
+    }
+    setZoomLevel(1);
   };
 
   return (
-    <div className="appointment-generator-wrapper d-flex" style={{ minHeight: 'calc(100vh - 70px)', background: '#f4f6f9' }}>
+    <div className="certificate-generator-wrapper d-flex" style={{ minHeight: 'calc(100vh - 70px)', background: '#0b1320' }}>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Great+Vibes&family=Alex+Brush&family=Cinzel:wght@500;600;700;800&family=Playfair+Display:ital,wght@0,500;0,600;0,700;1,400;1,600&family=Montserrat:ital,wght@0,300;0,400;0,500;0,600;0,700;0,800;1,400&family=Poppins:wght@400;500;600;700;800&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;0,700;1,400;1,600&display=swap');
 
         .admin-sidebar-form {
-          width: 380px;
-          min-width: 320px;
-          background: #0d1f3c;
+          width: 360px;
+          min-width: 310px;
+          background: #0d1b2a;
           color: #e0e8f5;
-          padding: 16px;
+          padding: 18px;
           overflow-y: auto;
           max-height: calc(100vh - 70px);
-          border-right: 3px solid #f59e0b;
+          border-right: 2px solid #1e3a5f;
+          z-index: 10;
         }
 
         .admin-sidebar-form .sec {
-          background: rgba(22, 45, 80, 0.6);
-          border: 1px solid #2a4a7a;
+          background: #132238;
+          border: 1px solid #1e3a5f;
           border-radius: 8px;
           margin-bottom: 14px;
           overflow: hidden;
         }
 
         .admin-sidebar-form .sec-title {
-          background: #162d50;
-          padding: 8px 12px;
+          background: #1b304f;
+          padding: 9px 12px;
           font-size: 11px;
           font-weight: 700;
-          color: #fbbf24;
+          color: #38bdf8;
           text-transform: uppercase;
-          border-bottom: 1px solid #2a4a7a;
+          letter-spacing: 0.5px;
+          border-bottom: 1px solid #1e3a5f;
         }
 
         .admin-sidebar-form .sec-body {
-          padding: 10px;
+          padding: 12px;
         }
 
         .admin-sidebar-form label {
-          font-size: 10px;
-          color: #8ab0d8;
+          font-size: 11px;
+          color: #94a3b8;
           text-transform: uppercase;
           font-weight: 600;
           margin-bottom: 4px;
@@ -100,233 +149,1036 @@ const EmployeeOfTheMonthGenerator = () => {
 
         .admin-sidebar-form input {
           width: 100%;
-          background: #162d50;
-          border: 1px solid #2a4a7a;
-          border-radius: 4px;
+          background: #0b1523;
+          border: 1px solid #233e63;
+          border-radius: 5px;
           color: #fff;
-          padding: 6px 10px;
+          padding: 7px 10px;
           font-size: 12px;
-          margin-bottom: 8px;
+          margin-bottom: 10px;
+          transition: border-color 0.2s;
+        }
+
+        .admin-sidebar-form input:focus {
+          outline: none;
+          border-color: #38bdf8;
         }
 
         .preview-pane {
           flex: 1;
           padding: 24px;
-          overflow-y: auto;
-          background: #e2e8f0;
-        }
-
-        .letter-page {
-          width: 210mm;
-          min-height: 297mm;
-          margin: 0 auto;
-          background: #ffffff;
-          box-shadow: 0 10px 30px rgba(0, 0, 0, 0.1);
-          padding: 16mm;
-          box-sizing: border-box;
-          font-family: 'Hind Siliguri', 'Inter', sans-serif;
-          color: #1e293b;
-          position: relative;
+          overflow: auto;
+          background: #182234;
           display: flex;
           flex-direction: column;
+          align-items: center;
+          justify-content: flex-start;
         }
 
-        .cert-border {
-          border: 4px double #d97706;
-          padding: 20px;
+        .preview-toolbar {
+          width: 800px;
+          max-width: 100%;
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          margin-bottom: 14px;
+          padding: 8px 14px;
+          background: #0f1c2e;
+          border: 1px solid #1e3a5f;
+          border-radius: 8px;
+          color: #94a3b8;
+          font-size: 12px;
+        }
+
+        /* Certificate Container: A4 Landscape Ratio 1000px x 707px */
+        .cert-outer-wrapper {
+          transform-origin: top center;
+          transition: transform 0.2s ease-in-out;
+        }
+
+        .certificate-page {
+          width: 1000px;
+          height: 707px;
+          background: ${certData.frameColor || '#476778'};
+          padding: 28px;
+          box-sizing: border-box;
+          box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.1) inset;
+          position: relative;
+          user-select: none;
+        }
+
+        .certificate-inner {
+          width: 100%;
+          height: 100%;
+          background: #ffffff;
+          position: relative;
+          overflow: hidden;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          box-sizing: border-box;
+          padding: 26px 42px 22px;
+          box-shadow: 0 0 15px rgba(0, 0, 0, 0.15) inset;
+        }
+
+        .poly-canvas {
+          position: absolute;
+          top: 0;
+          left: 0;
+          width: 100%;
+          height: 100%;
+          pointer-events: none;
+          z-index: 1;
+        }
+
+        .cert-content {
+          position: relative;
+          z-index: 2;
+          width: 100%;
           height: 100%;
           display: flex;
           flex-direction: column;
-          position: relative;
-          box-sizing: border-box;
-        }
-
-        .award-icon-badge {
-          width: 70px;
-          height: 70px;
-          borderRadius: 50%;
-          background: linear-gradient(135deg, #f59e0b, #d97706);
-          color: #ffffff;
-          display: flex;
           align-items: center;
-          justify-content: center;
-          font-size: 32px;
-          margin: 0 auto 12px;
-          box-shadow: 0 8px 20px rgba(217, 119, 6, 0.3);
+          justify-content: space-between;
+          text-align: center;
         }
 
-        .cert-title {
-          text-align: center;
-          font-size: 28px;
-          font-weight: 800;
-          color: #92400e;
+        .diamond-emblem {
+          width: 60px;
+          height: 60px;
+          margin-top: 2px;
+          margin-bottom: -6px;
+        }
+
+        .title-certificate {
+          font-family: 'Great Vibes', 'Alex Brush', cursive;
+          font-size: 88px;
+          color: #2b3d4f;
+          line-height: 1.05;
+          margin: 0;
+          font-weight: 400;
           letter-spacing: 1px;
         }
 
         .cert-subtitle {
-          text-align: center;
-          font-size: 14px;
+          font-family: 'Cinzel', 'Playfair Display', serif;
+          font-size: 16.5px;
           font-weight: 700;
-          color: #d97706;
-          text-transform: uppercase;
+          color: #3b4e61;
           letter-spacing: 2px;
-          margin-bottom: 20px;
+          margin-top: 10px;
+          margin-bottom: 5px;
+          text-transform: uppercase;
         }
 
-        .recipient-box {
-          text-align: center;
-          margin: 20px 0;
-          padding: 16px;
-          background: #fffbeb;
-          border-radius: 12px;
-          border: 1px solid #fef3c7;
+        .cert-awarded-to {
+          font-family: 'Montserrat', sans-serif;
+          font-size: 11px;
+          font-weight: 400;
+          color: #64748b;
+          letter-spacing: 0.2px;
+          margin-bottom: 12px;
         }
 
-        .recipient-name {
-          font-size: 26px;
-          font-weight: 800;
+        .employee-name-wrap {
+          width: 370px;
+          border-top: 1px solid #cbd5e1;
+          border-bottom: 1px solid #cbd5e1;
+          padding: 4px 0 5px;
+          margin-bottom: 12px;
+        }
+
+        .employee-name-text {
+          font-family: 'Cinzel', 'Playfair Display', serif;
+          font-size: 21px;
+          font-weight: 600;
+          color: #2c3e50;
+          letter-spacing: 1px;
+          line-height: 1.2;
+        }
+
+        .citation-line1 {
+          font-family: 'Great Vibes', 'Alex Brush', cursive;
+          font-size: 21px;
+          color: #2b3d4f;
+          line-height: 1.25;
+          margin-bottom: 1px;
+        }
+
+        .citation-line2 {
+          font-family: 'Great Vibes', 'Alex Brush', cursive;
+          font-size: 18px;
+          color: #3b4e61;
+          line-height: 1.15;
+          margin-bottom: 1px;
+        }
+
+        .citation-line3 {
+          font-family: 'Great Vibes', 'Alex Brush', cursive;
+          font-size: 23px;
+          font-weight: 600;
           color: #1e293b;
+          line-height: 1.25;
           margin-bottom: 4px;
         }
 
-        .signature-section {
+        .year-pill-badge {
+          display: inline-block;
+          background: linear-gradient(180deg, #f8fafc 0%, #e2e8f0 100%);
+          border: 1px solid #cbd5e1;
+          box-shadow: inset 0 1px 2px rgba(0,0,0,0.06), 0 1px 3px rgba(0,0,0,0.05);
+          border-radius: 30px;
+          padding: 2px 28px;
+        }
+
+        .citation-line4 {
+          font-family: 'Great Vibes', 'Alex Brush', cursive;
+          font-size: 18px;
+          color: #1e293b;
+          font-weight: 600;
+          line-height: 1.25;
+        }
+
+        .cert-footer-row {
+          width: 100%;
+          display: flex;
+          align-items: flex-end;
+          justify-content: space-between;
+          padding: 0 6px;
+          margin-top: auto;
+        }
+
+        .footer-col-left {
+          width: 220px;
+          text-align: left;
+          display: flex;
+          align-items: center;
+          justify-content: flex-start;
+        }
+
+        .footer-col-center {
+          flex: 1;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+        }
+
+        .footer-col-right {
+          width: 220px;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+        }
+
+        .signature-line-bar {
+          width: 170px;
+          height: 1.5px;
+          background: #0284c7;
+          margin-bottom: 6px;
+        }
+
+        .sig-label-top {
+          font-family: 'Montserrat', sans-serif;
+          font-size: 10px;
+          font-weight: 700;
+          color: #0f172a;
+          letter-spacing: 1.5px;
+          line-height: 1.2;
+        }
+
+        .sig-label-role {
+          font-family: 'Montserrat', sans-serif;
+          font-size: 10px;
+          color: #64748b;
+          font-weight: 500;
+          line-height: 1.3;
+        }
+
+        .sig-label-org {
+          font-family: 'Montserrat', sans-serif;
+          font-size: 10px;
+          color: #64748b;
+          font-weight: 500;
+          line-height: 1.3;
+        }
+
+        /* ---------------------------------------------------- */
+        /* PHOTO FRAME POSTER STYLES (PORTRAIT POSTER)          */
+        /* ---------------------------------------------------- */
+        .photo-poster-page {
+          width: 620px;
+          height: 877px; /* 1:1.414 portrait aspect ratio */
+          background: linear-gradient(180deg, #6ee7b7 0%, #34d399 35%, #10b981 70%, #059669 100%);
+          position: relative;
+          overflow: hidden;
+          box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.6);
+          box-sizing: border-box;
+          padding: 24px 28px 20px;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          align-items: center;
+          user-select: none;
+        }
+
+        .photo-poster-bg {
+          position: absolute;
+          top: 0;
+          left: 0;
+          width: 100%;
+          height: 100%;
+          pointer-events: none;
+          z-index: 1;
+        }
+
+        .photo-poster-content {
+          position: relative;
+          z-index: 2;
+          width: 100%;
+          height: 100%;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: space-between;
+        }
+
+        /* Top Header Row */
+        .poster-top-row {
+          width: 100%;
           display: flex;
           justify-content: space-between;
-          margin-top: auto;
-          padding-top: 30px;
+          align-items: flex-start;
+        }
+
+        .poster-date-box {
+          text-align: right;
+          color: #064e3b;
+        }
+
+        .poster-year {
+          font-family: 'Montserrat', 'Poppins', sans-serif;
+          font-size: 36px;
+          font-weight: 800;
+          line-height: 1;
+          color: #064e3b;
+          letter-spacing: -0.5px;
+        }
+
+        .poster-month {
+          font-family: 'Montserrat', 'Poppins', sans-serif;
+          font-size: 22px;
+          font-weight: 600;
+          line-height: 1.1;
+          color: #064e3b;
+        }
+
+        /* Poster Title Banner */
+        .poster-title-banner {
+          width: 100%;
+          text-align: center;
+          background: rgba(255, 255, 255, 0.28);
+          backdrop-filter: blur(4px);
+          border-top: 1px solid rgba(255, 255, 255, 0.4);
+          border-bottom: 1px solid rgba(255, 255, 255, 0.4);
+          padding: 8px 12px;
+          margin: 10px 0 16px;
+        }
+
+        .poster-title-text {
+          font-family: 'Montserrat', 'Poppins', sans-serif;
+          font-size: 34px;
+          font-weight: 700;
+          color: #064e3b;
+          letter-spacing: -0.3px;
+          margin: 0;
+          line-height: 1.1;
+        }
+
+        /* Center Photo Frame - Prominent & Enlarged */
+        .photo-frame-container {
+          position: relative;
+          width: 340px;
+          height: 390px;
+          background: #15803d; /* Outer forest green frame */
+          padding: 22px;
+          box-sizing: border-box;
+          box-shadow: 0 20px 40px rgba(6, 78, 59, 0.4);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          margin: 6px auto;
+        }
+
+        .photo-mat-inner {
+          position: relative;
+          width: 100%;
+          height: 100%;
+          background: #f59e0b; /* Golden Yellow Inner Mat */
+          padding: 12px;
+          box-sizing: border-box;
+          overflow: hidden;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        }
+
+        .employee-photo-img {
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          object-position: center top;
+          background: #e2e8f0;
+          display: block;
+        }
+
+        /* Golden Corner Mounts */
+        .photo-corner {
+          position: absolute;
+          width: 42px;
+          height: 42px;
+          z-index: 5;
+          pointer-events: none;
+        }
+        .corner-tl { top: -2px; left: -2px; }
+        .corner-tr { top: -2px; right: -2px; }
+        .corner-bl { bottom: -2px; left: -2px; }
+        .corner-br { bottom: -2px; right: -2px; }
+
+        /* Bottom Thank You Banner */
+        .poster-thankyou-banner {
+          width: 100%;
+          text-align: center;
+          background: rgba(255, 255, 255, 0.28);
+          backdrop-filter: blur(4px);
+          border-top: 1px solid rgba(255, 255, 255, 0.4);
+          border-bottom: 1px solid rgba(255, 255, 255, 0.4);
+          padding: 6px 12px;
+          margin-top: 16px;
+        }
+
+        .poster-thankyou-text {
+          font-family: 'Montserrat', 'Poppins', sans-serif;
+          font-size: 24px;
+          font-weight: 700;
+          color: #064e3b;
+          letter-spacing: -0.2px;
+          margin: 0;
+        }
+
+        /* Recipient Info Section */
+        .poster-recipient-name {
+          font-family: 'Montserrat', 'Poppins', sans-serif;
+          font-size: 32px;
+          font-weight: 800;
+          color: #064e3b;
+          letter-spacing: -0.3px;
+          margin: 8px 0 4px;
+          text-align: center;
+        }
+
+        .poster-details-list {
+          text-align: center;
+          color: #064e3b;
+          font-family: 'Montserrat', 'Poppins', sans-serif;
+          font-size: 18px;
+          font-weight: 600;
+          line-height: 1.45;
+          margin-bottom: 6px;
         }
 
         @media print {
-          body { background: white !important; padding: 0 !important; }
-          .admin-sidebar-form, .no-print { display: none !important; }
-          .preview-pane { padding: 0 !important; background: transparent !important; }
-          .letter-page {
+          body {
+            background: white !important;
+            padding: 0 !important;
+            margin: 0 !important;
+          }
+          .admin-sidebar-form, .preview-toolbar, .no-print {
+            display: none !important;
+          }
+          .preview-pane {
+            padding: 0 !important;
+            background: transparent !important;
+            display: block !important;
+            overflow: visible !important;
+          }
+          .cert-outer-wrapper {
+            transform: none !important;
+          }
+          .certificate-page {
             box-shadow: none !important;
             border: none !important;
-            width: 100% !important;
+            width: 100vw !important;
+            height: 100vh !important;
+            max-width: none !important;
+            padding: 16mm !important;
             margin: 0 !important;
-            padding: 8mm !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
           }
-          @page { size: A4 portrait; margin: 10mm 12mm; }
-          * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+          .photo-poster-page {
+            box-shadow: none !important;
+            border: none !important;
+            width: 100vw !important;
+            height: 100vh !important;
+            max-width: none !important;
+            padding: 12mm !important;
+            margin: 0 !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+          @page {
+            size: ${templateMode === 'certificate' ? 'A4 landscape' : 'A4 portrait'};
+            margin: 0;
+          }
+          * {
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
         }
       `}</style>
 
       {/* Form Sidebar */}
       <div className="admin-sidebar-form no-print">
-        <div className="text-center mb-3 py-2" style={{ background: 'linear-gradient(135deg, #78350f 0%, #451a03 100%)', borderRadius: '8px', border: '1px solid #b45309' }}>
-          <h5 className="text-white fw-bold m-0" style={{ fontSize: '13px' }}>
-            <i className="fas fa-award text-warning me-2"></i>মাসের সেরা কর্মী সনদ
+        <div className="text-center mb-3 py-2" style={{ background: 'linear-gradient(135deg, #047857 0%, #064e3b 100%)', borderRadius: '8px', border: '1px solid #10b981' }}>
+          <h5 className="text-white fw-bold m-0" style={{ fontSize: '13px', letterSpacing: '0.5px' }}>
+            <i className="fas fa-award text-warning me-2"></i>Employee Of The Month Hub
           </h5>
         </div>
 
-        <button className="btn btn-warning w-100 fw-bold mb-2 text-dark shadow-sm" onClick={() => window.print()}>
-          <i className="fas fa-print me-2"></i>সনদ প্রিন্ট / PDF সেভ
-        </button>
-        <button className="btn btn-outline-light w-100 fw-bold mb-3 shadow-sm" onClick={handleReset} style={{ fontSize: '12px' }}>
-          <i className="fas fa-undo me-2"></i>রিসেট করুন
-        </button>
-
-        <div className="sec">
-          <div className="sec-title">সনদপত্রের তথ্য</div>
-          <div className="sec-body">
-            <label>রেফারেন্স নং (Ref No)</label>
-            <input name="refNo" value={formData.refNo} onChange={handleChange} />
-
-            <label>তারিখ (Date)</label>
-            <input name="date" value={formData.date} onChange={handleChange} />
-
-            <label>মাসের নাম ও বছর (Month & Year)</label>
-            <input name="monthYear" value={formData.monthYear} onChange={handleChange} placeholder="জুলাই 2026" />
-
-            <label>কর্মী আইডি (Employee ID)</label>
-            <input name="employeeId" value={formData.employeeId} onChange={handleChange} placeholder="SN-1004" />
-
-            <label>কর্মচারীর নাম (Employee Name)</label>
-            <input name="employeeName" value={formData.employeeName} onChange={handleChange} placeholder="জনাব ..." />
-
-            <label>পদবী (Designation)</label>
-            <input name="designation" value={formData.designation} onChange={handleChange} placeholder="Executive Network Operations" />
-
-            <label>বিভাগ (Department)</label>
-            <input name="department" value={formData.department} onChange={handleChange} placeholder="Technical Support" />
-
-            <label>স্বাক্ষরকারীর নাম (Signer Name)</label>
-            <input name="signerName" value={formData.signerName} onChange={handleChange} />
-
-            <label>স্বাক্ষরকারীর পদবী (Signer Designation)</label>
-            <input name="signerDesignation" value={formData.signerDesignation} onChange={handleChange} />
-          </div>
+        {/* Template Selector Tabs */}
+        <div className="btn-group w-100 mb-3" role="group">
+          <button
+            type="button"
+            className={`btn btn-sm ${templateMode === 'photo_frame' ? 'btn-success fw-bold' : 'btn-outline-secondary text-light'}`}
+            onClick={() => setTemplateMode('photo_frame')}
+          >
+            <i className="fas fa-image me-1"></i>ফটো ফ্রেম পোস্টার
+          </button>
+          <button
+            type="button"
+            className={`btn btn-sm ${templateMode === 'certificate' ? 'btn-info fw-bold text-dark' : 'btn-outline-secondary text-light'}`}
+            onClick={() => setTemplateMode('certificate')}
+          >
+            <i className="fas fa-certificate me-1"></i>সনদপত্র (Landscape)
+          </button>
         </div>
+
+        <button className="btn btn-warning w-100 fw-bold mb-2 text-dark shadow-sm" onClick={() => window.print()}>
+          <i className="fas fa-print me-2"></i>প্রিন্ট / Save as PDF
+        </button>
+        <button className="btn btn-outline-secondary w-100 fw-bold mb-3 shadow-sm text-light" onClick={handleReset} style={{ fontSize: '12px' }}>
+          <i className="fas fa-undo me-2"></i>রিসেট ডিফল্ট (Reset)
+        </button>
+
+        {/* CONTROLS FOR PHOTO FRAME TEMPLATE */}
+        {templateMode === 'photo_frame' && (
+          <>
+            <div className="sec">
+              <div className="sec-title">পোস্টার ও সময়কাল (Poster Info)</div>
+              <div className="sec-body">
+                <label>হেডার টাইটেল (Title)</label>
+                <input name="title" value={photoData.title} onChange={handlePhotoChange} placeholder="Employee of The Month" />
+
+                <label>বছর (Year)</label>
+                <input name="year" value={photoData.year} onChange={handlePhotoChange} placeholder="2026" />
+
+                <label>মাসের নাম (Month)</label>
+                <input name="month" value={photoData.month} onChange={handlePhotoChange} placeholder="June" />
+              </div>
+            </div>
+
+            <div className="sec">
+              <div className="sec-title">কর্মীর ছবি (Employee Photo)</div>
+              <div className="sec-body">
+                <label>ছবি আপলোড করুন (Upload Photo)</label>
+                <input type="file" accept="image/*" onChange={handlePhotoUpload} style={{ padding: '4px' }} />
+
+                <label>অথবা ছবির লিঙ্ক (Photo Image URL)</label>
+                <input name="photoUrl" value={photoData.photoUrl} onChange={handlePhotoChange} placeholder="https://... or data:image" />
+              </div>
+            </div>
+
+            <div className="sec">
+              <div className="sec-title">কর্মীর তথ্য (Employee Details)</div>
+              <div className="sec-body">
+                <label>কর্মচারীর নাম (Employee Name)</label>
+                <input name="employeeName" value={photoData.employeeName} onChange={handlePhotoChange} placeholder="Abu Bakkar Siddik" />
+
+                <label>পদবী (Designation)</label>
+                <input name="designation" value={photoData.designation} onChange={handlePhotoChange} placeholder="Finance Manager" />
+
+                <label>বিভাগ (Department)</label>
+                <input name="department" value={photoData.department} onChange={handlePhotoChange} placeholder="Finance" />
+
+                <label>ফাংশন / দায়িত্ব (Function)</label>
+                <input name="functionName" value={photoData.functionName} onChange={handlePhotoChange} placeholder="Accounts & Revenue" />
+
+                <label>ধন্যবাদ বার্তা (Appreciation Line)</label>
+                <input name="thankYouText" value={photoData.thankYouText} onChange={handlePhotoChange} placeholder="Thank You For Your Hard Work" />
+              </div>
+            </div>
+          </>
+        )}
+
+        {/* CONTROLS FOR CERTIFICATE TEMPLATE */}
+        {templateMode === 'certificate' && (
+          <>
+            <div className="sec">
+              <div className="sec-title">সনদপত্রের মূল তথ্য (Certificate Info)</div>
+              <div className="sec-body">
+                <label>হেডার টাইটেল (Header Prefix)</label>
+                <input name="headerPrefix" value={certData.headerPrefix} onChange={handleCertChange} />
+
+                <label>মাসের নাম ও বছর (Month & Year)</label>
+                <input name="monthYear" value={certData.monthYear} onChange={handleCertChange} placeholder="APRIL, 2026" />
+
+                <label>কর্মচারীর নাম (Employee Name)</label>
+                <input name="employeeName" value={certData.employeeName} onChange={handleCertChange} placeholder="SK Mehadi Hasan Jony" />
+
+                <label>প্রদান বার্তা (Award Intro)</label>
+                <input name="awardLead" value={certData.awardLead} onChange={handleCertChange} />
+              </div>
+            </div>
+
+            <div className="sec">
+              <div className="sec-title">প্রশংসা বার্তা (Citation / Body)</div>
+              <div className="sec-body">
+                <label>লাইন ১ (Appreciation Line 1)</label>
+                <input name="appreciationLine1" value={certData.appreciationLine1} onChange={handleCertChange} />
+
+                <label>লাইন ২ (Connecting word)</label>
+                <input name="appreciationLine2" value={certData.appreciationLine2} onChange={handleCertChange} />
+
+                <label>কোম্পানির নাম (Company Name)</label>
+                <input name="orgName" value={certData.orgName} onChange={handleCertChange} />
+
+                <label>বছর ব্যানার (Year Banner)</label>
+                <input name="yearBanner" value={certData.yearBanner} onChange={handleCertChange} />
+              </div>
+            </div>
+
+            <div className="sec">
+              <div className="sec-title">স্বাক্ষরকারী (Signer Details)</div>
+              <div className="sec-body">
+                <label>স্বাক্ষর টাইটেল (Signature Label)</label>
+                <input name="signerTitle" value={certData.signerTitle} onChange={handleCertChange} />
+
+                <label>পদবী (Designation)</label>
+                <input name="signerDesignation" value={certData.signerDesignation} onChange={handleCertChange} placeholder="Dirictor" />
+
+                <label>প্রতিষ্ঠান (Organization)</label>
+                <input name="signerOrg" value={certData.signerOrg} onChange={handleCertChange} placeholder="Speed Net Khulna" />
+              </div>
+            </div>
+          </>
+        )}
       </div>
 
       {/* Preview Pane */}
       <div className="preview-pane">
-        <div className="letter-page">
-          <div className="cert-border">
-            {/* Watermark */}
-            <BrandLogo
-              alt="watermark"
-              style={{
-                position: 'absolute',
-                top: '50%',
-                left: '50%',
-                transform: 'translate(-50%, -50%)',
-                width: '400px',
-                opacity: '0.04',
-                zIndex: 0,
-                pointerEvents: 'none',
-              }}
-            />
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-              <BrandLogo alt="Logo" style={{ height: '60px', width: 'auto', objectFit: 'contain' }} />
-              <div style={{ textAlign: 'right', fontSize: '12px', color: '#78350f' }}>
-                <div><strong>স্মারক নং:</strong> {formData.refNo}</div>
-                <div><strong>তারিখ:</strong> {formatBanglaDate(formData.date)}</div>
-              </div>
-            </div>
-
-            <div className="award-icon-badge">
-              <i className="fa-solid fa-award"></i>
-            </div>
-
-            <div className="cert-title">মাসের সেরা কর্মী সম্মাননা পত্র</div>
-            <div className="cert-subtitle">EMPLOYEE OF THE MONTH AWARD</div>
-
-            <div style={{ textAlign: 'center', fontSize: '15px', color: '#475569', margin: '10px 0 4px' }}>
-              গর্বের সাথে প্রত্যয়ন করা যাচ্ছে যে,
-            </div>
-
-            <div className="recipient-box">
-              <div className="recipient-name">{formData.employeeName || 'জনাব/জনাবা [কর্মচারীর নাম]'}</div>
-              <div style={{ fontSize: '14px', color: '#b45309', fontWeight: 600 }}>
-                {formData.designation || '[পদবী]'} | {formData.department || '[বিভাগ]'} (আইডি: {formData.employeeId || 'SN-XXXX'})
-              </div>
-            </div>
-
-            <div style={{ fontSize: '15px', lineHeight: 1.8, textAlign: 'center', color: '#334155', margin: '16px 20px' }}>
-              <strong>স্পিড নেট খুলনা (Speed Net Khulna)</strong> পরিবারের পক্ষ থেকে <strong>{formData.monthYear}</strong> মাসে তাঁর অসামান্য কর্মদক্ষতা, নিষ্ঠা, কঠোর পরিশ্রম এবং অর্পিত দায়িত্ব সফলভাবে পালনের জন্য এই বিশেষ সম্মাননা প্রদান করা হলো।
-              <br /><br />
-              আমরা তাঁর উজ্জ্বল সাফল্য ও ধারাবাহিক অগ্রগতি কামনা করি।
-            </div>
-
-            <div className="signature-section">
-              <div style={{ textTransform: 'uppercase', fontSize: '11px', color: '#64748b' }}>
-                অফিসিয়াল সিল ও অনুমোদন
-              </div>
-              <div style={{ textAlign: 'center', width: '220px' }}>
-                <div style={{ borderBottom: '1.5px solid #0f172a', marginBottom: '6px' }}></div>
-                <div style={{ fontWeight: 700, fontSize: '14px', color: '#0f172a' }}>{formData.signerName}</div>
-                <div style={{ fontSize: '12px', color: '#475569' }}>{formData.signerDesignation}</div>
-                <div style={{ fontSize: '12px', color: '#64748b' }}>স্পিড নেট খুলনা</div>
-              </div>
-            </div>
-
-            <div style={{ marginTop: '20px', textAlign: 'center', fontSize: '11px', color: '#94a3b8', borderTop: '1px solid #fef3c7', paddingTop: '10px' }}>
-              Speed Net Khulna | Excellence & Recognition Award Certificate
-            </div>
+        <div className="preview-toolbar no-print">
+          <div className="d-flex align-items-center gap-2">
+            <span className={`badge ${templateMode === 'photo_frame' ? 'bg-success' : 'bg-primary'}`}>
+              {templateMode === 'photo_frame' ? 'A4 Portrait (Photo Frame)' : 'A4 Landscape (Certificate)'}
+            </span>
+            <span>100% Matching Template Preview</span>
           </div>
+          <div className="d-flex align-items-center gap-2">
+            <span>জুম:</span>
+            <button className={`btn btn-sm ${zoomLevel === 0.85 ? 'btn-info' : 'btn-outline-secondary'}`} onClick={() => setZoomLevel(0.85)}>85%</button>
+            <button className={`btn btn-sm ${zoomLevel === 1 ? 'btn-info' : 'btn-outline-secondary'}`} onClick={() => setZoomLevel(1)}>100%</button>
+            <button className={`btn btn-sm ${zoomLevel === 1.15 ? 'btn-info' : 'btn-outline-secondary'}`} onClick={() => setZoomLevel(1.15)}>115%</button>
+          </div>
+        </div>
+
+        <div className="cert-outer-wrapper" style={{ transform: `scale(${zoomLevel})` }}>
+          {/* ========================================================================= */}
+          {/* TEMPLATE 1: PHOTO FRAME POSTER (PORTRAIT)                                 */}
+          {/* ========================================================================= */}
+          {templateMode === 'photo_frame' && (
+            <div className="photo-poster-page">
+              {/* Background Geometric Vector Patterns */}
+              <svg className="photo-poster-bg" viewBox="0 0 620 877" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+                {/* Top Right Dotted Matrix Grid */}
+                <g fill="#ffffff" opacity="0.32">
+                  <circle cx="510" cy="35" r="3" />
+                  <circle cx="530" cy="35" r="3" />
+                  <circle cx="550" cy="35" r="3" />
+                  <circle cx="570" cy="35" r="3" />
+                  <circle cx="590" cy="35" r="3" />
+                  <circle cx="510" cy="50" r="3" />
+                  <circle cx="530" cy="50" r="3" />
+                  <circle cx="550" cy="50" r="3" />
+                  <circle cx="570" cy="50" r="3" />
+                  <circle cx="590" cy="50" r="3" />
+                </g>
+
+                {/* Left Diagonal Stripes Hatching */}
+                <g stroke="#ffffff" strokeWidth="2.5" strokeOpacity="0.22">
+                  <line x1="-20" y1="280" x2="160" y2="100" />
+                  <line x1="-20" y1="310" x2="190" y2="100" />
+                  <line x1="-20" y1="340" x2="220" y2="100" />
+                  <line x1="-20" y1="370" x2="250" y2="100" />
+                  <line x1="-20" y1="400" x2="280" y2="100" />
+                  <line x1="-20" y1="430" x2="310" y2="100" />
+                  <line x1="-20" y1="460" x2="340" y2="100" />
+                  <line x1="-20" y1="490" x2="370" y2="100" />
+                  <line x1="-20" y1="520" x2="400" y2="100" />
+                  <line x1="-20" y1="550" x2="430" y2="100" />
+                </g>
+
+                {/* Squiggly / Wavy Lines */}
+                <path
+                  d="M100,340 Q108,348 116,340 T132,340 T148,340 T164,340"
+                  fill="none"
+                  stroke="#ffffff"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                  strokeOpacity="0.45"
+                />
+                <path
+                  d="M120,630 Q128,638 136,630 T152,630 T168,630 T184,630"
+                  fill="none"
+                  stroke="#ffffff"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                  strokeOpacity="0.45"
+                />
+                <path
+                  d="M480,670 Q488,678 496,670 T512,670 T528,670 T544,670"
+                  fill="none"
+                  stroke="#ffffff"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                  strokeOpacity="0.45"
+                />
+
+                {/* Right Side Matrix Dots */}
+                <g fill="#ffffff" opacity="0.35">
+                  <circle cx="510" cy="580" r="3.2" />
+                  <circle cx="530" cy="580" r="3.2" />
+                  <circle cx="550" cy="580" r="3.2" />
+                  <circle cx="510" cy="600" r="3.2" />
+                  <circle cx="530" cy="600" r="3.2" />
+                  <circle cx="550" cy="600" r="3.2" />
+                  <circle cx="510" cy="620" r="3.2" />
+                  <circle cx="530" cy="620" r="3.2" />
+                  <circle cx="550" cy="620" r="3.2" />
+                </g>
+
+                {/* Decorative Circles & Pluses */}
+                <circle cx="255" cy="38" r="7" fill="none" stroke="#ffffff" strokeWidth="2.5" strokeOpacity="0.4" />
+                <circle cx="510" cy="225" r="5" fill="none" stroke="#ffffff" strokeWidth="2" strokeOpacity="0.35" />
+                <text x="60" y="680" fill="#ffffff" opacity="0.4" fontSize="20" fontWeight="bold" fontFamily="sans-serif">+</text>
+                <text x="60" y="710" fill="#ffffff" opacity="0.4" fontSize="20" fontWeight="bold" fontFamily="sans-serif">+</text>
+
+                {/* Bottom Diagonal Stripe Accents */}
+                <g stroke="#ffffff" strokeWidth="2" strokeOpacity="0.2">
+                  <line x1="0" y1="780" x2="620" y2="780" />
+                  <line x1="0" y1="830" x2="620" y2="830" />
+                </g>
+              </svg>
+
+              <div className="photo-poster-content">
+                {/* 1. Top Header Row: Speed Net Logo & Year/Month */}
+                <div className="poster-top-row">
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
+
+                    <BrandLogo alt="Speed Net" style={{ height: '120px', width: 'auto', objectFit: 'contain' }} />
+
+                  </div>
+
+                  <div className="poster-date-box">
+                    <div className="poster-year">{photoData.year}</div>
+                    <div className="poster-month">{photoData.month}</div>
+                  </div>
+                </div>
+
+                {/* 2. Employee of The Month Title Banner */}
+                <div className="poster-title-banner">
+                  <h1 className="poster-title-text">{photoData.title}</h1>
+                </div>
+
+                {/* 3. Center Photo Frame with Corner Accents */}
+                <div className="photo-frame-container">
+                  <div className="photo-mat-inner">
+                    {/* Golden Photo Corner Mounts */}
+                    <svg className="photo-corner corner-tl" viewBox="0 0 40 40">
+                      <polygon points="0,0 40,0 0,40" fill="#fbbf24" />
+                      <polygon points="0,0 28,0 0,28" fill="#f59e0b" />
+                    </svg>
+                    <svg className="photo-corner corner-tr" viewBox="0 0 40 40">
+                      <polygon points="40,0 0,0 40,40" fill="#fbbf24" />
+                      <polygon points="40,0 12,0 40,28" fill="#f59e0b" />
+                    </svg>
+                    <svg className="photo-corner corner-bl" viewBox="0 0 40 40">
+                      <polygon points="0,40 40,40 0,0" fill="#fbbf24" />
+                      <polygon points="0,40 28,40 0,12" fill="#f59e0b" />
+                    </svg>
+                    <svg className="photo-corner corner-br" viewBox="0 0 40 40">
+                      <polygon points="40,40 0,40 40,0" fill="#fbbf24" />
+                      <polygon points="40,40 12,40 40,12" fill="#f59e0b" />
+                    </svg>
+
+                    {/* Photo */}
+                    {photoData.photoUrl ? (
+                      <img src={photoData.photoUrl} alt={photoData.employeeName} className="employee-photo-img" />
+                    ) : (
+                      <div className="d-flex flex-column align-items-center justify-content-center h-100 w-100 bg-white text-muted">
+                        <i className="fas fa-user-tie fa-4x mb-2 text-secondary"></i>
+                        <span style={{ fontSize: '11px', fontWeight: 600 }}>Employee Photo</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* 4. Thank You Banner */}
+                <div className="poster-thankyou-banner">
+                  <div className="poster-thankyou-text">{photoData.thankYouText}</div>
+                </div>
+
+                {/* 5. Employee Details */}
+                <div style={{ width: '100%', textAlign: 'center' }}>
+                  <div className="poster-recipient-name">{photoData.employeeName || 'Abu Bakkar Siddik'}</div>
+
+                  <div className="poster-details-list">
+                    <div>Designation: {photoData.designation || 'Finance Manager'}</div>
+                    <div>Department: {photoData.department || 'Finance'}</div>
+                    <div>Function: {photoData.functionName || 'Accounts & Revenue'}</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ========================================================================= */}
+          {/* TEMPLATE 2: AWARD CERTIFICATE (LANDSCAPE)                                  */}
+          {/* ========================================================================= */}
+          {templateMode === 'certificate' && (
+            <div className="certificate-page">
+              <div className="certificate-inner">
+                {/* SVG Polygonal Crystal Artwork matching PDF */}
+                <svg className="poly-canvas" viewBox="0 0 1000 700" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+                  <defs>
+                    <linearGradient id="facetDeep1" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#1e5f8a" stopOpacity="0.95" />
+                      <stop offset="100%" stopColor="#0c3e60" stopOpacity="0.98" />
+                    </linearGradient>
+                    <linearGradient id="facetDeep2" x1="100%" y1="0%" x2="0%" y2="100%">
+                      <stop offset="0%" stopColor="#0e7490" stopOpacity="0.92" />
+                      <stop offset="100%" stopColor="#08495d" stopOpacity="0.96" />
+                    </linearGradient>
+                    <linearGradient id="facetCyan1" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#06b6d4" stopOpacity="0.88" />
+                      <stop offset="100%" stopColor="#0284c7" stopOpacity="0.92" />
+                    </linearGradient>
+                    <linearGradient id="facetCyan2" x1="100%" y1="100%" x2="0%" y2="0%">
+                      <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.85" />
+                      <stop offset="100%" stopColor="#0ea5e9" stopOpacity="0.9" />
+                    </linearGradient>
+                    <linearGradient id="facetLight1" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#7dd3fc" stopOpacity="0.8" />
+                      <stop offset="100%" stopColor="#38bdf8" stopOpacity="0.65" />
+                    </linearGradient>
+                    <linearGradient id="facetLight2" x1="0%" y1="100%" x2="100%" y2="0%">
+                      <stop offset="0%" stopColor="#a5f3fc" stopOpacity="0.75" />
+                      <stop offset="100%" stopColor="#7dd3fc" stopOpacity="0.55" />
+                    </linearGradient>
+                    <linearGradient id="facetIce1" x1="0%" y1="0%" x2="0%" y2="100%">
+                      <stop offset="0%" stopColor="#cffafe" stopOpacity="0.7" />
+                      <stop offset="100%" stopColor="#e0f2fe" stopOpacity="0.35" />
+                    </linearGradient>
+                    <linearGradient id="facetIce2" x1="100%" y1="0%" x2="0%" y2="100%">
+                      <stop offset="0%" stopColor="#bae6fd" stopOpacity="0.6" />
+                      <stop offset="100%" stopColor="#f0f9ff" stopOpacity="0.2" />
+                    </linearGradient>
+                    <linearGradient id="facetCenterGlow" x1="50%" y1="0%" x2="50%" y2="100%">
+                      <stop offset="0%" stopColor="#67e8f9" stopOpacity="0.6" />
+                      <stop offset="60%" stopColor="#a5f3fc" stopOpacity="0.25" />
+                      <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+                    </linearGradient>
+                    <radialGradient id="ambientSoftGlow" cx="50%" cy="12%" r="55%">
+                      <stop offset="0%" stopColor="#e0f7fa" stopOpacity="0.75" />
+                      <stop offset="50%" stopColor="#e0f2fe" stopOpacity="0.3" />
+                      <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+                    </radialGradient>
+                  </defs>
+
+                  <ellipse cx="500" cy="110" rx="460" ry="240" fill="url(#ambientSoftGlow)" />
+
+                  <polygon points="500,0 360,0 430,90" fill="url(#facetLight2)" />
+                  <polygon points="500,0 640,0 570,90" fill="url(#facetLight1)" />
+                  <polygon points="500,0 430,90 500,120" fill="url(#facetIce1)" />
+                  <polygon points="500,0 570,90 500,120" fill="url(#facetLight2)" />
+                  <polygon points="430,90 570,90 500,185" fill="url(#facetCenterGlow)" />
+                  <polygon points="360,0 430,90 310,120" fill="url(#facetLight2)" />
+                  <polygon points="640,0 570,90 690,120" fill="url(#facetCyan2)" />
+                  <polygon points="430,90 500,185 380,210" fill="url(#facetIce2)" />
+                  <polygon points="570,90 500,185 620,210" fill="url(#facetLight1)" />
+                  <polygon points="380,210 500,185 500,280" fill="url(#facetIce1)" />
+                  <polygon points="620,210 500,185 500,280" fill="url(#facetIce2)" />
+
+                  <polygon points="0,0 130,0 65,75" fill="url(#facetLight1)" />
+                  <polygon points="130,0 250,0 190,85" fill="url(#facetCyan2)" />
+                  <polygon points="250,0 360,0 310,80" fill="url(#facetLight2)" />
+                  <polygon points="0,0 65,75 0,140" fill="url(#facetCyan1)" />
+                  <polygon points="65,75 190,85 125,165" fill="url(#facetLight1)" />
+                  <polygon points="190,85 310,80 255,160" fill="url(#facetIce1)" />
+                  <polygon points="310,80 360,0 310,120" fill="url(#facetLight2)" />
+                  <polygon points="310,80 310,120 255,160" fill="url(#facetIce2)" />
+                  <polygon points="0,140 125,165 0,230" fill="url(#facetLight2)" />
+                  <polygon points="125,165 255,160 185,245" fill="url(#facetIce1)" />
+                  <polygon points="255,160 310,120 380,210" fill="url(#facetIce2)" />
+                  <polygon points="255,160 380,210 300,265" fill="url(#facetIce1)" />
+                  <polygon points="0,230 185,245 0,310" fill="url(#facetIce2)" />
+                  <polygon points="185,245 300,265 220,325" fill="url(#facetIce2)" />
+                  <polygon points="300,265 380,210 340,320" fill="#e0f2fe" opacity="0.3" />
+
+                  <polygon points="1000,0 870,0 945,85" fill="url(#facetDeep1)" />
+                  <polygon points="870,0 750,0 825,95" fill="url(#facetDeep2)" />
+                  <polygon points="750,0 640,0 705,80" fill="url(#facetCyan1)" />
+                  <polygon points="640,0 690,120 705,80" fill="url(#facetCyan2)" />
+
+                  <polygon points="1000,0 945,85 1000,165" fill="url(#facetDeep2)" />
+                  <polygon points="945,85 825,95 915,185" fill="url(#facetCyan1)" />
+                  <polygon points="825,95 705,80 775,185" fill="url(#facetCyan2)" />
+                  <polygon points="705,80 690,120 775,185" fill="url(#facetLight1)" />
+                  <polygon points="690,120 570,90 620,210" fill="url(#facetLight2)" />
+                  <polygon points="690,120 620,210 720,225" fill="url(#facetCyan2)" />
+                  <polygon points="690,120 720,225 775,185" fill="url(#facetLight1)" />
+
+                  <polygon points="1000,165 915,185 1000,270" fill="url(#facetDeep1)" />
+                  <polygon points="915,185 775,185 870,285" fill="url(#facetCyan1)" />
+                  <polygon points="775,185 720,225 805,305" fill="url(#facetCyan2)" />
+                  <polygon points="720,225 620,210 670,305" fill="url(#facetLight1)" />
+                  <polygon points="620,210 500,280 580,345" fill="url(#facetIce1)" />
+                  <polygon points="620,210 580,345 670,305" fill="url(#facetLight2)" />
+
+                  <polygon points="1000,270 870,285 1000,370" fill="url(#facetCyan1)" />
+                  <polygon points="870,285 805,305 910,390" fill="url(#facetCyan2)" />
+                  <polygon points="805,305 670,305 765,395" fill="url(#facetLight1)" />
+                  <polygon points="670,305 580,345 640,415" fill="url(#facetIce1)" />
+
+                  <polygon points="1000,370 910,390 1000,460" fill="url(#facetCyan2)" />
+                  <polygon points="910,390 765,395 865,475" fill="url(#facetLight1)" />
+                  <polygon points="765,395 640,415 730,485" fill="url(#facetLight2)" />
+                  <polygon points="1000,460 865,475 970,530" fill="url(#facetLight1)" />
+                  <polygon points="865,475 730,485 810,545" fill="url(#facetIce1)" />
+                  <polygon points="1000,460 970,530 1000,545" fill="url(#facetLight2)" />
+
+                  <polygon points="500,280 580,345 510,410" fill="#e0f2fe" opacity="0.4" />
+                  <polygon points="580,345 640,415 570,470" fill="#bae6fd" opacity="0.3" />
+                  <polygon points="640,415 730,485 660,535" fill="#e0f2fe" opacity="0.25" />
+                  <polygon points="730,485 810,545 745,585" fill="#bae6fd" opacity="0.2" />
+                </svg>
+
+                {/* Certificate Content */}
+                <div className="cert-content">
+                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%' }}>
+                    <svg className="diamond-emblem" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg">
+                      <defs>
+                        <linearGradient id="diaTop" x1="50%" y1="0%" x2="50%" y2="100%">
+                          <stop offset="0%" stopColor="#7dd3fc" />
+                          <stop offset="100%" stopColor="#38bdf8" />
+                        </linearGradient>
+                        <linearGradient id="diaBottom" x1="50%" y1="0%" x2="50%" y2="100%">
+                          <stop offset="0%" stopColor="#0284c7" />
+                          <stop offset="100%" stopColor="#0369a1" />
+                        </linearGradient>
+                        <linearGradient id="diaLeft" x1="0%" y1="50%" x2="100%" y2="50%">
+                          <stop offset="0%" stopColor="#0284c7" />
+                          <stop offset="100%" stopColor="#38bdf8" />
+                        </linearGradient>
+                        <linearGradient id="diaRight" x1="100%" y1="50%" x2="0%" y2="50%">
+                          <stop offset="0%" stopColor="#0369a1" />
+                          <stop offset="100%" stopColor="#0ea5e9" />
+                        </linearGradient>
+                      </defs>
+                      <polygon points="50,4 66,38 50,50 34,38" fill="url(#diaTop)" />
+                      <polygon points="96,50 62,66 50,50 62,34" fill="url(#diaRight)" />
+                      <polygon points="50,96 34,62 50,50 66,62" fill="url(#diaBottom)" />
+                      <polygon points="4,50 38,34 50,50 38,66" fill="url(#diaLeft)" />
+                      <line x1="50" y1="4" x2="50" y2="96" stroke="#ffffff" strokeWidth="0.8" opacity="0.7" />
+                      <line x1="4" y1="50" x2="96" y2="50" stroke="#ffffff" strokeWidth="0.8" opacity="0.7" />
+                    </svg>
+
+                    <h1 className="title-certificate">Certificate</h1>
+
+                    <div className="cert-subtitle">
+                      {certData.headerPrefix} {certData.monthYear}
+                    </div>
+
+                    <div className="cert-awarded-to">
+                      {certData.awardLead}
+                    </div>
+
+                    <div className="employee-name-wrap">
+                      <div className="employee-name-text">
+                        {certData.employeeName || 'SK Mehadi Hasan Jony'}
+                      </div>
+                    </div>
+
+                    <div className="citation-line1">
+                      {certData.appreciationLine1}
+                    </div>
+                    <div className="citation-line2">
+                      {certData.appreciationLine2}
+                    </div>
+                    <div className="citation-line3">
+                      {certData.orgName}
+                    </div>
+
+                    <div className="year-pill-badge">
+                      <div className="citation-line4">
+                        {certData.yearBanner}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="cert-footer-row">
+                    <div className="footer-col-left">
+                      <svg width="125" height="65" viewBox="0 0 140 75" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <defs>
+                          <linearGradient id="thankGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" stopColor="#0284c7" />
+                            <stop offset="100%" stopColor="#0ea5e9" />
+                          </linearGradient>
+                        </defs>
+                        <path d="M12,22 L14,16 L20,14 L14,12 L12,6 L10,12 L4,14 L10,16 Z" fill="#38bdf8" />
+                        <circle cx="26" cy="46" r="2.2" fill="#38bdf8" />
+                        <circle cx="118" cy="18" r="2.5" fill="#38bdf8" />
+                        <path d="M126,24 L127.5,20 L131.5,18.5 L127.5,17 L126,13 L124.5,17 L120.5,18.5 L124.5,20 Z" fill="#38bdf8" />
+                        <circle cx="12" cy="54" r="1.8" fill="#7dd3fc" />
+                        <circle cx="110" cy="52" r="2" fill="#7dd3fc" />
+                        <circle cx="124" cy="48" r="1.5" fill="#38bdf8" />
+
+                        <text x="68" y="34" textAnchor="middle" fontFamily="'Great Vibes', 'Alex Brush', cursive" fontSize="40" fontWeight="600" fill="url(#thankGrad)" letterSpacing="0.5">
+                          thank
+                        </text>
+                        <text x="68" y="62" textAnchor="middle" fontFamily="'Great Vibes', 'Alex Brush', cursive" fontSize="36" fontWeight="600" fill="url(#thankGrad)" letterSpacing="0.5">
+                          you
+                        </text>
+                      </svg>
+                    </div>
+
+                    <div className="footer-col-center">
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <BrandLogo alt="Speed Net Logo" style={{ height: '40px', width: 'auto', objectFit: 'contain' }} />
+                      </div>
+                    </div>
+
+                    <div className="footer-col-right">
+                      <div className="signature-line-bar"></div>
+                      <div className="sig-label-top">{certData.signerTitle}</div>
+                      <div className="sig-label-role">{certData.signerDesignation}</div>
+                      <div className="sig-label-org">{certData.signerOrg}</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>
