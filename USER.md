@@ -23,6 +23,21 @@ _Learn about the person you're helping. Update this as you go._
 - Ops: "PM2 restart করো", "health check করো", "logs দেখো"
 - Data: "report বানাও", "users count দেখাও"
 - Proactive: wants me to self-update files as I learn
+- Agent access: wants to set up AI agents with server access (SSH/credentials)
+
+## Work Patterns
+
+- Prefers Bengali communication, technical terms in English
+- Wants direct execution, not much back-and-forth
+- Credentials always in files — never ask
+- Deploy via `deploy_all_full.bat` is standard
+- plink is the primary remote execution tool (PuTTY)
+- Production env = `secrets/.env.production` (loaded via NODE_ENV=production)
+- update route uses double "resellers" path: `PUT /api/resellers/resellers/:id`
+- MAC partner type needs profit_share support (fixed 2026-08-18)
+- Partner portal has its own SPA build (`client-partner/`)
+- HR Documents Hub has 17+ templates (appointment, termination, device handover, partner onboarding, etc.)
+- Static site (speednetkhulna.com) deployed separately via `deploy_speednetkhulna.ps1`
 
 ---
 
