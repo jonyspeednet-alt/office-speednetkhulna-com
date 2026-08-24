@@ -1164,7 +1164,7 @@ const EmployeeOfTheMonthGenerator = () => {
 
                     <div className="footer-col-center">
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <BrandLogo alt="Speed Net Logo" style={{ height: '40px', width: 'auto', objectFit: 'contain' }} />
+                        <BrandLogo alt="Speed Net Logo" style={{ height: '120px', width: 'auto', objectFit: 'contain' }} />
                       </div>
                     </div>
 
