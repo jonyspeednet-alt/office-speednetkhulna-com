@@ -299,14 +299,18 @@ const PartnerOnboardingForm = () => {
     }
     setSaving(true);
     try {
-      const payload = { ...formData, status: targetStatus };
+      // S1: editing approved should not downgrade to draft
+      let effectiveStatus = targetStatus;
+      if (editingId && editingStatus !== 'draft' && targetStatus === 'draft') {
+        effectiveStatus = editingStatus; // keep approved etc.
+      }
+      const payload = { ...formData, status: effectiveStatus };
       // Preserve refNumber for updates
       let result;
       if (editingId) {
         result = await updatePartnerOnboarding(editingId, payload, pendingPhotoFile);
-        // S1: update rarely creates reseller (draft→submitted via update does not auto-create yet; advise to resubmit)
-        if (result.reseller_id) showTempMsg('আপডেট সফল — Reseller #' + result.reseller_id);
-        else showTempMsg(targetStatus === 'submitted' ? 'সাবমিট সফল — reseller pending' : 'খসড়া আপডেট সফল');
+        if (result.reseller_id) showTempMsg('আপডেট সফল — Reseller #' + result.reseller_id + ' sync');
+        else showTempMsg(effectiveStatus === 'submitted' ? 'সাবমিট সফল — reseller pending' : 'আপডেট সফল');
       } else {
         result = await createPartnerOnboarding(payload, pendingPhotoFile);
         setEditingId(result.id);
@@ -318,7 +322,7 @@ const PartnerOnboardingForm = () => {
           showTempMsg('সেভ সফল — DB তে সংরক্ষিত');
         }
       }
-      setEditingStatus(result.status || targetStatus);
+      setEditingStatus(result.status || effectiveStatus || targetStatus);
       setEditingResellerId(result.reseller_id || result.resellerId || null);
       setPendingPhotoFile(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -563,14 +567,22 @@ const PartnerOnboardingForm = () => {
             {saveMsg && (
               <div style={{ fontSize: '11px', background: '#1e3a5f', border: '1px solid #38bdf8', borderRadius: '4px', padding: '6px 8px', marginBottom: '8px', color: '#bae6fd' }}>{saveMsg}</div>
             )}
-            {/* S1 simple: 2 buttons only — draft (no reseller) vs Save & Create Partner (auto reseller pending) */}
+            {/* S1 simple: save vs create — editing approved shows single Update */}
             <div className="d-flex gap-2 mb-2">
-              <button className="btn btn-sm flex-fill fw-bold" style={{ background: '#475569', color: '#fff', border: '1px solid #64748b' }} onClick={() => handleSave('draft')} disabled={saving} title="খসড়া — reseller তৈরি হবে না, পরে Submit করলে হবে">
-                {saving ? <i className="fas fa-spinner fa-spin me-1"></i> : <i className="fas fa-save me-1"></i>}{editingId ? 'খসড়া আপডেট' : 'খসড়া সংরক্ষণ'}
-              </button>
-              <button className="btn btn-sm flex-fill fw-bold" style={{ background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)', color: '#fff' }} onClick={() => handleSave('submitted')} disabled={saving} title="Save করলেই reseller তৈরি (pending approval) — reseller-list এ সঙ্গে সঙ্গে দেখা যাবে">
-                {saving ? <i className="fas fa-spinner fa-spin me-1"></i> : <i className="fas fa-user-plus me-1"></i>}সংরক্ষণ ও Partner তৈরি
-              </button>
+              {editingId && editingStatus !== 'draft' ? (
+                <button className="btn btn-sm flex-fill fw-bold" style={{ background: 'linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%)', color: '#fff' }} onClick={() => handleSave(editingStatus)} disabled={saving} title="তথ্য আপডেট — reseller sync হবে">
+                  {saving ? <i className="fas fa-spinner fa-spin me-1"></i> : <i className="fas fa-save me-1"></i>}আপডেট করুন
+                </button>
+              ) : (
+                <>
+                  <button className="btn btn-sm flex-fill fw-bold" style={{ background: '#475569', color: '#fff', border: '1px solid #64748b' }} onClick={() => handleSave('draft')} disabled={saving} title="খসড়া — reseller তৈরি হবে না">
+                    {saving ? <i className="fas fa-spinner fa-spin me-1"></i> : <i className="fas fa-save me-1"></i>}{editingId ? 'খসড়া আপডেট' : 'খসড়া সংরক্ষণ'}
+                  </button>
+                  <button className="btn btn-sm flex-fill fw-bold" style={{ background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)', color: '#fff' }} onClick={() => handleSave('submitted')} disabled={saving} title="Save করলেই reseller তৈরি — reseller-list এ আসবে">
+                    {saving ? <i className="fas fa-spinner fa-spin me-1"></i> : <i className="fas fa-user-plus me-1"></i>}{editingId ? 'সাবমিট ও Partner তৈরি' : 'সংরক্ষণ ও Partner তৈরি'}
+                  </button>
+                </>
+              )}
             </div>
             <div style={{ fontSize: '10px', color: '#94a3b8', marginBottom: '8px', lineHeight: 1.4 }}>
               <i className="fas fa-info-circle me-1"></i>খসড়া = reseller হবে না। <b>সংরক্ষণ ও Partner তৈরি</b> = সঙ্গে সঙ্গে <code>reseller-list</code> এ <span style={{ color: '#fde68a' }}>Inactive (Pending)</span> হিসেবে আসবে, Approval এ <span style={{ color: '#86efac' }}>Active</span> হবে।
