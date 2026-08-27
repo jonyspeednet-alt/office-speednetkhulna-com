@@ -404,9 +404,10 @@ const updateOnboarding = async (req, res) => {
     const existing = await client.query('SELECT * FROM partner_onboardings WHERE id=$1 LIMIT 1', [parseInt(id,10)]);
     if (!existing.rows.length) { await client.query('ROLLBACK'); return res.status(404).json({ message: 'Onboarding not found' }); }
     const row = existing.rows[0];
-    if (['approved','converted','rejected'].includes(String(row.status).toLowerCase())) {
+    // S1: allow edit after approved/rejected (sync to reseller), only block converted (legacy)
+    if (['converted'].includes(String(row.status).toLowerCase())) {
       await client.query('ROLLBACK');
-      return res.status(400).json({ message: 'Cannot edit after final status ('+row.status+')' });
+      return res.status(400).json({ message: 'Cannot edit after converted ('+row.status+') — duplicate onboarding' });
     }
     // Owner check: submitted_by or admin
     const isOwner = Number(row.submitted_by) === Number(req.user?.id);
