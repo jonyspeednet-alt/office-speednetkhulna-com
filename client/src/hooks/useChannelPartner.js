@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { toast } from "react-hot-toast";
+import { confirmAction } from "../utils/confirm";
+import { notify } from "../utils/notify";
 import {
   getChannelUsers,
   addChannelUser,
@@ -87,7 +89,7 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
   const [importing, setImporting] = useState(false);
   const [importFile, setImportFile] = useState(null);
   const [importMonth, setImportMonth] = useState(getDhakaDateYmd().slice(0, 7));
-  const [confirmAction, setConfirmAction] = useState(null);
+  const [confirmState, setConfirmAction] = useState(null);
 
   const loadChannelData = useCallback(async () => {
     if (!profileId || !isChannel) return;
@@ -199,19 +201,33 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
   };
 
   const handleInitPayments = async () => {
-    await initMonthlyPayments(profileId, cpMonth);
-    loadUserPayments();
+    const ok = await confirmAction({ title: 'মাসিক পেমেন্ট ইনিশিয়ালাইজ করবেন? সব user এর জন্য' });
+    if (!ok) return;
+    try {
+      await initMonthlyPayments(profileId, cpMonth);
+      await loadUserPayments();
+      notify.success('Init সফল');
+    } catch (err) {
+      notify.error(err?.response?.data?.message || 'Init ব্যর্থ হয়েছে');
+    }
   };
 
   const handleRecordPayment = async (userId, amount) => {
-    await recordUserPayment(profileId, {
-      user_id: userId,
-      month: cpMonth,
-      amount_paid: amount,
-      payment_date: getDhakaDateYmd(),
-    });
-    loadUserPayments();
-    loadChannelData();
+    const ok = await confirmAction({ title: `পেমেন্ট রেকর্ড করবেন? ${amount} টাকা` });
+    if (!ok) return;
+    try {
+      await recordUserPayment(profileId, {
+        user_id: userId,
+        month: cpMonth,
+        amount_paid: amount,
+        payment_date: getDhakaDateYmd(),
+      });
+      await loadUserPayments();
+      await loadChannelData();
+      notify.success('পেমেন্ট রেকর্ড হয়েছে');
+    } catch (err) {
+      notify.error(err?.response?.data?.message || 'পেমেন্ট রেকর্ড করা যায়নি');
+    }
   };
 
   const handleBulkFullPaid = () => {
@@ -220,17 +236,22 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
     setConfirmAction({
       message: `${unpaid.length} জন unpaid ইউজারকে full paid হিসেবে মার্ক করতে চান?`,
       onConfirm: async () => {
-        await bulkRecordPayments(
-          profileId,
-          cpMonth,
-          unpaid.map((p) => ({
-            user_id: p.user_id,
-            amount_paid: Number(p.amount_due || p.monthly_rate || 0),
-            payment_date: getDhakaDateYmd(),
-          })),
-        );
-        loadUserPayments();
-        loadChannelData();
+        try {
+          await bulkRecordPayments(
+            profileId,
+            cpMonth,
+            unpaid.map((p) => ({
+              user_id: p.user_id,
+              amount_paid: Number(p.amount_due || p.monthly_rate || 0),
+              payment_date: getDhakaDateYmd(),
+            })),
+          );
+          await loadUserPayments();
+          await loadChannelData();
+          notify.success(`${unpaid.length} জনের পেমেন্ট সম্পন্ন`);
+        } catch (err) {
+          notify.error(err?.response?.data?.message || 'Bulk পেমেন্ট ব্যর্থ হয়েছে');
+        }
       }
     });
   };
@@ -280,18 +301,30 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
 
   const handleAdjustment = async (e) => {
     e.preventDefault();
-    await adjustCommission(profileId, showAdjust.id, adjForm);
-    setShowAdjust(false);
-    setAdjForm({ type: "adjustment", amount: "", note: "" });
-    loadChannelData();
+    const ok = await confirmAction({ title: 'Commission adjustment করবেন?', danger: true });
+    if (!ok) return;
+    try {
+      await adjustCommission(profileId, showAdjust.id, adjForm);
+      setShowAdjust(false);
+      setAdjForm({ type: "adjustment", amount: "", note: "" });
+      await loadChannelData();
+      notify.success('Adjustment সফল');
+    } catch (err) {
+      notify.error(err?.response?.data?.message || 'Adjustment ব্যর্থ হয়েছে');
+    }
   };
 
   const handleFinalize = (logId) => {
     setConfirmAction({
       message: 'কমিশন Finalize করতে চান?',
       onConfirm: async () => {
-        await finalizeCommission(profileId, logId);
-        loadChannelData();
+        try {
+          await finalizeCommission(profileId, logId);
+          await loadChannelData();
+          notify.success('Finalize সফল');
+        } catch (err) {
+          notify.error(err?.response?.data?.message || 'Finalize ব্যর্থ হয়েছে');
+        }
       }
     });
   };
@@ -506,8 +539,8 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
   };
 
   const executeConfirm = async () => {
-    if (confirmAction?.onConfirm) {
-      await confirmAction.onConfirm();
+    if (confirmState?.onConfirm) {
+      await confirmState.onConfirm();
     }
     setConfirmAction(null);
   };
@@ -584,7 +617,7 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
     setManualProductChargeForm,
     manualProductChargeLoading,
     handleSaveManualProductCharge,
-    confirmAction,
+    confirmAction: confirmState,
     setConfirmAction,
     executeConfirm,
   };

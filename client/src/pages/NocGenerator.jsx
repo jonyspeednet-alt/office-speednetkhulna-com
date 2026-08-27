@@ -4,6 +4,8 @@ import { useLocation } from 'react-router-dom';
 import { getEmployees } from '../services/employeeService';
 import { saveAppointmentLetter, getMyAppointmentLetters, getAppointmentLetterById, updateAppointmentLetter, deleteAppointmentLetter } from '../services/appointmentLetterService';
 import html2canvas from 'html2canvas';
+import { confirmAction } from '../utils/confirm';
+import { notify } from '../utils/notify';
 
 const isSuperAdminRole = (role) => {
   const r = String(role || '').trim().toLowerCase();
@@ -130,7 +132,7 @@ const NocGenerator = () => {
       link.href = canvas.toDataURL('image/png');
       link.click();
     } catch (err) {
-      console.error('Save failed:', err);
+      notify.error('ইমেজ সেভ ব্যর্থ: ' + (err?.message || ''));
     }
   };
 
@@ -145,14 +147,16 @@ const NocGenerator = () => {
       if (editingId) {
         await updateAppointmentLetter(editingId, payload);
         setSaveMsg('আপডেট সফল হয়েছে!');
+        notify.success('আপডেট সফল');
       } else {
         await saveAppointmentLetter(payload);
         setSaveMsg('সেভ সফল হয়েছে!');
+        notify.success('সেভ সফল');
       }
       setTimeout(() => setSaveMsg(''), 3000);
     } catch (err) {
-      console.error('Save to server failed:', err);
       setSaveMsg('সেভ ব্যর্থ হয়েছে!');
+      notify.error(err?.response?.data?.message || 'সেভ ব্যর্থ');
       setTimeout(() => setSaveMsg(''), 3000);
     }
   };
@@ -163,7 +167,7 @@ const NocGenerator = () => {
       setSavedLetters((data || []).filter((l) => l.letter_type === 'noc'));
       setShowEditModal(true);
     } catch (err) {
-      console.error('Load NOC letters failed:', err);
+      notify.error(err?.response?.data?.message || err?.message || 'লেটার লোড ব্যর্থ');
     }
   };
 
@@ -175,21 +179,23 @@ const NocGenerator = () => {
         setEditingId(letter.id);
         setShowEditModal(false);
         setSaveMsg('লেটার লোড হয়েছে — এডিট মোডে');
+        notify.success('লেটার লোড হয়েছে');
         setTimeout(() => setSaveMsg(''), 3000);
       }
     } catch (err) {
-      console.error('Load NOC letter failed:', err);
+      notify.error(err?.response?.data?.message || err?.message || 'লেটার লোড ব্যর্থ');
     }
   };
 
   const handleDeleteLetter = async (id) => {
-    if (!window.confirm('আপনি কি এই লেটারটি ডিলিট করতে চান?')) return;
+    if (!(await confirmAction({ title: 'এই লেটারটি ডিলিট করবেন?', danger: true }))) return;
     try {
       await deleteAppointmentLetter(id);
       setSavedLetters(prev => prev.filter(l => l.id !== id));
       if (editingId === id) setEditingId(null);
+      notify.success('ডিলিট সফল');
     } catch (err) {
-      console.error('Delete NOC letter failed:', err);
+      notify.error(err?.response?.data?.message || err?.message || 'ডিলিট ব্যর্থ');
     }
   };
 

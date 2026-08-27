@@ -1,6 +1,8 @@
 ﻿import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { getResellers, submitBandwidthRequest } from '../services/resellerService';
+import { confirmAction } from '../utils/confirm';
+import { notify } from '../utils/notify';
 
 const bwTypes = [
   ['IIG', 'iig_bw'],
@@ -59,22 +61,25 @@ const RequestBw = () => {
   const submit = async (e) => {
     e.preventDefault();
     if (!selectedId) {
-      alert('রিসেলার নির্বাচন করুন।');
+      notify.error('রিসেলার নির্বাচন করুন।');
       return;
     }
-
+    const filled = Object.entries(bwData).filter(([, v]) => v.action && Number(v.amount) > 0);
+    if (filled.length === 0) { notify.error('অন্তত একটি ব্যান্ডউইথ পরিবর্তন নির্বাচন করুন'); return; }
+    const summary = filled.map(([k, v]) => `${k}: ${v.action === 'increase' ? '+' : '-'}${v.amount}M`).join(', ');
+    if (!(await confirmAction({ title: `রিকোয়েস্ট সাবমিট করবেন?`, text: `${selected?.name || ''} — ${summary} (${filled.length}টি)`, danger: false }))) return;
     setSubmitting(true);
     try {
       const resp = await submitBandwidthRequest({ reseller_id: selectedId, bw_data: bwData, effective_date: effectiveDate || undefined, admin_note: adminNote });
       const count = Number(resp?.count || 0);
       if (count > 0) {
-        alert(`মোট ${count} টি ব্যান্ডউইথ রিকোয়েস্ট সফলভাবে সাবমিট করা হয়েছে।`);
+        notify.success(`মোট ${count} টি ব্যান্ডউইথ রিকোয়েস্ট সফলভাবে সাবমিট করা হয়েছে।`);
         resetForm();
       } else {
-        alert('কোনো ভ্যালিড রিকোয়েস্ট পাওয়া যায়নি।');
+        notify.error('কোনো ভ্যালিড রিকোয়েস্ট পাওয়া যায়নি।');
       }
     } catch (err) {
-      alert(err?.response?.data?.message || 'রিকোয়েস্ট সাবমিট করতে সমস্যা হয়েছে।');
+      notify.error(err?.response?.data?.message || 'রিকোয়েস্ট সাবমিট করতে সমস্যা হয়েছে।');
     } finally {
       setSubmitting(false);
     }
