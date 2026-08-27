@@ -1,5 +1,7 @@
 import React, { useState, useMemo, useCallback } from 'react';
 import { useAssets } from '../../../../hooks/useAssetData';
+import { confirmAction } from '../../../../utils/confirm';
+import { notify } from '../../../../utils/notify';
 import AssetFormModal from '../modals/AssetFormModal';
 
 const AssetsTab = ({ masters }) => {
@@ -52,13 +54,17 @@ const AssetsTab = ({ masters }) => {
     try {
       if (editingAsset) {
         await update(editingAsset.id, formData);
+        notify.success('Asset updated successfully');
       } else {
         await create(formData);
+        notify.success('Asset created successfully');
       }
       if (!keepOpen) {
         setShowModal(false);
         setEditingAsset(null);
       }
+    } catch (err) {
+      notify.error(err?.response?.data?.message || 'Failed to save asset');
     } finally {
       setSubmitting(false);
     }
@@ -75,15 +81,19 @@ const AssetsTab = ({ masters }) => {
   };
 
   const handleDelete = useCallback(async (asset) => {
-    const ok = window.confirm(
-      `Delete asset "${asset.asset_name}" (${asset.asset_tag})?\n\nThis will soft-delete the asset and hide it from the list. This action can be reversed from the database.`
-    );
+    const ok = await confirmAction({
+      title: `Delete asset "${asset.asset_name}"?`,
+      text: `${asset.asset_tag} — This will soft-delete the asset and hide it from the list. This action can be reversed from the database.`,
+      confirmText: 'Delete',
+      danger: true
+    });
     if (!ok) return;
     try {
       await remove(asset.id, 'Removed via UI');
       await refetch();
+      notify.success('Asset deleted successfully');
     } catch (err) {
-      window.alert(err?.response?.data?.message || 'Failed to delete asset');
+      notify.error(err?.response?.data?.message || 'Failed to delete asset');
     }
   }, [remove, refetch]);
 

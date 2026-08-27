@@ -4,6 +4,8 @@ import { useSearchParams, Link } from 'react-router-dom';
 import BrandLogo from '../components/BrandLogo';
 import { getResellers } from '../services/resellerService';
 import { createPartnerOnboarding, getPartnerOnboardings, getPartnerOnboarding, updatePartnerOnboarding, deletePartnerOnboarding, updateOnboardingStatus, convertOnboardingToReseller } from '../services/partnerOnboardingService';
+import { confirmAction } from '../utils/confirm';
+import { notify } from '../utils/notify';
 
 const banglaNum = (n) => {
   const d = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
@@ -134,15 +136,16 @@ const PartnerOnboardingForm = () => {
   const [pendingPhotoFile, setPendingPhotoFile] = useState(null);
   const [searchParamsQ] = useSearchParams();
 
-  // Honor ?partner_type=... from /add-reseller redirect or direct link
+  // Honor ?partner_type=... from /add-reseller redirect or direct link (only on initial load)
   useEffect(() => {
+    if (editingId) return;
     const raw = String(searchParamsQ.get('partner_type') || '').trim().toLowerCase();
     let mapped = null;
     if (['mac', 'mac_partner'].includes(raw)) mapped = 'mac';
     else if (['distribution', 'distribution_partner', 'dist'].includes(raw)) mapped = 'distribution';
     else if (['channel', 'channel_partner', 'chanel', 'chanel_partner'].includes(raw)) mapped = 'channel';
     if (mapped) setFormData((prev) => (prev.partnerType === mapped ? prev : { ...prev, partnerType: mapped }));
-  }, [searchParamsQ]);
+  }, [searchParamsQ, editingId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -242,7 +245,11 @@ const PartnerOnboardingForm = () => {
     const file = e.target.files[0];
     if (!file) return;
     if (file.size > 2 * 1024 * 1024) {
-      alert('ছবির সাইজ 2MB-এর বেশি হতে পারবে না।');
+      notify.error('ছবির সাইজ 2MB-এর বেশি হতে পারবে না।');
+      return;
+    }
+    if (file.type && !file.type.startsWith('image/')) {
+      notify.error('শুধু image ফাইল আপলোড করুন');
       return;
     }
     setPendingPhotoFile(file);
@@ -250,6 +257,7 @@ const PartnerOnboardingForm = () => {
     reader.onload = (ev) => {
       setFormData((prev) => ({ ...prev, partnerPhoto: ev.target.result }));
     };
+    reader.onerror = () => notify.error('ছবি পড়তে ব্যর্থ');
     reader.readAsDataURL(file);
   };
 
@@ -264,12 +272,30 @@ const PartnerOnboardingForm = () => {
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
-  const showTempMsg = (msg) => { setSaveMsg(msg); setTimeout(() => setSaveMsg(''), 4000); };
+  const saveMsgTimerRef = useRef(null);
+  const showTempMsg = (msg, isError = false) => {
+    if (saveMsgTimerRef.current) clearTimeout(saveMsgTimerRef.current);
+    setSaveMsg(msg);
+    if (isError) notify.error(msg);
+    else if (msg) notify.success(msg);
+    saveMsgTimerRef.current = setTimeout(() => setSaveMsg(''), 4000);
+  };
+  useEffect(() => () => { if (saveMsgTimerRef.current) clearTimeout(saveMsgTimerRef.current); }, []);
 
   const handleSave = async (targetStatus = 'draft') => {
     if (!formData.partnerName || !String(formData.partnerName).trim()) {
-      showTempMsg('পার্টনার নাম আবশ্যক');
+      showTempMsg('পার্টনার নাম আবশ্যক', true);
       return;
+    }
+    if (targetStatus !== 'draft') {
+      if (!String(formData.contactNumber || '').trim()) { showTempMsg('কন্টাক্ট নম্বর আবশ্যক (Partner তৈরি)', true); return; }
+      if (!String(formData.address || '').trim()) { showTempMsg('ঠিকানা আবশ্যক', true); return; }
+      if (formData.partnerType === 'distribution' && !String(formData.distNttnProvider || formData.distNttnLinkId || '').trim()) {
+        // soft warning, not block
+        notify.info('NTTN Provider/Link ID ফাঁকা — পরে যোগ করতে পারবেন');
+      }
+      if (formData.latitude && isNaN(parseFloat(formData.latitude))) { showTempMsg('Latitude সঠিক নম্বর দিন', true); return; }
+      if (formData.longitude && isNaN(parseFloat(formData.longitude))) { showTempMsg('Longitude সঠিক নম্বর দিন', true); return; }
     }
     setSaving(true);
     try {
@@ -338,41 +364,50 @@ const PartnerOnboardingForm = () => {
   };
 
   const handleDeleteOne = async (id) => {
-    if (!window.confirm('এই অনবোর্ডিংটি মুছে ফেলবেন?')) return;
+    if (!(await confirmAction({ title: 'এই অনবোর্ডিংটি মুছে ফেলবেন?', danger: true }))) return;
     try {
       await deletePartnerOnboarding(id);
       setMyOnboardings((prev) => prev.filter((r) => r.id !== id));
       if (editingId === id) { handleReset(); }
+      notify.success('মুছে ফেলা হয়েছে');
       showTempMsg('মুছে ফেলা হয়েছে');
-    } catch (err) { showTempMsg(err?.response?.data?.message || 'মুছতে ব্যর্থ'); }
+    } catch (err) { const m = err?.response?.data?.message || 'মুছতে ব্যর্থ'; notify.error(m); showTempMsg(m, true); }
   };
 
   const handleStatusChange = async (newStatus) => {
-    if (!editingId) { showTempMsg('আগে সেভ করুন'); return; }
+    if (!editingId) { showTempMsg('আগে সেভ করুন', true); return; }
+    if (newStatus === 'approved' && !(await confirmAction({ title: 'অনুমোদন করবেন? Reseller Active হবে', danger: false }))) return;
+    if (newStatus === 'rejected' && !(await confirmAction({ title: 'বাতিল করবেন? Reseller Suspended হবে', danger: true }))) return;
+    if (saving) return;
+    setSaving(true);
     try {
       const updated = await updateOnboardingStatus(editingId, newStatus);
       setEditingStatus(updated.status || newStatus);
+      if (updated.reseller_status) notify.info(`Reseller এখন ${updated.reseller_status}`);
+      notify.success(`স্ট্যাটাস ${newStatus} করা হয়েছে`);
       showTempMsg(`স্ট্যাটাস ${newStatus} করা হয়েছে`);
-    } catch (err) { showTempMsg(err?.response?.data?.message || 'স্ট্যাটাস আপডেট ব্যর্থ'); }
+    } catch (err) { const m = err?.response?.data?.message || 'স্ট্যাটাস আপডেট ব্যর্থ'; notify.error(m); showTempMsg(m, true); }
+    finally { setSaving(false); }
   };
 
   const handleConvert = async () => {
-    if (!editingId) { showTempMsg('আগে সেভ করুন'); return; }
-    if (!window.confirm('এই অনবোর্ডিং থেকে নতুন Partner (reseller) তৈরি করবেন? এটি resellers টেবিলে নতুন রো তৈরি করবে।')) return;
+    if (!editingId) { showTempMsg('আগে সেভ করুন', true); return; }
+    if (!(await confirmAction({ title: 'এই অনবোর্ডিং থেকে নতুন Partner তৈরি করবেন?', text: 'resellers টেবিলে নতুন রো তৈরি হবে', danger: true }))) return;
     setSaving(true);
     try {
       const res = await convertOnboardingToReseller(editingId);
+      notify.success(`Partner তৈরি — Reseller #${res.reseller_id}`);
       showTempMsg(`Partner তৈরি সফল — ID ${res.reseller_id} (${res.reseller_code})`);
       setEditingStatus('converted');
       setEditingResellerId(res.reseller_id || null);
-      // Optionally refresh partners list
       try {
         const data = await getResellers('', { status: 'all' });
         if (Array.isArray(data)) setPartners(data);
       } catch(_){}
     } catch (err) {
       const msg = err?.response?.data?.message || err.message || 'Convert ব্যর্থ';
-      showTempMsg(msg);
+      notify.error(msg);
+      showTempMsg(msg, true);
     } finally { setSaving(false); }
   };
 

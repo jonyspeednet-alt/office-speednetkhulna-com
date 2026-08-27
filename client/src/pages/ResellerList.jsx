@@ -1,6 +1,7 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { getResellers } from '../services/resellerService';
+import { notify } from '../utils/notify';
 import '../styles/ResellerList.css';
 
 const PARTNER_TABS = {
@@ -59,31 +60,43 @@ const ResellerList = () => {
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const loadIdRef = useRef(0);
 
   const tabConfig = PARTNER_TABS[activeTab] || PARTNER_TABS.mac_partner;
   const isSheetTab = tabConfig.kind === 'sheet';
 
-  const load = async () => {
+  const load = async (searchOverride) => {
+    const curId = ++loadIdRef.current;
     setLoading(true);
     setError('');
-
+    const q = typeof searchOverride === 'string' ? searchOverride : search;
     try {
-      const data = await getResellers(search, { status: 'all', partner_type: activeTab });
+      const data = await getResellers(q, { status: 'all', partner_type: activeTab });
+      if (curId !== loadIdRef.current) return;
       setRows(Array.isArray(data) ? data : []);
       setSheetMeta({ headers: [], title: '' });
     } catch (err) {
+      if (curId !== loadIdRef.current) return;
       const message = err?.response?.data?.message || err?.message || 'Failed to load reseller data';
       setError(message);
+      notify.error(message);
       setRows([]);
     } finally {
-      setLoading(false);
+      if (curId === loadIdRef.current) setLoading(false);
     }
   };
 
   useEffect(() => {
-    load();
+    load('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab]);
+
+  // Debounced search (400ms)
+  useEffect(() => {
+    const t = setTimeout(() => load(search), 400);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
 
   useEffect(() => {
     if (!isSheetTab) return undefined;
@@ -95,12 +108,15 @@ const ResellerList = () => {
   }, [isSheetTab, activeTab]);
 
   const filteredRows = useMemo(() => {
-    if (isSheetTab) {
-      const term = normalize(search).trim();
-      if (!term) return rows;
-      return rows.filter((row) => getRowText(row).includes(term));
+    const term = normalize(search).trim();
+    let base = rows;
+    if (!isSheetTab) {
+      base = rows.filter((row) => normalizePartnerType(row?.partner_type) === activeTab);
     }
-    return rows.filter((row) => normalizePartnerType(row?.partner_type) === activeTab);
+    if (term) {
+      base = base.filter((row) => getRowText(row).includes(term));
+    }
+    return base;
   }, [rows, isSheetTab, search, activeTab]);
 
   const visibleSheetColumns = useMemo(
@@ -110,6 +126,7 @@ const ResellerList = () => {
 
   return (
     <div className="container-fluid py-5 corporate-page">
+      <style>{`@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}`}</style>
       <div style={{ maxWidth: '1600px', margin: '0 auto' }}>
         <div className="d-flex flex-column flex-xl-row justify-content-between align-items-xl-center mb-5 gap-4">
           <div className="d-flex align-items-center gap-4">
@@ -134,15 +151,12 @@ const ResellerList = () => {
                 placeholder="Search by name, code, phone..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') load();
-                }}
                 style={{ backgroundColor: 'transparent', boxShadow: 'none', outline: 'none' }}
               />
             </div>
             <button 
               className="btn px-4 py-3 rounded-pill fw-bold d-flex align-items-center justify-content-center text-white" 
-              onClick={load} 
+              onClick={() => load(search)} 
               disabled={loading}
               style={{ background: '#1e293b', boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)', transition: 'all 0.2s ease', border: 'none' }}
             >
@@ -166,6 +180,7 @@ const ResellerList = () => {
               <button
                 key={key}
                 type="button"
+                disabled={loading}
                 className={`btn tab-btn border-0 mx-1 d-flex align-items-center ${activeTab === key ? 'active' : 'bg-transparent'}`}
                 onClick={() => setActiveTab(key)}
               >
@@ -179,7 +194,9 @@ const ResellerList = () => {
         {error && (
           <div className="alert alert-danger rounded-4 py-3 px-4 shadow-sm fw-medium d-flex align-items-center gap-3 mb-4 border-0" style={{ backgroundColor: '#fef2f2', color: '#991b1b' }}>
             <i className="fas fa-exclamation-circle fs-5"></i>
-            {error}
+            <span className="flex-grow-1">{error}</span>
+            <button className="btn btn-sm btn-outline-danger rounded-pill px-3" onClick={() => load(search)}>Retry</button>
+            <button className="btn btn-sm btn-light rounded-pill px-2" onClick={() => setError('')}><i className="fas fa-times"></i></button>
           </div>
         )}
 
@@ -211,14 +228,14 @@ const ResellerList = () => {
                   {loading ? (
                     [...Array(6)].map((_, i) => (
                       <tr key={`sk-${i}`}>
-                        {[...Array(10)].map((__, c) => (
+                        {[...Array(activeTab === 'channel_partner' ? 4 : 10)].map((__, c) => (
                           <td key={c}><span className="ui-skeleton ui-skeleton-line" /></td>
                         ))}
                       </tr>
                     ))
                   ) : filteredRows.length === 0 ? (
                     <tr>
-                      <td colSpan="10">
+                      <td colSpan={activeTab === 'channel_partner' ? 4 : 10}>
                         <div className="ui-empty">
                           <i className="fas fa-search ui-empty-icon"></i>
                           <span className="ui-empty-title">
@@ -229,6 +246,10 @@ const ResellerList = () => {
                                 : 'No Distribution partner found'}
                           </span>
                           <span className="ui-empty-sub">Try adjusting your search query or add a new partner.</span>
+                          <div className="d-flex gap-2 justify-content-center mt-3">
+                            {search && <button className="btn btn-sm btn-outline-secondary rounded-pill px-3" onClick={() => setSearch('')}><i className="fas fa-times me-1"></i>Clear search</button>}
+                            <Link className="btn btn-sm btn-success rounded-pill px-3" to={`/partner-onboarding-form?partner_type=${activeTab === 'mac_partner' ? 'mac' : activeTab === 'channel_partner' ? 'channel' : 'distribution'}`}><i className="fas fa-user-plus me-1"></i>New Partner</Link>
+                          </div>
                         </div>
                       </td>
                     </tr>

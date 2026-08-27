@@ -87,7 +87,10 @@ const Invoice = () => {
         setResellers(Array.isArray(list) ? list : []);
         setResellersLoaded(true);
       })
-      .catch((e) => console.error('[Invoice] getResellers:', e));
+      .catch((e) => {
+        console.error('[Invoice] getResellers:', e);
+        notify.error('Failed to load resellers');
+      });
   }, [resellersLoaded]);
 
   const loadInvoice = useCallback(async () => {
@@ -132,6 +135,7 @@ const Invoice = () => {
           if (resInvoice?.reseller) resellerDetail = resInvoice.reseller;
         } catch (err) {
           console.error("Error loading reseller details:", err);
+          notify.error('Failed to load reseller details');
         }
         setData({
           reseller: resellerDetail,
@@ -164,6 +168,7 @@ const Invoice = () => {
       setData(result);
     } catch (e) {
       console.error('[Invoice] getInvoice:', e);
+      notify.error(e?.response?.data?.message || 'Failed to load invoice');
     } finally {
       setLoading(false);
     }
@@ -196,6 +201,7 @@ const Invoice = () => {
       link.click();
     } catch (e) {
       console.error('[Invoice] html2canvas:', e);
+      notify.error('Failed to download invoice image');
     } finally {
       setDownloading(false);
     }
