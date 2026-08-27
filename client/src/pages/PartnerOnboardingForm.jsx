@@ -97,7 +97,7 @@ const defaultFormData = (user = {}) => ({
   // Signatures
   partnerSignName: '',
   speednetSignName: user?.full_name || '',
-  speednetSignDesignation: user?.role || 'ব্যবস্থাপনা কর্তৃপক্ষ',
+  speednetSignDesignation: user?.role || 'Management Authority',
   signDate: moment().format('DD/MM/YYYY'),
   // Approvals
   approvals: [
@@ -245,11 +245,11 @@ const PartnerOnboardingForm = () => {
     const file = e.target.files[0];
     if (!file) return;
     if (file.size > 2 * 1024 * 1024) {
-      notify.error('ছবির সাইজ 2MB-এর বেশি হতে পারবে না।');
+      notify.error('Image must be under 2MB.');
       return;
     }
     if (file.type && !file.type.startsWith('image/')) {
-      notify.error('শুধু image ফাইল আপলোড করুন');
+      notify.error('Please upload an image file only');
       return;
     }
     setPendingPhotoFile(file);
@@ -257,7 +257,7 @@ const PartnerOnboardingForm = () => {
     reader.onload = (ev) => {
       setFormData((prev) => ({ ...prev, partnerPhoto: ev.target.result }));
     };
-    reader.onerror = () => notify.error('ছবি পড়তে ব্যর্থ');
+    reader.onerror = () => notify.error('Failed to read image');
     reader.readAsDataURL(file);
   };
 
@@ -284,18 +284,18 @@ const PartnerOnboardingForm = () => {
 
   const handleSave = async (targetStatus = 'draft') => {
     if (!formData.partnerName || !String(formData.partnerName).trim()) {
-      showTempMsg('পার্টনার নাম আবশ্যক', true);
+      showTempMsg('Partner name is required', true);
       return;
     }
     if (targetStatus !== 'draft') {
-      if (!String(formData.contactNumber || '').trim()) { showTempMsg('কন্টাক্ট নম্বর আবশ্যক (Partner তৈরি)', true); return; }
-      if (!String(formData.address || '').trim()) { showTempMsg('ঠিকানা আবশ্যক', true); return; }
+      if (!String(formData.contactNumber || '').trim()) { showTempMsg('Contact number is required', true); return; }
+      if (!String(formData.address || '').trim()) { showTempMsg('Address is required', true); return; }
       if (formData.partnerType === 'distribution' && !String(formData.distNttnProvider || formData.distNttnLinkId || '').trim()) {
         // soft warning, not block
-        notify.info('NTTN Provider/Link ID ফাঁকা — পরে যোগ করতে পারবেন');
+        notify.info('NTTN Provider/Link ID is empty — you can add it later');
       }
-      if (formData.latitude && isNaN(parseFloat(formData.latitude))) { showTempMsg('Latitude সঠিক নম্বর দিন', true); return; }
-      if (formData.longitude && isNaN(parseFloat(formData.longitude))) { showTempMsg('Longitude সঠিক নম্বর দিন', true); return; }
+      if (formData.latitude && isNaN(parseFloat(formData.latitude))) { showTempMsg('Please enter a valid Latitude', true); return; }
+      if (formData.longitude && isNaN(parseFloat(formData.longitude))) { showTempMsg('Please enter a valid Longitude', true); return; }
     }
     setSaving(true);
     try {
@@ -309,17 +309,17 @@ const PartnerOnboardingForm = () => {
       let result;
       if (editingId) {
         result = await updatePartnerOnboarding(editingId, payload, pendingPhotoFile);
-        if (result.reseller_id) showTempMsg('আপডেট সফল — Reseller #' + result.reseller_id + ' sync');
-        else showTempMsg(effectiveStatus === 'submitted' ? 'সাবমিট সফল — reseller pending' : 'আপডেট সফল');
+        if (result.reseller_id) showTempMsg('Update successful — Reseller #' + result.reseller_id + ' sync');
+        else showTempMsg(effectiveStatus === 'submitted' ? 'Submitted successfully — reseller pending' : 'Update successful');
       } else {
         result = await createPartnerOnboarding(payload, pendingPhotoFile);
         setEditingId(result.id);
         if (result.reseller_created || result.reseller_id) {
-          showTempMsg(`✓ Partner তৈরি — Reseller #${result.reseller_id} (${result.reseller_code}) — Pending, reseller-list এ দেখুন`);
+          showTempMsg(`✓ Partner created — Reseller #${result.reseller_id} (${result.reseller_code}) — Pending, view in reseller list`);
         } else if (targetStatus === 'draft') {
-          showTempMsg('খসড়া সংরক্ষিত — এখনো reseller হয়নি, “সংরক্ষণ ও Partner তৈরি” চাপুন');
+          showTempMsg('Draft saved — reseller not yet created, click "Save & Create Partner"');
         } else {
-          showTempMsg('সেভ সফল — DB তে সংরক্ষিত');
+          showTempMsg('Saved successfully — stored in database');
         }
       }
       setEditingStatus(result.status || effectiveStatus || targetStatus);
@@ -331,7 +331,7 @@ const PartnerOnboardingForm = () => {
         try { const data = await getPartnerOnboardings({ limit: 100 }); setMyOnboardings(data.rows || data || []); } catch(_){}
       }
     } catch (err) {
-      const msg = err?.response?.data?.message || err.message || 'সেভ ব্যর্থ';
+      const msg = err?.response?.data?.message || err.message || 'Save failed';
       showTempMsg(msg);
     } finally { setSaving(false); }
   };
@@ -342,7 +342,7 @@ const PartnerOnboardingForm = () => {
       setMyOnboardings(data.rows || data || []);
       setShowMyModal(true);
     } catch (err) {
-      showTempMsg(err?.response?.data?.message || 'লোড ব্যর্থ');
+      showTempMsg(err?.response?.data?.message || 'Load failed');
     }
   };
 
@@ -357,51 +357,51 @@ const PartnerOnboardingForm = () => {
       setSelectedPartnerId(row.reseller_id ? String(row.reseller_code || row.reseller_id) : '');
       setPendingPhotoFile(null);
       setShowMyModal(false);
-      showTempMsg('লোড হয়েছে — এডিট মোডে');
+      showTempMsg('Loaded — edit mode');
       if (row.photo_path && !fd.partnerPhoto) {
         // Keep preview from server photo if no embedded base64
         // photo_path is /uploads/... will be shown as fallback in preview if needed
       }
     } catch (err) {
-      showTempMsg('লোড ব্যর্থ');
+      showTempMsg('Load failed');
     }
   };
 
   const handleDeleteOne = async (id) => {
-    if (!(await confirmAction({ title: 'এই অনবোর্ডিংটি মুছে ফেলবেন?', danger: true }))) return;
+    if (!(await confirmAction({ title: 'Delete this onboarding?', danger: true }))) return;
     try {
       await deletePartnerOnboarding(id);
       setMyOnboardings((prev) => prev.filter((r) => r.id !== id));
       if (editingId === id) { handleReset(); }
-      notify.success('মুছে ফেলা হয়েছে');
-      showTempMsg('মুছে ফেলা হয়েছে');
-    } catch (err) { const m = err?.response?.data?.message || 'মুছতে ব্যর্থ'; notify.error(m); showTempMsg(m, true); }
+      notify.success('Deleted successfully');
+      showTempMsg('Deleted successfully');
+    } catch (err) { const m = err?.response?.data?.message || 'Failed to delete'; notify.error(m); showTempMsg(m, true); }
   };
 
   const handleStatusChange = async (newStatus) => {
-    if (!editingId) { showTempMsg('আগে সেভ করুন', true); return; }
-    if (newStatus === 'approved' && !(await confirmAction({ title: 'অনুমোদন করবেন? Reseller Active হবে', danger: false }))) return;
-    if (newStatus === 'rejected' && !(await confirmAction({ title: 'বাতিল করবেন? Reseller Suspended হবে', danger: true }))) return;
+    if (!editingId) { showTempMsg('Please save first', true); return; }
+    if (newStatus === 'approved' && !(await confirmAction({ title: 'Approve? Reseller will become Active', danger: false }))) return;
+    if (newStatus === 'rejected' && !(await confirmAction({ title: 'Reject? Reseller will become Suspended', danger: true }))) return;
     if (saving) return;
     setSaving(true);
     try {
       const updated = await updateOnboardingStatus(editingId, newStatus);
       setEditingStatus(updated.status || newStatus);
-      if (updated.reseller_status) notify.info(`Reseller এখন ${updated.reseller_status}`);
-      notify.success(`স্ট্যাটাস ${newStatus} করা হয়েছে`);
-      showTempMsg(`স্ট্যাটাস ${newStatus} করা হয়েছে`);
-    } catch (err) { const m = err?.response?.data?.message || 'স্ট্যাটাস আপডেট ব্যর্থ'; notify.error(m); showTempMsg(m, true); }
+      if (updated.reseller_status) notify.info(`Reseller is now ${updated.reseller_status}`);
+      notify.success(`Status updated to ${newStatus}`);
+      showTempMsg(`Status updated to ${newStatus}`);
+    } catch (err) { const m = err?.response?.data?.message || 'Failed to update status'; notify.error(m); showTempMsg(m, true); }
     finally { setSaving(false); }
   };
 
   const handleConvert = async () => {
-    if (!editingId) { showTempMsg('আগে সেভ করুন', true); return; }
-    if (!(await confirmAction({ title: 'এই অনবোর্ডিং থেকে নতুন Partner তৈরি করবেন?', text: 'resellers টেবিলে নতুন রো তৈরি হবে', danger: true }))) return;
+    if (!editingId) { showTempMsg('Please save first', true); return; }
+    if (!(await confirmAction({ title: 'Create a new Partner from this onboarding?', text: 'A new row will be created in the resellers table', danger: true }))) return;
     setSaving(true);
     try {
       const res = await convertOnboardingToReseller(editingId);
-      notify.success(`Partner তৈরি — Reseller #${res.reseller_id}`);
-      showTempMsg(`Partner তৈরি সফল — ID ${res.reseller_id} (${res.reseller_code})`);
+      notify.success(`Partner created — Reseller #${res.reseller_id}`);
+      showTempMsg(`Partner created successfully — ID ${res.reseller_id} (${res.reseller_code})`);
       setEditingStatus('converted');
       setEditingResellerId(res.reseller_id || null);
       try {
@@ -409,7 +409,7 @@ const PartnerOnboardingForm = () => {
         if (Array.isArray(data)) setPartners(data);
       } catch(_){}
     } catch (err) {
-      const msg = err?.response?.data?.message || err.message || 'Convert ব্যর্থ';
+      const msg = err?.response?.data?.message || err.message || 'Conversion failed';
       notify.error(msg);
       showTempMsg(msg, true);
     } finally { setSaving(false); }
@@ -535,15 +535,15 @@ const PartnerOnboardingForm = () => {
       <div className="admin-sidebar-form no-print">
         <div className="text-center mb-3 py-2" style={{ background: 'linear-gradient(135deg, #312e81 0%, #1e1b4b 100%)', borderRadius: '8px', border: '1px solid #6366f1' }}>
           <h5 className="text-white fw-bold m-0" style={{ fontSize: '13px' }}>
-            <i className="fas fa-handshake me-2" style={{ color: '#a5b4fc' }}></i>পার্টনার অনবোর্ডিং ফর্ম
+            <i className="fas fa-handshake me-2" style={{ color: '#a5b4fc' }}></i>Partner Onboarding Form
           </h5>
           <div style={{ fontSize: '10px', color: '#a5b4fc' }}>MAC / Distribution / Channel Partner</div>
         </div>
         <button className="btn w-100 fw-bold mb-2 shadow-sm" style={{ background: '#6366f1', color: '#fff' }} onClick={() => window.print()}>
-          <i className="fas fa-print me-2"></i>প্রিন্ট / PDF সেভ করুন
+          <i className="fas fa-print me-2"></i>Print / Save PDF
         </button>
         <button className="btn btn-outline-light w-100 fw-bold mb-2 shadow-sm" onClick={handleReset} style={{ fontSize: '12px' }}>
-          <i className="fas fa-undo me-2"></i>রিসেট
+          <i className="fas fa-undo me-2"></i>Reset
         </button>
 
         {/* DB save/load — new backend wired */}
@@ -553,14 +553,14 @@ const PartnerOnboardingForm = () => {
             {editingId && (
               <div style={{ fontSize: '11px', background: editingStatus === 'converted' ? 'rgba(34,197,94,0.15)' : 'rgba(245,158,11,0.12)', border: `1px solid ${editingStatus === 'converted' ? '#22c55e' : '#f59e0b'}`, borderRadius: '4px', padding: '6px 8px', marginBottom: '8px', color: editingStatus === 'converted' ? '#86efac' : '#fde68a' }}>
                 <i className={`fas ${editingStatus === 'converted' ? 'fa-circle-check' : 'fa-pen-to-square'} me-1`}></i>
-                {editingStatus === 'converted' ? 'Converted — reseller তৈরি হয়েছে' : `এডিট মোড — ID ${editingId} (${editingStatus})`}
-                {editingId && <button onClick={handleReset} style={{ float: 'right', background: 'none', border: 'none', color: '#fff', fontSize: '10px', cursor: 'pointer' }}>নতুন ফর্ম</button>}
+                {editingStatus === 'converted' ? 'Converted — reseller has been created' : `Edit mode — ID ${editingId} (${editingStatus})`}
+                {editingId && <button onClick={handleReset} style={{ float: 'right', background: 'none', border: 'none', color: '#fff', fontSize: '10px', cursor: 'pointer' }}>New Form</button>}
               </div>
             )}
             {editingResellerId && (
               <div style={{ marginBottom: '8px' }}>
                 <Link to={`/reseller-profile/${editingResellerId}`} className="btn btn-sm btn-outline-success w-100">
-                  <i className="fas fa-external-link-alt me-1"></i>Reseller Profile #{editingResellerId} দেখুন
+                  <i className="fas fa-external-link-alt me-1"></i>View Reseller Profile #{editingResellerId}
                 </Link>
               </div>
             )}
@@ -570,47 +570,47 @@ const PartnerOnboardingForm = () => {
             {/* S1 simple: save vs create — editing approved shows single Update */}
             <div className="d-flex gap-2 mb-2">
               {editingId && editingStatus !== 'draft' ? (
-                <button className="btn btn-sm flex-fill fw-bold" style={{ background: 'linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%)', color: '#fff' }} onClick={() => handleSave(editingStatus)} disabled={saving} title="তথ্য আপডেট — reseller sync হবে">
-                  {saving ? <i className="fas fa-spinner fa-spin me-1"></i> : <i className="fas fa-save me-1"></i>}আপডেট করুন
+                <button className="btn btn-sm flex-fill fw-bold" style={{ background: 'linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%)', color: '#fff' }} onClick={() => handleSave(editingStatus)} disabled={saving} title="Update info — reseller will be synced">
+                  {saving ? <i className="fas fa-spinner fa-spin me-1"></i> : <i className="fas fa-save me-1"></i>}Update
                 </button>
               ) : (
                 <>
-                  <button className="btn btn-sm flex-fill fw-bold" style={{ background: '#475569', color: '#fff', border: '1px solid #64748b' }} onClick={() => handleSave('draft')} disabled={saving} title="খসড়া — reseller তৈরি হবে না">
-                    {saving ? <i className="fas fa-spinner fa-spin me-1"></i> : <i className="fas fa-save me-1"></i>}{editingId ? 'খসড়া আপডেট' : 'খসড়া সংরক্ষণ'}
+                  <button className="btn btn-sm flex-fill fw-bold" style={{ background: '#475569', color: '#fff', border: '1px solid #64748b' }} onClick={() => handleSave('draft')} disabled={saving} title="Draft — no reseller will be created">
+                    {saving ? <i className="fas fa-spinner fa-spin me-1"></i> : <i className="fas fa-save me-1"></i>}{editingId ? 'Update Draft' : 'Save Draft'}
                   </button>
-                  <button className="btn btn-sm flex-fill fw-bold" style={{ background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)', color: '#fff' }} onClick={() => handleSave('submitted')} disabled={saving} title="Save করলেই reseller তৈরি — reseller-list এ আসবে">
-                    {saving ? <i className="fas fa-spinner fa-spin me-1"></i> : <i className="fas fa-user-plus me-1"></i>}{editingId ? 'সাবমিট ও Partner তৈরি' : 'সংরক্ষণ ও Partner তৈরি'}
+                  <button className="btn btn-sm flex-fill fw-bold" style={{ background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)', color: '#fff' }} onClick={() => handleSave('submitted')} disabled={saving} title="Saving will create a reseller — will appear in reseller list">
+                    {saving ? <i className="fas fa-spinner fa-spin me-1"></i> : <i className="fas fa-user-plus me-1"></i>}{editingId ? 'Submit & Create Partner' : 'Save & Create Partner'}
                   </button>
                 </>
               )}
             </div>
             <div style={{ fontSize: '10px', color: '#94a3b8', marginBottom: '8px', lineHeight: 1.4 }}>
-              <i className="fas fa-info-circle me-1"></i>খসড়া = reseller হবে না। <b>সংরক্ষণ ও Partner তৈরি</b> = সঙ্গে সঙ্গে <code>reseller-list</code> এ <span style={{ color: '#fde68a' }}>Inactive (Pending)</span> হিসেবে আসবে, Approval এ <span style={{ color: '#86efac' }}>Active</span> হবে।
+              <i className="fas fa-info-circle me-1"></i>Draft = no reseller will be created. <b>Save & Create Partner</b> will immediately appear in <code>reseller-list</code> as <span style={{ color: '#fde68a' }}>Inactive (Pending)</span>, and will become <span style={{ color: '#86efac' }}>Active</span> after approval.
             </div>
             <div className="d-flex gap-2 mb-2">
               <button className="btn btn-sm btn-outline-light flex-fill" onClick={handleLoadMy} style={{ fontSize: '11px' }}>
-                <i className="fas fa-folder-open me-1"></i>আমার অনবোর্ডিং
+                <i className="fas fa-folder-open me-1"></i>My Onboardings
               </button>
               <button className="btn btn-sm btn-outline-light flex-fill" onClick={() => window.print()} style={{ fontSize: '11px' }}>
-                <i className="fas fa-print me-1"></i>প্রিন্ট
+                <i className="fas fa-print me-1"></i>Print
               </button>
             </div>
             {/* Approval — only show when reseller already exists (S1 flow) */}
             {editingId && editingResellerId && (
               <div style={{ borderTop: '1px solid #2a4a7a', paddingTop: '8px', marginTop: '4px' }}>
-                <div style={{ fontSize: '10px', color: '#a5b4fc', marginBottom: '6px', fontWeight: 700 }}>অনুমোদন (Approval Chain)</div>
+                <div style={{ fontSize: '10px', color: '#a5b4fc', marginBottom: '6px', fontWeight: 700 }}>Approval (Approval Chain)</div>
                 <div style={{ fontSize: '11px', color: editingStatus === 'approved' ? '#86efac' : '#fde68a', marginBottom: '6px' }}>
-                  <i className={`fas ${editingStatus === 'approved' ? 'fa-check-circle' : 'fa-clock'} me-1`}></i>স্ট্যাটাস: <b>{editingStatus}</b> {editingResellerId ? `· Reseller #${editingResellerId}` : ''}
+                  <i className={`fas ${editingStatus === 'approved' ? 'fa-check-circle' : 'fa-clock'} me-1`}></i>Status: <b>{editingStatus}</b> {editingResellerId ? `· Reseller #${editingResellerId}` : ''}
                 </div>
                 <div className="d-flex gap-2">
                   <button className="btn btn-sm flex-fill fw-bold" style={{ background: editingStatus === 'approved' ? '#14532d' : '#22c55e', color: '#fff', opacity: editingStatus === 'approved' ? 0.7 : 1 }} onClick={() => handleStatusChange('approved')} disabled={saving || editingStatus === 'approved'}>
-                    <i className="fas fa-check me-1"></i>{editingStatus === 'approved' ? 'অনুমোদিত' : 'অনুমোদন করুন'}
+                    <i className="fas fa-check me-1"></i>{editingStatus === 'approved' ? 'Approved' : 'Approve'}
                   </button>
                   <button className="btn btn-sm btn-outline-warning flex-fill" onClick={() => handleStatusChange('rejected')} disabled={saving} style={{ fontSize: '11px' }}>
-                    বাতিল
+                    Reject
                   </button>
                 </div>
-                {editingStatus !== 'approved' && <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '6px' }}>অনুমোদন করলে reseller <b>Active</b> হবে, বাতিল করলে <b>Suspended</b>।</div>}
+                {editingStatus !== 'approved' && <div style={{ fontSize: '10px', color: '#94a3b8', marginTop: '6px' }}>Approving will make the reseller <b>Active</b>, rejecting will make it <b>Suspended</b>.</div>}
               </div>
             )}
           </div>
@@ -619,19 +619,19 @@ const PartnerOnboardingForm = () => {
         {/* Existing partner select — still maps to resellers for linking */}
         <div className="sec" style={{ borderLeft: '3px solid #22c55e' }}>
           <div className="sec-title" style={{ color: '#86efac' }}>
-            <i className="fas fa-database me-1"></i>Existing Partner নির্বাচন
+            <i className="fas fa-database me-1"></i>Select Existing Partner
           </div>
           <div className="sec-body">
-            <label>খুঁজুন (নাম / আইডি / ফোন)</label>
+            <label>Search (Name / ID / Phone)</label>
             <input
               value={partnerSearch}
               onChange={(e) => setPartnerSearch(e.target.value)}
               placeholder="Search partner..."
             />
-            <label>পার্টনার তালিকা {partnersLoading ? '(লোড হচ্ছে...)' : `(${filteredPartners.length})`}</label>
+            <label>Partner List {partnersLoading ? '(Loading...)' : `(${filteredPartners.length})`}</label>
             <select value={selectedPartnerId} onChange={handlePartnerSelect}>
-              <option value="">-- নির্বাচন করুন --</option>
-              <option value="new">➕ নতুন পার্টনার (manual entry)</option>
+              <option value="">-- Select --</option>
+              <option value="new">➕ New Partner (manual entry)</option>
               {filteredPartners.map((p) => (
                 <option key={p.id} value={p.reseller_code || String(p.id)}>
                   {p.reseller_code || `#${p.id}`} — {p.name} ({p.partner_type === 'mac_partner' ? 'MAC' : p.partner_type === 'channel_partner' ? 'Channel' : 'Distribution'})
@@ -641,7 +641,7 @@ const PartnerOnboardingForm = () => {
             {selectedPartnerId && selectedPartnerId !== 'new' && (
               <div style={{ fontSize: '11px', color: '#86efac', background: 'rgba(34,197,94,0.12)', border: '1px solid #22c55e', borderRadius: '4px', padding: '6px 8px' }}>
                 <i className="fas fa-check-circle me-1"></i>
-                পার্টনার #{selectedPartnerId}-এর তথ্য auto-fill হয়েছে
+                Partner #{selectedPartnerId} info auto-filled
               </div>
             )}
           </div>
@@ -654,9 +654,9 @@ const PartnerOnboardingForm = () => {
           return <>
             {/* General info + photo */}
             <div className="sec">
-              <div className="sec-title">{S('পার্টনার সাধারণ তথ্য')}</div>
+              <div className="sec-title">{S('General Information')}</div>
               <div className="sec-body">
-                <label>পার্টনারের ছবি (BD Passport Size)</label>
+                <label>Partner Photo (Passport Size)</label>
                 <div className="photo-upload-area" onClick={() => fileInputRef.current?.click()}>
                   {formData.partnerPhoto ? (
                     <img src={formData.partnerPhoto} alt="Partner" />
@@ -665,20 +665,20 @@ const PartnerOnboardingForm = () => {
                       <i className="fas fa-camera" style={{ fontSize: '20px', color: '#475569' }}></i>
                     </div>
                   )}
-                  <div className="upload-hint">ক্লিক করে ছবি আপলোড করুন (max 2MB)</div>
+                  <div className="upload-hint">Click to upload photo (max 2MB)</div>
                 </div>
                 <input ref={fileInputRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handlePhotoUpload} />
-                <label>রেফ নম্বর</label>
+                <label>Ref Number</label>
                 <input name="refNumber" value={formData.refNumber} onChange={handleChange} />
-                <label>পার্টনার কোড (User ID)</label>
+                <label>Partner Code (User ID)</label>
                 <input name="partnerUserId" value={formData.partnerUserId} onChange={handleChange} placeholder="e.g. SN-KHL-D2D-B17-Molla" />
-                <label>পার্টনার নাম</label>
+                <label>Partner Name</label>
                 <input name="partnerName" value={formData.partnerName} onChange={handleChange} />
-                <label>ঠিকানা</label>
+                <label>Address</label>
                 <input name="address" value={formData.address} onChange={handleChange} />
-                <label>কন্টাক্ট নম্বর</label>
+                <label>Contact Number</label>
                 <input name="contactNumber" value={formData.contactNumber} onChange={handleChange} />
-                <label>অনবোর্ডিং তারিখ</label>
+                <label>Onboarding Date</label>
                 <input name="onboardingDate" value={formData.onboardingDate} onChange={handleChange} />
                 <label>Latitude</label>
                 <input name="latitude" value={formData.latitude} onChange={handleChange} placeholder="e.g. 22.8456" />
@@ -689,20 +689,20 @@ const PartnerOnboardingForm = () => {
 
             {/* Owners */}
             <div className="sec">
-              <div className="sec-title">{S('পার্টনার / মালিকানা তথ্য')}</div>
+              <div className="sec-title">{S('Ownership Information')}</div>
               <div className="sec-body">
                 {formData.owners.map((o, i) => (
                   <div key={i} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px', marginBottom: '8px', paddingBottom: '6px', borderBottom: '1px solid #2a4a7a' }}>
                     <div>
-                      <label>নাম</label>
+                      <label>Name</label>
                       <input name={`owner_${i}_name`} value={o.name} onChange={handleChange} />
                     </div>
                     <div>
-                      <label>মোবাইল</label>
+                      <label>Mobile</label>
                       <input name={`owner_${i}_mobile`} value={o.mobile} onChange={handleChange} />
                     </div>
                     <div style={{ gridColumn: '1 / -1' }}>
-                      <label>মন্তব্য</label>
+                      <label>Comment</label>
                       <input name={`owner_${i}_comment`} value={o.comment} onChange={handleChange} />
                     </div>
                   </div>
@@ -712,9 +712,9 @@ const PartnerOnboardingForm = () => {
 
             {/* Partner type */}
             <div className="sec">
-              <div className="sec-title">{S('পার্টনারের ধরন')}</div>
+              <div className="sec-title">{S('Partner Type')}</div>
               <div className="sec-body">
-                <label>পার্টনারের ধরন নির্বাচন করুন</label>
+                <label>Select Partner Type</label>
                 <select name="partnerType" value={formData.partnerType} onChange={handleChange}>
                   <option value="mac">MAC Partner</option>
                   <option value="distribution">Distribution Partner</option>
@@ -741,25 +741,25 @@ const PartnerOnboardingForm = () => {
             {/* MAC / Channel-specific (conditional) */}
             {(isMac || isChannel) && (
               <div className="sec" style={{ borderLeft: '3px solid #22d3ee' }}>
-                <div className="sec-title" style={{ color: '#22d3ee' }}>{S(isMac ? 'MAC Partner-এর জন্য' : 'Channel Partner-এর জন্য')}</div>
+                <div className="sec-title" style={{ color: '#22d3ee' }}>{S(isMac ? 'For MAC Partner' : 'For Channel Partner')}</div>
                 <div className="sec-body">
                   <div className="chk-row">
                     <input type="checkbox" name="macSoftwarePortal" checked={formData.macSoftwarePortal} onChange={handleChange} />
-                    <span>Software Portal প্রদান</span>
+                    <span>Provide Software Portal</span>
                   </div>
                   <div className="chk-row">
                     <input type="checkbox" name="macLoginCredential" checked={formData.macLoginCredential} onChange={handleChange} />
-                    <span>Login Credential হস্তান্তর</span>
+                    <span>Transfer Login Credentials</span>
                   </div>
                   <div className="chk-row">
                     <input type="checkbox" name="macPaymentGateway" checked={formData.macPaymentGateway} onChange={handleChange} />
-                    <span>Payment Gateway ব্যবহার</span>
+                    <span>Use Payment Gateway</span>
                   </div>
                   <label>Payment Method</label>
                   <select name="macPaymentMethod" value={formData.macPaymentMethod} onChange={handleChange}>
                     <option value="gateway">Payment Gateway</option>
-                    <option value="monthly">মাসিক বিল (১৫ তারিখের মধ্যে)</option>
-                    <option value="extended">২০/২৫ তারিখে (শর্তসাপেক্ষে)</option>
+                    <option value="monthly">Monthly Bill (by the 15th)</option>
+                    <option value="extended">20th/25th (conditional)</option>
                   </select>
                   {formData.macPaymentMethod === 'extended' && (
                     <>
@@ -773,7 +773,7 @@ const PartnerOnboardingForm = () => {
                   <label>Security Cheque</label>
                   <div className="chk-row">
                     <input type="checkbox" name="macSecurityCheque" checked={formData.macSecurityCheque} onChange={handleChange} />
-                    <span>Security Cheque গ্রহণ করা হয়েছে</span>
+                    <span>Security Cheque Received</span>
                   </div>
                   {formData.macSecurityCheque && (
                     <>
@@ -796,7 +796,7 @@ const PartnerOnboardingForm = () => {
             {/* Distribution-specific (conditional) */}
             {isDist && (
               <div className="sec" style={{ borderLeft: '3px solid #22d3ee' }}>
-                <div className="sec-title" style={{ color: '#22d3ee' }}>{S('Distribution Partner-এর জন্য')}</div>
+                <div className="sec-title" style={{ color: '#22d3ee' }}>{S('For Distribution Partner')}</div>
                 <div className="sec-body">
                   <label style={{ color: '#22d3ee' }}>Distribution Requirement (Mbps)</label>
                   <input name="distIig" value={formData.distIig} onChange={handleChange} placeholder="IIG" />
@@ -806,8 +806,8 @@ const PartnerOnboardingForm = () => {
                   <input name="distCdn" value={formData.distCdn} onChange={handleChange} placeholder="CDN" />
                   <input name="distNttn" value={formData.distNttn} onChange={handleChange} placeholder="NTTN (Mbps)" />
                   <input name="distTotalCapacity" value={formData.distTotalCapacity} onChange={handleChange} placeholder="Total Required Capacity (Mbps)" />
-                  <label style={{ color: '#22d3ee', marginTop: '6px' }}>রেট</label>
-                  <input name="distReqRate" value={formData.distReqRate} onChange={handleChange} placeholder="Distribution Requirement এর রেট" />
+                  <label style={{ color: '#22d3ee', marginTop: '6px' }}>Rate</label>
+                  <input name="distReqRate" value={formData.distReqRate} onChange={handleChange} placeholder="Rate for Distribution Requirement" />
                   <label style={{ color: '#22d3ee', marginTop: '6px' }}>NTTN Information</label>
                   <input name="distNttnProvider" value={formData.distNttnProvider} onChange={handleChange} placeholder="NTTN Provider Name" />
                   <input name="distNttnLinkId" value={formData.distNttnLinkId} onChange={handleChange} placeholder="Link ID / Circuit ID" />
@@ -836,10 +836,10 @@ const PartnerOnboardingForm = () => {
                     <option value="speednet">Speed Net Bear</option>
                   </select>
                   <input name="distInstallDate" value={formData.distInstallDate} onChange={handleChange} placeholder="Installation Date" />
-                  <label style={{ color: '#22d3ee', marginTop: '6px' }}>Security Cheque (বাধ্যতামূলক)</label>
+                  <label style={{ color: '#22d3ee', marginTop: '6px' }}>Security Cheque (Mandatory)</label>
                   <div className="chk-row">
                     <input type="checkbox" name="distSecurityCheque" checked={formData.distSecurityCheque} onChange={handleChange} />
-                    <span>Security Cheque গ্রহণ করা হয়েছে</span>
+                    <span>Security Cheque Received</span>
                   </div>
                   {formData.distSecurityCheque && (
                     <>
@@ -856,34 +856,34 @@ const PartnerOnboardingForm = () => {
 
             {/* Staff */}
             <div className="sec">
-              <div className="sec-title">{S('পার্টনার কর্মী তথ্য')}</div>
+              <div className="sec-title">{S('Staff Information')}</div>
               <div className="sec-body">
-                <label>মোট কর্মী সংখ্যা</label>
+                <label>Total Staff Count</label>
                 <input name="totalStaff" value={formData.totalStaff} onChange={handleChange} />
-                <label>মোট ID Card ইস্যু</label>
+                <label>Total ID Cards Issued</label>
                 <input name="totalIdCard" value={formData.totalIdCard} onChange={handleChange} />
                 <div className="chk-row">
                   <input type="checkbox" name="staffListCollected" checked={formData.staffListCollected} onChange={handleChange} />
-                  <span>কর্মীদের তালিকা সংগ্রহ করা হয়েছে</span>
+                  <span>Staff list collected</span>
                 </div>
                 <div className="chk-row">
                   <input type="checkbox" name="idCardIssued" checked={formData.idCardIssued} onChange={handleChange} />
-                  <span>প্রয়োজনীয় ID Card ইস্যু করা হয়েছে</span>
+                  <span>Required ID cards issued</span>
                 </div>
                 <div className="chk-row">
                   <input type="checkbox" name="nidCopyCollected" checked={formData.nidCopyCollected} onChange={handleChange} />
-                  <span>কর্মীদের NID-এর কপি সংগ্রহ করা হয়েছে</span>
+                  <span>Staff NID copies collected</span>
                 </div>
                 <div className="chk-row">
                   <input type="checkbox" name="passportPhotoCollected" checked={formData.passportPhotoCollected} onChange={handleChange} />
-                  <span>কর্মীদের Passport Size ছবি সংগ্রহ করা হয়েছে</span>
+                  <span>Staff passport photos collected</span>
                 </div>
-                <label>মন্তব্য</label>
+                <label>Comment</label>
                 <input name="staffComment" value={formData.staffComment} onChange={handleChange} />
 
                 {/* Dynamic staff member list */}
                 <div style={{ marginTop: '8px', borderTop: '1px solid #2a4a7a', paddingTop: '8px' }}>
-                  <label style={{ color: '#a5b4fc' }}>কর্মীদের বিস্তারিত তথ্য</label>
+                  <label style={{ color: '#a5b4fc' }}>Staff Details</label>
                   {formData.staffMembers.map((m, i) => (
                     <div key={i} style={{ position: 'relative', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4px', marginBottom: '8px', paddingBottom: '6px', borderBottom: '1px solid #2a4a7a' }}>
                       {formData.staffMembers.length > 1 && (
@@ -891,26 +891,26 @@ const PartnerOnboardingForm = () => {
                           type="button"
                           onClick={() => setFormData((prev) => ({ ...prev, staffMembers: prev.staffMembers.filter((_, idx) => idx !== i) }))}
                           style={{ position: 'absolute', top: 0, right: 0, background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', fontSize: '11px', padding: '0 2px' }}
-                          title="সরিয়ে দিন"
+                          title="Remove"
                         >
                           <i className="fas fa-times"></i>
                         </button>
                       )}
                       <div>
-                        <label>নাম</label>
-                        <input name={`staffmember_${i}_name`} value={m.name} onChange={handleChange} placeholder="কর্মীর নাম" />
+                        <label>Name</label>
+                        <input name={`staffmember_${i}_name`} value={m.name} onChange={handleChange} placeholder="Employee Name" />
                       </div>
                       <div>
                         <label>NID</label>
-                        <input name={`staffmember_${i}_nid`} value={m.nid} onChange={handleChange} placeholder="NID নম্বর" />
+                        <input name={`staffmember_${i}_nid`} value={m.nid} onChange={handleChange} placeholder="NID Number" />
                       </div>
                       <div>
-                        <label>মোবাইল</label>
-                        <input name={`staffmember_${i}_mobile`} value={m.mobile} onChange={handleChange} placeholder="মোবাইল নম্বর" />
+                        <label>Mobile</label>
+                        <input name={`staffmember_${i}_mobile`} value={m.mobile} onChange={handleChange} placeholder="Mobile Number" />
                       </div>
                       <div>
-                        <label>পদবী</label>
-                        <input name={`staffmember_${i}_designation`} value={m.designation} onChange={handleChange} placeholder="পদবী / পদ" />
+                        <label>Designation</label>
+                        <input name={`staffmember_${i}_designation`} value={m.designation} onChange={handleChange} placeholder="Designation / Position" />
                       </div>
                     </div>
                   ))}
@@ -919,7 +919,7 @@ const PartnerOnboardingForm = () => {
                     onClick={() => setFormData((prev) => ({ ...prev, staffMembers: [...prev.staffMembers, { name: '', nid: '', mobile: '', designation: '' }] }))}
                     style={{ width: '100%', padding: '6px', border: '2px dashed #2a4a7a', borderRadius: '4px', background: 'rgba(99,102,241,0.1)', color: '#a5b4fc', cursor: 'pointer', fontSize: '11px', fontWeight: 600 }}
                   >
-                    <i className="fas fa-plus me-1"></i> আরেকজন কর্মী যোগ করুন
+                    <i className="fas fa-plus me-1"></i> Add Another Staff Member
                   </button>
                 </div>
               </div>
@@ -927,13 +927,13 @@ const PartnerOnboardingForm = () => {
 
             {/* Office/POP */}
             <div className="sec">
-              <div className="sec-title">{S('পার্টনার অফিস / POP ডিক্লারেশন')}</div>
+              <div className="sec-title">{S('Office / POP Declaration')}</div>
               <div className="sec-body">
                 <div className="chk-row">
                   <input type="checkbox" name="popDeclared" checked={formData.popDeclared} onChange={handleChange} />
-                  <span>ডিক্লারেশন সম্পন্ন</span>
+                  <span>Declaration Completed</span>
                 </div>
-                <label>অফিস / POP ঠিকানা</label>
+                <label>Office / POP Address</label>
                 <input name="popAddress" value={formData.popAddress} onChange={handleChange} />
                 <label>POP Type</label>
                 <select name="popType" value={formData.popType} onChange={handleChange}>
@@ -946,34 +946,34 @@ const PartnerOnboardingForm = () => {
 
             {/* Agreement */}
             <div className="sec">
-              <div className="sec-title">{S('চুক্তিপত্র (Agreement)')}</div>
+              <div className="sec-title">{S('Agreement')}</div>
               <div className="sec-body">
                 <div className="chk-row">
                   <input type="checkbox" name="agreementSpeedNet" checked={formData.agreementSpeedNet} onChange={handleChange} />
-                  <span>Speed Net-এর সাথে চুক্তিপত্র</span>
+                  <span>Agreement with Speed Net</span>
                 </div>
                 <div className="chk-row">
                   <input type="checkbox" name="agreementPartner" checked={formData.agreementPartner} onChange={handleChange} />
-                  <span>পার্টনার অফিস/বাড়িওয়ালার সাথে চুক্তিপত্র</span>
+                  <span>Agreement with Partner Office/Landlord</span>
                 </div>
-                <label>মন্তব্য</label>
+                <label>Comment</label>
                 <input name="agreementComment" value={formData.agreementComment} onChange={handleChange} />
                 <label>Agreement Duration (Years)</label>
                 <input name="agreementDuration" value={formData.agreementDuration} onChange={handleChange} />
-                <label>চুক্তি শুরুর তারিখ</label>
+                <label>Agreement Start Date</label>
                 <input name="agreementStartDate" value={formData.agreementStartDate} onChange={handleChange} />
-                <label>চুক্তি Expiry তারিখ</label>
+                <label>Agreement Expiry Date</label>
                 <input name="agreementExpiryDate" value={formData.agreementExpiryDate} onChange={handleChange} />
               </div>
             </div>
 
             {/* Customer history */}
             <div className="sec">
-              <div className="sec-title">{S('কাস্টমার ও পূর্ববর্তী হিস্ট্রি')}</div>
+              <div className="sec-title">{S('Customer & Previous History')}</div>
               <div className="sec-body">
-                <label>বর্তমান মোট কাস্টমার সংখ্যা</label>
+                <label>Current Total Customers</label>
                 <input name="currentCustomers" value={formData.currentCustomers} onChange={handleChange} />
-                <label>পূর্বে যে ISP-এর সাথে যুক্ত ছিল</label>
+                <label>Previously Associated ISP</label>
                 <input name="previousIsp" value={formData.previousIsp} onChange={handleChange} />
                 <label>Previous ISP NOC</label>
                 <select name="previousNoc" value={formData.previousNoc} onChange={handleChange}>
@@ -983,13 +983,13 @@ const PartnerOnboardingForm = () => {
                 </select>
                 <div className="chk-row">
                   <input type="checkbox" name="hasDue" checked={formData.hasDue} onChange={handleChange} />
-                  <span>বকেয়া (Due) আছে</span>
+                  <span>Has Due</span>
                 </div>
                 {formData.hasDue && (
                   <>
-                    <input name="dueAmount" value={formData.dueAmount} onChange={handleChange} placeholder="বকেয়ার পরিমাণ" />
-                    <input name="duePaymentDays" value={formData.duePaymentDays} onChange={handleChange} placeholder="পরিশোধের সময়সীমা (দিন)" />
-                    <input name="duePaymentTerms" value={formData.duePaymentTerms} onChange={handleChange} placeholder="পরিশোধ পদ্ধতি / শর্ত" />
+                    <input name="dueAmount" value={formData.dueAmount} onChange={handleChange} placeholder="Due Amount" />
+                    <input name="duePaymentDays" value={formData.duePaymentDays} onChange={handleChange} placeholder="Payment Deadline (days)" />
+                    <input name="duePaymentTerms" value={formData.duePaymentTerms} onChange={handleChange} placeholder="Payment Method / Terms" />
                   </>
                 )}
               </div>
@@ -997,7 +997,7 @@ const PartnerOnboardingForm = () => {
 
             {/* Extra notes */}
             <div className="sec">
-              <div className="sec-title">{S('অতিরিক্ত তথ্য / বিশেষ নোট')}</div>
+              <div className="sec-title">{S('Additional Information / Notes')}</div>
               <div className="sec-body">
                 <textarea name="extraNotes" value={formData.extraNotes} onChange={handleChange} rows={3} />
               </div>
@@ -1005,15 +1005,15 @@ const PartnerOnboardingForm = () => {
 
             {/* Signatures */}
             <div className="sec">
-              <div className="sec-title">{S('স্বাক্ষর')}</div>
+              <div className="sec-title">{S('Signatures')}</div>
               <div className="sec-body">
-                <label>পার্টনারের নাম</label>
+                <label>Partner Name</label>
                 <input name="partnerSignName" value={formData.partnerSignName} onChange={handleChange} />
-                <label>Speed Net প্রতিনিধির নাম</label>
+                <label>Speed Net Representative Name</label>
                 <input name="speednetSignName" value={formData.speednetSignName} onChange={handleChange} />
-                <label>Speed Net প্রতিনিধির পদবী</label>
+                <label>Speed Net Representative Designation</label>
                 <input name="speednetSignDesignation" value={formData.speednetSignDesignation} onChange={handleChange} />
-                <label>তারিখ</label>
+                <label>Date</label>
                 <input name="signDate" value={formData.signDate} onChange={handleChange} />
               </div>
             </div>
@@ -1025,8 +1025,8 @@ const PartnerOnboardingForm = () => {
                 {formData.approvals.map((a, i) => (
                   <div key={i} style={{ marginBottom: '8px', paddingBottom: '6px', borderBottom: '1px solid #2a4a7a' }}>
                     <div style={{ fontSize: '10px', color: '#a5b4fc', fontWeight: 700, marginBottom: '4px' }}>{a.stage}</div>
-                    <input name={`approval_${i}_name`} value={a.name} onChange={handleChange} placeholder="নাম / পদবি" style={{ marginBottom: '3px' }} />
-                    <input name={`approval_${i}_signDate`} value={a.signDate} onChange={handleChange} placeholder="স্বাক্ষর ও তারিখ" style={{ marginBottom: '3px' }} />
+                    <input name={`approval_${i}_name`} value={a.name} onChange={handleChange} placeholder="Name / Designation" style={{ marginBottom: '3px' }} />
+                    <input name={`approval_${i}_signDate`} value={a.signDate} onChange={handleChange} placeholder="Signature & Date" style={{ marginBottom: '3px' }} />
                     <select name={`approval_${i}_status`} value={a.status} onChange={handleChange}>
                       <option value="pending">Pending</option>
                       <option value="approved">Approved</option>
@@ -1045,15 +1045,15 @@ const PartnerOnboardingForm = () => {
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={() => setShowMyModal(false)}>
           <div style={{ background: '#fff', borderRadius: '12px', width: '92%', maxWidth: '720px', maxHeight: '82vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }} onClick={(e) => e.stopPropagation()}>
             <div className="d-flex justify-content-between align-items-center p-3" style={{ background: '#0d1f3c', color: '#fff' }}>
-              <h6 className="m-0 fw-bold"><i className="fas fa-folder-open me-2"></i>আমার অনবোর্ডিং ফর্মসমূহ</h6>
+              <h6 className="m-0 fw-bold"><i className="fas fa-folder-open me-2"></i>My Onboarding Forms</h6>
               <button className="btn btn-sm btn-outline-light" onClick={() => setShowMyModal(false)}><i className="fas fa-times"></i></button>
             </div>
             <div style={{ overflowY: 'auto', padding: '12px' }}>
               {(!myOnboardings || myOnboardings.length === 0) ? (
-                <p className="text-muted text-center py-4">কোনো সেভ করা অনবোর্ডিং নেই।</p>
+                <p className="text-muted text-center py-4">No saved onboardings found.</p>
               ) : (
                 <table className="table table-hover table-sm mb-0" style={{ fontSize: '12px' }}>
-                  <thead><tr><th>Ref</th><th>নাম</th><th>Type</th><th>Status</th><th>তারিখ</th><th></th></tr></thead>
+                  <thead><tr><th>Ref</th><th>Name</th><th>Type</th><th>Status</th><th>Date</th><th></th></tr></thead>
                   <tbody>
                     {myOnboardings.map((row) => (
                       <tr key={row.id}>
@@ -1061,9 +1061,9 @@ const PartnerOnboardingForm = () => {
                         <td>{row.partner_name}</td>
                         <td>{row.partner_type}</td>
                         <td><span className={`badge ${row.status === 'converted' ? 'bg-success' : row.status === 'approved' ? 'bg-primary' : row.status === 'rejected' ? 'bg-danger' : 'bg-secondary'}`}>{row.status}</span></td>
-                        <td title={row.onboarding_date ? `অনবোর্ডিং: ${new Date(row.onboarding_date).toLocaleDateString('bn-BD')} | সেভ: ${row.created_at ? new Date(row.created_at).toLocaleDateString('bn-BD') : '-'}` : ''}>{row.onboarding_date ? new Date(row.onboarding_date).toLocaleDateString('bn-BD') : (row.created_at ? new Date(row.created_at).toLocaleDateString('bn-BD') : '-')}</td>
+                        <td title={row.onboarding_date ? `Onboarding: ${new Date(row.onboarding_date).toLocaleDateString('en-GB')} | Saved: ${row.created_at ? new Date(row.created_at).toLocaleDateString('en-GB') : '-'}` : ''}>{row.onboarding_date ? new Date(row.onboarding_date).toLocaleDateString('en-GB') : (row.created_at ? new Date(row.created_at).toLocaleDateString('en-GB') : '-')}</td>
                         <td className="d-flex gap-1">
-                          <button className="btn btn-sm btn-outline-primary py-0" onClick={() => handleLoadOne(row.id)}><i className="fas fa-edit"></i> লোড</button>
+                          <button className="btn btn-sm btn-outline-primary py-0" onClick={() => handleLoadOne(row.id)}><i className="fas fa-edit"></i> Load</button>
                           {row.reseller_id && (
                             <Link to={`/reseller-profile/${row.reseller_id}`} className="btn btn-sm btn-outline-success py-0" onClick={() => setShowMyModal(false)}>
                               <i className="fas fa-external-link-alt"></i>
