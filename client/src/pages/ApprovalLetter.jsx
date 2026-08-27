@@ -4,6 +4,7 @@ import apiClient from '../config/axiosConfig';
 import moment from 'moment';
 import html2canvas from 'html2canvas';
 import BrandLogo from '../components/BrandLogo';
+import { notify } from '../utils/notify';
 import '../styles/AdminDashboard.css';
 
 const ApprovalLetter = () => {
@@ -56,7 +57,7 @@ const ApprovalLetter = () => {
       link.click();
     } catch (error) {
       console.error("Image generation failed:", error);
-      alert("ইমেজ ডাউনলোড করতে সমস্যা হয়েছে।");
+      notify.error("ইমেজ ডাউনলোড করতে সমস্যা হয়েছে।");
     } finally {
       setDownloading(false);
     }
