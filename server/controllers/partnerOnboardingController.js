@@ -44,6 +44,72 @@ const toDbPartnerType = (val) => {
   return 'channel_partner';
 };
 
+// S1: helper to create reseller directly from onboarding formData (same logic as convertToReseller, but without approved guard)
+// Used inside createOnboarding transaction — auto-creates reseller when status != 'draft'
+const createResellerForOnboarding = async (client, formData, onboardingRow) => {
+  const resellerName = String(formData.partnerName || formData.partner_name || onboardingRow.partner_name || '').trim();
+  if (!resellerName) throw new Error('Partner name missing for reseller creation');
+  let finalUserId = String(formData.partnerUserId || formData.user_id || onboardingRow.reseller_code || '').trim();
+  if (!finalUserId) {
+    finalUserId = resellerName.toLowerCase().replace(/[^a-z0-9]/g,'') + '_' + Math.floor(1000+Math.random()*9000);
+  }
+  const dup = await client.query('SELECT id FROM resellers WHERE user_id=$1 LIMIT 1', [finalUserId]);
+  if (dup.rows.length) {
+    const err = new Error('Reseller code already exists: '+finalUserId);
+    err.code = 'DUPLICATE_RESSELLER';
+    err.reseller_id = dup.rows[0].id;
+    throw err;
+  }
+  const companyName = String(formData.partnerName || formData.company_name || resellerName).trim();
+  const contactNo = String(formData.contactNumber || formData.contact_number || onboardingRow.contact_number || '').trim() || finalUserId;
+  const popLocation = String(formData.address || formData.popAddress || onboardingRow.address || '').trim() || null;
+  const partnerTypeDb = toDbPartnerType(formData.partnerType || formData.partner_type || onboardingRow.partner_type);
+  const onboardingDate = parseDateDDMMYYYY(formData.onboardingDate || formData.onboarding_date) || onboardingRow.onboarding_date || new Date().toISOString().slice(0,10);
+  const latitude = formData.latitude ? String(formData.latitude).trim() : null;
+  const longitude = formData.longitude ? String(formData.longitude).trim() : null;
+  const parseNum = (v) => parseFloat(String(v||'').replace(/[^0-9.]/g,'')) || 0;
+  const iig = parseNum(formData.distIig);
+  const ggc = parseNum(formData.distGgc);
+  const fna = parseNum(formData.distFna);
+  const bdix = parseNum(formData.distBdix);
+  const cdnBw = parseNum(formData.distCdn);
+  const nttnCap = parseNum(formData.distNttnCapacity || formData.distTotalCapacity || formData.distNttn);
+  const nttnLink = String(formData.distNttnLinkId || formData.distNttnProvider || '').trim() || null;
+  const nttnType = String(formData.distNttnType || '').trim() || null;
+  const passwordRaw = String(formData.contactNumber || contactNo || finalUserId).trim();
+  const hashed = await bcrypt.hash(passwordRaw, 10);
+  // Create with status='inactive' (pending approval) — will become 'active' on Management Approval
+  let newResellerId = null;
+  try {
+    const ins = await client.query(
+      `INSERT INTO resellers (user_id, reseller_name, company_name, pop_location, contact_no, iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, nttn_capacity, nttn_link, nttn_type, latitude, longitude, partner_type, password, joining_date, created_at, last_activity_date, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::date,NOW(),NOW(),'inactive') RETURNING id`,
+      [finalUserId, resellerName, companyName, popLocation, contactNo, iig, bdix, ggc, fna, cdnBw, nttnCap, nttnLink, nttnType, latitude, longitude, partnerTypeDb, hashed, onboardingDate]
+    );
+    newResellerId = ins.rows[0].id;
+  } catch (e) {
+    const ins2 = await client.query(
+      `INSERT INTO resellers (user_id, reseller_name, company_name, pop_location, contact_no, partner_type, password, created_at, last_activity_date, status)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,NOW(),NOW(),'inactive') RETURNING id`,
+      [finalUserId, resellerName, companyName, popLocation, contactNo, partnerTypeDb, hashed]
+    );
+    newResellerId = ins2.rows[0].id;
+    try { await client.query(`UPDATE resellers SET iig_bw=$1, bdix_bw=$2, ggc_bw=$3, fna_bw=$4, cdn_bw=$5, nttn_capacity=$6 WHERE id=$7`, [iig,bdix,ggc,fna,cdnBw,nttnCap,newResellerId]); } catch(_){}
+  }
+  const owners = Array.isArray(formData.owners) ? formData.owners : [];
+  for (let i=0;i<owners.length;i++) {
+    const pName = String(owners[i]?.name || '').trim();
+    const pPhone = String(owners[i]?.mobile || '').trim();
+    if (pName || pPhone) {
+      try { await client.query(`INSERT INTO reseller_partners (reseller_id, partner_name, contact_no, sort_order) VALUES ($1,$2,$3,$4)`, [newResellerId, pName||resellerName, pPhone||contactNo, i]); } catch(e){}
+    }
+  }
+  if (!owners.length || !owners.some(o=> (o.name||'').trim())) {
+    try { await client.query(`INSERT INTO reseller_partners (reseller_id, partner_name, contact_no, sort_order) VALUES ($1,$2,$3,0)`, [newResellerId, resellerName, contactNo]); } catch(e){}
+  }
+  return { id: newResellerId, code: finalUserId };
+};
+
 const parseDateDDMMYYYY = (str) => {
   if (!str) return null;
   const s = String(str).trim();
@@ -223,16 +289,35 @@ const createOnboarding = async (req, res) => {
         JSON.stringify(formData), submittedBy
       ]
     );
-    const row = insert.rows[0];
+    let row = insert.rows[0];
 
     // Sync approvals
     const approvals = buildApprovalsFromForm(formData);
     await syncApprovals(client, row.id, approvals);
 
+    // S1: auto-create reseller when not draft (simple flow) — draft keeps no reseller, submitted+ creates inactive pending
+    let autoReseller = null;
+    if (finalStatus !== 'draft' && !resellerId) {
+      try {
+        autoReseller = await createResellerForOnboarding(client, formData, row);
+        await client.query('UPDATE partner_onboardings SET reseller_id=$1, reseller_code=$2 WHERE id=$3', [autoReseller.id, autoReseller.code, row.id]);
+        row.reseller_id = autoReseller.id;
+        row.reseller_code = autoReseller.code;
+      } catch (e) {
+        if (e.code === 'DUPLICATE_RESSELLER') {
+          await client.query('ROLLBACK');
+          if (req.file) try { fs.unlinkSync(req.file.path); } catch(_){}
+          return res.status(409).json({ message: e.message, reseller_id: e.reseller_id });
+        }
+        throw e;
+      }
+    }
+
     await client.query('COMMIT');
     // Fetch approvals for response
     const approvRows = await pool.query('SELECT * FROM partner_onboarding_approvals WHERE onboarding_id=$1 ORDER BY id ASC', [row.id]);
-    res.status(201).json({ ...row, approvals: approvRows.rows });
+    const respRow = autoReseller ? { ...row, reseller_id: autoReseller.id, reseller_code: autoReseller.code } : row;
+    res.status(201).json({ ...respRow, approvals: approvRows.rows, reseller_created: !!autoReseller, reseller_id: autoReseller?.id || row.reseller_id, reseller_code: autoReseller?.code || row.reseller_code });
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('[partnerOnboarding] create error:', err.message);
@@ -376,6 +461,24 @@ const updateOnboarding = async (req, res) => {
     if (mergedForm.approvals && Array.isArray(mergedForm.approvals)) {
       await syncApprovals(client, parseInt(id,10), mergedForm.approvals);
     }
+    // S1: if was draft with no reseller and now submitted/approved via update, auto-create reseller
+    const desiredStatusForAuto = String(mergedForm.status || req.body.status || '').toLowerCase();
+    if (!row.reseller_id && ['submitted','verified','approved'].includes(desiredStatusForAuto)) {
+      try {
+        const auto = await createResellerForOnboarding(client, mergedForm, { ...row, ...updated.rows[0] });
+        await client.query('UPDATE partner_onboardings SET reseller_id=$1, reseller_code=$2, status=$3 WHERE id=$4', [auto.id, auto.code, desiredStatusForAuto, parseInt(id,10)]);
+        updated.rows[0].reseller_id = auto.id;
+        updated.rows[0].reseller_code = auto.code;
+        updated.rows[0].status = desiredStatusForAuto;
+      } catch (e) {
+        if (e.code === 'DUPLICATE_RESSELLER') {
+          await client.query('ROLLBACK');
+          if (req.file) try { fs.unlinkSync(req.file.path); } catch(_){}
+          return res.status(409).json({ message: e.message, reseller_id: e.reseller_id });
+        }
+        throw e;
+      }
+    }
     await client.query('COMMIT');
     // Align: if linked reseller exists and still draft/submitted, sync key fields to resellers (onboarding -> reseller)
     if (String(req.query.sync_to_reseller || 'true').toLowerCase() !== 'false' && row.reseller_id && ['draft','submitted','verified'].includes(String(row.status).toLowerCase())) {
@@ -465,7 +568,27 @@ const updateStatus = async (req, res) => {
         );
       } catch(e){ console.warn('approval stage update warn:', e.message); }
     }
-    res.json(upd.rows[0]);
+    // S1: sync reseller status with approval — approved -> active, rejected -> suspended
+    try {
+      if (row.reseller_id) {
+        if (target === 'approved') {
+          await pool.query(`UPDATE resellers SET status='active' WHERE id=$1`, [row.reseller_id]);
+        } else if (target === 'rejected') {
+          await pool.query(`UPDATE resellers SET status='suspended' WHERE id=$1`, [row.reseller_id]);
+        } else if (target === 'verified' && String(row.status).toLowerCase() === 'draft') {
+          // keep pending as inactive, no change
+        }
+      }
+    } catch(e){ console.warn('[reseller status sync] warn', e.message); }
+    // Include reseller status in response for UI badge
+    let resp = upd.rows[0];
+    if (row.reseller_id) {
+      try {
+        const rs = await pool.query('SELECT status FROM resellers WHERE id=$1', [row.reseller_id]);
+        if (rs.rows.length) resp = { ...resp, reseller_status: rs.rows[0].status };
+      } catch(_){}
+    }
+    res.json(resp);
   } catch (err) {
     console.error('[partnerOnboarding] status error:', err.message);
     res.status(500).json({ message: 'Failed to update status' });
@@ -473,6 +596,7 @@ const updateStatus = async (req, res) => {
 };
 
 const convertToReseller = async (req, res) => {
+  // S1: kept for backward-compat but now auto-create happens on save; this just links existing onboarding if somehow not yet linked
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -480,79 +604,22 @@ const convertToReseller = async (req, res) => {
     const existing = await client.query('SELECT * FROM partner_onboardings WHERE id=$1 FOR UPDATE', [parseInt(id,10)]);
     if (!existing.rows.length) { await client.query('ROLLBACK'); return res.status(404).json({ message: 'Not found' }); }
     const row = existing.rows[0];
+    if (row.reseller_id) { await client.query('ROLLBACK'); return res.json({ success: true, reseller_id: row.reseller_id, reseller_code: row.reseller_code, message: 'Already linked' }); }
     if (String(row.status).toLowerCase() === 'converted') { await client.query('ROLLBACK'); return res.status(400).json({ message: 'Already converted', reseller_id: row.reseller_id }); }
-    if (row.reseller_id) { await client.query('ROLLBACK'); return res.status(400).json({ message: 'Already linked to reseller '+row.reseller_id }); }
-    // Require approved before convert (unless super admin)
-    const isSuper = String(req.user?.role || '').toLowerCase().includes('super admin');
-    if (String(row.status).toLowerCase() !== 'approved' && !isSuper) {
-      await client.query('ROLLBACK');
-      return res.status(400).json({ message: 'Onboarding must be approved before conversion' });
-    }
     const fd = row.form_data || {};
-    const resellerName = String(fd.partnerName || fd.partner_name || row.partner_name).trim();
-    if (!resellerName) { await client.query('ROLLBACK'); return res.status(400).json({ message: 'Partner name missing' }); }
-    // Check duplicate reseller_code
-    let finalUserId = String(fd.partnerUserId || fd.user_id || row.reseller_code || '').trim();
-    if (!finalUserId) {
-      finalUserId = resellerName.toLowerCase().replace(/[^a-z0-9]/g,'') + '_' + Math.floor(1000+Math.random()*9000);
-    }
-    const dup = await client.query('SELECT id FROM resellers WHERE user_id=$1 LIMIT 1', [finalUserId]);
-    if (dup.rows.length) { await client.query('ROLLBACK'); return res.status(409).json({ message: 'Reseller code already exists: '+finalUserId, reseller_id: dup.rows[0].id }); }
-
-    const companyName = String(fd.partnerName || fd.company_name || resellerName).trim();
-    const contactNo = String(fd.contactNumber || fd.contact_number || row.contact_number || '').trim() || finalUserId;
-    const popLocation = String(fd.address || fd.popAddress || row.address || '').trim() || null;
-    const partnerTypeDb = toDbPartnerType(fd.partnerType || fd.partner_type || row.partner_type);
-    const onboardingDate = parseDateDDMMYYYY(fd.onboardingDate || fd.onboarding_date) || row.onboarding_date || new Date().toISOString().slice(0,10);
-    const latitude = fd.latitude ? String(fd.latitude).trim() : null;
-    const longitude = fd.longitude ? String(fd.longitude).trim() : null;
-    // Bandwidth from distribution fields (if present)
-    const parseNum = (v) => parseFloat(String(v||'').replace(/[^0-9.]/g,'')) || 0;
-    const iig = parseNum(fd.distIig);
-    const ggc = parseNum(fd.distGgc);
-    const fna = parseNum(fd.distFna);
-    const bdix = parseNum(fd.distBdix);
-    const cdnBw = parseNum(fd.distCdn);
-    const nttnCap = parseNum(fd.distNttnCapacity || fd.distTotalCapacity || fd.distNttn);
-    const nttnLink = String(fd.distNttnLinkId || fd.distNttnProvider || '').trim() || null;
-    const nttnType = String(fd.distNttnType || '').trim() || null;
-    const passwordRaw = String(fd.contactNumber || contactNo || finalUserId).trim();
-    const hashed = await bcrypt.hash(passwordRaw, 10);
-
-    // Determine columns availability (simplified: try full insert, fallback)
-    let newResellerId = null;
-    // Try with joining_date, partner_type, password, created_at
+    // Use shared helper (creates inactive, will be activated via approval)
+    let newReseller;
     try {
-      const ins = await client.query(
-        `INSERT INTO resellers (user_id, reseller_name, company_name, pop_location, contact_no, iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, nttn_capacity, nttn_link, nttn_type, latitude, longitude, partner_type, password, joining_date, created_at, last_activity_date, status)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18::date,NOW(),NOW(),'active') RETURNING id`,
-        [finalUserId, resellerName, companyName, popLocation, contactNo, iig, bdix, ggc, fna, cdnBw, nttnCap, nttnLink, nttnType, latitude, longitude, partnerTypeDb, hashed, onboardingDate]
-      );
-      newResellerId = ins.rows[0].id;
+      newReseller = await createResellerForOnboarding(client, fd, row);
     } catch (e) {
-      // Fallback without some columns if they don't exist (older DB)
-      console.warn('[convert] primary insert failed, fallback:', e.message);
-      const ins2 = await client.query(
-        `INSERT INTO resellers (user_id, reseller_name, company_name, pop_location, contact_no, partner_type, password, created_at, last_activity_date, status)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,NOW(),NOW(),'active') RETURNING id`,
-        [finalUserId, resellerName, companyName, popLocation, contactNo, partnerTypeDb, hashed]
-      );
-      newResellerId = ins2.rows[0].id;
-      // Try to update bw columns separately if they exist
-      try { await client.query(`UPDATE resellers SET iig_bw=$1, bdix_bw=$2, ggc_bw=$3, fna_bw=$4, cdn_bw=$5, nttn_capacity=$6 WHERE id=$7`, [iig,bdix,ggc,fna,cdnBw,nttnCap,newResellerId]); } catch(_){}
+      if (e.code === 'DUPLICATE_RESSELLER') { await client.query('ROLLBACK'); return res.status(409).json({ message: e.message, reseller_id: e.reseller_id }); }
+      throw e;
     }
-
-    // reseller_partners from owners
-    const owners = Array.isArray(fd.owners) ? fd.owners : [];
-    for (let i=0;i<owners.length;i++) {
-      const pName = String(owners[i]?.name || '').trim();
-      const pPhone = String(owners[i]?.mobile || '').trim();
-      if (pName || pPhone) {
-        try { await client.query(`INSERT INTO reseller_partners (reseller_id, partner_name, contact_no, sort_order) VALUES ($1,$2,$3,$4)`, [newResellerId, pName||resellerName, pPhone||contactNo, i]); } catch(e){}
-      }
-    }
-    if (!owners.length || !owners.some(o=> (o.name||'').trim())) {
-      try { await client.query(`INSERT INTO reseller_partners (reseller_id, partner_name, contact_no, sort_order) VALUES ($1,$2,$3,0)`, [newResellerId, resellerName, contactNo]); } catch(e){}
+    const newResellerId = newReseller.id;
+    const finalUserId = newReseller.code;
+    // If already approved, mark active immediately (helper creates as inactive)
+    if (String(row.status).toLowerCase() === 'approved') {
+      try { await client.query(`UPDATE resellers SET status='active' WHERE id=$1`, [newResellerId]); } catch(_){}
     }
 
     // Link onboarding -> reseller
