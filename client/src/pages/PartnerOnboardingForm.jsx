@@ -1042,7 +1042,7 @@ const PartnerOnboardingForm = () => {
 
       {/* My Onboardings Modal */}
       {showMyModal && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={() => setShowMyModal(false)}>
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 1050, display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={() => setShowMyModal(false)}>
           <div style={{ background: '#fff', borderRadius: '12px', width: '92%', maxWidth: '720px', maxHeight: '82vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }} onClick={(e) => e.stopPropagation()}>
             <div className="d-flex justify-content-between align-items-center p-3" style={{ background: '#0d1f3c', color: '#fff' }}>
               <h6 className="m-0 fw-bold"><i className="fas fa-folder-open me-2"></i>My Onboarding Forms</h6>
