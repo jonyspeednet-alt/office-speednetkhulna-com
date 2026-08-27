@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { applyBandwidthRequest, getBandwidthRequests, getResellers } from '../services/resellerService';
 import { confirmAction } from '../utils/confirm';
+import { notify } from '../utils/notify';
 
 const bwLabel = (raw) => {
   const s = String(raw || '').toLowerCase();
@@ -156,14 +157,14 @@ const TasksEngineer = () => {
   const applyAll = async (resellerId) => {
     const techNote = (notes[resellerId] || '').trim();
     if (!techNote) {
-      alert('টেকনিক্যাল নোট লিখুন।');
+      notify.error('টেকনিক্যাল নোট লিখুন।');
       return;
     }
 
     const list = tasks.filter((t) => Number(t.reseller_id) === Number(resellerId));
     if (!list.length) return;
 
-    if (!(await confirmAction({ title: 'আপনি কি নিশ্চিত যে এই রিসেলার-এর সব টাস্ক সম্পন্ন হয়েছে?' }))) return;
+    if (!(await confirmAction({ title: 'টাস্কগুলো Apply করবেন?', text: 'আপনি কি নিশ্চিত যে এই রিসেলার-এর সব টাস্ক সম্পন্ন হয়েছে?' }))) return;
 
     setBusy(`all-${resellerId}`);
     try {
@@ -171,9 +172,10 @@ const TasksEngineer = () => {
         await applyBandwidthRequest(t.id, { note: techNote });
       }
       await load();
+      notify.success('টাস্কগুলো সফলভাবে Apply করা হয়েছে');
     } catch (e) {
       const msg = e?.response?.data?.message || e.message || 'কাজটি সম্পন্ন করা সম্ভব হয়নি';
-      alert(msg);
+      notify.error(msg);
     } finally {
       setBusy('');
     }

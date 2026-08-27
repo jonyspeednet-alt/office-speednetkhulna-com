@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import html2canvas from 'html2canvas';
 import { getMonthlySummary, updateMonthlySummaryPayDate } from '../services/resellerService';
+import { notify } from '../utils/notify';
 import '../styles/MonthlySummary.css';
 
 const money = (value) => Number(value || 0).toLocaleString('en-US', {
@@ -136,8 +137,9 @@ const MonthlySummary = () => {
           ? { ...item, next_pay_date: value || null }
           : item
       )));
+      notify.success('তারিখ আপডেট সফল হয়েছে');
     } catch {
-      alert('তারিখ আপডেট করতে সমস্যা হয়েছে');
+      notify.error('তারিখ আপডেট করতে সমস্যা হয়েছে');
     }
   };
 
@@ -176,7 +178,7 @@ const MonthlySummary = () => {
       link.click();
     } catch (err) {
       console.error('[MonthlySummary] snapshot failed', err);
-      alert('Snapshot নিতে সমস্যা হয়েছে');
+      notify.error('Snapshot নিতে সমস্যা হয়েছে');
     } finally {
       setSnapshotLoading(false);
     }

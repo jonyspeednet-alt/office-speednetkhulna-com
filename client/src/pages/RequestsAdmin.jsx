@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getBandwidthRequests, reviewBandwidthRequest } from '../services/resellerService';
 import { confirmAction } from '../utils/confirm';
+import { notify } from '../utils/notify';
 
 const rateKeyByType = { IIG: 'rate_iig', BDIX: 'rate_bdix', GGC: 'rate_ggc', FNA: 'rate_fna', CDN: 'rate_cdn', OTHER: 'rate_bcdn', BCDN: 'rate_bcdn', NTTN: 'rate_nttn' };
 const filterMeta = {
@@ -39,8 +40,12 @@ const RequestsAdmin = () => {
   const [statusFilter, setStatusFilter] = useState('pending');
 
   const load = async () => {
-    const data = await getBandwidthRequests(statusFilter);
-    setRows(Array.isArray(data) ? data : []);
+    try {
+      const data = await getBandwidthRequests(statusFilter);
+      setRows(Array.isArray(data) ? data : []);
+    } catch (err) {
+      notify.error(err?.response?.data?.message || err?.message || 'Bandwidth requests লোড ব্যর্থ');
+    }
   };
 
   useEffect(() => {
@@ -72,10 +77,16 @@ const RequestsAdmin = () => {
   }, [rows, groups]);
 
   const singleAction = async (id, status) => {
+    const titleMap = { approved: 'এই রিকোয়েস্ট Approve করবেন?', rejected: 'এই রিকোয়েস্ট Reject করবেন?', pending: 'এই রিকোয়েস্ট আবার Pending করবেন?' };
+    const title = titleMap[status] || 'নিশ্চিত করুন';
+    if (!(await confirmAction({ title, danger: status === 'rejected' }))) return;
     setBusyKey(`${id}-${status}`);
     try {
       await reviewBandwidthRequest(id, status);
+      notify.success(status === 'approved' ? 'Approve সফল' : status === 'rejected' ? 'Reject সফল' : 'Pending করা হয়েছে');
       await load();
+    } catch (err) {
+      notify.error(err?.response?.data?.message || err?.message || 'Action ব্যর্থ');
     } finally {
       setBusyKey('');
     }
@@ -93,7 +104,10 @@ const RequestsAdmin = () => {
     setBusyKey(`batch-${resellerId}-${status}`);
     try {
       for (const item of list) await reviewBandwidthRequest(item.id, status);
+      notify.success(`${list.length}টি রিকোয়েস্ট ${status === 'approved' ? 'Approve' : status === 'rejected' ? 'Reject' : 'Pending'} সফল`);
       await load();
+    } catch (err) {
+      notify.error(err?.response?.data?.message || err?.message || 'Batch action ব্যর্থ');
     } finally {
       setBusyKey('');
     }
