@@ -15,8 +15,8 @@ import Swal from 'sweetalert2';
 export async function confirmAction({
   title,
   text = '',
-  confirmText = 'হ্যাঁ',
-  cancelText = 'বাতিল',
+  confirmText = 'Yes',
+  cancelText = 'Cancel',
   danger = false,
   icon = 'warning',
 } = {}) {
@@ -31,6 +31,11 @@ export async function confirmAction({
     focusCancel: danger,
     confirmButtonColor: danger ? '#ef4444' : '#2563eb',
     cancelButtonColor: '#94a3b8',
+    heightAuto: false,
+    didOpen: () => {
+      const c = document.querySelector('.swal2-container');
+      if (c) c.style.zIndex = '10000';
+    },
   });
   return result.isConfirmed;
 }
