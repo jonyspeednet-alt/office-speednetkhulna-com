@@ -76,15 +76,19 @@ const getDashboard = async (req, res) => {
       whereClause = `WHERE office_name = $1`;
     }
 
-    const [counts, overdueRes, categories, technicians] = await Promise.all([
+    const [counts, overdueRes, responseTimeRes, categories, technicians] = await Promise.all([
       pool.query(`SELECT status, COUNT(*)::int AS count FROM support_tickets ${whereClause} GROUP BY status`, params),
       pool.query(`SELECT COUNT(*)::int AS overdue FROM support_tickets ${whereClause ? whereClause + ' AND' : 'WHERE'} due_at < NOW() AND status NOT IN ('closed','cancelled')`, params),
+      pool.query(`SELECT COALESCE(ROUND(AVG(EXTRACT(EPOCH FROM (first_response_at - created_at))))::int, 0) AS seconds FROM support_tickets ${whereClause ? whereClause + ' AND' : 'WHERE'} first_response_at IS NOT NULL`, params),
       pool.query(`SELECT id, name, name_bn, default_priority FROM support_categories WHERE is_active=TRUE ORDER BY sort_order, name`),
       pool.query(`SELECT id, full_name, name, phone FROM users WHERE is_active=TRUE ORDER BY full_name, name LIMIT 50`)
     ]);
 
+    const statusCounts = Object.fromEntries(counts.rows.map((r) => [r.status, r.count]));
     return success(res, {
-      counts: Object.fromEntries(counts.rows.map((r) => [r.status, r.count])),
+      counts: statusCounts,
+      totalTickets: Object.values(statusCounts).reduce((total, count) => total + Number(count || 0), 0),
+      avgResponseSeconds: Number(responseTimeRes.rows[0].seconds || 0),
       overdue: overdueRes.rows[0].overdue,
       categories: categories.rows,
       technicians: technicians.rows
@@ -256,4 +260,3 @@ module.exports = {
   saveVerificationCall, getSmsTemplates, createSmsTemplate, deleteSmsTemplate, sendSmsPortal,
   syncMikrotik, getSyncRuns 
 };
-
