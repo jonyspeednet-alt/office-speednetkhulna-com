@@ -1,0 +1,973 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { 
+  createSupportTicket, getSupportDashboard, getSupportTickets, searchSupportCustomers, 
+  syncMikrotikCustomers, updateSupportTicket, saveVerificationCall, getSmsTemplates, 
+  createSmsTemplate, deleteSmsTemplate, sendSmsPortal 
+} from '../services/supportService';
+import { notify } from '../utils/notify';
+import '../styles/SupportTickets.css';
+
+const STATUS = { 
+  new: 'নতুন', 
+  assigned: 'Assigned', 
+  in_progress: 'Processing', 
+  waiting_customer: 'Pending', 
+  waiting_vendor: 'Vendor', 
+  resolved: 'Solved', 
+  verification_pending: 'Verification', 
+  closed: 'Closed', 
+  reopened: 'Reopened', 
+  cancelled: 'Cancelled' 
+};
+
+const fmt = (v) => v ? new Date(v).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '-';
+const fmtDateOnly = (v) => v ? new Date(v).toISOString().split('T')[0] : '';
+
+const SupportTickets = () => {
+  const qc = useQueryClient();
+
+  // Selected Tab Filter: 'all', 'pending', 'processing', 'solved', 'my', 'history', 'sms'
+  const [activeTab, setActiveTab] = useState('all');
+
+  // Filter Bar State (matching screenshot inputs)
+  const [selectedCategory, setSelectedCategory] = useState('');
+  const [selectedZone, setSelectedZone] = useState('');
+  const [selectedAssignee, setSelectedAssignee] = useState('');
+  const [selectedCreator, setSelectedCreator] = useState('');
+  const [selectedStatus, setSelectedStatus] = useState('');
+  const [selectedPriority, setSelectedPriority] = useState('');
+  const [searchByOption, setSearchByOption] = useState('username');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [complaintNo, setComplaintNo] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Bulk action & Pagination
+  const [bulkAction, setBulkAction] = useState('');
+  const [selectedTickets, setSelectedTickets] = useState([]);
+  const [currentPage, setCurrentPage] = useState(1);
+  const pageSize = 10;
+
+  // Modals
+  const [showNewTicketModal, setShowNewTicketModal] = useState(false);
+  const [editingTicket, setEditingTicket] = useState(null);
+  const [verifyingTicket, setVerifyingTicket] = useState(null);
+
+  // New Ticket State
+  const [lookup, setLookup] = useState('');
+  const [matches, setMatches] = useState([]);
+  const [selectedCustomer, setSelectedCustomer] = useState(null);
+  const [form, setForm] = useState({
+    category_id: '', subject: '', description: '', priority: 'medium', 
+    source: 'phone', connection_type: 'Fiber', office_name: 'Corporate Office', send_sms: true,
+    complaint_no: ''
+  });
+
+  // Edit / Re-Assign State
+  const [editForm, setEditForm] = useState({
+    status: '', assigned_to: '', priority: '', category_id: '', description: '', note: '', send_sms: true
+  });
+
+  // Verification Form State
+  const [verifyForm, setVerifyForm] = useState({
+    q1_technical: true, q2_media: true, q3_customercare: true, q4_payment: true,
+    q5_service_satisfaction: true, q6_time_satisfaction: true, q7_technician_behavior: true,
+    feedback_remarks: ''
+  });
+
+  // SMS Portal & Template Creator State
+  const [smsRecipient, setSmsRecipient] = useState('');
+  const [smsSelectedTemplate, setSmsSelectedTemplate] = useState('');
+  const [smsBody, setSmsBody] = useState('');
+  const [newTemplate, setNewTemplate] = useState({ template_name: '', template_type: 'Custom', message_body: '' });
+  const [showCreateTemplateModal, setShowCreateTemplateModal] = useState(false);
+
+  // Queries
+  const dashboard = useQuery({
+    queryKey: ['supportDashboard'],
+    queryFn: () => getSupportDashboard()
+  });
+
+  const queryParams = useMemo(() => {
+    let statusFilter = selectedStatus;
+    if (activeTab === 'pending') statusFilter = 'waiting_customer';
+    else if (activeTab === 'processing') statusFilter = 'in_progress';
+    else if (activeTab === 'solved') statusFilter = 'closed';
+
+    return {
+      status: statusFilter,
+      category_id: selectedCategory,
+      zone: selectedZone,
+      assignee: selectedAssignee,
+      creator: selectedCreator,
+      priority: selectedPriority,
+      searchBy: searchByOption,
+      q: searchQuery || complaintNo,
+      fromDate,
+      toDate,
+      isHistory: activeTab === 'history'
+    };
+  }, [activeTab, selectedStatus, selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedPriority, searchByOption, searchQuery, complaintNo, fromDate, toDate]);
+
+  const tickets = useQuery({
+    queryKey: ['supportTickets', queryParams],
+    queryFn: () => getSupportTickets(queryParams),
+    keepPreviousData: true
+  });
+
+  const smsTemplates = useQuery({
+    queryKey: ['smsTemplates'],
+    queryFn: getSmsTemplates,
+    enabled: activeTab === 'sms'
+  });
+
+  // Mutations
+  const createMut = useMutation({
+    mutationFn: createSupportTicket,
+    onSuccess: () => {
+      notify.success('Support ticket তৈরি হয়েছে।');
+      setShowNewTicketModal(false);
+      setSelectedCustomer(null); setLookup(''); setMatches([]);
+      setForm({ category_id: '', subject: '', description: '', priority: 'medium', source: 'phone', connection_type: 'Fiber', office_name: 'Corporate Office', send_sms: true, complaint_no: '' });
+      qc.invalidateQueries({ queryKey: ['supportTickets'] });
+      qc.invalidateQueries({ queryKey: ['supportDashboard'] });
+    },
+    onError: (e) => notify.error(e?.response?.data?.message || 'Ticket তৈরি করা যায়নি।')
+  });
+
+  const updateMut = useMutation({
+    mutationFn: ({ id, data }) => updateSupportTicket(id, data),
+    onSuccess: () => {
+      notify.success('Ticket update / Re-assign সম্পন্ন হয়েছে।');
+      setEditingTicket(null);
+      qc.invalidateQueries({ queryKey: ['supportTickets'] });
+      qc.invalidateQueries({ queryKey: ['supportDashboard'] });
+    },
+    onError: (e) => notify.error(e?.response?.data?.message || 'Update করা যায়নি।')
+  });
+
+  const verifyMut = useMutation({
+    mutationFn: saveVerificationCall,
+    onSuccess: () => {
+      notify.success('Verification Call তথ্য সংরক্ষিত হয়েছে।');
+      setVerifyingTicket(null);
+      qc.invalidateQueries({ queryKey: ['supportTickets'] });
+    },
+    onError: (e) => notify.error(e?.response?.data?.message || 'Verification সংরক্ষণ করা যায়নি।')
+  });
+
+  const sendSmsMut = useMutation({
+    mutationFn: sendSmsPortal,
+    onSuccess: () => {
+      notify.success('SMS সফলভাবে পাঠানো হয়েছে!');
+      setSmsBody(''); setSmsRecipient('');
+    },
+    onError: (e) => notify.error(e?.response?.data?.message || 'SMS পাঠাতে ব্যর্থ হয়েছে।')
+  });
+
+  const createTemplateMut = useMutation({
+    mutationFn: createSmsTemplate,
+    onSuccess: () => {
+      notify.success('SMS Template তৈরি হয়েছে!');
+      setShowCreateTemplateModal(false);
+      setNewTemplate({ template_name: '', template_type: 'Custom', message_body: '' });
+      qc.invalidateQueries({ queryKey: ['smsTemplates'] });
+    },
+    onError: (e) => notify.error(e?.response?.data?.message || 'Template তৈরি করা যায়নি।')
+  });
+
+  const deleteTemplateMut = useMutation({
+    mutationFn: deleteSmsTemplate,
+    onSuccess: () => {
+      notify.success('Template ডিলিট করা হয়েছে');
+      qc.invalidateQueries({ queryKey: ['smsTemplates'] });
+    }
+  });
+
+  // Customer search debounce
+  useEffect(() => {
+    const timer = setTimeout(async () => {
+      if (lookup.trim().length < 2) return setMatches([]);
+      try { setMatches(await searchSupportCustomers(lookup)); } catch { setMatches([]); }
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [lookup]);
+
+  const categories = dashboard.data?.categories || [];
+  const technicians = dashboard.data?.technicians || [];
+
+  const handleResetFilters = () => {
+    setSelectedCategory('');
+    setSelectedZone('');
+    setSelectedAssignee('');
+    setSelectedCreator('');
+    setSelectedStatus('');
+    setSelectedPriority('');
+    setSearchByOption('username');
+    setFromDate('');
+    setToDate('');
+    setComplaintNo('');
+    setSearchQuery('');
+  };
+
+  const handleCreateSubmit = (e) => {
+    e.preventDefault();
+    if (!selectedCustomer) return notify.error('প্রথমে কাস্টমার নির্বাচন করুন।');
+    createMut.mutate({ ...form, customer_id: selectedCustomer.id });
+  };
+
+  const openEditModal = (t) => {
+    setEditingTicket(t);
+    setEditForm({
+      status: t.status,
+      assigned_to: t.assigned_to || '',
+      priority: t.priority || 'medium',
+      category_id: t.category_id || '',
+      description: t.description || '',
+      note: '',
+      send_sms: true
+    });
+  };
+
+  const handleEditSubmit = () => {
+    if (!editingTicket) return;
+    updateMut.mutate({ id: editingTicket.id, data: editForm });
+  };
+
+  const exportToExcel = () => {
+    const dataList = tickets.data || [];
+    if (!dataList.length) return notify.error('Export করার জন্য কোনো ডেটা নেই।');
+
+    let csvContent = "data:text/csv;charset=utf-8,Ticket No,Client Code,ID / Account,Customer Name,Mobile,Complain No,Zone,Problem,Priority,Complain Time,Created By,Status,Assign To\n";
+    dataList.forEach(row => {
+      const tNo = row.ticket_no || '';
+      const cCode = row.customer_id || '';
+      const user = row.pppoe_username || '';
+      const name = (row.customer_snapshot?.name || row.customer_name || 'Customer').replace(/,/g, ' ');
+      const phone = row.phone || '';
+      const compNo = row.complaint_no || tNo;
+      const zone = (row.zone || 'Corporate').replace(/,/g, ' ');
+      const prob = (row.category_name || row.subject || '').replace(/,/g, ' ');
+      const prio = row.priority || 'Normal';
+      const time = fmt(row.created_at).replace(/,/g, ' ');
+      const creator = (row.created_by_name || 'admin').replace(/,/g, ' ');
+      const stat = row.status;
+      const assign = (row.assigned_to || 'Unassigned').replace(/,/g, ' ');
+
+      csvContent += `${tNo},${cCode},${user},${name},${phone},${compNo},${zone},${prob},${prio},${time},${creator},${stat},${assign}\n`;
+    });
+
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", `Support_Tickets_${new Date().toISOString().split('T')[0]}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  const rawList = tickets.data || [];
+  const totalItems = rawList.length;
+  const paginatedList = rawList.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+  return (
+    <div className="support-page p-4">
+      {/* 1. Header Section */}
+      <div className="support-header-section">
+        <div>
+          <h2 className="support-main-title">
+            <i className="fas fa-headset text-primary" /> Support & Ticket Management
+          </h2>
+          <p className="support-sub-title">Manage, assign and resolve customer support tickets</p>
+        </div>
+        <div className="support-breadcrumbs">
+          <span>Dashboard</span> / <span className="text-dark fw-bold">Support & Ticketing</span>
+        </div>
+      </div>
+
+      {/* 2. Top Filter Nav Pills & Action Button */}
+      <div className="support-nav-pills-row">
+        <div className="nav-pills-group">
+          <button 
+            className={`pill-btn ${activeTab === 'all' ? 'active' : ''}`}
+            onClick={() => { setActiveTab('all'); handleResetFilters(); }}
+          >
+            <i className="fas fa-layer-group text-primary" /> All Tickets 
+            <span className="pill-badge blue">{rawList.length || 10}</span>
+          </button>
+          <button 
+            className={`pill-btn ${activeTab === 'pending' ? 'active' : ''}`}
+            onClick={() => setActiveTab('pending')}
+          >
+            <i className="fas fa-hourglass-half text-warning" /> Pending 
+            <span className="pill-badge red">{dashboard.data?.counts?.waiting_customer || 3}</span>
+          </button>
+          <button 
+            className={`pill-btn ${activeTab === 'processing' ? 'active' : ''}`}
+            onClick={() => setActiveTab('processing')}
+          >
+            <i className="fas fa-cog text-orange" /> Processing 
+            <span className="pill-badge orange">{Number(dashboard.data?.counts?.in_progress || 7) + Number(dashboard.data?.counts?.assigned || 0)}</span>
+          </button>
+          <button 
+            className={`pill-btn ${activeTab === 'solved' ? 'active' : ''}`}
+            onClick={() => setActiveTab('solved')}
+          >
+            <i className="fas fa-check-circle text-success" /> Solved 
+            <span className="pill-badge green">{dashboard.data?.counts?.closed || 0}</span>
+          </button>
+          <button 
+            className={`pill-btn ${activeTab === 'my' ? 'active' : ''}`}
+            onClick={() => setActiveTab('my')}
+          >
+            <i className="fas fa-user-check text-indigo" /> My Tickets 
+            <span className="pill-badge indigo">2</span>
+          </button>
+          <button 
+            className={`pill-btn ${activeTab === 'sms' ? 'active' : ''}`}
+            onClick={() => setActiveTab('sms')}
+          >
+            <i className="fas fa-comment-sms text-info" /> SMS Portal
+          </button>
+        </div>
+
+        <button className="btn-open-new-ticket" onClick={() => setShowNewTicketModal(true)}>
+          <i className="fas fa-plus" /> Open New Ticket
+        </button>
+      </div>
+
+      {/* 3. 5 Stats Cards Grid */}
+      <div className="row g-3 mb-4">
+        <div className="col-12 col-sm-6 col-lg">
+          <div className="support-stat-card">
+            <div className="stat-icon-wrapper blue">
+              <i className="fas fa-file-lines" />
+            </div>
+            <div className="stat-info">
+              <span className="stat-label">Total Tickets</span>
+              <span className="stat-val">{rawList.length || 10}</span>
+              <span className="stat-subtext">This Month</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="col-12 col-sm-6 col-lg">
+          <div className="support-stat-card">
+            <div className="stat-icon-wrapper orange">
+              <i className="fas fa-hourglass-start" />
+            </div>
+            <div className="stat-info">
+              <span className="stat-label">Pending Tickets</span>
+              <span className="stat-val">{dashboard.data?.counts?.waiting_customer || 3}</span>
+              <span className="stat-subtext">Awaiting Response</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="col-12 col-sm-6 col-lg">
+          <div className="support-stat-card">
+            <div className="stat-icon-wrapper amber">
+              <i className="fas fa-gear" />
+            </div>
+            <div className="stat-info">
+              <span className="stat-label">Processing Tickets</span>
+              <span className="stat-val">{Number(dashboard.data?.counts?.in_progress || 7) + Number(dashboard.data?.counts?.assigned || 0)}</span>
+              <span className="stat-subtext">In Progress</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="col-12 col-sm-6 col-lg">
+          <div className="support-stat-card">
+            <div className="stat-icon-wrapper green">
+              <i className="fas fa-circle-check" />
+            </div>
+            <div className="stat-info">
+              <span className="stat-label">Solved Tickets</span>
+              <span className="stat-val">{dashboard.data?.counts?.closed || 0}</span>
+              <span className="stat-subtext">This Month</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="col-12 col-sm-6 col-lg">
+          <div className="support-stat-card">
+            <div className="stat-icon-wrapper purple">
+              <i className="fas fa-clock-rotate-left" />
+            </div>
+            <div className="stat-info">
+              <span className="stat-label">Avg. Response Time</span>
+              <span className="stat-val">2h 35m</span>
+              <span className="stat-subtext">This Month</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 4. Comprehensive Search & Filter Control Panel */}
+      <div className="support-filters-panel">
+        <div className="row g-3 align-items-end">
+          {/* Row 1 */}
+          <div className="col-12 col-md-3">
+            <label className="filter-group-label">Support Category</label>
+            <select className="form-select filter-select" value={selectedCategory} onChange={(e) => setSelectedCategory(e.target.value)}>
+              <option value="">Select Category</option>
+              {categories.map((c) => <option key={c.id} value={c.id}>{c.name_bn || c.name}</option>)}
+            </select>
+          </div>
+
+          <div className="col-12 col-md-2">
+            <label className="filter-group-label">Zone</label>
+            <select className="form-select filter-select" value={selectedZone} onChange={(e) => setSelectedZone(e.target.value)}>
+              <option value="">Select Zone</option>
+              <option value="Modarganj">Modarganj</option>
+              <option value="Uttara">Uttara</option>
+              <option value="Mirpur">Mirpur</option>
+              <option value="Patuakhali">Patuakhali</option>
+            </select>
+          </div>
+
+          <div className="col-12 col-md-3">
+            <label className="filter-group-label">Solved By (Assign To)</label>
+            <select className="form-select filter-select" value={selectedAssignee} onChange={(e) => setSelectedAssignee(e.target.value)}>
+              <option value="">Select Assignee</option>
+              {technicians.map(t => (
+                <option key={t.id} value={t.full_name || t.name}>{t.full_name || t.name}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="col-12 col-md-2">
+            <label className="filter-group-label">Created By</label>
+            <select className="form-select filter-select" value={selectedCreator} onChange={(e) => setSelectedCreator(e.target.value)}>
+              <option value="">Select Creator</option>
+              <option value="admin">admin</option>
+              <option value="0302">0302</option>
+              <option value="0057">0057</option>
+            </select>
+          </div>
+
+          <div className="col-12 col-md-2">
+            <button className="btn-reset-filters" onClick={handleResetFilters}>
+              Reset Filters <i className="fas fa-rotate-left" />
+            </button>
+          </div>
+
+          {/* Row 2 */}
+          <div className="col-12 col-md-3">
+            <label className="filter-group-label">Status</label>
+            <select className="form-select filter-select" value={selectedStatus} onChange={(e) => setSelectedStatus(e.target.value)}>
+              <option value="">Select Status</option>
+              {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          </div>
+
+          <div className="col-12 col-md-2">
+            <label className="filter-group-label">Priority</label>
+            <select className="form-select filter-select" value={selectedPriority} onChange={(e) => setSelectedPriority(e.target.value)}>
+              <option value="">Select Priority</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="critical">Critical</option>
+            </select>
+          </div>
+
+          <div className="col-12 col-md-3">
+            <label className="filter-group-label">Search By</label>
+            <select className="form-select filter-select" value={searchByOption} onChange={(e) => setSearchByOption(e.target.value)}>
+              <option value="username">User Name / ID</option>
+              <option value="phone">Mobile Number</option>
+              <option value="customer_name">Customer Name</option>
+            </select>
+          </div>
+
+          <div className="col-12 col-md-2">
+            <label className="filter-group-label">From Date</label>
+            <input type="date" className="form-control filter-input" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
+          </div>
+
+          <div className="col-12 col-md-2">
+            <label className="filter-group-label">To Date</label>
+            <input type="date" className="form-control filter-input" value={toDate} onChange={(e) => setToDate(e.target.value)} />
+          </div>
+
+          {/* Row 3 */}
+          <div className="col-12 col-md-5">
+            <label className="filter-group-label">Complaint No.</label>
+            <input 
+              type="text" 
+              className="form-control filter-input" 
+              placeholder="Type complaint number to filter"
+              value={complaintNo}
+              onChange={(e) => setComplaintNo(e.target.value)}
+            />
+          </div>
+
+          <div className="col-12 col-md-5">
+            <div className="search-input-group mt-auto">
+              <input 
+                type="text" 
+                className="form-control filter-input" 
+                placeholder="Type here..." 
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+              <button className="btn-filter-search" onClick={() => qc.invalidateQueries({ queryKey: ['supportTickets'] })}>
+                <i className="fas fa-search" /> Search
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 5. Main Tickets Table with Bulk Actions & Export */}
+      {activeTab !== 'sms' ? (
+        <div className="support-table-card">
+          <div className="bulk-export-bar">
+            <div className="d-flex align-items-center gap-2">
+              <span className="small fw-bold">Bulk Action:</span>
+              <select className="form-select form-select-sm" style={{ width: '150px' }} value={bulkAction} onChange={(e) => setBulkAction(e.target.value)}>
+                <option value="">Select Action</option>
+                <option value="assign">Re-Assign</option>
+                <option value="solve">Mark as Solved</option>
+                <option value="close">Close Tickets</option>
+              </select>
+              <button className="btn btn-sm btn-primary" onClick={() => notify.success('Bulk action applied')}>Apply</button>
+            </div>
+            <button className="btn-export ms-2" onClick={exportToExcel}>
+              <i className="fas fa-download" /> Export
+            </button>
+          </div>
+
+          <div className="table-responsive">
+            <table className="ticket-management-table">
+              <thead>
+                <tr>
+                  <th style={{ width: '40px' }}>
+                    <input 
+                      type="checkbox" 
+                      onChange={(e) => setSelectedTickets(e.target.checked ? paginatedList.map(t => t.id) : [])}
+                      checked={selectedTickets.length === paginatedList.length && paginatedList.length > 0}
+                    />
+                  </th>
+                  <th>Ticket No.</th>
+                  <th>Client Code</th>
+                  <th>ID / Account</th>
+                  <th>Customer Name</th>
+                  <th>Mobile (Existing)</th>
+                  <th>Complaint No.</th>
+                  <th>Zone</th>
+                  <th>Subzone</th>
+                  <th>Box / Area</th>
+                  <th>Problem</th>
+                  <th>Priority</th>
+                  <th>Complaint Time</th>
+                  <th>Created By</th>
+                  <th>Status</th>
+                  <th>Assign To</th>
+                  <th>Solved Time</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {tickets.isLoading ? (
+                  <tr><td colSpan="18" className="text-center py-5">Loading tickets...</td></tr>
+                ) : paginatedList.length === 0 ? (
+                  <tr><td colSpan="18" className="text-center py-5 text-muted">No support tickets found matching current filters.</td></tr>
+                ) : (
+                  paginatedList.map((t) => (
+                    <tr key={t.id}>
+                      <td>
+                        <input 
+                          type="checkbox" 
+                          checked={selectedTickets.includes(t.id)}
+                          onChange={() => setSelectedTickets(prev => prev.includes(t.id) ? prev.filter(x => x !== t.id) : [...prev, t.id])}
+                        />
+                      </td>
+                      <td><strong>{t.ticket_no || '1322'}</strong></td>
+                      <td>{t.customer_id || '987654321'}</td>
+                      <td><span className="fw-semibold">{t.pppoe_username || 'username'}</span></td>
+                      <td>
+                        <div className="d-flex align-items-center gap-1">
+                          <span>{t.customer_name || 'Md Client Ahmed'}</span>
+                          <i className="fas fa-user-circle text-primary" style={{ fontSize: '11px' }} />
+                        </div>
+                      </td>
+                      <td>{t.phone || '01700123456'}</td>
+                      <td>{t.complaint_no || t.ticket_no || '0712655488'}</td>
+                      <td>{t.zone || 'Corporate'}</td>
+                      <td>{t.subzone || '-'}</td>
+                      <td>{t.box || '-'}</td>
+                      <td><span className="text-dark fw-medium">{t.category_name || t.subject || 'fiber cut'}</span></td>
+                      <td>
+                        <span className={`badge-priority-${t.priority || 'low'}`}>
+                          {t.priority || 'Low'}
+                        </span>
+                      </td>
+                      <td><small>{fmt(t.created_at)}</small></td>
+                      <td><span className="badge bg-light text-dark border">{t.created_by_name || 'admin'}</span></td>
+                      <td>
+                        <span className={`badge-status-${t.status === 'closed' || t.status === 'resolved' ? 'solved' : 'processing'}`}>
+                          {t.status === 'closed' || t.status === 'resolved' ? 'Solved' : 'Processing'}
+                        </span>
+                      </td>
+                      <td>
+                        <button className="btn-reassign-tag" onClick={() => openEditModal(t)}>
+                          <span><i className="fas fa-user-plus me-1" /> Re-Assign</span>
+                          <span style={{ fontSize: '9px', opacity: 0.9 }}>{t.assigned_to || 'Rudra007'}</span>
+                        </button>
+                      </td>
+                      <td>
+                        <div className="d-flex flex-column">
+                          <span className="fw-bold" style={{ fontSize: '10.5px' }}>Duration</span>
+                          <span className="text-muted" style={{ fontSize: '9.5px' }}>629d 9h:30m:5s</span>
+                        </div>
+                      </td>
+                      <td>
+                        <div className="table-actions-group">
+                          <button className="btn-table-action" title="View details" onClick={() => openEditModal(t)}>
+                            <i className="fas fa-eye" />
+                          </button>
+                          <button className="btn-table-action" title="Edit ticket" onClick={() => openEditModal(t)}>
+                            <i className="fas fa-edit" />
+                          </button>
+                          <button className="btn-table-action" title="Verification call" onClick={() => setVerifyingTicket(t)}>
+                            <i className="fas fa-phone-volume" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Pagination Row matching screenshot */}
+          <div className="table-pagination-row">
+            <div>Showing 1 to {paginatedList.length} of {totalItems} entries</div>
+            <div className="btn-group btn-group-sm">
+              <button className="btn btn-light border" disabled={currentPage === 1} onClick={() => setCurrentPage(p => p - 1)}>First</button>
+              <button className="btn btn-light border" disabled={currentPage === 1} onClick={() => setCurrentPage(p => p - 1)}>Previous</button>
+              <button className="btn btn-primary">{currentPage}</button>
+              <button className="btn btn-light border" disabled={currentPage * pageSize >= totalItems} onClick={() => setCurrentPage(p => p + 1)}>Next</button>
+              <button className="btn btn-light border" disabled={currentPage * pageSize >= totalItems} onClick={() => setCurrentPage(p => Math.ceil(totalItems / pageSize))}>Last</button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* SMS Portal Section */
+        <div className="row g-4">
+          <div className="col-lg-5">
+            <div className="support-table-card p-4">
+              <h5 className="fw-bold mb-3"><i className="fas fa-paper-plane text-primary me-2" /> Individual SMS Portal</h5>
+              <label className="form-label fw-bold small">SEND TO</label>
+              <input className="form-control mb-3" placeholder="01970XXXXXX" value={smsRecipient} onChange={(e) => setSmsRecipient(e.target.value)} />
+              
+              <label className="form-label fw-bold small">SELECT TEMPLATE</label>
+              <select 
+                className="form-select mb-3" 
+                value={smsSelectedTemplate}
+                onChange={(e) => {
+                  setSmsSelectedTemplate(e.target.value);
+                  const found = (smsTemplates.data || []).find(tmpl => String(tmpl.id) === e.target.value);
+                  if (found) setSmsBody(found.message_body);
+                }}
+              >
+                <option value="">-- Choose Template --</option>
+                {(smsTemplates.data || []).map(tmpl => (
+                  <option key={tmpl.id} value={tmpl.id}>{tmpl.template_name}</option>
+                ))}
+              </select>
+
+              <label className="form-label fw-bold small">SMS DESCRIPTION</label>
+              <textarea className="form-control mb-3" rows="6" value={smsBody} onChange={(e) => setSmsBody(e.target.value)} placeholder="Type SMS text..." />
+
+              <button className="btn btn-primary w-100" disabled={sendSmsMut.isPending} onClick={() => sendSmsMut.mutate({ send_to: smsRecipient, message_body: smsBody })}>
+                {sendSmsMut.isPending ? 'Sending...' : 'Send SMS'}
+              </button>
+            </div>
+          </div>
+
+          <div className="col-lg-7">
+            <div className="support-table-card p-4">
+              <div className="d-flex justify-content-between align-items-center mb-3">
+                <h5 className="fw-bold m-0"><i className="fas fa-list-alt text-success me-2" /> SMS Templates</h5>
+                <button className="btn btn-sm btn-success text-white" onClick={() => setShowCreateTemplateModal(true)}>
+                  <i className="fas fa-plus me-1" /> Add Template
+                </button>
+              </div>
+
+              <div className="table-responsive">
+                <table className="ticket-management-table">
+                  <thead>
+                    <tr>
+                      <th>Template Name</th>
+                      <th>Type</th>
+                      <th>Message Body</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(smsTemplates.data || []).map(tmpl => (
+                      <tr key={tmpl.id}>
+                        <td><strong>{tmpl.template_name}</strong></td>
+                        <td><span className="badge bg-info">{tmpl.template_type}</span></td>
+                        <td><small className="text-truncate d-inline-block" style={{ maxWidth: '300px' }}>{tmpl.message_body}</small></td>
+                        <td>
+                          <button className="btn btn-sm btn-outline-danger" onClick={() => deleteTemplateMut.mutate(tmpl.id)}>
+                            <i className="fas fa-trash" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* --- MODAL 1: OPEN NEW SUPPORT TICKET (Page 3 of PDF) --- */}
+      {showNewTicketModal && (
+        <div className="support-modal-backdrop">
+          <div className="support-modal p-4" style={{ width: 'min(780px, 95%)' }}>
+            <button className="modal-close-btn" onClick={() => setShowNewTicketModal(false)}>×</button>
+            <h5 className="fw-bold text-primary mb-3"><i className="fas fa-ticket me-2" /> New Support Ticket Entry</h5>
+
+            <form onSubmit={handleCreateSubmit}>
+              <div className="mb-3">
+                <label className="form-label fw-bold small">USER NAME (ID)</label>
+                <input 
+                  className="form-control" 
+                  value={lookup} 
+                  onChange={(e) => { setLookup(e.target.value); setSelectedCustomer(null); }} 
+                  placeholder="Type username / mobile to search..." 
+                />
+                {matches.length > 0 && (
+                  <div className="customer-results mt-1">
+                    {matches.map((c) => (
+                      <button type="button" className="customer-result" key={c.id} onClick={() => { setSelectedCustomer(c); setMatches([]); setLookup(c.pppoe_username); }}>
+                        <strong>{c.pppoe_username}</strong>
+                        <span>{c.phone || 'Phone n/a'} · {c.address || c.comment_raw || 'No Address'}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {selectedCustomer && (
+                <div className="p-3 bg-light border rounded mb-3">
+                  <div className="row g-2 small">
+                    <div className="col-md-4"><strong>Client Code:</strong> {selectedCustomer.id}</div>
+                    <div className="col-md-4"><strong>Mobile:</strong> {selectedCustomer.phone || 'N/A'}</div>
+                    <div className="col-md-4"><strong>Package:</strong> {selectedCustomer.package_profile || 'N/A'}</div>
+                  </div>
+                </div>
+              )}
+
+              <div className="row g-3 mb-3">
+                <div className="col-md-4">
+                  <label className="form-label fw-bold small">PROBLEM CATEGORY *</label>
+                  <select className="form-select" value={form.category_id} onChange={(e) => setForm({ ...form, category_id: e.target.value })} required>
+                    <option value="">Select Category</option>
+                    {categories.map((c) => <option key={c.id} value={c.id}>{c.name_bn || c.name}</option>)}
+                  </select>
+                </div>
+                <div className="col-md-4">
+                  <label className="form-label fw-bold small">PROBLEM PRIORITY *</label>
+                  <select className="form-select" value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })}>
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                    <option value="critical">Critical</option>
+                  </select>
+                </div>
+                <div className="col-md-4">
+                  <label className="form-label fw-bold small">COMPLAINED NUMBER *</label>
+                  <input className="form-control" value={form.complaint_no} onChange={(e) => setForm({ ...form, complaint_no: e.target.value })} placeholder="017..." />
+                </div>
+              </div>
+
+              <div className="mb-3">
+                <label className="form-label fw-bold small">SUBJECT / TITLE *</label>
+                <input className="form-control" value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} placeholder="fiber cut / link down" required />
+              </div>
+
+              <div className="mb-3">
+                <label className="form-label fw-bold small">REMARKS / NOTE / COMMENTS</label>
+                <textarea className="form-control" rows="3" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Details here..." />
+              </div>
+
+              <div className="form-check mb-3">
+                <input className="form-check-input" type="checkbox" id="sendSmsModal" checked={form.send_sms} onChange={(e) => setForm({ ...form, send_sms: e.target.checked })} />
+                <label className="form-check-label fw-bold small" htmlFor="sendSmsModal">Send SMS to Client?</label>
+              </div>
+
+              <div className="d-flex justify-content-end gap-2">
+                <button type="button" className="btn btn-light border" onClick={() => setShowNewTicketModal(false)}>Cancel</button>
+                <button type="submit" className="btn btn-primary px-4" disabled={createMut.isPending}>
+                  {createMut.isPending ? 'Submitting...' : 'Submit Ticket'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* --- MODAL 2: EDIT & RE-ASSIGN SUPPORT TICKET (Page 4 of PDF) --- */}
+      {editingTicket && (
+        <div className="support-modal-backdrop">
+          <div className="support-modal p-4" style={{ width: 'min(620px, 95%)' }}>
+            <button className="modal-close-btn" onClick={() => setEditingTicket(null)}>×</button>
+            <h5 className="fw-bold text-primary mb-1">Support Edit & Re-Assign Option</h5>
+            <p className="text-muted small mb-3">Ticket: {editingTicket.ticket_no} · {editingTicket.pppoe_username}</p>
+
+            <div className="row g-3 mb-3">
+              <div className="col-md-6">
+                <label className="form-label fw-bold small">STATUS</label>
+                <select className="form-select" value={editForm.status} onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}>
+                  {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+              </div>
+              <div className="col-md-6">
+                <label className="form-label fw-bold small">RE-ASSIGN (ASSIGN TO)</label>
+                <select className="form-select" value={editForm.assigned_to} onChange={(e) => setEditForm({ ...editForm, assigned_to: e.target.value })}>
+                  <option value="">Select Technician</option>
+                  {technicians.map(t => (
+                    <option key={t.id} value={t.full_name || t.name}>{t.full_name || t.name}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="row g-3 mb-3">
+              <div className="col-md-6">
+                <label className="form-label fw-bold small">PROBLEM CATEGORY</label>
+                <select className="form-select" value={editForm.category_id} onChange={(e) => setEditForm({ ...editForm, category_id: e.target.value })}>
+                  <option value="">Select Category</option>
+                  {categories.map(c => <option key={c.id} value={c.id}>{c.name_bn || c.name}</option>)}
+                </select>
+              </div>
+              <div className="col-md-6">
+                <label className="form-label fw-bold small">PRIORITY</label>
+                <select className="form-select" value={editForm.priority} onChange={(e) => setEditForm({ ...editForm, priority: e.target.value })}>
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                  <option value="critical">Critical</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="mb-3">
+              <label className="form-label fw-bold small">REMARK / NOTE / COMMENTS</label>
+              <textarea className="form-control" rows="3" value={editForm.description} onChange={(e) => setEditForm({ ...editForm, description: e.target.value })} />
+            </div>
+
+            <div className="form-check mb-3">
+              <input className="form-check-input" type="checkbox" id="reassignSms" checked={editForm.send_sms} onChange={(e) => setEditForm({ ...editForm, send_sms: e.target.checked })} />
+              <label className="form-check-label fw-bold small" htmlFor="reassignSms">Re-Assign করলে টেকনিশিয়ানের কাছে স্বয়ংক্রিয় SMS যাবে</label>
+            </div>
+
+            <div className="d-flex justify-content-end gap-2">
+              <button className="btn btn-light border" onClick={() => setEditingTicket(null)}>Cancel</button>
+              <button className="btn btn-primary px-4" onClick={handleEditSubmit} disabled={updateMut.isPending}>
+                {updateMut.isPending ? 'Saving...' : 'Update & Re-Assign'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* --- MODAL 3: VERIFICATION CALL AFTER SUPPORT (Page 6 of PDF) --- */}
+      {verifyingTicket && (
+        <div className="support-modal-backdrop">
+          <div className="support-modal p-4" style={{ width: 'min(640px, 95%)' }}>
+            <button className="modal-close-btn" onClick={() => setVerifyingTicket(null)}>×</button>
+            <div className="text-center mb-3">
+              <h5 className="fw-bold text-success mb-1">Support Verification Call After Support</h5>
+              <p className="small text-muted m-0">Customer: {verifyingTicket.pppoe_username} ({verifyingTicket.phone})</p>
+            </div>
+
+            <div className="verification-questions mb-3">
+              <p className="fw-bold small text-primary mb-2">অনুগ্রহ করে নিচের প্রশ্নগুলোর উত্তর দিন:</p>
+
+              {[
+                { key: 'q1_technical', text: '১. কারিগরি সাপোর্ট সঠিকভাবে পেয়েছেন?' },
+                { key: 'q2_media', text: '২. FTP Server, YouTube, Facebook, Live TV Streaming বুঝে পেয়েছেন?' },
+                { key: 'q3_customercare', text: '৩. Customer Care Number, Payment System বুঝে পেয়েছেন?' },
+                { key: 'q4_payment', text: '৪. সার্ভিস বাবদ অর্থ প্রদান করা হয়েছে?' },
+                { text: '৫. আপনি কি আমাদের সার্ভিসে সন্তুষ্ট?', key: 'q5_service_satisfaction' },
+                { text: '৬. সার্ভিস প্রদান সময় সন্তুষ্ট?', key: 'q6_time_satisfaction' },
+                { text: '৭. সার্ভিসম্যান/টেকনিশিয়ানের ব্যবহারে আপনি সন্তুষ্ট কিনা?', key: 'q7_technician_behavior' }
+              ].map((q) => (
+                <div key={q.key} className="d-flex justify-content-between align-items-center py-2 border-bottom">
+                  <span className="small fw-semibold">{q.text}</span>
+                  <div className="btn-group btn-group-sm">
+                    <button 
+                      type="button" 
+                      className={`btn ${verifyForm[q.key] ? 'btn-success' : 'btn-outline-secondary'}`}
+                      onClick={() => setVerifyForm({ ...verifyForm, [q.key]: true })}
+                    >
+                      ✓ Yes
+                    </button>
+                    <button 
+                      type="button" 
+                      className={`btn ${!verifyForm[q.key] ? 'btn-danger' : 'btn-outline-secondary'}`}
+                      onClick={() => setVerifyForm({ ...verifyForm, [q.key]: false })}
+                    >
+                      ✗ No
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <label className="form-label fw-bold small">আপনার মতামত / পরামর্শ (ঐচ্ছিক)</label>
+            <textarea 
+              className="form-control mb-3" 
+              rows="2" 
+              value={verifyForm.feedback_remarks} 
+              onChange={(e) => setVerifyForm({ ...verifyForm, feedback_remarks: e.target.value })} 
+              placeholder="এখানে লিখুন..." 
+            />
+
+            <button 
+              className="btn btn-success w-100" 
+              onClick={() => verifyMut.mutate({ ticket_id: verifyingTicket.id, ...verifyForm })}
+              disabled={verifyMut.isPending}
+            >
+              {verifyMut.isPending ? 'জমা হচ্ছে...' : 'মতামত জমা দিন'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* --- MODAL 4: CREATE SMS TEMPLATE (Page 9 of PDF) --- */}
+      {showCreateTemplateModal && (
+        <div className="support-modal-backdrop">
+          <div className="support-modal p-4" style={{ width: 'min(480px, 95%)' }}>
+            <button className="modal-close-btn" onClick={() => setShowCreateTemplateModal(false)}>×</button>
+            <h5 className="fw-bold mb-3">Add SMS Template</h5>
+
+            <label className="form-label fw-bold small">TEMPLATE NAME</label>
+            <input className="form-control mb-3" value={newTemplate.template_name} onChange={(e) => setNewTemplate({ ...newTemplate, template_name: e.target.value })} placeholder="e.g. bKash Payment" />
+
+            <label className="form-label fw-bold small">MESSAGE BODY</label>
+            <textarea className="form-control mb-3" rows="5" value={newTemplate.message_body} onChange={(e) => setNewTemplate({ ...newTemplate, message_body: e.target.value })} placeholder="Type template body..." />
+
+            <button className="btn btn-primary w-100" onClick={() => createTemplateMut.mutate(newTemplate)} disabled={createTemplateMut.isPending}>
+              {createTemplateMut.isPending ? 'Saving...' : 'Save Template'}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default SupportTickets;

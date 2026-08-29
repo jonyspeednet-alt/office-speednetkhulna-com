@@ -34,6 +34,7 @@ export const protectedRouteConfig = [
   { path: '/asset-management', key: 'AssetManagementV2' },
   { path: '/internet-registration/free-ids', key: 'FreeInternetIds' },
   { path: '/internet-registration', key: 'InternetRegistration' },
+  { path: '/support', key: 'SupportTickets' },
   { path: '/create-po', key: 'CreatePO' },
   { path: '/view-pos', key: 'ViewPOs' },
   { path: '/partner-report', key: 'PartnerReport' },

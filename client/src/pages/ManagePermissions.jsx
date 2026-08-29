@@ -45,6 +45,7 @@ const permissionGroups = {
     "p_add_reseller",
     "p_noc_view",
   ],
+  support: ["p_support_view", "p_support_create", "p_support_update", "p_support_assign", "p_support_mikrotik_sync"],
   assets: ["p_assets_view", "p_assets_manage"],
   officeWork: ["p_office_work"],
   system: [
@@ -66,6 +67,7 @@ const GROUP_ICONS = {
   leave_management: "fa-calendar-check",
   system: "fa-cog",
   reseller_management: "fa-network-wired",
+  support: "fa-headset",
   procurement: "fa-boxes-stacked",
   work_tracker: "fa-briefcase",
   asset: "fa-layer-group",
@@ -80,6 +82,7 @@ const groupTitle = (g) => {
   if (g === "system") return t("managePermissions.system");
   if (g === "reseller_management")
     return t("managePermissions.resellerManagement");
+  if (g === "support") return "Support Ticket";
   if (g === "procurement") return t("managePermissions.procurement");
   if (g === "work_tracker") return t("managePermissions.workTracker");
   if (g === "asset") return t("managePermissions.asset");
