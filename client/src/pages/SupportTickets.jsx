@@ -8,6 +8,15 @@ import {
 import { notify } from '../utils/notify';
 import '../styles/SupportTickets.css';
 
+const DEFAULT_CATEGORIES = [
+  { id: 1, name: 'internet_down', name_bn: 'ইন্টারনেট সংযোগ নেই (Fiber Cut / Link Down)' },
+  { id: 2, name: 'slow_speed', name_bn: 'ইন্টারনেট স্লো (Slow Speed)' },
+  { id: 3, name: 'router_onu', name_bn: 'রাউটার / ONU সমস্যা (ONU Loss / Router Issue)' },
+  { id: 4, name: 'billing', name_bn: 'বিলিং সমস্যা (Billing / Due)' },
+  { id: 5, name: 'relocation', name_bn: 'সংযোগ স্থানান্তর (Re-connect / Shift)' },
+  { id: 6, name: 'other', name_bn: 'অন্যান্য (Others)' }
+];
+
 const STATUS = { 
   new: 'নতুন', 
   assigned: 'Assigned', 
@@ -20,6 +29,7 @@ const STATUS = {
   reopened: 'Reopened', 
   cancelled: 'Cancelled' 
 };
+
 
 const fmt = (v) => v ? new Date(v).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '-';
 const fmtDateOnly = (v) => v ? new Date(v).toISOString().split('T')[0] : '';
@@ -194,8 +204,23 @@ const SupportTickets = () => {
     return () => clearTimeout(timer);
   }, [lookup]);
 
-  const categories = dashboard.data?.categories || [];
+  const categories = (dashboard.data?.categories && dashboard.data.categories.length > 0) 
+    ? dashboard.data.categories 
+    : DEFAULT_CATEGORIES;
   const technicians = dashboard.data?.technicians || [];
+
+  const counts = dashboard.data?.counts || {};
+  const totalTickets = Number(dashboard.data?.totalTickets || 0);
+  const pendingTickets = Number(counts.waiting_customer || 0);
+  const processingTickets = Number(counts.in_progress || 0) + Number(counts.assigned || 0);
+  const solvedTickets = Number(counts.closed || 0) + Number(counts.resolved || 0);
+  const formatResponseTime = (seconds) => {
+    const total = Number(seconds || 0);
+    if (!total) return '—';
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    return hours ? `${hours}h ${minutes}m` : `${minutes}m`;
+  };
 
   const handleResetFilters = () => {
     setSelectedCategory('');
@@ -294,35 +319,35 @@ const SupportTickets = () => {
             onClick={() => { setActiveTab('all'); handleResetFilters(); }}
           >
             <i className="fas fa-layer-group text-primary" /> All Tickets 
-            <span className="pill-badge blue">{rawList.length || 10}</span>
+            <span className="pill-badge blue">{totalTickets}</span>
           </button>
           <button 
             className={`pill-btn ${activeTab === 'pending' ? 'active' : ''}`}
             onClick={() => setActiveTab('pending')}
           >
             <i className="fas fa-hourglass-half text-warning" /> Pending 
-            <span className="pill-badge red">{dashboard.data?.counts?.waiting_customer || 3}</span>
+            <span className="pill-badge red">{pendingTickets}</span>
           </button>
           <button 
             className={`pill-btn ${activeTab === 'processing' ? 'active' : ''}`}
             onClick={() => setActiveTab('processing')}
           >
             <i className="fas fa-cog text-orange" /> Processing 
-            <span className="pill-badge orange">{Number(dashboard.data?.counts?.in_progress || 7) + Number(dashboard.data?.counts?.assigned || 0)}</span>
+            <span className="pill-badge orange">{processingTickets}</span>
           </button>
           <button 
             className={`pill-btn ${activeTab === 'solved' ? 'active' : ''}`}
             onClick={() => setActiveTab('solved')}
           >
             <i className="fas fa-check-circle text-success" /> Solved 
-            <span className="pill-badge green">{dashboard.data?.counts?.closed || 0}</span>
+            <span className="pill-badge green">{solvedTickets}</span>
           </button>
           <button 
             className={`pill-btn ${activeTab === 'my' ? 'active' : ''}`}
             onClick={() => setActiveTab('my')}
           >
             <i className="fas fa-user-check text-indigo" /> My Tickets 
-            <span className="pill-badge indigo">2</span>
+            <span className="pill-badge indigo">0</span>
           </button>
           <button 
             className={`pill-btn ${activeTab === 'sms' ? 'active' : ''}`}
@@ -346,7 +371,7 @@ const SupportTickets = () => {
             </div>
             <div className="stat-info">
               <span className="stat-label">Total Tickets</span>
-              <span className="stat-val">{rawList.length || 10}</span>
+              <span className="stat-val">{totalTickets}</span>
               <span className="stat-subtext">This Month</span>
             </div>
           </div>
@@ -359,7 +384,7 @@ const SupportTickets = () => {
             </div>
             <div className="stat-info">
               <span className="stat-label">Pending Tickets</span>
-              <span className="stat-val">{dashboard.data?.counts?.waiting_customer || 3}</span>
+              <span className="stat-val">{pendingTickets}</span>
               <span className="stat-subtext">Awaiting Response</span>
             </div>
           </div>
@@ -372,7 +397,7 @@ const SupportTickets = () => {
             </div>
             <div className="stat-info">
               <span className="stat-label">Processing Tickets</span>
-              <span className="stat-val">{Number(dashboard.data?.counts?.in_progress || 7) + Number(dashboard.data?.counts?.assigned || 0)}</span>
+              <span className="stat-val">{processingTickets}</span>
               <span className="stat-subtext">In Progress</span>
             </div>
           </div>
@@ -385,7 +410,7 @@ const SupportTickets = () => {
             </div>
             <div className="stat-info">
               <span className="stat-label">Solved Tickets</span>
-              <span className="stat-val">{dashboard.data?.counts?.closed || 0}</span>
+              <span className="stat-val">{solvedTickets}</span>
               <span className="stat-subtext">This Month</span>
             </div>
           </div>
@@ -398,7 +423,7 @@ const SupportTickets = () => {
             </div>
             <div className="stat-info">
               <span className="stat-label">Avg. Response Time</span>
-              <span className="stat-val">2h 35m</span>
+              <span className="stat-val">{formatResponseTime(dashboard.data?.avgResponseSeconds)}</span>
               <span className="stat-subtext">This Month</span>
             </div>
           </div>
