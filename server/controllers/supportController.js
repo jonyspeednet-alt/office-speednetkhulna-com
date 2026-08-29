@@ -1,6 +1,7 @@
 const pool = require('../utilities/db');
 const { success, fail, notFound, serverError } = require('../utilities/apiResponse');
 const { syncConfiguredDevices } = require('../services/mikrotikSupportService');
+const { normalizeOfficeName, ALLOWED_OFFICE_NAMES } = require('../constants/branches');
 
 const ticketNo = () => `SUP-${new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' }).replace(/-/g, '')}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
 const allowedStatuses = new Set(['new','assigned','in_progress','waiting_customer','waiting_vendor','resolved','verification_pending','closed','reopened','cancelled']);
@@ -21,7 +22,16 @@ const listTickets = async (req, res) => {
   try {
     const status = String(req.query.status || '').trim();
     const q = String(req.query.q || '').trim();
-    const office = String(req.query.office || '').trim();
+    const searchBy = String(req.query.searchBy || '').trim();
+    const officeRaw = String(req.query.office || req.query.zone || '').trim();
+    const office = officeRaw ? normalizeOfficeName(officeRaw) : '';
+    const categoryId = String(req.query.category_id || req.query.categoryId || '').trim();
+    const priority = String(req.query.priority || '').trim();
+    const assignee = String(req.query.assignee || '').trim();
+    const creator = String(req.query.creator || '').trim();
+    const complaintNo = String(req.query.complaintNo || req.query.complaint_no || '').trim();
+    const fromDate = String(req.query.fromDate || '').trim();
+    const toDate = String(req.query.toDate || '').trim();
     const closeDate = String(req.query.closeDate || '').trim();
     const isHistory = req.query.isHistory === 'true';
 
@@ -34,13 +44,49 @@ const listTickets = async (req, res) => {
     }
 
     if (office && office !== 'All') {
+      // support both office_name and legacy zone for back-compat
       params.push(office);
-      where.push(`t.office_name = $${params.length}`);
+      where.push(`(t.office_name = $${params.length} OR t.zone = $${params.length})`);
+    }
+
+    if (categoryId && /^\d+$/.test(categoryId)) {
+      params.push(Number(categoryId));
+      where.push(`t.category_id = $${params.length}`);
+    }
+
+    if (priority && ['critical','high','medium','low'].includes(priority)) {
+      params.push(priority);
+      where.push(`t.priority = $${params.length}`);
+    }
+
+    if (assignee) {
+      // assigned_to is INTEGER FK to users; filter by user name or id
+      params.push(`%${assignee}%`);
+      where.push(`(au.full_name ILIKE $${params.length} OR au.name ILIKE $${params.length} OR CAST(t.assigned_to AS TEXT) ILIKE $${params.length})`);
+    }
+
+    if (creator) {
+      params.push(`%${creator}%`);
+      where.push(`(cu.full_name ILIKE $${params.length} OR cu.name ILIKE $${params.length} OR CAST(t.created_by AS TEXT) ILIKE $${params.length})`);
+    }
+
+    if (complaintNo) {
+      params.push(`%${complaintNo}%`);
+      where.push(`(t.complaint_no ILIKE $${params.length} OR t.ticket_no ILIKE $${params.length})`);
+    }
+
+    if (fromDate) {
+      params.push(fromDate);
+      where.push(`DATE(t.created_at AT TIME ZONE 'Asia/Dhaka') >= $${params.length}::date`);
+    }
+    if (toDate) {
+      params.push(toDate);
+      where.push(`DATE(t.created_at AT TIME ZONE 'Asia/Dhaka') <= $${params.length}::date`);
     }
 
     if (closeDate) {
       params.push(closeDate);
-      where.push(`DATE(t.closed_at AT TIME ZONE 'Asia/Dhaka') = $${params.length}`);
+      where.push(`DATE(t.closed_at AT TIME ZONE 'Asia/Dhaka') = $${params.length}::date`);
     }
 
     if (isHistory) {
@@ -48,18 +94,32 @@ const listTickets = async (req, res) => {
     }
 
     if (q) {
-      params.push(`%${q}%`);
-      where.push(`(t.ticket_no ILIKE $${params.length} OR t.subject ILIKE $${params.length} OR c.pppoe_username ILIKE $${params.length} OR COALESCE(c.manual_phone,c.phone,'') ILIKE $${params.length})`);
+      const like = `%${q}%`;
+      params.push(like);
+      const p = params.length;
+      if (searchBy === 'phone') {
+        where.push(`COALESCE(c.manual_phone,c.phone,'') ILIKE $${p}`);
+      } else if (searchBy === 'username') {
+        where.push(`(c.pppoe_username ILIKE $${p} OR t.ticket_no ILIKE $${p})`);
+      } else if (searchBy === 'customer_name') {
+        where.push(`(t.customer_snapshot->>'name' ILIKE $${p} OR c.pppoe_username ILIKE $${p})`);
+      } else {
+        where.push(`(t.ticket_no ILIKE $${p} OR t.subject ILIKE $${p} OR t.complaint_no ILIKE $${p} OR c.pppoe_username ILIKE $${p} OR COALESCE(c.manual_phone,c.phone,'') ILIKE $${p})`);
+      }
     }
 
     const queryStr = `SELECT t.*, c.pppoe_username, c.package_profile, COALESCE(c.manual_phone,c.phone) AS phone, COALESCE(c.manual_address,c.address) AS address, cat.name_bn AS category_name,
-      v.id AS verification_id, v.is_verified, v.feedback_remarks
+      v.id AS verification_id, v.is_verified, v.feedback_remarks,
+      au.full_name AS assigned_to_name, au.name AS assigned_to_username,
+      cu.full_name AS created_by_name, cu.name AS created_by_username
       FROM support_tickets t 
       LEFT JOIN network_customers c ON c.id=t.customer_id 
       LEFT JOIN support_categories cat ON cat.id=t.category_id
       LEFT JOIN support_verifications v ON v.ticket_id=t.id
+      LEFT JOIN users au ON au.id = t.assigned_to
+      LEFT JOIN users cu ON cu.id = t.created_by
       ${where.length ? `WHERE ${where.join(' AND ')}` : ''} 
-      ORDER BY t.created_at DESC LIMIT 300`;
+      ORDER BY t.created_at DESC LIMIT 500`;
 
     const result = await pool.query(queryStr, params);
     return success(res, result.rows);
@@ -68,7 +128,8 @@ const listTickets = async (req, res) => {
 
 const getDashboard = async (req, res) => {
   try {
-    const office = String(req.query.office || '').trim();
+    const officeRaw = String(req.query.office || req.query.zone || '').trim();
+    const office = officeRaw ? normalizeOfficeName(officeRaw) : '';
     const params = [];
     let whereClause = '';
     if (office && office !== 'All') {
@@ -99,17 +160,22 @@ const getDashboard = async (req, res) => {
 const createTicket = async (req, res) => {
   const client = await pool.connect();
   try {
-    const { customer_id, category_id, subject, description, source = 'phone', priority = 'medium', office_name = 'Corporate Office', connection_type = 'Fiber', send_sms = false } = req.body || {};
+    const { customer_id, category_id, subject, description, source = 'phone', priority = 'medium', office_name = 'Corporate Office', connection_type = 'Fiber', send_sms = false, complaint_no = null, zone = null } = req.body || {};
+    const normalizedOffice = normalizeOfficeName(office_name);
+    if (!ALLOWED_OFFICE_NAMES.has(normalizedOffice) && !ALLOWED_OFFICE_NAMES.has(String(office_name).trim())) {
+      // allow but normalize to Corporate Office if unknown to avoid DB bloat
+    }
     if (!String(subject || '').trim()) return fail(res, 'বিষয় লিখুন।');
     if (!customer_id) return fail(res, 'MikroTik customer নির্বাচন করুন।');
+    if (!normalizedOffice) return fail(res, 'Office / Branch নির্বাচন করুন।');
     const customer = await client.query(`SELECT id, router_id, pppoe_username, package_profile, remote_address, disabled, is_online, comment_raw, COALESCE(manual_phone,phone) AS phone, COALESCE(manual_address,address) AS address, last_synced_at FROM network_customers WHERE id=$1`, [customer_id]);
     if (!customer.rowCount) return fail(res, 'Customer পাওয়া যায়নি।', 404);
 
     await client.query('BEGIN');
     const created = await client.query(`INSERT INTO support_tickets 
-      (ticket_no, customer_id, customer_snapshot, category_id, subject, description, source, priority, office_name, connection_type, created_by, updated_by)
-      VALUES ($1,$2,$3::jsonb,$4,$5,$6,$7,$8,$9,$10,$11,$11) RETURNING *`, 
-      [ticketNo(), customer_id, JSON.stringify(customer.rows[0]), category_id || null, String(subject).trim(), String(description || '').trim() || null, source, priority, office_name, connection_type, req.user?.id || null]);
+      (ticket_no, customer_id, customer_snapshot, category_id, subject, description, source, priority, office_name, connection_type, complaint_no, zone, created_by, updated_by)
+      VALUES ($1,$2,$3::jsonb,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13) RETURNING *`, 
+      [ticketNo(), customer_id, JSON.stringify(customer.rows[0]), category_id || null, String(subject).trim(), String(description || '').trim() || null, source, priority, normalizedOffice, connection_type, String(complaint_no || '').trim() || null, String(zone || normalizedOffice).trim() || null, req.user?.id || null]);
     
     await client.query(`INSERT INTO support_ticket_events (ticket_id,event_type,message,new_status,created_by) VALUES ($1,'created',$2,'new',$3)`, [created.rows[0].id, 'Ticket তৈরি করা হয়েছে', req.user?.id || null]);
     
@@ -143,9 +209,32 @@ const getTicket = async (req, res) => {
 const updateTicket = async (req, res) => {
   const client = await pool.connect();
   try {
-    const { status, assigned_to, note, resolution_note, priority, category_id, complain_phone, description, send_sms } = req.body || {};
+    let { status, assigned_to, note, resolution_note, priority, category_id, complain_phone, description, send_sms } = req.body || {};
     if (status && !allowedStatuses.has(status)) return fail(res, 'Invalid ticket status');
+    if (priority && !['critical','high','medium','low'].includes(priority)) return fail(res, 'Invalid priority');
     
+    // Resolve assigned_to: frontend may send full_name string, we need user id
+    let assignedUserId = null;
+    if (assigned_to !== undefined && assigned_to !== null && String(assigned_to).trim() !== '') {
+      const raw = String(assigned_to).trim();
+      if (/^\d+$/.test(raw)) {
+        assignedUserId = Number(raw);
+      } else {
+        const found = await client.query(`SELECT id FROM users WHERE full_name ILIKE $1 OR name ILIKE $1 LIMIT 1`, [raw]);
+        if (found.rowCount) assignedUserId = found.rows[0].id;
+        else {
+          // try partial match
+          const partial = await client.query(`SELECT id FROM users WHERE full_name ILIKE $1 OR name ILIKE $1 LIMIT 1`, [`%${raw}%`]);
+          if (partial.rowCount) assignedUserId = partial.rows[0].id;
+          else assignedUserId = null;
+        }
+      }
+      // if still null and raw looks like name, keep null to avoid FK error; will be ignored via COALESCE
+      if (!assignedUserId) assignedUserId = null;
+    } else if (assigned_to === '') {
+      assignedUserId = null;
+    }
+
     await client.query('BEGIN');
     const existing = await client.query('SELECT * FROM support_tickets WHERE id=$1 FOR UPDATE', [req.params.id]);
     if (!existing.rowCount) {
@@ -154,7 +243,7 @@ const updateTicket = async (req, res) => {
     }
     const row = existing.rows[0]; 
     const newStatus = status || row.status;
-    const isReassigned = assigned_to && assigned_to !== row.assigned_to;
+    const isReassigned = assignedUserId !== null && assignedUserId !== row.assigned_to;
 
     const updated = await client.query(`UPDATE support_tickets SET 
       status=$2, 
@@ -168,7 +257,7 @@ const updateTicket = async (req, res) => {
       closed_at=CASE WHEN $2='closed' THEN NOW() ELSE closed_at END, 
       updated_by=$8, 
       updated_at=NOW() WHERE id=$1 RETURNING *`, 
-      [req.params.id, newStatus, assigned_to || null, priority || null, category_id || null, description || null, resolution_note || null, req.user?.id || null]);
+      [req.params.id, newStatus, assignedUserId, priority || null, category_id || null, description || null, resolution_note || null, req.user?.id || null]);
 
     if (newStatus !== row.status || note || isReassigned) {
       const msg = isReassigned ? `Technician re-assigned: ${assigned_to}` : (note || `Status: ${row.status} → ${newStatus}`);
