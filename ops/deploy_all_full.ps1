@@ -609,7 +609,7 @@ if ($shouldDeployBrowser) {
 
 Write-Host '[10/14] Wrapper dual-instance rollout (replaces PM2)...'
 Invoke-Remote "rm -f $RemoteRoot/run/*.pid 2>/dev/null || true; pkill -f '[n]ode server/index.js' 2>/dev/null || true; pkill -f '[a]pi_wrapper.sh' 2>/dev/null || true; sleep 2"
-Invoke-Remote "cd $RemoteRoot && nohup bash scripts/api_wrapper.sh office-api-a >/dev/null 2>&1 & sleep 1; nohup env PORT=5001 bash scripts/api_wrapper.sh office-api-b >/dev/null 2>&1 & sleep 4"
+Invoke-Remote "cd $RemoteRoot && (nohup bash scripts/api_wrapper.sh office-api-a </dev/null >/dev/null 2>&1 &) && sleep 1 && (nohup env PORT=5001 bash scripts/api_wrapper.sh office-api-b </dev/null >/dev/null 2>&1 &) && sleep 4"
 
 Write-Host '[11/14] Installing failover + watchdog + synthetic monitors...'
 $switchScript = @"
