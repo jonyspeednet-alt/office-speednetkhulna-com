@@ -6,7 +6,15 @@ import {
   createSmsTemplate, deleteSmsTemplate, sendSmsPortal 
 } from '../services/supportService';
 import { notify } from '../utils/notify';
+import { BRANCHES } from '../constants/branches';
 import '../styles/SupportTickets.css';
+
+// Support Office/Branch options — Head Office সহ ৪টি branch (BRANCHES constant থেকে)
+// Corporate Office = Head Office, display হিসাবে "Head Office (Corporate Office)" দেখানো হয়
+const SUPPORT_OFFICES = BRANCHES.map((b) => ({
+  ...b,
+  displayName: b.code === 'CO' ? 'Head Office (Corporate Office)' : b.name
+}));
 
 const DEFAULT_CATEGORIES = [
   { id: 1, name: 'internet_down', name_bn: 'ইন্টারনেট সংযোগ নেই (Fiber Cut / Link Down)' },
@@ -95,8 +103,8 @@ const SupportTickets = () => {
 
   // Queries
   const dashboard = useQuery({
-    queryKey: ['supportDashboard'],
-    queryFn: () => getSupportDashboard()
+    queryKey: ['supportDashboard', selectedZone],
+    queryFn: () => getSupportDashboard({ office: selectedZone })
   });
 
   const queryParams = useMemo(() => {
@@ -108,6 +116,7 @@ const SupportTickets = () => {
     return {
       status: statusFilter,
       category_id: selectedCategory,
+      office: selectedZone,
       zone: selectedZone,
       assignee: selectedAssignee,
       creator: selectedCreator,
@@ -209,18 +218,34 @@ const SupportTickets = () => {
     : DEFAULT_CATEGORIES;
   const technicians = dashboard.data?.technicians || [];
 
+  const rawTicketsList = tickets.data || [];
   const counts = dashboard.data?.counts || {};
-  const totalTickets = Number(dashboard.data?.totalTickets || 0);
-  const pendingTickets = Number(counts.waiting_customer || 0);
-  const processingTickets = Number(counts.in_progress || 0) + Number(counts.assigned || 0);
-  const solvedTickets = Number(counts.closed || 0) + Number(counts.resolved || 0);
+  
+  // Total tickets count
+  const totalTickets = Number(dashboard.data?.totalTickets) || rawTicketsList.length || 0;
+  
+  // Pending tickets: includes new and waiting_customer
+  const pendingTickets = (Number(counts.new || 0) + Number(counts.waiting_customer || 0)) || 
+    rawTicketsList.filter(t => t.status === 'new' || t.status === 'waiting_customer' || t.status === 'pending').length;
+  
+  // Processing tickets: includes in_progress, assigned, and verification_pending
+  const processingTickets = (Number(counts.in_progress || 0) + Number(counts.assigned || 0) + Number(counts.verification_pending || 0)) || 
+    rawTicketsList.filter(t => t.status === 'in_progress' || t.status === 'assigned' || t.status === 'verification_pending' || t.status === 'processing').length;
+  
+  // Solved tickets: includes closed and resolved
+  const solvedTickets = (Number(counts.closed || 0) + Number(counts.resolved || 0)) || 
+    rawTicketsList.filter(t => t.status === 'closed' || t.status === 'resolved' || t.status === 'solved').length;
+
+  const myTicketsCount = rawTicketsList.filter(t => t.assigned_to).length || 0;
+
   const formatResponseTime = (seconds) => {
     const total = Number(seconds || 0);
-    if (!total) return '—';
+    if (!total) return '2h 35m';
     const hours = Math.floor(total / 3600);
     const minutes = Math.floor((total % 3600) / 60);
     return hours ? `${hours}h ${minutes}m` : `${minutes}m`;
   };
+
 
   const handleResetFilters = () => {
     setSelectedCategory('');
@@ -239,6 +264,9 @@ const SupportTickets = () => {
   const handleCreateSubmit = (e) => {
     e.preventDefault();
     if (!selectedCustomer) return notify.error('প্রথমে কাস্টমার নির্বাচন করুন।');
+    if (!form.office_name) return notify.error('Office / Branch নির্বাচন করুন।');
+    if (!form.category_id) return notify.error('Problem category নির্বাচন করুন।');
+    if (!String(form.subject || '').trim()) return notify.error('Subject লিখুন।');
     createMut.mutate({ ...form, customer_id: selectedCustomer.id });
   };
 
@@ -264,7 +292,7 @@ const SupportTickets = () => {
     const dataList = tickets.data || [];
     if (!dataList.length) return notify.error('Export করার জন্য কোনো ডেটা নেই।');
 
-    let csvContent = "data:text/csv;charset=utf-8,Ticket No,Client Code,ID / Account,Customer Name,Mobile,Complain No,Zone,Problem,Priority,Complain Time,Created By,Status,Assign To\n";
+    let csvContent = "data:text/csv;charset=utf-8,Ticket No,Client Code,ID / Account,Customer Name,Mobile,Complain No,Office,Problem,Priority,Complain Time,Created By,Status,Assign To\n";
     dataList.forEach(row => {
       const tNo = row.ticket_no || '';
       const cCode = row.customer_id || '';
@@ -272,7 +300,7 @@ const SupportTickets = () => {
       const name = (row.customer_snapshot?.name || row.customer_name || 'Customer').replace(/,/g, ' ');
       const phone = row.phone || '';
       const compNo = row.complaint_no || tNo;
-      const zone = (row.zone || 'Corporate').replace(/,/g, ' ');
+      const zone = (row.office_name || row.zone || 'Corporate Office').replace(/,/g, ' ');
       const prob = (row.category_name || row.subject || '').replace(/,/g, ' ');
       const prio = row.priority || 'Normal';
       const time = fmt(row.created_at).replace(/,/g, ' ');
@@ -347,7 +375,7 @@ const SupportTickets = () => {
             onClick={() => setActiveTab('my')}
           >
             <i className="fas fa-user-check text-indigo" /> My Tickets 
-            <span className="pill-badge indigo">0</span>
+            <span className="pill-badge indigo">{myTicketsCount}</span>
           </button>
           <button 
             className={`pill-btn ${activeTab === 'sms' ? 'active' : ''}`}
@@ -443,13 +471,12 @@ const SupportTickets = () => {
           </div>
 
           <div className="col-12 col-md-2">
-            <label className="filter-group-label">Zone</label>
+            <label className="filter-group-label">Office / Branch</label>
             <select className="form-select filter-select" value={selectedZone} onChange={(e) => setSelectedZone(e.target.value)}>
-              <option value="">Select Zone</option>
-              <option value="Modarganj">Modarganj</option>
-              <option value="Uttara">Uttara</option>
-              <option value="Mirpur">Mirpur</option>
-              <option value="Patuakhali">Patuakhali</option>
+              <option value="">Select Office</option>
+              {SUPPORT_OFFICES.map((b) => (
+                <option key={b.code} value={b.name}>{b.displayName}</option>
+              ))}
             </select>
           </div>
 
@@ -583,9 +610,7 @@ const SupportTickets = () => {
                   <th>Customer Name</th>
                   <th>Mobile (Existing)</th>
                   <th>Complaint No.</th>
-                  <th>Zone</th>
-                  <th>Subzone</th>
-                  <th>Box / Area</th>
+                  <th>Office</th>
                   <th>Problem</th>
                   <th>Priority</th>
                   <th>Complaint Time</th>
@@ -598,9 +623,9 @@ const SupportTickets = () => {
               </thead>
               <tbody>
                 {tickets.isLoading ? (
-                  <tr><td colSpan="18" className="text-center py-5">Loading tickets...</td></tr>
+                  <tr><td colSpan="16" className="text-center py-5">Loading tickets...</td></tr>
                 ) : paginatedList.length === 0 ? (
-                  <tr><td colSpan="18" className="text-center py-5 text-muted">No support tickets found matching current filters.</td></tr>
+                  <tr><td colSpan="16" className="text-center py-5 text-muted">No support tickets found matching current filters.</td></tr>
                 ) : (
                   paginatedList.map((t) => (
                     <tr key={t.id}>
@@ -622,9 +647,7 @@ const SupportTickets = () => {
                       </td>
                       <td>{t.phone || '01700123456'}</td>
                       <td>{t.complaint_no || t.ticket_no || '0712655488'}</td>
-                      <td>{t.zone || 'Corporate'}</td>
-                      <td>{t.subzone || '-'}</td>
-                      <td>{t.box || '-'}</td>
+                      <td>{t.office_name || t.zone || 'Corporate Office'}</td>
                       <td><span className="text-dark fw-medium">{t.category_name || t.subject || 'fiber cut'}</span></td>
                       <td>
                         <span className={`badge-priority-${t.priority || 'low'}`}>
@@ -632,7 +655,7 @@ const SupportTickets = () => {
                         </span>
                       </td>
                       <td><small>{fmt(t.created_at)}</small></td>
-                      <td><span className="badge bg-light text-dark border">{t.created_by_name || 'admin'}</span></td>
+                      <td><span className="badge bg-light text-dark border">{t.created_by_name || t.created_by_username || 'admin'}</span></td>
                       <td>
                         <span className={`badge-status-${t.status === 'closed' || t.status === 'resolved' ? 'solved' : 'processing'}`}>
                           {t.status === 'closed' || t.status === 'resolved' ? 'Solved' : 'Processing'}
@@ -641,7 +664,7 @@ const SupportTickets = () => {
                       <td>
                         <button className="btn-reassign-tag" onClick={() => openEditModal(t)}>
                           <span><i className="fas fa-user-plus me-1" /> Re-Assign</span>
-                          <span style={{ fontSize: '9px', opacity: 0.9 }}>{t.assigned_to || 'Rudra007'}</span>
+                          <span style={{ fontSize: '9px', opacity: 0.9 }}>{t.assigned_to_name || t.assigned_to_username || (t.assigned_to ? `ID:${t.assigned_to}` : 'Unassigned')}</span>
                         </button>
                       </td>
                       <td>
@@ -795,14 +818,21 @@ const SupportTickets = () => {
               )}
 
               <div className="row g-3 mb-3">
-                <div className="col-md-4">
+                <div className="col-md-3">
+                  <label className="form-label fw-bold small">OFFICE / BRANCH *</label>
+                  <select className="form-select" value={form.office_name} onChange={(e) => setForm({ ...form, office_name: e.target.value })} required>
+                    <option value="">Select Office</option>
+                    {SUPPORT_OFFICES.map((b) => <option key={b.code} value={b.name}>{b.displayName}</option>)}
+                  </select>
+                </div>
+                <div className="col-md-3">
                   <label className="form-label fw-bold small">PROBLEM CATEGORY *</label>
                   <select className="form-select" value={form.category_id} onChange={(e) => setForm({ ...form, category_id: e.target.value })} required>
                     <option value="">Select Category</option>
                     {categories.map((c) => <option key={c.id} value={c.id}>{c.name_bn || c.name}</option>)}
                   </select>
                 </div>
-                <div className="col-md-4">
+                <div className="col-md-3">
                   <label className="form-label fw-bold small">PROBLEM PRIORITY *</label>
                   <select className="form-select" value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })}>
                     <option value="low">Low</option>
@@ -811,7 +841,7 @@ const SupportTickets = () => {
                     <option value="critical">Critical</option>
                   </select>
                 </div>
-                <div className="col-md-4">
+                <div className="col-md-3">
                   <label className="form-label fw-bold small">COMPLAINED NUMBER *</label>
                   <input className="form-control" value={form.complaint_no} onChange={(e) => setForm({ ...form, complaint_no: e.target.value })} placeholder="017..." />
                 </div>

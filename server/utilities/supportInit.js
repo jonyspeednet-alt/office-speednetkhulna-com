@@ -63,6 +63,12 @@ const initSupportTables = async () => {
         status VARCHAR(30) NOT NULL DEFAULT 'new',
         priority VARCHAR(20) NOT NULL DEFAULT 'medium',
         assigned_to INTEGER NULL,
+        office_name VARCHAR(100) NOT NULL DEFAULT 'Corporate Office',
+        connection_type VARCHAR(50) NOT NULL DEFAULT 'Fiber',
+        complaint_no VARCHAR(100) NULL,
+        zone VARCHAR(100) NULL,
+        subzone VARCHAR(100) NULL,
+        box_area VARCHAR(100) NULL,
         opened_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         first_response_at TIMESTAMPTZ NULL,
         due_at TIMESTAMPTZ NULL,
@@ -77,8 +83,15 @@ const initSupportTables = async () => {
         CHECK (status IN ('new','assigned','in_progress','waiting_customer','waiting_vendor','resolved','verification_pending','closed','reopened','cancelled')),
         CHECK (priority IN ('critical','high','medium','low'))
       )`,
+      `ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS office_name VARCHAR(100) NOT NULL DEFAULT 'Corporate Office'`,
+      `ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS connection_type VARCHAR(50) NOT NULL DEFAULT 'Fiber'`,
+      `ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS complaint_no VARCHAR(100)`,
+      `ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS zone VARCHAR(100)`,
+      `ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS subzone VARCHAR(100)`,
+      `ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS box_area VARCHAR(100)`,
       `CREATE INDEX IF NOT EXISTS idx_support_tickets_status_created ON support_tickets (status, created_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_support_tickets_customer ON support_tickets (customer_id, created_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_support_tickets_office ON support_tickets (office_name)`,
       `CREATE TABLE IF NOT EXISTS support_ticket_events (
         id BIGSERIAL PRIMARY KEY,
         ticket_id BIGINT NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
@@ -91,6 +104,37 @@ const initSupportTables = async () => {
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )`,
       `CREATE INDEX IF NOT EXISTS idx_support_ticket_events_ticket ON support_ticket_events (ticket_id, created_at ASC)`,
+      `CREATE TABLE IF NOT EXISTS support_verifications (
+        id SERIAL PRIMARY KEY,
+        ticket_id INT UNIQUE REFERENCES support_tickets(id) ON DELETE CASCADE,
+        q1_technical BOOLEAN DEFAULT true,
+        q2_media BOOLEAN DEFAULT true,
+        q3_customercare BOOLEAN DEFAULT true,
+        q4_payment BOOLEAN DEFAULT true,
+        q5_service_satisfaction BOOLEAN DEFAULT true,
+        q6_time_satisfaction BOOLEAN DEFAULT true,
+        q7_technician_behavior BOOLEAN DEFAULT true,
+        feedback_remarks TEXT,
+        verified_by INT,
+        is_verified BOOLEAN DEFAULT true,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      )`,
+      `CREATE TABLE IF NOT EXISTS sms_templates (
+        id SERIAL PRIMARY KEY,
+        template_name VARCHAR(255) NOT NULL,
+        template_type VARCHAR(50) DEFAULT 'Custom',
+        message_body TEXT NOT NULL,
+        created_by INT,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      )`,
+      `CREATE TABLE IF NOT EXISTS sms_logs (
+        id SERIAL PRIMARY KEY,
+        recipient_phone VARCHAR(50) NOT NULL,
+        message_body TEXT NOT NULL,
+        status VARCHAR(50) DEFAULT 'Sent',
+        sent_by INT,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+      )`,
       `INSERT INTO support_categories (name, name_bn, default_priority, sort_order) VALUES
         ('internet_down', 'ইন্টারনেট সংযোগ নেই', 'high', 10),
         ('slow_speed', 'ইন্টারনেট স্লো', 'medium', 20),
