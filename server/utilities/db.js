@@ -7,7 +7,7 @@ const path = require('path');
 const isProd = process.env.NODE_ENV === 'production';
 const useMainDbInLocal = String(process.env.USE_MAIN_DB_IN_LOCAL || 'false').toLowerCase() === 'true';
 const useMainCredentials = isProd || useMainDbInLocal;
-const expectedDatabase = process.env.EXPECTED_DB_NAME || 'office_db';
+const expectedDatabase = process.env.EXPECTED_DB_NAME || process.env.MAIN_DB_NAME || process.env.DB_NAME || 'office_db';
 const strictTargetCheck = String(
   process.env.STRICT_DB_TARGET ?? (isProd ? 'true' : 'false')
 ).toLowerCase() === 'true';

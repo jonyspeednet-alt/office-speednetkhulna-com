@@ -24,6 +24,7 @@ const { initChannelPartnerTables } = require('./utilities/channelPartnerInit');
 const { initPartnerOnboardingTables } = require('./utilities/partnerOnboardingInit');
 const { initResellerFinancialAuditTable } = require('./utilities/resellerFinancialAudit');
 const { initAppErrorsTable, logAppError } = require('./utilities/errorLogger');
+const { initSupportTables } = require('./utilities/supportInit');
 const { ensureClient: ensureWhatsAppClient } = require('./services/whatsappNotificationService');
 const { applyMiddleware } = require('./middleware/index');
 const apiRoutes = require('./routes/index');
@@ -68,6 +69,7 @@ initChannelPartnerTables();
 initPartnerOnboardingTables();
 initResellerFinancialAuditTable();
 initAppErrorsTable();
+initSupportTables();
 
 // Auto-migration: add token_version column if missing (best-effort)
 (async () => {
@@ -91,6 +93,8 @@ if (String(PORT) === '5000') {
 
   const { startAuditLogCleanupCron } = require('./cron/auditLogCleanupCron');
   startAuditLogCleanupCron();
+  const { startMikrotikSupportSyncCron } = require('./cron/mikrotikSupportSyncCron');
+  startMikrotikSupportSyncCron();
 } else {
   console.log(`Cron jobs skipped on this instance (PORT=${PORT})`);
 }

@@ -1,0 +1,18 @@
+import apiClient from '../config/axiosConfig';
+
+const unwrap = (response) => response.data?.data ?? response.data;
+
+export const getSupportDashboard = async (params = {}) => unwrap(await apiClient.get('/api/support/dashboard', { params }));
+export const getSupportTickets = async (params = {}) => unwrap(await apiClient.get('/api/support/tickets', { params }));
+export const searchSupportCustomers = async (q) => unwrap(await apiClient.get('/api/support/customers/search', { params: { q } }));
+export const createSupportTicket = async (data) => unwrap(await apiClient.post('/api/support/tickets', data));
+export const updateSupportTicket = async (id, data) => unwrap(await apiClient.patch(`/api/support/tickets/${id}`, data));
+export const syncMikrotikCustomers = async () => unwrap(await apiClient.post('/api/support/mikrotik/sync'));
+
+export const saveVerificationCall = async (data) => unwrap(await apiClient.post('/api/support/verification', data));
+
+export const getSmsTemplates = async () => unwrap(await apiClient.get('/api/support/sms-templates'));
+export const createSmsTemplate = async (data) => unwrap(await apiClient.post('/api/support/sms-templates', data));
+export const deleteSmsTemplate = async (id) => unwrap(await apiClient.delete(`/api/support/sms-templates/${id}`));
+export const sendSmsPortal = async (data) => unwrap(await apiClient.post('/api/support/send-sms', data));
+
