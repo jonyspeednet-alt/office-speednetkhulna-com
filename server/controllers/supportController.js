@@ -62,12 +62,12 @@ const listTickets = async (req, res) => {
     if (assignee) {
       // assigned_to is INTEGER FK to users; filter by user name or id
       params.push(`%${assignee}%`);
-      where.push(`(au.full_name ILIKE $${params.length} OR au.name ILIKE $${params.length} OR CAST(t.assigned_to AS TEXT) ILIKE $${params.length})`);
+      where.push(`(au.full_name ILIKE $${params.length} OR CAST(t.assigned_to AS TEXT) ILIKE $${params.length})`);
     }
 
     if (creator) {
       params.push(`%${creator}%`);
-      where.push(`(cu.full_name ILIKE $${params.length} OR cu.name ILIKE $${params.length} OR CAST(t.created_by AS TEXT) ILIKE $${params.length})`);
+      where.push(`(cu.full_name ILIKE $${params.length} OR CAST(t.created_by AS TEXT) ILIKE $${params.length})`);
     }
 
     if (complaintNo) {
@@ -110,8 +110,8 @@ const listTickets = async (req, res) => {
 
     const queryStr = `SELECT t.*, c.pppoe_username, c.package_profile, COALESCE(c.manual_phone,c.phone) AS phone, COALESCE(c.manual_address,c.address) AS address, cat.name_bn AS category_name,
       v.id AS verification_id, v.is_verified, v.feedback_remarks,
-      au.full_name AS assigned_to_name, au.name AS assigned_to_username,
-      cu.full_name AS created_by_name, cu.name AS created_by_username
+      au.full_name AS assigned_to_name,
+      cu.full_name AS created_by_name
       FROM support_tickets t 
       LEFT JOIN network_customers c ON c.id=t.customer_id 
       LEFT JOIN support_categories cat ON cat.id=t.category_id
@@ -142,7 +142,7 @@ const getDashboard = async (req, res) => {
       pool.query(`SELECT COUNT(*)::int AS overdue FROM support_tickets ${whereClause ? whereClause + ' AND' : 'WHERE'} due_at < NOW() AND status NOT IN ('closed','cancelled')`, params),
       pool.query(`SELECT COALESCE(ROUND(AVG(EXTRACT(EPOCH FROM (first_response_at - created_at))))::int, 0) AS seconds FROM support_tickets ${whereClause ? whereClause + ' AND' : 'WHERE'} first_response_at IS NOT NULL`, params),
       pool.query(`SELECT id, name, name_bn, default_priority FROM support_categories WHERE is_active=TRUE ORDER BY sort_order, name`),
-      pool.query(`SELECT id, full_name, name, phone FROM users WHERE is_active=TRUE ORDER BY full_name, name LIMIT 50`)
+      pool.query(`SELECT id, full_name, phone FROM users WHERE is_active=TRUE ORDER BY full_name LIMIT 50`)
     ]);
 
     const statusCounts = Object.fromEntries(counts.rows.map((r) => [r.status, r.count]));
@@ -199,7 +199,7 @@ const getTicket = async (req, res) => {
       WHERE t.id=$1`, [req.params.id]);
     if (!ticket.rowCount) return notFound(res, 'Ticket not found.');
     
-    const events = await pool.query(`SELECT e.*, COALESCE(u.full_name,u.name,'') AS actor_name FROM support_ticket_events e LEFT JOIN users u ON u.id=e.created_by WHERE e.ticket_id=$1 ORDER BY e.created_at ASC`, [req.params.id]);
+    const events = await pool.query(`SELECT e.*, COALESCE(u.full_name,'') AS actor_name FROM support_ticket_events e LEFT JOIN users u ON u.id=e.created_by WHERE e.ticket_id=$1 ORDER BY e.created_at ASC`, [req.params.id]);
     const verification = await pool.query(`SELECT * FROM support_verifications WHERE ticket_id=$1`, [req.params.id]);
 
     return success(res, { ticket: ticket.rows[0], events: events.rows, verification: verification.rows[0] || null });
