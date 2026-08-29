@@ -9,24 +9,24 @@ import { notify } from '../utils/notify';
 import { BRANCHES } from '../constants/branches';
 import '../styles/SupportTickets.css';
 
-// Support Office/Branch options — Head Office সহ ৪টি branch (BRANCHES constant থেকে)
-// Corporate Office = Head Office, display হিসাবে "Head Office (Corporate Office)" দেখানো হয়
+// Support Office/Branch options — Head Office + 4 branches (from BRANCHES constant)
+// Corporate Office = Head Office, displayed as "Head Office (Corporate Office)"
 const SUPPORT_OFFICES = BRANCHES.map((b) => ({
   ...b,
   displayName: b.code === 'CO' ? 'Head Office (Corporate Office)' : b.name
 }));
 
 const DEFAULT_CATEGORIES = [
-  { id: 1, name: 'internet_down', name_bn: 'ইন্টারনেট সংযোগ নেই (Fiber Cut / Link Down)' },
-  { id: 2, name: 'slow_speed', name_bn: 'ইন্টারনেট স্লো (Slow Speed)' },
-  { id: 3, name: 'router_onu', name_bn: 'রাউটার / ONU সমস্যা (ONU Loss / Router Issue)' },
-  { id: 4, name: 'billing', name_bn: 'বিলিং সমস্যা (Billing / Due)' },
-  { id: 5, name: 'relocation', name_bn: 'সংযোগ স্থানান্তর (Re-connect / Shift)' },
-  { id: 6, name: 'other', name_bn: 'অন্যান্য (Others)' }
+  { id: 1, name: 'internet_down', name_bn: 'Internet Down (Fiber Cut / Link Down)' },
+  { id: 2, name: 'slow_speed', name_bn: 'Slow Speed' },
+  { id: 3, name: 'router_onu', name_bn: 'Router / ONU Issue (ONU Loss / Router Issue)' },
+  { id: 4, name: 'billing', name_bn: 'Billing Issue (Billing / Due)' },
+  { id: 5, name: 'relocation', name_bn: 'Relocation (Re-connect / Shift)' },
+  { id: 6, name: 'other', name_bn: 'Other (Others)' }
 ];
 
 const STATUS = { 
-  new: 'নতুন', 
+  new: 'New', 
   assigned: 'Assigned', 
   in_progress: 'Processing', 
   waiting_customer: 'Pending', 
@@ -145,61 +145,61 @@ const SupportTickets = () => {
   const createMut = useMutation({
     mutationFn: createSupportTicket,
     onSuccess: () => {
-      notify.success('Support ticket তৈরি হয়েছে।');
+      notify.success('Support ticket created successfully.');
       setShowNewTicketModal(false);
       setSelectedCustomer(null); setLookup(''); setMatches([]);
       setForm({ category_id: '', subject: '', description: '', priority: 'medium', source: 'phone', connection_type: 'Fiber', office_name: 'Corporate Office', send_sms: true, complaint_no: '' });
       qc.invalidateQueries({ queryKey: ['supportTickets'] });
       qc.invalidateQueries({ queryKey: ['supportDashboard'] });
     },
-    onError: (e) => notify.error(e?.response?.data?.message || 'Ticket তৈরি করা যায়নি।')
+    onError: (e) => notify.error(e?.response?.data?.message || 'Failed to create ticket.')
   });
 
   const updateMut = useMutation({
     mutationFn: ({ id, data }) => updateSupportTicket(id, data),
     onSuccess: () => {
-      notify.success('Ticket update / Re-assign সম্পন্ন হয়েছে।');
+      notify.success('Ticket updated / Re-assigned successfully.');
       setEditingTicket(null);
       qc.invalidateQueries({ queryKey: ['supportTickets'] });
       qc.invalidateQueries({ queryKey: ['supportDashboard'] });
     },
-    onError: (e) => notify.error(e?.response?.data?.message || 'Update করা যায়নি।')
+    onError: (e) => notify.error(e?.response?.data?.message || 'Failed to update.')
   });
 
   const verifyMut = useMutation({
     mutationFn: saveVerificationCall,
     onSuccess: () => {
-      notify.success('Verification Call তথ্য সংরক্ষিত হয়েছে।');
+      notify.success('Verification call saved successfully.');
       setVerifyingTicket(null);
       qc.invalidateQueries({ queryKey: ['supportTickets'] });
     },
-    onError: (e) => notify.error(e?.response?.data?.message || 'Verification সংরক্ষণ করা যায়নি।')
+    onError: (e) => notify.error(e?.response?.data?.message || 'Failed to save verification.')
   });
 
   const sendSmsMut = useMutation({
     mutationFn: sendSmsPortal,
     onSuccess: () => {
-      notify.success('SMS সফলভাবে পাঠানো হয়েছে!');
+      notify.success('SMS sent successfully!');
       setSmsBody(''); setSmsRecipient('');
     },
-    onError: (e) => notify.error(e?.response?.data?.message || 'SMS পাঠাতে ব্যর্থ হয়েছে।')
+    onError: (e) => notify.error(e?.response?.data?.message || 'Failed to send SMS.')
   });
 
   const createTemplateMut = useMutation({
     mutationFn: createSmsTemplate,
     onSuccess: () => {
-      notify.success('SMS Template তৈরি হয়েছে!');
+      notify.success('SMS Template created successfully!');
       setShowCreateTemplateModal(false);
       setNewTemplate({ template_name: '', template_type: 'Custom', message_body: '' });
       qc.invalidateQueries({ queryKey: ['smsTemplates'] });
     },
-    onError: (e) => notify.error(e?.response?.data?.message || 'Template তৈরি করা যায়নি।')
+    onError: (e) => notify.error(e?.response?.data?.message || 'Failed to create template.')
   });
 
   const deleteTemplateMut = useMutation({
     mutationFn: deleteSmsTemplate,
     onSuccess: () => {
-      notify.success('Template ডিলিট করা হয়েছে');
+      notify.success('Template deleted.');
       qc.invalidateQueries({ queryKey: ['smsTemplates'] });
     }
   });
@@ -263,10 +263,10 @@ const SupportTickets = () => {
 
   const handleCreateSubmit = (e) => {
     e.preventDefault();
-    if (!selectedCustomer) return notify.error('প্রথমে কাস্টমার নির্বাচন করুন।');
-    if (!form.office_name) return notify.error('Office / Branch নির্বাচন করুন।');
-    if (!form.category_id) return notify.error('Problem category নির্বাচন করুন।');
-    if (!String(form.subject || '').trim()) return notify.error('Subject লিখুন।');
+    if (!selectedCustomer) return notify.error('Please select a customer first.');
+    if (!form.office_name) return notify.error('Please select Office / Branch.');
+    if (!form.category_id) return notify.error('Please select a problem category.');
+    if (!String(form.subject || '').trim()) return notify.error('Please enter a subject.');
     createMut.mutate({ ...form, customer_id: selectedCustomer.id });
   };
 
@@ -290,7 +290,7 @@ const SupportTickets = () => {
 
   const exportToExcel = () => {
     const dataList = tickets.data || [];
-    if (!dataList.length) return notify.error('Export করার জন্য কোনো ডেটা নেই।');
+    if (!dataList.length) return notify.error('No data to export.');
 
     let csvContent = "data:text/csv;charset=utf-8,Ticket No,Client Code,ID / Account,Customer Name,Mobile,Complain No,Office,Problem,Priority,Complain Time,Created By,Status,Assign To\n";
     dataList.forEach(row => {
@@ -925,7 +925,7 @@ const SupportTickets = () => {
 
             <div className="form-check mb-3">
               <input className="form-check-input" type="checkbox" id="reassignSms" checked={editForm.send_sms} onChange={(e) => setEditForm({ ...editForm, send_sms: e.target.checked })} />
-              <label className="form-check-label fw-bold small" htmlFor="reassignSms">Re-Assign করলে টেকনিশিয়ানের কাছে স্বয়ংক্রিয় SMS যাবে</label>
+              <label className="form-check-label fw-bold small" htmlFor="reassignSms">Send automatic SMS to technician on Re-Assign</label>
             </div>
 
             <div className="d-flex justify-content-end gap-2">
@@ -949,16 +949,16 @@ const SupportTickets = () => {
             </div>
 
             <div className="verification-questions mb-3">
-              <p className="fw-bold small text-primary mb-2">অনুগ্রহ করে নিচের প্রশ্নগুলোর উত্তর দিন:</p>
+              <p className="fw-bold small text-primary mb-2">Please answer the following questions:</p>
 
               {[
-                { key: 'q1_technical', text: '১. কারিগরি সাপোর্ট সঠিকভাবে পেয়েছেন?' },
-                { key: 'q2_media', text: '২. FTP Server, YouTube, Facebook, Live TV Streaming বুঝে পেয়েছেন?' },
-                { key: 'q3_customercare', text: '৩. Customer Care Number, Payment System বুঝে পেয়েছেন?' },
-                { key: 'q4_payment', text: '৪. সার্ভিস বাবদ অর্থ প্রদান করা হয়েছে?' },
-                { text: '৫. আপনি কি আমাদের সার্ভিসে সন্তুষ্ট?', key: 'q5_service_satisfaction' },
-                { text: '৬. সার্ভিস প্রদান সময় সন্তুষ্ট?', key: 'q6_time_satisfaction' },
-                { text: '৭. সার্ভিসম্যান/টেকনিশিয়ানের ব্যবহারে আপনি সন্তুষ্ট কিনা?', key: 'q7_technician_behavior' }
+                { key: 'q1_technical', text: '1. Did you receive proper technical support?' },
+                { key: 'q2_media', text: '2. Did you get FTP Server, YouTube, Facebook, Live TV Streaming properly?' },
+                { key: 'q3_customercare', text: '3. Did you understand Customer Care Number, Payment System?' },
+                { key: 'q4_payment', text: '4. Has payment for the service been made?' },
+                { text: '5. Are you satisfied with our service?', key: 'q5_service_satisfaction' },
+                { text: '6. Are you satisfied with service delivery time?', key: 'q6_time_satisfaction' },
+                { text: '7. Are you satisfied with the behavior of the service man / technician?', key: 'q7_technician_behavior' }
               ].map((q) => (
                 <div key={q.key} className="d-flex justify-content-between align-items-center py-2 border-bottom">
                   <span className="small fw-semibold">{q.text}</span>
@@ -982,13 +982,13 @@ const SupportTickets = () => {
               ))}
             </div>
 
-            <label className="form-label fw-bold small">আপনার মতামত / পরামর্শ (ঐচ্ছিক)</label>
+            <label className="form-label fw-bold small">Your feedback / suggestion (optional)</label>
             <textarea 
               className="form-control mb-3" 
               rows="2" 
               value={verifyForm.feedback_remarks} 
               onChange={(e) => setVerifyForm({ ...verifyForm, feedback_remarks: e.target.value })} 
-              placeholder="এখানে লিখুন..." 
+              placeholder="Write here..." 
             />
 
             <button 
@@ -996,7 +996,7 @@ const SupportTickets = () => {
               onClick={() => verifyMut.mutate({ ticket_id: verifyingTicket.id, ...verifyForm })}
               disabled={verifyMut.isPending}
             >
-              {verifyMut.isPending ? 'জমা হচ্ছে...' : 'মতামত জমা দিন'}
+              {verifyMut.isPending ? 'Submitting...' : 'Submit Feedback'}
             </button>
           </div>
         </div>
