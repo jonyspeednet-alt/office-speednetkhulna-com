@@ -28,6 +28,11 @@ const ALL_MENU_PERMISSIONS = [
   "p_appointment_letter",
   "p_termination_letter",
   "p_employee_create_edit",
+  "p_support_view",
+  "p_support_create",
+  "p_support_update",
+  "p_support_assign",
+  "p_support_mikrotik_sync",
 ];
 
 const LEGACY_TO_CANONICAL = {
@@ -71,6 +76,11 @@ const LEGACY_TO_CANONICAL = {
   p_appointment_letter: "appointment_letters.generate",
   p_termination_letter: "termination_letters.generate",
   p_employee_create_edit: "employees.create_edit",
+  p_support_view: "support.ticket.view",
+  p_support_create: "support.ticket.create",
+  p_support_update: "support.ticket.update",
+  p_support_assign: "support.ticket.assign",
+  p_support_mikrotik_sync: "support.mikrotik.sync",
 };
 
 const CANONICAL_TO_LEGACY = Object.entries(LEGACY_TO_CANONICAL).reduce(

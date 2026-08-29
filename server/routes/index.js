@@ -52,6 +52,7 @@ router.use('/termination-letters', require('./terminationLetterRoutes'));
 router.use('/procurement', require('./procurementRoutes'));
 router.use('/office-work', require('./officeWorkRoutes'));
 router.use('/internet-registrations', require('./internetRegistrationRoutes'));
+router.use('/support', require('./supportRoutes'));
 
 // ── Logs & Audit ────────────────────────────────────────────
 router.use('/audit-logs', require('./auditLogRoutes'));

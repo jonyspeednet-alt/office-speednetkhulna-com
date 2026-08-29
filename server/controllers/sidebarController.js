@@ -76,6 +76,7 @@ const getSidebarData = async (req, res) => {
           ],
           'Internet': [
             { id: 1012, menu_name: 'Internet Registration', link: '/internet-registration', icon: 'fa-wifi', children: [] },
+            { id: 1015, menu_name: 'Support Tickets', link: '/support', icon: 'fa-headset', children: [] },
           ],
           'System': [
             { id: 1006, menu_name: 'Permissions', link: '/manage-permissions', icon: 'fa-user-shield', children: [] },
@@ -152,6 +153,12 @@ const getSidebarData = async (req, res) => {
         parent_id: null,
         sort_order: 50,
       });
+    }
+
+    const canAccessSupport = isSuperAdmin || (permissions && (permissions['all_access'] || resolvePermission(req.user, 'support.ticket.view')));
+    const hasSupport = visibleMenus.some((m) => normalizeMenuLink(m.link) === '/support');
+    if (canAccessSupport && !hasSupport) {
+      visibleMenus.push({ id: 1015, menu_name: 'Support Tickets', link: '/support', icon: 'fa-headset', category: 'Internet', parent_id: null, sort_order: 51 });
     }
 
     const canAccessAssetManagement =
