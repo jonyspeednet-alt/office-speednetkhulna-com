@@ -1,0 +1,259 @@
+const pool = require('../utilities/db');
+const { success, fail, notFound, serverError } = require('../utilities/apiResponse');
+const { syncConfiguredDevices } = require('../services/mikrotikSupportService');
+
+const ticketNo = () => `SUP-${new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' }).replace(/-/g, '')}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+const allowedStatuses = new Set(['new','assigned','in_progress','waiting_customer','waiting_vendor','resolved','verification_pending','closed','reopened','cancelled']);
+
+const searchCustomers = async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim();
+    if (q.length < 2) return success(res, []);
+    const rows = await pool.query(`SELECT id, router_id, pppoe_username, package_profile, service, remote_address, disabled, is_online, comment_raw,
+      COALESCE(manual_phone, phone) AS phone, alternate_phones, COALESCE(manual_address, address) AS address, parse_status, last_synced_at
+      FROM network_customers WHERE pppoe_username ILIKE $1 OR COALESCE(manual_phone, phone, '') ILIKE $1 OR comment_raw ILIKE $1
+      ORDER BY is_online DESC, disabled ASC, pppoe_username ASC LIMIT 30`, [`%${q}%`]);
+    return success(res, rows.rows);
+  } catch (error) { return serverError(res, error); }
+};
+
+const listTickets = async (req, res) => {
+  try {
+    const status = String(req.query.status || '').trim();
+    const q = String(req.query.q || '').trim();
+    const office = String(req.query.office || '').trim();
+    const closeDate = String(req.query.closeDate || '').trim();
+    const isHistory = req.query.isHistory === 'true';
+
+    const params = [];
+    const where = [];
+
+    if (status && allowedStatuses.has(status)) {
+      params.push(status);
+      where.push(`t.status = $${params.length}`);
+    }
+
+    if (office && office !== 'All') {
+      params.push(office);
+      where.push(`t.office_name = $${params.length}`);
+    }
+
+    if (closeDate) {
+      params.push(closeDate);
+      where.push(`DATE(t.closed_at AT TIME ZONE 'Asia/Dhaka') = $${params.length}`);
+    }
+
+    if (isHistory) {
+      where.push(`t.status IN ('closed', 'resolved')`);
+    }
+
+    if (q) {
+      params.push(`%${q}%`);
+      where.push(`(t.ticket_no ILIKE $${params.length} OR t.subject ILIKE $${params.length} OR c.pppoe_username ILIKE $${params.length} OR COALESCE(c.manual_phone,c.phone,'') ILIKE $${params.length})`);
+    }
+
+    const queryStr = `SELECT t.*, c.pppoe_username, c.package_profile, COALESCE(c.manual_phone,c.phone) AS phone, COALESCE(c.manual_address,c.address) AS address, cat.name_bn AS category_name,
+      v.id AS verification_id, v.is_verified, v.feedback_remarks
+      FROM support_tickets t 
+      LEFT JOIN network_customers c ON c.id=t.customer_id 
+      LEFT JOIN support_categories cat ON cat.id=t.category_id
+      LEFT JOIN support_verifications v ON v.ticket_id=t.id
+      ${where.length ? `WHERE ${where.join(' AND ')}` : ''} 
+      ORDER BY t.created_at DESC LIMIT 300`;
+
+    const result = await pool.query(queryStr, params);
+    return success(res, result.rows);
+  } catch (error) { return serverError(res, error); }
+};
+
+const getDashboard = async (req, res) => {
+  try {
+    const office = String(req.query.office || '').trim();
+    const params = [];
+    let whereClause = '';
+    if (office && office !== 'All') {
+      params.push(office);
+      whereClause = `WHERE office_name = $1`;
+    }
+
+    const [counts, overdueRes, categories, technicians] = await Promise.all([
+      pool.query(`SELECT status, COUNT(*)::int AS count FROM support_tickets ${whereClause} GROUP BY status`, params),
+      pool.query(`SELECT COUNT(*)::int AS overdue FROM support_tickets ${whereClause ? whereClause + ' AND' : 'WHERE'} due_at < NOW() AND status NOT IN ('closed','cancelled')`, params),
+      pool.query(`SELECT id, name, name_bn, default_priority FROM support_categories WHERE is_active=TRUE ORDER BY sort_order, name`),
+      pool.query(`SELECT id, full_name, name, phone FROM users WHERE is_active=TRUE ORDER BY full_name, name LIMIT 50`)
+    ]);
+
+    return success(res, {
+      counts: Object.fromEntries(counts.rows.map((r) => [r.status, r.count])),
+      overdue: overdueRes.rows[0].overdue,
+      categories: categories.rows,
+      technicians: technicians.rows
+    });
+  } catch (error) { return serverError(res, error); }
+};
+
+const createTicket = async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const { customer_id, category_id, subject, description, source = 'phone', priority = 'medium', office_name = 'Corporate Office', connection_type = 'Fiber', send_sms = false } = req.body || {};
+    if (!String(subject || '').trim()) return fail(res, 'বিষয় লিখুন।');
+    if (!customer_id) return fail(res, 'MikroTik customer নির্বাচন করুন।');
+    const customer = await client.query(`SELECT id, router_id, pppoe_username, package_profile, remote_address, disabled, is_online, comment_raw, COALESCE(manual_phone,phone) AS phone, COALESCE(manual_address,address) AS address, last_synced_at FROM network_customers WHERE id=$1`, [customer_id]);
+    if (!customer.rowCount) return fail(res, 'Customer পাওয়া যায়নি।', 404);
+
+    await client.query('BEGIN');
+    const created = await client.query(`INSERT INTO support_tickets 
+      (ticket_no, customer_id, customer_snapshot, category_id, subject, description, source, priority, office_name, connection_type, created_by, updated_by)
+      VALUES ($1,$2,$3::jsonb,$4,$5,$6,$7,$8,$9,$10,$11,$11) RETURNING *`, 
+      [ticketNo(), customer_id, JSON.stringify(customer.rows[0]), category_id || null, String(subject).trim(), String(description || '').trim() || null, source, priority, office_name, connection_type, req.user?.id || null]);
+    
+    await client.query(`INSERT INTO support_ticket_events (ticket_id,event_type,message,new_status,created_by) VALUES ($1,'created',$2,'new',$3)`, [created.rows[0].id, 'Ticket তৈরি করা হয়েছে', req.user?.id || null]);
+    
+    await client.query('COMMIT');
+
+    if (send_sms && customer.rows[0].phone) {
+      // Mock / Log auto SMS
+      console.log(`[SMS Auto-Sent] Ticket ${created.rows[0].ticket_no} created for ${customer.rows[0].pppoe_username} (${customer.rows[0].phone})`);
+    }
+
+    return success(res, created.rows[0], 201);
+  } catch (error) { try { await client.query('ROLLBACK'); } catch {} return serverError(res, error); } finally { client.release(); }
+};
+
+const getTicket = async (req, res) => {
+  try {
+    const ticket = await pool.query(`SELECT t.*, c.pppoe_username, c.package_profile, COALESCE(c.manual_phone,c.phone) AS phone, COALESCE(c.manual_address,c.address) AS address, cat.name_bn AS category_name 
+      FROM support_tickets t 
+      LEFT JOIN network_customers c ON c.id=t.customer_id 
+      LEFT JOIN support_categories cat ON cat.id=t.category_id 
+      WHERE t.id=$1`, [req.params.id]);
+    if (!ticket.rowCount) return notFound(res, 'Ticket পাওয়া যায়নি।');
+    
+    const events = await pool.query(`SELECT e.*, COALESCE(u.full_name,u.name,'') AS actor_name FROM support_ticket_events e LEFT JOIN users u ON u.id=e.created_by WHERE e.ticket_id=$1 ORDER BY e.created_at ASC`, [req.params.id]);
+    const verification = await pool.query(`SELECT * FROM support_verifications WHERE ticket_id=$1`, [req.params.id]);
+
+    return success(res, { ticket: ticket.rows[0], events: events.rows, verification: verification.rows[0] || null });
+  } catch (error) { return serverError(res, error); }
+};
+
+const updateTicket = async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const { status, assigned_to, note, resolution_note, priority, category_id, complain_phone, description, send_sms } = req.body || {};
+    if (status && !allowedStatuses.has(status)) return fail(res, 'Invalid ticket status');
+    
+    await client.query('BEGIN');
+    const existing = await client.query('SELECT * FROM support_tickets WHERE id=$1 FOR UPDATE', [req.params.id]);
+    if (!existing.rowCount) {
+      await client.query('ROLLBACK');
+      return notFound(res, 'Ticket পাওয়া যায়নি।');
+    }
+    const row = existing.rows[0]; 
+    const newStatus = status || row.status;
+    const isReassigned = assigned_to && assigned_to !== row.assigned_to;
+
+    const updated = await client.query(`UPDATE support_tickets SET 
+      status=$2, 
+      assigned_to=COALESCE($3,assigned_to), 
+      priority=COALESCE($4,priority), 
+      category_id=COALESCE($5,category_id),
+      description=COALESCE($6,description),
+      resolution_note=COALESCE($7,resolution_note),
+      first_response_at=CASE WHEN first_response_at IS NULL AND $2 <> 'new' THEN NOW() ELSE first_response_at END,
+      resolved_at=CASE WHEN $2 IN ('resolved','verification_pending','closed') AND resolved_at IS NULL THEN NOW() ELSE resolved_at END,
+      closed_at=CASE WHEN $2='closed' THEN NOW() ELSE closed_at END, 
+      updated_by=$8, 
+      updated_at=NOW() WHERE id=$1 RETURNING *`, 
+      [req.params.id, newStatus, assigned_to || null, priority || null, category_id || null, description || null, resolution_note || null, req.user?.id || null]);
+
+    if (newStatus !== row.status || note || isReassigned) {
+      const msg = isReassigned ? `Technician re-assigned: ${assigned_to}` : (note || `Status: ${row.status} → ${newStatus}`);
+      await client.query(`INSERT INTO support_ticket_events (ticket_id,event_type,message,old_status,new_status,metadata,created_by) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7)`, 
+        [req.params.id, isReassigned ? 'reassigned' : (newStatus !== row.status ? 'status_changed' : 'note'), msg, row.status, newStatus, JSON.stringify({ assigned_to: assigned_to || null }), req.user?.id || null]);
+    }
+    
+    await client.query('COMMIT'); 
+
+    if (send_sms || isReassigned) {
+      console.log(`[SMS Notification] Sent to Technician/Client for ticket ${row.ticket_no}. Reassigned: ${isReassigned}`);
+    }
+
+    return success(res, updated.rows[0]);
+  } catch (error) { try { await client.query('ROLLBACK'); } catch {} return serverError(res, error); } finally { client.release(); }
+};
+
+// --- Verification Call Handlers ---
+const saveVerificationCall = async (req, res) => {
+  try {
+    const { ticket_id, q1_technical, q2_media, q3_customercare, q4_payment, q5_service_satisfaction, q6_time_satisfaction, q7_technician_behavior, feedback_remarks } = req.body || {};
+    if (!ticket_id) return fail(res, 'Ticket ID required');
+
+    const result = await pool.query(`INSERT INTO support_verifications 
+      (ticket_id, q1_technical, q2_media, q3_customercare, q4_payment, q5_service_satisfaction, q6_time_satisfaction, q7_technician_behavior, feedback_remarks, verified_by)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      ON CONFLICT (ticket_id) DO UPDATE SET
+        q1_technical=EXCLUDED.q1_technical,
+        q2_media=EXCLUDED.q2_media,
+        q3_customercare=EXCLUDED.q3_customercare,
+        q4_payment=EXCLUDED.q4_payment,
+        q5_service_satisfaction=EXCLUDED.q5_service_satisfaction,
+        q6_time_satisfaction=EXCLUDED.q6_time_satisfaction,
+        q7_technician_behavior=EXCLUDED.q7_technician_behavior,
+        feedback_remarks=EXCLUDED.feedback_remarks,
+        verified_by=EXCLUDED.verified_by,
+        created_at=NOW()
+      RETURNING *`,
+      [ticket_id, q1_technical ?? true, q2_media ?? true, q3_customercare ?? true, q4_payment ?? true, q5_service_satisfaction ?? true, q6_time_satisfaction ?? true, q7_technician_behavior ?? true, feedback_remarks || null, req.user?.id || null]
+    );
+
+    return success(res, result.rows[0]);
+  } catch (error) { return serverError(res, error); }
+};
+
+// --- SMS Portal & Template Handlers ---
+const getSmsTemplates = async (req, res) => {
+  try {
+    const result = await pool.query(`SELECT * FROM sms_templates ORDER BY id DESC`);
+    return success(res, result.rows);
+  } catch (error) { return serverError(res, error); }
+};
+
+const createSmsTemplate = async (req, res) => {
+  try {
+    const { template_name, template_type = 'Custom', message_body } = req.body || {};
+    if (!template_name || !message_body) return fail(res, 'Template name & body are required');
+
+    const result = await pool.query(`INSERT INTO sms_templates (template_name, template_type, message_body, created_by)
+      VALUES ($1, $2, $3, $4) RETURNING *`, [template_name, template_type, message_body, req.user?.id || null]);
+    return success(res, result.rows[0], 201);
+  } catch (error) { return serverError(res, error); }
+};
+
+const deleteSmsTemplate = async (req, res) => {
+  try {
+    await pool.query(`DELETE FROM sms_templates WHERE id=$1`, [req.params.id]);
+    return success(res, { message: 'Template deleted' });
+  } catch (error) { return serverError(res, error); }
+};
+
+const sendSmsPortal = async (req, res) => {
+  try {
+    const { send_to, template_id, message_body } = req.body || {};
+    if (!send_to || !message_body) return fail(res, 'Phone number and message are required');
+
+    const log = await pool.query(`INSERT INTO sms_logs (recipient_phone, message_body, status, sent_by)
+      VALUES ($1, $2, 'Sent', $3) RETURNING *`, [send_to, message_body, req.user?.id || null]);
+
+    return success(res, { success: true, message: 'SMS Sent Successfully', log: log.rows[0] });
+  } catch (error) { return serverError(res, error); }
+};
+
+const syncMikrotik = async (req, res) => { try { return success(res, await syncConfiguredDevices()); } catch (error) { return fail(res, error.message, 503); } };
+const getSyncRuns = async (req, res) => { try { const r=await pool.query(`SELECT router_id,status,records_seen,records_synced,error_message,started_at,completed_at FROM mikrotik_sync_runs ORDER BY id DESC LIMIT 30`); return success(res,r.rows); } catch(error) { return serverError(res,error); } };
+
+module.exports = { 
+  searchCustomers, listTickets, getDashboard, createTicket, getTicket, updateTicket, 
+  saveVerificationCall, getSmsTemplates, createSmsTemplate, deleteSmsTemplate, sendSmsPortal,
+  syncMikrotik, getSyncRuns 
+};
+

@@ -43,6 +43,7 @@ const OfficeWorkTracker = lazy(() => import("./pages/OfficeWorkTracker"));
 const AssetManagementV2 = lazy(() => import("./pages/AssetManagementV2"));
 const InternetRegistration = lazy(() => import("./pages/InternetRegistration"));
 const FreeInternetIds = lazy(() => import("./pages/FreeInternetIds"));
+const SupportTickets = lazy(() => import("./pages/SupportTickets"));
 const CreatePO = lazy(() => import("./pages/CreatePO"));
 const ViewPOs = lazy(() => import("./pages/ViewPOs"));
 const PartnerReport = lazy(() => import("./pages/PartnerReport"));
@@ -119,6 +120,7 @@ const routeComponentByKey = {
   AssetManagementV2,
   InternetRegistration,
   FreeInternetIds,
+  SupportTickets,
   CreatePO,
   ViewPOs,
   PartnerReport,
