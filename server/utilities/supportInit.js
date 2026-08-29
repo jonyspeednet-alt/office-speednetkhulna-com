@@ -136,12 +136,12 @@ const initSupportTables = async () => {
         created_at TIMESTAMPTZ DEFAULT NOW()
       )`,
       `INSERT INTO support_categories (name, name_bn, default_priority, sort_order) VALUES
-        ('internet_down', 'ইন্টারনেট সংযোগ নেই', 'high', 10),
-        ('slow_speed', 'ইন্টারনেট স্লো', 'medium', 20),
-        ('router_onu', 'রাউটার / ONU সমস্যা', 'medium', 30),
-        ('billing', 'বিলিং সমস্যা', 'medium', 40),
-        ('relocation', 'সংযোগ স্থানান্তর', 'low', 50),
-        ('other', 'অন্যান্য', 'low', 99)
+        ('internet_down', 'Internet Down', 'high', 10),
+        ('slow_speed', 'Slow Speed', 'medium', 20),
+        ('router_onu', 'Router / ONU Issue', 'medium', 30),
+        ('billing', 'Billing Issue', 'medium', 40),
+        ('relocation', 'Relocation', 'low', 50),
+        ('other', 'Other', 'low', 99)
        ON CONFLICT (name) DO NOTHING`
     ];
     for (const statement of statements) await pool.query(statement);

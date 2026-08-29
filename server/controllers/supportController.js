@@ -165,11 +165,11 @@ const createTicket = async (req, res) => {
     if (!ALLOWED_OFFICE_NAMES.has(normalizedOffice) && !ALLOWED_OFFICE_NAMES.has(String(office_name).trim())) {
       // allow but normalize to Corporate Office if unknown to avoid DB bloat
     }
-    if (!String(subject || '').trim()) return fail(res, 'বিষয় লিখুন।');
-    if (!customer_id) return fail(res, 'MikroTik customer নির্বাচন করুন।');
-    if (!normalizedOffice) return fail(res, 'Office / Branch নির্বাচন করুন।');
+    if (!String(subject || '').trim()) return fail(res, 'Subject is required.');
+    if (!customer_id) return fail(res, 'Please select a MikroTik customer.');
+    if (!normalizedOffice) return fail(res, 'Please select Office / Branch.');
     const customer = await client.query(`SELECT id, router_id, pppoe_username, package_profile, remote_address, disabled, is_online, comment_raw, COALESCE(manual_phone,phone) AS phone, COALESCE(manual_address,address) AS address, last_synced_at FROM network_customers WHERE id=$1`, [customer_id]);
-    if (!customer.rowCount) return fail(res, 'Customer পাওয়া যায়নি।', 404);
+    if (!customer.rowCount) return fail(res, 'Customer not found.', 404);
 
     await client.query('BEGIN');
     const created = await client.query(`INSERT INTO support_tickets 
@@ -177,7 +177,7 @@ const createTicket = async (req, res) => {
       VALUES ($1,$2,$3::jsonb,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13) RETURNING *`, 
       [ticketNo(), customer_id, JSON.stringify(customer.rows[0]), category_id || null, String(subject).trim(), String(description || '').trim() || null, source, priority, normalizedOffice, connection_type, String(complaint_no || '').trim() || null, String(zone || normalizedOffice).trim() || null, req.user?.id || null]);
     
-    await client.query(`INSERT INTO support_ticket_events (ticket_id,event_type,message,new_status,created_by) VALUES ($1,'created',$2,'new',$3)`, [created.rows[0].id, 'Ticket তৈরি করা হয়েছে', req.user?.id || null]);
+    await client.query(`INSERT INTO support_ticket_events (ticket_id,event_type,message,new_status,created_by) VALUES ($1,'created',$2,'new',$3)`, [created.rows[0].id, 'Ticket created', req.user?.id || null]);
     
     await client.query('COMMIT');
 
@@ -197,7 +197,7 @@ const getTicket = async (req, res) => {
       LEFT JOIN network_customers c ON c.id=t.customer_id 
       LEFT JOIN support_categories cat ON cat.id=t.category_id 
       WHERE t.id=$1`, [req.params.id]);
-    if (!ticket.rowCount) return notFound(res, 'Ticket পাওয়া যায়নি।');
+    if (!ticket.rowCount) return notFound(res, 'Ticket not found.');
     
     const events = await pool.query(`SELECT e.*, COALESCE(u.full_name,u.name,'') AS actor_name FROM support_ticket_events e LEFT JOIN users u ON u.id=e.created_by WHERE e.ticket_id=$1 ORDER BY e.created_at ASC`, [req.params.id]);
     const verification = await pool.query(`SELECT * FROM support_verifications WHERE ticket_id=$1`, [req.params.id]);
@@ -239,7 +239,7 @@ const updateTicket = async (req, res) => {
     const existing = await client.query('SELECT * FROM support_tickets WHERE id=$1 FOR UPDATE', [req.params.id]);
     if (!existing.rowCount) {
       await client.query('ROLLBACK');
-      return notFound(res, 'Ticket পাওয়া যায়নি।');
+      return notFound(res, 'Ticket not found.');
     }
     const row = existing.rows[0]; 
     const newStatus = status || row.status;
