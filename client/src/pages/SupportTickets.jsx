@@ -719,7 +719,7 @@ const SupportTickets = () => {
                               <i className="fas fa-check-circle" />
                             </button>
                           )}
-                          {t.status === 'resolved' && (
+                          {['resolved','verification_pending'].includes(t.status) && (
                             <button className="btn-table-action" title="Close / Solved" style={{ color: '#dc3545' }} onClick={() => {
                               if (window.confirm(`Close ticket ${t.ticket_no} as Solved?`)) {
                                 updateMut.mutate({ id: t.id, data: { status: 'closed' } });
