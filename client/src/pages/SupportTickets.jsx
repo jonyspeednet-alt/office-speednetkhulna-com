@@ -893,7 +893,10 @@ const SupportTickets = () => {
         <div className="support-modal-backdrop">
           <div className="support-modal p-4" style={{ width: 'min(620px, 95%)' }}>
             <button className="modal-close-btn" onClick={() => setEditingTicket(null)}>×</button>
-            <h5 className="fw-bold text-primary mb-1">Support Edit & Re-Assign Option</h5>
+            {(() => {
+              const isAssigned = !!(editingTicket.assigned_to || editingTicket.assigned_to_name);
+              return <h5 className="fw-bold text-primary mb-1">{isAssigned ? 'Support Edit & Re-Assign Option' : 'Support Assign Option'}</h5>;
+            })()}
             <p className="text-muted small mb-3">Ticket: {editingTicket.ticket_no} · {editingTicket.pppoe_username}</p>
 
             <div className="row g-3 mb-3">
@@ -904,7 +907,7 @@ const SupportTickets = () => {
                 </select>
               </div>
               <div className="col-md-6">
-                <label className="form-label fw-bold small">RE-ASSIGN (ASSIGN TO)</label>
+                <label className="form-label fw-bold small">{editingTicket.assigned_to || editingTicket.assigned_to_name ? 'RE-ASSIGN (ASSIGN TO)' : 'ASSIGN TO'}</label>
                 <select className="form-select" value={editForm.assigned_to} onChange={(e) => setEditForm({ ...editForm, assigned_to: e.target.value })}>
                   <option value="">Select Technician</option>
                   {technicians.map(t => (
@@ -940,13 +943,13 @@ const SupportTickets = () => {
 
             <div className="form-check mb-3">
               <input className="form-check-input" type="checkbox" id="reassignSms" checked={editForm.send_sms} onChange={(e) => setEditForm({ ...editForm, send_sms: e.target.checked })} />
-              <label className="form-check-label fw-bold small" htmlFor="reassignSms">Send automatic SMS to technician on Re-Assign</label>
+              <label className="form-check-label fw-bold small" htmlFor="reassignSms">{editingTicket.assigned_to || editingTicket.assigned_to_name ? 'Send automatic SMS to technician on Re-Assign' : 'Send automatic SMS to technician on Assign'}</label>
             </div>
 
             <div className="d-flex justify-content-end gap-2">
               <button className="btn btn-light border" onClick={() => setEditingTicket(null)}>Cancel</button>
               <button className="btn btn-primary px-4" onClick={handleEditSubmit} disabled={updateMut.isPending}>
-                {updateMut.isPending ? 'Saving...' : 'Update & Re-Assign'}
+                {updateMut.isPending ? 'Saving...' : (editingTicket.assigned_to || editingTicket.assigned_to_name ? 'Update & Re-Assign' : 'Assign')}
               </button>
             </div>
           </div>
