@@ -653,8 +653,8 @@ const SupportTickets = () => {
                   <tr><td colSpan="15" className="text-center py-5 text-muted">No support tickets found matching current filters.</td></tr>
                 ) : (
                   paginatedList.map((t) => (
-                    <tr key={t.id}>
-                      <td>
+                    <tr key={t.id} onClick={() => setViewingTicket(t)} style={{ cursor: 'pointer' }}>
+                      <td onClick={(e) => e.stopPropagation()}>
                         <input 
                           type="checkbox" 
                           checked={selectedTickets.includes(t.id)}
@@ -683,11 +683,11 @@ const SupportTickets = () => {
                       <td>
                         {(() => { const b = getStatusBadge(t.status); return <span className={b.cls}>{b.label}</span>; })()}
                       </td>
-                      <td>
+                      <td onClick={(e) => e.stopPropagation()}>
                         {(() => {
                           const isAssigned = !!(t.assigned_to_name || t.assigned_to);
                           return (
-                            <button className="btn-reassign-tag" onClick={() => openEditModal(t)}>
+                            <button className="btn-reassign-tag" onClick={(e) => { e.stopPropagation(); openEditModal(t); }}>
                               <span><i className="fas fa-user-plus me-1" /> {isAssigned ? 'Re-Assign' : 'Assign'}</span>
                               <span style={{ fontSize: '9px', opacity: 0.9 }}>{t.assigned_to_name || (t.assigned_to ? `ID:${t.assigned_to}` : 'Unassigned')}</span>
                             </button>
@@ -716,19 +716,14 @@ const SupportTickets = () => {
                           );
                         })()}
                       </td>
-                      <td>
+                      <td onClick={(e) => e.stopPropagation()}>
                         <div className="table-actions-group">
-                          <button className="btn-table-action" title="View details" onClick={() => setViewingTicket(t)}>
-                            <i className="fas fa-eye" />
-                          </button>
-                          <button className="btn-table-action" title="Edit ticket" onClick={() => openEditModal(t)}>
-                            <i className="fas fa-edit" />
-                          </button>
-                          <button className="btn-table-action" title="Verification call" onClick={() => setVerifyingTicket(t)}>
+                          <button className="btn-table-action" title="Verification call" onClick={(e) => { e.stopPropagation(); setVerifyingTicket(t); }}>
                             <i className="fas fa-phone-volume" />
                           </button>
                           {(t.status === 'assigned' || t.status === 'in_progress') && (
-                            <button className="btn-table-action" title="Mark Resolved" style={{ color: '#198754' }} onClick={() => {
+                            <button className="btn-table-action" title="Mark Resolved" style={{ color: '#198754' }} onClick={(e) => {
+                              e.stopPropagation();
                               if (window.confirm(`Mark ticket ${t.ticket_no} as Resolved?`)) {
                                 updateMut.mutate({ id: t.id, data: { status: 'resolved' } });
                               }
@@ -737,7 +732,8 @@ const SupportTickets = () => {
                             </button>
                           )}
                           {t.status !== 'closed' && (
-                            <button className="btn-table-action" title="Close / Solved" style={{ color: '#dc3545' }} onClick={() => {
+                            <button className="btn-table-action" title="Close / Solved" style={{ color: '#dc3545' }} onClick={(e) => {
+                              e.stopPropagation();
                               if (window.confirm(`Close ticket ${t.ticket_no} as Solved?`)) {
                                 updateMut.mutate({ id: t.id, data: { status: 'closed' } });
                               }
