@@ -719,6 +719,15 @@ const SupportTickets = () => {
                               <i className="fas fa-check-circle" />
                             </button>
                           )}
+                          {t.status === 'resolved' && (
+                            <button className="btn-table-action" title="Close / Solved" style={{ color: '#dc3545' }} onClick={() => {
+                              if (window.confirm(`Close ticket ${t.ticket_no} as Solved?`)) {
+                                updateMut.mutate({ id: t.id, data: { status: 'closed' } });
+                              }
+                            }}>
+                              <i className="fas fa-times-circle" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
