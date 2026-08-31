@@ -298,39 +298,37 @@
 .ticket-management-table tbody td:nth-child(11) {
   text-align: left;
 }
-/* Fixed column widths to fit 16 columns in 100% without horizontal scroll */
+/* Fixed column widths to fit 15 columns in 100% without horizontal scroll (Client Code removed) */
 .ticket-management-table thead th:nth-child(1),
 .ticket-management-table tbody td:nth-child(1) { width: 3%; }
 .ticket-management-table thead th:nth-child(2),
-.ticket-management-table tbody td:nth-child(2) { width: 6.5%; }
+.ticket-management-table tbody td:nth-child(2) { width: 6.8%; }
 .ticket-management-table thead th:nth-child(3),
-.ticket-management-table tbody td:nth-child(3) { width: 5.5%; }
+.ticket-management-table tbody td:nth-child(3) { width: 7%; }
 .ticket-management-table thead th:nth-child(4),
-.ticket-management-table tbody td:nth-child(4) { width: 6.5%; }
+.ticket-management-table tbody td:nth-child(4) { width: 8.5%; }
 .ticket-management-table thead th:nth-child(5),
-.ticket-management-table tbody td:nth-child(5) { width: 8%; }
+.ticket-management-table tbody td:nth-child(5) { width: 7.2%; }
 .ticket-management-table thead th:nth-child(6),
-.ticket-management-table tbody td:nth-child(6) { width: 7%; }
+.ticket-management-table tbody td:nth-child(6) { width: 6.8%; }
 .ticket-management-table thead th:nth-child(7),
 .ticket-management-table tbody td:nth-child(7) { width: 6.5%; }
 .ticket-management-table thead th:nth-child(8),
-.ticket-management-table tbody td:nth-child(8) { width: 6%; }
+.ticket-management-table tbody td:nth-child(8) { width: 7.8%; }
 .ticket-management-table thead th:nth-child(9),
-.ticket-management-table tbody td:nth-child(9) { width: 7.5%; }
+.ticket-management-table tbody td:nth-child(9) { width: 5.8%; }
 .ticket-management-table thead th:nth-child(10),
-.ticket-management-table tbody td:nth-child(10) { width: 5.5%; }
+.ticket-management-table tbody td:nth-child(10) { width: 7.8%; }
 .ticket-management-table thead th:nth-child(11),
-.ticket-management-table tbody td:nth-child(11) { width: 7.5%; }
+.ticket-management-table tbody td:nth-child(11) { width: 5.8%; }
 .ticket-management-table thead th:nth-child(12),
-.ticket-management-table tbody td:nth-child(12) { width: 5.5%; }
+.ticket-management-table tbody td:nth-child(12) { width: 5.8%; }
 .ticket-management-table thead th:nth-child(13),
-.ticket-management-table tbody td:nth-child(13) { width: 5.5%; }
+.ticket-management-table tbody td:nth-child(13) { width: 6.8%; }
 .ticket-management-table thead th:nth-child(14),
-.ticket-management-table tbody td:nth-child(14) { width: 6.5%; }
+.ticket-management-table tbody td:nth-child(14) { width: 6.8%; }
 .ticket-management-table thead th:nth-child(15),
-.ticket-management-table tbody td:nth-child(15) { width: 6.5%; }
-.ticket-management-table thead th:nth-child(16),
-.ticket-management-table tbody td:nth-child(16) { width: 6%; }
+.ticket-management-table tbody td:nth-child(15) { width: 6.2%; }
 .ticket-management-table tbody tr:hover {
   background-color: #f8fafc;
 }
