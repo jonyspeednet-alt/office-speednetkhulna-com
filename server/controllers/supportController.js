@@ -267,29 +267,39 @@ const updateTicket = async (req, res) => {
     const row = existing.rows[0]; 
     let newStatus = status || row.status;
     const isReassigned = assignedUserId !== null && assignedUserId !== row.assigned_to;
-    // Workflow: NOC creates Pending (new) → Manager assigns → Processing (assigned)
-    if (isReassigned && ['new','waiting_customer','reopened'].includes(row.status) && !status) {
+    // Workflow: NOC creates Pending (new) → Manager assigns → Processing (assigned) — auto if still pending
+    if (isReassigned && ['new','waiting_customer','reopened'].includes(row.status) && (!status || status === row.status)) {
       newStatus = 'assigned';
     }
 
-    const updated = await client.query(`UPDATE support_tickets SET 
-      status=$2, 
-      assigned_to=COALESCE($3,assigned_to), 
-      priority=COALESCE($4,priority), 
-      category_id=COALESCE($5,category_id),
-      description=COALESCE($6,description),
-      resolution_note=COALESCE($7,resolution_note),
-      first_response_at=CASE WHEN first_response_at IS NULL AND $2 <> 'new' THEN NOW() ELSE first_response_at END,
-      resolved_at=CASE WHEN $2 IN ('resolved','verification_pending','closed') AND resolved_at IS NULL THEN NOW() ELSE resolved_at END,
-      closed_at=CASE WHEN $2='closed' THEN NOW() ELSE closed_at END, 
-      updated_by=$8, 
-      updated_at=NOW() WHERE id=$1 RETURNING *`, 
-      [req.params.id, newStatus, assignedUserId, priority || null, category_id || null, description || null, resolution_note || null, req.user?.id || null]);
+    const cleanId = parseInt(req.params.id, 10);
+    const cleanUserId = req.user?.id ? parseInt(req.user.id, 10) : null;
+    const cleanCatId = category_id ? parseInt(category_id, 10) : null;
+    const cleanAssigned = assignedUserId ? parseInt(assignedUserId, 10) : null;
+
+    const updated = await client.query(`WITH p AS (
+      SELECT $1::int AS id, $2::varchar(30) AS status, $3::int AS assigned_to,
+             $4::varchar(20) AS priority, $5::int AS category_id,
+             $6::text AS description, $7::text AS resolution_note, $8::int AS user_id
+    )
+    UPDATE support_tickets AS t SET 
+      status=p.status, 
+      assigned_to=COALESCE(p.assigned_to,t.assigned_to), 
+      priority=COALESCE(p.priority,t.priority), 
+      category_id=COALESCE(p.category_id,t.category_id),
+      description=COALESCE(p.description,t.description),
+      resolution_note=COALESCE(p.resolution_note,t.resolution_note),
+      first_response_at=CASE WHEN t.first_response_at IS NULL AND p.status <> 'new' THEN NOW() ELSE t.first_response_at END,
+      resolved_at=CASE WHEN p.status IN ('resolved','verification_pending','closed') AND t.resolved_at IS NULL THEN NOW() ELSE t.resolved_at END,
+      closed_at=CASE WHEN p.status='closed' THEN NOW() ELSE t.closed_at END, 
+      updated_by=p.user_id, 
+      updated_at=NOW() FROM p WHERE t.id=p.id RETURNING t.*`, 
+      [cleanId, String(newStatus), cleanAssigned, priority || null, cleanCatId, description || null, resolution_note || null, cleanUserId]);
 
     if (newStatus !== row.status || note || isReassigned) {
       const msg = isReassigned ? `Technician re-assigned: ${assigned_to}` : (note || `Status: ${row.status} → ${newStatus}`);
       await client.query(`INSERT INTO support_ticket_events (ticket_id,event_type,message,old_status,new_status,metadata,created_by) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7)`, 
-        [req.params.id, isReassigned ? 'reassigned' : (newStatus !== row.status ? 'status_changed' : 'note'), msg, row.status, newStatus, JSON.stringify({ assigned_to: assigned_to || null }), req.user?.id || null]);
+        [cleanId, isReassigned ? 'reassigned' : (newStatus !== row.status ? 'status_changed' : 'note'), msg, row.status, newStatus, JSON.stringify({ assigned_to: assigned_to || null }), cleanUserId]);
     }
     
     await client.query('COMMIT'); 
