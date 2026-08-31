@@ -292,10 +292,9 @@ const SupportTickets = () => {
     const dataList = tickets.data || [];
     if (!dataList.length) return notify.error('No data to export.');
 
-    let csvContent = "data:text/csv;charset=utf-8,Ticket No,Client Code,ID / Account,Customer Name,Mobile,Complain No,Office,Problem,Priority,Complain Time,Created By,Status,Assign To\n";
+    let csvContent = "data:text/csv;charset=utf-8,Ticket No,ID / Account,Customer Name,Mobile,Complain No,Office,Problem,Priority,Complain Time,Created By,Status,Assign To\n";
     dataList.forEach(row => {
       const tNo = row.ticket_no || '';
-      const cCode = row.customer_id || '';
       const user = row.pppoe_username || '';
       const name = (row.customer_snapshot?.name || row.customer_name || 'Customer').replace(/,/g, ' ');
       const phone = row.phone || '';
@@ -308,7 +307,7 @@ const SupportTickets = () => {
       const stat = row.status;
       const assign = (row.assigned_to || 'Unassigned').replace(/,/g, ' ');
 
-      csvContent += `${tNo},${cCode},${user},${name},${phone},${compNo},${zone},${prob},${prio},${time},${creator},${stat},${assign}\n`;
+      csvContent += `${tNo},${user},${name},${phone},${compNo},${zone},${prob},${prio},${time},${creator},${stat},${assign}\n`;
     });
 
     const encodedUri = encodeURI(csvContent);
@@ -605,7 +604,6 @@ const SupportTickets = () => {
                     />
                   </th>
                   <th>Ticket No.</th>
-                  <th>Client Code</th>
                   <th>ID / Account</th>
                   <th>Customer Name</th>
                   <th>Mobile (Existing)</th>
@@ -623,9 +621,9 @@ const SupportTickets = () => {
               </thead>
               <tbody>
                 {tickets.isLoading ? (
-                  <tr><td colSpan="16" className="text-center py-5">Loading tickets...</td></tr>
+                  <tr><td colSpan="15" className="text-center py-5">Loading tickets...</td></tr>
                 ) : paginatedList.length === 0 ? (
-                  <tr><td colSpan="16" className="text-center py-5 text-muted">No support tickets found matching current filters.</td></tr>
+                  <tr><td colSpan="15" className="text-center py-5 text-muted">No support tickets found matching current filters.</td></tr>
                 ) : (
                   paginatedList.map((t) => (
                     <tr key={t.id}>
@@ -637,7 +635,6 @@ const SupportTickets = () => {
                         />
                       </td>
                       <td><strong>{t.ticket_no || '1322'}</strong></td>
-                      <td>{t.customer_id || '987654321'}</td>
                       <td><span className="fw-semibold">{t.pppoe_username || 'username'}</span></td>
                       <td>
                         <div className="d-flex align-items-center gap-1">
