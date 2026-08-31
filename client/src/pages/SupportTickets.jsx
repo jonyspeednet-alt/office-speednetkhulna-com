@@ -638,7 +638,7 @@ const SupportTickets = () => {
                       <td><span className="fw-semibold">{t.pppoe_username || 'username'}</span></td>
                       <td>
                         <div className="d-flex align-items-center gap-1">
-                          <span>{t.customer_name || 'Md Client Ahmed'}</span>
+                          <span>{t.pppoe_username || t.customer_snapshot?.pppoe_username || 'Unknown'}</span>
                           <i className="fas fa-user-circle text-primary" style={{ fontSize: '11px' }} />
                         </div>
                       </td>
