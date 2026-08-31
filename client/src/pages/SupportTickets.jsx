@@ -299,7 +299,7 @@ const SupportTickets = () => {
     const dataList = tickets.data || [];
     if (!dataList.length) return notify.error('No data to export.');
 
-    let csvContent = "data:text/csv;charset=utf-8,Ticket No,ID / Account,Customer Name,Mobile,Complained Number,Office,Problem,Priority,Complain Time,Created By,Status,Assign To\n";
+    let csvContent = "data:text/csv;charset=utf-8,Ticket No,ID / Account,Customer Name,Mobile,Complaint Number,Office,Problem,Priority,Complaint Time,Created By,Status,Assign To\n";
     dataList.forEach(row => {
       const tNo = row.ticket_no || '';
       const user = row.pppoe_username || '';
@@ -553,7 +553,7 @@ const SupportTickets = () => {
 
           {/* Row 3 */}
           <div className="col-12 col-md-5">
-            <label className="filter-group-label">Complained Number</label>
+            <label className="filter-group-label">Complaint Number</label>
             <input 
               type="text" 
               className="form-control filter-input" 
@@ -614,7 +614,7 @@ const SupportTickets = () => {
                   <th>ID / Account</th>
                   <th>Customer Name</th>
                   <th>Mobile (Existing)</th>
-                  <th>Complained Number</th>
+                  <th>Complaint Number</th>
                   <th>Office</th>
                   <th>Problem</th>
                   <th>Priority</th>
@@ -846,7 +846,7 @@ const SupportTickets = () => {
                   </select>
                 </div>
                 <div className="col-md-3">
-                  <label className="form-label fw-bold small">COMPLAINED NUMBER *</label>
+                  <label className="form-label fw-bold small">COMPLAINT NUMBER *</label>
                   <input className="form-control" value={form.complaint_no} onChange={(e) => setForm({ ...form, complaint_no: e.target.value })} placeholder="017..." />
                 </div>
               </div>
