@@ -103,6 +103,11 @@ const initSupportTables = async () => {
         created_by INTEGER NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )`,
+      `CREATE TABLE IF NOT EXISTS support_ticket_counters (
+        date DATE PRIMARY KEY,
+        last_seq INTEGER NOT NULL DEFAULT 0,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
       `CREATE INDEX IF NOT EXISTS idx_support_ticket_events_ticket ON support_ticket_events (ticket_id, created_at ASC)`,
       `CREATE TABLE IF NOT EXISTS support_verifications (
         id SERIAL PRIMARY KEY,
