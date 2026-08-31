@@ -26,8 +26,8 @@ const DEFAULT_CATEGORIES = [
 ];
 
 const STATUS = { 
-  new: 'New', 
-  assigned: 'Assigned', 
+  new: 'Pending', 
+  assigned: 'Processing', 
   in_progress: 'Processing', 
   waiting_customer: 'Pending', 
   waiting_vendor: 'Vendor', 
@@ -36,6 +36,13 @@ const STATUS = {
   closed: 'Closed', 
   reopened: 'Reopened', 
   cancelled: 'Cancelled' 
+};
+
+const getStatusBadge = (status) => {
+  if (['closed','resolved'].includes(status)) return { label: 'Solved', cls: 'badge-status-solved' };
+  if (['new','waiting_customer','reopened'].includes(status)) return { label: 'Pending', cls: 'badge-status-pending' };
+  if (['assigned','in_progress','verification_pending','waiting_vendor'].includes(status)) return { label: 'Processing', cls: 'badge-status-processing' };
+  return { label: STATUS[status] || status, cls: 'badge-status-processing' };
 };
 
 
@@ -116,9 +123,10 @@ const SupportTickets = () => {
 
   const queryParams = useMemo(() => {
     let statusFilter = selectedStatus;
-    if (activeTab === 'pending') statusFilter = 'waiting_customer';
-    else if (activeTab === 'processing') statusFilter = 'in_progress';
-    else if (activeTab === 'solved') statusFilter = 'closed';
+    // Workflow: NOC creates -> Pending (new), Manager assigns -> Processing (assigned/in_progress), Technician finishes -> Closed (closed/resolved)
+    if (activeTab === 'pending') statusFilter = 'new';
+    else if (activeTab === 'processing') statusFilter = 'assigned,in_progress';
+    else if (activeTab === 'solved') statusFilter = 'closed,resolved';
 
     return {
       status: statusFilter,
@@ -661,9 +669,7 @@ const SupportTickets = () => {
                       <td><small>{fmt(t.created_at)}</small></td>
                       <td><span className="badge bg-light text-dark border">{t.created_by_name || t.created_by_username || 'admin'}</span></td>
                       <td>
-                        <span className={`badge-status-${t.status === 'closed' || t.status === 'resolved' ? 'solved' : 'processing'}`}>
-                          {t.status === 'closed' || t.status === 'resolved' ? 'Solved' : 'Processing'}
-                        </span>
+                        {(() => { const b = getStatusBadge(t.status); return <span className={b.cls}>{b.label}</span>; })()}
                       </td>
                       <td>
                         <button className="btn-reassign-tag" onClick={() => openEditModal(t)}>
