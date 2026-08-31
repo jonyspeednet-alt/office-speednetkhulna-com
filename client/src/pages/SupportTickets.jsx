@@ -299,7 +299,7 @@ const SupportTickets = () => {
     const dataList = tickets.data || [];
     if (!dataList.length) return notify.error('No data to export.');
 
-    let csvContent = "data:text/csv;charset=utf-8,Ticket No,ID / Account,Customer Name,Mobile,Complain No,Office,Problem,Priority,Complain Time,Created By,Status,Assign To\n";
+    let csvContent = "data:text/csv;charset=utf-8,Ticket No,ID / Account,Customer Name,Mobile,Complained Number,Office,Problem,Priority,Complain Time,Created By,Status,Assign To\n";
     dataList.forEach(row => {
       const tNo = row.ticket_no || '';
       const user = row.pppoe_username || '';
@@ -553,7 +553,7 @@ const SupportTickets = () => {
 
           {/* Row 3 */}
           <div className="col-12 col-md-5">
-            <label className="filter-group-label">Complaint No.</label>
+            <label className="filter-group-label">Complained Number</label>
             <input 
               type="text" 
               className="form-control filter-input" 
@@ -614,7 +614,7 @@ const SupportTickets = () => {
                   <th>ID / Account</th>
                   <th>Customer Name</th>
                   <th>Mobile (Existing)</th>
-                  <th>Complaint No.</th>
+                  <th>Complained Number</th>
                   <th>Office</th>
                   <th>Problem</th>
                   <th>Priority</th>
