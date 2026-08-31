@@ -164,7 +164,7 @@ const getDashboard = async (req, res) => {
       pool.query(`SELECT COUNT(*)::int AS overdue FROM support_tickets ${whereClause ? whereClause + ' AND' : 'WHERE'} due_at < NOW() AND status NOT IN ('closed','cancelled')`, params),
       pool.query(`SELECT COALESCE(ROUND(AVG(EXTRACT(EPOCH FROM (first_response_at - created_at))))::int, 0) AS seconds FROM support_tickets ${whereClause ? whereClause + ' AND' : 'WHERE'} first_response_at IS NOT NULL`, params),
       pool.query(`SELECT id, name, name_bn, default_priority FROM support_categories WHERE is_active=TRUE ORDER BY sort_order, name`),
-      pool.query(`SELECT id, full_name, phone FROM users WHERE is_active=TRUE ORDER BY full_name LIMIT 50`)
+      pool.query(`SELECT id, full_name, phone FROM users WHERE LOWER(status)='active' AND department='Network Operation' AND designation ILIKE '%technician%' ORDER BY full_name`)
     ]);
 
     const statusCounts = Object.fromEntries(counts.rows.map((r) => [r.status, r.count]));
