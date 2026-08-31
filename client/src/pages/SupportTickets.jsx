@@ -672,10 +672,15 @@ const SupportTickets = () => {
                         {(() => { const b = getStatusBadge(t.status); return <span className={b.cls}>{b.label}</span>; })()}
                       </td>
                       <td>
-                        <button className="btn-reassign-tag" onClick={() => openEditModal(t)}>
-                          <span><i className="fas fa-user-plus me-1" /> Re-Assign</span>
-                          <span style={{ fontSize: '9px', opacity: 0.9 }}>{t.assigned_to_name || t.assigned_to_username || (t.assigned_to ? `ID:${t.assigned_to}` : 'Unassigned')}</span>
-                        </button>
+                        {(() => {
+                          const isAssigned = !!(t.assigned_to_name || t.assigned_to);
+                          return (
+                            <button className="btn-reassign-tag" onClick={() => openEditModal(t)}>
+                              <span><i className="fas fa-user-plus me-1" /> {isAssigned ? 'Re-Assign' : 'Assign'}</span>
+                              <span style={{ fontSize: '9px', opacity: 0.9 }}>{t.assigned_to_name || (t.assigned_to ? `ID:${t.assigned_to}` : 'Unassigned')}</span>
+                            </button>
+                          );
+                        })()}
                       </td>
                       <td>
                         <div className="d-flex flex-column">
