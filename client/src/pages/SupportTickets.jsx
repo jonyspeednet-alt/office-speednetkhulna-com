@@ -41,6 +41,13 @@ const STATUS = {
 
 const fmt = (v) => v ? new Date(v).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '-';
 const fmtDateOnly = (v) => v ? new Date(v).toISOString().split('T')[0] : '';
+const getCustomerShortName = (pppoe) => {
+  const raw = String(pppoe || '').trim();
+  if (!raw) return 'Unknown';
+  const beforeAt = raw.split('@')[0];
+  const nameOnly = beforeAt.replace(/[0-9]+$/g, '').replace(/[^A-Za-z]+$/g, '');
+  return nameOnly || beforeAt || 'Unknown';
+};
 
 const SupportTickets = () => {
   const qc = useQueryClient();
@@ -638,7 +645,7 @@ const SupportTickets = () => {
                       <td><span className="fw-semibold">{t.pppoe_username || 'username'}</span></td>
                       <td>
                         <div className="d-flex align-items-center gap-1">
-                          <span>{t.pppoe_username || t.customer_snapshot?.pppoe_username || 'Unknown'}</span>
+                          <span style={{ textTransform: 'capitalize' }}>{getCustomerShortName(t.pppoe_username || t.customer_snapshot?.pppoe_username)}</span>
                           <i className="fas fa-user-circle text-primary" style={{ fontSize: '11px' }} />
                         </div>
                       </td>
