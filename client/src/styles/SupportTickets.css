@@ -334,6 +334,16 @@
 }
 
 /* Status Badges — readable */
+.badge-status-pending {
+  background: #ef4444;
+  color: #fff;
+  padding: 3px 7px;
+  border-radius: 4px;
+  font-weight: 700;
+  font-size: 11px;
+  display: inline-block;
+  white-space: nowrap;
+}
 .badge-status-processing {
   background: #f97316;
   color: #fff;
