@@ -694,10 +694,26 @@ const SupportTickets = () => {
                         })()}
                       </td>
                       <td>
-                        <div className="d-flex flex-column">
-                          <span className="fw-bold" style={{ fontSize: '10.5px' }}>Duration</span>
-                          <span className="text-muted" style={{ fontSize: '9.5px' }}>629d 9h:30m:5s</span>
-                        </div>
+                        {(() => {
+                          const fmtDuration = (start, end) => {
+                            const s = new Date(start), e = end ? new Date(end) : new Date();
+                            const diff = Math.max(0, e - s);
+                            const d = Math.floor(diff / 86400000);
+                            const h = Math.floor((diff % 86400000) / 3600000);
+                            const m = Math.floor((diff % 3600000) / 60000);
+                            const sec = Math.floor((diff % 60000) / 1000);
+                            return `${d}d ${h}h:${String(m).padStart(2,'0')}m:${String(sec).padStart(2,'0')}s`;
+                          };
+                          const end = t.closed_at || t.resolved_at;
+                          const label = end ? 'Solved' : 'Duration';
+                          const value = t.created_at ? fmtDuration(t.created_at, end) : '-';
+                          return (
+                            <div className="d-flex flex-column">
+                              <span className="fw-bold" style={{ fontSize: '10.5px' }}>{label}</span>
+                              <span className="text-muted" style={{ fontSize: '9.5px' }}>{value}</span>
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td>
                         <div className="table-actions-group">
