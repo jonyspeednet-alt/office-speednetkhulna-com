@@ -97,6 +97,7 @@ const SupportTickets = () => {
   });
 
   // Edit / Re-Assign State
+  const [viewingTicket, setViewingTicket] = useState(null);
   const [editForm, setEditForm] = useState({
     status: '', assigned_to: '', priority: '', category_id: '', description: '', note: '', send_sms: true
   });
@@ -717,7 +718,7 @@ const SupportTickets = () => {
                       </td>
                       <td>
                         <div className="table-actions-group">
-                          <button className="btn-table-action" title="View details" onClick={() => openEditModal(t)}>
+                          <button className="btn-table-action" title="View details" onClick={() => setViewingTicket(t)}>
                             <i className="fas fa-eye" />
                           </button>
                           <button className="btn-table-action" title="Edit ticket" onClick={() => openEditModal(t)}>
@@ -990,6 +991,81 @@ const SupportTickets = () => {
               <button className="btn btn-primary px-4" onClick={handleEditSubmit} disabled={updateMut.isPending}>
                 {updateMut.isPending ? 'Saving...' : (editingTicket.assigned_to || editingTicket.assigned_to_name ? 'Update & Re-Assign' : 'Assign')}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* --- MODAL 3: TICKET VIEW (Ticket Format) --- */}
+      {viewingTicket && (
+        <div className="support-modal-backdrop">
+          <div className="support-modal p-0" style={{ width: 'min(680px, 95%)', overflow: 'hidden' }}>
+            <button className="modal-close-btn" onClick={() => setViewingTicket(null)}>×</button>
+            {/* Ticket Header */}
+            <div className="p-4" style={{ background: 'linear-gradient(135deg, #0d6efd 0%, #0b5ed7 100%)', color: '#fff' }}>
+              <div className="d-flex justify-content-between align-items-start">
+                <div>
+                  <h5 className="fw-bold mb-1"><i className="fas fa-ticket-alt me-2" />{viewingTicket.ticket_no}</h5>
+                  <small style={{ opacity: 0.9 }}>{viewingTicket.complaint_no && viewingTicket.complaint_no !== viewingTicket.ticket_no ? `Complaint: ${viewingTicket.complaint_no} · ` : ''}{fmt(viewingTicket.created_at)}</small>
+                </div>
+                <div className="text-end">
+                  <div className="mb-1">{(() => { const b = getStatusBadge(viewingTicket.status); return <span className={b.cls} style={{ fontSize: '11px' }}>{b.label}</span>; })()}</div>
+                  <small style={{ opacity: 0.85, textTransform: 'capitalize' }}>{viewingTicket.priority || 'medium'} Priority</small>
+                </div>
+              </div>
+            </div>
+            {/* Ticket Body */}
+            <div className="p-4">
+              <div className="row g-3 mb-3">
+                <div className="col-md-6">
+                  <small className="text-muted fw-bold" style={{ fontSize: '10px' }}>CUSTOMER</small>
+                  <div className="fw-semibold">{getCustomerShortName(viewingTicket.pppoe_username || viewingTicket.customer_snapshot?.pppoe_username)} <i className="fas fa-user-circle text-primary ms-1" style={{ fontSize: '11px' }} /></div>
+                  <small className="text-muted">{viewingTicket.pppoe_username || '-'}</small><br />
+                  <small><i className="fas fa-phone me-1 text-muted" />{viewingTicket.phone || '-'}</small>
+                </div>
+                <div className="col-md-6">
+                  <small className="text-muted fw-bold" style={{ fontSize: '10px' }}>OFFICE / BRANCH</small>
+                  <div className="fw-semibold">{viewingTicket.office_name || viewingTicket.zone || 'Corporate Office'}</div>
+                  <small className="text-muted">{viewingTicket.address || viewingTicket.customer_snapshot?.address || ''}</small>
+                </div>
+              </div>
+              <div className="row g-3 mb-3">
+                <div className="col-md-6">
+                  <small className="text-muted fw-bold" style={{ fontSize: '10px' }}>PROBLEM / SUBJECT</small>
+                  <div className="fw-medium">{viewingTicket.category_name || viewingTicket.subject || '-'}</div>
+                  <small className="text-muted">{viewingTicket.description || 'No description'}</small>
+                </div>
+                <div className="col-md-6">
+                  <small className="text-muted fw-bold" style={{ fontSize: '10px' }}>ASSIGNMENT</small>
+                  <div>{viewingTicket.assigned_to_name ? <span className="badge bg-primary">{viewingTicket.assigned_to_name}</span> : viewingTicket.assigned_to ? <span className="badge bg-secondary">ID:{viewingTicket.assigned_to}</span> : <span className="text-muted small">Unassigned</span>}</div>
+                  <small className="text-muted">Created by: {viewingTicket.created_by_name || viewingTicket.created_by_username || 'NOC'}</small>
+                </div>
+              </div>
+              <div className="row g-3 mb-3 p-2 rounded" style={{ background: '#f8f9fa' }}>
+                <div className="col-4 text-center">
+                  <small className="text-muted d-block" style={{ fontSize: '10px' }}>CREATED</small>
+                  <small className="fw-semibold">{fmt(viewingTicket.created_at)}</small>
+                </div>
+                <div className="col-4 text-center border-start border-end">
+                  <small className="text-muted d-block" style={{ fontSize: '10px' }}>RESOLVED</small>
+                  <small className="fw-semibold">{viewingTicket.resolved_at ? fmt(viewingTicket.resolved_at) : '-'}</small>
+                </div>
+                <div className="col-4 text-center">
+                  <small className="text-muted d-block" style={{ fontSize: '10px' }}>CLOSED</small>
+                  <small className="fw-semibold">{viewingTicket.closed_at ? fmt(viewingTicket.closed_at) : '-'}</small>
+                </div>
+              </div>
+              {viewingTicket.resolution_note && (
+                <div className="p-2 rounded mb-3" style={{ background: '#e7f3ff', borderLeft: '3px solid #0d6efd' }}>
+                  <small className="text-muted fw-bold" style={{ fontSize: '10px' }}>RESOLUTION NOTE</small>
+                  <div className="small">{viewingTicket.resolution_note}</div>
+                </div>
+              )}
+            </div>
+            <div className="d-flex justify-content-end gap-2 p-3 border-top" style={{ background: '#f8f9fa' }}>
+              <button className="btn btn-light border btn-sm" onClick={() => window.print()}><i className="fas fa-print me-1" /> Print</button>
+              <button className="btn btn-primary btn-sm" onClick={() => { setViewingTicket(null); openEditModal(viewingTicket); }}><i className="fas fa-edit me-1" /> Edit / Re-Assign</button>
+              <button className="btn btn-secondary btn-sm" onClick={() => setViewingTicket(null)}>Close</button>
             </div>
           </div>
         </div>
