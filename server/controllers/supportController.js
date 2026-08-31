@@ -53,9 +53,16 @@ const listTickets = async (req, res) => {
     const params = [];
     const where = [];
 
-    if (status && allowedStatuses.has(status)) {
-      params.push(status);
-      where.push(`t.status = $${params.length}`);
+    if (status) {
+      const statuses = String(status).split(',').map(s=>s.trim()).filter(s=>allowedStatuses.has(s));
+      if (statuses.length === 1) {
+        params.push(statuses[0]);
+        where.push(`t.status = $${params.length}`);
+      } else if (statuses.length > 1) {
+        // use ANY with array for IN semantics
+        params.push(statuses);
+        where.push(`t.status = ANY($${params.length}::text[])`);
+      }
     }
 
     if (office && office !== 'All') {
@@ -236,11 +243,11 @@ const updateTicket = async (req, res) => {
       if (/^\d+$/.test(raw)) {
         assignedUserId = Number(raw);
       } else {
-        const found = await client.query(`SELECT id FROM users WHERE full_name ILIKE $1 OR name ILIKE $1 LIMIT 1`, [raw]);
+        const found = await client.query(`SELECT id FROM users WHERE full_name ILIKE $1 LIMIT 1`, [raw]);
         if (found.rowCount) assignedUserId = found.rows[0].id;
         else {
           // try partial match
-          const partial = await client.query(`SELECT id FROM users WHERE full_name ILIKE $1 OR name ILIKE $1 LIMIT 1`, [`%${raw}%`]);
+          const partial = await client.query(`SELECT id FROM users WHERE full_name ILIKE $1 LIMIT 1`, [`%${raw}%`]);
           if (partial.rowCount) assignedUserId = partial.rows[0].id;
           else assignedUserId = null;
         }
@@ -258,8 +265,12 @@ const updateTicket = async (req, res) => {
       return notFound(res, 'Ticket not found.');
     }
     const row = existing.rows[0]; 
-    const newStatus = status || row.status;
+    let newStatus = status || row.status;
     const isReassigned = assignedUserId !== null && assignedUserId !== row.assigned_to;
+    // Workflow: NOC creates Pending (new) → Manager assigns → Processing (assigned)
+    if (isReassigned && ['new','waiting_customer','reopened'].includes(row.status) && !status) {
+      newStatus = 'assigned';
+    }
 
     const updated = await client.query(`UPDATE support_tickets SET 
       status=$2, 
