@@ -3,8 +3,23 @@ const { success, fail, notFound, serverError } = require('../utilities/apiRespon
 const { syncConfiguredDevices } = require('../services/mikrotikSupportService');
 const { normalizeOfficeName, ALLOWED_OFFICE_NAMES } = require('../constants/branches');
 
-const ticketNo = () => `SUP-${new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' }).replace(/-/g, '')}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
 const allowedStatuses = new Set(['new','assigned','in_progress','waiting_customer','waiting_vendor','resolved','verification_pending','closed','reopened','cancelled']);
+
+// Standard ticket number: SUP-YYYYMMDD-XXXX where XXXX is zero-padded daily sequence (0001, 0002 ...)
+// Uses support_ticket_counters table for atomic per-day increment, timezone Asia/Dhaka
+const generateTicketNo = async (client) => {
+  const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' }); // YYYY-MM-DD
+  const datePart = todayStr.replace(/-/g, '');
+  const res = await client.query(
+    `INSERT INTO support_ticket_counters (date, last_seq)
+     VALUES ($1::date, 1)
+     ON CONFLICT (date) DO UPDATE SET last_seq = support_ticket_counters.last_seq + 1, updated_at = NOW()
+     RETURNING last_seq`,
+    [todayStr]
+  );
+  const seq = res.rows[0].last_seq;
+  return `SUP-${datePart}-${String(seq).padStart(4, '0')}`;
+};
 
 const searchCustomers = async (req, res) => {
   try {
@@ -172,10 +187,11 @@ const createTicket = async (req, res) => {
     if (!customer.rowCount) return fail(res, 'Customer not found.', 404);
 
     await client.query('BEGIN');
+    const ticketNo = await generateTicketNo(client);
     const created = await client.query(`INSERT INTO support_tickets 
       (ticket_no, customer_id, customer_snapshot, category_id, subject, description, source, priority, office_name, connection_type, complaint_no, zone, created_by, updated_by)
       VALUES ($1,$2,$3::jsonb,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13) RETURNING *`, 
-      [ticketNo(), customer_id, JSON.stringify(customer.rows[0]), category_id || null, String(subject).trim(), String(description || '').trim() || null, source, priority, normalizedOffice, connection_type, String(complaint_no || '').trim() || null, String(zone || normalizedOffice).trim() || null, req.user?.id || null]);
+      [ticketNo, customer_id, JSON.stringify(customer.rows[0]), category_id || null, String(subject).trim(), String(description || '').trim() || null, source, priority, normalizedOffice, connection_type, String(complaint_no || '').trim() || null, String(zone || normalizedOffice).trim() || null, req.user?.id || null]);
     
     await client.query(`INSERT INTO support_ticket_events (ticket_id,event_type,message,new_status,created_by) VALUES ($1,'created',$2,'new',$3)`, [created.rows[0].id, 'Ticket created', req.user?.id || null]);
     
