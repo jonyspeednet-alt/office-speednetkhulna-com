@@ -184,21 +184,10 @@ const SupportTickets = () => {
 
   const verifyMut = useMutation({
     mutationFn: saveVerificationCall,
-    onSuccess: async (_, variables) => {
-      const wasResolved = verifyingTicket?.status === 'resolved';
-      if (wasResolved) {
-        try {
-          await updateSupportTicket(verifyingTicket.id, { status: 'closed' });
-          notify.success('Verification saved & ticket closed successfully.');
-        } catch (e) {
-          notify.error(e?.response?.data?.message || 'Verification saved but failed to close ticket.');
-        }
-      } else {
-        notify.success('Verification call saved successfully.');
-      }
+    onSuccess: () => {
+      notify.success('Verification call saved successfully.');
       setVerifyingTicket(null);
       qc.invalidateQueries({ queryKey: ['supportTickets'] });
-      qc.invalidateQueries({ queryKey: ['supportDashboard'] });
     },
     onError: (e) => notify.error(e?.response?.data?.message || 'Failed to save verification.')
   });
@@ -721,24 +710,14 @@ const SupportTickets = () => {
                           <button className="btn-table-action" title="Verification call" onClick={(e) => { e.stopPropagation(); setVerifyingTicket(t); }}>
                             <i className="fas fa-phone-volume" />
                           </button>
-                          {(t.status === 'assigned' || t.status === 'in_progress') && (
-                            <button className="btn-table-action" title="Mark Resolved" style={{ color: '#198754' }} onClick={(e) => {
-                              e.stopPropagation();
-                              if (window.confirm(`Mark ticket ${t.ticket_no} as Resolved?`)) {
-                                updateMut.mutate({ id: t.id, data: { status: 'resolved' } });
-                              }
-                            }}>
-                              <i className="fas fa-check-circle" />
-                            </button>
-                          )}
                           {t.status !== 'closed' && (
-                            <button className="btn-table-action" title="Close / Solved" style={{ color: '#dc3545' }} onClick={(e) => {
+                            <button className="btn-table-action" title="Solved / Close" style={{ color: '#198754' }} onClick={(e) => {
                               e.stopPropagation();
-                              if (window.confirm(`Close ticket ${t.ticket_no} as Solved?`)) {
+                              if (window.confirm(`Mark ticket ${t.ticket_no} as Solved?`)) {
                                 updateMut.mutate({ id: t.id, data: { status: 'closed' } });
                               }
                             }}>
-                              <i className="fas fa-times-circle" />
+                              <i className="fas fa-check-circle" />
                             </button>
                           )}
                         </div>
@@ -1120,15 +1099,12 @@ const SupportTickets = () => {
               placeholder="Write here..." 
             />
 
-            {verifyingTicket.status === 'resolved' && (
-              <p className="small text-muted text-center mb-2"><i className="fas fa-info-circle me-1" /> Submitting will close this ticket (Resolved → Closed).</p>
-            )}
             <button 
               className="btn btn-success w-100" 
               onClick={() => verifyMut.mutate({ ticket_id: verifyingTicket.id, ...verifyForm })}
               disabled={verifyMut.isPending}
             >
-              {verifyMut.isPending ? 'Submitting...' : (verifyingTicket.status === 'resolved' ? 'Submit & Close Ticket' : 'Submit Feedback')}
+              {verifyMut.isPending ? 'Submitting...' : 'Submit Feedback'}
             </button>
           </div>
         </div>
