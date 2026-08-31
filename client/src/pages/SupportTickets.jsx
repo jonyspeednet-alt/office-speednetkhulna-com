@@ -183,10 +183,21 @@ const SupportTickets = () => {
 
   const verifyMut = useMutation({
     mutationFn: saveVerificationCall,
-    onSuccess: () => {
-      notify.success('Verification call saved successfully.');
+    onSuccess: async (_, variables) => {
+      const wasResolved = verifyingTicket?.status === 'resolved';
+      if (wasResolved) {
+        try {
+          await updateSupportTicket(verifyingTicket.id, { status: 'closed' });
+          notify.success('Verification saved & ticket closed successfully.');
+        } catch (e) {
+          notify.error(e?.response?.data?.message || 'Verification saved but failed to close ticket.');
+        }
+      } else {
+        notify.success('Verification call saved successfully.');
+      }
       setVerifyingTicket(null);
       qc.invalidateQueries({ queryKey: ['supportTickets'] });
+      qc.invalidateQueries({ queryKey: ['supportDashboard'] });
     },
     onError: (e) => notify.error(e?.response?.data?.message || 'Failed to save verification.')
   });
@@ -699,6 +710,15 @@ const SupportTickets = () => {
                           <button className="btn-table-action" title="Verification call" onClick={() => setVerifyingTicket(t)}>
                             <i className="fas fa-phone-volume" />
                           </button>
+                          {(t.status === 'assigned' || t.status === 'in_progress') && (
+                            <button className="btn-table-action" title="Mark Resolved" style={{ color: '#198754' }} onClick={() => {
+                              if (window.confirm(`Mark ticket ${t.ticket_no} as Resolved?`)) {
+                                updateMut.mutate({ id: t.id, data: { status: 'resolved' } });
+                              }
+                            }}>
+                              <i className="fas fa-check-circle" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -900,13 +920,7 @@ const SupportTickets = () => {
             <p className="text-muted small mb-3">Ticket: {editingTicket.ticket_no} · {editingTicket.pppoe_username}</p>
 
             <div className="row g-3 mb-3">
-              <div className="col-md-6">
-                <label className="form-label fw-bold small">STATUS</label>
-                <select className="form-select" value={editForm.status} onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}>
-                  {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                </select>
-              </div>
-              <div className="col-md-6">
+              <div className="col-12">
                 <label className="form-label fw-bold small">{editingTicket.assigned_to || editingTicket.assigned_to_name ? 'RE-ASSIGN (ASSIGN TO)' : 'ASSIGN TO'}</label>
                 <select className="form-select" value={editForm.assigned_to} onChange={(e) => setEditForm({ ...editForm, assigned_to: e.target.value })}>
                   <option value="">Select Technician</option>
@@ -1009,12 +1023,15 @@ const SupportTickets = () => {
               placeholder="Write here..." 
             />
 
+            {verifyingTicket.status === 'resolved' && (
+              <p className="small text-muted text-center mb-2"><i className="fas fa-info-circle me-1" /> Submitting will close this ticket (Resolved → Closed).</p>
+            )}
             <button 
               className="btn btn-success w-100" 
               onClick={() => verifyMut.mutate({ ticket_id: verifyingTicket.id, ...verifyForm })}
               disabled={verifyMut.isPending}
             >
-              {verifyMut.isPending ? 'Submitting...' : 'Submit Feedback'}
+              {verifyMut.isPending ? 'Submitting...' : (verifyingTicket.status === 'resolved' ? 'Submit & Close Ticket' : 'Submit Feedback')}
             </button>
           </div>
         </div>
