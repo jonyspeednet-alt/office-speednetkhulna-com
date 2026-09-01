@@ -359,8 +359,12 @@ const AppointmentGenerator = () => {
         .sig-title { font-weight: 700; font-size: 10.5pt; color: #1a3a6b; margin-bottom: 36px; }
         .sig-line { border-top: 1.5px solid #000; width: 180px; }
 
-        .hr-box { margin-top: 14px; border: 1.5px solid #1a3a6b; padding: 7px 14px 9px; }
-        .hr-box-title { font-weight: 700; color: #1a3a6b; font-size: 10pt; border-bottom: 1px solid #d6e4f7; margin-bottom: 5px; }
+        .hr-box { margin-top: 14px; border: 1.5px solid #1a3a6b; padding: 7px 14px 9px; break-inside: avoid; page-break-inside: avoid; }
+        .hr-box-title { font-weight: 700; color: #1a3a6b; font-size: 10pt; border-bottom: 1px solid #d6e4f7; margin-bottom: 5px; padding-bottom: 3px; }
+        .hr-box table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+        .hr-box td { font-size: 9.5pt; color: #555; padding: 2px 4px; vertical-align: middle; white-space: nowrap; }
+        .hr-box td:nth-child(2) { text-align: center; }
+        .hr-box td:nth-child(3) { text-align: right; }
 
         .footer { margin-top: 14px; border-top: 2px solid #c0392b; padding-top: 5px; font-size: 9pt; color: #555; display: flex; justify-content: space-between; }
 
@@ -917,11 +921,15 @@ const AppointmentGenerator = () => {
 
           <div className="hr-box">
             <div className="hr-box-title">এইচআর বিভাগের ব্যবহারের জন্য (For HR Use Only)</div>
-            <div className="d-flex justify-content-between text-muted" style={{ fontSize: '9.5pt' }}>
-              <span>গ্রহণের তারিখ: ___________</span>
-              <span>ফাইল নং: ___________</span>
-              <span>এইচআর অনুমোদন: ___________</span>
-            </div>
+            <table>
+              <tbody>
+                <tr>
+                  <td>গ্রহণের তারিখ: ___________</td>
+                  <td>ফাইল নং: ___________</td>
+                  <td>এইচআর অনুমোদন: ___________</td>
+                </tr>
+              </tbody>
+            </table>
           </div>
 
           <div className="footer">
