@@ -1108,10 +1108,15 @@ const SupportTickets = () => {
                     const ticketTimeline = ticketCommentsQ.data?.timeline || [];
                     const customerTickets = customerCommentsQ.data?.tickets || [];
                     const customerComments = customerCommentsQ.data?.comments || [];
-                    const prevTickets = customerTickets.filter(t => String(t.id) !== String(viewingTicket.id)).map(t => ({
+                    const customerEvents = customerCommentsQ.data?.events || [];
+                    const prevTickets = customerTickets.filter(t => Number(t.id) !== Number(viewingTicket.id)).map(t => ({
                       kind: 'event', event_type: 'ticket', id: `ct-${t.id}`, message: `${t.ticket_no} [${t.status}] — ${t.subject || t.description?.substring(0,50) || '-'}${t.resolution_note ? ` → Solved: ${t.resolution_note.substring(0,40)}` : ''}`, created_at: t.created_at, created_by_name: 'System', isPrevTicket: true
                     }));
-                    const all = [...ticketTimeline, ...prevTickets, ...customerComments.map(c => ({ ...c, kind: 'comment', isPrevComment: String(c.ticket_id) !== String(viewingTicket.id) }))].sort((a,b) => new Date(a.created_at) - new Date(b.created_at));
+                    const prevEvents = customerEvents.filter(e => String(e.ticket_id) !== String(viewingTicket.id)).map(e => ({ ...e, kind: 'event', isPrevEvent: true }));
+                    // Deduplicate customerComments that are already in ticketTimeline (same id)
+                    const timelineIds = new Set(ticketTimeline.map(x => `${x.kind}-${x.id}`));
+                    const dedupedCustomerComments = customerComments.filter(c => !timelineIds.has(`comment-${c.id}`)).map(c => ({ ...c, kind: 'comment', isPrevComment: String(c.ticket_id) !== String(viewingTicket.id) }));
+                    const all = [...ticketTimeline, ...prevTickets, ...prevEvents, ...dedupedCustomerComments].sort((a,b) => new Date(a.created_at) - new Date(b.created_at));
                     const filtered = all.filter(entry => {
                       if (timelineFilter === 'all') return true;
                       if (timelineFilter === 'comments') return entry.kind === 'comment';
