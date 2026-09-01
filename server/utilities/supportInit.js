@@ -141,6 +141,17 @@ const initSupportTables = async () => {
         sent_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
         created_at TIMESTAMPTZ DEFAULT NOW()
       )`,
+      `CREATE TABLE IF NOT EXISTS support_ticket_comments (
+        id BIGSERIAL PRIMARY KEY,
+        ticket_id BIGINT NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
+        customer_id BIGINT REFERENCES network_customers(id) ON DELETE SET NULL,
+        comment TEXT NOT NULL,
+        is_internal BOOLEAN NOT NULL DEFAULT false,
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_support_ticket_comments_ticket ON support_ticket_comments (ticket_id, created_at ASC)`,
+      `CREATE INDEX IF NOT EXISTS idx_support_ticket_comments_customer ON support_ticket_comments (customer_id, created_at DESC)`,
       `INSERT INTO support_categories (name, name_bn, default_priority, sort_order) VALUES
         ('internet_down', 'Internet Down', 'high', 10),
         ('slow_speed', 'Slow Speed', 'medium', 20),

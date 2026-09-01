@@ -375,6 +375,66 @@ const deleteSmsTemplate = async (req, res) => {
   } catch (error) { return serverError(res, error); }
 };
 
+const addTicketComment = async (req, res) => {
+  try {
+    const ticketId = parseInt(req.params.id, 10);
+    if (isNaN(ticketId)) return fail(res, 'Invalid ticket ID');
+    const { comment, is_internal } = req.body || {};
+    if (!comment || !String(comment).trim()) return fail(res, 'Comment is required');
+    const ticket = await pool.query('SELECT id, customer_id FROM support_tickets WHERE id=$1', [ticketId]);
+    if (!ticket.rowCount) return notFound(res, 'Ticket not found');
+    const row = await pool.query(
+      `INSERT INTO support_ticket_comments (ticket_id, customer_id, comment, is_internal, created_by) VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+      [ticketId, ticket.rows[0].customer_id, String(comment).trim(), !!is_internal, req.user?.id || null]
+    );
+    const enriched = await pool.query(
+      `SELECT c.*, u.full_name AS created_by_name FROM support_ticket_comments c LEFT JOIN users u ON u.id=c.created_by WHERE c.id=$1`,
+      [row.rows[0].id]
+    );
+    return success(res, enriched.rows[0]);
+  } catch (error) { return serverError(res, error); }
+};
+
+const listTicketComments = async (req, res) => {
+  try {
+    const ticketId = parseInt(req.params.id, 10);
+    if (isNaN(ticketId)) return fail(res, 'Invalid ticket ID');
+    const ticket = await pool.query('SELECT id, customer_id FROM support_tickets WHERE id=$1', [ticketId]);
+    if (!ticket.rowCount) return notFound(res, 'Ticket not found');
+    const comments = await pool.query(
+      `SELECT c.*, u.full_name AS created_by_name FROM support_ticket_comments c LEFT JOIN users u ON u.id=c.created_by WHERE c.ticket_id=$1 ORDER BY c.created_at ASC`,
+      [ticketId]
+    );
+    const events = await pool.query(
+      `SELECT e.*, u.full_name AS created_by_name FROM support_ticket_events e LEFT JOIN users u ON u.id=e.created_by WHERE e.ticket_id=$1 ORDER BY e.created_at ASC`,
+      [ticketId]
+    );
+    const verifications = await pool.query(`SELECT v.*, u.full_name AS verified_by_name FROM support_verifications v LEFT JOIN users u ON u.id=v.verified_by WHERE v.ticket_id=$1`, [ticketId]);
+    return success(res, { comments: comments.rows, events: events.rows, verifications: verifications.rows });
+  } catch (error) { return serverError(res, error); }
+};
+
+const listCustomerComments = async (req, res) => {
+  try {
+    const customerId = parseInt(req.params.customerId, 10);
+    if (isNaN(customerId)) return fail(res, 'Invalid customer ID');
+    const rows = await pool.query(
+      `SELECT c.*, t.ticket_no, t.status, t.subject, u.full_name AS created_by_name
+       FROM support_ticket_comments c
+       LEFT JOIN support_tickets t ON t.id=c.ticket_id
+       LEFT JOIN users u ON u.id=c.created_by
+       WHERE c.customer_id=$1 ORDER BY c.created_at DESC LIMIT 100`,
+      [customerId]
+    );
+    // also include ticket-level history for the customer
+    const tickets = await pool.query(
+      `SELECT id, ticket_no, status, subject, description, resolution_note, created_at, resolved_at, closed_at FROM support_tickets WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 20`,
+      [customerId]
+    );
+    return success(res, { comments: rows.rows, tickets: tickets.rows });
+  } catch (error) { return serverError(res, error); }
+};
+
 const sendSmsPortal = async (req, res) => {
   try {
     const { send_to, template_id, message_body } = req.body || {};
@@ -392,6 +452,7 @@ const getSyncRuns = async (req, res) => { try { const r=await pool.query(`SELECT
 
 module.exports = { 
   searchCustomers, listTickets, getDashboard, createTicket, getTicket, updateTicket, deleteTicket,
+  addTicketComment, listTicketComments, listCustomerComments,
   saveVerificationCall, getSmsTemplates, createSmsTemplate, deleteSmsTemplate, sendSmsPortal,
   syncMikrotik, getSyncRuns 
 };
