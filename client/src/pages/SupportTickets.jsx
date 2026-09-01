@@ -104,6 +104,14 @@ const SupportTickets = () => {
   const [timelineFilter, setTimelineFilter] = useState('all');
   const [closingTicket, setClosingTicket] = useState(null);
   const [closingNote, setClosingNote] = useState('');
+  const timelineRef = React.useRef(null);
+  useEffect(() => {
+    if (timelineRef.current && commentTab === 'ticket' && viewingTicket) {
+      const el = timelineRef.current;
+      // scroll to bottom to show recent changes
+      setTimeout(() => { el.scrollTop = el.scrollHeight; }, 50);
+    }
+  }, [viewingTicket, commentTab, timelineFilter]);
   const [editForm, setEditForm] = useState({
     status: '', assigned_to: '', priority: '', category_id: '', description: '', note: '', send_sms: true
   });
@@ -213,6 +221,11 @@ const SupportTickets = () => {
     queryFn: () => getTicketComments(viewingTicket.id),
     enabled: !!viewingTicket?.id,
   });
+  useEffect(() => {
+    if (timelineRef.current && ticketCommentsQ.data?.timeline) {
+      setTimeout(() => { timelineRef.current.scrollTop = timelineRef.current.scrollHeight; }, 80);
+    }
+  }, [ticketCommentsQ.data?.timeline]);
   const customerCommentsQ = useQuery({
     queryKey: ['customerComments', viewingTicket?.customer_id],
     queryFn: () => getCustomerComments(viewingTicket.customer_id),
@@ -1093,7 +1106,7 @@ const SupportTickets = () => {
                     ))}
                   </div>
                 )}
-                <div style={{ maxHeight: '260px', overflowY: 'auto' }} className="p-2">
+                <div ref={timelineRef} style={{ maxHeight: '260px', overflowY: 'auto' }} className="p-2">
                   {commentTab === 'ticket' ? (
                     <>
                       {!ticketCommentsQ.data?.timeline || ticketCommentsQ.data.timeline.length === 0 ? (
