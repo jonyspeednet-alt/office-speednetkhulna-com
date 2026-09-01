@@ -109,7 +109,7 @@ const listResellers = async (req, res) => {
         GROUP BY reseller_id
       ) br_counts ON br_counts.reseller_id = r.id
       ${where}
-      ORDER BY r.id DESC`,
+       ORDER BY CASE WHEN LOWER(COALESCE(r.status,'active'))='active' THEN 0 ELSE 1 END, r.id DESC`,
       params,
     );
 

@@ -21,25 +21,42 @@ async function sendSms({ msisdn, sms }) {
   const normalized = normalizeMsisdn(msisdn);
   if (!normalized) throw new Error('Invalid phone number');
   const csms_id = genCsmsId();
-  const payload = {
+  const payload = JSON.stringify({
     api_token: API_TOKEN,
     sid: SID,
     msisdn: normalized,
     sms: String(sms).substring(0, 1000),
     csms_id,
-  };
-  try {
-    const res = await fetch(SMS_API_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-      body: JSON.stringify(payload),
+  });
+  return new Promise((resolve) => {
+    const url = new URL(SMS_API_URL);
+    const https = require('https');
+    const req = https.request(
+      { hostname: url.hostname, path: url.pathname, method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'Content-Length': Buffer.byteLength(payload) } },
+      (res) => {
+        let body = '';
+        res.on('data', (c) => (body += c));
+        res.on('end', () => {
+          try {
+            const data = JSON.parse(body);
+            const success = data.status === 'SUCCESS' && data.smsinfo?.[0]?.sms_status === 'SUCCESS';
+            resolve({ success, data, csms_id, msisdn: normalized });
+          } catch (e) {
+            resolve({ success: false, error: `Parse error: ${e.message}`, data: body, csms_id, msisdn: normalized });
+          }
+        });
+      }
+    );
+    req.on('error', (err) => {
+      console.error('[SMS] https error:', err.message);
+      resolve({ success: false, error: err.message, csms_id, msisdn: normalized });
     });
-    const data = await res.json();
-    const success = data.status === 'SUCCESS' && data.smsinfo?.[0]?.sms_status === 'SUCCESS';
-    return { success, data, csms_id, msisdn: normalized };
-  } catch (err) {
-    return { success: false, error: err.message, csms_id, msisdn: normalized };
-  }
+    req.setTimeout(15000, () => {
+      req.destroy(new Error('SMS request timeout'));
+    });
+    req.write(payload);
+    req.end();
+  });
 }
 
 async function logSms({ recipient_phone, message_body, status, sent_by, reference_id }) {

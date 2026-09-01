@@ -116,7 +116,13 @@ const ResellerList = () => {
     if (term) {
       base = base.filter((row) => getRowText(row).includes(term));
     }
-    return base;
+    // Active উপরে, suspended/inactive নিচে
+    const rank = (s) => String(s || 'active').toLowerCase() === 'active' ? 0 : 1;
+    return [...base].sort((a, b) => {
+      const d = rank(a.status) - rank(b.status);
+      if (d !== 0) return d;
+      return (Number(b.id) || 0) - (Number(a.id) || 0);
+    });
   }, [rows, isSheetTab, search, activeTab]);
 
   const visibleSheetColumns = useMemo(

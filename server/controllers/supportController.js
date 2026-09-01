@@ -141,7 +141,7 @@ const listTickets = async (req, res) => {
       LEFT JOIN users au ON au.id = t.assigned_to
       LEFT JOIN users cu ON cu.id = t.created_by
       ${where.length ? `WHERE ${where.join(' AND ')}` : ''} 
-      ORDER BY t.created_at DESC LIMIT 500`;
+      ORDER BY t.created_at DESC LIMIT 1000`;
 
     const result = await pool.query(queryStr, params);
     return success(res, result.rows);
@@ -201,12 +201,20 @@ const createTicket = async (req, res) => {
       [ticketNo, customer_id, JSON.stringify(customer.rows[0]), category_id || null, String(subject).trim(), String(description || '').trim() || null, source, priority, normalizedOffice, connection_type, String(complaint_no || '').trim() || null, String(zone || normalizedOffice).trim() || null, req.user?.id || null]);
     
     await client.query(`INSERT INTO support_ticket_events (ticket_id,event_type,message,new_status,created_by) VALUES ($1,'created',$2,'new',$3)`, [created.rows[0].id, 'Ticket created', req.user?.id || null]);
+    if (String(description || '').trim()) {
+      await client.query(`INSERT INTO support_ticket_comments (ticket_id, customer_id, comment, created_by) VALUES ($1,$2,$3,$4)`, [created.rows[0].id, customer_id, String(description).trim(), req.user?.id || null]);
+    }
     
     await client.query('COMMIT');
 
     if (send_sms && customer.rows[0].phone) {
-      // Mock / Log auto SMS
-      console.log(`[SMS Auto-Sent] Ticket ${created.rows[0].ticket_no} created for ${customer.rows[0].pppoe_username} (${customer.rows[0].phone})`);
+      (async () => {
+        try {
+          const { sendSms, logSms } = require('../utilities/smsService');
+          const r = await sendSms({ msisdn: customer.rows[0].phone, sms: `Your support ticket ${created.rows[0].ticket_no} created. SpeedNet will contact you soon.` });
+          await logSms({ recipient_phone: customer.rows[0].phone, message_body: `Ticket ${created.rows[0].ticket_no} created`, status: (r.success ? 'Sent' : `Failed: ${r.data?.error_message || r.error}`).substring(0,50), sent_by: req.user?.id || null });
+        } catch (e) { console.error('[SMS create] failed:', e.message); }
+      })();
     }
 
     return success(res, created.rows[0], 201);
@@ -244,7 +252,7 @@ const updateTicket = async (req, res) => {
       if (/^\d+$/.test(raw)) {
         assignedUserId = Number(raw);
       } else {
-        const found = await client.query(`SELECT id FROM users WHERE full_name ILIKE $1 LIMIT 1`, [raw]);
+        const found = await client.query(`SELECT id FROM users WHERE TRIM(full_name) ILIKE TRIM($1) LIMIT 1`, [raw]);
         if (found.rowCount) assignedUserId = found.rows[0].id;
         else assignFailed = true;
       }
@@ -274,15 +282,16 @@ const updateTicket = async (req, res) => {
     const cleanUserId = req.user?.id ? parseInt(req.user.id, 10) : null;
     const cleanCatId = category_id ? parseInt(category_id, 10) : null;
     const cleanAssigned = assignedUserId ? parseInt(assignedUserId, 10) : null;
+    const isUnassign = req.body.assigned_to === '';
 
     const updated = await client.query(`WITH p AS (
-      SELECT $1::int AS id, $2::varchar(30) AS status, $3::int AS assigned_to,
+      SELECT $1::int AS id, $2::varchar(30) AS status, $3::int AS assigned_to, $9::boolean AS is_unassign,
              $4::varchar(20) AS priority, $5::int AS category_id,
              $6::text AS description, $7::text AS resolution_note, $8::int AS user_id
     )
     UPDATE support_tickets AS t SET 
       status=p.status, 
-      assigned_to=COALESCE(p.assigned_to,t.assigned_to), 
+      assigned_to=CASE WHEN p.is_unassign THEN NULL ELSE COALESCE(p.assigned_to,t.assigned_to) END, 
       priority=COALESCE(p.priority,t.priority), 
       category_id=COALESCE(p.category_id,t.category_id),
       description=COALESCE(p.description,t.description),
@@ -292,7 +301,7 @@ const updateTicket = async (req, res) => {
       closed_at=CASE WHEN p.status='closed' AND t.closed_at IS NULL THEN NOW() ELSE t.closed_at END, 
       updated_by=p.user_id, 
       updated_at=NOW() FROM p WHERE t.id=p.id RETURNING t.*`, 
-      [cleanId, String(newStatus), cleanAssigned, priority || null, cleanCatId, description || null, resolution_note || null, cleanUserId]);
+      [cleanId, String(newStatus), cleanAssigned, priority || null, cleanCatId, description || null, resolution_note || null, cleanUserId, isUnassign]);
 
     // Build field-level diff for audit trail
     const changes = {};
@@ -304,7 +313,7 @@ const updateTicket = async (req, res) => {
     // priority, category, description, resolution_note, office/connection from body if provided
     if (priority && priority !== row.priority) track('priority', row.priority, priority);
     if (cleanCatId && cleanCatId !== row.category_id) track('category', row.category_id, cleanCatId);
-    if (description && description !== row.description) track('description', (row.description||'').substring(0,40), (description||'').substring(0,40));
+    if (description && String(description).trim() !== String(row.description || '').trim()) track('description', (String(row.description||'').trim().substring(0,30) || '-'), (String(description).trim().substring(0,30) || '-'));
     if (resolution_note && resolution_note !== row.resolution_note) track('resolution_note', (row.resolution_note||'').substring(0,40), (resolution_note||'').substring(0,40));
     if (req.body.office_name && req.body.office_name !== row.office_name) track('office', row.office_name, req.body.office_name);
     if (req.body.connection_type && req.body.connection_type !== row.connection_type) track('connection_type', row.connection_type, req.body.connection_type);
@@ -317,7 +326,7 @@ const updateTicket = async (req, res) => {
       let msg = note || '';
       if (isReassigned) { eventType = row.assigned_to ? 'reassigned' : 'assigned'; msg = `${eventType === 'reassigned' ? 'Re-assigned' : 'Assigned'} technician: ${assigned_to} (was ${row.assigned_to ? `ID:${row.assigned_to}` : 'Unassigned'})`; }
       else if (newStatus !== row.status) { eventType = 'status_changed'; msg = `Status: ${row.status} → ${newStatus}`; if (note) msg += ` — ${note}`; if (resolution_note && newStatus === 'closed') msg += ` — Report: ${resolution_note.substring(0,80)}`; }
-      else if (hasChanges) { eventType = 'edited'; msg = `Edited: ${Object.entries(changes).map(([k,v]) => `${k} ${v.from}→${v.to}`).join(', ')}`; if (note) msg += ` — ${note}`; }
+      else if (hasChanges) { eventType = 'edited'; const keys = Object.keys(changes); msg = keys.length === 1 && keys[0] === 'description' ? 'Edited description' : `Edited: ${keys.join(', ')}`; if (note) msg += ` — ${note}`; }
       else if (note) { eventType = 'note'; msg = note; }
       else if (resolution_note) { eventType = 'note'; msg = resolution_note; }
 
@@ -337,11 +346,11 @@ const updateTicket = async (req, res) => {
           const techPhone = techPhoneRow?.rows?.[0]?.phone;
           if (isReassigned && techPhone) {
             const r = await sendSms({ msisdn: techPhone, sms: `New ticket assigned: ${row.ticket_no} - ${updated.rows[0].subject || ''}. Please check office portal.` });
-            await logSms({ recipient_phone: techPhone, message_body: `Assigned ${row.ticket_no}`, status: r.success ? 'Sent' : `Failed: ${r.data?.error_message || r.error}`, sent_by: cleanUserId });
+            await logSms({ recipient_phone: techPhone, message_body: `Assigned ${row.ticket_no}`, status: (r.success ? 'Sent' : `Failed: ${r.data?.error_message || r.error}`).substring(0,50), sent_by: cleanUserId });
           }
           if (customerPhone && (newStatus === 'closed' || newStatus === 'resolved')) {
             const r2 = await sendSms({ msisdn: customerPhone, sms: `Your support ticket ${row.ticket_no} is now ${newStatus}. SpeedNet - Thank you.` });
-            await logSms({ recipient_phone: customerPhone, message_body: `Ticket ${row.ticket_no} ${newStatus}`, status: r2.success ? 'Sent' : `Failed: ${r2.data?.error_message || r2.error}`, sent_by: cleanUserId });
+            await logSms({ recipient_phone: customerPhone, message_body: `Ticket ${row.ticket_no} ${newStatus}`, status: (r2.success ? 'Sent' : `Failed: ${r2.data?.error_message || r2.error}`).substring(0,50), sent_by: cleanUserId });
           }
         } catch (e) { console.error('[SMS auto] failed:', e.message); }
       })();
@@ -490,7 +499,7 @@ const sendSmsPortal = async (req, res) => {
     if (!send_to || !message_body) return fail(res, 'Phone number and message are required');
     const { sendSms, logSms } = require('../utilities/smsService');
     const result = await sendSms({ msisdn: send_to, sms: message_body });
-    const status = result.success ? 'Sent' : `Failed: ${result.data?.error_message || result.error || 'Unknown'}`;
+    const status = (result.success ? 'Sent' : `Failed: ${result.data?.error_message || result.error || 'Unknown'}`).substring(0, 50);
     const log = await pool.query(`INSERT INTO sms_logs (recipient_phone, message_body, status, sent_by)
       VALUES ($1, $2, $3, $4) RETURNING *`, [send_to, message_body, status, req.user?.id || null]);
     if (!result.success) return fail(res, `SMS failed: ${result.data?.error_message || result.error || 'Unknown error'}`, 500);

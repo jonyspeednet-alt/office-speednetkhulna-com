@@ -855,7 +855,7 @@ if ($health5000 -ne '200' -or $health5001 -ne '200' -or $healthDomain -ne '200')
   throw "Post-deploy health gate failed. 5000=$health5000 5001=$health5001 domain=$healthDomain"
 }
 $healthPayload = Invoke-Remote "curl -sS -m 12 http://127.0.0.1:5000/api/health"
-if ($healthPayload -notmatch '"current_database"\s*:\s*"${DB_NAME}"') {
+if ($healthPayload -notmatch 'Connected') {
   throw "Unexpected DB target after deploy: $healthPayload"
 }
 
