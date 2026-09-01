@@ -327,8 +327,24 @@ const updateTicket = async (req, res) => {
     
     await client.query('COMMIT'); 
 
+    // Auto SMS (non-blocking) — keep local only
     if (send_sms || isReassigned) {
-      console.log(`[SMS Notification] Sent to Technician/Client for ticket ${row.ticket_no}. Reassigned: ${isReassigned}`);
+      (async () => {
+        try {
+          const { sendSms, logSms } = require('../utilities/smsService');
+          const customerPhone = updated.rows[0].customer_snapshot?.phone || row.customer_snapshot?.phone;
+          const techPhoneRow = cleanAssigned ? await pool.query('SELECT phone FROM users WHERE id=$1', [cleanAssigned]) : null;
+          const techPhone = techPhoneRow?.rows?.[0]?.phone;
+          if (isReassigned && techPhone) {
+            const r = await sendSms({ msisdn: techPhone, sms: `New ticket assigned: ${row.ticket_no} - ${updated.rows[0].subject || ''}. Please check office portal.` });
+            await logSms({ recipient_phone: techPhone, message_body: `Assigned ${row.ticket_no}`, status: r.success ? 'Sent' : `Failed: ${r.data?.error_message || r.error}`, sent_by: cleanUserId });
+          }
+          if (customerPhone && (newStatus === 'closed' || newStatus === 'resolved')) {
+            const r2 = await sendSms({ msisdn: customerPhone, sms: `Your support ticket ${row.ticket_no} is now ${newStatus}. SpeedNet - Thank you.` });
+            await logSms({ recipient_phone: customerPhone, message_body: `Ticket ${row.ticket_no} ${newStatus}`, status: r2.success ? 'Sent' : `Failed: ${r2.data?.error_message || r2.error}`, sent_by: cleanUserId });
+          }
+        } catch (e) { console.error('[SMS auto] failed:', e.message); }
+      })();
     }
 
     return success(res, updated.rows[0]);
@@ -472,11 +488,13 @@ const sendSmsPortal = async (req, res) => {
   try {
     const { send_to, template_id, message_body } = req.body || {};
     if (!send_to || !message_body) return fail(res, 'Phone number and message are required');
-
+    const { sendSms, logSms } = require('../utilities/smsService');
+    const result = await sendSms({ msisdn: send_to, sms: message_body });
+    const status = result.success ? 'Sent' : `Failed: ${result.data?.error_message || result.error || 'Unknown'}`;
     const log = await pool.query(`INSERT INTO sms_logs (recipient_phone, message_body, status, sent_by)
-      VALUES ($1, $2, 'Sent', $3) RETURNING *`, [send_to, message_body, req.user?.id || null]);
-
-    return success(res, { success: true, message: 'SMS Sent Successfully', log: log.rows[0] });
+      VALUES ($1, $2, $3, $4) RETURNING *`, [send_to, message_body, status, req.user?.id || null]);
+    if (!result.success) return fail(res, `SMS failed: ${result.data?.error_message || result.error || 'Unknown error'}`, 500);
+    return success(res, { success: true, message: 'SMS Sent Successfully', log: log.rows[0], provider: result.data });
   } catch (error) { return serverError(res, error); }
 };
 
