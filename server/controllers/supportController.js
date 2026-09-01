@@ -236,8 +236,9 @@ const updateTicket = async (req, res) => {
     if (status && !allowedStatuses.has(status)) return fail(res, 'Invalid ticket status');
     if (priority && !['critical','high','medium','low'].includes(priority)) return fail(res, 'Invalid priority');
     
-    // Resolve assigned_to: frontend may send full_name string, we need user id
+    // Resolve assigned_to: frontend sends full_name, need user id — exact match only
     let assignedUserId = null;
+    let assignFailed = false;
     if (assigned_to !== undefined && assigned_to !== null && String(assigned_to).trim() !== '') {
       const raw = String(assigned_to).trim();
       if (/^\d+$/.test(raw)) {
@@ -245,17 +246,14 @@ const updateTicket = async (req, res) => {
       } else {
         const found = await client.query(`SELECT id FROM users WHERE full_name ILIKE $1 LIMIT 1`, [raw]);
         if (found.rowCount) assignedUserId = found.rows[0].id;
-        else {
-          // try partial match
-          const partial = await client.query(`SELECT id FROM users WHERE full_name ILIKE $1 LIMIT 1`, [`%${raw}%`]);
-          if (partial.rowCount) assignedUserId = partial.rows[0].id;
-          else assignedUserId = null;
-        }
+        else assignFailed = true;
       }
-      // if still null and raw looks like name, keep null to avoid FK error; will be ignored via COALESCE
-      if (!assignedUserId) assignedUserId = null;
+      if (!assignedUserId && !assignFailed) assignedUserId = null;
     } else if (assigned_to === '') {
       assignedUserId = null;
+    }
+    if (assignFailed) {
+      return fail(res, `Technician "${assigned_to}" not found.`);
     }
 
     await client.query('BEGIN');
@@ -290,8 +288,8 @@ const updateTicket = async (req, res) => {
       description=COALESCE(p.description,t.description),
       resolution_note=COALESCE(p.resolution_note,t.resolution_note),
       first_response_at=CASE WHEN t.first_response_at IS NULL AND p.status <> 'new' THEN NOW() ELSE t.first_response_at END,
-      resolved_at=CASE WHEN p.status IN ('resolved','verification_pending','closed') AND t.resolved_at IS NULL THEN NOW() ELSE t.resolved_at END,
-      closed_at=CASE WHEN p.status='closed' THEN NOW() ELSE t.closed_at END, 
+      resolved_at=CASE WHEN p.status IN ('resolved','closed') AND t.resolved_at IS NULL THEN NOW() ELSE t.resolved_at END,
+      closed_at=CASE WHEN p.status='closed' AND t.closed_at IS NULL THEN NOW() ELSE t.closed_at END, 
       updated_by=p.user_id, 
       updated_at=NOW() FROM p WHERE t.id=p.id RETURNING t.*`, 
       [cleanId, String(newStatus), cleanAssigned, priority || null, cleanCatId, description || null, resolution_note || null, cleanUserId]);
