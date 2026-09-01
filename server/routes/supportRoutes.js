@@ -12,6 +12,9 @@ router.post('/tickets', requirePermission('support.ticket.create'), controller.c
 router.get('/tickets/:id', requirePermission('support.ticket.view'), controller.getTicket);
 router.patch('/tickets/:id', requirePermission('support.ticket.update'), controller.updateTicket);
 router.delete('/tickets/:id', requirePermission('support.ticket.update'), controller.deleteTicket);
+router.get('/tickets/:id/comments', requirePermission('support.ticket.view'), controller.listTicketComments);
+router.post('/tickets/:id/comments', requirePermission('support.ticket.update'), controller.addTicketComment);
+router.get('/customers/:customerId/comments', requirePermission('support.ticket.view'), controller.listCustomerComments);
 
 // Verification Call
 router.post('/verification', requirePermission('support.ticket.update'), controller.saveVerificationCall);

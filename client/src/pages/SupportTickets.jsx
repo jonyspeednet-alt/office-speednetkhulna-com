@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { 
   createSupportTicket, getSupportDashboard, getSupportTickets, searchSupportCustomers, 
-  syncMikrotikCustomers, updateSupportTicket, deleteSupportTicket, saveVerificationCall, getSmsTemplates, 
+  syncMikrotikCustomers, updateSupportTicket, deleteSupportTicket, getTicketComments, addTicketComment, getCustomerComments, saveVerificationCall, getSmsTemplates, 
   createSmsTemplate, deleteSmsTemplate, sendSmsPortal 
 } from '../services/supportService';
 import { notify } from '../utils/notify';
@@ -98,6 +98,9 @@ const SupportTickets = () => {
 
   // Edit / Re-Assign State
   const [viewingTicket, setViewingTicket] = useState(null);
+  const [commentTab, setCommentTab] = useState('ticket');
+  const [newComment, setNewComment] = useState('');
+  const [isInternal, setIsInternal] = useState(false);
   const [editForm, setEditForm] = useState({
     status: '', assigned_to: '', priority: '', category_id: '', description: '', note: '', send_sms: true
   });
@@ -200,6 +203,27 @@ const SupportTickets = () => {
       qc.invalidateQueries({ queryKey: ['supportTickets'] });
     },
     onError: (e) => notify.error(e?.response?.data?.message || 'Failed to save verification.')
+  });
+
+  const ticketCommentsQ = useQuery({
+    queryKey: ['ticketComments', viewingTicket?.id],
+    queryFn: () => getTicketComments(viewingTicket.id),
+    enabled: !!viewingTicket?.id,
+  });
+  const customerCommentsQ = useQuery({
+    queryKey: ['customerComments', viewingTicket?.customer_id],
+    queryFn: () => getCustomerComments(viewingTicket.customer_id),
+    enabled: !!viewingTicket?.customer_id && commentTab === 'customer',
+  });
+  const addCommentMut = useMutation({
+    mutationFn: ({ id, data }) => addTicketComment(id, data),
+    onSuccess: () => {
+      notify.success('Comment added.');
+      setNewComment('');
+      qc.invalidateQueries({ queryKey: ['ticketComments', viewingTicket?.id] });
+      qc.invalidateQueries({ queryKey: ['customerComments', viewingTicket?.customer_id] });
+    },
+    onError: (e) => notify.error(e?.response?.data?.message || 'Failed to add comment.')
   });
 
   const sendSmsMut = useMutation({
@@ -1054,6 +1078,67 @@ const SupportTickets = () => {
                   <div className="small">{viewingTicket.resolution_note}</div>
                 </div>
               )}
+              {/* Comment History */}
+              <div className="border rounded mb-2">
+                <div className="d-flex border-bottom">
+                  <button className={`btn btn-sm flex-fill ${commentTab==='ticket'?'btn-primary':'btn-light'}`} style={{ borderRadius: 0 }} onClick={() => setCommentTab('ticket')}>This Ticket ({ticketCommentsQ.data?.comments?.length || 0})</button>
+                  <button className={`btn btn-sm flex-fill ${commentTab==='customer'?'btn-primary':'btn-light'}`} style={{ borderRadius: 0 }} onClick={() => setCommentTab('customer')}>Customer History ({customerCommentsQ.data?.comments?.length ?? customerCommentsQ.data?.tickets?.length ?? 0})</button>
+                </div>
+                <div style={{ maxHeight: '220px', overflowY: 'auto' }} className="p-2">
+                  {commentTab === 'ticket' ? (
+                    <>
+                      {(ticketCommentsQ.data?.events || []).length === 0 && (ticketCommentsQ.data?.comments || []).length === 0 ? (
+                        <small className="text-muted">No history yet.</small>
+                      ) : (
+                        <>
+                          {(ticketCommentsQ.data?.events || []).map((ev, i) => (
+                            <div key={`ev-${i}`} className="small mb-1 p-1 rounded" style={{ background: '#f0f0f0' }}>
+                              <span className="fw-semibold">{ev.event_type}</span>: {ev.message} <span className="text-muted">— {ev.created_by_name || 'System'} · {fmt(ev.created_at)}</span>
+                            </div>
+                          ))}
+                          {(ticketCommentsQ.data?.comments || []).map((c) => (
+                            <div key={`c-${c.id}`} className="small mb-1 p-2 border rounded" style={{ background: c.is_internal ? '#fff3cd' : '#fff' }}>
+                              <div>{c.comment} {c.is_internal && <span className="badge bg-warning text-dark ms-1">Internal</span>}</div>
+                              <small className="text-muted">{c.created_by_name || 'User'} · {fmt(c.created_at)}</small>
+                            </div>
+                          ))}
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      {customerCommentsQ.isLoading ? <small className="text-muted">Loading...</small> : (customerCommentsQ.data?.comments?.length === 0 && customerCommentsQ.data?.tickets?.length === 0) ? <small className="text-muted">No previous history for this customer.</small> : (
+                        <>
+                          {(customerCommentsQ.data?.tickets || []).slice(0, 10).map((t) => (
+                            <div key={`t-${t.id}`} className="small mb-1 p-1 border rounded">
+                              <span className="fw-semibold">{t.ticket_no}</span> [{t.status}] — {t.subject || t.description?.substring(0,40) || '-'} <span className="text-muted">· {fmt(t.created_at)}{t.resolution_note ? ` → Solved: ${t.resolution_note.substring(0,30)}` : ''}</span>
+                            </div>
+                          ))}
+                          {(customerCommentsQ.data?.comments || []).map((c) => (
+                            <div key={`ch-${c.id}`} className="small mb-1 p-1 border rounded" style={{ background: '#e7f3ff' }}>
+                              <span className="fw-semibold">{c.ticket_no}</span> [{c.status}]: {c.comment} <span className="text-muted">— {c.created_by_name || 'User'} · {fmt(c.created_at)}</span>
+                            </div>
+                          ))}
+                        </>
+                      )}
+                    </>
+                  )}
+                </div>
+                {commentTab === 'ticket' && (
+                  <div className="p-2 border-top d-flex gap-2 align-items-end">
+                    <div className="flex-grow-1">
+                      <textarea className="form-control form-control-sm" rows="2" placeholder="Add a comment..." value={newComment} onChange={(e) => setNewComment(e.target.value)} />
+                      <div className="form-check mt-1">
+                        <input className="form-check-input" type="checkbox" id="internalCheck" checked={isInternal} onChange={(e) => setIsInternal(e.target.checked)} />
+                        <label className="form-check-label small" htmlFor="internalCheck">Internal only</label>
+                      </div>
+                    </div>
+                    <button className="btn btn-primary btn-sm" disabled={!newComment.trim() || addCommentMut.isPending} onClick={() => addCommentMut.mutate({ id: viewingTicket.id, data: { comment: newComment, is_internal: isInternal } })}>
+                      {addCommentMut.isPending ? '...' : 'Add'}
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
             <div className="d-flex justify-content-end gap-2 p-3 border-top" style={{ background: '#f8f9fa' }}>
               <button className="btn btn-light border btn-sm" onClick={() => window.print()}><i className="fas fa-print me-1" /> Print</button>
