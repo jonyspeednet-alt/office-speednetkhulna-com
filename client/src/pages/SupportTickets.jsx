@@ -101,6 +101,9 @@ const SupportTickets = () => {
   const [commentTab, setCommentTab] = useState('ticket');
   const [newComment, setNewComment] = useState('');
   const [isInternal, setIsInternal] = useState(false);
+  const [timelineFilter, setTimelineFilter] = useState('all');
+  const [closingTicket, setClosingTicket] = useState(null);
+  const [closingNote, setClosingNote] = useState('');
   const [editForm, setEditForm] = useState({
     status: '', assigned_to: '', priority: '', category_id: '', description: '', note: '', send_sms: true
   });
@@ -747,9 +750,8 @@ const SupportTickets = () => {
                           {t.status !== 'closed' && (
                             <button className="btn-table-action" title="Solved / Close" style={{ color: '#198754' }} onClick={(e) => {
                               e.stopPropagation();
-                              if (window.confirm(`Mark ticket ${t.ticket_no} as Solved?`)) {
-                                updateMut.mutate({ id: t.id, data: { status: 'closed' } });
-                              }
+                              setClosingTicket(t);
+                              setClosingNote('');
                             }}>
                               <i className="fas fa-check-circle" />
                             </button>
@@ -1078,31 +1080,46 @@ const SupportTickets = () => {
                   <div className="small">{viewingTicket.resolution_note}</div>
                 </div>
               )}
-              {/* Comment History */}
+              {/* Unified Timeline — at a glance */}
               <div className="border rounded mb-2">
                 <div className="d-flex border-bottom">
-                  <button className={`btn btn-sm flex-fill ${commentTab==='ticket'?'btn-primary':'btn-light'}`} style={{ borderRadius: 0 }} onClick={() => setCommentTab('ticket')}>This Ticket ({ticketCommentsQ.data?.comments?.length || 0})</button>
+                  <button className={`btn btn-sm flex-fill ${commentTab==='ticket'?'btn-primary':'btn-light'}`} style={{ borderRadius: 0 }} onClick={() => { setCommentTab('ticket'); setTimelineFilter('all'); }}>Timeline ({(ticketCommentsQ.data?.timeline?.length || 0)})</button>
                   <button className={`btn btn-sm flex-fill ${commentTab==='customer'?'btn-primary':'btn-light'}`} style={{ borderRadius: 0 }} onClick={() => setCommentTab('customer')}>Customer History ({customerCommentsQ.data?.comments?.length ?? customerCommentsQ.data?.tickets?.length ?? 0})</button>
                 </div>
-                <div style={{ maxHeight: '220px', overflowY: 'auto' }} className="p-2">
+                {commentTab === 'ticket' && (
+                  <div className="d-flex gap-1 p-2 border-bottom" style={{ background: '#fafafa' }}>
+                    {['all','comments','assignments','edits','status'].map(f => (
+                      <button key={f} className={`btn btn-xs btn-sm ${timelineFilter===f?'btn-dark':'btn-outline-secondary'}`} style={{ fontSize: '10px', padding: '2px 6px' }} onClick={() => setTimelineFilter(f)}>{f}</button>
+                    ))}
+                  </div>
+                )}
+                <div style={{ maxHeight: '260px', overflowY: 'auto' }} className="p-2">
                   {commentTab === 'ticket' ? (
                     <>
-                      {(ticketCommentsQ.data?.events || []).length === 0 && (ticketCommentsQ.data?.comments || []).length === 0 ? (
-                        <small className="text-muted">No history yet.</small>
+                      {!ticketCommentsQ.data?.timeline || ticketCommentsQ.data.timeline.length === 0 ? (
+                        <small className="text-muted">No history yet — open, edits, assigns and comments will appear here chronologically.</small>
                       ) : (
-                        <>
-                          {(ticketCommentsQ.data?.events || []).map((ev, i) => (
-                            <div key={`ev-${i}`} className="small mb-1 p-1 rounded" style={{ background: '#f0f0f0' }}>
-                              <span className="fw-semibold">{ev.event_type}</span>: {ev.message} <span className="text-muted">— {ev.created_by_name || 'System'} · {fmt(ev.created_at)}</span>
+                        ticketCommentsQ.data.timeline.filter(entry => {
+                          if (timelineFilter === 'all') return true;
+                          if (timelineFilter === 'comments') return entry.kind === 'comment';
+                          if (timelineFilter === 'assignments') return ['assigned','reassigned'].includes(entry.event_type);
+                          if (timelineFilter === 'edits') return entry.event_type === 'edited';
+                          if (timelineFilter === 'status') return entry.event_type === 'status_changed';
+                          return true;
+                        }).map((entry, i) => {
+                          const isComment = entry.kind === 'comment';
+                          const icon = isComment ? 'fa-comment-dots' : entry.event_type === 'assigned' ? 'fa-user-plus' : entry.event_type === 'reassigned' ? 'fa-exchange-alt' : entry.event_type === 'edited' ? 'fa-edit' : entry.event_type === 'status_changed' ? 'fa-flag' : 'fa-sticky-note';
+                          const bg = isComment ? (entry.is_internal ? '#fff3cd' : '#fff') : entry.event_type === 'assigned' || entry.event_type === 'reassigned' ? '#e7f3ff' : entry.event_type === 'edited' ? '#fff8e1' : '#f0f0f0';
+                          return (
+                            <div key={`${entry.kind}-${entry.id || i}`} className="small mb-1 p-2 border rounded d-flex gap-2" style={{ background: bg }}>
+                              <i className={`fas ${icon} mt-1`} style={{ fontSize: '11px', minWidth: '14px', opacity: 0.8 }} />
+                              <div className="flex-grow-1">
+                                <div>{isComment ? entry.comment : entry.message} {isComment && entry.is_internal && <span className="badge bg-warning text-dark ms-1">Internal</span>} {entry.metadata?.changes && Object.keys(entry.metadata.changes).length > 0 && <small className="text-muted"> ({Object.entries(entry.metadata.changes).map(([k,v]) => `${k}: ${v.from}→${v.to}`).join(', ')})</small>}</div>
+                                <small className="text-muted">{entry.created_by_name || 'System'} · {fmt(entry.created_at)}{entry.kind === 'event' && entry.event_type ? ` · ${entry.event_type}` : ''}</small>
+                              </div>
                             </div>
-                          ))}
-                          {(ticketCommentsQ.data?.comments || []).map((c) => (
-                            <div key={`c-${c.id}`} className="small mb-1 p-2 border rounded" style={{ background: c.is_internal ? '#fff3cd' : '#fff' }}>
-                              <div>{c.comment} {c.is_internal && <span className="badge bg-warning text-dark ms-1">Internal</span>}</div>
-                              <small className="text-muted">{c.created_by_name || 'User'} · {fmt(c.created_at)}</small>
-                            </div>
-                          ))}
-                        </>
+                          );
+                        })
                       )}
                     </>
                   ) : (
@@ -1144,6 +1161,26 @@ const SupportTickets = () => {
               <button className="btn btn-light border btn-sm" onClick={() => window.print()}><i className="fas fa-print me-1" /> Print</button>
               <button className="btn btn-primary btn-sm" onClick={() => { setViewingTicket(null); openEditModal(viewingTicket); }}><i className="fas fa-edit me-1" /> Edit / Re-Assign</button>
               <button className="btn btn-secondary btn-sm" onClick={() => setViewingTicket(null)}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Closing Report Modal */}
+      {closingTicket && (
+        <div className="support-modal-backdrop">
+          <div className="support-modal p-4" style={{ width: 'min(480px, 95%)' }}>
+            <button className="modal-close-btn" onClick={() => setClosingTicket(null)}>×</button>
+            <h5 className="fw-bold mb-2"><i className="fas fa-check-circle text-success me-2" />Close Ticket — Report</h5>
+            <p className="small text-muted">Ticket: {closingTicket.ticket_no} · {closingTicket.pppoe_username}</p>
+            <label className="form-label fw-bold small">Closing report / comment (optional but recommended)</label>
+            <textarea className="form-control mb-3" rows="3" placeholder="e.g. Fiber joint fixed, customer confirmed OK, speed restored..." value={closingNote} onChange={(e) => setClosingNote(e.target.value)} />
+            <div className="d-flex justify-content-end gap-2">
+              <button className="btn btn-light border btn-sm" onClick={() => setClosingTicket(null)}>Cancel</button>
+              <button className="btn btn-success btn-sm" disabled={updateMut.isPending} onClick={() => {
+                updateMut.mutate({ id: closingTicket.id, data: { status: 'closed', resolution_note: closingNote.trim() || undefined, note: closingNote.trim() || undefined } });
+                setClosingTicket(null);
+              }}>{updateMut.isPending ? 'Closing...' : 'Close as Solved'}</button>
             </div>
           </div>
         </div>
