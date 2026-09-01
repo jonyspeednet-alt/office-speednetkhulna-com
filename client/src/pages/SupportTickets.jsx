@@ -229,7 +229,7 @@ const SupportTickets = () => {
   const customerCommentsQ = useQuery({
     queryKey: ['customerComments', viewingTicket?.customer_id],
     queryFn: () => getCustomerComments(viewingTicket.customer_id),
-    enabled: !!viewingTicket?.customer_id && commentTab === 'customer',
+    enabled: !!viewingTicket?.customer_id,
   });
   const addCommentMut = useMutation({
     mutationFn: ({ id, data }) => addTicketComment(id, data),
@@ -1097,8 +1097,13 @@ const SupportTickets = () => {
               <div className="border rounded mb-2">
                 <div className="d-flex border-bottom">
                   <button className={`btn btn-sm flex-fill ${commentTab==='ticket'?'btn-primary':'btn-light'}`} style={{ borderRadius: 0 }} onClick={() => { setCommentTab('ticket'); setTimelineFilter('all'); }}>Timeline ({(ticketCommentsQ.data?.timeline?.length || 0)})</button>
-                  <button className={`btn btn-sm flex-fill ${commentTab==='customer'?'btn-primary':'btn-light'}`} style={{ borderRadius: 0 }} onClick={() => setCommentTab('customer')}>Customer History ({customerCommentsQ.data?.comments?.length ?? customerCommentsQ.data?.tickets?.length ?? 0})</button>
+                  <button className={`btn btn-sm flex-fill ${commentTab==='customer'?'btn-primary':'btn-light'}`} style={{ borderRadius: 0 }} onClick={() => setCommentTab('customer')}>Customer History ({(customerCommentsQ.data?.tickets?.length || 0) + (customerCommentsQ.data?.comments?.length || 0)}) {customerCommentsQ.data?.tickets?.length > 1 ? '⚠️' : ''}</button>
                 </div>
+                {customerCommentsQ.data?.tickets?.length > 1 && commentTab === 'ticket' && (
+                  <div className="alert alert-warning py-1 px-2 mb-0 small" style={{ fontSize: '11px' }}>
+                    <i className="fas fa-history me-1" />This customer has {customerCommentsQ.data.tickets.length - 1} previous ticket(s) — check <a href="#" onClick={(e) => { e.preventDefault(); setCommentTab('customer'); }} className="alert-link">Customer History</a> for full timeline.
+                  </div>
+                )}
                 {commentTab === 'ticket' && (
                   <div className="d-flex gap-1 p-2 border-bottom" style={{ background: '#fafafa' }}>
                     {['all','comments','assignments','edits','status'].map(f => (
