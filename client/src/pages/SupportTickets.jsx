@@ -59,21 +59,30 @@ const getCustomerShortName = (pppoe) => {
 const SupportTickets = () => {
   const qc = useQueryClient();
 
+  const FILTER_KEY = 'supportFilters_v1';
+  const loadFilters = () => {
+    try { const s = JSON.parse(localStorage.getItem(FILTER_KEY) || 'null'); return s || {}; } catch { return {}; }
+  };
+  const initFilters = loadFilters();
   // Selected Tab Filter: 'all', 'pending', 'processing', 'solved', 'my', 'history', 'sms'
-  const [activeTab, setActiveTab] = useState('all');
+  const [activeTab, setActiveTab] = useState(initFilters.activeTab || 'all');
 
-  // Filter Bar State (matching screenshot inputs)
-  const [selectedCategory, setSelectedCategory] = useState('');
-  const [selectedZone, setSelectedZone] = useState('');
-  const [selectedAssignee, setSelectedAssignee] = useState('');
-  const [selectedCreator, setSelectedCreator] = useState('');
-  const [selectedStatus, setSelectedStatus] = useState('');
-  const [selectedPriority, setSelectedPriority] = useState('');
-  const [searchByOption, setSearchByOption] = useState('username');
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
-  const [complaintNo, setComplaintNo] = useState('');
-  const [searchQuery, setSearchQuery] = useState('');
+  // Filter Bar State (matching screenshot inputs) — persisted
+  const [selectedCategory, setSelectedCategory] = useState(initFilters.selectedCategory || '');
+  const [selectedZone, setSelectedZone] = useState(initFilters.selectedZone || '');
+  const [selectedAssignee, setSelectedAssignee] = useState(initFilters.selectedAssignee || '');
+  const [selectedCreator, setSelectedCreator] = useState(initFilters.selectedCreator || '');
+  const [selectedStatus, setSelectedStatus] = useState(initFilters.selectedStatus || '');
+  const [selectedPriority, setSelectedPriority] = useState(initFilters.selectedPriority || '');
+  const [searchByOption, setSearchByOption] = useState(initFilters.searchByOption || 'username');
+  const [fromDate, setFromDate] = useState(initFilters.fromDate || '');
+  const [toDate, setToDate] = useState(initFilters.toDate || '');
+  const [complaintNo, setComplaintNo] = useState(initFilters.complaintNo || '');
+  const [searchQuery, setSearchQuery] = useState(initFilters.searchQuery || '');
+  useEffect(() => {
+    const data = { selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, searchByOption, fromDate, toDate, complaintNo, searchQuery, activeTab };
+    localStorage.setItem(FILTER_KEY, JSON.stringify(data));
+  }, [selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, searchByOption, fromDate, toDate, complaintNo, searchQuery, activeTab]);
 
   // Bulk action & Pagination
   const [bulkAction, setBulkAction] = useState('');
@@ -137,8 +146,8 @@ const SupportTickets = () => {
   });
 
   const queryParams = useMemo(() => {
-    let statusFilter = selectedStatus;
-    // Workflow: NOC creates -> Pending (new), Manager assigns -> Processing (assigned/in_progress), Technician finishes -> Closed (closed/resolved)
+    let statusFilter = selectedStatus === 'closed' ? 'closed,resolved' : selectedStatus;
+    // Workflow: NOC creates -> Pending (new), Manager assigns -> Processing (assigned), Technician finishes -> Solved (closed)
     if (activeTab === 'pending') statusFilter = 'new';
     else if (activeTab === 'processing') statusFilter = 'assigned,in_progress';
     else if (activeTab === 'solved') statusFilter = 'closed,resolved';
@@ -152,12 +161,16 @@ const SupportTickets = () => {
       creator: selectedCreator,
       priority: selectedPriority,
       searchBy: searchByOption,
-      q: searchQuery || complaintNo,
+      q: searchQuery,
+      complaintNo: complaintNo,
+      complaint_no: complaintNo,
       fromDate,
       toDate,
       isHistory: activeTab === 'history'
     };
   }, [activeTab, selectedStatus, selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedPriority, searchByOption, searchQuery, complaintNo, fromDate, toDate]);
+
+  useEffect(() => { setCurrentPage(1); }, [JSON.stringify(queryParams)]);
 
   const tickets = useQuery({
     queryKey: ['supportTickets', queryParams],
@@ -302,11 +315,19 @@ const SupportTickets = () => {
   const solvedTickets = (Number(counts.closed || 0) + Number(counts.resolved || 0)) || 
     rawTicketsList.filter(t => t.status === 'closed' || t.status === 'resolved' || t.status === 'solved').length;
 
-  const myTicketsCount = rawTicketsList.filter(t => t.assigned_to).length || 0;
+  const myTicketsCount = (() => {
+    try {
+      const token = localStorage.getItem('token') || sessionStorage.getItem('token') || '';
+      const payload = token ? JSON.parse(atob(token.split('.')[1] || '')) : null;
+      const uid = payload?.id || payload?.userId || payload?.user_id;
+      if (uid) return rawTicketsList.filter(t => String(t.assigned_to) === String(uid)).length || 0;
+    } catch {}
+    return 0;
+  })();
 
   const formatResponseTime = (seconds) => {
     const total = Number(seconds || 0);
-    if (!total) return '2h 35m';
+    if (!total) return '-';
     const hours = Math.floor(total / 3600);
     const minutes = Math.floor((total % 3600) / 60);
     return hours ? `${hours}h ${minutes}m` : `${minutes}m`;
@@ -314,6 +335,8 @@ const SupportTickets = () => {
 
 
   const handleResetFilters = () => {
+    localStorage.removeItem(FILTER_KEY);
+    setActiveTab('all');
     setSelectedCategory('');
     setSelectedZone('');
     setSelectedAssignee('');
@@ -358,31 +381,36 @@ const SupportTickets = () => {
     const dataList = tickets.data || [];
     if (!dataList.length) return notify.error('No data to export.');
 
-    let csvContent = "data:text/csv;charset=utf-8,Ticket No,ID / Account,Customer Name,Mobile,Complaint Number,Office,Problem,Priority,Complaint Time,Created By,Status,Assign To\n";
+    let csvContent = "Ticket No,ID / Account,Customer Name,Mobile,Complaint Number,Office,Problem,Priority,Complaint Time,Created By,Status,Assign To\n";
+    const esc = (v) => {
+      const s = String(v ?? '').replace(/"/g, '""');
+      return /[",\n]/.test(s) ? `"${s}"` : s;
+    };
     dataList.forEach(row => {
       const tNo = row.ticket_no || '';
       const user = row.pppoe_username || '';
-      const name = (row.customer_snapshot?.name || row.customer_name || 'Customer').replace(/,/g, ' ');
+      const name = row.customer_snapshot?.name || row.customer_name || 'Customer';
       const phone = row.phone || '';
       const compNo = row.complaint_no || tNo;
-      const zone = (row.office_name || row.zone || 'Corporate Office').replace(/,/g, ' ');
-      const prob = (row.category_name || row.subject || '').replace(/,/g, ' ');
+      const zone = row.office_name || row.zone || 'Corporate Office';
+      const prob = row.category_name || row.subject || '';
       const prio = row.priority || 'Normal';
-      const time = fmt(row.created_at).replace(/,/g, ' ');
-      const creator = (row.created_by_name || 'admin').replace(/,/g, ' ');
+      const time = fmt(row.created_at);
+      const creator = row.created_by_name || 'admin';
       const stat = row.status;
-      const assign = (row.assigned_to || 'Unassigned').replace(/,/g, ' ');
-
-      csvContent += `${tNo},${user},${name},${phone},${compNo},${zone},${prob},${prio},${time},${creator},${stat},${assign}\n`;
+      const assign = row.assigned_to_name || row.assigned_to || 'Unassigned';
+      csvContent += [tNo,user,name,phone,compNo,zone,prob,prio,time,creator,stat,assign].map(esc).join(',') + '\n';
     });
 
-    const encodedUri = encodeURI(csvContent);
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const encodedUri = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.setAttribute("href", encodedUri);
     link.setAttribute("download", `Support_Tickets_${new Date().toISOString().split('T')[0]}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(encodedUri), 1000);
   };
 
   const rawList = tickets.data || [];
@@ -557,12 +585,7 @@ const SupportTickets = () => {
 
           <div className="col-12 col-md-2">
             <label className="filter-group-label">Created By</label>
-            <select className="form-select filter-select" value={selectedCreator} onChange={(e) => setSelectedCreator(e.target.value)}>
-              <option value="">Select Creator</option>
-              <option value="admin">admin</option>
-              <option value="0302">0302</option>
-              <option value="0057">0057</option>
-            </select>
+            <input className="form-control filter-input" placeholder="Creator name/ID" value={selectedCreator} onChange={(e) => setSelectedCreator(e.target.value)} />
           </div>
 
           <div className="col-12 col-md-2">
@@ -576,7 +599,9 @@ const SupportTickets = () => {
             <label className="filter-group-label">Status</label>
             <select className="form-select filter-select" value={selectedStatus} onChange={(e) => setSelectedStatus(e.target.value)}>
               <option value="">Select Status</option>
-              {Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              <option value="new">Pending</option>
+              <option value="assigned">Processing</option>
+              <option value="closed">Solved</option>
             </select>
           </div>
 
@@ -651,7 +676,22 @@ const SupportTickets = () => {
                 <option value="solve">Mark as Solved</option>
                 <option value="close">Close Tickets</option>
               </select>
-              <button className="btn btn-sm btn-primary" onClick={() => notify.success('Bulk action applied')}>Apply</button>
+              <button className="btn btn-sm btn-primary" disabled={selectedTickets.length === 0 || !bulkAction} onClick={async () => {
+                if (selectedTickets.length === 0) return notify.error('Select at least one ticket.');
+                if (!bulkAction) return notify.error('Select a bulk action.');
+                if (bulkAction === 'close' || bulkAction === 'solve') {
+                  if (!window.confirm(`Close ${selectedTickets.length} ticket(s) as Solved?`)) return;
+                  for (const id of selectedTickets) {
+                    try { await updateSupportTicket(id, { status: 'closed' }); } catch {}
+                  }
+                  notify.success(`${selectedTickets.length} ticket(s) closed.`);
+                  setSelectedTickets([]);
+                  qc.invalidateQueries({ queryKey: ['supportTickets'] });
+                  qc.invalidateQueries({ queryKey: ['supportDashboard'] });
+                } else if (bulkAction === 'assign') {
+                  notify.error('Bulk Re-Assign: select tickets then use Assign button per ticket or contact manager.');
+                }
+              }}>Apply</button>
             </div>
             <button className="btn-export ms-2" onClick={exportToExcel}>
               <i className="fas fa-download" /> Export
@@ -788,9 +828,9 @@ const SupportTickets = () => {
 
           {/* Pagination Row matching screenshot */}
           <div className="table-pagination-row">
-            <div>Showing 1 to {paginatedList.length} of {totalItems} entries</div>
+            <div>Showing {totalItems === 0 ? 0 : (currentPage - 1) * pageSize + 1} to {Math.min(currentPage * pageSize, totalItems)} of {totalItems} entries</div>
             <div className="btn-group btn-group-sm">
-              <button className="btn btn-light border" disabled={currentPage === 1} onClick={() => setCurrentPage(p => p - 1)}>First</button>
+              <button className="btn btn-light border" disabled={currentPage === 1} onClick={() => setCurrentPage(1)}>First</button>
               <button className="btn btn-light border" disabled={currentPage === 1} onClick={() => setCurrentPage(p => p - 1)}>Previous</button>
               <button className="btn btn-primary">{currentPage}</button>
               <button className="btn btn-light border" disabled={currentPage * pageSize >= totalItems} onClick={() => setCurrentPage(p => p + 1)}>Next</button>

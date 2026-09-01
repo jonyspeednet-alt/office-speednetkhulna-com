@@ -126,12 +126,12 @@ app.get('/api/health/ready', async (req, res) => {
 app.get('/api/health', async (req, res) => {
     try {
         const dbStart = Date.now();
-        await db.query('SELECT 1');
+        const dbRes = await db.query('SELECT current_database() AS current_db');
         const dbLatency = Date.now() - dbStart;
         res.json({
             status: 'OK',
             message: 'Server is running',
-            database: { status: 'Connected', latency: `${dbLatency}ms` },
+            database: { status: 'Connected', latency: `${dbLatency}ms`, current_database: dbRes.rows[0]?.current_db || 'unknown' },
             pool: { total: db.totalCount, idle: db.idleCount, waiting: db.waitingCount },
             environment: process.env.NODE_ENV || 'development',
             timestamp: new Date().toISOString()

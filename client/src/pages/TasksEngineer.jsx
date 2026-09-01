@@ -306,13 +306,21 @@ const TasksEngineer = () => {
               <tr>
                 <th className="text-uppercase small text-muted">রিসেলার</th>
                 <th className="text-uppercase small text-muted">কন্টাক্ট</th>
-                <th className="text-uppercase small text-muted">IIG</th>
-                <th className="text-uppercase small text-muted">BDIX</th>
-                <th className="text-uppercase small text-muted">GGC</th>
-                <th className="text-uppercase small text-muted">FNA</th>
-                <th className="text-uppercase small text-muted">CDN</th>
-                <th className="text-uppercase small text-muted">Other</th>
-                <th className="text-uppercase small text-muted">NTTN</th>
+                {activeTab === 'distribution_partner' ? (
+                  <>
+                    <th className="text-uppercase small text-muted">IIG</th>
+                    <th className="text-uppercase small text-muted">BDIX</th>
+                    <th className="text-uppercase small text-muted">GGC</th>
+                    <th className="text-uppercase small text-muted">FNA</th>
+                    <th className="text-uppercase small text-muted">CDN</th>
+                    <th className="text-uppercase small text-muted">Other</th>
+                    <th className="text-uppercase small text-muted">NTTN</th>
+                  </>
+                ) : activeTab === 'channel_partner' ? (
+                  <th className="text-uppercase small text-muted">Users</th>
+                ) : (
+                  <th className="text-uppercase small text-muted">Type</th>
+                )}
                 <th className="text-uppercase small text-muted">লোকেশন</th>
                 <th className="text-uppercase small text-muted">অ্যাকশন</th>
               </tr>
@@ -327,13 +335,21 @@ const TasksEngineer = () => {
                   <td>
                     <small className="text-dark fw-bold"><i className="fas fa-phone-alt text-primary me-1" /> {res.phone || '-'}</small>
                   </td>
-                  <td><span className="badge bg-primary bg-opacity-10 text-primary">{num(res.iig_bw)} Mbps</span></td>
-                  <td><span className="badge bg-success bg-opacity-10 text-success">{num(res.bdix_bw)} Mbps</span></td>
-                  <td><span className="badge bg-warning bg-opacity-10 text-warning">{num(res.ggc_bw)} Mbps</span></td>
-                  <td><span className="badge bg-info bg-opacity-10 text-info">{num(res.fna_bw)} Mbps</span></td>
-                  <td><span className="badge bg-danger bg-opacity-10 text-danger">{num(res.cdn_bw)} Mbps</span></td>
-                  <td><span className="badge bg-secondary bg-opacity-10 text-secondary">{num(res.bcdn_bw)} Mbps</span></td>
-                  <td><span className="badge bg-dark bg-opacity-10 text-dark">{num(res.nttn_capacity)} Mbps</span></td>
+                  {activeTab === 'distribution_partner' ? (
+                    <>
+                      <td><span className="badge bg-primary bg-opacity-10 text-primary">{num(res.iig_bw)} Mbps</span></td>
+                      <td><span className="badge bg-success bg-opacity-10 text-success">{num(res.bdix_bw)} Mbps</span></td>
+                      <td><span className="badge bg-warning bg-opacity-10 text-warning">{num(res.ggc_bw)} Mbps</span></td>
+                      <td><span className="badge bg-info bg-opacity-10 text-info">{num(res.fna_bw)} Mbps</span></td>
+                      <td><span className="badge bg-danger bg-opacity-10 text-danger">{num(res.cdn_bw)} Mbps</span></td>
+                      <td><span className="badge bg-secondary bg-opacity-10 text-secondary">{num(res.bcdn_bw)} Mbps</span></td>
+                      <td><span className="badge bg-dark bg-opacity-10 text-dark">{num(res.nttn_capacity)} Mbps</span></td>
+                    </>
+                  ) : activeTab === 'channel_partner' ? (
+                    <td><span className="badge bg-success bg-opacity-10 text-success"><i className="fas fa-users me-1" />{num(res.channel_user_count)} Users</span></td>
+                  ) : (
+                    <td><span className="badge" style={{ background: '#f5f3ff', color: '#7c3aed', border: '1px solid #ddd6fe' }}><i className="fas fa-desktop me-1" />MAC Partner</span></td>
+                  )}
                   <td><small className="text-muted"><i className="fas fa-map-marker-alt me-1" /> {res.pop_location || '-'}</small></td>
                   <td>
                     <Link to={`/reseller-profile/${res.id}`} className="btn btn-sm rounded-pill px-3" style={{ background: '#eef2ff', color: '#4318ff' }} title="প্রোফাইল দেখুন">

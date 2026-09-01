@@ -99,10 +99,11 @@ td,th{padding:0;vertical-align:top}
 .sig-title{font-weight:700;font-size:10.5pt;color:var(--navy2);margin-bottom:36px}
 .sig-line{border-top:1.5px solid #000;width:190px}
 .sig-meta{font-size:9.5pt;color:#555;margin-top:3px;line-height:1.6}
-.hr-box{margin-top:14px;border:1.5px solid var(--navy2);padding:7px 14px 9px}
+.hr-box{margin-top:14px;border:1.5px solid var(--navy2);padding:7px 14px 9px;break-inside:avoid;page-break-inside:avoid}
 .hr-box-title{font-weight:700;color:var(--navy2);font-size:10pt;margin-bottom:5px;border-bottom:1px solid var(--lblue);padding-bottom:3px}
-.hr-row{display:flex;gap:8px;flex-wrap:wrap;margin:2px 0;font-size:10pt;line-height:1.8}
-.hr-row span{min-width:175px}
+.hr-row{display:flex;gap:8px;flex-wrap:nowrap;margin:2px 0;font-size:10pt;line-height:1.8;justify-content:space-between}
+.hr-row span{min-width:0;flex:1;white-space:nowrap}
+.hr-row span:last-child{text-align:right}
 .footer{margin-top:14px;border-top:2px solid var(--red);padding-top:5px;font-size:9pt;color:#555;display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px}
 /* Dynamic value styling */
 .dyn{color:var(--red);font-weight:700}
@@ -110,12 +111,14 @@ td,th{padding:0;vertical-align:top}
 /* ===== PRINT ===== */
 @page{size:A4;margin:0}
 @media print{
-  html,body{height:auto;overflow:visible}
+  html,body{height:auto;overflow:visible;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .app{display:block;height:auto}
   .admin-panel{display:none!important}
   .preview-panel{background:white;padding:0;overflow:visible}
   .page-wrap{max-width:100%}
   .page{border:none;min-height:auto;padding:.45in .45in .55in}
+  .hr-box,.sig-block,.footer{break-inside:avoid;page-break-inside:avoid}
+  .hr-row{flex-wrap:nowrap!important}
 }
 </style>
 </head>

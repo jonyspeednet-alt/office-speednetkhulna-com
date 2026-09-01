@@ -35,11 +35,11 @@ exports.saveLetter = async (req, res) => {
 
 exports.getMyLetters = async (req, res) => {
   try {
-    const created_by = req.user?.id;
+    // Fix: show ALL letters to anyone with appointment_letters.generate permission (Super Admin / HR)
+    // Previously filtered by created_by, so Super Admin (id=1) saw 0 rows when letters were created by HR (id=84)
     const result = await pool.query(
-      `SELECT id, employee_name, employee_id, letter_type, created_at, updated_at
-       FROM appointment_letters WHERE created_by = $1 ORDER BY updated_at DESC`,
-      [created_by]
+      `SELECT al.id, al.employee_name, al.employee_id, al.letter_type, al.created_at, al.updated_at, al.created_by, u.full_name as created_by_name
+       FROM appointment_letters al LEFT JOIN users u ON u.id = al.created_by ORDER BY al.updated_at DESC`
     );
     res.json(result.rows);
   } catch (err) {
@@ -51,10 +51,9 @@ exports.getMyLetters = async (req, res) => {
 exports.getLetterById = async (req, res) => {
   try {
     const { id } = req.params;
-    const created_by = req.user?.id;
     const result = await pool.query(
-      `SELECT * FROM appointment_letters WHERE id = $1 AND created_by = $2`,
-      [id, created_by]
+      `SELECT * FROM appointment_letters WHERE id = $1`,
+      [id]
     );
     if (!result.rows.length) return res.status(404).json({ error: 'Letter not found' });
     res.json(result.rows[0]);
@@ -68,7 +67,6 @@ exports.updateLetter = async (req, res) => {
   try {
     const { id } = req.params;
     const { employee_name, employee_id, letter_type, form_data } = req.body;
-    const created_by = req.user?.id;
     const result = await pool.query(
       `UPDATE appointment_letters
        SET employee_name = COALESCE($1, employee_name),
@@ -76,8 +74,8 @@ exports.updateLetter = async (req, res) => {
            letter_type = COALESCE($3, letter_type),
            form_data = COALESCE($4, form_data),
            updated_at = NOW()
-       WHERE id = $5 AND created_by = $6 RETURNING *`,
-      [employee_name, employee_id, letter_type, form_data ? JSON.stringify(form_data) : null, id, created_by]
+       WHERE id = $5 RETURNING *`,
+      [employee_name, employee_id, letter_type, form_data ? JSON.stringify(form_data) : null, id]
     );
     if (!result.rows.length) return res.status(404).json({ error: 'Letter not found' });
     res.json(result.rows[0]);
@@ -90,10 +88,9 @@ exports.updateLetter = async (req, res) => {
 exports.deleteLetter = async (req, res) => {
   try {
     const { id } = req.params;
-    const created_by = req.user?.id;
     const result = await pool.query(
-      `DELETE FROM appointment_letters WHERE id = $1 AND created_by = $2 RETURNING id`,
-      [id, created_by]
+      `DELETE FROM appointment_letters WHERE id = $1 RETURNING id`,
+      [id]
     );
     if (!result.rows.length) return res.status(404).json({ error: 'Letter not found' });
     res.json({ success: true, id: result.rows[0].id });
