@@ -294,10 +294,35 @@ const updateTicket = async (req, res) => {
       updated_at=NOW() FROM p WHERE t.id=p.id RETURNING t.*`, 
       [cleanId, String(newStatus), cleanAssigned, priority || null, cleanCatId, description || null, resolution_note || null, cleanUserId]);
 
-    if (newStatus !== row.status || note || isReassigned) {
-      const msg = isReassigned ? `Technician re-assigned: ${assigned_to}` : (note || `Status: ${row.status} → ${newStatus}`);
+    // Build field-level diff for audit trail
+    const changes = {};
+    const track = (field, oldVal, newVal) => {
+      const o = oldVal == null ? '' : String(oldVal);
+      const n = newVal == null ? '' : String(newVal);
+      if (n && o !== n) changes[field] = { from: o || '-', to: n };
+    };
+    // priority, category, description, resolution_note, office/connection from body if provided
+    if (priority && priority !== row.priority) track('priority', row.priority, priority);
+    if (cleanCatId && cleanCatId !== row.category_id) track('category', row.category_id, cleanCatId);
+    if (description && description !== row.description) track('description', (row.description||'').substring(0,40), (description||'').substring(0,40));
+    if (resolution_note && resolution_note !== row.resolution_note) track('resolution_note', (row.resolution_note||'').substring(0,40), (resolution_note||'').substring(0,40));
+    if (req.body.office_name && req.body.office_name !== row.office_name) track('office', row.office_name, req.body.office_name);
+    if (req.body.connection_type && req.body.connection_type !== row.connection_type) track('connection_type', row.connection_type, req.body.connection_type);
+
+    const hasChanges = Object.keys(changes).length > 0;
+    const shouldLog = newStatus !== row.status || note || isReassigned || hasChanges || resolution_note;
+
+    if (shouldLog) {
+      let eventType = 'note';
+      let msg = note || '';
+      if (isReassigned) { eventType = row.assigned_to ? 'reassigned' : 'assigned'; msg = `${eventType === 'reassigned' ? 'Re-assigned' : 'Assigned'} technician: ${assigned_to} (was ${row.assigned_to ? `ID:${row.assigned_to}` : 'Unassigned'})`; }
+      else if (newStatus !== row.status) { eventType = 'status_changed'; msg = `Status: ${row.status} → ${newStatus}`; if (note) msg += ` — ${note}`; if (resolution_note && newStatus === 'closed') msg += ` — Report: ${resolution_note.substring(0,80)}`; }
+      else if (hasChanges) { eventType = 'edited'; msg = `Edited: ${Object.entries(changes).map(([k,v]) => `${k} ${v.from}→${v.to}`).join(', ')}`; if (note) msg += ` — ${note}`; }
+      else if (note) { eventType = 'note'; msg = note; }
+      else if (resolution_note) { eventType = 'note'; msg = resolution_note; }
+
       await client.query(`INSERT INTO support_ticket_events (ticket_id,event_type,message,old_status,new_status,metadata,created_by) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7)`, 
-        [cleanId, isReassigned ? 'reassigned' : (newStatus !== row.status ? 'status_changed' : 'note'), msg, row.status, newStatus, JSON.stringify({ assigned_to: assigned_to || null }), cleanUserId]);
+        [cleanId, eventType, msg, row.status, newStatus, JSON.stringify({ assigned_to: assigned_to || null, changes, note: note || null, resolution_note: resolution_note || null }), cleanUserId]);
     }
     
     await client.query('COMMIT'); 
@@ -402,15 +427,16 @@ const listTicketComments = async (req, res) => {
     const ticket = await pool.query('SELECT id, customer_id FROM support_tickets WHERE id=$1', [ticketId]);
     if (!ticket.rowCount) return notFound(res, 'Ticket not found');
     const comments = await pool.query(
-      `SELECT c.*, u.full_name AS created_by_name FROM support_ticket_comments c LEFT JOIN users u ON u.id=c.created_by WHERE c.ticket_id=$1 ORDER BY c.created_at ASC`,
+      `SELECT c.*, u.full_name AS created_by_name, 'comment'::text AS kind FROM support_ticket_comments c LEFT JOIN users u ON u.id=c.created_by WHERE c.ticket_id=$1 ORDER BY c.created_at ASC`,
       [ticketId]
     );
     const events = await pool.query(
-      `SELECT e.*, u.full_name AS created_by_name FROM support_ticket_events e LEFT JOIN users u ON u.id=e.created_by WHERE e.ticket_id=$1 ORDER BY e.created_at ASC`,
+      `SELECT e.*, u.full_name AS created_by_name, 'event'::text AS kind FROM support_ticket_events e LEFT JOIN users u ON u.id=e.created_by WHERE e.ticket_id=$1 ORDER BY e.created_at ASC`,
       [ticketId]
     );
     const verifications = await pool.query(`SELECT v.*, u.full_name AS verified_by_name FROM support_verifications v LEFT JOIN users u ON u.id=v.verified_by WHERE v.ticket_id=$1`, [ticketId]);
-    return success(res, { comments: comments.rows, events: events.rows, verifications: verifications.rows });
+    const timeline = [...comments.rows, ...events.rows].sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
+    return success(res, { comments: comments.rows, events: events.rows, verifications: verifications.rows, timeline });
   } catch (error) { return serverError(res, error); }
 };
 
