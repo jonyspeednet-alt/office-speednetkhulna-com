@@ -778,48 +778,7 @@ const Invoice = () => {
           </div>
 
           <div className="row mt-4">
-            <div className="col-md-6">
-              {rateChangeLogs.length > 0 && (() => {
-                const monthStart = month.slice(0, 7) + '-01';
-                const monthEnd = month.slice(0, 7) + '-31';
-                const logsThisMonth = rateChangeLogs.filter((l) => {
-                  const d = String(l.effective_date).slice(0, 10);
-                  return d >= monthStart && d <= monthEnd;
-                });
-                if (logsThisMonth.length === 0) return null;
-                return (
-                  <div className="no-print mb-3">
-                    <div className="alert alert-warning border-0 py-2 small">
-                      <strong><i className="fas fa-tags me-1" />Rate changes this month</strong>
-                      {logsThisMonth.map((log) => (
-                        <div key={log.id} className="mt-1 border-top pt-1">
-                          <span className="badge bg-warning text-dark me-1">
-                            {new Date(log.effective_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })} from
-                          </span>
-                          {['iig', 'bdix', 'ggc', 'fna', 'cdn', 'bcdn', 'nttn'].map((k) => {
-                            const cur = Number(log[`rate_${k}`] || 0);
-                            const prev = Number(log[`prev_rate_${k}`] || 0);
-                            if (cur === prev || (cur === 0 && prev === 0)) return null;
-                            return (
-                              <span key={k} className="me-2">
-                                <strong>{k.toUpperCase()}:</strong> {prev.toLocaleString()} → {cur.toLocaleString()} Tk
-                                <span className={cur > prev ? 'text-danger ms-1' : 'text-success ms-1'}>
-                                  ({cur > prev ? '▲' : '▼'})
-                                </span>
-                              </span>
-                            );
-                          })}
-                          {log.note && <div className="text-muted fst-italic mt-1">Note: {log.note}</div>}
-                        </div>
-                      ))}
-                      <div className="mt-1 text-muted" style={{ fontSize: 10 }}>
-                        * Pro-rata calculation: new rate applied from the date of change
-                      </div>
-                    </div>
-                  </div>
-                );
-              })()}
-            </div>
+            <div className="col-md-6"></div>
             <div className="col-md-6">
               <table className="table table-borderless inv-summary mb-0">
                 <tbody>
