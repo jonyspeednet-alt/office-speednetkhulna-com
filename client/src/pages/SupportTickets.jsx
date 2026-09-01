@@ -1093,86 +1093,62 @@ const SupportTickets = () => {
                   <div className="small">{viewingTicket.resolution_note}</div>
                 </div>
               )}
-              {/* Unified Timeline — at a glance */}
+              {/* Unified Timeline — one per customer */}
               <div className="border rounded mb-2">
                 <div className="d-flex border-bottom">
-                  <button className={`btn btn-sm flex-fill ${commentTab==='ticket'?'btn-primary':'btn-light'}`} style={{ borderRadius: 0 }} onClick={() => { setCommentTab('ticket'); setTimelineFilter('all'); }}>Timeline ({(ticketCommentsQ.data?.timeline?.length || 0)})</button>
-                  <button className={`btn btn-sm flex-fill ${commentTab==='customer'?'btn-primary':'btn-light'}`} style={{ borderRadius: 0 }} onClick={() => setCommentTab('customer')}>Customer History ({(customerCommentsQ.data?.tickets?.length || 0) + (customerCommentsQ.data?.comments?.length || 0)}) {customerCommentsQ.data?.tickets?.length > 1 ? '⚠️' : ''}</button>
+                  <button className="btn btn-sm flex-fill btn-primary" style={{ borderRadius: 0 }}><i className="fas fa-history me-1" />Customer Timeline — {viewingTicket.pppoe_username || viewingTicket.customer_snapshot?.pppoe_username || 'Customer'} ({(customerCommentsQ.data?.tickets?.length || 0)} tickets, {(customerCommentsQ.data?.comments?.length || 0) + (ticketCommentsQ.data?.timeline?.length || 0)} updates)</button>
                 </div>
-                {customerCommentsQ.data?.tickets?.length > 1 && commentTab === 'ticket' && (
-                  <div className="alert alert-warning py-1 px-2 mb-0 small" style={{ fontSize: '11px' }}>
-                    <i className="fas fa-history me-1" />This customer has {customerCommentsQ.data.tickets.length - 1} previous ticket(s) — check <a href="#" onClick={(e) => { e.preventDefault(); setCommentTab('customer'); }} className="alert-link">Customer History</a> for full timeline.
-                  </div>
-                )}
-                {commentTab === 'ticket' && (
-                  <div className="d-flex gap-1 p-2 border-bottom" style={{ background: '#fafafa' }}>
-                    {['all','comments','assignments','edits','status'].map(f => (
-                      <button key={f} className={`btn btn-xs btn-sm ${timelineFilter===f?'btn-dark':'btn-outline-secondary'}`} style={{ fontSize: '10px', padding: '2px 6px' }} onClick={() => setTimelineFilter(f)}>{f}</button>
-                    ))}
-                  </div>
-                )}
+                <div className="d-flex gap-1 p-2 border-bottom" style={{ background: '#fafafa' }}>
+                  {['all','comments','assignments','edits','status'].map(f => (
+                    <button key={f} className={`btn btn-xs btn-sm ${timelineFilter===f?'btn-dark':'btn-outline-secondary'}`} style={{ fontSize: '10px', padding: '2px 6px' }} onClick={() => setTimelineFilter(f)}>{f}</button>
+                  ))}
+                </div>
                 <div ref={timelineRef} style={{ maxHeight: '260px', overflowY: 'auto' }} className="p-2">
-                  {commentTab === 'ticket' ? (
-                    <>
-                      {!ticketCommentsQ.data?.timeline || ticketCommentsQ.data.timeline.length === 0 ? (
-                        <small className="text-muted">No history yet — open, edits, assigns and comments will appear here chronologically.</small>
-                      ) : (
-                        ticketCommentsQ.data.timeline.filter(entry => {
-                          if (timelineFilter === 'all') return true;
-                          if (timelineFilter === 'comments') return entry.kind === 'comment';
-                          if (timelineFilter === 'assignments') return ['assigned','reassigned'].includes(entry.event_type);
-                          if (timelineFilter === 'edits') return entry.event_type === 'edited';
-                          if (timelineFilter === 'status') return entry.event_type === 'status_changed';
-                          return true;
-                        }).map((entry, i) => {
-                          const isComment = entry.kind === 'comment';
-                          const icon = isComment ? 'fa-comment-dots' : entry.event_type === 'assigned' ? 'fa-user-plus' : entry.event_type === 'reassigned' ? 'fa-exchange-alt' : entry.event_type === 'edited' ? 'fa-edit' : entry.event_type === 'status_changed' ? 'fa-flag' : 'fa-sticky-note';
-                          const bg = isComment ? (entry.is_internal ? '#fff3cd' : '#fff') : entry.event_type === 'assigned' || entry.event_type === 'reassigned' ? '#e7f3ff' : entry.event_type === 'edited' ? '#fff8e1' : '#f0f0f0';
-                          return (
-                            <div key={`${entry.kind}-${entry.id || i}`} className="small mb-1 p-2 border rounded d-flex gap-2" style={{ background: bg }}>
-                              <i className={`fas ${icon} mt-1`} style={{ fontSize: '11px', minWidth: '14px', opacity: 0.8 }} />
-                              <div className="flex-grow-1">
-                                <div>{isComment ? entry.comment : entry.message} {isComment && entry.is_internal && <span className="badge bg-warning text-dark ms-1">Internal</span>} {entry.metadata?.changes && Object.keys(entry.metadata.changes).length > 0 && <small className="text-muted"> ({Object.entries(entry.metadata.changes).map(([k,v]) => `${k}: ${v.from}→${v.to}`).join(', ')})</small>}</div>
-                                <small className="text-muted">{entry.created_by_name || 'System'} · {fmt(entry.created_at)}{entry.kind === 'event' && entry.event_type ? ` · ${entry.event_type}` : ''}</small>
-                              </div>
-                            </div>
-                          );
-                        })
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      {customerCommentsQ.isLoading ? <small className="text-muted">Loading...</small> : (customerCommentsQ.data?.comments?.length === 0 && customerCommentsQ.data?.tickets?.length === 0) ? <small className="text-muted">No previous history for this customer.</small> : (
-                        <>
-                          {(customerCommentsQ.data?.tickets || []).slice(0, 10).map((t) => (
-                            <div key={`t-${t.id}`} className="small mb-1 p-1 border rounded">
-                              <span className="fw-semibold">{t.ticket_no}</span> [{t.status}] — {t.subject || t.description?.substring(0,40) || '-'} <span className="text-muted">· {fmt(t.created_at)}{t.resolution_note ? ` → Solved: ${t.resolution_note.substring(0,30)}` : ''}</span>
-                            </div>
-                          ))}
-                          {(customerCommentsQ.data?.comments || []).map((c) => (
-                            <div key={`ch-${c.id}`} className="small mb-1 p-1 border rounded" style={{ background: '#e7f3ff' }}>
-                              <span className="fw-semibold">{c.ticket_no}</span> [{c.status}]: {c.comment} <span className="text-muted">— {c.created_by_name || 'User'} · {fmt(c.created_at)}</span>
-                            </div>
-                          ))}
-                        </>
-                      )}
-                    </>
-                  )}
+                  {ticketCommentsQ.isLoading || customerCommentsQ.isLoading ? <small className="text-muted">Loading history...</small> : (() => {
+                    const ticketTimeline = ticketCommentsQ.data?.timeline || [];
+                    const customerTickets = customerCommentsQ.data?.tickets || [];
+                    const customerComments = customerCommentsQ.data?.comments || [];
+                    const prevTickets = customerTickets.filter(t => String(t.id) !== String(viewingTicket.id)).map(t => ({
+                      kind: 'event', event_type: 'ticket', id: `ct-${t.id}`, message: `${t.ticket_no} [${t.status}] — ${t.subject || t.description?.substring(0,50) || '-'}${t.resolution_note ? ` → Solved: ${t.resolution_note.substring(0,40)}` : ''}`, created_at: t.created_at, created_by_name: 'System', isPrevTicket: true
+                    }));
+                    const all = [...ticketTimeline, ...prevTickets, ...customerComments.map(c => ({ ...c, kind: 'comment', isPrevComment: String(c.ticket_id) !== String(viewingTicket.id) }))].sort((a,b) => new Date(a.created_at) - new Date(b.created_at));
+                    const filtered = all.filter(entry => {
+                      if (timelineFilter === 'all') return true;
+                      if (timelineFilter === 'comments') return entry.kind === 'comment';
+                      if (timelineFilter === 'assignments') return ['assigned','reassigned'].includes(entry.event_type);
+                      if (timelineFilter === 'edits') return entry.event_type === 'edited';
+                      if (timelineFilter === 'status') return entry.event_type === 'status_changed' || entry.event_type === 'ticket';
+                      return true;
+                    });
+                    if (filtered.length === 0) return <small className="text-muted">No history yet — Customer has {customerTickets.length} ticket(s) total. Edits, assigns and comments will appear here.</small>;
+                    return filtered.map((entry, i) => {
+                      const isComment = entry.kind === 'comment';
+                      const icon = isComment ? 'fa-comment-dots' : entry.event_type === 'assigned' ? 'fa-user-plus' : entry.event_type === 'reassigned' ? 'fa-exchange-alt' : entry.event_type === 'edited' ? 'fa-edit' : entry.event_type === 'status_changed' ? 'fa-flag' : entry.event_type === 'ticket' ? 'fa-ticket-alt' : 'fa-sticky-note';
+                      const bg = isComment ? (entry.is_internal ? '#fff3cd' : entry.isPrevComment ? '#e8f5e9' : '#fff') : entry.event_type === 'ticket' ? '#e3f2fd' : entry.event_type === 'assigned' || entry.event_type === 'reassigned' ? '#e7f3ff' : entry.event_type === 'edited' ? '#fff8e1' : '#f0f0f0';
+                      return (
+                        <div key={`${entry.kind}-${entry.id || i}`} className="small mb-1 p-2 border rounded d-flex gap-2" style={{ background: bg }}>
+                          <i className={`fas ${icon} mt-1`} style={{ fontSize: '11px', minWidth: '14px', opacity: 0.8 }} />
+                          <div className="flex-grow-1">
+                            <div>{isComment ? entry.comment : entry.message} {isComment && entry.is_internal && <span className="badge bg-warning text-dark ms-1">Internal</span>} {entry.isPrevTicket && <span className="badge bg-success ms-1">Prev Ticket</span>} {entry.isPrevComment && <span className="badge bg-info ms-1">Prev</span>} {entry.metadata?.changes && Object.keys(entry.metadata.changes).length > 0 && <small className="text-muted"> ({Object.entries(entry.metadata.changes).map(([k,v]) => `${k}: ${v.from}→${v.to}`).join(', ')})</small>}</div>
+                            <small className="text-muted">{entry.created_by_name || entry.ticket_no || 'System'} · {fmt(entry.created_at)}{entry.kind === 'event' && entry.event_type ? ` · ${entry.event_type}` : ''}</small>
+                          </div>
+                        </div>
+                      );
+                    });
+                  })()}
                 </div>
-                {commentTab === 'ticket' && (
-                  <div className="p-2 border-top d-flex gap-2 align-items-end">
-                    <div className="flex-grow-1">
-                      <textarea className="form-control form-control-sm" rows="2" placeholder="Add a comment..." value={newComment} onChange={(e) => setNewComment(e.target.value)} />
-                      <div className="form-check mt-1">
-                        <input className="form-check-input" type="checkbox" id="internalCheck" checked={isInternal} onChange={(e) => setIsInternal(e.target.checked)} />
-                        <label className="form-check-label small" htmlFor="internalCheck">Internal only</label>
-                      </div>
+                <div className="p-2 border-top d-flex gap-2 align-items-end">
+                  <div className="flex-grow-1">
+                    <textarea className="form-control form-control-sm" rows="2" placeholder="Add a comment for this customer..." value={newComment} onChange={(e) => setNewComment(e.target.value)} />
+                    <div className="form-check mt-1">
+                      <input className="form-check-input" type="checkbox" id="internalCheck" checked={isInternal} onChange={(e) => setIsInternal(e.target.checked)} />
+                      <label className="form-check-label small" htmlFor="internalCheck">Internal only</label>
                     </div>
-                    <button className="btn btn-primary btn-sm" disabled={!newComment.trim() || addCommentMut.isPending} onClick={() => addCommentMut.mutate({ id: viewingTicket.id, data: { comment: newComment, is_internal: isInternal } })}>
-                      {addCommentMut.isPending ? '...' : 'Add'}
-                    </button>
                   </div>
-                )}
+                  <button className="btn btn-primary btn-sm" disabled={!newComment.trim() || addCommentMut.isPending} onClick={() => addCommentMut.mutate({ id: viewingTicket.id, data: { comment: newComment, is_internal: isInternal } })}>
+                    {addCommentMut.isPending ? '...' : 'Add'}
+                  </button>
+                </div>
               </div>
             </div>
             <div className="d-flex justify-content-end gap-2 p-3 border-top" style={{ background: '#f8f9fa' }}>
