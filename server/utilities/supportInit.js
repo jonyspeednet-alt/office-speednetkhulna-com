@@ -62,7 +62,7 @@ const initSupportTables = async () => {
         source VARCHAR(30) NOT NULL DEFAULT 'phone',
         status VARCHAR(30) NOT NULL DEFAULT 'new',
         priority VARCHAR(20) NOT NULL DEFAULT 'medium',
-        assigned_to INTEGER NULL,
+        assigned_to INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
         office_name VARCHAR(100) NOT NULL DEFAULT 'Corporate Office',
         connection_type VARCHAR(50) NOT NULL DEFAULT 'Fiber',
         complaint_no VARCHAR(100) NULL,
@@ -76,8 +76,8 @@ const initSupportTables = async () => {
         closed_at TIMESTAMPTZ NULL,
         resolution_note TEXT NULL,
         reopen_count INTEGER NOT NULL DEFAULT 0,
-        created_by INTEGER NULL,
-        updated_by INTEGER NULL,
+        created_by INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
+        updated_by INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         CHECK (status IN ('new','assigned','in_progress','waiting_customer','waiting_vendor','resolved','verification_pending','closed','reopened','cancelled')),
@@ -100,7 +100,7 @@ const initSupportTables = async () => {
         old_status VARCHAR(30) NULL,
         new_status VARCHAR(30) NULL,
         metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
-        created_by INTEGER NULL,
+        created_by INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )`,
       `CREATE TABLE IF NOT EXISTS support_ticket_counters (
@@ -111,7 +111,7 @@ const initSupportTables = async () => {
       `CREATE INDEX IF NOT EXISTS idx_support_ticket_events_ticket ON support_ticket_events (ticket_id, created_at ASC)`,
       `CREATE TABLE IF NOT EXISTS support_verifications (
         id SERIAL PRIMARY KEY,
-        ticket_id INT UNIQUE REFERENCES support_tickets(id) ON DELETE CASCADE,
+        ticket_id BIGINT UNIQUE REFERENCES support_tickets(id) ON DELETE CASCADE,
         q1_technical BOOLEAN DEFAULT true,
         q2_media BOOLEAN DEFAULT true,
         q3_customercare BOOLEAN DEFAULT true,
@@ -120,16 +120,17 @@ const initSupportTables = async () => {
         q6_time_satisfaction BOOLEAN DEFAULT true,
         q7_technician_behavior BOOLEAN DEFAULT true,
         feedback_remarks TEXT,
-        verified_by INT,
+        verified_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
         is_verified BOOLEAN DEFAULT true,
         created_at TIMESTAMPTZ DEFAULT NOW()
       )`,
+      `ALTER TABLE support_verifications ALTER COLUMN ticket_id TYPE BIGINT USING ticket_id::bigint` ,
       `CREATE TABLE IF NOT EXISTS sms_templates (
         id SERIAL PRIMARY KEY,
         template_name VARCHAR(255) NOT NULL,
         template_type VARCHAR(50) DEFAULT 'Custom',
         message_body TEXT NOT NULL,
-        created_by INT,
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
         created_at TIMESTAMPTZ DEFAULT NOW()
       )`,
       `CREATE TABLE IF NOT EXISTS sms_logs (
@@ -137,7 +138,7 @@ const initSupportTables = async () => {
         recipient_phone VARCHAR(50) NOT NULL,
         message_body TEXT NOT NULL,
         status VARCHAR(50) DEFAULT 'Sent',
-        sent_by INT,
+        sent_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
         created_at TIMESTAMPTZ DEFAULT NOW()
       )`,
       `INSERT INTO support_categories (name, name_bn, default_priority, sort_order) VALUES
