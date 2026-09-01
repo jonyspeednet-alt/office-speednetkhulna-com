@@ -7,6 +7,7 @@ export const getSupportTickets = async (params = {}) => unwrap(await apiClient.g
 export const searchSupportCustomers = async (q) => unwrap(await apiClient.get('/api/support/customers/search', { params: { q } }));
 export const createSupportTicket = async (data) => unwrap(await apiClient.post('/api/support/tickets', data));
 export const updateSupportTicket = async (id, data) => unwrap(await apiClient.patch(`/api/support/tickets/${id}`, data));
+export const deleteSupportTicket = async (id) => unwrap(await apiClient.delete(`/api/support/tickets/${id}`));
 export const syncMikrotikCustomers = async () => unwrap(await apiClient.post('/api/support/mikrotik/sync'));
 
 export const saveVerificationCall = async (data) => unwrap(await apiClient.post('/api/support/verification', data));

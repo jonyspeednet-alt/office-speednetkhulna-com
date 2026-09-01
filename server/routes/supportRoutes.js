@@ -11,6 +11,7 @@ router.get('/tickets', requirePermission('support.ticket.view'), controller.list
 router.post('/tickets', requirePermission('support.ticket.create'), controller.createTicket);
 router.get('/tickets/:id', requirePermission('support.ticket.view'), controller.getTicket);
 router.patch('/tickets/:id', requirePermission('support.ticket.update'), controller.updateTicket);
+router.delete('/tickets/:id', requirePermission('support.ticket.update'), controller.deleteTicket);
 
 // Verification Call
 router.post('/verification', requirePermission('support.ticket.update'), controller.saveVerificationCall);
