@@ -457,7 +457,14 @@ const listCustomerComments = async (req, res) => {
       `SELECT id, ticket_no, status, subject, description, resolution_note, created_at, resolved_at, closed_at FROM support_tickets WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 20`,
       [customerId]
     );
-    return success(res, { comments: rows.rows, tickets: tickets.rows });
+    const events = await pool.query(
+      `SELECT e.*, t.ticket_no, u.full_name AS created_by_name FROM support_ticket_events e
+       LEFT JOIN support_tickets t ON t.id=e.ticket_id
+       LEFT JOIN users u ON u.id=e.created_by
+       WHERE e.ticket_id IN (SELECT id FROM support_tickets WHERE customer_id=$1) ORDER BY e.created_at ASC LIMIT 100`,
+      [customerId]
+    );
+    return success(res, { comments: rows.rows, tickets: tickets.rows, events: events.rows });
   } catch (error) { return serverError(res, error); }
 };
 
