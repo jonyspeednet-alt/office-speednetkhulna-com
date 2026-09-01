@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { 
   createSupportTicket, getSupportDashboard, getSupportTickets, searchSupportCustomers, 
-  syncMikrotikCustomers, updateSupportTicket, saveVerificationCall, getSmsTemplates, 
+  syncMikrotikCustomers, updateSupportTicket, deleteSupportTicket, saveVerificationCall, getSmsTemplates, 
   createSmsTemplate, deleteSmsTemplate, sendSmsPortal 
 } from '../services/supportService';
 import { notify } from '../utils/notify';
@@ -180,6 +180,16 @@ const SupportTickets = () => {
       qc.invalidateQueries({ queryKey: ['supportDashboard'] });
     },
     onError: (e) => notify.error(e?.response?.data?.message || 'Failed to update.')
+  });
+
+  const deleteMut = useMutation({
+    mutationFn: deleteSupportTicket,
+    onSuccess: () => {
+      notify.success('Ticket deleted successfully.');
+      qc.invalidateQueries({ queryKey: ['supportTickets'] });
+      qc.invalidateQueries({ queryKey: ['supportDashboard'] });
+    },
+    onError: (e) => notify.error(e?.response?.data?.message || 'Failed to delete ticket.')
   });
 
   const verifyMut = useMutation({
@@ -720,6 +730,14 @@ const SupportTickets = () => {
                               <i className="fas fa-check-circle" />
                             </button>
                           )}
+                          <button className="btn-table-action" title="Delete ticket" style={{ color: '#dc3545' }} onClick={(e) => {
+                            e.stopPropagation();
+                            if (window.confirm(`Delete ticket ${t.ticket_no}? This cannot be undone.`)) {
+                              deleteMut.mutate(t.id);
+                            }
+                          }}>
+                            <i className="fas fa-trash" />
+                          </button>
                         </div>
                       </td>
                     </tr>

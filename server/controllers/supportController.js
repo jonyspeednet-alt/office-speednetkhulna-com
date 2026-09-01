@@ -310,6 +310,17 @@ const updateTicket = async (req, res) => {
   } catch (error) { try { await client.query('ROLLBACK'); } catch {} return serverError(res, error); } finally { client.release(); }
 };
 
+const deleteTicket = async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) return fail(res, 'Invalid ticket ID');
+    const existing = await pool.query('SELECT id, ticket_no FROM support_tickets WHERE id=$1', [id]);
+    if (!existing.rowCount) return notFound(res, 'Ticket not found');
+    await pool.query('DELETE FROM support_tickets WHERE id=$1', [id]);
+    return success(res, { message: `Ticket ${existing.rows[0].ticket_no} deleted` });
+  } catch (error) { return serverError(res, error); }
+};
+
 // --- Verification Call Handlers ---
 const saveVerificationCall = async (req, res) => {
   try {
@@ -380,7 +391,7 @@ const syncMikrotik = async (req, res) => { try { return success(res, await syncC
 const getSyncRuns = async (req, res) => { try { const r=await pool.query(`SELECT router_id,status,records_seen,records_synced,error_message,started_at,completed_at FROM mikrotik_sync_runs ORDER BY id DESC LIMIT 30`); return success(res,r.rows); } catch(error) { return serverError(res,error); } };
 
 module.exports = { 
-  searchCustomers, listTickets, getDashboard, createTicket, getTicket, updateTicket, 
+  searchCustomers, listTickets, getDashboard, createTicket, getTicket, updateTicket, deleteTicket,
   saveVerificationCall, getSmsTemplates, createSmsTemplate, deleteSmsTemplate, sendSmsPortal,
   syncMikrotik, getSyncRuns 
 };
