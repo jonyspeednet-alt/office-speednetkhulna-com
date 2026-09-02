@@ -33,12 +33,16 @@ const defaultFormData = (user = {}) => ({
   macPaymentGateway: false,
   macPaymentMethod: 'gateway',
   macAdvancePayment: '',
-  macSecurityCheque: false,
+  macAdvancePaymentAmount: '',
+  macSecurityCheque: '',
   macChequeNo: '',
   macBankName: '',
   macBranch: '',
   macAccountHolder: '',
   macChequeAmount: '',
+  macChequeVerification: '',
+  macChequeVerifiedBy: '',
+  macChequeVerificationDate: '',
   // Distribution-specific
   distIig: '',
   distGgc: '',
@@ -48,6 +52,8 @@ const defaultFormData = (user = {}) => ({
   distTotalCapacity: '',
   distNttn: '',
   distReqRate: '',
+  distNewRate: '',
+  distTotalAmount: '',
   distNttnProvider: '',
   distNttnLinkId: '',
   distNttnFid: '',
@@ -57,13 +63,18 @@ const defaultFormData = (user = {}) => ({
   distNttnType: 'metro',
   distInstallStatus: 'pending',
   distNttnCostSharing: '50:50',
+  distNttnCostSharingOther: '',
   distInstallDate: '',
-  distSecurityCheque: false,
+  distAdvancePaymentAmount: '',
+  distSecurityCheque: '',
   distChequeNo: '',
   distBankName: '',
   distBranch: '',
   distAccountHolder: '',
   distChequeAmount: '',
+  distChequeVerification: '',
+  distChequeVerifiedBy: '',
+  distChequeVerificationDate: '',
   // Staff
   totalStaff: '',
   totalIdCard: '',
@@ -99,12 +110,12 @@ const defaultFormData = (user = {}) => ({
   speednetSignName: user?.full_name || '',
   speednetSignDesignation: user?.role || 'Management Authority',
   signDate: moment().format('DD/MM/YYYY'),
-  // Approvals
+  // Approvals — fixed assigned persons per spec 6-9
   approvals: [
-    { stage: 'Verified By / Onboarding Officer', name: '', signDate: '', status: 'pending' },
-    { stage: 'Finance Verification', name: '', signDate: '', status: 'pending' },
-    { stage: 'Technical / NOC Verification', name: '', signDate: '', status: 'pending' },
-    { stage: 'Management Approval', name: '', signDate: '', status: 'pending' },
+    { stage: 'Verified By / Onboarding Officer', name: 'মোঃ সাব্বির হোসেন', signDate: '', status: 'pending' },
+    { stage: 'Finance Verification', name: 'পূর্ণিমা মিস্ত্রী', signDate: '', status: 'pending' },
+    { stage: 'Technical / NOC Verification', name: 'এস কে রাফাত উদ্দিন', signDate: '', status: 'pending' },
+    { stage: 'Management Approval', name: 'শেখ আজমল হোসেন', signDate: '', status: 'pending' },
   ],
 });
 
@@ -733,15 +744,16 @@ const PartnerOnboardingForm = () => {
                   <option value="50:50">50 : 50</option>
                   <option value="45:55">45 : 55</option>
                   <option value="40:60">40 : 60</option>
+                  <option value="35:65">35 : 65</option>
                 </select>
               </div>
             </div>
             )}
 
-            {/* MAC / Channel-specific (conditional) */}
-            {(isMac || isChannel) && (
+            {/* MAC-specific (conditional) */}
+            {isMac && (
               <div className="sec" style={{ borderLeft: '3px solid #22d3ee' }}>
-                <div className="sec-title" style={{ color: '#22d3ee' }}>{S(isMac ? 'For MAC Partner' : 'For Channel Partner')}</div>
+                <div className="sec-title" style={{ color: '#22d3ee' }}>{S('For MAC Partner')}</div>
                 <div className="sec-body">
                   <div className="chk-row">
                     <input type="checkbox" name="macSoftwarePortal" checked={formData.macSoftwarePortal} onChange={handleChange} />
@@ -765,30 +777,80 @@ const PartnerOnboardingForm = () => {
                     <>
                       <label>Advance Payment / Security Cheque</label>
                       <select name="macAdvancePayment" value={formData.macAdvancePayment} onChange={handleChange}>
+                        <option value="">-- Select --</option>
                         <option value="advance">Advance Payment</option>
                         <option value="cheque">Security Cheque</option>
                       </select>
                     </>
                   )}
-                  <label>Security Cheque</label>
+                  <label>Advance Payment Amount (যদি প্রযোজ্য)</label>
+                  <input name="macAdvancePaymentAmount" value={formData.macAdvancePaymentAmount} onChange={handleChange} placeholder="Advance Payment Amount" />
+                  <label>Security Cheque Received</label>
                   <div className="chk-row">
-                    <input type="checkbox" name="macSecurityCheque" checked={formData.macSecurityCheque} onChange={handleChange} />
-                    <span>Security Cheque Received</span>
+                    <input type="radio" name="macSecurityCheque" value="yes" checked={formData.macSecurityCheque === 'yes'} onChange={handleChange} />
+                    <span>Yes</span>
+                    <input type="radio" name="macSecurityCheque" value="not_applicable" checked={formData.macSecurityCheque === 'not_applicable'} onChange={handleChange} />
+                    <span>Not Applicable</span>
                   </div>
-                  {formData.macSecurityCheque && (
-                    <>
-                      <label>Cheque No.</label>
-                      <input name="macChequeNo" value={formData.macChequeNo} onChange={handleChange} />
-                      <label>Bank Name</label>
-                      <input name="macBankName" value={formData.macBankName} onChange={handleChange} />
-                      <label>Branch</label>
-                      <input name="macBranch" value={formData.macBranch} onChange={handleChange} />
-                      <label>Account Holder Name</label>
-                      <input name="macAccountHolder" value={formData.macAccountHolder} onChange={handleChange} />
-                      <label>Cheque Amount</label>
-                      <input name="macChequeAmount" value={formData.macChequeAmount} onChange={handleChange} />
-                    </>
-                  )}
+                  <label>Cheque No.</label>
+                  <input name="macChequeNo" value={formData.macChequeNo} onChange={handleChange} placeholder="Cheque No." />
+                  <label>Bank Name</label>
+                  <input name="macBankName" value={formData.macBankName} onChange={handleChange} placeholder="Bank Name" />
+                  <label>Branch</label>
+                  <input name="macBranch" value={formData.macBranch} onChange={handleChange} placeholder="Branch" />
+                  <label>Account Holder Name</label>
+                  <input name="macAccountHolder" value={formData.macAccountHolder} onChange={handleChange} placeholder="Account Holder" />
+                  <label>Cheque Amount (if applicable)</label>
+                  <input name="macChequeAmount" value={formData.macChequeAmount} onChange={handleChange} placeholder="Cheque Amount" />
+                  <div style={{ fontSize: '10px', color: '#8ab0d8', fontStyle: 'italic', margin: '4px 0 6px' }}>Note: Security/Blank Cheque গ্রহণ করা হলে এর উদ্দেশ্য ও ব্যবহারের শর্ত পৃথক লিখিত Authorization/Agreement Clause-এ উল্লেখ থাকতে হবে।</div>
+                  <label>Cheque Verification Status</label>
+                  <div className="chk-row">
+                    <input type="radio" name="macChequeVerification" value="verified" checked={formData.macChequeVerification === 'verified'} onChange={handleChange} />
+                    <span>Verified (Yes)</span>
+                    <input type="radio" name="macChequeVerification" value="not_verified" checked={formData.macChequeVerification === 'not_verified'} onChange={handleChange} />
+                    <span>Not Verified (No)</span>
+                  </div>
+                  <label>Verified By</label>
+                  <input name="macChequeVerifiedBy" value={formData.macChequeVerifiedBy} onChange={handleChange} placeholder="Verified By" />
+                  <label>Verification Date</label>
+                  <input name="macChequeVerificationDate" value={formData.macChequeVerificationDate} onChange={handleChange} placeholder="YYYY-MM-DD" />
+                </div>
+              </div>
+            )}
+
+            {/* Channel Partner-specific: Mandatory Payment Security */}
+            {isChannel && (
+              <div className="sec" style={{ borderLeft: '3px solid #22d3ee' }}>
+                <div className="sec-title" style={{ color: '#22d3ee' }}>{S('Mandatory Payment Security')}</div>
+                <div className="sec-body">
+                  <label>Security Cheque Received</label>
+                  <div className="chk-row">
+                    <input type="radio" name="macSecurityCheque" value="yes" checked={formData.macSecurityCheque === 'yes'} onChange={handleChange} />
+                    <span>Yes</span>
+                    <input type="radio" name="macSecurityCheque" value="pending" checked={formData.macSecurityCheque === 'pending'} onChange={handleChange} />
+                    <span>Pending (Security Cheque গ্রহণ না হওয়া পর্যন্ত Onboarding/Service Activation সম্পন্ন হবে না)</span>
+                  </div>
+                  <label>Cheque No.</label>
+                  <input name="macChequeNo" value={formData.macChequeNo} onChange={handleChange} />
+                  <label>Bank Name</label>
+                  <input name="macBankName" value={formData.macBankName} onChange={handleChange} />
+                  <label>Branch</label>
+                  <input name="macBranch" value={formData.macBranch} onChange={handleChange} />
+                  <label>Account Holder Name</label>
+                  <input name="macAccountHolder" value={formData.macAccountHolder} onChange={handleChange} />
+                  <label>Cheque Amount (if applicable)</label>
+                  <input name="macChequeAmount" value={formData.macChequeAmount} onChange={handleChange} />
+                  <label>Cheque Verification Status</label>
+                  <div className="chk-row">
+                    <input type="radio" name="macChequeVerification" value="verified" checked={formData.macChequeVerification === 'verified'} onChange={handleChange} />
+                    <span>Verified (Yes)</span>
+                    <input type="radio" name="macChequeVerification" value="not_verified" checked={formData.macChequeVerification === 'not_verified'} onChange={handleChange} />
+                    <span>Not Verified (No)</span>
+                  </div>
+                  <label>Verified By</label>
+                  <input name="macChequeVerifiedBy" value={formData.macChequeVerifiedBy} onChange={handleChange} placeholder="Name" />
+                  <label>Verification Date</label>
+                  <input name="macChequeVerificationDate" value={formData.macChequeVerificationDate} onChange={handleChange} placeholder="YYYY-MM-DD" />
                 </div>
               </div>
             )}
@@ -799,15 +861,18 @@ const PartnerOnboardingForm = () => {
                 <div className="sec-title" style={{ color: '#22d3ee' }}>{S('For Distribution Partner')}</div>
                 <div className="sec-body">
                   <label style={{ color: '#22d3ee' }}>Distribution Requirement (Mbps)</label>
-                  <input name="distIig" value={formData.distIig} onChange={handleChange} placeholder="IIG" />
-                  <input name="distGgc" value={formData.distGgc} onChange={handleChange} placeholder="GGC" />
-                  <input name="distFna" value={formData.distFna} onChange={handleChange} placeholder="FNA" />
-                  <input name="distBdix" value={formData.distBdix} onChange={handleChange} placeholder="BDIX" />
-                  <input name="distCdn" value={formData.distCdn} onChange={handleChange} placeholder="CDN" />
+                  <input name="distIig" value={formData.distIig} onChange={handleChange} placeholder="IIG Required (Mbps)" />
+                  <input name="distGgc" value={formData.distGgc} onChange={handleChange} placeholder="GGC Required (Mbps)" />
+                  <input name="distFna" value={formData.distFna} onChange={handleChange} placeholder="FNA Required (Mbps)" />
+                  <input name="distBdix" value={formData.distBdix} onChange={handleChange} placeholder="BDIX Required (Mbps)" />
+                  <input name="distCdn" value={formData.distCdn} onChange={handleChange} placeholder="CDN Required (Mbps)" />
                   <input name="distNttn" value={formData.distNttn} onChange={handleChange} placeholder="NTTN (Mbps)" />
                   <input name="distTotalCapacity" value={formData.distTotalCapacity} onChange={handleChange} placeholder="Total Required Capacity (Mbps)" />
+                  <input name="distTotalAmount" value={formData.distTotalAmount} onChange={handleChange} placeholder="Total Amount (Taka)" />
                   <label style={{ color: '#22d3ee', marginTop: '6px' }}>Rate</label>
-                  <input name="distReqRate" value={formData.distReqRate} onChange={handleChange} placeholder="Rate for Distribution Requirement" />
+                  <input name="distReqRate" value={formData.distReqRate} onChange={handleChange} placeholder="Rate" />
+                  <label style={{ color: '#22d3ee', marginTop: '2px' }}>New Rate</label>
+                  <input name="distNewRate" value={formData.distNewRate} onChange={handleChange} placeholder="New Rate" />
                   <label style={{ color: '#22d3ee', marginTop: '6px' }}>NTTN Information</label>
                   <input name="distNttnProvider" value={formData.distNttnProvider} onChange={handleChange} placeholder="NTTN Provider Name" />
                   <input name="distNttnLinkId" value={formData.distNttnLinkId} onChange={handleChange} placeholder="Link ID / Circuit ID" />
@@ -834,27 +899,51 @@ const PartnerOnboardingForm = () => {
                     <option value="50:50">50 : 50</option>
                     <option value="partner">Partner Bear</option>
                     <option value="speednet">Speed Net Bear</option>
+                    <option value="other">Other</option>
                   </select>
-                  <input name="distInstallDate" value={formData.distInstallDate} onChange={handleChange} placeholder="Installation Date" />
-                  <label style={{ color: '#22d3ee', marginTop: '6px' }}>Security Cheque (Mandatory)</label>
-                  <div className="chk-row">
-                    <input type="checkbox" name="distSecurityCheque" checked={formData.distSecurityCheque} onChange={handleChange} />
-                    <span>Security Cheque Received</span>
-                  </div>
-                  {formData.distSecurityCheque && (
-                    <>
-                      <input name="distChequeNo" value={formData.distChequeNo} onChange={handleChange} placeholder="Cheque No." />
-                      <input name="distBankName" value={formData.distBankName} onChange={handleChange} placeholder="Bank Name" />
-                      <input name="distBranch" value={formData.distBranch} onChange={handleChange} placeholder="Branch" />
-                      <input name="distAccountHolder" value={formData.distAccountHolder} onChange={handleChange} placeholder="Account Holder" />
-                      <input name="distChequeAmount" value={formData.distChequeAmount} onChange={handleChange} placeholder="Cheque Amount" />
-                    </>
+                  {formData.distNttnCostSharing === 'other' && (
+                    <input name="distNttnCostSharingOther" value={formData.distNttnCostSharingOther} onChange={handleChange} placeholder="Other: __________" />
                   )}
+                  <input name="distInstallDate" value={formData.distInstallDate} onChange={handleChange} placeholder="Installation / Activation Date" />
+                  <label style={{ color: '#22d3ee', marginTop: '6px' }}>৪.৩ Mandatory Payment Security</label>
+                  <label>Advance Payment Amount</label>
+                  <input name="distAdvancePaymentAmount" value={formData.distAdvancePaymentAmount} onChange={handleChange} placeholder="Advance Payment Amount" />
+                  <label>Security Cheque Received</label>
+                  <div className="chk-row">
+                    <input type="radio" name="distSecurityCheque" value="yes" checked={formData.distSecurityCheque === 'yes'} onChange={handleChange} />
+                    <span>Yes</span>
+                    <input type="radio" name="distSecurityCheque" value="pending" checked={formData.distSecurityCheque === 'pending'} onChange={handleChange} />
+                    <span>Pending</span>
+                  </div>
+                  <div style={{ fontSize: '10px', color: '#8ab0d8', marginBottom: '6px' }}>Distribution partner-এর ক্ষেত্রে Security Cheque গ্রহণ বাধ্যতামূলক। (Pending হলে Activation হবে না)</div>
+                  <label>Cheque No.</label>
+                  <input name="distChequeNo" value={formData.distChequeNo} onChange={handleChange} placeholder="Cheque No." />
+                  <label>Bank Name</label>
+                  <input name="distBankName" value={formData.distBankName} onChange={handleChange} placeholder="Bank Name" />
+                  <label>Branch</label>
+                  <input name="distBranch" value={formData.distBranch} onChange={handleChange} placeholder="Branch" />
+                  <label>Account Holder Name</label>
+                  <input name="distAccountHolder" value={formData.distAccountHolder} onChange={handleChange} placeholder="Account Holder" />
+                  <label>Cheque Amount (if applicable)</label>
+                  <input name="distChequeAmount" value={formData.distChequeAmount} onChange={handleChange} placeholder="Cheque Amount" />
+                  <label>Cheque Verification Status</label>
+                  <div className="chk-row">
+                    <input type="radio" name="distChequeVerification" value="verified" checked={formData.distChequeVerification === 'verified'} onChange={handleChange} />
+                    <span>Verified (Yes)</span>
+                    <input type="radio" name="distChequeVerification" value="not_verified" checked={formData.distChequeVerification === 'not_verified'} onChange={handleChange} />
+                    <span>Not Verified (No)</span>
+                  </div>
+                  <label>Verified By</label>
+                  <input name="distChequeVerifiedBy" value={formData.distChequeVerifiedBy} onChange={handleChange} placeholder="Verified By" />
+                  <label>Verification Date</label>
+                  <input name="distChequeVerificationDate" value={formData.distChequeVerificationDate} onChange={handleChange} placeholder="YYYY-MM-DD" />
                 </div>
               </div>
             )}
 
             {/* Staff */}
+            {/* Staff — hidden for Channel Partner (spec 6-9 replaces 6-9) */}
+            {!isChannel && (
             <div className="sec">
               <div className="sec-title">{S('Staff Information')}</div>
               <div className="sec-body">
@@ -924,8 +1013,10 @@ const PartnerOnboardingForm = () => {
                 </div>
               </div>
             </div>
+            )}
 
-            {/* Office/POP */}
+            {/* Office/POP — hidden for Channel Partner (spec 6-9 replaces 6-9) */}
+            {!isChannel && (
             <div className="sec">
               <div className="sec-title">{S('Office / POP Declaration')}</div>
               <div className="sec-body">
@@ -943,31 +1034,35 @@ const PartnerOnboardingForm = () => {
                 </select>
               </div>
             </div>
+            )}
 
-            {/* Agreement */}
+            {/* Agreement — 2 rows for Distribution, 1 for others */}
             <div className="sec">
               <div className="sec-title">{S('Agreement')}</div>
               <div className="sec-body">
                 <div className="chk-row">
                   <input type="checkbox" name="agreementSpeedNet" checked={formData.agreementSpeedNet} onChange={handleChange} />
-                  <span>Agreement with Speed Net</span>
+                  <span>Speed Net-এর সাথে চুক্তিপত্র (Done / Not Done)</span>
                 </div>
+                {!isChannel && (
                 <div className="chk-row">
                   <input type="checkbox" name="agreementPartner" checked={formData.agreementPartner} onChange={handleChange} />
-                  <span>Agreement with Partner Office/Landlord</span>
+                  <span>পার্টনার অফিস/বাড়িওয়ালার সাথে চুক্তিপত্র (Done / Not Done)</span>
                 </div>
-                <label>Comment</label>
-                <input name="agreementComment" value={formData.agreementComment} onChange={handleChange} />
+                )}
+                <label>মন্তব্য / Comment</label>
+                <input name="agreementComment" value={formData.agreementComment} onChange={handleChange} placeholder="মন্তব্য" />
                 <label>Agreement Duration (Years)</label>
                 <input name="agreementDuration" value={formData.agreementDuration} onChange={handleChange} />
-                <label>Agreement Start Date</label>
-                <input name="agreementStartDate" value={formData.agreementStartDate} onChange={handleChange} />
-                <label>Agreement Expiry Date</label>
-                <input name="agreementExpiryDate" value={formData.agreementExpiryDate} onChange={handleChange} />
+                <label>চুক্তি শুরুর তারিখ</label>
+                <input name="agreementStartDate" value={formData.agreementStartDate} onChange={handleChange} placeholder="DD/MM/YYYY" />
+                <label>চুক্তি Expiry তারিখ</label>
+                <input name="agreementExpiryDate" value={formData.agreementExpiryDate} onChange={handleChange} placeholder="DD/MM/YYYY" />
               </div>
             </div>
 
-            {/* Customer history */}
+            {/* Customer history — hidden for Channel Partner */}
+            {!isChannel && (
             <div className="sec">
               <div className="sec-title">{S('Customer & Previous History')}</div>
               <div className="sec-body">
@@ -994,6 +1089,7 @@ const PartnerOnboardingForm = () => {
                 )}
               </div>
             </div>
+            )}
 
             {/* Extra notes */}
             <div className="sec">
@@ -1199,18 +1295,19 @@ const PartnerOnboardingForm = () => {
                   <>
                     <div className="section-heading">{P('Revenue / Package Price Sharing')}</div>
                     <div style={{ fontSize: '13px', marginBottom: '6px' }}>
-                      <span style={{ fontWeight: 700 }}>Revenue Sharing (Speed Net : Partner):</span>{' '}
-                      {formData.revenueSharing === '50:50' && '☑ 50:50     ☐ 45:55     ☐ 40:60'}
-                      {formData.revenueSharing === '45:55' && '☐ 50:50     ☑ 45:55     ☐ 40:60'}
-                      {formData.revenueSharing === '40:60' && '☐ 50:50     ☐ 45:55     ☑ 40:60'}
+                      <span style={{ fontWeight: 700 }}>Revenue / Package Price Sharing (Speed Net : Partner):</span>{' '}
+                      {formData.revenueSharing === '50:50' && '☑ 50:50     ☐ 45:55     ☐ 40:60     ☐ 35:65'}
+                      {formData.revenueSharing === '45:55' && '☐ 50:50     ☑ 45:55     ☐ 40:60     ☐ 35:65'}
+                      {formData.revenueSharing === '40:60' && '☐ 50:50     ☐ 45:55     ☑ 40:60     ☐ 35:65'}
+                      {formData.revenueSharing === '35:65' && '☐ 50:50     ☐ 45:55     ☐ 40:60     ☑ 35:65'}
                     </div>
                   </>
                 )}
 
-                {/* MAC / Channel-specific */}
-                {(isMac || isChannel) && (
+                {/* MAC-specific — ৫. MAC Partner-এর জন্য প্রযোজ্য */}
+                {isMac && (
                   <>
-                    <div className="section-heading">{P(isMac ? 'MAC Partner-এর জন্য প্রযোজ্য' : 'Channel Partner-এর জন্য প্রযোজ্য')}</div>
+                    <div className="section-heading">{P('MAC Partner-এর জন্য প্রযোজ্য')}</div>
                     <table className="data-table">
                       <thead>
                         <tr><th>বিষয়</th><th>Yes</th><th>No</th><th>মন্তব্য</th></tr>
@@ -1237,7 +1334,7 @@ const PartnerOnboardingForm = () => {
                       </tbody>
                     </table>
 
-                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#4f46e5', marginTop: '8px', marginBottom: '4px' }}>{isChannel ? 'Channel Partner Payment Policy' : 'MAC Partner Payment Policy'}</div>
+                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#4f46e5', marginTop: '8px', marginBottom: '4px' }}>MAC Partner Payment Policy</div>
                     <ul style={{ fontSize: '12px', paddingLeft: '18px', margin: '0 0 6px', lineHeight: 1.8, color: '#334155' }}>
                       <li>Speed Net Payment Gateway ব্যবহার করলে নির্ধারিত Settlement Policy প্রযোজ্য হবে।</li>
                       <li>Payment Gateway ব্যবহার না করলে মাসিক বিল প্রতি মাসের ১৫ তারিখের মধ্যে পরিশোধ করতে হবে।</li>
@@ -1248,46 +1345,69 @@ const PartnerOnboardingForm = () => {
                       <span style={{ margin: '0 8px' }}>অথবা</span>
                       {formData.macAdvancePayment === 'cheque' ? '☑' : '☐'} Security Cheque
                     </div>
+                    <FieldRow label="Advance Payment Amount (যদি প্রযোজ্য):" value={formData.macAdvancePaymentAmount ? `Tk. ${formData.macAdvancePaymentAmount}` : '______________________________________'} />
                     <div style={{ fontSize: '12px', marginBottom: '4px' }}>
-                      Security Cheque Received: <strong>{formData.macSecurityCheque ? '☑ Yes     ☐ Not Applicable' : '☐ Yes     ☑ Not Applicable'}</strong>
+                      Security Cheque Received: <strong>{formData.macSecurityCheque === 'yes' || formData.macSecurityCheque === true ? '☑ Yes     ☐ Not Applicable' : formData.macSecurityCheque === 'not_applicable' ? '☐ Yes     ☑ Not Applicable' : formData.macSecurityCheque ? '☑ Yes     ☐ Not Applicable' : '☐ Yes     ☑ Not Applicable'}</strong>
                     </div>
-                    {formData.macSecurityCheque && (
-                      <>
-                        <FieldRow label="Cheque No.:" value={formData.macChequeNo || '______________________'} />
-                        <FieldRow label="Bank Name:" value={formData.macBankName || '______________________'} />
-                        <FieldRow label="Branch:" value={formData.macBranch || '______________________'} />
-                        <FieldRow label="Account Holder Name:" value={formData.macAccountHolder || '______________________'} />
-                        <FieldRow label="Cheque Amount:" value={formData.macChequeAmount || '______________________'} />
-                      </>
-                    )}
+                    <FieldRow label="Cheque No.:" value={formData.macChequeNo || '______________________'} />
+                    <FieldRow label="Bank Name:" value={formData.macBankName || '______________________'} />
+                    <FieldRow label="Branch:" value={formData.macBranch || '______________________'} />
+                    <FieldRow label="Account Holder Name:" value={formData.macAccountHolder || '______________________'} />
+                    <FieldRow label="Cheque Amount (if applicable):" value={formData.macChequeAmount || '______________________'} />
                     <div style={{ fontSize: '10px', color: '#64748b', fontStyle: 'italic', marginTop: '4px' }}>
                       Note: Security/Blank Cheque গ্রহণ করা হলে এর উদ্দেশ্য ও ব্যবহারের শর্ত পৃথক লিখিত Authorization/Agreement Clause-এ উল্লেখ থাকতে হবে।
                     </div>
+                    <div style={{ fontSize: '12px', marginTop: '8px', marginBottom: '4px' }}>
+                      Cheque Verification Status: <strong>{formData.macChequeVerification === 'verified' ? '☑ Verified (Yes)     ☐ Not Verified (No)' : formData.macChequeVerification === 'not_verified' ? '☐ Verified (Yes)     ☑ Not Verified (No)' : '☐ Verified (Yes)     ☐ Not Verified (No)'}</strong>
+                    </div>
+                    <FieldRow label="Verified By:" value={formData.macChequeVerifiedBy || '______________________'} />
+                    <FieldRow label="Verification Date:" value={formData.macChequeVerificationDate || '______________________'} />
+                  </>
+                )}
+
+                {/* Channel Partner: Mandatory Payment Security */}
+                {isChannel && (
+                  <>
+                    <div className="section-heading">{P('Mandatory Payment Security')}</div>
+                    <div style={{ fontSize: '12px', marginBottom: '6px' }}>
+                      Security Cheque Received: <strong>{formData.macSecurityCheque === 'yes' ? '☑ Yes     ☐ Pending' : formData.macSecurityCheque === 'pending' ? '☐ Yes     ☑ Pending' : '☐ Yes     ☐ Pending'}</strong>
+                      <span style={{ color: '#64748b', fontSize: '11px' }}> (Security Cheque গ্রহণ না হওয়া পর্যন্ত Onboarding/Service Activation সম্পন্ন হবে না)</span>
+                    </div>
+                    <FieldRow label="Cheque No.:" value={formData.macChequeNo || '______________________'} />
+                    <FieldRow label="Bank Name:" value={formData.macBankName || '______________________'} />
+                    <FieldRow label="Branch:" value={formData.macBranch || '______________________'} />
+                    <FieldRow label="Account Holder Name:" value={formData.macAccountHolder || '______________________'} />
+                    <FieldRow label="Cheque Amount (if applicable):" value={formData.macChequeAmount || '______________________'} />
+                    <div style={{ fontSize: '12px', marginTop: '8px', marginBottom: '4px' }}>
+                      Cheque Verification Status: <strong>{formData.macChequeVerification === 'verified' ? '☑ Verified (Yes)     ☐ Not Verified (No)' : formData.macChequeVerification === 'not_verified' ? '☐ Verified (Yes)     ☑ Not Verified (No)' : '☐ Verified (Yes)     ☐ Not Verified (No)'}</strong>
+                    </div>
+                    <FieldRow label="Verified By:" value={formData.macChequeVerifiedBy || '______________________'} />
+                    <FieldRow label="Verification Date:" value={formData.macChequeVerificationDate || '______________________'} />
                   </>
                 )}
 
                 {/* Distribution-specific */}
                 {isDist && (
                   <>
-                    <div className="section-heading">{P('Distribution Partner-এর জন্য প্রযোজ্য')}</div>
+                    <div className="section-heading">{P('Distribution Partner-এর Bandwidth Price')}</div>
 
-                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#4f46e5', marginBottom: '4px' }}>Distribution Requirement Details</div>
+                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#4f46e5', marginBottom: '4px' }}>৪.১ Distribution Requirement Details</div>
                     <table className="data-table">
                       <thead>
-                        <tr><th>Distribution Type</th><th>Required (Mbps)</th><th>রেট</th></tr>
+                        <tr><th>Distribution Type</th><th>Required (Mbps)</th><th>Rate</th><th>New Rate</th></tr>
                       </thead>
                       <tbody>
-                        <tr><td>IIG</td><td>{formData.distIig || '________'}</td><td rowSpan={7}>{formData.distReqRate || ''}</td></tr>
-                        <tr><td>GGC</td><td>{formData.distGgc || '________'}</td></tr>
-                        <tr><td>FNA</td><td>{formData.distFna || '________'}</td></tr>
-                        <tr><td>BDIX</td><td>{formData.distBdix || '________'}</td></tr>
-                        <tr><td>CDN</td><td>{formData.distCdn || '________'}</td></tr>
-                        <tr><td>NTTN</td><td>{formData.distNttn || '________'}</td></tr>
-                        <tr style={{ fontWeight: 700 }}><td>Total Required Capacity</td><td>{formData.distTotalCapacity || '________'} Mbps</td></tr>
+                        <tr><td>IIG</td><td>{formData.distIig || '________'}</td><td>{formData.distReqRate || '________'}</td><td>{formData.distNewRate || '________'}</td></tr>
+                        <tr><td>GGC</td><td>{formData.distGgc || '________'}</td><td>{formData.distReqRate ? '' : '________'}</td><td>{formData.distNewRate ? '' : '________'}</td></tr>
+                        <tr><td>FNA</td><td>{formData.distFna || '________'}</td><td></td><td></td></tr>
+                        <tr><td>BDIX</td><td>{formData.distBdix || '________'}</td><td></td><td></td></tr>
+                        <tr><td>CDN</td><td>{formData.distCdn || '________'}</td><td></td><td></td></tr>
+                        <tr><td>NTTN</td><td>{formData.distNttn || '________'}</td><td></td><td></td></tr>
+                        <tr style={{ fontWeight: 700 }}><td>Total Required Capacity &amp; Amount</td><td>{formData.distTotalCapacity ? `${formData.distTotalCapacity} Mbps` : '________ Mbps'}</td><td>{formData.distReqRate ? `${formData.distReqRate} Taka` : 'Taka'}</td><td>{formData.distNewRate ? `${formData.distNewRate} Taka` : (formData.distTotalAmount ? `${formData.distTotalAmount} Taka` : 'Taka')}</td></tr>
                       </tbody>
                     </table>
 
-                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#4f46e5', marginTop: '8px', marginBottom: '4px' }}>NTTN Information</div>
+                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#4f46e5', marginTop: '8px', marginBottom: '4px' }}>৪.২ NTTN Information</div>
                     <FieldRow label="NTTN Provider Name:" value={formData.distNttnProvider || '____________________________________'} />
                     <FieldRow label="NTTN Link ID / Circuit ID:" value={formData.distNttnLinkId || '____________________________________'} />
                     <FieldRow label="FID / Feasibility ID:" value={formData.distNttnFid || '____________________________________'} />
@@ -1295,45 +1415,41 @@ const PartnerOnboardingForm = () => {
                     <FieldRow label="NTTN Cost (Monthly, VAT Included):" value={formData.distNttnCost ? `Tk. ${formData.distNttnCost}` : 'Tk. ____________________________________'} />
                     <FieldRow label="NTTN POP / Endpoint Location:" value={formData.distNttnPop || '____________________________________'} />
                     <FieldRow label="NTTN Type:" value={
-                      formData.distNttnType === 'metro' ? '☑ Metro  ☐ D2D  ☐ Longhaul' :
-                      formData.distNttnType === 'd2d' ? '☐ Metro  ☑ D2D  ☐ Longhaul' :
-                      '☐ Metro  ☐ D2D  ☑ Longhaul'
+                      `${formData.distNttnType === 'metro' ? '☑' : '☐'} Metro  ${formData.distNttnType === 'd2d' ? '☑' : '☐'} D2D  ${formData.distNttnType === 'longhaul' ? '☑' : '☐'} Longhaul`
                     } />
                     <FieldRow label="Installation Status:" value={
-                      formData.distInstallStatus === 'feasibility' ? '☑ Feasibility Received' :
-                      formData.distInstallStatus === 'work-order' ? '☑ Work Order Issued' :
-                      formData.distInstallStatus === 'installed' ? '☑ Installed' :
-                      formData.distInstallStatus === 'activated' ? '☑ Activated' :
-                      '☑ Pending'
+                      `${formData.distInstallStatus === 'feasibility' ? '☑' : '☐'} Feasibility Received     ${formData.distInstallStatus === 'work-order' ? '☑' : '☐'} Work Order Issued     ${formData.distInstallStatus === 'installed' ? '☑' : '☐'} Installed     ${formData.distInstallStatus === 'activated' ? '☑' : '☐'} Activated     ${formData.distInstallStatus === 'pending' ? '☑' : '☐'} Pending`
                     } />
                     <FieldRow label="NTTN Cost Sharing (Speed Net : Partner):" value={
-                      formData.distNttnCostSharing === '50:50' ? '☑ 50:50     ☐ Partner Bear     ☐ Speed Net Bear' :
-                      formData.distNttnCostSharing === 'partner' ? '☐ 50:50     ☑ Partner Bear     ☐ Speed Net Bear' :
-                      '☐ 50:50     ☐ Partner Bear     ☑ Speed Net Bear'
+                      `${formData.distNttnCostSharing === '50:50' ? '☑' : '☐'} 50:50     ${formData.distNttnCostSharing === 'partner' ? '☑' : '☐'} Partner Bear     ${formData.distNttnCostSharing === 'speednet' ? '☑' : '☐'} Speed Net Bear     ${formData.distNttnCostSharing === 'other' ? '☑' : '☐'} Other: ${formData.distNttnCostSharing === 'other' ? (formData.distNttnCostSharingOther || '__________') : '__________'}`
                     } />
                     <FieldRow label="Installation / Activation Date:" value={formData.distInstallDate || '____________________________________'} />
 
-                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#4f46e5', marginTop: '8px', marginBottom: '4px' }}>Mandatory Payment Security</div>
+                    <div style={{ fontSize: '12px', fontWeight: 700, color: '#4f46e5', marginTop: '8px', marginBottom: '4px' }}>৪.৩ Mandatory Payment Security</div>
+                    <FieldRow label="Advance Payment Amount:" value={formData.distAdvancePaymentAmount ? `Tk. ${formData.distAdvancePaymentAmount}` : '____________________________________'} />
                     <div style={{ fontSize: '12px', color: '#334155', marginBottom: '4px' }}>
                       Distribution partner-এর ক্ষেত্রে Security Cheque গ্রহণ বাধ্যতামূলক।
                     </div>
                     <div style={{ fontSize: '12px', marginBottom: '4px' }}>
-                      Security Cheque Received: <strong>{formData.distSecurityCheque ? '☑ Yes' : '☐ Yes'}     {formData.distSecurityCheque ? '☐ Pending' : '☑ Pending'}</strong>
+                      Security Cheque Received: <strong>{formData.distSecurityCheque === 'yes' || formData.distSecurityCheque === true ? '☑ Yes     ☐ Pending' : formData.distSecurityCheque === 'pending' ? '☐ Yes     ☑ Pending' : '☐ Yes     ☐ Pending'}</strong>
                       <span style={{ color: '#64748b', fontSize: '11px' }}> (Security Cheque গ্রহণ না হওয়া পর্যন্ত Onboarding/Service Activation সম্পন্ন হবে না)</span>
                     </div>
-                    {formData.distSecurityCheque && (
-                      <>
-                        <FieldRow label="Cheque No.:" value={formData.distChequeNo || '____________________________________'} />
-                        <FieldRow label="Bank Name:" value={formData.distBankName || '____________________________________'} />
-                        <FieldRow label="Branch:" value={formData.distBranch || '____________________________________'} />
-                        <FieldRow label="Account Holder Name:" value={formData.distAccountHolder || '____________________________________'} />
-                        <FieldRow label="Cheque Amount (if applicable):" value={formData.distChequeAmount || '____________________________________'} />
-                      </>
-                    )}
+                    <FieldRow label="Cheque No.:" value={formData.distChequeNo || '____________________________________'} />
+                    <FieldRow label="Bank Name:" value={formData.distBankName || '____________________________________'} />
+                    <FieldRow label="Branch:" value={formData.distBranch || '____________________________________'} />
+                    <FieldRow label="Account Holder Name:" value={formData.distAccountHolder || '____________________________________'} />
+                    <FieldRow label="Cheque Amount (if applicable):" value={formData.distChequeAmount || '____________________________________'} />
+                    <div style={{ fontSize: '12px', marginTop: '8px', marginBottom: '4px' }}>
+                      Cheque Verification Status: <strong>{formData.distChequeVerification === 'verified' ? '☑ Verified (Yes)     ☐ Not Verified (No)' : formData.distChequeVerification === 'not_verified' ? '☐ Verified (Yes)     ☑ Not Verified (No)' : '☐ Verified (Yes)     ☐ Not Verified (No)'}</strong>
+                    </div>
+                    <FieldRow label="Verified By:" value={formData.distChequeVerifiedBy || '____________________________________'} />
+                    <FieldRow label="Verification Date:" value={formData.distChequeVerificationDate || '____________________________________'} />
                   </>
                 )}
 
-                {/* Staff */}
+                {/* Staff — hidden for Channel Partner */}
+                {!isChannel && (
+                  <>
                 <div className="section-heading">{P('পার্টনার কর্মী / জনবল তথ্য')}</div>
                 <FieldRow label="মোট কর্মী সংখ্যা:" value={formData.totalStaff || '___________________________________________'} />
                 <FieldRow label="মোট ID Card ইস্যু:" value={formData.totalIdCard || '___________________________________________'} />
@@ -1367,7 +1483,7 @@ const PartnerOnboardingForm = () => {
                 </table>
 
                 {/* Staff member detail table */}
-                {formData.staffMembers.some((m) => m.name || m.nid || m.mobile || m.designation) && (
+                {(isDist || formData.staffMembers.some((m) => m.name || m.nid || m.mobile || m.designation)) && (
                   <>
                     <div style={{ fontSize: '11px', fontWeight: 700, color: '#4f46e5', marginTop: '8px', marginBottom: '4px' }}>কর্মীদের বিস্তারিত তথ্য</div>
                     <table className="data-table">
@@ -1375,7 +1491,10 @@ const PartnerOnboardingForm = () => {
                         <tr><th style={{ width: '6%' }}>#</th><th>নাম</th><th>NID নম্বর</th><th>মোবাইল</th><th>পদবী</th></tr>
                       </thead>
                       <tbody>
-                        {formData.staffMembers.filter((m) => m.name || m.nid || m.mobile || m.designation).map((m, i) => (
+                        {(isDist
+                          ? [0,1,2].map((idx) => formData.staffMembers[idx] || { name: '', nid: '', mobile: '', designation: '' })
+                          : formData.staffMembers.filter((m) => m.name || m.nid || m.mobile || m.designation)
+                        ).map((m, i) => (
                           <tr key={i}>
                             <td style={{ textAlign: 'center' }}>{banglaNum(i + 1)}</td>
                             <td>{m.name || '________________________'}</td>
@@ -1400,8 +1519,10 @@ const PartnerOnboardingForm = () => {
                   formData.popType === 'distribution' ? '☐ Office POP     ☑ Distribution POP     ☐ Both' :
                   '☐ Office POP     ☐ Distribution POP     ☑ Both'
                 } />
+                  </>
+                )}
 
-                {/* Agreement */}
+                {/* Agreement — 2 rows for Distribution, 1 row for MAC/Channel */}
                 <div className="section-heading">{P('চুক্তিপত্র (Agreement Checklist & Validity)')}</div>
                 <table className="data-table">
                   <thead>
@@ -1414,19 +1535,23 @@ const PartnerOnboardingForm = () => {
                       <td style={{ textAlign: 'center' }}>{!formData.agreementSpeedNet ? '☑' : '☐'}</td>
                       <td>{formData.agreementComment || ''}</td>
                     </tr>
+                    {!isChannel && (
                     <tr>
                       <td>পার্টনার অফিস/বাড়িওয়ালার সাথে চুক্তিপত্র</td>
                       <td style={{ textAlign: 'center' }}>{formData.agreementPartner ? '☑' : '☐'}</td>
                       <td style={{ textAlign: 'center' }}>{!formData.agreementPartner ? '☑' : '☐'}</td>
                       <td></td>
                     </tr>
+                    )}
                   </tbody>
                 </table>
                 <FieldRow label="Agreement Duration:" value={formData.agreementDuration ? `${formData.agreementDuration} Years` : '____________________ Years'} />
                 <FieldRow label="চুক্তি শুরুর তারিখ:" value={formData.agreementStartDate || '________________________________________'} />
                 <FieldRow label="চুক্তি Expiry তারিখ:" value={formData.agreementExpiryDate || '________________________________________'} />
 
-                {/* Customer history */}
+                {/* Customer history — hidden for Channel Partner */}
+                {!isChannel && (
+                  <>
                 <div className="section-heading">{P('কাস্টমার ও পূর্ববর্তী হিস্ট্রি')}</div>
                 <FieldRow label="বর্তমান মোট কাস্টমার সংখ্যা:" value={formData.currentCustomers || '______________________________________'} />
                 <FieldRow label="পূর্বে যে কোম্পানি/ISP-এর সাথে যুক্ত ছিল:" value={formData.previousIsp || '______________________________________'} />
@@ -1443,6 +1568,8 @@ const PartnerOnboardingForm = () => {
                     <FieldRow label="পরিশোধ পদ্ধতি / শর্ত:" value={formData.duePaymentTerms || '________________________________________'} />
                   </>
                 )}
+                  </>
+                )}
 
                 {/* Extra notes */}
                 <div className="section-heading">{P('অতিরিক্ত তথ্য / বিশেষ নোট')}</div>
@@ -1450,28 +1577,32 @@ const PartnerOnboardingForm = () => {
                   {formData.extraNotes || '\n\n'}
                 </div>
 
-                {/* Declaration & signatures */}
+                {/* 8. Declaration & signatures */}
                 <div className="section-heading">{P('ঘোষণা ও স্বাক্ষর (Declaration)')}</div>
-                <div style={{ fontSize: '12px', lineHeight: 2, color: '#334155', textAlign: 'justify', marginBottom: '8px' }}>
+                <div style={{ fontSize: '12px', lineHeight: 2, color: '#334155', textAlign: 'justify', marginBottom: '10px' }}>
                   আমি/আমরা নিশ্চিত করছি যে উপরে প্রদত্ত সকল তথ্য ও জমাকৃত ডকুমেন্ট সঠিক ও সত্য। Speed Net প্রয়োজন অনুযায়ী প্রদত্ত তথ্য ও ডকুমেন্ট যাচাই করতে পারবে। আমি/আমরা Speed Net-এর প্রযোজ্য Agreement, SOP, Payment Policy, Revenue/Package Price Sharing এবং NTTN Cost Sharing Policy মেনে চলতে সম্মত। কোনো তথ্য অসত্য, অসম্পূর্ণ বা অসঙ্গত প্রমাণিত হলে Speed Net Onboarding/Service Activation স্থগিত বা বাতিল করতে পারবে।
                 </div>
 
                 <div className="signature-row">
                   <div className="sig-box">
-                    <div className="sig-line"></div>
-                    <div style={{ fontWeight: 700 }}>{formData.partnerSignName || '__________________'}</div>
-                    <div style={{ fontSize: '11px', color: '#64748b' }}>পার্টনার</div>
-                    <div style={{ fontSize: '11px', color: '#64748b' }}>তারিখ: {formData.signDate}</div>
+                    <div style={{ fontWeight: 700, fontSize: '12px', marginBottom: '8px', color: '#1e293b', borderBottom: '1px solid #cbd5e1', paddingBottom: '4px' }}>পার্টনার</div>
+                    <div style={{ fontSize: '11px', color: '#334155', textAlign: 'left', lineHeight: 2 }}>
+                      <div>স্বাক্ষর: <span style={{ borderBottom: '1px solid #94a3b8', display: 'inline-block', width: '160px', height: '14px' }}></span></div>
+                      <div>নাম: <strong>{formData.partnerSignName || '__________________'}</strong></div>
+                      <div>তারিখ: {formData.signDate || '__________________'}</div>
+                    </div>
                   </div>
                   <div className="sig-box">
-                    <div className="sig-line"></div>
-                    <div style={{ fontWeight: 700 }}>{formData.speednetSignName || '__________________'}</div>
-                    <div style={{ fontSize: '11px', color: '#64748b' }}>{formData.speednetSignDesignation}</div>
-                    <div style={{ fontSize: '11px', color: '#64748b' }}>Speed Net প্রতিনিধি | তারিখ: {formData.signDate}</div>
+                    <div style={{ fontWeight: 700, fontSize: '12px', marginBottom: '8px', color: '#1e293b', borderBottom: '1px solid #cbd5e1', paddingBottom: '4px' }}>Speed Net প্রতিনিধি</div>
+                    <div style={{ fontSize: '11px', color: '#334155', textAlign: 'left', lineHeight: 2 }}>
+                      <div>স্বাক্ষর: <span style={{ borderBottom: '1px solid #94a3b8', display: 'inline-block', width: '160px', height: '14px' }}></span></div>
+                      <div>নাম: <strong>{formData.speednetSignName || '__________________'}</strong></div>
+                      <div>তারিখ: {formData.signDate || '__________________'}</div>
+                    </div>
                   </div>
                 </div>
 
-                {/* Approvals */}
+                {/* 9. Internal Verification & Approval — fixed names per spec */}
                 <div className="section-heading">{P('Internal Verification & Approval')}</div>
                 <table className="approval-table">
                   <thead>
@@ -1483,10 +1614,12 @@ const PartnerOnboardingForm = () => {
                     </tr>
                   </thead>
                   <tbody>
-                    {formData.approvals.map((a, i) => (
+                    {formData.approvals.map((a, i) => {
+                      const fallbackNames = ['মোঃ সাব্বির হোসেন', 'পূর্ণিমা মিস্ত্রী', 'এস কে রাফাত উদ্দিন', 'শেখ আজমল হোসেন'];
+                      return (
                       <tr key={i}>
                         <td style={{ fontSize: '11px', fontWeight: 600 }}>{a.stage}</td>
-                        <td>{a.name || '________________'}</td>
+                        <td>{a.name || fallbackNames[i] || '________________'}</td>
                         <td>{a.signDate || '________________'}</td>
                         <td style={{ fontSize: '11px' }}>
                           {a.status === 'approved' && '☑ Approved  ☐ Pending  ☐ Rejected'}
@@ -1494,7 +1627,7 @@ const PartnerOnboardingForm = () => {
                           {a.status === 'rejected' && '☐ Approved  ☐ Pending  ☑ Rejected'}
                         </td>
                       </tr>
-                    ))}
+                    );})}
                   </tbody>
                 </table>
 
