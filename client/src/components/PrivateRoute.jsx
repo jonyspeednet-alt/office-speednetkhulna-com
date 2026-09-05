@@ -2,46 +2,37 @@ import React from "react";
 import { Navigate, useLocation, Outlet } from "react-router-dom";
 
 /**
- * Check if a JWT token is expired (client-side check, without verification).
- * Returns true if the token is expired or malformed.
- */
-const isTokenExpired = (token) => {
-  if (!token) return true;
-  try {
-    const parts = token.split(".");
-    if (parts.length !== 3) return true;
-    // Base64url decode the payload
-    const payload = JSON.parse(
-      atob(parts[1].replace(/-/g, "+").replace(/_/g, "/")),
-    );
-    if (!payload.exp) return false; // No expiry = never expires
-    // Add a 30-second buffer to prevent edge-case race conditions
-    return Date.now() / 1000 > payload.exp - 30;
-  } catch {
-    return true; // Malformed token = treat as expired
-  }
-};
-
-/**
- * Private Route Wrapper
- * Replaces: auth_check.php (Backend Logic)
+ * Private Route Wrapper — cookie-only auth (httpOnly)
+ * No token in localStorage; check user + expiresAt.
+ * Real auth is validated server-side on every /api call (401 -> redirect).
  */
 const PrivateRoute = () => {
   const location = useLocation();
 
-  const userString = localStorage.getItem("user");
-  const token = localStorage.getItem("token");
+  // Migration: clear legacy token if present (XSS mitigation)
+  try {
+    if (localStorage.getItem("token")) localStorage.removeItem("token");
+    if (sessionStorage.getItem("token")) sessionStorage.removeItem("token");
+  } catch {}
 
-  // If no user data in localStorage, redirect to login
+  const userString = localStorage.getItem("user");
+  const expiresAt = localStorage.getItem("expiresAt");
+
+  // If no user data, redirect to login (cookie check happens server-side)
   if (!userString) {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
-  // If token is expired, clear stale data and redirect to login
-  if (isTokenExpired(token)) {
-    localStorage.removeItem("token");
-    localStorage.removeItem("user");
-    return <Navigate to="/login" state={{ from: location }} replace />;
+  // Optional client-side expiry check using stored expiresAt (no token needed)
+  // If expired, clear and redirect — server will also return 401.
+  if (expiresAt) {
+    const exp = Number(expiresAt);
+    if (exp && Date.now() > exp - 30 * 1000) {
+      localStorage.removeItem("user");
+      localStorage.removeItem("expiresAt");
+      try { localStorage.removeItem("token"); } catch {}
+      return <Navigate to="/login" state={{ from: location }} replace />;
+    }
   }
 
   return <Outlet />;

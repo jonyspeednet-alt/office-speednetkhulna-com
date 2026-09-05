@@ -27,13 +27,17 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * Request Interceptor
- * Adds authorization token to headers if available
+ * Auth is now httpOnly cookie only (withCredentials:true).
+ * Bearer header removed to prevent XSS token theft via localStorage.
+ * Old localStorage tokens are cleared on first request (migration).
  */
 apiClient.interceptors.request.use(
   (config) => {
-    const token = localStorage.getItem("token");
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
+    // One-time migration: clear legacy token if still present
+    if (typeof window !== "undefined" && localStorage.getItem("token")) {
+      localStorage.removeItem("token");
+      // also clear from sessionStorage if attacker stored there
+      try { sessionStorage.removeItem("token"); } catch {}
     }
 
     // Let the browser set multipart boundaries for FormData uploads.
@@ -58,8 +62,10 @@ const triggerLogout = () => {
   if (_logoutInProgress) return;
   if (window.location.pathname.includes("/login")) return;
   _logoutInProgress = true;
-  localStorage.removeItem("token");
+  try { localStorage.removeItem("token"); } catch {}
+  try { sessionStorage.removeItem("token"); } catch {}
   localStorage.removeItem("user");
+  localStorage.removeItem("expiresAt");
   // Small delay to let any pending state updates complete
   setTimeout(() => {
     window.location.href = "/login";

@@ -14,9 +14,10 @@ const banglaNum = (n) => {
 
 const emptyRow = () => ({ name: '', mobile: '', comment: '' });
 
+const genRefSuffix = () => String(Math.floor(100 + Math.random() * 900));
 const defaultFormData = (user = {}) => ({
   partnerPhoto: '',
-  refNumber: `SN-PO-${moment().format('YYYYMMDD')}`,
+  refNumber: `SN-PO-${moment().format('YYYYMMDD')}-${genRefSuffix()}`,
   partnerUserId: '',
   partnerName: '',
   address: '',
@@ -316,6 +317,10 @@ const PartnerOnboardingForm = () => {
         effectiveStatus = editingStatus; // keep approved etc.
       }
       const payload = { ...formData, status: effectiveStatus };
+      // Avoid sending huge base64 when file will be uploaded separately — backend will use file path
+      if (pendingPhotoFile && payload.partnerPhoto && String(payload.partnerPhoto).startsWith('data:')) {
+        delete payload.partnerPhoto;
+      }
       // Preserve refNumber for updates
       let result;
       if (editingId) {
@@ -343,7 +348,7 @@ const PartnerOnboardingForm = () => {
       }
     } catch (err) {
       const msg = err?.response?.data?.message || err.message || 'Save failed';
-      showTempMsg(msg);
+      showTempMsg(msg, true);
     } finally { setSaving(false); }
   };
 
@@ -353,7 +358,7 @@ const PartnerOnboardingForm = () => {
       setMyOnboardings(data.rows || data || []);
       setShowMyModal(true);
     } catch (err) {
-      showTempMsg(err?.response?.data?.message || 'Load failed');
+      showTempMsg(err?.response?.data?.message || 'Load failed', true);
     }
   };
 
@@ -361,7 +366,8 @@ const PartnerOnboardingForm = () => {
     try {
       const row = await getPartnerOnboarding(id);
       const fd = row.form_data || {};
-      setFormData({ ...defaultFormData(user), ...fd, partnerPhoto: fd.partnerPhoto || fd.partner_photo || '' });
+      const photoFallback = fd.partnerPhoto || fd.partner_photo || fd._uploadedPhotoPath || row.photo_path || '';
+      setFormData({ ...defaultFormData(user), ...fd, partnerPhoto: photoFallback });
       setEditingId(row.id);
       setEditingStatus(row.status || 'draft');
       setEditingResellerId(row.reseller_id || null);
@@ -369,12 +375,8 @@ const PartnerOnboardingForm = () => {
       setPendingPhotoFile(null);
       setShowMyModal(false);
       showTempMsg('Loaded — edit mode');
-      if (row.photo_path && !fd.partnerPhoto) {
-        // Keep preview from server photo if no embedded base64
-        // photo_path is /uploads/... will be shown as fallback in preview if needed
-      }
     } catch (err) {
-      showTempMsg('Load failed');
+      showTempMsg('Load failed', true);
     }
   };
 
