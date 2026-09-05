@@ -7,10 +7,10 @@ const ctrl = require('../controllers/partnerOnboardingController');
 // All routes require auth
 router.use(authMiddleware);
 
-// Create — requires reseller.add or onboarding create (fallback to any reseller perm)
+// Create — requires reseller.add or onboarding create (fallback to any reseller perm) — broadened for HR
 router.post(
   '/',
-  requireAnyPermission(['reseller.add', 'partner_onboarding.create', 'reseller.list']),
+  requireAnyPermission(['reseller.add', 'partner_onboarding.create', 'reseller.list', 'reseller.requests.approve', 'users.manage', 'employees.view', 'appointment_letters.generate']),
   (req, res, next) => {
     // Support both multipart and JSON
     const ct = String(req.headers['content-type'] || '');
@@ -29,19 +29,19 @@ router.post(
 
 router.get(
   '/',
-  requireAnyPermission(['reseller.list', 'reseller.profile', 'partner_onboarding.view', 'reseller.add']),
+  requireAnyPermission(['reseller.list', 'reseller.profile', 'partner_onboarding.view', 'reseller.add', 'reseller.tasks.manage', 'reseller.requests.create', 'reseller.requests.review', 'reseller.requests.approve', 'reseller.status_noc.view', 'users.manage', 'employees.view', 'appointment_letters.generate']),
   ctrl.listOnboardings
 );
 
 router.get(
   '/:id',
-  requireAnyPermission(['reseller.list', 'reseller.profile', 'partner_onboarding.view', 'reseller.add']),
+  requireAnyPermission(['reseller.list', 'reseller.profile', 'partner_onboarding.view', 'reseller.add', 'reseller.tasks.manage', 'reseller.requests.create', 'reseller.requests.review', 'reseller.requests.approve', 'reseller.status_noc.view', 'users.manage', 'employees.view', 'appointment_letters.generate']),
   ctrl.getOnboarding
 );
 
 router.put(
   '/:id',
-  requireAnyPermission(['reseller.add', 'partner_onboarding.create', 'reseller.profile']),
+  requireAnyPermission(['reseller.add', 'partner_onboarding.create', 'reseller.profile', 'reseller.requests.approve', 'users.manage', 'employees.view', 'appointment_letters.generate']),
   (req, res, next) => {
     const ct = String(req.headers['content-type'] || '');
     if (ct.includes('multipart/form-data')) {

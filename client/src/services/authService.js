@@ -14,21 +14,26 @@ const emitAuthChange = () => {
 export const loginUser = async (phone, password) => {
   try {
     // Ensure previous session data cannot leak into a new login flow.
-    localStorage.removeItem("token");
+    try { localStorage.removeItem("token"); } catch {}
+    try { sessionStorage.removeItem("token"); } catch {}
     localStorage.removeItem("user");
+    localStorage.removeItem("expiresAt");
     emitAuthChange();
 
     const response = await apiClient.post("/api/auth/login", {
       identifier: phone,
       password,
     });
-    // Store basic user info in localStorage (optional, for UI access)
+    // Store basic user info in localStorage (for UI access) — token stays httpOnly cookie only
     if (response.data.user) {
       localStorage.setItem("user", JSON.stringify(response.data.user));
     }
-    if (response.data.token) {
-      localStorage.setItem("token", response.data.token);
+    if (response.data.expiresAt) {
+      localStorage.setItem("expiresAt", String(response.data.expiresAt));
     }
+    // Legacy cleanup: if server still returns token for compat, do NOT store it
+    try { localStorage.removeItem("token"); } catch {}
+    try { sessionStorage.removeItem("token"); } catch {}
     emitAuthChange();
     return response.data;
   } catch (error) {
@@ -64,14 +69,16 @@ export const changePassword = async (currentPassword, newPassword) => {
 };
 
 /**
- * Refreshes the current user's session token.
+ * Refreshes the current user's session token (httpOnly cookie refreshed server-side).
  */
 export const refreshSession = async () => {
   try {
     const response = await apiClient.post("/api/auth/refresh");
-    if (response.data?.token) {
-      localStorage.setItem("token", response.data.token);
+    if (response.data?.expiresAt) {
+      localStorage.setItem("expiresAt", String(response.data.expiresAt));
     }
+    // Do NOT store token — cookie is httpOnly
+    try { localStorage.removeItem("token"); } catch {}
     return response.data;
   } catch (error) {
     throw error;
@@ -89,8 +96,10 @@ export const logoutUser = async () => {
     console.error("Logout failed", error);
   } finally {
     // Always clear client-side session, even if API logout fails.
-    localStorage.removeItem("token");
+    try { localStorage.removeItem("token"); } catch {}
+    try { sessionStorage.removeItem("token"); } catch {}
     localStorage.removeItem("user");
+    localStorage.removeItem("expiresAt");
     emitAuthChange();
   }
 };

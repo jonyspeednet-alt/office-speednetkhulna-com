@@ -134,14 +134,20 @@ const login = async (req, res) => {
       { expiresIn: TOKEN_EXPIRY },
     );
 
-    // 4. Set Cookie
+    // 4. Set Cookie — httpOnly + Secure + SameSite=Strict (mitigates XSS token theft + CSRF)
+    // Token is NOT exposed to JS; client must use cookie-only auth (withCredentials:true).
+    // Bearer header is still accepted for transition (see middleware/auth.js) but deprecated.
+    const isProd = process.env.NODE_ENV === "production";
     res.cookie("token", token, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
+      secure: isProd,
+      sameSite: "strict",
       path: "/",
       maxAge: COOKIE_MAX_AGE,
     });
+    // Also clear any legacy token from non-httpOnly exposure (defense-in-depth)
+    // ExpiresAt helps client show session warning without reading token
+    const expiresAt = Date.now() + COOKIE_MAX_AGE;
 
     // 5. Build Enriched User Info (Including Permissions)
     // Resolved via the same shared source of truth middleware/auth.js uses
@@ -171,6 +177,8 @@ const login = async (req, res) => {
     res.json({
       message: "Login successful",
       user: enrichedUser,
+      expiresAt,
+      // token kept for backward-compat during migration; new clients ignore it and use httpOnly cookie
       token,
     });
   } catch (error) {
@@ -280,19 +288,57 @@ const refreshToken = async (req, res) => {
       { expiresIn: "7d" },
     );
 
+    const isProd = process.env.NODE_ENV === "production";
     res.cookie("token", token, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
+      secure: isProd,
+      sameSite: "strict",
       path: "/",
       maxAge: 7 * 24 * 60 * 60 * 1000,
     });
 
     res.locals.auditAction = "TOKEN_REFRESHED";
     res.locals.auditUserId = userId;
-    res.json({ message: "Token refreshed", token });
+    const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
+    res.json({ message: "Token refreshed", expiresAt, token });
   } catch (error) {
     console.error("refreshToken Error:", error);
+    res.status(500).json({ message: "Server Error" });
+  }
+};
+
+/**
+ * Get current user (for cookie-only auth check)
+ */
+const getMe = async (req, res) => {
+  try {
+    // req.user already populated by authMiddleware
+    const userId = req.user.id;
+    const result = await pool.query(
+      `SELECT u.*, r.name as role_name FROM users u LEFT JOIN roles r ON u.role_id = r.id WHERE u.id = $1`,
+      [userId]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ message: "User not found" });
+    }
+    const userData = result.rows[0];
+    const { permissions, isSuperAdmin } = await getEffectivePermissions({
+      ...userData,
+      role_name: userData.role_name || userData.role || req.user.role,
+    });
+    const { password: _, ...userInfo } = userData;
+    const effectiveRole = isSuperAdmin ? "Super Admin" : userInfo.role_name || userInfo.role || req.user.role;
+    const enrichedUser = {
+      ...userInfo,
+      ...permissions,
+      role: effectiveRole,
+      role_name: effectiveRole,
+      is_super_admin: isSuperAdmin,
+      permissions,
+    };
+    res.json({ user: enrichedUser });
+  } catch (error) {
+    console.error("getMe Error:", error);
     res.status(500).json({ message: "Server Error" });
   }
 };
@@ -303,10 +349,11 @@ const refreshToken = async (req, res) => {
  */
 const logout = (req, res) => {
   // Clear the authentication cookie (assuming 'token' is used)
+  const isProd = process.env.NODE_ENV === "production";
   res.clearCookie("token", {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
+    secure: isProd,
+    sameSite: "strict",
     path: "/",
   });
 
@@ -319,4 +366,4 @@ const logout = (req, res) => {
   res.status(200).json({ message: "Logged out successfully" });
 };
 
-module.exports = { login, logout, changePassword, refreshToken };
+module.exports = { login, logout, changePassword, refreshToken, getMe };

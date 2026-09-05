@@ -1,22 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import apiClient from '../config/axiosConfig';
 
-/**
- * Decodes JWT payload without verification (client-side only).
- * Returns null if token is missing/malformed.
- */
-const decodeTokenExpiry = (token) => {
-  if (!token) return null;
-  try {
-    const parts = token.split('.');
-    if (parts.length !== 3) return null;
-    const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
-    return payload.exp ? payload.exp * 1000 : null; // convert to ms
-  } catch {
-    return null;
-  }
-};
-
 const WARNING_BEFORE_MS = 60 * 60 * 1000; // Show warning 1 hour before expiry
 const CHECK_INTERVAL_MS = 60 * 1000;       // Check every 1 minute
 
@@ -27,8 +11,8 @@ const SessionWarning = () => {
   const [renewed, setRenewed] = useState(false);
 
   const checkExpiry = useCallback(() => {
-    const token = localStorage.getItem('token');
-    const expiryMs = decodeTokenExpiry(token);
+    // Use expiresAt from httpOnly migration (no token in localStorage)
+    const expiryMs = Number(localStorage.getItem('expiresAt') || 0);
     if (!expiryMs) return;
 
     const now = Date.now();
@@ -58,12 +42,14 @@ const SessionWarning = () => {
     setRenewing(true);
     try {
       const response = await apiClient.post('/api/auth/refresh');
-      if (response.data?.token) {
-        localStorage.setItem('token', response.data.token);
-        setRenewed(true);
-        setShowWarning(false);
-        setTimeout(() => setRenewed(false), 3000);
+      if (response.data?.expiresAt) {
+        localStorage.setItem('expiresAt', String(response.data.expiresAt));
       }
+      // token is httpOnly cookie — do not store
+      try { localStorage.removeItem('token'); } catch {}
+      setRenewed(true);
+      setShowWarning(false);
+      setTimeout(() => setRenewed(false), 3000);
     } catch (err) {
       console.error('Session renewal failed:', err);
       // If renewal fails (401), the axiosConfig interceptor will handle logout
@@ -73,8 +59,10 @@ const SessionWarning = () => {
   };
 
   const handleLogout = () => {
-    localStorage.removeItem('token');
+    try { localStorage.removeItem('token'); } catch {}
+    try { sessionStorage.removeItem('token'); } catch {}
     localStorage.removeItem('user');
+    localStorage.removeItem('expiresAt');
     window.location.href = '/login';
   };
 
