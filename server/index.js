@@ -175,12 +175,41 @@ app.use((req, res, next) => {
     next();
 });
 
+// -- Well-known: security.txt (must be before SPA fallback) --
+app.get('/.well-known/security.txt', (req, res) => {
+    const candidates = [
+        path.join(frontendDistPath, '.well-known', 'security.txt'),
+        path.join(__dirname, '../client/public/.well-known/security.txt'),
+        path.join(__dirname, '../client/dist/.well-known/security.txt'),
+    ];
+    for (const p of candidates) {
+        if (fs.existsSync(p)) {
+            try {
+                const content = fs.readFileSync(p, 'utf8');
+                res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+                res.setHeader('Cache-Control', 'public, max-age=86400');
+                return res.send(content);
+            } catch (e) {
+                console.error('[well-known] read failed', p, e.message);
+            }
+        }
+    }
+    res.type('text/plain').send(`Contact: mailto:security@speednetkhulna.com
+Contact: https://speednetkhulna.com/contact
+Expires: 2027-09-03T00:00:00.000Z
+Preferred-Languages: en, bn
+Canonical: https://office.speednetkhulna.com/.well-known/security.txt
+`);
+});
+app.get('/.well-known/:any', (req, res) => res.status(404).type('text/plain').send('Not Found'));
+
 // ── Frontend SPA Fallback (host-based) ─────────────────────
 const frontendIndexPath = path.join(frontendDistPath, 'index.html');
 const partnerIndexPath = path.join(partnerDistPath, 'index.html');
 app.use((req, res, next) => {
     if (!['GET', 'HEAD'].includes(req.method)) return next();
     if (req.path.startsWith('/api')) return next();
+    if (req.path.startsWith('/.well-known/')) return next();
 
     const indexPath = isPartnerHost(req) && fs.existsSync(partnerIndexPath)
         ? partnerIndexPath
