@@ -3,6 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const multer = require('multer');
 const bcrypt = require('bcrypt');
+const { isSuperAdmin, resolvePermission } = require('../utilities/permissionRegistry');
 
 // Ensure upload dir exists (also done in init, but belt-and-suspenders)
 const UPLOADS_DIR = path.resolve(__dirname, '../../uploads/partner_onboarding');
@@ -51,7 +52,15 @@ const createResellerForOnboarding = async (client, formData, onboardingRow) => {
   if (!resellerName) throw new Error('Partner name missing for reseller creation');
   let finalUserId = String(formData.partnerUserId || formData.user_id || onboardingRow.reseller_code || '').trim();
   if (!finalUserId) {
-    finalUserId = resellerName.toLowerCase().replace(/[^a-z0-9]/g,'') + '_' + Math.floor(1000+Math.random()*9000);
+    let slug = resellerName.toLowerCase().replace(/[^a-z0-9]/g,'');
+    if (!slug || slug.length < 3) {
+      const contactDigits = String(formData.contactNumber || formData.contact_number || onboardingRow.contact_number || '').replace(/\D/g,'').slice(-6);
+      if (contactDigits && contactDigits.length >= 4) slug = 'partner' + contactDigits;
+      else slug = 'partner' + Date.now().toString().slice(-6);
+    }
+    // Keep slug reasonable length
+    if (slug.length > 20) slug = slug.slice(0,20);
+    finalUserId = slug + '_' + Math.floor(1000+Math.random()*9000);
   }
   const dup = await client.query('SELECT id FROM resellers WHERE user_id=$1 LIMIT 1', [finalUserId]);
   if (dup.rows.length) {
@@ -88,13 +97,39 @@ const createResellerForOnboarding = async (client, formData, onboardingRow) => {
     );
     newResellerId = ins.rows[0].id;
   } catch (e) {
-    const ins2 = await client.query(
-      `INSERT INTO resellers (user_id, reseller_name, company_name, pop_location, contact_no, partner_type, password, created_at, last_activity_date, status)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,NOW(),NOW(),'inactive') RETURNING id`,
-      [finalUserId, resellerName, companyName, popLocation, contactNo, partnerTypeDb, hashed]
-    );
-    newResellerId = ins2.rows[0].id;
-    try { await client.query(`UPDATE resellers SET iig_bw=$1, bdix_bw=$2, ggc_bw=$3, fna_bw=$4, cdn_bw=$5, nttn_capacity=$6 WHERE id=$7`, [iig,bdix,ggc,fna,cdnBw,nttnCap,newResellerId]); } catch(_){}
+    // Handle race duplicate: two concurrent creates with same code -> unique violation
+    if (e.code === '23505' && String(e.constraint || '').includes('user_id') || String(e.message||'').includes('user_id')) {
+      try {
+        const dup = await client.query('SELECT id FROM resellers WHERE user_id=$1 LIMIT 1', [finalUserId]);
+        const dupId = dup.rows[0]?.id || null;
+        const err = new Error('Reseller code already exists: '+finalUserId);
+        err.code = 'DUPLICATE_RESSELLER';
+        err.reseller_id = dupId;
+        throw err;
+      } catch (dupErr) {
+        if (dupErr.code === 'DUPLICATE_RESSELLER') throw dupErr;
+        throw e;
+      }
+    }
+    // Fallback for schema mismatch (older resellers table without BW columns)
+    try {
+      const ins2 = await client.query(
+        `INSERT INTO resellers (user_id, reseller_name, company_name, pop_location, contact_no, partner_type, password, created_at, last_activity_date, status)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,NOW(),NOW(),'inactive') RETURNING id`,
+        [finalUserId, resellerName, companyName, popLocation, contactNo, partnerTypeDb, hashed]
+      );
+      newResellerId = ins2.rows[0].id;
+      try { await client.query(`UPDATE resellers SET iig_bw=$1, bdix_bw=$2, ggc_bw=$3, fna_bw=$4, cdn_bw=$5, nttn_capacity=$6 WHERE id=$7`, [iig,bdix,ggc,fna,cdnBw,nttnCap,newResellerId]); } catch(_){}
+    } catch (e2) {
+      if (e2.code === '23505') {
+        const dup = await client.query('SELECT id FROM resellers WHERE user_id=$1 LIMIT 1', [finalUserId]);
+        const err = new Error('Reseller code already exists: '+finalUserId);
+        err.code = 'DUPLICATE_RESSELLER';
+        err.reseller_id = dup.rows[0]?.id || null;
+        throw err;
+      }
+      throw e2;
+    }
   }
   const owners = Array.isArray(formData.owners) ? formData.owners : [];
   for (let i=0;i<owners.length;i++) {
@@ -136,16 +171,19 @@ const buildApprovalsFromForm = (formData) => {
   ];
 };
 
-const genRefNumber = async () => {
-  // SN-PO-YYYYMMDD-XXX unique
+const genRefNumber = async (client = null) => {
+  // SN-PO-YYYYMMDD-XXX unique — uses client inside transaction when available to reduce race
   const base = `SN-PO-${new Date().toISOString().slice(0,10).replace(/-/g,'')}`;
+  const queryFn = client ? (sql, params) => client.query(sql, params) : (sql, params) => pool.query(sql, params);
   for (let i=0;i<5;i++) {
     const suffix = String(Math.floor(100 + Math.random()*900));
     const candidate = `${base}-${suffix}`;
-    const r = await pool.query('SELECT 1 FROM partner_onboardings WHERE ref_number=$1 LIMIT 1', [candidate]);
-    if (r.rows.length===0) return candidate;
+    try {
+      const r = await queryFn('SELECT 1 FROM partner_onboardings WHERE ref_number=$1 LIMIT 1', [candidate]);
+      if (r.rows.length===0) return candidate;
+    } catch(_){}
   }
-  return `${base}-${Date.now().toString().slice(-6)}`;
+  return `${base}-${Date.now().toString().slice(-6)}-${String(Math.floor(100+Math.random()*900))}`;
 };
 
 const syncApprovals = async (client, onboardingId, approvals) => {
@@ -257,39 +295,68 @@ const createOnboarding = async (req, res) => {
     }
     // Keep existing photo_path from formData if no new upload
     if (!photoPath && formData.photo_path) photoPath = String(formData.photo_path);
-    // Preserve data URI photo for print preview (may be large; store as-is)
-    // Ensure formData.partnerPhoto retains base64 if sent
+    // Strip large base64 data URI to avoid DB bloat — file path is source of truth when upload exists
+    if (formData.partnerPhoto && String(formData.partnerPhoto).startsWith('data:')) {
+      if (photoPath) {
+        // File uploaded: don't store 2-3MB base64 in JSONB, keep only path
+        delete formData.partnerPhoto;
+      } else if (String(formData.partnerPhoto).length > 50000) {
+        // No file but huge base64: strip to avoid 20MB JSONB, preview will use photo_path fallback
+        console.warn('[partnerOnboarding] large base64 without file, stripping preview to avoid DB bloat');
+        delete formData.partnerPhoto;
+      }
+    }
 
-    const refNumber = String(formData.refNumber || formData.ref_number || '').trim() || await genRefNumber();
-    // Ensure ref unique
+    const refNumber = String(formData.refNumber || formData.ref_number || '').trim() || await genRefNumber(client);
+    // Ensure ref unique (use transaction client to reduce race window)
     const dupRef = await client.query('SELECT id FROM partner_onboardings WHERE ref_number=$1 LIMIT 1', [refNumber]);
     let finalRef = refNumber;
-    if (dupRef.rows.length) finalRef = await genRefNumber();
+    if (dupRef.rows.length) finalRef = await genRefNumber(client);
 
     const submittedBy = req.user?.id || null;
     const status = String(req.body.status || formData.status || 'draft').toLowerCase();
     const allowedStatus = ['draft','submitted','verified','approved','rejected','converted'];
     const finalStatus = allowedStatus.includes(status) ? status : 'draft';
 
-    const insert = await client.query(
-      `INSERT INTO partner_onboardings
-        (ref_number, status, reseller_id, reseller_code, partner_name, partner_type, contact_number, address, onboarding_date,
-         latitude, longitude, photo_path, revenue_sharing, dist_total_capacity, dist_req_rate, pop_declared, pop_address, pop_type,
-         agreement_duration, agreement_start_date, agreement_expiry_date, current_customers, previous_isp, has_due, due_amount,
-         form_data, submitted_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26::jsonb,$27)
-       RETURNING *`,
-      [
-        finalRef, finalStatus, resellerId, resellerCode, partnerName, partnerType, contactNumber, address, onboardingDate,
-        isNaN(latitude)?null:latitude, isNaN(longitude)?null:longitude, photoPath, revenueSharing,
-        isNaN(distTotalCapacity)?null:distTotalCapacity, isNaN(distReqRate)?null:distReqRate,
-        popDeclared, popAddress, popType,
-        agreementDuration, agreementStartDate, agreementExpiryDate,
-        isNaN(currentCustomers)?null:currentCustomers, previousIsp, hasDue, isNaN(dueAmount)?null:dueAmount,
-        JSON.stringify(formData), submittedBy
-      ]
-    );
-    let row = insert.rows[0];
+    // Insert with retry on ref_number unique violation (concurrent creates)
+    let row = null;
+    let finalRefToUse = finalRef;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const insert = await client.query(
+          `INSERT INTO partner_onboardings
+            (ref_number, status, reseller_id, reseller_code, partner_name, partner_type, contact_number, address, onboarding_date,
+             latitude, longitude, photo_path, revenue_sharing, dist_total_capacity, dist_req_rate, pop_declared, pop_address, pop_type,
+             agreement_duration, agreement_start_date, agreement_expiry_date, current_customers, previous_isp, has_due, due_amount,
+             form_data, submitted_by)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26::jsonb,$27)
+            RETURNING *`,
+          [
+            finalRefToUse, finalStatus, resellerId, resellerCode, partnerName, partnerType, contactNumber, address, onboardingDate,
+            isNaN(latitude)?null:latitude, isNaN(longitude)?null:longitude, photoPath, revenueSharing,
+            isNaN(distTotalCapacity)?null:distTotalCapacity, isNaN(distReqRate)?null:distReqRate,
+            popDeclared, popAddress, popType,
+            agreementDuration, agreementStartDate, agreementExpiryDate,
+            isNaN(currentCustomers)?null:currentCustomers, previousIsp, hasDue, isNaN(dueAmount)?null:dueAmount,
+            JSON.stringify(formData), submittedBy
+          ]
+        );
+        row = insert.rows[0];
+        // Ensure formData reflects the actual ref used
+        if (finalRefToUse !== refNumber) {
+          row.form_data = { ...row.form_data, refNumber: finalRefToUse };
+        }
+        break;
+      } catch (e) {
+        const isRefDup = e.code === '23505' && (String(e.constraint||'').toLowerCase().includes('ref_number') || String(e.message||'').toLowerCase().includes('ref_number') || String(e.detail||'').toLowerCase().includes('ref_number'));
+        if (isRefDup && attempt < 2) {
+          finalRefToUse = await genRefNumber(client);
+          continue;
+        }
+        throw e;
+      }
+    }
+    if (!row) throw new Error('Failed to insert onboarding after retries');
 
     // Sync approvals
     const approvals = buildApprovalsFromForm(formData);
@@ -409,10 +476,14 @@ const updateOnboarding = async (req, res) => {
       await client.query('ROLLBACK');
       return res.status(400).json({ message: 'Cannot edit after converted ('+row.status+') — duplicate onboarding' });
     }
-    // Owner check: submitted_by or admin
+    // Owner check: submitted_by or admin or anyone with reseller/partner permission (route already checks, but be permissive for drafts)
     const isOwner = Number(row.submitted_by) === Number(req.user?.id);
-    const isSuper = String(req.user?.role || '').toLowerCase().includes('super admin');
-    const canManage = req.user?.permissions?.all_access || req.user?.all_access || isSuper;
+    const isSuper = isSuperAdmin(req.user) || String(req.user?.role || '').toLowerCase().includes('super admin') || String(req.user?.role_name || '').toLowerCase().includes('super admin');
+    const hasAllAccess = req.user?.permissions?.all_access || req.user?.all_access || req.user?.permissions?.['system.all_access'] || isSuper;
+    const hasEditPerm = hasAllAccess || resolvePermission(req.user, 'reseller.add') || resolvePermission(req.user, 'partner_onboarding.create') || resolvePermission(req.user, 'reseller.profile') || resolvePermission(req.user, 'reseller.list') || resolvePermission(req.user, 'reseller.tasks.manage') || resolvePermission(req.user, 'reseller.requests.approve') || resolvePermission(req.user, 'users.manage') || resolvePermission(req.user, 'employees.view') || resolvePermission(req.user, 'appointment_letters.generate');
+    const canManage = hasAllAccess || hasEditPerm;
+    // For drafts, allow anyone with edit permission even if not owner (collaborative). For submitted+, still allow if hasEditPerm.
+    // Only strictly block if no owner and no permission at all.
     if (!isOwner && !canManage) {
       await client.query('ROLLBACK');
       return res.status(403).json({ message: 'Not allowed to edit this onboarding' });
@@ -450,20 +521,39 @@ const updateOnboarding = async (req, res) => {
       photoPath = `/uploads/partner_onboarding/${req.file.filename}`;
       mergedForm._uploadedPhotoPath = photoPath;
     }
+    // Strip large base64 data URI to avoid DB bloat — keep only file path when upload exists
+    if (mergedForm.partnerPhoto && String(mergedForm.partnerPhoto).startsWith('data:')) {
+      if (photoPath) {
+        delete mergedForm.partnerPhoto;
+      } else if (String(mergedForm.partnerPhoto).length > 50000) {
+        console.warn('[partnerOnboarding] large base64 without file on update, stripping preview');
+        delete mergedForm.partnerPhoto;
+      }
+    }
+
+    // Determine effective status — prevent downgrade from non-draft to draft (same as frontend guard)
+    const allowedStatusForUpdate = ['draft','submitted','verified','approved','rejected','converted'];
+    let requestedStatus = String(mergedForm.status || req.body.status || row.status || 'draft').toLowerCase().trim();
+    if (!allowedStatusForUpdate.includes(requestedStatus)) requestedStatus = String(row.status || 'draft').toLowerCase();
+    let effectiveStatus = requestedStatus;
+    if (String(row.status).toLowerCase() !== 'draft' && requestedStatus === 'draft') {
+      effectiveStatus = String(row.status).toLowerCase(); // prevent downgrade
+    }
+    mergedForm.status = effectiveStatus;
 
     const updated = await client.query(
       `UPDATE partner_onboardings SET
         partner_name=$1, partner_type=$2, contact_number=$3, address=$4, reseller_code=$5, onboarding_date=$6,
-        latitude=$7, longitude=$8, photo_path=$9, form_data=$10::jsonb, updated_at=NOW()
-       WHERE id=$11 RETURNING *`,
-      [partnerName, partnerType, contactNumber, address, resellerCode, onboardingDate, isNaN(latitude)?null:latitude, isNaN(longitude)?null:longitude, photoPath, JSON.stringify(mergedForm), parseInt(id,10)]
+        latitude=$7, longitude=$8, photo_path=$9, form_data=$10::jsonb, status=$11, updated_at=NOW()
+       WHERE id=$12 RETURNING *`,
+      [partnerName, partnerType, contactNumber, address, resellerCode, onboardingDate, isNaN(latitude)?null:latitude, isNaN(longitude)?null:longitude, photoPath, JSON.stringify(mergedForm), effectiveStatus, parseInt(id,10)]
     );
     // Sync approvals if provided
     if (mergedForm.approvals && Array.isArray(mergedForm.approvals)) {
       await syncApprovals(client, parseInt(id,10), mergedForm.approvals);
     }
     // S1: if was draft with no reseller and now submitted/approved via update, auto-create reseller
-    const desiredStatusForAuto = String(mergedForm.status || req.body.status || '').toLowerCase();
+    const desiredStatusForAuto = effectiveStatus;
     if (!row.reseller_id && ['submitted','verified','approved'].includes(desiredStatusForAuto)) {
       try {
         const auto = await createResellerForOnboarding(client, mergedForm, { ...row, ...updated.rows[0] });
@@ -481,18 +571,36 @@ const updateOnboarding = async (req, res) => {
       }
     }
     await client.query('COMMIT');
-    // Align: if linked reseller exists and still draft/submitted, sync key fields to resellers (onboarding -> reseller)
-    if (String(req.query.sync_to_reseller || 'true').toLowerCase() !== 'false' && row.reseller_id && ['draft','submitted','verified'].includes(String(row.status).toLowerCase())) {
+    // Align: if linked reseller exists and still editable, sync key fields to resellers (onboarding -> reseller)
+    if (String(req.query.sync_to_reseller || 'true').toLowerCase() !== 'false' && row.reseller_id && ['draft','submitted','verified','approved','rejected'].includes(effectiveStatus)) {
       try {
         const syncName = String(mergedForm.partnerName || mergedForm.partner_name || '').trim() || null;
         const syncPhone = String(mergedForm.contactNumber || mergedForm.contact_number || '').trim() || null;
         const syncAddr = String(mergedForm.address || '').trim() || null;
         const syncTypeRaw = mergedForm.partnerType || mergedForm.partner_type;
         const dbType = syncTypeRaw ? toDbPartnerType(syncTypeRaw) : null;
-        await pool.query(
-          "UPDATE resellers SET reseller_name=COALESCE($1, reseller_name), contact_no=COALESCE($2, contact_no), pop_location=COALESCE($3, pop_location), partner_type=COALESCE($4, partner_type) WHERE id=$5",
-          [syncName, syncPhone, syncAddr, dbType, row.reseller_id]
-        );
+        let syncCode = String(resellerCode || '').trim() || null;
+        // Avoid duplicate user_id on sync — check before updating
+        if (syncCode) {
+          try {
+            const dup = await pool.query('SELECT id FROM resellers WHERE user_id=$1 AND id<>$2 LIMIT 1', [syncCode, row.reseller_id]);
+            if (dup.rows.length) {
+              console.warn('[sync reseller] skip user_id change, duplicate:', syncCode);
+              syncCode = null;
+            }
+          } catch(_){}
+        }
+        if (syncCode) {
+          await pool.query(
+            "UPDATE resellers SET reseller_name=COALESCE($1, reseller_name), contact_no=COALESCE($2, contact_no), pop_location=COALESCE($3, pop_location), partner_type=COALESCE($4, partner_type), user_id=COALESCE($5, user_id) WHERE id=$6",
+            [syncName, syncPhone, syncAddr, dbType, syncCode, row.reseller_id]
+          );
+        } else {
+          await pool.query(
+            "UPDATE resellers SET reseller_name=COALESCE($1, reseller_name), contact_no=COALESCE($2, contact_no), pop_location=COALESCE($3, pop_location), partner_type=COALESCE($4, partner_type) WHERE id=$5",
+            [syncName, syncPhone, syncAddr, dbType, row.reseller_id]
+          );
+        }
       } catch (e) { console.warn('[sync reseller] warn', e.message); }
     }
     const approvals = await pool.query('SELECT * FROM partner_onboarding_approvals WHERE onboarding_id=$1 ORDER BY id ASC', [parseInt(id,10)]);

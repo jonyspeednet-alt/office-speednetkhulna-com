@@ -317,9 +317,9 @@ const SupportTickets = () => {
 
   const myTicketsCount = (() => {
     try {
-      const token = localStorage.getItem('token') || sessionStorage.getItem('token') || '';
-      const payload = token ? JSON.parse(atob(token.split('.')[1] || '')) : null;
-      const uid = payload?.id || payload?.userId || payload?.user_id;
+      const userStr = localStorage.getItem('user') || '';
+      const user = userStr ? JSON.parse(userStr) : null;
+      const uid = user?.id || user?.userId || user?.user_id;
       if (uid) return rawTicketsList.filter(t => String(t.assigned_to) === String(uid)).length || 0;
     } catch {}
     return 0;
