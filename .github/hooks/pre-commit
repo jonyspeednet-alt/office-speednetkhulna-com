@@ -1,0 +1,18 @@
+#!/bin/sh
+# Pre-commit secrets guard - blocks commits containing real credentials.
+# Install: cp .github/hooks/pre-commit .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
+# NOTE: patterns below are generic shapes only (no real values stored here).
+STAGED=$(git diff --cached --name-only --diff-filter=ACM)
+[ -z "$STAGED" ] && exit 0
+FAIL=0
+echo "$STAGED" | while read -r f; do
+  case "$f" in
+    secrets/*|.env|.env.*|*/ssh_key*|*ACCESS_CREDENTIALS*|memory/*|user_phone*.txt|tmp_*.js|check_*.js) echo "BLOCKED: $f matches ignored secret/internal pattern. Unstage it: git reset HEAD -- $f"; FAIL=1;;
+  esac
+done
+# scan staged content for credential shapes (generic, no real secrets here)
+if git diff --cached -U0 | grep -nE "PGPASSWORD=.+psql|-----BEGIN (RSA |OPENSSH |EC )?PRIVATE KEY-----|\"password\"[[:space:]]*:[[:space:]]*\"[^$][^\"]{3,}\"|'password'[[:space:]]*:[[:space:]]*'[^$][^']{3,}'" | grep -v "process\.env\|REDACTED\|placeholder\|example\|change_me\|your_jwt" | grep -q .; then
+  echo "BLOCKED: staged diff looks like it contains a hardcoded credential. Use env vars / placeholders."
+  FAIL=1
+fi
+exit $FAIL
