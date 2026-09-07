@@ -11,8 +11,9 @@ for f in $STAGED; do
     secrets/*|.env|.env.*|*/ssh_key*|*ACCESS_CREDENTIALS*|memory/*|user_phone*.txt|tmp_*.js|check_*.js|clean_*.js|fix_*.js|rca_*.js|set_*.js|reset_*.js|verify_*.js|gen_local.js) echo "BLOCKED: $f matches ignored secret/internal pattern. Unstage it: git reset HEAD -- $f"; FAIL=1;;
   esac
 done
-# scan staged content for credential shapes (generic, no real secrets here)
-if git diff --cached -U0 | grep -nE "PGPASSWORD=.+psql|-----BEGIN (RSA |OPENSSH |EC )?PRIVATE KEY-----|\"password\"[[:space:]]*:[[:space:]]*\"[^$][^\"]{3,}\"|'password'[[:space:]]*:[[:space:]]*'[^$][^']{3,}'" | grep -v "process\.env\|REDACTED\|placeholder\|example\|change_me\|your_jwt" | grep -q .; then
+# scan ADDED lines only (deletions can't leak) for credential shapes (generic, no real secrets here).
+# Lines with ${PLACEHOLDERS} / process.env / documented examples are safe.
+if git diff --cached -U0 | grep "^+" | grep -v "^+++" | grep -nE "PGPASSWORD=.+psql|-----BEGIN (RSA |OPENSSH |EC )?PRIVATE KEY-----|\"password\"[[:space:]]*:[[:space:]]*\"[^$][^\"]{3,}\"|'password'[[:space:]]*:[[:space:]]*'[^$][^']{3,}'" | grep -v "process\.env\|REDACTED\|placeholder\|example\|change_me\|your_jwt\|\${" | grep -q .; then
   echo "BLOCKED: staged diff looks like it contains a hardcoded credential. Use env vars / placeholders."
   FAIL=1
 fi

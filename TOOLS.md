@@ -5,15 +5,15 @@
 ### plink (PuTTY) — Primary Remote Execution
 ```powershell
 # plink path (C:\Program Files\PuTTY\plink.exe)
-& "C:\Program Files\PuTTY\plink.exe" -batch -ssh -P ${SSH_PORT} -pw "${SSH_PASS}" -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" speeuvmq@${PROD_IP} "COMMAND"
+& "C:\Program Files\PuTTY\plink.exe" -batch -ssh -P ${SSH_PORT} -pw "${SSH_PASS}" -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" ${SSH_USER}@${PROD_IP} "COMMAND"
 
 # Alternative: plink via Git Bash path
-/c/Program\ Files/PuTTY/plink -batch -ssh -P ${SSH_PORT} -pw "${SSH_PASS}" -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" speeuvmq@${PROD_IP} "COMMAND"
+/c/Program\ Files/PuTTY/plink -batch -ssh -P ${SSH_PORT} -pw "${SSH_PASS}" -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" ${SSH_USER}@${PROD_IP} "COMMAND"
 ```
 
 ### SSH with Key
 ```powershell
-ssh -p ${SSH_PORT} -i secrets/ssh_key speeuvmq@${PROD_IP} "COMMAND"
+ssh -p ${SSH_PORT} -i secrets/ssh_key ${SSH_USER}@${PROD_IP} "COMMAND"
 ```
 
 ### plink Gotchas
@@ -26,13 +26,13 @@ ssh -p ${SSH_PORT} -i secrets/ssh_key speeuvmq@${PROD_IP} "COMMAND"
 
 ### PostgreSQL via plink (remote)
 ```powershell
-& "C:\Program Files\PuTTY\plink.exe" -batch -ssh -P ${SSH_PORT} -pw "${SSH_PASS}" -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" speeuvmq@${PROD_IP} "PGPASSWORD='${DB_PASS}' psql -h localhost -U ${DB_USER} -d ${DB_NAME} -c \"SQL\""
+& "C:\Program Files\PuTTY\plink.exe" -batch -ssh -P ${SSH_PORT} -pw "${SSH_PASS}" -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" ${SSH_USER}@${PROD_IP} "PGPASSWORD='${DB_PASS}' psql -h localhost -U ${DB_USER} -d ${DB_NAME} -c \"SQL\""
 ```
 
 ### PostgreSQL via tunnel (local)
 ```powershell
 # Tunnel on port 5433 (via plink)
-& "C:\Program Files\PuTTY\plink.exe" -batch -ssh -P ${SSH_PORT} -pw "${SSH_PASS}" -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" -L 5433:localhost:5432 speeuvmq@${PROD_IP} -N
+& "C:\Program Files\PuTTY\plink.exe" -batch -ssh -P ${SSH_PORT} -pw "${SSH_PASS}" -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" -L 5433:localhost:5432 ${SSH_USER}@${PROD_IP} -N
 
 # Then connect locally
 psql -h 127.0.0.1 -p 5433 -U ${DB_USER} -d ${DB_NAME}
@@ -56,7 +56,7 @@ deploy_all_full.bat
 1. Build frontend (`client/dist`)
 2. SCP frontend dist + .htaccess → server
 3. SCP backend bundle → server
-4. Extract backend under `/home/speeuvmq/office_app/server`
+4. Extract backend under `/home/${SSH_USER}/office_app/server`
 5. `npm install` (backend)
 6. Reload PM2 (sequential: office-api-a → health check → office-api-b → health check)
 7. Health check (10 retries)
@@ -71,15 +71,15 @@ deploy_all_full.bat
 
 | Purpose | Path |
 |---|---|
-| App root | `/home/speeuvmq/office_app` |
-| Backend entry | `/home/speeuvmq/office_app/server/index.js` |
-| Backend path | `/home/speeuvmq/office_app/server` |
-| Frontend build | `/home/speeuvmq/office_app/client/dist` |
-| Static site | `/home/speeuvmq/public_html` |
-| Partner portal | `/home/speeuvmq/partner.speednetkhulna.com` |
-| PM2 logs | `/home/speeuvmq/.pm2/logs/office-api-error.log` |
-| App logs | `/home/speeuvmq/office_app/logs/` |
-| PID files | `/home/speeuvmq/office_app/run/*.pid` |
+| App root | `/home/${SSH_USER}/office_app` |
+| Backend entry | `/home/${SSH_USER}/office_app/server/index.js` |
+| Backend path | `/home/${SSH_USER}/office_app/server` |
+| Frontend build | `/home/${SSH_USER}/office_app/client/dist` |
+| Static site | `/home/${SSH_USER}/public_html` |
+| Partner portal | `/home/${SSH_USER}/partner.speednetkhulna.com` |
+| PM2 logs | `/home/${SSH_USER}/.pm2/logs/office-api-error.log` |
+| App logs | `/home/${SSH_USER}/office_app/logs/` |
+| PID files | `/home/${SSH_USER}/office_app/run/*.pid` |
 | Env (prod) | `secrets/.env.production` |
 
 ## Local Project Paths
@@ -123,10 +123,10 @@ pm2 logs office-api-b --lines 100
 pm2 reload ecosystem.config.js --only office-api-a,office-api-b --update-env
 
 # Manual restart (kill PID → wrapper auto-restarts)
-kill -TERM $(cat /home/speeuvmq/office_app/run/office-api-a.pid)
+kill -TERM $(cat /home/${SSH_USER}/office_app/run/office-api-a.pid)
 
 # View PID
-cat /home/speeuvmq/office_app/run/office-api-a.pid
+cat /home/${SSH_USER}/office_app/run/office-api-a.pid
 ```
 
 ## Local Dev
@@ -153,7 +153,7 @@ run-local.bat
 
 Mode: `APP_ENV` or `NODE_ENV` → `production` = production, else = local
 
-**Production env loading:** PM2 runs with cwd=`/home/speeuvmq/office_app`, NODE_ENV=production → `secrets/.env.production` এর JWT_SECRET ব্যবহার হয় (server/.env ও root .env নয়!)
+**Production env loading:** PM2 runs with cwd=`/home/${SSH_USER}/office_app`, NODE_ENV=production → `secrets/.env.production` এর JWT_SECRET ব্যবহার হয় (server/.env ও root .env নয়!)
 
 ## API Quick Reference
 
@@ -244,7 +244,7 @@ router.get('/', auth, requirePermission('p_reseller_list'), handler);
 ### PM2 apps keep crashing
 - Check logs: `pm2 logs office-api-a --lines 200`
 - Check if DB is reachable: `curl -sS http://127.0.0.1:5000/api/health/live`
-- Restart wrapper: `kill -TERM $(cat /home/speeuvmq/office_app/run/office-api-a.pid)`
+- Restart wrapper: `kill -TERM $(cat /home/${SSH_USER}/office_app/run/office-api-a.pid)`
 
 ### 502 on partner portal
 - Both backends down → check PM2 status
