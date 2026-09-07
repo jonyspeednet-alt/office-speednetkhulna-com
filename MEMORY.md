@@ -343,7 +343,7 @@ PGPASSWORD=[REDACTED] psql -h 127.0.0.1 -p 5433 -U [REDACTED] -d [REDACTED]
 | Check server status | SSH + `ps aux | grep node` or `cat /home/${SSH_USER}/office_app/run/*.pid` |
 | View logs | SSH + `tail -f /home/${SSH_USER}/office_app/logs/office-api-a.log` |
 | Health check | `curl -sS http://127.0.0.1:5000/api/health/ready` |
-| DB query | SSH + `PGPASSWORD=... psql -h 127.0.0.1 -p 5433 ...` |
+| DB query | SSH + `PGPASSWORD=${DB_PASS} psql -h 127.0.0.1 -p 5433 -U ${DB_USER} -d ${DB_NAME}` |
 | Restart instance | SSH + `kill -TERM $(cat /home/${SSH_USER}/office_app/run/office-api-a.pid)` |
 | Local dev | `run-local.bat` (root) |
 | DB tunnel | `ops/start_db_tunnel.ps1` |
