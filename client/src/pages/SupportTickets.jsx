@@ -178,11 +178,16 @@ const SupportTickets = () => {
     }
 
     let assigneeFilter = selectedAssignee;
-    if (activeTab === 'my' && !assigneeFilter) {
+    let myUserId = '';
+    if (activeTab === 'my') {
       try {
         const u = JSON.parse(localStorage.getItem('user') || 'null');
-        assigneeFilter = String(u?.id || u?.full_name || '').trim();
+        const uid = String(u?.id || u?.userId || u?.user_id || '').trim();
+        if (uid && /^\d+$/.test(uid)) myUserId = uid;
+        else assigneeFilter = String(u?.full_name || u?.name || assigneeFilter || '').trim();
       } catch {}
+      // for My Tickets: use myUserId (assigned OR created), ignore separate assignee/creator filters
+      if (myUserId) assigneeFilter = '';
     }
 
     return {
@@ -191,7 +196,8 @@ const SupportTickets = () => {
       office: selectedZone,
       zone: selectedZone,
       assignee: assigneeFilter,
-      creator: selectedCreator,
+      creator: activeTab === 'my' ? '' : selectedCreator,
+      myUserId: myUserId,
       priority: selectedPriority,
       searchBy: searchByOption,
       q: searchQuery,
