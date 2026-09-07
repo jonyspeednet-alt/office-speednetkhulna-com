@@ -60,6 +60,7 @@ const listTickets = async (req, res) => {
     const priority = String(req.query.priority || '').trim();
     const assignee = String(req.query.assignee || '').trim();
     const creator = String(req.query.creator || '').trim();
+    const myUserId = String(req.query.myUserId || req.query.my || '').trim();
     const complaintNo = String(req.query.complaintNo || req.query.complaint_no || '').trim();
     const fromDate = String(req.query.fromDate || '').trim();
     const toDate = String(req.query.toDate || '').trim();
@@ -103,23 +104,27 @@ const listTickets = async (req, res) => {
       where.push(`t.priority = $${params.length}`);
     }
 
-    if (assignee) {
-      if (/^\d+$/.test(assignee)) {
-        params.push(Number(assignee));
-        where.push(`t.assigned_to = $${params.length}`);
-      } else {
-        params.push(`%${escapeLike(assignee)}%`);
-        where.push(`au.full_name ILIKE $${params.length} ESCAPE '\\'`);
+    if (myUserId && /^\d+$/.test(myUserId)) {
+      params.push(Number(myUserId));
+      where.push(`(t.assigned_to = $${params.length} OR t.created_by = $${params.length})`);
+    } else {
+      if (assignee) {
+        if (/^\d+$/.test(assignee)) {
+          params.push(Number(assignee));
+          where.push(`t.assigned_to = $${params.length}`);
+        } else {
+          params.push(`%${escapeLike(assignee)}%`);
+          where.push(`au.full_name ILIKE $${params.length} ESCAPE '\\'`);
+        }
       }
-    }
-
-    if (creator) {
-      if (/^\d+$/.test(creator)) {
-        params.push(Number(creator));
-        where.push(`t.created_by = $${params.length}`);
-      } else {
-        params.push(`%${escapeLike(creator)}%`);
-        where.push(`cu.full_name ILIKE $${params.length} ESCAPE '\\'`);
+      if (creator) {
+        if (/^\d+$/.test(creator)) {
+          params.push(Number(creator));
+          where.push(`t.created_by = $${params.length}`);
+        } else {
+          params.push(`%${escapeLike(creator)}%`);
+          where.push(`cu.full_name ILIKE $${params.length} ESCAPE '\\'`);
+        }
       }
     }
 
