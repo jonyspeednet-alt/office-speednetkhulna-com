@@ -5,9 +5,10 @@
 STAGED=$(git diff --cached --name-only --diff-filter=ACM)
 [ -z "$STAGED" ] && exit 0
 FAIL=0
-echo "$STAGED" | while read -r f; do
+# NOTE: for-loop (not pipe-to-while) so FAIL persists in this shell
+for f in $STAGED; do
   case "$f" in
-    secrets/*|.env|.env.*|*/ssh_key*|*ACCESS_CREDENTIALS*|memory/*|user_phone*.txt|tmp_*.js|check_*.js) echo "BLOCKED: $f matches ignored secret/internal pattern. Unstage it: git reset HEAD -- $f"; FAIL=1;;
+    secrets/*|.env|.env.*|*/ssh_key*|*ACCESS_CREDENTIALS*|memory/*|user_phone*.txt|tmp_*.js|check_*.js|clean_*.js|fix_*.js|rca_*.js|set_*.js|reset_*.js|verify_*.js|gen_local.js) echo "BLOCKED: $f matches ignored secret/internal pattern. Unstage it: git reset HEAD -- $f"; FAIL=1;;
   esac
 done
 # scan staged content for credential shapes (generic, no real secrets here)
