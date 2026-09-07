@@ -153,13 +153,26 @@ const initSupportTables = async () => {
       `CREATE INDEX IF NOT EXISTS idx_support_ticket_comments_ticket ON support_ticket_comments (ticket_id, created_at ASC)`,
       `CREATE INDEX IF NOT EXISTS idx_support_ticket_comments_customer ON support_ticket_comments (customer_id, created_at DESC)`,
       `INSERT INTO support_categories (name, name_bn, default_priority, sort_order) VALUES
-        ('internet_down', 'Internet Down', 'high', 10),
-        ('slow_speed', 'Slow Speed', 'medium', 20),
-        ('router_onu', 'Router / ONU Issue', 'medium', 30),
-        ('billing', 'Billing Issue', 'medium', 40),
-        ('relocation', 'Relocation', 'low', 50),
-        ('other', 'Other', 'low', 99)
-       ON CONFLICT (name) DO NOTHING`
+        ('camera_problem', 'Camera Problem', 'medium', 10),
+        ('dhcp_connection', 'DHCP Connection', 'medium', 15),
+        ('line_open', 'Line open', 'high', 20),
+        ('new_connection', 'New Connection', 'medium', 25),
+        ('no_connection', 'No Connection', 'high', 30),
+        ('onu_loss', 'ONU LOSS', 'high', 35),
+        ('pon_blink_db_high', 'PON Blink / DB High Issue', 'high', 40),
+        ('frequently_disconnect', 'Frequently Disconnect', 'medium', 45),
+        ('others', 'Others', 'low', 50),
+        ('pc_connect', 'PC Connect', 'medium', 55),
+        ('re_connect', 'Re-Connect', 'medium', 60),
+        ('qc_support', 'QC Support', 'medium', 65),
+        ('password_change', 'Password Change', 'low', 70),
+        ('router_configure', 'Router Configure', 'medium', 75),
+        ('shifting_connection', 'Shifting Connection', 'low', 80),
+        ('tv_issue', 'TV issue', 'medium', 85),
+        ('slow_connection', 'Slow Connection', 'medium', 90),
+        ('on_call_support', 'On Call Support', 'medium', 95)
+       ON CONFLICT (name) DO NOTHING`,
+      `UPDATE support_categories SET is_active=false WHERE name IN ('internet_down','slow_speed','router_onu','billing','relocation','other')`
     ];
     for (const statement of statements) await pool.query(statement);
     initialized = true;

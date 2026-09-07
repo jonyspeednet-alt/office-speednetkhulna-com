@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { 
   createSupportTicket, getSupportDashboard, getSupportTickets, searchSupportCustomers, 
   syncMikrotikCustomers, updateSupportTicket, deleteSupportTicket, getTicketComments, addTicketComment, getCustomerComments, saveVerificationCall, getSmsTemplates, 
-  createSmsTemplate, deleteSmsTemplate, sendSmsPortal 
+  createSmsTemplate, updateSmsTemplate, deleteSmsTemplate, sendSmsPortal 
 } from '../services/supportService';
 import { notify } from '../utils/notify';
 import { BRANCHES } from '../constants/branches';
@@ -17,12 +17,24 @@ const SUPPORT_OFFICES = BRANCHES.map((b) => ({
 }));
 
 const DEFAULT_CATEGORIES = [
-  { id: 1, name: 'internet_down', name_bn: 'Internet Down (Fiber Cut / Link Down)' },
-  { id: 2, name: 'slow_speed', name_bn: 'Slow Speed' },
-  { id: 3, name: 'router_onu', name_bn: 'Router / ONU Issue (ONU Loss / Router Issue)' },
-  { id: 4, name: 'billing', name_bn: 'Billing Issue (Billing / Due)' },
-  { id: 5, name: 'relocation', name_bn: 'Relocation (Re-connect / Shift)' },
-  { id: 6, name: 'other', name_bn: 'Other (Others)' }
+  { id: 1, name: 'camera_problem', name_bn: 'Camera Problem' },
+  { id: 2, name: 'dhcp_connection', name_bn: 'DHCP Connection' },
+  { id: 3, name: 'line_open', name_bn: 'Line open' },
+  { id: 4, name: 'new_connection', name_bn: 'New Connection' },
+  { id: 5, name: 'no_connection', name_bn: 'No Connection' },
+  { id: 6, name: 'onu_loss', name_bn: 'ONU LOSS' },
+  { id: 7, name: 'pon_blink_db_high', name_bn: 'PON Blink / DB High Issue' },
+  { id: 8, name: 'frequently_disconnect', name_bn: 'Frequently Disconnect' },
+  { id: 9, name: 'others', name_bn: 'Others' },
+  { id: 10, name: 'pc_connect', name_bn: 'PC Connect' },
+  { id: 11, name: 're_connect', name_bn: 'Re-Connect' },
+  { id: 12, name: 'qc_support', name_bn: 'QC Support' },
+  { id: 13, name: 'password_change', name_bn: 'Password Change' },
+  { id: 14, name: 'router_configure', name_bn: 'Router Configure' },
+  { id: 15, name: 'shifting_connection', name_bn: 'Shifting Connection' },
+  { id: 16, name: 'tv_issue', name_bn: 'TV issue' },
+  { id: 17, name: 'slow_connection', name_bn: 'Slow Connection' },
+  { id: 18, name: 'on_call_support', name_bn: 'On Call Support' },
 ];
 
 const STATUS = { 
@@ -37,6 +49,9 @@ const STATUS = {
   reopened: 'Reopened', 
   cancelled: 'Cancelled' 
 };
+
+const TERMINAL_STATUSES = ['closed','resolved','cancelled'];
+const isTerminalStatus = (s) => TERMINAL_STATUSES.includes(s);
 
 const getStatusBadge = (status) => {
   if (['closed','resolved'].includes(status)) return { label: 'Solved', cls: 'badge-status-solved' };
@@ -138,6 +153,8 @@ const SupportTickets = () => {
   const [smsBody, setSmsBody] = useState('');
   const [newTemplate, setNewTemplate] = useState({ template_name: '', template_type: 'Custom', message_body: '' });
   const [showCreateTemplateModal, setShowCreateTemplateModal] = useState(false);
+  const [editingTemplate, setEditingTemplate] = useState(null);
+  const [viewingTemplate, setViewingTemplate] = useState(null);
 
   // Queries
   const dashboard = useQuery({
@@ -145,19 +162,35 @@ const SupportTickets = () => {
     queryFn: () => getSupportDashboard({ office: selectedZone })
   });
 
-  const queryParams = useMemo(() => {
+  const filterParams = useMemo(() => {
     let statusFilter = selectedStatus === 'closed' ? 'closed,resolved' : selectedStatus;
-    // Workflow: NOC creates -> Pending (new), Manager assigns -> Processing (assigned), Technician finishes -> Solved (closed)
-    if (activeTab === 'pending') statusFilter = 'new';
-    else if (activeTab === 'processing') statusFilter = 'assigned,in_progress';
+    if (activeTab === 'pending') statusFilter = 'new,waiting_customer,reopened';
+    else if (activeTab === 'processing') statusFilter = 'assigned,in_progress,waiting_vendor,verification_pending';
     else if (activeTab === 'solved') statusFilter = 'closed,resolved';
+    else if (activeTab === 'my') {
+      try {
+        const u = JSON.parse(localStorage.getItem('user') || 'null');
+        const uid = u?.id || u?.userId || u?.user_id;
+        const uname = u?.full_name || u?.name || '';
+        // prefer exact id match via assignee numeric, fallback to name
+        if (uid) statusFilter = statusFilter; // keep status, assignee handled below
+      } catch {}
+    }
+
+    let assigneeFilter = selectedAssignee;
+    if (activeTab === 'my' && !assigneeFilter) {
+      try {
+        const u = JSON.parse(localStorage.getItem('user') || 'null');
+        assigneeFilter = String(u?.id || u?.full_name || '').trim();
+      } catch {}
+    }
 
     return {
       status: statusFilter,
       category_id: selectedCategory,
       office: selectedZone,
       zone: selectedZone,
-      assignee: selectedAssignee,
+      assignee: assigneeFilter,
       creator: selectedCreator,
       priority: selectedPriority,
       searchBy: searchByOption,
@@ -166,11 +199,14 @@ const SupportTickets = () => {
       complaint_no: complaintNo,
       fromDate,
       toDate,
-      isHistory: activeTab === 'history'
     };
   }, [activeTab, selectedStatus, selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedPriority, searchByOption, searchQuery, complaintNo, fromDate, toDate]);
 
-  useEffect(() => { setCurrentPage(1); }, [JSON.stringify(queryParams)]);
+  const queryParams = useMemo(() => ({ ...filterParams, page: currentPage, limit: pageSize }), [filterParams, currentPage]);
+
+  // reset to page 1 only when filters (not pagination) change
+  const filterKey = JSON.stringify(filterParams);
+  useEffect(() => { setCurrentPage(1); }, [filterKey]);
 
   const tickets = useQuery({
     queryKey: ['supportTickets', queryParams],
@@ -280,7 +316,18 @@ const SupportTickets = () => {
     onSuccess: () => {
       notify.success('Template deleted.');
       qc.invalidateQueries({ queryKey: ['smsTemplates'] });
-    }
+    },
+    onError: (e) => notify.error(e?.response?.data?.message || 'Failed to delete.')
+  });
+
+  const updateTemplateMut = useMutation({
+    mutationFn: ({ id, data }) => updateSmsTemplate(id, data),
+    onSuccess: () => {
+      notify.success('Template updated.');
+      setEditingTemplate(null);
+      qc.invalidateQueries({ queryKey: ['smsTemplates'] });
+    },
+    onError: (e) => notify.error(e?.response?.data?.message || 'Failed to update template.')
   });
 
   // Customer search debounce
@@ -297,30 +344,27 @@ const SupportTickets = () => {
     : DEFAULT_CATEGORIES;
   const technicians = dashboard.data?.technicians || [];
 
-  const rawTicketsList = tickets.data || [];
+  // server pagination: support both legacy array and new {rows,total} shape
+  const ticketsPayload = tickets.data;
+  const isPaginated = ticketsPayload && typeof ticketsPayload === 'object' && Array.isArray(ticketsPayload.rows);
+  const rawTicketsList = isPaginated ? ticketsPayload.rows : (Array.isArray(ticketsPayload) ? ticketsPayload : []);
+  const serverTotal = isPaginated ? Number(ticketsPayload.total || 0) : rawTicketsList.length;
   const counts = dashboard.data?.counts || {};
-  
-  // Total tickets count
-  const totalTickets = Number(dashboard.data?.totalTickets) || rawTicketsList.length || 0;
-  
-  // Pending tickets: includes new and waiting_customer
-  const pendingTickets = (Number(counts.new || 0) + Number(counts.waiting_customer || 0)) || 
-    rawTicketsList.filter(t => t.status === 'new' || t.status === 'waiting_customer' || t.status === 'pending').length;
-  
-  // Processing tickets: includes in_progress, assigned, and verification_pending
-  const processingTickets = (Number(counts.in_progress || 0) + Number(counts.assigned || 0) + Number(counts.verification_pending || 0)) || 
-    rawTicketsList.filter(t => t.status === 'in_progress' || t.status === 'assigned' || t.status === 'verification_pending' || t.status === 'processing').length;
-  
-  // Solved tickets: includes closed and resolved
-  const solvedTickets = (Number(counts.closed || 0) + Number(counts.resolved || 0)) || 
-    rawTicketsList.filter(t => t.status === 'closed' || t.status === 'resolved' || t.status === 'solved').length;
+  const totalTickets = Number(dashboard.data?.totalTickets) || serverTotal || 0;
+  const pendingTickets = (Number(counts.new || 0) + Number(counts.waiting_customer || 0) + Number(counts.reopened || 0)) || rawTicketsList.filter(t => ['new','waiting_customer','reopened'].includes(t.status)).length;
+  const processingTickets = (Number(counts.in_progress || 0) + Number(counts.assigned || 0) + Number(counts.verification_pending || 0) + Number(counts.waiting_vendor || 0)) || rawTicketsList.filter(t => ['in_progress','assigned','verification_pending','waiting_vendor'].includes(t.status)).length;
+  const solvedTickets = (Number(counts.closed || 0) + Number(counts.resolved || 0)) || rawTicketsList.filter(t => ['closed','resolved'].includes(t.status)).length;
 
   const myTicketsCount = (() => {
     try {
       const userStr = localStorage.getItem('user') || '';
       const user = userStr ? JSON.parse(userStr) : null;
       const uid = user?.id || user?.userId || user?.user_id;
-      if (uid) return rawTicketsList.filter(t => String(t.assigned_to) === String(uid)).length || 0;
+      if (uid) {
+        // dashboard has no per-user count; count current page as hint, server should filter if activeTab==='my'
+        const c = rawTicketsList.filter(t => String(t.assigned_to) === String(uid)).length;
+        return isPaginated ? c + (serverTotal > rawTicketsList.length ? '+' : '') : c;
+      }
     } catch {}
     return 0;
   })();
@@ -360,6 +404,10 @@ const SupportTickets = () => {
   };
 
   const openEditModal = (t) => {
+    if (isTerminalStatus(t.status)) {
+      notify.error(`Ticket ${t.ticket_no} is ${t.status} (Solved/Closed). Please Reopen first to edit/re-assign.`);
+      return;
+    }
     setEditingTicket(t);
     setEditForm({
       status: t.status,
@@ -372,14 +420,23 @@ const SupportTickets = () => {
     });
   };
 
+  const handleReopen = (t) => {
+    if (!window.confirm(`Reopen ticket ${t.ticket_no}? It will become Pending and can be re-assigned.`)) return;
+    updateMut.mutate({ id: t.id, data: { status: 'reopened', note: 'Reopened from UI' } });
+  };
+
   const handleEditSubmit = () => {
     if (!editingTicket) return;
     updateMut.mutate({ id: editingTicket.id, data: editForm });
   };
 
   const exportToExcel = () => {
-    const dataList = tickets.data || [];
+    // use server-paginated shape: rawTicketsList is current page, but export should warn if not full
+    const dataList = rawTicketsList || [];
     if (!dataList.length) return notify.error('No data to export.');
+    if (isPaginated && serverTotal > dataList.length) {
+      notify.error(`Exporting current page only (${dataList.length}/${serverTotal}). Use filters to narrow or contact admin for full export.`);
+    }
 
     let csvContent = "Ticket No,ID / Account,Customer Name,Mobile,Complaint Number,Office,Problem,Priority,Complaint Time,Created By,Status,Assign To\n";
     const esc = (v) => {
@@ -413,9 +470,10 @@ const SupportTickets = () => {
     setTimeout(() => URL.revokeObjectURL(encodedUri), 1000);
   };
 
-  const rawList = tickets.data || [];
-  const totalItems = rawList.length;
-  const paginatedList = rawList.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  // server-side pagination: current page is already server-filtered
+  const paginatedList = rawTicketsList;
+  const totalItems = serverTotal;
+  const totalPages = isPaginated ? (ticketsPayload.totalPages || Math.ceil(totalItems / pageSize) || 1) : Math.ceil(totalItems / pageSize) || 1;
 
   return (
     <div className="support-page p-4">
@@ -599,9 +657,13 @@ const SupportTickets = () => {
             <label className="filter-group-label">Status</label>
             <select className="form-select filter-select" value={selectedStatus} onChange={(e) => setSelectedStatus(e.target.value)}>
               <option value="">Select Status</option>
-              <option value="new">Pending</option>
-              <option value="assigned">Processing</option>
-              <option value="closed">Solved</option>
+              <option value="new">Pending (new / reopened / waiting_customer)</option>
+              <option value="assigned">Processing (assigned / in_progress)</option>
+              <option value="waiting_vendor">Waiting Vendor</option>
+              <option value="verification_pending">Verification Pending</option>
+              <option value="resolved">Resolved</option>
+              <option value="closed">Solved (closed)</option>
+              <option value="cancelled">Cancelled</option>
             </select>
           </div>
 
@@ -681,10 +743,12 @@ const SupportTickets = () => {
                 if (!bulkAction) return notify.error('Select a bulk action.');
                 if (bulkAction === 'close' || bulkAction === 'solve') {
                   if (!window.confirm(`Close ${selectedTickets.length} ticket(s) as Solved?`)) return;
+                  let ok=0, fail=0; const errs=[];
                   for (const id of selectedTickets) {
-                    try { await updateSupportTicket(id, { status: 'closed' }); } catch {}
+                    try { await updateSupportTicket(id, { status: 'closed' }); ok++; } catch(e){ fail++; errs.push(e?.response?.data?.message || e.message); }
                   }
-                  notify.success(`${selectedTickets.length} ticket(s) closed.`);
+                  if (fail) notify.error(`${fail} failed: ${errs[0] || 'check status transitions'}` );
+                  if (ok) notify.success(`${ok} ticket(s) closed.`);
                   setSelectedTickets([]);
                   qc.invalidateQueries({ queryKey: ['supportTickets'] });
                   qc.invalidateQueries({ queryKey: ['supportDashboard'] });
@@ -765,10 +829,11 @@ const SupportTickets = () => {
                       <td onClick={(e) => e.stopPropagation()}>
                         {(() => {
                           const isAssigned = !!(t.assigned_to_name || t.assigned_to);
+                          const locked = isTerminalStatus(t.status);
                           return (
-                            <button className="btn-reassign-tag" onClick={(e) => { e.stopPropagation(); openEditModal(t); }}>
-                              <span><i className="fas fa-user-plus me-1" /> {isAssigned ? 'Re-Assign' : 'Assign'}</span>
-                              <span style={{ fontSize: '9px', opacity: 0.9 }}>{t.assigned_to_name || (t.assigned_to ? `ID:${t.assigned_to}` : 'Unassigned')}</span>
+                            <button className="btn-reassign-tag" disabled={locked} title={locked ? 'Solved/Closed - Reopen required' : (isAssigned ? 'Re-Assign technician' : 'Assign technician')} style={locked ? { opacity: 0.5, cursor: 'not-allowed' } : {}} onClick={(e) => { e.stopPropagation(); if (locked) { notify.error(`Ticket ${t.ticket_no} is ${t.status}. Reopen first.`); return; } openEditModal(t); }}>
+                              <span><i className="fas fa-user-plus me-1" /> {locked ? 'Locked' : (isAssigned ? 'Re-Assign' : 'Assign')}</span>
+                              <span style={{ fontSize: '9px', opacity: 0.9 }}>{locked ? `${t.status} - Reopen` : (t.assigned_to_name || (t.assigned_to ? `ID:${t.assigned_to}` : 'Unassigned'))}</span>
                             </button>
                           );
                         })()}
@@ -797,10 +862,16 @@ const SupportTickets = () => {
                       </td>
                       <td onClick={(e) => e.stopPropagation()}>
                         <div className="table-actions-group">
-                          <button className="btn-table-action" title="Verification call" onClick={(e) => { e.stopPropagation(); setVerifyingTicket(t); }}>
-                            <i className="fas fa-phone-volume" />
-                          </button>
-                          {t.status !== 'closed' && (
+                          {isTerminalStatus(t.status) ? (
+                            <button className="btn-table-action" title="Reopen ticket" style={{ color: '#fd7e14' }} onClick={(e) => { e.stopPropagation(); handleReopen(t); }}>
+                              <i className="fas fa-undo" />
+                            </button>
+                          ) : (
+                            <button className="btn-table-action" title="Verification call" onClick={(e) => { e.stopPropagation(); if (!['closed','resolved'].includes(t.status)) { notify.error('Verification only for Solved tickets.'); return; } setVerifyingTicket(t); }}>
+                              <i className="fas fa-phone-volume" />
+                            </button>
+                          )}
+                          {!isTerminalStatus(t.status) && (
                             <button className="btn-table-action" title="Solved / Close" style={{ color: '#198754' }} onClick={(e) => {
                               e.stopPropagation();
                               setClosingTicket(t);
@@ -809,8 +880,9 @@ const SupportTickets = () => {
                               <i className="fas fa-check-circle" />
                             </button>
                           )}
-                          <button className="btn-table-action" title="Delete ticket" style={{ color: '#dc3545' }} onClick={(e) => {
+                          <button className="btn-table-action" title={isTerminalStatus(t.status) ? 'Solved ticket cannot be deleted' : 'Delete ticket'} disabled={isTerminalStatus(t.status)} style={{ color: isTerminalStatus(t.status) ? '#adb5bd' : '#dc3545', cursor: isTerminalStatus(t.status) ? 'not-allowed' : 'pointer' }} onClick={(e) => {
                             e.stopPropagation();
+                            if (isTerminalStatus(t.status)) { notify.error(`Solved/Closed ticket cannot be deleted. Reopen first.`); return; }
                             if (window.confirm(`Delete ticket ${t.ticket_no}? This cannot be undone.`)) {
                               deleteMut.mutate(t.id);
                             }
@@ -826,15 +898,15 @@ const SupportTickets = () => {
             </table>
           </div>
 
-          {/* Pagination Row matching screenshot */}
+          {/* Server-side Pagination */}
           <div className="table-pagination-row">
-            <div>Showing {totalItems === 0 ? 0 : (currentPage - 1) * pageSize + 1} to {Math.min(currentPage * pageSize, totalItems)} of {totalItems} entries</div>
+            <div>Showing {totalItems === 0 ? 0 : (currentPage - 1) * pageSize + 1} to {Math.min(currentPage * pageSize, totalItems)} of {totalItems} entries {isPaginated ? '' : '(local)'}</div>
             <div className="btn-group btn-group-sm">
               <button className="btn btn-light border" disabled={currentPage === 1} onClick={() => setCurrentPage(1)}>First</button>
               <button className="btn btn-light border" disabled={currentPage === 1} onClick={() => setCurrentPage(p => p - 1)}>Previous</button>
-              <button className="btn btn-primary">{currentPage}</button>
-              <button className="btn btn-light border" disabled={currentPage * pageSize >= totalItems} onClick={() => setCurrentPage(p => p + 1)}>Next</button>
-              <button className="btn btn-light border" disabled={currentPage * pageSize >= totalItems} onClick={() => setCurrentPage(p => Math.ceil(totalItems / pageSize))}>Last</button>
+              <button className="btn btn-primary">{currentPage} / {totalPages}</button>
+              <button className="btn btn-light border" disabled={currentPage >= totalPages} onClick={() => setCurrentPage(p => p + 1)}>Next</button>
+              <button className="btn btn-light border" disabled={currentPage >= totalPages} onClick={() => setCurrentPage(totalPages)}>Last</button>
             </div>
           </div>
         </div>
@@ -893,14 +965,19 @@ const SupportTickets = () => {
                   </thead>
                   <tbody>
                     {(smsTemplates.data || []).map(tmpl => (
-                      <tr key={tmpl.id}>
+                      <tr key={tmpl.id} style={{ cursor: 'pointer' }} onClick={() => setViewingTemplate(tmpl)} title="Click to view">
                         <td><strong>{tmpl.template_name}</strong></td>
                         <td><span className="badge bg-info">{tmpl.template_type}</span></td>
                         <td><small className="text-truncate d-inline-block" style={{ maxWidth: '300px' }}>{tmpl.message_body}</small></td>
-                        <td>
-                          <button className="btn btn-sm btn-outline-danger" onClick={() => deleteTemplateMut.mutate(tmpl.id)}>
-                            <i className="fas fa-trash" />
-                          </button>
+                        <td onClick={(e) => e.stopPropagation()}>
+                          <div className="d-flex gap-1">
+                            <button className="btn btn-sm btn-outline-primary" title="Edit template" onClick={() => { setEditingTemplate(tmpl); setNewTemplate({ template_name: tmpl.template_name, template_type: tmpl.template_type, message_body: tmpl.message_body }); }}>
+                              <i className="fas fa-edit" />
+                            </button>
+                            <button className="btn btn-sm btn-outline-danger" title="Delete template" onClick={() => { if (window.confirm(`Delete template "${tmpl.template_name}"?`)) deleteTemplateMut.mutate(tmpl.id); }}>
+                              <i className="fas fa-trash" />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -980,9 +1057,19 @@ const SupportTickets = () => {
                 </div>
               </div>
 
-              <div className="mb-3">
-                <label className="form-label fw-bold small">SUBJECT / TITLE *</label>
-                <input className="form-control" value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} placeholder="fiber cut / link down" required />
+              <div className="row g-3 mb-3">
+                <div className="col-md-4">
+                  <label className="form-label fw-bold small">Connection Type: Fiber / CAT / Console *</label>
+                  <select className="form-select" value={form.connection_type} onChange={(e) => setForm({ ...form, connection_type: e.target.value })} required>
+                    <option value="Fiber">Fiber</option>
+                    <option value="CAT">CAT</option>
+                    <option value="Console">Console</option>
+                  </select>
+                </div>
+                <div className="col-md-8">
+                  <label className="form-label fw-bold small">SUBJECT / TITLE *</label>
+                  <input className="form-control" value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} placeholder="fiber cut / link down" required />
+                </div>
               </div>
 
               <div className="mb-3">
@@ -1198,7 +1285,14 @@ const SupportTickets = () => {
             </div>
             <div className="d-flex justify-content-end gap-2 p-3 border-top" style={{ background: '#f8f9fa' }}>
               <button className="btn btn-light border btn-sm" onClick={() => window.print()}><i className="fas fa-print me-1" /> Print</button>
-              <button className="btn btn-primary btn-sm" onClick={() => { setViewingTicket(null); openEditModal(viewingTicket); }}><i className="fas fa-edit me-1" /> Edit / Re-Assign</button>
+              {isTerminalStatus(viewingTicket.status) ? (
+                <>
+                  <span className="badge bg-secondary align-self-center">Locked — Solved/Closed</span>
+                  <button className="btn btn-warning btn-sm" onClick={() => { const t = viewingTicket; setViewingTicket(null); handleReopen(t); }}><i className="fas fa-undo me-1" /> Reopen</button>
+                </>
+              ) : (
+                <button className="btn btn-primary btn-sm" onClick={() => { setViewingTicket(null); openEditModal(viewingTicket); }}><i className="fas fa-edit me-1" /> Edit / Re-Assign</button>
+              )}
               <button className="btn btn-secondary btn-sm" onClick={() => setViewingTicket(null)}>Close</button>
             </div>
           </div>
@@ -1305,6 +1399,50 @@ const SupportTickets = () => {
             <button className="btn btn-primary w-100" onClick={() => createTemplateMut.mutate(newTemplate)} disabled={createTemplateMut.isPending}>
               {createTemplateMut.isPending ? 'Saving...' : 'Save Template'}
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* View Template Modal — click row to show */}
+      {viewingTemplate && (
+        <div className="support-modal-backdrop">
+          <div className="support-modal p-4" style={{ width: 'min(520px, 95%)' }}>
+            <button className="modal-close-btn" onClick={() => setViewingTemplate(null)}>×</button>
+            <h5 className="fw-bold text-primary mb-2"><i className="fas fa-eye me-2" />{viewingTemplate.template_name}</h5>
+            <span className="badge bg-info mb-3">{viewingTemplate.template_type}</span>
+            <div className="p-3 bg-light border rounded mb-3" style={{ whiteSpace: 'pre-wrap' }}>{viewingTemplate.message_body}</div>
+            <div className="d-flex justify-content-end gap-2">
+              <button className="btn btn-light border btn-sm" onClick={() => setViewingTemplate(null)}>Close</button>
+              <button className="btn btn-primary btn-sm" onClick={() => { setEditingTemplate(viewingTemplate); setNewTemplate({ template_name: viewingTemplate.template_name, template_type: viewingTemplate.template_type, message_body: viewingTemplate.message_body }); setViewingTemplate(null); }}><i className="fas fa-edit me-1" /> Edit</button>
+              <button className="btn btn-outline-primary btn-sm" onClick={() => { setSmsBody(viewingTemplate.message_body); setViewingTemplate(null); }}><i className="fas fa-paper-plane me-1" /> Use in SMS</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Template Modal */}
+      {editingTemplate && (
+        <div className="support-modal-backdrop">
+          <div className="support-modal p-4" style={{ width: 'min(480px, 95%)' }}>
+            <button className="modal-close-btn" onClick={() => { setEditingTemplate(null); setNewTemplate({ template_name: '', template_type: 'Custom', message_body: '' }); }}>×</button>
+            <h5 className="fw-bold mb-3"><i className="fas fa-edit me-2" />Edit SMS Template</h5>
+            <label className="form-label fw-bold small">TEMPLATE NAME</label>
+            <input className="form-control mb-3" value={newTemplate.template_name} onChange={(e) => setNewTemplate({ ...newTemplate, template_name: e.target.value })} />
+            <label className="form-label fw-bold small">TYPE</label>
+            <select className="form-select mb-3" value={newTemplate.template_type} onChange={(e) => setNewTemplate({ ...newTemplate, template_type: e.target.value })}>
+              <option value="Custom">Custom</option>
+              <option value="Reminder">Reminder</option>
+              <option value="Payment">Payment</option>
+              <option value="Support">Support</option>
+            </select>
+            <label className="form-label fw-bold small">MESSAGE BODY</label>
+            <textarea className="form-control mb-3" rows="5" value={newTemplate.message_body} onChange={(e) => setNewTemplate({ ...newTemplate, message_body: e.target.value })} />
+            <div className="d-flex gap-2">
+              <button className="btn btn-light border flex-fill" onClick={() => { setEditingTemplate(null); setNewTemplate({ template_name: '', template_type: 'Custom', message_body: '' }); }}>Cancel</button>
+              <button className="btn btn-primary flex-fill" disabled={updateTemplateMut.isPending} onClick={() => updateTemplateMut.mutate({ id: editingTemplate.id, data: newTemplate })}>
+                {updateTemplateMut.isPending ? 'Updating...' : 'Update Template'}
+              </button>
+            </div>
           </div>
         </div>
       )}
