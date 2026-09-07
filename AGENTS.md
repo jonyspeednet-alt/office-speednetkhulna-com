@@ -47,6 +47,12 @@ Before installing any skill, read the entire `SKILL.md` and confirm no malicious
 - Do not proactively request passwords, API keys, or tokens.
 - **This project's credentials are in `secrets/ACCESS_CREDENTIALS.md`.** When server/DB access is needed, always read that file first — do not ask the user for credentials that are already stored there.
 
+### Public-Repo Hygiene (repo will be / is public)
+
+- NEVER write real server IPs, SSH/DB usernames-passwords, tokens, API keys, JWT secrets, or private keys into any TRACKED file (`*.md`, `*.js`, `*.yml`, `*.example`, `MEMORY.md`, `TOOLS.md`, `docs/`). Use `${PLACEHOLDERS}` (`${PROD_IP}`, `${DB_USER}`, `${DB_PASS}`, `${SSH_PASS}`, `${JWT_SECRET}`) — real values live only in gitignored `secrets/` + `.env`.
+- NEVER `git add` one-off debug files (`tmp_*.js`, `check_*.js`, `clean_*.js`, `fix_*.js`, `rca_*.js`, `set_*.js`, `reset_*.js`, `verify_*.js`, `gen_local.js`) or `memory/` daily notes or `user_phone*.txt` — all gitignored. If a debug script needs DB, read creds from `process.env`, never hardcode.
+- Before every `push`, run: `git status` (no unexpected staged files) + `git diff --cached` scan for `PGPASSWORD|PRIVATE KEY|"password":` shapes. Pre-commit hook (`.github/hooks/pre-commit`) + CI (`secrets-scan.yml`) enforce this — keep both updated if new secret shapes appear.
+
 ### Runtime Safety
 
 - Destructive operations (`rm`, `delete`, `drop`, `truncate`) require Owner confirmation.
