@@ -128,6 +128,16 @@ ops/*.exe
 run_*.js
 debug_*.js
 test_*.js
+tmp_*.js
+check_*.js
+clean_*.js
+fix_*.js
+fix*.sql
+rca_*.js
+set_*.js
+reset_*.js
+verify_*.js
+gen_local.js
 investigate_*.js
 scratch_*.js
 check_*.bat
@@ -139,6 +149,10 @@ deploy-phase*.ps1
 verify-phase*.ps1
 run_*.bat
 tunnel.bat
+
+# Internal daily notes (never public - may contain ops details)
+memory/
+!memory/.gitkeep
 
 # speednetkhulna.com — track all source, ignore runtime artifacts
 speednetkhulna.com/error_log
