@@ -94,7 +94,7 @@ jobs:
           username: ${{ secrets.PROD_USER }}
           password: ${{ secrets.PROD_PASSWORD }}
           key: ${{ secrets.PROD_SSH_KEY }}
-          port: ${SSH_PORT}
+          port: 21098
           source: "client/dist,ops/office_spa.htaccess,ops/proxy.php,ecosystem.config.js"
           target: "${{ env.UPLOAD_DIR }}/${{ github.run_id }}"
           timeout: 10m
@@ -109,7 +109,7 @@ jobs:
           username: ${{ secrets.PROD_USER }}
           password: ${{ secrets.PROD_PASSWORD }}
           key: ${{ secrets.PROD_SSH_KEY }}
-          port: ${SSH_PORT}
+          port: 21098
           source: "client/dist,ops/office_spa.htaccess,ops/proxy.php,ecosystem.config.js"
           target: "${{ env.UPLOAD_DIR }}/${{ github.run_id }}"
           timeout: 10m
@@ -123,7 +123,7 @@ jobs:
           username: ${{ secrets.PROD_USER }}
           password: ${{ secrets.PROD_PASSWORD }}
           key: ${{ secrets.PROD_SSH_KEY }}
-          port: ${SSH_PORT}
+          port: 21098
           source: "client/dist,ops/office_spa.htaccess,ops/proxy.php,ecosystem.config.js"
           target: "${{ env.UPLOAD_DIR }}/${{ github.run_id }}"
           timeout: 10m
@@ -137,7 +137,7 @@ jobs:
           username: ${{ secrets.PROD_USER }}
           password: ${{ secrets.PROD_PASSWORD }}
           key: ${{ secrets.PROD_SSH_KEY }}
-          port: ${SSH_PORT}
+          port: 21098
           envs: GITHUB_TOKEN
           timeout: 10m
           script: |
