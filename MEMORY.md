@@ -12,8 +12,8 @@
 ### Server (Production)
 - **IP:** `${PROD_IP}`
 - **SSH Port:** `${SSH_PORT}`
-- **SSH User:** `speeuvmq`
-- **App root:** `/home/speeuvmq/office_app`
+- **SSH User:** `${SSH_USER}`
+- **App root:** `/home/${SSH_USER}/office_app`
 - **Node:** v24.13.1 (nvm), npm 11.8.0
 - **PM2:** 2 fork instances (`office-api-a`:5000, `office-api-b`:5001)
 
@@ -23,16 +23,16 @@
 - **User:** `${DB_USER}`
 - **Password:** `${DB_PASS}`
 - **Database:** `${DB_NAME}`
-- **DB Owner:** role `speeuvmq` (for DDL/migration ops)
+- **DB Owner:** role `${SSH_USER}` (for DDL/migration ops)
 - **Users count:** ~82
 
 ### Domains & Paths
 | Site | Path | URL |
 |------|------|-----|
-| Office App (frontend) | `/home/speeuvmq/office.speednetkhulna.com/` | `https://office.speednetkhulna.com` |
-| Office App (backend) | `/home/speeuvmq/office_app/` | Same domain, `/api/*` via proxy.php |
-| Partner Portal | `/home/speeuvmq/partner.speednetkhulna.com/` | `https://partner.speednetkhulna.com` |
-| Public Website | `/home/speeuvmq/public_html/` | `https://speednetkhulna.com` |
+| Office App (frontend) | `/home/${SSH_USER}/office.speednetkhulna.com/` | `https://office.speednetkhulna.com` |
+| Office App (backend) | `/home/${SSH_USER}/office_app/` | Same domain, `/api/*` via proxy.php |
+| Partner Portal | `/home/${SSH_USER}/partner.speednetkhulna.com/` | `https://partner.speednetkhulna.com` |
+| Public Website | `/home/${SSH_USER}/public_html/` | `https://speednetkhulna.com` |
 
 ### Proxy Architecture
 - Office domain: Apache + `proxy.php` → Node.js `:5000`/`:5001` (failover)
@@ -45,13 +45,13 @@
 - `JWT_SECRET` / `SESSION_SECRET`: in server `.env`
 
 ### Crontab (hardened 2026-08-22)
-- `@reboot sleep 10 && /bin/bash /home/speeuvmq/.crontab_bootstrap.sh > /dev/null 2>&1`
-- `*/5 * * * * /bin/bash /home/speeuvmq/.crontab_bootstrap.sh > /dev/null 2>&1` — via `~/.crontab_bootstrap.sh` (CR-strips then execs `scripts/auto_restart.sh`; survives CRLF uploads)
+- `@reboot sleep 10 && /bin/bash /home/${SSH_USER}/.crontab_bootstrap.sh > /dev/null 2>&1`
+- `*/5 * * * * /bin/bash /home/${SSH_USER}/.crontab_bootstrap.sh > /dev/null 2>&1` — via `~/.crontab_bootstrap.sh` (CR-strips then execs `scripts/auto_restart.sh`; survives CRLF uploads)
 - `17 4 * * * ~/.acme.sh/acme.sh --cron --home ~/.acme.sh` — SSL auto-renew
 - Installer: `ops/install_crontab.sh` (idempotent, also purges legacy direct-call entries); wired into `ops/deploy_webhook.php` Step 5b so every deploy re-verifies
 
 ### SSL (speednetkhulna.com + www)
-- **Tool:** acme.sh at `/home/speeuvmq/.acme.sh/`, webroot HTTP-01 via `~/public_html`
+- **Tool:** acme.sh at `/home/${SSH_USER}/.acme.sh/`, webroot HTTP-01 via `~/public_html`
 - **CA:** ZeroSSL DV90 (account default fallback: Let's Encrypt); deploy hook `cpanel_uapi` auto-installs cert to hosting
 - **Renewed:** 2026-08-22 → valid till Nov 21, 2026; next auto-renew due Oct 21, 2026
 - **Gotcha:** ZeroSSL endpoint intermittently unreachable from server (nonce timeouts). If auto-renew fails, retry with `--server letsencrypt`
@@ -228,7 +228,7 @@ out, err = db_query('SELECT id, name, phone FROM users WHERE status = true LIMIT
 #### Direct server fix (emergency)
 ```python
 from ssh_helper import ssh_run, pm2_reload
-ssh_run('sed -i "s/old/new/g" /home/speeuvmq/office_app/server/file.js')
+ssh_run('sed -i "s/old/new/g" /home/${SSH_USER}/office_app/server/file.js')
 pm2_reload()  # rolling reload both instances
 ```
 
@@ -241,38 +241,38 @@ print(out)
 
 #### View recent deploy log
 ```bash
-python3 scripts/ssh_helper.py run "ls -t /home/speeuvmq/office_app/logs/deploy_*.log | head -1 | xargs tail -50"
+python3 scripts/ssh_helper.py run "ls -t /home/${SSH_USER}/office_app/logs/deploy_*.log | head -1 | xargs tail -50"
 ```
 
 ## Common Commands (Quick Reference)
 
 **SSH/DB access (plink — working, host key pinned):**
 ```powershell
-plink --% -ssh -P ${SSH_PORT} -pw [REDACTED] -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" speeuvmq@[REDACTED] "COMMAND"
+plink --% -ssh -P ${SSH_PORT} -pw [REDACTED] -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" ${SSH_USER}@[REDACTED] "COMMAND"
 ```
 
 **DB query via plink:**
 ```powershell
-plink --% -ssh -P ${SSH_PORT} -pw [REDACTED] -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" speeuvmq@[REDACTED] "PGPASSWORD=[REDACTED] psql -h localhost -U [REDACTED] -d [REDACTED] -c \"SQL\""
+plink --% -ssh -P ${SSH_PORT} -pw [REDACTED] -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" ${SSH_USER}@[REDACTED] "PGPASSWORD=[REDACTED] psql -h localhost -U [REDACTED] -d [REDACTED] -c \"SQL\""
 ```
 > **Important:** `--%` (PowerShell stop-parsing symbol) must come before `-ssh` to prevent PowerShell from interpreting `#`, `"`, `$` inside the command.
 > **Host key fingerprint** is pinned above — without it, plink prompts interactively and hangs.
 
 **SSH (with key):**
 ```powershell
-ssh -p ${SSH_PORT} -i secrets/ssh_key speeuvmq@[REDACTED] "COMMAND"
+ssh -p ${SSH_PORT} -i secrets/ssh_key ${SSH_USER}@[REDACTED] "COMMAND"
 ```
 
 **Process Management:**
 ```bash
 # Check PIDs
-cat /home/speeuvmq/office_app/run/*.pid
+cat /home/${SSH_USER}/office_app/run/*.pid
 
 # View logs
-tail -f /home/speeuvmq/office_app/logs/office-api-a.log
+tail -f /home/${SSH_USER}/office_app/logs/office-api-a.log
 
 # Restart an instance (wrapper auto-restarts it)
-kill -TERM $(cat /home/speeuvmq/office_app/run/office-api-a.pid)
+kill -TERM $(cat /home/${SSH_USER}/office_app/run/office-api-a.pid)
 ```
 
 **Health Check:**
@@ -293,9 +293,9 @@ PGPASSWORD=[REDACTED] psql -h 127.0.0.1 -p 5433 -U [REDACTED] -d [REDACTED]
 
 **App Paths:**
 - Local project: `C:\Users\Speed Net IT\Documents\Project\office.speednetkhulna.com`
-- Server app root: `/home/speeuvmq/office_app`
-- Server frontend: `/home/speeuvmq/office_app/client/dist`
-- Server backend: `/home/speeuvmq/office_app/server`
+- Server app root: `/home/${SSH_USER}/office_app`
+- Server frontend: `/home/${SSH_USER}/office_app/client/dist`
+- Server backend: `/home/${SSH_USER}/office_app/server`
 
 ## Project Structure
 
@@ -340,11 +340,11 @@ PGPASSWORD=[REDACTED] psql -h 127.0.0.1 -p 5433 -U [REDACTED] -d [REDACTED]
 | Task | How |
 |---|---|
 | Deploy | `deploy_all_full.bat` |
-| Check server status | SSH + `ps aux | grep node` or `cat /home/speeuvmq/office_app/run/*.pid` |
-| View logs | SSH + `tail -f /home/speeuvmq/office_app/logs/office-api-a.log` |
+| Check server status | SSH + `ps aux | grep node` or `cat /home/${SSH_USER}/office_app/run/*.pid` |
+| View logs | SSH + `tail -f /home/${SSH_USER}/office_app/logs/office-api-a.log` |
 | Health check | `curl -sS http://127.0.0.1:5000/api/health/ready` |
 | DB query | SSH + `PGPASSWORD=... psql -h 127.0.0.1 -p 5433 ...` |
-| Restart instance | SSH + `kill -TERM $(cat /home/speeuvmq/office_app/run/office-api-a.pid)` |
+| Restart instance | SSH + `kill -TERM $(cat /home/${SSH_USER}/office_app/run/office-api-a.pid)` |
 | Local dev | `run-local.bat` (root) |
 | DB tunnel | `ops/start_db_tunnel.ps1` |
 
