@@ -154,6 +154,14 @@ tunnel.bat
 memory/
 !memory/.gitkeep
 
+# AI agent workspaces (local only - never public)
+.idx/
+.kiro/
+.zcode/
+.zenflow/
+.cursor/
+.claude/
+
 # speednetkhulna.com — track all source, ignore runtime artifacts
 speednetkhulna.com/error_log
 speednetkhulna.com/assets.zip
