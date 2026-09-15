@@ -340,7 +340,7 @@
 
 ### 🟡 MEDIUM
 
-51. **One-off scripts-এ server path + test PII (tmp_test_api.js, tmp_demo_insert.js)** — `/home/speeuvmq/...` absolute path + fake NID/mobile (`1234567890`, `01744...`) — real secret নেই, কিন্তু server layout disclose করে। gitignored — safe, তবু cleanup 권장।
+51. **One-off scripts-এ server path + test PII (tmp_test_api.js, tmp_demo_insert.js)** — `/home/officemgt/...` absolute path + fake NID/mobile (`1234567890`, `01744...`) — real secret নেই, কিন্তু server layout disclose করে। gitignored — safe, তবু cleanup 권장।
 
 ### 🟢 GOOD — hygiene verified
 
@@ -352,7 +352,7 @@
 
 ## Batch-10: Production Server Verify (2026-09-15, 103.122.91.254 / user `officemgt`)
 
-এবারের deployment: `/home/officemgt/office_app` (আগের `speeuvmq` না — নতুন user)।
+এবারের deployment: `/home/officemgt/office_app` (আগের `officemgt` না — নতুন user)।
 
 ### Server Status
 - PM2: `office-api-a` + `office-api-b` both **online** (26h uptime)।

@@ -14,10 +14,10 @@ header('Content-Type: application/json');
 
 // ── Secret: env or file OUTSIDE docroot — never hard-code (S5).
 // Set DEPLOY_WEBHOOK_SECRET as env, or write it to
-//   /home/speeuvmq/.deploy_webhook_secret  (chmod 600, no newline needed)
+//   /home/officemgt/.deploy_webhook_secret  (chmod 600, no newline needed)
 $secret = getenv('DEPLOY_WEBHOOK_SECRET') ?: '';
 if ($secret === '') {
-    $secretFile = '/home/speeuvmq/.deploy_webhook_secret';
+    $secretFile = '/home/officemgt/.deploy_webhook_secret';
     if (is_file($secretFile)) {
         $secret = trim(@file_get_contents($secretFile) ?: '');
     }
@@ -55,17 +55,17 @@ if (file_exists($lockFile) && (time() - filemtime($lockFile)) < 120) {
 touch($lockFile);
 
 // ── Config ────────────────────────────────────────────────
-$appDir      = '/home/speeuvmq/office_app';
-$domainRoot  = '/home/speeuvmq/office.speednetkhulna.com';
+$appDir      = '/home/officemgt/office_app';
+$domainRoot  = '/home/officemgt/office_app/client/dist';
 $logFile     = "$appDir/logs/deploy_webhook.log";
-$nodeBin     = '/home/speeuvmq/.nvm/versions/node/v24.13.1/bin';
+$nodeBin     = '/home/officemgt/.nvm/versions/node/v24.13.1/bin';
 $path        = "$nodeBin:/usr/local/bin:/usr/bin:/bin";
 
 $envVars = [
     "PATH=$path",
-    "HOME=/home/speeuvmq",
-    "NVM_DIR=/home/speeuvmq/.nvm",
-    "PM2_HOME=/home/speeuvmq/.pm2",
+    "HOME=/home/officemgt",
+    "NVM_DIR=/home/officemgt/.nvm",
+    "PM2_HOME=/home/officemgt/.pm2",
 ];
 
 $envStr = implode(' ', array_map(function ($v) { return escapeshellarg($v); }, $envVars));
@@ -103,8 +103,8 @@ $cmdParts[] = "sed -i 's/\\r//g' $appDir/scripts/*.sh 2>/dev/null; [ -x $appDir/
 
 // Step 6: Health check
 $cmdParts[] = "sleep 2 && "
-    . "curl -fsS --max-time 10 http://127.0.0.1:5000/api/health/live >/dev/null 2>&1 && "
-    . "curl -fsS --max-time 10 http://127.0.0.1:5001/api/health/live >/dev/null 2>&1 && "
+    . "curl -fsS --max-time 10 http://127.0.0.1:5002/api/health/live >/dev/null 2>&1 && "
+    . "curl -fsS --max-time 10 http://127.0.0.1:5003/api/health/live >/dev/null 2>&1 && "
     . "echo 'HEALTH_OK' || echo 'HEALTH_FAIL'";
 
 $fullCmd = 'bash -c ' . escapeshellarg(implode(' && ', $cmdParts));

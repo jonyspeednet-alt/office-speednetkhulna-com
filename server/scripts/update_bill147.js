@@ -1,4 +1,4 @@
-const { Pool } = require('/home/speeuvmq/office_app/server/node_modules/pg');
+const { Pool } = require('/home/officemgt/office_app/server/node_modules/pg');
 const pool = new Pool({
   user: process.env.DB_USER,
   host: process.env.DB_HOST || 'localhost',

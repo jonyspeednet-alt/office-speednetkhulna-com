@@ -7,7 +7,7 @@ Backup file:
 Source:
 
 - Remote server `[REDACTED]`
-- SSH user `speeuvmq`
+- SSH user `officemgt`
 - PostgreSQL database `${DB_NAME}`
 
 ## Restore

@@ -2,7 +2,7 @@
 set -u
 
 APP_ROOT="${APP_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
-OFFICE_DOMAIN_ROOT="${OFFICE_DOMAIN_ROOT:-/home/speeuvmq/office.speednetkhulna.com}"
+OFFICE_DOMAIN_ROOT="${OFFICE_DOMAIN_ROOT:-$APP_ROOT/client/dist}"
 LOG_FILE="$APP_ROOT/logs/health_watchdog.log"
 ECO_FILE="$APP_ROOT/ecosystem.config.js"
 ENV_FILE="$APP_ROOT/.monitor.env"
@@ -19,9 +19,9 @@ WATCHDOG_FAIL_THRESHOLD="${WATCHDOG_FAIL_THRESHOLD:-2}"
 PM2_PING_FAIL_THRESHOLD="${PM2_PING_FAIL_THRESHOLD:-2}"
 
 WEBHOOK_URL="${MONITOR_WEBHOOK_URL:-}"
-export HOME="${HOME:-/home/speeuvmq}"
-export PM2_HOME="${PM2_HOME:-/home/speeuvmq/.pm2}"
-export PATH="/home/speeuvmq/.nvm/versions/node/v24.13.1/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+export HOME="${HOME:-/home/officemgt}"
+export PM2_HOME="${PM2_HOME:-/home/officemgt/.pm2}"
+export PATH="/home/officemgt/.nvm/versions/node/v24.13.1/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 
 if ! mkdir "$LOCK_DIR" 2>/dev/null; then
   exit 0
@@ -30,7 +30,7 @@ trap 'rmdir "$LOCK_DIR" >/dev/null 2>&1 || true' EXIT
 
 PM2_BIN="$(command -v pm2 || true)"
 if [[ -z "$PM2_BIN" ]]; then
-  PM2_BIN="$(ls -1 /home/speeuvmq/.nvm/versions/node/*/bin/pm2 2>/dev/null | tail -n 1)"
+  PM2_BIN="$(ls -1 /home/officemgt/.nvm/versions/node/*/bin/pm2 2>/dev/null | tail -n 1)"
 fi
 if [[ -z "$PM2_BIN" ]]; then
   echo "$(date -Iseconds) pm2 binary not found in cron environment" >> "$LOG_FILE"
@@ -113,10 +113,9 @@ pm2_ping_fail_streak=0
 
 ensure_pm2_apps
 
-active_port="$(grep -Eo '127.0.0.1:500[01]/api/' "$OFFICE_DOMAIN_ROOT/.htaccess" 2>/dev/null | head -n1 | sed -E 's#.*:(500[01]).*#\1#')"
-[[ -z "$active_port" ]] && active_port="5000"
-standby_port="5001"
-[[ "$active_port" == "5001" ]] && standby_port="5000"
+active_port="5002"
+standby_port="5003"
+[[ "$active_port" == "5003" ]] && standby_port="5002"
 
 active_ok=0
 standby_ok=0
@@ -135,7 +134,7 @@ else
 fi
 
 if [[ "$active_fail_streak" -ge "$WATCHDOG_FAIL_THRESHOLD" ]]; then
-  if [[ "$active_port" == "5000" ]]; then
+  if [[ "$active_port" == "5002" ]]; then
     "$PM2_BIN" restart office-api-a --update-env >/dev/null 2>&1 || true
   else
     "$PM2_BIN" restart office-api-b --update-env >/dev/null 2>&1 || true
@@ -143,7 +142,7 @@ if [[ "$active_fail_streak" -ge "$WATCHDOG_FAIL_THRESHOLD" ]]; then
 fi
 
 if [[ "$standby_fail_streak" -ge "$WATCHDOG_FAIL_THRESHOLD" ]]; then
-  if [[ "$standby_port" == "5000" ]]; then
+  if [[ "$standby_port" == "5002" ]]; then
     "$PM2_BIN" restart office-api-a --update-env >/dev/null 2>&1 || true
   else
     "$PM2_BIN" restart office-api-b --update-env >/dev/null 2>&1 || true

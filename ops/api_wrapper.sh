@@ -2,7 +2,7 @@
 set -u
 APP_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 INSTANCE_NAME="${1:-office-api}"
-PORT="${PORT:-5000}"
+PORT="${PORT:-5002}"
 LOG_DIR="$APP_ROOT/logs"
 WRAPPER_LOG="$LOG_DIR/wrapper_${INSTANCE_NAME}.log"
 PID_FILE="$APP_ROOT/run/${INSTANCE_NAME}.pid"

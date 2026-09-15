@@ -248,12 +248,12 @@ python3 scripts/ssh_helper.py run "ls -t /home/${SSH_USER}/office_app/logs/deplo
 
 **SSH/DB access (plink — working, host key pinned):**
 ```powershell
-plink --% -ssh -P ${SSH_PORT} -pw [REDACTED] -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" ${SSH_USER}@[REDACTED] "COMMAND"
+plink --% -ssh -P ${SSH_PORT} -pw [REDACTED] -hostkey "ssh-ed25519 255 SHA256:/s0WMjqRbngnyZoelbD+m66omOJGuGxiQYZLV9LJXpU" ${SSH_USER}@[REDACTED] "COMMAND"
 ```
 
 **DB query via plink:**
 ```powershell
-plink --% -ssh -P ${SSH_PORT} -pw [REDACTED] -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" ${SSH_USER}@[REDACTED] "PGPASSWORD=[REDACTED] psql -h localhost -U [REDACTED] -d [REDACTED] -c \"SQL\""
+plink --% -ssh -P ${SSH_PORT} -pw [REDACTED] -hostkey "ssh-ed25519 255 SHA256:/s0WMjqRbngnyZoelbD+m66omOJGuGxiQYZLV9LJXpU" ${SSH_USER}@[REDACTED] "PGPASSWORD=[REDACTED] psql -h localhost -U [REDACTED] -d [REDACTED] -c \"SQL\""
 ```
 > **Important:** `--%` (PowerShell stop-parsing symbol) must come before `-ssh` to prevent PowerShell from interpreting `#`, `"`, `$` inside the command.
 > **Host key fingerprint** is pinned above — without it, plink prompts interactively and hangs.
@@ -510,7 +510,7 @@ Mode: `APP_ENV` or `NODE_ENV` → `production` = production, else = local
 - **Steps:** Build frontend → SCP upload → Extract backend → npm install → wrapper rollout → Health check (10s watchdog)
 - **Tools:** PuTTY (pscp, plink), portable Node.js
 - **Switches:** SkipNpmInstall, SkipFrontendBuild, ForceFrontend, ForceBackend, DryRun
-- **SSH host key pinned:** ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0
+- **SSH host key pinned:** ssh-ed25519 255 SHA256:/s0WMjqRbngnyZoelbD+m66omOJGuGxiQYZLV9LJXpU
 
 ## .gitignore Patterns
 

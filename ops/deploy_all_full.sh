@@ -16,11 +16,11 @@ if [ -z "${SSH_HOST:-}" ]; then
     exit 1
 fi
 
-SERVER="${SERVER:-${SSH_USER:-speeuvmq}@${SSH_HOST}}"
+SERVER="${SERVER:-${SSH_USER:-officemgt}@${SSH_HOST}}"
 PORT="${PORT:-${SSH_PORT:-${SSH_PORT}}}"
 PASSWORD="${PASSWORD:-${SSH_PASSWORD:-[REDACTED]}}"
-REMOTE_ROOT="${REMOTE_ROOT:-/home/speeuvmq/office_app}"
-OFFICE_DOMAIN_ROOT="${OFFICE_DOMAIN_ROOT:-/home/speeuvmq/office.speednetkhulna.com}"
+REMOTE_ROOT="${REMOTE_ROOT:-/home/officemgt/office_app}"
+OFFICE_DOMAIN_ROOT="${OFFICE_DOMAIN_ROOT:-/home/officemgt/office_app/client/dist}"
 SKIP_NPM_INSTALL=0
 SKIP_FRONTEND_BUILD=0
 DRY_RUN=0
@@ -121,7 +121,7 @@ log "Server: $SERVER:$PORT"
 log "Remote root: $REMOTE_ROOT"
 
 log "[1/10] Pre-deploy health gate"
-PRE_HEALTH="$(ssh_cmd "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5000/api/health || true" | tr -d '\r')"
+PRE_HEALTH="$(ssh_cmd "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5002/api/health || true" | tr -d '\r')"
 if [[ "$DRY_RUN" -eq 0 && "$PRE_HEALTH" != "200" ]]; then
   die "Pre-deploy gate failed: current backend health is HTTP $PRE_HEALTH"
 fi
@@ -181,7 +181,7 @@ ssh_cmd "cd '$REMOTE_ROOT' && [ -f '.monitor.env' ] || cp 'server/scripts/monito
 ssh_cmd "(crontab -l 2>/dev/null | grep -v 'office_health_watchdog.sh' | grep -v 'synthetic_30s_monitor.sh' | grep -v 'uptime_daily_report.sh' | grep -v 'pm2 resurrect'; echo '*/5 * * * * $REMOTE_ROOT/server/scripts/office_health_watchdog.sh'; echo '*/5 * * * * $REMOTE_ROOT/server/scripts/synthetic_30s_monitor.sh'; echo '*/5 * * * * sleep 150; $REMOTE_ROOT/server/scripts/synthetic_30s_monitor.sh'; echo '5 0 * * * $REMOTE_ROOT/server/scripts/uptime_daily_report.sh'; echo '@reboot sleep 20 && cd $REMOTE_ROOT && pm2 resurrect >/dev/null 2>&1') | crontab -"
 
 log "[11/11] Post-deploy health"
-POST_HEALTH="$(ssh_cmd "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5000/api/health || true" | tr -d '\r')"
+POST_HEALTH="$(ssh_cmd "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5002/api/health || true" | tr -d '\r')"
 if [[ "$DRY_RUN" -eq 0 && "$POST_HEALTH" != "200" ]]; then
   die "Post-deploy health failed: HTTP $POST_HEALTH"
 fi

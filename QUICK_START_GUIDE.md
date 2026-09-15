@@ -285,7 +285,7 @@ POST /api/channel-partners/:resellerId/reconciliation/initiate
 
 **Check:**
 ```bash
-ssh -p ${SSH_PORT} speeuvmq@[REDACTED]
+ssh -p ${SSH_PORT} officemgt@[REDACTED]
 pm2 logs office-api-a | grep "Reconciliation Cron"
 ```
 
@@ -308,11 +308,11 @@ POST /api/channel-partners/:resellerId/reconciliation/initiate
 **Check:**
 1. Reports directory exists:
    ```bash
-   ls -la /home/speeuvmq/office_app/server/reports/
+   ls -la /home/officemgt/office_app/server/reports/
    ```
 2. Permissions correct:
    ```bash
-   chmod 755 /home/speeuvmq/office_app/server/reports/
+   chmod 755 /home/officemgt/office_app/server/reports/
    ```
 3. pdfkit installed:
    ```bash

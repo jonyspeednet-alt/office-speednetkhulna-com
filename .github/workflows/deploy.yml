@@ -46,6 +46,10 @@ jobs:
         working-directory: server
         run: npm ci && node -e "require('./index.js'); setTimeout(()=>process.exit(0),500)" 2>/dev/null || true
 
+      - name: Validate server syntax
+        working-directory: server
+        run: node --check index.js && node --check config/db.js && echo "server syntax OK"
+
       - name: Install client dependencies
         working-directory: client
         run: npm ci
@@ -56,12 +60,20 @@ jobs:
         env:
           VITE_API_URL: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && 'https://office.speednetkhulna.com' || 'http://localhost:5000' }}
 
+      - name: Create code tarball (for archive-based deploy)
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        run: |
+          git archive --format=tar.gz -o code_deploy.tar.gz HEAD server ops whatsapp-worker client/src client/public docs ecosystem.config.js 2>/dev/null || \
+          (echo "archive fallback: creating full tree" && git archive --format=tar.gz -o code_deploy.tar.gz HEAD)
+
       - name: Upload build artifact
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         uses: actions/upload-artifact@v4
         with:
           name: client-dist
-          path: client/dist
+          path: |
+            client/dist
+            code_deploy.tar.gz
           retention-days: 1
 
   deploy:
@@ -71,7 +83,7 @@ jobs:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
 
     env:
-      UPLOAD_DIR: /home/speeuvmq/office_deploy_uploads
+      UPLOAD_DIR: /home/officemgt/office_deploy_uploads
 
     steps:
       - name: Checkout code
@@ -83,7 +95,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: client-dist
-          path: client/dist
+          path: artifact
 
       - name: Upload deploy files to server
         id: scp_upload
@@ -94,8 +106,8 @@ jobs:
           username: ${{ secrets.PROD_USER }}
           password: ${{ secrets.PROD_PASSWORD }}
           key: ${{ secrets.PROD_SSH_KEY }}
-          port: 21098
-          source: "client/dist,ops/office_spa.htaccess,ops/proxy.php,ecosystem.config.js"
+          port: 22
+          source: "ecosystem.config.js,artifact/client/dist,artifact/code_deploy.tar.gz"
           target: "${{ env.UPLOAD_DIR }}/${{ github.run_id }}"
           timeout: 10m
 
@@ -109,74 +121,53 @@ jobs:
           username: ${{ secrets.PROD_USER }}
           password: ${{ secrets.PROD_PASSWORD }}
           key: ${{ secrets.PROD_SSH_KEY }}
-          port: 21098
-          source: "client/dist,ops/office_spa.htaccess,ops/proxy.php,ecosystem.config.js"
-          target: "${{ env.UPLOAD_DIR }}/${{ github.run_id }}"
-          timeout: 10m
-
-      - name: Upload deploy files to server (retry 2/2)
-        id: scp_upload_retry2
-        if: steps.scp_upload.outcome == 'failure' && steps.scp_upload_retry1.outcome == 'failure'
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ secrets.PROD_HOST }}
-          username: ${{ secrets.PROD_USER }}
-          password: ${{ secrets.PROD_PASSWORD }}
-          key: ${{ secrets.PROD_SSH_KEY }}
-          port: 21098
-          source: "client/dist,ops/office_spa.htaccess,ops/proxy.php,ecosystem.config.js"
+          port: 22
+          source: "ecosystem.config.js,artifact/client/dist,artifact/code_deploy.tar.gz"
           target: "${{ env.UPLOAD_DIR }}/${{ github.run_id }}"
           timeout: 10m
 
       - name: Deploy via SSH
         uses: appleboy/ssh-action@v1.2.5
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           host: ${{ secrets.PROD_HOST }}
           username: ${{ secrets.PROD_USER }}
           password: ${{ secrets.PROD_PASSWORD }}
           key: ${{ secrets.PROD_SSH_KEY }}
-          port: 21098
-          envs: GITHUB_TOKEN
+          port: 22
           timeout: 10m
           script: |
             set -euo pipefail
 
-            export PATH="/home/speeuvmq/.nvm/versions/node/v24.13.1/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
-            export PM2_HOME="/home/speeuvmq/.pm2"
+            export PATH="/home/officemgt/.nvm/versions/node/v24.13.1/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+            export PM2_HOME="/home/officemgt/.pm2"
 
-            APP_DIR="/home/speeuvmq/office_app"
-            DOMAIN_ROOT="/home/speeuvmq/office.speednetkhulna.com"
-            UPLOAD_DIR="/home/speeuvmq/office_deploy_uploads/${{ github.run_id }}"
-            BACKUP_DIR="/home/speeuvmq/office_deploy_uploads/backups/${{ github.run_id }}"
-            AUTH_URL="https://x-access-token:${GITHUB_TOKEN}@github.com/jonyspeednet-alt/office-speednetkhulna-com.git"
+            APP_DIR="/home/officemgt/office_app"
+            UPLOAD_DIR="/home/officemgt/office_deploy_uploads/${{ github.run_id }}"
+            DIST_DIR="$APP_DIR/client/dist"
             FAILED=false
 
-            mkdir -p "$APP_DIR/logs" "$APP_DIR/run" "$BACKUP_DIR"
+            mkdir -p "$APP_DIR/logs" "$APP_DIR/run"
             exec > >(tee -a "$APP_DIR/logs/deploy_${{ github.run_id }}.log") 2>&1
             echo "=== Deploy started at $(date -Iseconds) ==="
 
-            # STEP 1: Backup current state
-            echo "Step 1: Creating backup..."
-            if [ -d "$APP_DIR/.git" ]; then
-              cd "$APP_DIR"
-              CURRENT_SHA=$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")
-              echo "$CURRENT_SHA" > "$BACKUP_DIR/previous_sha.txt"
-              cp -a "ecosystem.config.js" "$BACKUP_DIR/ecosystem.config.js" 2>/dev/null || true
-              echo "Backup SHA: $CURRENT_SHA"
-            fi
+            # STEP 1: Extract code (nginx serves client/dist; server/.env, uploads/,
+            #          secrets/, logs/ stay untouched because they are not in the tarball)
+            echo "Step 1: Extracting code archive..."
+            TMP_EXTRACT="$UPLOAD_DIR/extracted_${{ github.run_id }}"
+            mkdir -p "$TMP_EXTRACT"
+            tar -xzf "$UPLOAD_DIR/code_deploy.tar.gz" -C "$TMP_EXTRACT"
+            echo "  Extracted to $TMP_EXTRACT"
 
-            # STEP 2: Pull latest code
-            echo "Step 2: Pulling latest code..."
-            if [ -d "$APP_DIR/.git" ]; then
-              cd "$APP_DIR"
-              git remote set-url origin "$AUTH_URL"
-              git fetch origin && git reset --hard origin/main
-            else
-              echo "Fresh clone..."
-              git clone "$AUTH_URL" "$APP_DIR"
-              cd "$APP_DIR"
+            # STEP 2: Copy code dirs into app (only tracked code, never .env/uploads/logs — NO deletes)
+            echo "Step 2: Syncing code into $APP_DIR..."
+            for sub in server ops whatsapp-worker client/src client/public docs; do
+              if [ -d "$TMP_EXTRACT/$sub" ]; then
+                mkdir -p "$APP_DIR/$sub"
+                cp -a "$TMP_EXTRACT/$sub/." "$APP_DIR/$sub/"
+              fi
+            done
+            if [ -f "$TMP_EXTRACT/ecosystem.config.js" ]; then
+              cp -a "$TMP_EXTRACT/ecosystem.config.js" "$APP_DIR/ecosystem.config.js"
             fi
 
             # STEP 3: Install server dependencies
@@ -184,68 +175,43 @@ jobs:
             cd "$APP_DIR/server"
             PUPPETEER_SKIP_DOWNLOAD=1 npm ci --omit=dev --no-audit --no-fund
 
-            # STEP 4: Publish frontend
+            # STEP 4: Publish frontend (nginx docroot = client/dist)
             echo "Step 4: Publishing frontend..."
             if [ ! -f "$UPLOAD_DIR/client/dist/index.html" ]; then
               echo "Frontend build not found in upload dir"
               FAILED=true
             else
-              mkdir -p "$DOMAIN_ROOT/assets"
-              mkdir -p "$APP_DIR/client/dist/assets"
-              cp "$UPLOAD_DIR/client/dist/index.html" "$APP_DIR/client/dist/index.html"
-              cp -a "$UPLOAD_DIR/client/dist/assets/." "$APP_DIR/client/dist/assets/"
-              cp "$UPLOAD_DIR/client/dist/index.html" "$DOMAIN_ROOT/index.html"
-              cp -a "$UPLOAD_DIR/client/dist/assets/." "$DOMAIN_ROOT/assets/"
-              if [ -f "$UPLOAD_DIR/client/dist/logo-b.png" ]; then
-                cp "$UPLOAD_DIR/client/dist/logo-b.png" "$DOMAIN_ROOT/logo-b.png"
-              fi
-              if [ -f "$UPLOAD_DIR/client/dist/brand-logo.svg" ]; then
-                cp "$UPLOAD_DIR/client/dist/brand-logo.svg" "$DOMAIN_ROOT/brand-logo.svg"
-              fi
-              if [ -f "$UPLOAD_DIR/ops/office_spa.htaccess" ]; then
-                cp "$UPLOAD_DIR/ops/office_spa.htaccess" "$DOMAIN_ROOT/.htaccess"
-              fi
-              if [ -f "$UPLOAD_DIR/ops/proxy.php" ]; then
-                cp "$UPLOAD_DIR/ops/proxy.php" "$DOMAIN_ROOT/proxy.php"
-              fi
-              echo "  Frontend published to $DOMAIN_ROOT"
+              mkdir -p "$DIST_DIR"
+              cp -a "$UPLOAD_DIR/client/dist/." "$DIST_DIR/"
+              echo "  Frontend published to $DIST_DIR"
             fi
 
-            # STEP 5: Deploy ecosystem.config.js
-            if [ -f "$UPLOAD_DIR/ecosystem.config.js" ]; then
-              cp "$UPLOAD_DIR/ecosystem.config.js" "$APP_DIR/ecosystem.config.js"
-            fi
-
-            # STEP 6: Protect uploads/
-            mkdir -p "$APP_DIR/uploads"
-            if [ ! -f "$APP_DIR/uploads/.gitkeep" ]; then
-              touch "$APP_DIR/uploads/.gitkeep"
-            fi
-
-            # STEP 7: Restart PM2 processes (rolling)
-            echo "Step 7: Restarting PM2..."
+            # STEP 5: Restart PM2 processes (rolling, ports 5002/5003 via ecosystem)
+            echo "Step 5: Restarting PM2..."
             cd "$APP_DIR"
-            PM2_BIN="$(command -v pm2 2>/dev/null || ls -1 /home/speeuvmq/.nvm/versions/node/*/bin/pm2 2>/dev/null | tail -n 1 || echo "pm2")"
+            PM2_BIN="$(command -v pm2 2>/dev/null || ls -1 /home/officemgt/.nvm/versions/node/*/bin/pm2 2>/dev/null | tail -n 1 || echo "pm2")"
+            PORT_A="${PORT_A:-5002}"
+            PORT_B="${PORT_B:-5003}"
 
             health_ok() {
               curl -fsS --max-time 10 "http://127.0.0.1:$1/api/health/live" >/dev/null 2>&1
             }
 
             if $PM2_BIN pid office-api-a >/dev/null 2>&1 && $PM2_BIN pid office-api-b >/dev/null 2>&1; then
-              echo "Rolling reload: office-api-a (5000)..."
+              echo "Rolling reload: office-api-a (${PORT_A})..."
               $PM2_BIN reload ecosystem.config.js --only office-api-a --env production --update-env
               sleep 4
-              if health_ok 5000; then
+              if health_ok "$PORT_A"; then
                 echo "  office-api-a healthy"
               else
                 echo "  office-api-a NOT healthy"
                 FAILED=true
               fi
 
-              echo "Rolling reload: office-api-b (5001)..."
+              echo "Rolling reload: office-api-b (${PORT_B})..."
               $PM2_BIN reload ecosystem.config.js --only office-api-b --env production --update-env
               sleep 4
-              if health_ok 5001; then
+              if health_ok "$PORT_B"; then
                 echo "  office-api-b healthy"
               else
                 echo "  office-api-b NOT healthy"
@@ -258,35 +224,25 @@ jobs:
 
             $PM2_BIN save >/dev/null 2>&1 || true
 
-            # STEP 8: Health check
+            # STEP 6: Health check
             if [ "$FAILED" = false ]; then
-              echo "Step 8: Verifying health..."
+              echo "Step 6: Verifying health..."
               sleep 2
-              if health_ok 5000 && health_ok 5001; then
+              if health_ok "$PORT_A" && health_ok "$PORT_B"; then
                 echo "Backend & Frontend healthy"
               else
                 FAILED=true
               fi
             fi
 
-            # STEP 9: Rollback on failure
+            # STEP 7: Cleanup old uploads
+            find "/home/officemgt/office_deploy_uploads/backups" -maxdepth 1 -type d -mtime +7 -exec rm -rf {} + 2>/dev/null || true
+            find "$UPLOAD_DIR" -maxdepth 1 -type d -mtime +3 -exec rm -rf {} + 2>/dev/null || true
+            rm -rf "$TMP_EXTRACT"
+
             if [ "$FAILED" = true ]; then
-              echo "Deploy FAILED - initiating rollback..."
-              if [ -f "$BACKUP_DIR/previous_sha.txt" ]; then
-                PREV_SHA=$(cat "$BACKUP_DIR/previous_sha.txt")
-                cd "$APP_DIR"
-                git fetch origin
-                git reset --hard "$PREV_SHA"
-                cd server && PUPPETEER_SKIP_DOWNLOAD=1 npm ci --omit=dev --no-audit --no-fund
-                cd "$APP_DIR"
-                $PM2_BIN reload ecosystem.config.js --only office-api-a,office-api-b --env production --update-env 2>/dev/null || true
-                echo "Rollback complete"
-              fi
+              echo "Deploy FAILED (health check) — check $APP_DIR/logs/deploy_${{ github.run_id }}.log"
               exit 1
             fi
-
-            # STEP 10: Cleanup
-            find "/home/speeuvmq/office_deploy_uploads/backups" -maxdepth 1 -type d -mtime +7 -exec rm -rf {} + 2>/dev/null || true
-            find "/home/speeuvmq/office_deploy_uploads" -maxdepth 1 -type d -mtime +3 -exec rm -rf {} + 2>/dev/null || true
 
             echo "=== Deployment complete at $(date -Iseconds) ==="

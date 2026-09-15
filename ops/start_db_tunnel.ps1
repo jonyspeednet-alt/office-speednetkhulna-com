@@ -12,7 +12,7 @@ $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 # ── Load SSH credentials: .env first, then deploy.env as fallback ──
 $sshHost = $null
 $sshPort = '${SSH_PORT}'
-$sshUser = 'speeuvmq'
+$sshUser = 'officemgt'
 $sshPassword = $null
 
 $envPath = Join-Path $root '.env'
@@ -29,7 +29,7 @@ foreach ($cfgFile in @($envPath, $deployConfigPath)) {
         switch ($key) {
           'SSH_HOST'     { if (-not $sshHost) { $sshHost = $val } }
           'SSH_PORT'     { if ($sshPort -eq '${SSH_PORT}') { $sshPort = $val } }
-          'SSH_USER'     { if ($sshUser -eq 'speeuvmq') { $sshUser = $val } }
+          'SSH_USER'     { if ($sshUser -eq 'officemgt') { $sshUser = $val } }
           'SSH_PASSWORD' { if (-not $sshPassword) { $sshPassword = $val } }
         }
       }
@@ -57,7 +57,7 @@ $args = @(
   $sshUser,
   '-pw',
   $(if ($sshPassword) { $sshPassword } else { '[REDACTED]' }),
-  '-hostkey', 'SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0',
+  '-hostkey', 'SHA256:/s0WMjqRbngnyZoelbD+m66omOJGuGxiQYZLV9LJXpU',
   '-N',
   '-L',
   '5433:127.0.0.1:5432',

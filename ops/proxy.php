@@ -22,8 +22,8 @@ $queryString = http_build_query($query);
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $body = null;
 $upstreams = [
-    'http://127.0.0.1:5000/api/' . $path,
-    'http://127.0.0.1:5001/api/' . $path,
+    'http://127.0.0.1:5002/api/' . $path,
+    'http://127.0.0.1:5003/api/' . $path,
 ];
 
 $incomingHeaders = function_exists('getallheaders') ? (getallheaders() ?: []) : [];
@@ -168,10 +168,10 @@ if (!function_exists('curl_init')) {
     $lockFile = sys_get_temp_dir() . '/proxy_restart.lock';
     if (!file_exists($lockFile) || (time() - filemtime($lockFile)) > 30) {
         touch($lockFile);
-        $restartScript = '/home/speeuvmq/.crontab_bootstrap.sh';
-        $restartLog = '/home/speeuvmq/office_app/logs/proxy_restart.log';
-        if (!file_exists($restartScript) && file_exists('/home/speeuvmq/office_app/scripts/install_crontab.sh')) {
-            exec('bash /home/speeuvmq/office_app/scripts/install_crontab.sh > /dev/null 2>&1');
+        $restartScript = '/home/officemgt/.crontab_bootstrap.sh';
+        $restartLog = '/home/officemgt/office_app/logs/proxy_restart.log';
+        if (!file_exists($restartScript) && file_exists('/home/officemgt/office_app/scripts/install_crontab.sh')) {
+            exec('bash /home/officemgt/office_app/scripts/install_crontab.sh > /dev/null 2>&1');
         }
         if (file_exists($restartScript) && file_exists('/usr/bin/nohup')) {
             exec('nohup bash ' . escapeshellarg($restartScript) . ' > ' . escapeshellarg($restartLog) . ' 2>&1 &');
@@ -253,10 +253,10 @@ foreach ($upstreams as $baseUrl) {
 $lockFile = sys_get_temp_dir() . '/proxy_restart.lock';
 if (!file_exists($lockFile) || (time() - filemtime($lockFile)) > 30) {
     touch($lockFile);
-    $restartScript = '/home/speeuvmq/.crontab_bootstrap.sh';
-    $restartLog = '/home/speeuvmq/office_app/logs/proxy_restart.log';
-    if (!file_exists($restartScript) && file_exists('/home/speeuvmq/office_app/scripts/install_crontab.sh')) {
-        exec('bash /home/speeuvmq/office_app/scripts/install_crontab.sh > /dev/null 2>&1');
+    $restartScript = '/home/officemgt/.crontab_bootstrap.sh';
+    $restartLog = '/home/officemgt/office_app/logs/proxy_restart.log';
+    if (!file_exists($restartScript) && file_exists('/home/officemgt/office_app/scripts/install_crontab.sh')) {
+        exec('bash /home/officemgt/office_app/scripts/install_crontab.sh > /dev/null 2>&1');
     }
     if (file_exists($restartScript) && file_exists('/usr/bin/nohup')) {
         exec('nohup bash ' . escapeshellarg($restartScript) . ' > ' . escapeshellarg($restartLog) . ' 2>&1 &');

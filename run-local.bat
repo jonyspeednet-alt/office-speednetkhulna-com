@@ -11,9 +11,9 @@ echo.
 :: -- Load credentials from .env and ops\deploy.env --------
 set "SSH_HOST=${PROD_IP}"
 set "SSH_PORT=${SSH_PORT}"
-set "SSH_USER=speeuvmq"
+set "SSH_USER=officemgt"
 set "SSH_PASSWORD=${SSH_PASS}"
-set "SSH_HOSTKEY=SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0"
+set "SSH_HOSTKEY=SHA256:/s0WMjqRbngnyZoelbD+m66omOJGuGxiQYZLV9LJXpU"
 
 if exist ".env" (
     for /f "usebackq tokens=1,* delims==" %%A in (".env") do (
