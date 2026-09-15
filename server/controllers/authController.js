@@ -61,7 +61,8 @@ const login = async (req, res) => {
       res.locals.auditAction = "LOGIN_FAILED_USER_NOT_FOUND";
       res.locals.auditError = "User not found";
       console.log(`Login Failed: User '${rawIdentifier}' not found in DB`);
-      return res.status(401).json({ message: "User not found" });
+      // Generic message — must not reveal whether the identifier exists (S7-class oracle)
+      return res.status(401).json({ message: "Invalid login credentials" });
     }
 
     // 2. Verify Password
@@ -83,8 +84,9 @@ const login = async (req, res) => {
       }
     }
 
-    // If still not matched, try plain text fallback
-    if (!isMatch) {
+    // Legacy plain-text fallback — ONLY for rows that are not bcrypt hashes.
+    // Running it against a hash would let the hash string itself authenticate (S18).
+    if (!isMatch && !dbPassword.startsWith("$2")) {
       isMatch = inputPassword === dbPassword;
       console.log(`Method: Plain Text | Match: ${isMatch}`);
       // Auto-upgrade: hash plain text password on successful login
@@ -102,7 +104,7 @@ const login = async (req, res) => {
       res.locals.auditAction = "LOGIN_FAILED_INVALID_PASSWORD";
       res.locals.auditError = "Invalid password";
       console.log("Login Failed: Password mismatch");
-      return res.status(401).json({ message: "Invalid password" });
+      return res.status(401).json({ message: "Invalid login credentials" });
     }
 
     // 3. Generate Token
@@ -137,7 +139,7 @@ const login = async (req, res) => {
     // 4. Set Cookie — httpOnly + Secure + SameSite=Strict (mitigates XSS token theft + CSRF)
     // Token is NOT exposed to JS; client must use cookie-only auth (withCredentials:true).
     // Bearer header is still accepted for transition (see middleware/auth.js) but deprecated.
-    const isProd = process.env.NODE_ENV === "production";
+    const isProd = String(process.env.COOKIE_SECURE ?? (process.env.NODE_ENV === "production")).toLowerCase() === "true";
     res.cookie("token", token, {
       httpOnly: true,
       secure: isProd,
@@ -178,8 +180,6 @@ const login = async (req, res) => {
       message: "Login successful",
       user: enrichedUser,
       expiresAt,
-      // token kept for backward-compat during migration; new clients ignore it and use httpOnly cookie
-      token,
     });
   } catch (error) {
     res.locals.auditAction = "LOGIN_FAILED_SERVER_ERROR";
@@ -206,10 +206,10 @@ const changePassword = async (req, res) => {
         .status(400)
         .json({ message: "বর্তমান ও নতুন পাসওয়ার্ড প্রয়োজন" });
     }
-    if (String(new_password).length < 4) {
+    if (String(new_password).length < 8) {
       return res
         .status(400)
-        .json({ message: "নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে" });
+        .json({ message: "নতুন পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে" });
     }
 
     // Fetch current password from DB
@@ -240,7 +240,8 @@ const changePassword = async (req, res) => {
         isMatch = false;
       }
     }
-    if (!isMatch) {
+    // Legacy fallback only for non-hash rows (S18) — never accept a hash string as password
+    if (!isMatch && !dbPassword.startsWith("$2")) {
       isMatch = inputCurrent === dbPassword;
     }
 
@@ -288,7 +289,7 @@ const refreshToken = async (req, res) => {
       { expiresIn: "7d" },
     );
 
-    const isProd = process.env.NODE_ENV === "production";
+    const isProd = String(process.env.COOKIE_SECURE ?? (process.env.NODE_ENV === "production")).toLowerCase() === "true";
     res.cookie("token", token, {
       httpOnly: true,
       secure: isProd,
@@ -300,7 +301,7 @@ const refreshToken = async (req, res) => {
     res.locals.auditAction = "TOKEN_REFRESHED";
     res.locals.auditUserId = userId;
     const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
-    res.json({ message: "Token refreshed", expiresAt, token });
+    res.json({ message: "Token refreshed", expiresAt });
   } catch (error) {
     console.error("refreshToken Error:", error);
     res.status(500).json({ message: "Server Error" });
@@ -346,10 +347,26 @@ const getMe = async (req, res) => {
 /**
  * Logout User
  * Replaces logic in logout.php
+ * Invalidation: increment token_version so all outstanding JWTs for this
+ * user are rejected by auth middleware (even if the cookie wasn't cleared,
+ * e.g. stolen cookie / network interception).
  */
-const logout = (req, res) => {
-  // Clear the authentication cookie (assuming 'token' is used)
-  const isProd = process.env.NODE_ENV === "production";
+const logout = async (req, res) => {
+  // 1. Invalidate all outstanding tokens for this user
+  if (req.user?.id) {
+    try {
+      await pool.query(
+        "UPDATE users SET token_version = COALESCE(token_version, 0) + 1 WHERE id = $1",
+        [req.user.id],
+      );
+    } catch (err) {
+      console.error("Logout token_version bump failed:", err.message);
+      // Continue with cookie clear even if DB update fails
+    }
+  }
+
+  // 2. Clear the authentication cookie
+  const isProd = String(process.env.COOKIE_SECURE ?? (process.env.NODE_ENV === "production")).toLowerCase() === "true";
   res.clearCookie("token", {
     httpOnly: true,
     secure: isProd,

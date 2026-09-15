@@ -1,7 +1,9 @@
+const crypto = require('crypto');
 const {
   claimNextJob,
   markJobCompleted,
   markJobFailed,
+  reclaimStaleJobs,
   updateWorkerState
 } = require('../utilities/whatsappWorkerQueue');
 
@@ -11,7 +13,16 @@ const requireWorkerApiKey = (req, res, next) => {
     return res.status(503).json({ message: 'Worker API key is not configured' });
   }
   const provided = String(req.headers['x-worker-api-key'] || '').trim();
-  if (provided !== expected) {
+  // S21: constant-time compare on fixed-length digests (no length oracle).
+  let ok = false;
+  try {
+    const a = crypto.createHash('sha256').update(provided, 'utf8').digest();
+    const b = crypto.createHash('sha256').update(expected, 'utf8').digest();
+    ok = provided !== '' && a.length === b.length && crypto.timingSafeEqual(a, b);
+  } catch (_) {
+    ok = false;
+  }
+  if (!ok) {
     return res.status(401).json({ message: 'Unauthorized worker request' });
   }
   return next();
@@ -20,6 +31,12 @@ const requireWorkerApiKey = (req, res, next) => {
 const getNextWorkerJob = async (req, res) => {
   try {
     const workerName = String(req.query.worker || req.body?.worker || 'remote_worker').trim();
+    // B22: reclaim crash-orphaned 'processing' jobs before claiming.
+    try {
+      await reclaimStaleJobs(10);
+    } catch (reclaimErr) {
+      console.warn('[WhatsAppWorker] reclaim failed:', reclaimErr.message);
+    }
     const job = await claimNextJob(workerName);
     return res.json({ job });
   } catch (error) {

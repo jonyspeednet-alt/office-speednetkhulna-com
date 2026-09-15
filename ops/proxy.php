@@ -57,10 +57,20 @@ foreach ($incomingHeaders as $name => $value) {
     if (in_array($lower, ['host', 'content-length', 'connection', 'expect'], true)) {
         continue;
     }
+    // S10: never forward client-controlled forwarding headers — the client's
+    // X-Forwarded-For would otherwise become the rate-limit key and audit IP.
+    if (in_array($lower, ['x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto', 'forwarded', 'x-real-ip'], true)) {
+        continue;
+    }
     if ($isMultipart && $lower === 'content-type') {
         continue;
     }
     $requestHeaders[] = $name . ': ' . $value;
+}
+// S10: the proxy is the only party allowed to assert the client IP.
+$clientIp = $_SERVER['REMOTE_ADDR'] ?? '';
+if ($clientIp !== '') {
+    $requestHeaders[] = 'X-Forwarded-For: ' . $clientIp;
 }
 
 if ($isMultipart) {

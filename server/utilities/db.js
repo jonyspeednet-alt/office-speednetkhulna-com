@@ -35,6 +35,14 @@ const dbConfig = {
   maxUses: Number(process.env.DB_POOL_MAX_USES || 7500),
 };
 
+// Optional SSL for remote DB access (e.g. old server → new VPS over the internet).
+// Enable with DB_SSL=true in .env. Self-signed certs are accepted (rejectUnauthorized:false)
+// so the app keeps working until a proper CA-signed certificate is deployed.
+if (String(process.env.DB_SSL) === 'true') {
+  dbConfig.ssl = { rejectUnauthorized: false };
+  console.log('[DB] SSL enabled for DB connection (rejectUnauthorized:false)');
+}
+
 // Log the connection target (without password)
 console.log(`[DB] Target: ${dbConfig.database} on ${dbConfig.host} as ${dbConfig.user}`);
 console.log(`[DB] Expected target: ${expectedDatabase} (strict: ${strictTargetCheck})`);

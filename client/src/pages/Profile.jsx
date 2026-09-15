@@ -687,7 +687,7 @@ const Profile = () => {
                           setPwForm({ ...pwForm, newPass: e.target.value })
                         }
                         required
-                        minLength={4}
+                        minLength={8}
                       />
                     </div>
                     <div className="mb-4">

@@ -1,4 +1,7 @@
 const sharedEnv = {
+    // B8: pin the process timezone — month math, cron fire times and date
+    // formatting must not depend on the host's TZ (Asia/Dhaka = business TZ).
+    TZ: 'Asia/Dhaka',
     NODE_ENV: 'production',
     STRICT_DB_TARGET: 'true',
     STRICT_DB_CONNECTIVITY_EXIT: 'false',

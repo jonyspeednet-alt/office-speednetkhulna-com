@@ -22,11 +22,34 @@ const storage = multer.diskStorage({
         }
     },
     filename: function (req, file, cb) {
+        // S12: never reuse the client filename (x.html / x.svg → same-origin
+        // script). Random name + extension from an image allowlist only.
+        const mime = String(file.mimetype || '').toLowerCase();
+        const extByMime = {
+            'image/jpeg': '.jpg',
+            'image/png': '.png',
+            'image/webp': '.webp',
+            'image/gif': '.gif',
+        };
+        const ext = extByMime[mime] || '';
         const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-        cb(null, uniqueSuffix + '-' + file.originalname);
+        cb(null, uniqueSuffix + ext);
     }
 });
-const upload = multer({ storage });
+// S12: image allowlist + 5 MB cap. Note: fileFilter runs on the
+// client-declared mimetype — the static mount (nosniff + attachment for
+// non-images) is the backstop, not this filter.
+const upload = multer({
+    storage,
+    limits: { fileSize: 5 * 1024 * 1024, files: 2 },
+    fileFilter: (req, file, cb) => {
+        const mime = String(file.mimetype || '').toLowerCase();
+        if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(mime)) {
+            return cb(new Error('Only JPG/PNG/WebP/GIF images are allowed'), false);
+        }
+        cb(null, true);
+    },
+});
 
 router.get('/', authMiddleware, employeeController.getEmployees);
 router.get('/departments', authMiddleware, employeeController.getDepartments);

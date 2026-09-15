@@ -1,11 +1,12 @@
 const pool = require("../../utilities/db");
-const { 
-  parseAmount, 
-  getDhakaMonthYm, 
-  monthInfo, 
-  toDateOnlyString, 
+const {
+  parseAmount,
+  getDhakaMonthYm,
+  monthInfo,
+  toDateOnlyString,
   parseYMD,
-  LOG_TYPE_EXPR
+  LOG_TYPE_EXPR,
+  LOG_TYPE_EXPR_SIMPLE
 } = require("./utils");
 const { getActor, getReqMeta } = require("../../utilities/resellerFinancialAudit");
 
@@ -68,14 +69,14 @@ const addBillingLog = async (req, res) => {
                  (reseller_id, actor_user_id, actor_user_name, actor_role, action_type, reference_table, reference_id, amount_delta, note, request_payload, route_path, http_method, ip_address)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
                 [
-                    finalResellerId, 
-                    actor.actorId, 
-                    actor.actorName, 
-                    actor.actorRole, 
-                    finalLogType === 'discount' 
-                        ? 'add_discount' 
-                        : (finalLogType === 'product' || finalLogType === 'product_charge') 
-                            ? 'add_product_charge' 
+                    finalResellerId,
+                    actor.actor_user_id,
+                    actor.actor_user_name,
+                    actor.actor_role,
+                    finalLogType === 'discount'
+                        ? 'add_discount'
+                        : (finalLogType === 'product' || finalLogType === 'product_charge')
+                            ? 'add_product_charge'
                             : 'add_payment',
                     'billing_logs',
                     logResult.rows[0].id,
@@ -84,7 +85,7 @@ const addBillingLog = async (req, res) => {
                     JSON.stringify(req.body),
                     req.originalUrl,
                     req.method,
-                    reqMeta.ip
+                    reqMeta.ip_address
                 ]
             );
 
@@ -156,7 +157,14 @@ const getBillingLogs = async (req, res) => {
  */
 const finalizeResellerBill = async (client, { resellerId, monthYm, adjustment, adjustmentNote, actor, reqMeta, source, requestPayload = {}, fromDay, toDay }) => {
     const info = monthInfo(monthYm);
-    
+
+    // B7: serialize concurrent finalizes for the same reseller. Both the batch
+    // loop and two admins clicking "Generate" run one transaction per reseller;
+    // without this lock both pass the check below and insert duplicate
+    // monthly_bills rows (no unique constraint exists yet — see migration
+    // server/migrations/20260912_monthly_bills_unique.sql).
+    await client.query(`SELECT id FROM resellers WHERE id = $1 FOR UPDATE`, [resellerId]);
+
     // 1. Check if already finalized in monthly_bills
     const checkResult = await client.query(
         `SELECT id FROM monthly_bills WHERE reseller_id = $1 AND bill_month = $2::date`,
@@ -282,16 +290,16 @@ const finalizeResellerBill = async (client, { resellerId, monthYm, adjustment, a
          VALUES ($1, $2, $3, $4, 'finalize_bill', 'monthly_bills', $5, $6, $7, $8, $9, $10, $11)`,
         [
             resellerId,
-            actor.actorId,
-            actor.actorName,
-            actor.actorRole,
+            actor.actor_user_id,
+            actor.actor_user_name,
+            actor.actor_role,
             billResult.rows[0].id,
             breakdown.total,
             previousDue,
             Math.round((previousDue + Number(breakdown.total) + adjustment) * 100) / 100,
             `Finalized bill for ${monthYm}. Source: ${source}`,
             JSON.stringify(requestPayload),
-            reqMeta.ip
+            reqMeta.ip_address
         ]
     );
 
@@ -416,17 +424,21 @@ const getMonthlySummary = async (req, res) => {
         }, {});
 
         // 3. Fetch payments and discounts from billing_logs for the target month
-        // Uses COALESCE fallback for log_type and effective_date to match details.js logic
-        const msLogTypeExpr = LOG_TYPE_EXPR();
+        // P3: sargable month RANGE (TO_CHAR on the column defeated every index
+        // and forced a full billing_logs scan per summary load). SIMPLE expr
+        // avoids per-row to_jsonb(row) serialization; legacy NULL-log_type
+        // fallback is preserved by the COALESCE inside it.
+        const msLogTypeExpr = LOG_TYPE_EXPR_SIMPLE();
         const logsResult = await pool.query(
-            `SELECT reseller_id, 
+            `SELECT reseller_id,
                     SUM(CASE WHEN ${msLogTypeExpr} IN ('payment') THEN transaction_amount ELSE 0 END) AS paid,
                     SUM(CASE WHEN ${msLogTypeExpr} = 'discount' THEN transaction_amount ELSE 0 END) AS discount,
                     SUM(CASE WHEN ${msLogTypeExpr} IN ('product', 'product_charge', 'charge') THEN transaction_amount ELSE 0 END) AS product_charges
-             FROM billing_logs 
-             WHERE TO_CHAR(COALESCE(effective_date, created_at), 'YYYY-MM') = $1
+             FROM billing_logs
+             WHERE COALESCE(effective_date, created_at) >= $1::date
+               AND COALESCE(effective_date, created_at) < ($1::date + interval '1 month')
              GROUP BY reseller_id`,
-            [targetMonthYm]
+            [targetMonthDate]
         );
         const logsMap = logsResult.rows.reduce((acc, l) => {
             acc[l.reseller_id] = l;
@@ -449,7 +461,7 @@ const getMonthlySummary = async (req, res) => {
         const { calculateMonthlyBillBreakdown } = require("./service");
         const isCurrentMonth = targetMonthYm === getDhakaMonthYm();
 
-        const rowPromises = resellers.map(async (r) => {
+        const rowTasks = resellers.map((r) => async () => {
             const bill = billsMap[r.id];
             const logs = logsMap[r.id] || { paid: 0, discount: 0, product_charges: 0 };
 
@@ -503,7 +515,16 @@ const getMonthlySummary = async (req, res) => {
             };
         });
 
-        const rows = await Promise.all(rowPromises);
+        // P4: run breakdowns in small chunks, not one unbounded Promise.all.
+        // Each breakdown costs ~4 queries; N resellers x unbounded concurrency
+        // saturates the 10-connection pool and queues every other request.
+        // Tasks are factories (not pre-started promises) so the cap is real.
+        const rows = [];
+        const CHUNK = 5;
+        for (let i = 0; i < rowTasks.length; i += CHUNK) {
+            const chunk = await Promise.all(rowTasks.slice(i, i + CHUNK).map((t) => t()));
+            rows.push(...chunk);
+        }
         
         // Calculate grand totals
         const totals = rows.reduce((acc, row) => {

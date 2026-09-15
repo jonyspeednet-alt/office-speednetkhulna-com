@@ -9,7 +9,8 @@ const MAX_REQUESTS = 30;
 const RATE_MAP_MAX_SIZE = 5000; // prevent memory leak
 
 const publicRateLimiter = (req, res, next) => {
-  const ip = req.headers['x-forwarded-for']?.split(',')[0]?.trim() || req.ip || 'unknown';
+  // S10: key by req.ip only — raw X-Forwarded-For is client-controlled.
+  const ip = req.ip || 'unknown';
   const now = Date.now();
 
   // Enforce max size

@@ -46,7 +46,8 @@ const changePassword = async (req, res) => {
         ok = false;
       }
     }
-    if (!ok) ok = stored === current;
+    // Legacy fallback only for non-hash rows (S18)
+    if (!ok && !BCRYPT_RE.test(stored)) ok = stored === current;
     if (!ok) {
       return res
         .status(401)

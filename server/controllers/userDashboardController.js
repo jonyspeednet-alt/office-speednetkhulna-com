@@ -49,9 +49,12 @@ const getUserDashboardData = async (req, res) => {
       { key: 'next', d: new Date(date.getFullYear(), date.getMonth() + 1, 1) }
     ];
 
+    // B8: local calendar fields — toISOString() would shift the 1st back a day
+    // under Asia/Dhaka and misalign the range/planner keys by a month.
+    const ymdLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     // Single query covering all 3 months instead of 3 sequential queries
-    const rangeStart = months[0].d.toISOString().slice(0, 10);
-    const rangeEnd   = new Date(date.getFullYear(), date.getMonth() + 2, 1).toISOString().slice(0, 10);
+    const rangeStart = ymdLocal(months[0].d);
+    const rangeEnd   = ymdLocal(new Date(date.getFullYear(), date.getMonth() + 2, 1));
 
     const planRes = await pool.query(
       `SELECT
@@ -73,7 +76,7 @@ const getUserDashboardData = async (req, res) => {
 
     const plannerData = {};
     for (const m of months) {
-      const ym = m.d.toISOString().slice(0, 7);
+      const ym = ymdLocal(m.d).slice(0, 7);
       plannerData[m.key] = {
         month_name: m.d.toLocaleString('en-US', { month: 'long', year: 'numeric' }),
         spent: spentByMonth[ym] || 0,

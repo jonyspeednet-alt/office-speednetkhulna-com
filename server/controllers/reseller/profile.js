@@ -520,6 +520,27 @@ const createReseller = async (req, res) => {
       }
     }
 
+    // B6: persist the opening balance as a billing_logs row (same transaction).
+    // Previously due_amount was only audit-logged, so the first bill computed
+    // previous_due = 0 and migrated receivables were silently lost.
+    // Positive due → 'charge' (amount owed); negative (credit) → 'payment'.
+    const openingDue = parseAmount(due_amount, 0);
+    if (openingDue !== 0) {
+      const openingType = openingDue > 0 ? 'charge' : 'payment';
+      const openingAmt = Math.abs(Math.round(openingDue * 100) / 100);
+      await client.query(
+        `INSERT INTO billing_logs (reseller_id, change_desc, effective_date, transaction_amount, created_at, log_type)
+         VALUES ($1,$2,$3::timestamp,$4,NOW(),$5)`,
+        [
+          newResellerId,
+          `Opening balance on reseller creation: ${openingAmt.toFixed(2)} Tk.`,
+          createdAt,
+          openingAmt,
+          openingType,
+        ],
+      );
+    }
+
     await client.query("COMMIT");
     res.status(201).json({ id: newResellerId });
   } catch (error) {

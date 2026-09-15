@@ -1,5 +1,8 @@
 const cron = require('node-cron');
 const db = require('../utilities/db');
+// B8: Dhaka-safe month math (pure YYYY-MM string arithmetic — never
+// new Date() + toISOString(), which shifts a month under Asia/Dhaka).
+const { getDhakaMonthYm, previousMonthYm, nextMonthYm } = require('../controllers/reseller/utils');
 
 function startReconciliationCron() {
   const startupTime = new Date();
@@ -8,16 +11,16 @@ function startReconciliationCron() {
   console.log(`Next scheduled: 5th of each month at 09:00`);
   console.log(`Next run: Expected on or after ${new Date(startupTime.getFullYear(), startupTime.getMonth(), 5, 9, 0).toISOString()}`);
 
+  // B8: pin Asia/Dhaka so the 5th-09:00 run and the month math don't depend
+  // on the host's TZ (default node-cron uses server local time).
   cron.schedule('0 9 5 * *', async () => {
     console.log('=== Auto-Reconciliation Cron Job Started ===');
     console.log('Time:', new Date().toISOString());
 
     try {
-      const now = new Date();
-      const previousMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-      const monthStr     = previousMonth.toISOString().slice(0, 7);
+      const monthStr     = previousMonthYm(getDhakaMonthYm());
       const monthStart   = monthStr + '-01';
-      const monthEnd     = getNextMonth(monthStr) + '-01';
+      const monthEnd     = nextMonthYm(monthStr) + '-01';
 
       console.log(`Processing reconciliation for month: ${monthStr}`);
 
@@ -156,15 +159,9 @@ function startReconciliationCron() {
     } catch (error) {
       console.error('=== Auto-Reconciliation Cron Job Failed ===', error);
     }
-  });
+  }, { timezone: 'Asia/Dhaka' });
 
   console.log('Reconciliation cron job scheduled: Runs at 9:00 AM on the 5th of every month');
-}
-
-function getNextMonth(monthStr) {
-  const date = new Date(monthStr + '-01');
-  date.setMonth(date.getMonth() + 1);
-  return date.toISOString().slice(0, 7);
 }
 
 module.exports = { startReconciliationCron };

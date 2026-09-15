@@ -34,8 +34,8 @@ router.post("/products", canFinancials, productController.createProduct);
 router.put("/products/:productId", canFinancials, productController.updateProduct);
 router.post(
   "/products/import",
-  upload.single("file"),
   canFinancials,
+  upload.single("file"),
   productController.importProducts,
 );
 
@@ -80,24 +80,24 @@ router.put(
 // Excel Import
 router.post(
   "/:resellerId/import-user-list",
-  upload.single("file"),
   canFinancials,
+  upload.single("file"),
   controller.importChannelData,
 );
 
 // User-product usage bulk import (user-wise, per month)
 router.post(
   "/:resellerId/products/import-usage",
-  upload.single("file"),
   canFinancials,
+  upload.single("file"),
   productController.importUserProductUsage,
 );
 
 // Partner Advances Excel Import
 router.post(
   "/:resellerId/import-partner-advances",
-  upload.single("file"),
   canFinancials,
+  upload.single("file"),
   controller.importPartnerAdvances,
 );
 

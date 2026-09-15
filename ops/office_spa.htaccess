@@ -17,7 +17,7 @@ AddType application/x-httpd-php .php
   Header always set Permissions-Policy "geolocation=(), microphone=(), camera=()"
   Header always set Cross-Origin-Opener-Policy "same-origin"
   # CSP must allow Vite inline scripts + Google Fonts + Font Awesome CDN + images
-  Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com data:; img-src 'self' data: blob: https://speednetkhulna.com https://ui-avatars.com https://quickchart.io https://*.google.com; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com data:; img-src 'self' data: blob: https://speednetkhulna.com https://ui-avatars.com https://*.google.com; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'"
   Header always unset X-Powered-By
   Header unset X-Powered-By
 </IfModule>
