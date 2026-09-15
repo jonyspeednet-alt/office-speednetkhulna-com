@@ -2,7 +2,7 @@ param(
   [string]$Server = $null,
   [int]$Port = ${SSH_PORT},
   [string]$Password = $null,
-  [string]$RemoteRoot = '/home/speeuvmq/office_app',
+  [string]$RemoteRoot = '/home/officemgt/office_app',
   [switch]$SkipNpmInstall,
   [switch]$SkipFrontendBuild,
   [switch]$ForceFrontend,
@@ -45,7 +45,7 @@ if (Test-Path $deployConfigPath) {
 # Fall back to config-loaded password if param was not explicitly passed
 if (-not $Password -and $script:Password) { $Password = $script:Password }
 # Fall back to environment variable if Server is still null
-if (-not $Server -and $env:SSH_HOST) { $Server = "speeuvmq@$($env:SSH_HOST)" }
+if (-not $Server -and $env:SSH_HOST) { $Server = "officemgt@$($env:SSH_HOST)" }
 if (-not $Server) { throw "No SSH server configured. Set SSH_SERVER in deploy.env or pass -Server parameter." }
 
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
@@ -71,7 +71,7 @@ if (Test-Path (Join-Path $portableNode 'node.exe')) {
 $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
 $remoteTmp = "$RemoteRoot/.deploy_tmp"
 $remoteFrontendStage = "$remoteTmp/frontend_stage_$stamp"
-$officeDomainRoot = '/home/speeuvmq/office.speednetkhulna.com'
+$officeDomainRoot = "$RemoteRoot/client/dist"
 $watchdogRemotePath = "$RemoteRoot/scripts/office_health_watchdog.sh"
 $switchRemotePath = "$RemoteRoot/scripts/switch_api_upstream.sh"
 $autoRestartRemotePath = "$RemoteRoot/scripts/auto_restart.sh"
@@ -246,7 +246,7 @@ Write-Host "Remote root: $RemoteRoot"
 Write-Host "Mode: $(if ($DryRun) { 'DRY RUN' } else { 'LIVE DEPLOY' })"
 
 Write-Host '[1/14] Pre-deploy health gate...'
-$preHealth = (Invoke-Remote "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5000/api/health || true").Trim()
+$preHealth = (Invoke-Remote "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5002/api/health || true").Trim()
 if ($preHealth -ne '200') {
   Write-Warning "Pre-deploy gate: current primary backend unhealthy (HTTP $preHealth). Continuing because this deploy is intended to recover the app."
 }
@@ -609,7 +609,7 @@ if ($shouldDeployBrowser) {
 
 Write-Host '[10/14] Wrapper dual-instance rollout (replaces PM2)...'
 Invoke-Remote "rm -f $RemoteRoot/run/*.pid 2>/dev/null || true; pkill -f '[n]ode server/index.js' 2>/dev/null || true; pkill -f '[a]pi_wrapper.sh' 2>/dev/null || true; sleep 2"
-Invoke-Remote "cd $RemoteRoot && (nohup bash scripts/api_wrapper.sh office-api-a </dev/null >/dev/null 2>&1 &) && sleep 1 && (nohup env PORT=5001 bash scripts/api_wrapper.sh office-api-b </dev/null >/dev/null 2>&1 &) && sleep 4"
+Invoke-Remote "cd $RemoteRoot && (nohup bash scripts/api_wrapper.sh office-api-a </dev/null >/dev/null 2>&1 &) && sleep 1 && (nohup env PORT=5003 bash scripts/api_wrapper.sh office-api-b </dev/null >/dev/null 2>&1 &) && sleep 4"
 
 Write-Host '[11/14] Installing failover + watchdog + synthetic monitors...'
 $switchScript = @"
@@ -617,8 +617,8 @@ $switchScript = @"
 set -euo pipefail
 TARGET_PORT="`${1:-}"
 HTACCESS_FILE="$officeDomainRoot/.htaccess"
-if [[ "`$TARGET_PORT" != "5000" && "`$TARGET_PORT" != "5001" ]]; then
-  echo "usage: switch_api_upstream.sh 5000|5001" >&2
+if [[ "`$TARGET_PORT" != "5002" && "`$TARGET_PORT" != "5003" ]]; then
+  echo "usage: switch_api_upstream.sh 5002|5003" >&2
   exit 1
 fi
 if [[ ! -f "`$HTACCESS_FILE" ]]; then
@@ -645,8 +645,8 @@ WEBHOOK_URL="`${MONITOR_WEBHOOK_URL:-}"
 
 export NVM_DIR="`$HOME/.nvm"
 [ -s "`$NVM_DIR/nvm.sh" ] && . "`$NVM_DIR/nvm.sh"
-export HOME="/home/speeuvmq"
-export PATH="/home/speeuvmq/.nvm/versions/node/v24.13.1/bin:/usr/local/bin:/usr/bin:/bin"
+export HOME="/home/officemgt"
+export PATH="/home/officemgt/.nvm/versions/node/v24.13.1/bin:/usr/local/bin:/usr/bin:/bin"
 
 send_alert() {
   local text="`$1"
@@ -684,33 +684,33 @@ ensure_running() {
 }
 
 active_port=`$(grep -Eo '127.0.0.1:500[01]/api/' "`$HTACCESS" 2>/dev/null | head -1 | sed -E 's#.*:(500[01]).*#\1#')
-[ -z "`$active_port" ] && active_port="5000"
-standby_port="5001"
-[ "`$active_port" == "5001" ] && standby_port="5000"
+[ -z "`$active_port" ] && active_port="5002"
+standby_port="5003"
+[ "`$active_port" == "5003" ] && standby_port="5002"
 
 a_ok=0; b_ok=0
-check_port 5000 && a_ok=1
-check_port 5001 && b_ok=1
+check_port 5002 && a_ok=1
+check_port 5003 && b_ok=1
 
 if [ "`$a_ok" -eq 0 ]; then
-  echo "`$(date -Iseconds) port 5000 unhealthy" >> "`$LOG_FILE"
-  ensure_running office-api-a 5000
+  echo "`$(date -Iseconds) port 5002 unhealthy" >> "`$LOG_FILE"
+  ensure_running office-api-a 5002
   sleep 2
-  check_port 5000 && a_ok=1
+  check_port 5002 && a_ok=1
 fi
 if [ "`$b_ok" -eq 0 ]; then
-  echo "`$(date -Iseconds) port 5001 unhealthy" >> "`$LOG_FILE"
-  ensure_running office-api-b 5001
+  echo "`$(date -Iseconds) port 5003 unhealthy" >> "`$LOG_FILE"
+  ensure_running office-api-b 5003
   sleep 2
-  check_port 5001 && b_ok=1
+  check_port 5003 && b_ok=1
 fi
 
-if [ "`$a_ok" -eq 0 ] && [ "`$b_ok" -eq 1 ] && [ "`$active_port" == "5000" ]; then
-  sed -Ei 's#http://127.0.0.1:500[01]/api/#http://127.0.0.1:5001/api/#g' "`$HTACCESS"
-  echo "`$(date -Iseconds) switch upstream 5000 -> 5001" >> "`$LOG_FILE"
-elif [ "`$b_ok" -eq 0 ] && [ "`$a_ok" -eq 1 ] && [ "`$active_port" == "5001" ]; then
-  sed -Ei 's#http://127.0.0.1:500[01]/api/#http://127.0.0.1:5000/api/#g' "`$HTACCESS"
-  echo "`$(date -Iseconds) switch upstream 5001 -> 5000" >> "`$LOG_FILE"
+if [ "`$a_ok" -eq 0 ] && [ "`$b_ok" -eq 1 ] && [ "`$active_port" == "5002" ]; then
+  sed -Ei 's#http://127.0.0.1:500[01]/api/#http://127.0.0.1:5003/api/#g' "`$HTACCESS"
+  echo "`$(date -Iseconds) switch upstream 5002 -> 5003" >> "`$LOG_FILE"
+elif [ "`$b_ok" -eq 0 ] && [ "`$a_ok" -eq 1 ] && [ "`$active_port" == "5003" ]; then
+  sed -Ei 's#http://127.0.0.1:500[01]/api/#http://127.0.0.1:5002/api/#g' "`$HTACCESS"
+  echo "`$(date -Iseconds) switch upstream 5003 -> 5002" >> "`$LOG_FILE"
 elif [ "`$a_ok" -eq 0 ] && [ "`$b_ok" -eq 0 ]; then
   echo "`$(date -Iseconds) both backends unhealthy -> restarted both" >> "`$LOG_FILE"
   send_alert "both backends unhealthy -> restarted both"
@@ -848,13 +848,13 @@ EOF"
 }
 
 Write-Host '[12/14] Post-deploy health gate (dual backend + domain)...'
-$health5000 = (Invoke-Remote "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5000/api/health/ready || true").Trim()
-$health5001 = (Invoke-Remote "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5001/api/health/ready || true").Trim()
+$health5000 = (Invoke-Remote "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5002/api/health/ready || true").Trim()
+$health5001 = (Invoke-Remote "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5003/api/health/ready || true").Trim()
 $healthDomain = (Invoke-Remote "curl -k -s -o /dev/null -w '%{http_code}' https://office.speednetkhulna.com/api/health || true").Trim()
 if ($health5000 -ne '200' -or $health5001 -ne '200' -or $healthDomain -ne '200') {
-  throw "Post-deploy health gate failed. 5000=$health5000 5001=$health5001 domain=$healthDomain"
+  throw "Post-deploy health gate failed. 5002=$health5000 5003=$health5001 domain=$healthDomain"
 }
-$healthPayload = Invoke-Remote "curl -sS -m 12 http://127.0.0.1:5000/api/health"
+$healthPayload = Invoke-Remote "curl -sS -m 12 http://127.0.0.1:5002/api/health"
 if ($healthPayload -notmatch 'Connected') {
   throw "Unexpected DB target after deploy: $healthPayload"
 }
@@ -868,7 +868,7 @@ $incidentCmd = @"
   echo '--- recent restarts ---'
   pm2 jlist | sed -n '1,200p'
   echo '--- 503 samples (domain logs) ---'
-  zgrep -h ' 503 ' /home/speeuvmq/logs/office.speednetkhulna.com-ssl_log-*.gz 2>/dev/null | tail -n 200
+  zgrep -h ' 503 ' /home/officemgt/logs/office.speednetkhulna.com-ssl_log-*.gz 2>/dev/null | tail -n 200
 } > $incidentReportPath
 "@
 Invoke-Remote $incidentCmd

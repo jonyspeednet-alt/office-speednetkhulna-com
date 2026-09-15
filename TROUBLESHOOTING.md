@@ -151,7 +151,7 @@ broken by CRLF line endings (`/usr/bin/env: 'bash\r'` = Windows line endings upl
 1. SSH in (plink, host key pinned — see `secrets/ACCESS_CREDENTIALS.md`)
 2. Run the self-heal script manually:
    ```bash
-   /home/speeuvmq/office_app/scripts/auto_restart.sh
+   /home/officemgt/office_app/scripts/auto_restart.sh
    ```
 3. Verify:
    ```bash
@@ -168,14 +168,14 @@ pm2 resurrect   # restores from ~/.pm2/dump.pm2, then: pm2 save
 ### Verify crontab has the auto-restart entries
 `crontab -l` must contain BOTH:
 ```
-*/5 * * * * /home/speeuvmq/office_app/scripts/auto_restart.sh > /dev/null 2>&1
-@reboot sleep 10 && /home/speeuvmq/office_app/scripts/auto_restart.sh > /dev/null 2>&1
+*/5 * * * * /home/officemgt/office_app/scripts/auto_restart.sh > /dev/null 2>&1
+@reboot sleep 10 && /home/officemgt/office_app/scripts/auto_restart.sh > /dev/null 2>&1
 ```
 
 ### CRLF check for server scripts
 If scripts fail with `'bash\r': No such file or directory`:
 ```bash
-sed -i "s/\r$//" /home/speeuvmq/office_app/scripts/*.sh
+sed -i "s/\r$//" /home/officemgt/office_app/scripts/*.sh
 ```
 `.gitattributes` now forces `*.sh text eol=lf`, so fresh deploys stay LF.
 

@@ -35,13 +35,13 @@ if (Test-Path $deployConfigPath) {
   Write-Warning "No deploy.env found and -Password not provided."
 }
 if (-not $Password -and $script:Password) { $Password = $script:Password }
-if (-not $Server -and $env:SSH_HOST) { $Server = "speeuvmq@$($env:SSH_HOST)" }
+if (-not $Server -and $env:SSH_HOST) { $Server = "officemgt@$($env:SSH_HOST)" }
 if (-not $Server) { throw "No SSH server configured. Set SSH_SERVER in deploy.env or pass -Server parameter." }
 
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $siteDir = Join-Path $root 'speednetkhulna.com'
 $tmpDir = Join-Path $root '.deploy_tmp'
-$remotePublicHtml = '/home/speeuvmq/public_html'
+$remotePublicHtml = '/home/officemgt/public_html'
 $remoteTmp = '/tmp'
 
 $pscp = 'C:\Program Files\PuTTY\pscp.exe'
@@ -196,7 +196,7 @@ if ($Push) {
 
   # Backup on server first
   Write-Host "[1/4] Creating server backup..."
-  Invoke-Remote "cd /home/speeuvmq && tar czf ${remoteTmp}/speednetkhulna_backup_$stamp.tar.gz --exclude='*.bak' --exclude='*.bak_*' --exclude='assets.zip' public_html/ 2>/dev/null || true"
+  Invoke-Remote "cd /home/officemgt && tar czf ${remoteTmp}/speednetkhulna_backup_$stamp.tar.gz --exclude='*.bak' --exclude='*.bak_*' --exclude='assets.zip' public_html/ 2>/dev/null || true"
   Write-Host "      Backup: /tmp/speednetkhulna_backup_$stamp.tar.gz"
 
   # Create local bundle

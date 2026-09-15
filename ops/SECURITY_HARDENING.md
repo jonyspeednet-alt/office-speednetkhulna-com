@@ -73,7 +73,7 @@ Scope: 3 Medium Risks from passive check
    - Keep only SFTP (SSH on ${SSH_PORT}) — change SSH port from 21 to non-standard is already done
 2. **Lock cPanel 2083:**
    - WHM > cPHulk Brute Force Protection -> Enable, set 5 fails / 15 min, block + notify `security@speednetkhulna.com`
-   - WHM > Two-Factor Authentication -> Enforce for `speeuvmq` + all admins
+   - WHM > Two-Factor Authentication -> Enforce for `officemgt` + all admins
    - WHM > Host Access Control -> allow 2083 only from your office IP(s), deny rest (or front with Cloudflare Access)
    - cPanel > Security > IP Blocker / Firewall (CSF) -> close 2083/2082 from public, allow via VPN/bastion only
 3. **LiteSpeed/Apache:**

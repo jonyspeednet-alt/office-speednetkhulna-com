@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -u
 
-APP_ROOT="/home/speeuvmq/office_app"
+APP_ROOT="/home/officemgt/office_app"
 LOG_DIR="$APP_ROOT/logs"
 WATCHDOG_LOG="$LOG_DIR/health_watchdog.log"
 SYN_LOG="$LOG_DIR/synthetic_30s.log"
-PM2_LOG="/home/speeuvmq/.pm2/pm2.log"
+PM2_LOG="/home/officemgt/.pm2/pm2.log"
 ENV_FILE="$APP_ROOT/.monitor.env"
 OUT_LOG="$LOG_DIR/uptime_daily_report.log"
 

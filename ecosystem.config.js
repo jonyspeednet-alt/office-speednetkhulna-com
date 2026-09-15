@@ -34,8 +34,8 @@ module.exports = {
             exp_backoff_restart_delay: 1000,
             kill_timeout: 10000,
             time: true,
-            env: { ...sharedEnv, PORT: '5000' },
-            env_production: { ...sharedEnv, PORT: '5000' },
+            env: { ...sharedEnv, PORT: '5002' },
+            env_production: { ...sharedEnv, PORT: '5002' },
         },
         {
             name: 'office-api-b',
@@ -52,8 +52,8 @@ module.exports = {
             exp_backoff_restart_delay: 1000,
             kill_timeout: 10000,
             time: true,
-            env: { ...sharedEnv, PORT: '5001' },
-            env_production: { ...sharedEnv, PORT: '5001' },
+            env: { ...sharedEnv, PORT: '5003' },
+            env_production: { ...sharedEnv, PORT: '5003' },
         },
     ],
 };

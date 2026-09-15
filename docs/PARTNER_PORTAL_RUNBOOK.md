@@ -27,7 +27,7 @@
 
 ## 2. File map (local repo → server)
 
-Backend (shared app at `/home/speeuvmq/office_app/server`):
+Backend (shared app at `/home/officemgt/office_app/server`):
 
 | Local | Purpose |
 |---|---|
@@ -41,7 +41,7 @@ Backend (shared app at `/home/speeuvmq/office_app/server`):
 | `server/routes/index.js` (edited) | adds `router.use('/partner', …)` |
 | `server/index.js` (edited) | host-based static fallback + `/uploads` static |
 
-Frontend (partner docroot `/home/speeuvmq/partner.speednetkhulna.com`):
+Frontend (partner docroot `/home/officemgt/partner.speednetkhulna.com`):
 
 | Local | Server |
 |---|---|
@@ -50,7 +50,7 @@ Frontend (partner docroot `/home/speeuvmq/partner.speednetkhulna.com`):
 | `ops/proxy.php` | `proxy.php` |
 | `ops/partner_spa.htaccess` | `.htaccess` |
 
-The old PHP files were moved to `/home/speeuvmq/partner.speednetkhulna.com/_old_php/` (kept as
+The old PHP files were moved to `/home/officemgt/partner.speednetkhulna.com/_old_php/` (kept as
 reference; safe to delete once parity is confirmed in production).
 
 Reuse (do NOT reimplement billing): `server/controllers/reseller/{service.js,utils.js,billing.js,
@@ -62,13 +62,13 @@ match the admin view.
 
 ## 3. Access (how)
 
-- **Server:** SSH `speeuvmq@[REDACTED]` port **${SSH_PORT}**. Password → `secrets/ACCESS_CREDENTIALS.md`.
+- **Server:** SSH `officemgt@[REDACTED]` port **${SSH_PORT}**. Password → `secrets/ACCESS_CREDENTIALS.md`.
 - **Tools:** bundled `ops/plink.exe` (SSH) and `ops/pscp.exe` (SCP) — no install needed on Windows.
   OpenSSH `ssh` does NOT work here (the repo `secrets/ssh_key` is an unsupported format; server uses
   password auth).
-- **Host key (not secret):** always pass `-hostkey SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0 -batch`
+- **Host key (not secret):** always pass `-hostkey SHA256:/s0WMjqRbngnyZoelbD+m66omOJGuGxiQYZLV9LJXpU -batch`
   to plink/pscp so they never hang on the interactive "cache host key?" prompt.
-- **App root:** `/home/speeuvmq/office_app` · **Partner docroot:** `/home/speeuvmq/partner.speednetkhulna.com`
+- **App root:** `/home/officemgt/office_app` · **Partner docroot:** `/home/officemgt/partner.speednetkhulna.com`
 
 Exact copy-paste commands (with the password filled in) are in **`secrets/PARTNER_OPS.md`**.
 
@@ -96,7 +96,7 @@ resellers currently have bcrypt passwords.
    (asset filenames are hashed each build — clear the remote `assets/` first, see secrets/PARTNER_OPS.md).
 
 **Backend change** (`server/**`):
-1. pscp the changed files under `/home/speeuvmq/office_app/server/**` (new dirs need `mkdir -p` first;
+1. pscp the changed files under `/home/officemgt/office_app/server/**` (new dirs need `mkdir -p` first;
    note `pscp -r dir/.` is unreliable — upload files individually).
 2. `node --check` each file on the server, and load-test the graph:
    `NODE_ENV=production node -e "require('./routes/index.js'); console.log('OK'); process.exit(0)"`
@@ -142,5 +142,5 @@ process (dev loads a different secret). The exact script is in `secrets/PARTNER_
 ## 8. Rollback
 
 - Backend: `pm2 reload …` after restoring previous `server/**` files (git has history).
-- Frontend: the old PHP site is intact in `/home/speeuvmq/partner.speednetkhulna.com/_old_php/`;
+- Frontend: the old PHP site is intact in `/home/officemgt/partner.speednetkhulna.com/_old_php/`;
   moving those back + removing the SPA `.htaccess`/`index.html` restores the PHP portal.

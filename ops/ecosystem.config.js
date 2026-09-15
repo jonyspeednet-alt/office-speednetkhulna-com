@@ -16,7 +16,7 @@ module.exports = {
       time: true,
       env: {
         NODE_ENV: 'production',
-        PORT: '5000',
+        PORT: '5002',
         STRICT_DB_TARGET: 'true',
         STRICT_DB_CONNECTIVITY_EXIT: 'false',
         FATAL_ON_UNHANDLED: 'false',
@@ -32,7 +32,7 @@ module.exports = {
       },
       env_production: {
         NODE_ENV: 'production',
-        PORT: '5000',
+        PORT: '5002',
         STRICT_DB_TARGET: 'true',
         STRICT_DB_CONNECTIVITY_EXIT: 'false',
         FATAL_ON_UNHANDLED: 'false',
@@ -63,7 +63,7 @@ module.exports = {
       time: true,
       env: {
         NODE_ENV: 'production',
-        PORT: '5001',
+        PORT: '5003',
         STRICT_DB_TARGET: 'true',
         STRICT_DB_CONNECTIVITY_EXIT: 'false',
         FATAL_ON_UNHANDLED: 'false',
@@ -79,7 +79,7 @@ module.exports = {
       },
       env_production: {
         NODE_ENV: 'production',
-        PORT: '5001',
+        PORT: '5003',
         STRICT_DB_TARGET: 'true',
         STRICT_DB_CONNECTIVITY_EXIT: 'false',
         FATAL_ON_UNHANDLED: 'false',
