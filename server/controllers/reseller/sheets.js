@@ -1,4 +1,5 @@
 const pool = require("../../utilities/db");
+const crypto = require("crypto");
 const { fetchCsvSheet } = require("../../services/googleSheetsService");
 const {
     normalizePartnerSheetTab,
@@ -112,7 +113,16 @@ const ingestPartnerSheetWebhook = async (req, res) => {
         }
 
         const token = String(req.headers["x-webhook-token"] || req.body?.token || "").trim();
-        if (!token || token !== GOOGLE_SHEETS_WEBHOOK_TOKEN) {
+
+        // Timing-safe comparison: constant-time even on failure, prevents token oracle.
+        const expectedBuf = Buffer.from(GOOGLE_SHEETS_WEBHOOK_TOKEN);
+        const receivedBuf = Buffer.from(token);
+        const tokenOk =
+          token.length > 0 &&
+          expectedBuf.length === receivedBuf.length &&
+          crypto.timingSafeEqual(expectedBuf, receivedBuf);
+
+        if (!tokenOk) {
             return res.status(401).json({ message: "Invalid webhook token" });
         }
 

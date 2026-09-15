@@ -30,6 +30,17 @@ const upload = multer({
   }
 });
 
+// S6: resolve a stored photo path strictly inside UPLOADS_DIR.
+// Returns the absolute path or null (never throws, never escapes the dir).
+const safePhotoAbsPath = (stored) => {
+  if (!stored) return null;
+  const base = path.basename(String(stored));
+  if (!base || base === '.' || base === '..') return null;
+  const resolved = path.resolve(UPLOADS_DIR, base);
+  if (resolved !== UPLOADS_DIR && !resolved.startsWith(UPLOADS_DIR + path.sep)) return null;
+  return resolved;
+};
+
 const normalizePartnerType = (val) => {
   const v = String(val || '').toLowerCase().trim();
   if (['mac', 'mac_partner'].includes(v)) return 'mac';
@@ -293,8 +304,10 @@ const createOnboarding = async (req, res) => {
       // Also store base64/data URI fallback in form_data if provided, but file is primary
       formData._uploadedPhotoPath = photoPath;
     }
-    // Keep existing photo_path from formData if no new upload
-    if (!photoPath && formData.photo_path) photoPath = String(formData.photo_path);
+    // S6: photo_path is server-controlled only (from req.file). Client-supplied
+    // values are ignored AND stripped from stored JSON so a later
+    // update/delete can never resolve them to an arbitrary filesystem path.
+    if (formData) { delete formData.photo_path; delete formData.photoPath; }
     // Strip large base64 data URI to avoid DB bloat — file path is source of truth when upload exists
     if (formData.partnerPhoto && String(formData.partnerPhoto).startsWith('data:')) {
       if (photoPath) {
@@ -512,11 +525,14 @@ const updateOnboarding = async (req, res) => {
     const longitude = mergedForm.longitude ? parseFloat(mergedForm.longitude) : row.longitude;
 
     let photoPath = row.photo_path;
+    // S6: drop any client-supplied path keys before merge so stored JSON stays clean
+    if (formData) { delete formData.photo_path; delete formData.photoPath; }
+    if (mergedForm) { delete mergedForm.photo_path; delete mergedForm.photoPath; }
     if (req.file) {
-      // remove old file
+      // remove old file (strictly inside the onboarding uploads dir)
       if (photoPath) {
-        const oldFs = path.resolve(__dirname, '../../', photoPath.replace(/^\//,''));
-        try { if (fs.existsSync(oldFs)) fs.unlinkSync(oldFs); } catch(e){}
+        const oldFs = safePhotoAbsPath(photoPath);
+        try { if (oldFs && fs.existsSync(oldFs)) fs.unlinkSync(oldFs); } catch(e){}
       }
       photoPath = `/uploads/partner_onboarding/${req.file.filename}`;
       mergedForm._uploadedPhotoPath = photoPath;
@@ -624,10 +640,10 @@ const deleteOnboarding = async (req, res) => {
     const isSuper = String(req.user?.role || '').toLowerCase().includes('super admin');
     const canManage = req.user?.permissions?.all_access || req.user?.all_access || isSuper;
     if (!isOwner && !canManage) return res.status(403).json({ message: 'Not allowed' });
-    // Delete approvals cascade + photo file
+    // Delete approvals cascade + photo file (S6: confined to uploads dir)
     if (row.photo_path) {
-      const fsPath = path.resolve(__dirname, '../../', String(row.photo_path).replace(/^\//,''));
-      try { if (fs.existsSync(fsPath)) fs.unlinkSync(fsPath); } catch(e){}
+      const fsPath = safePhotoAbsPath(row.photo_path);
+      try { if (fsPath && fs.existsSync(fsPath)) fs.unlinkSync(fsPath); } catch(e){}
     }
     await pool.query('DELETE FROM partner_onboardings WHERE id=$1', [parseInt(id,10)]);
     res.json({ success: true });

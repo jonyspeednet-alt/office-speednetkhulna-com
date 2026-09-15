@@ -1,4 +1,5 @@
 const XLSX = require("xlsx");
+const { openFirstSheet, sanitizeRows } = require("../utilities/xlsxGuard");
 const pool = require("../utilities/db");
 
 const { initChannelPartnerTables } = require("../utilities/channelPartnerInit");
@@ -726,6 +727,20 @@ const generateCommissionInternal = async (resellerId, month) => {
   );
   if (!resellerResult.rows.length) return null;
 
+  // B5: never rewrite a non-draft commission log. This function is called from
+  // payment/init/import paths — a late edit must not silently change a
+  // finalized month's net_commission / total_payable / closing_balance.
+  const existingLog = await pool.query(
+    `SELECT * FROM channel_commission_logs WHERE reseller_id = $1 AND month = $2`,
+    [resellerId, month],
+  );
+  if (existingLog.rows.length > 0 && existingLog.rows[0].status !== "draft") {
+    console.warn(
+      `[commission] generate skipped for reseller ${resellerId} month ${month}: status is '${existingLog.rows[0].status}'`,
+    );
+    return existingLog.rows[0];
+  }
+
   const profitPct = Number(resellerResult.rows[0].profit_share_pct || 0);
 
   const collectionResult = await pool.query(
@@ -1240,10 +1255,14 @@ const importChannelData = async (req, res) => {
       return res.status(400).json({ message: "Month is required" });
     }
 
-    const workbook = XLSX.read(req.file.buffer, { type: "buffer" });
-    const sheetName = workbook.SheetNames[0];
-    const worksheet = workbook.Sheets[sheetName];
-    const rawData = XLSX.utils.sheet_to_json(worksheet);
+    // S14: guarded parse (type check + row cap + proto-key strip)
+    let worksheet;
+    try {
+      ({ worksheet } = openFirstSheet(req.file));
+    } catch (e) {
+      return res.status(e.status || 400).json({ message: e.message });
+    }
+    const rawData = sanitizeRows(XLSX.utils.sheet_to_json(worksheet));
 
     if (rawData.length === 0) {
       return res.status(400).json({ message: "Excel file is empty" });
@@ -1448,10 +1467,14 @@ const importPartnerAdvances = async (req, res) => {
         .json({ message: "Month is required (YYYY-MM format)" });
     }
 
-    const workbook = XLSX.read(req.file.buffer, { type: "buffer" });
-    const sheetName = workbook.SheetNames[0];
-    const worksheet = workbook.Sheets[sheetName];
-    const data = XLSX.utils.sheet_to_json(worksheet);
+    // S14: guarded parse (type check + row cap + proto-key strip)
+    let worksheet;
+    try {
+      ({ worksheet } = openFirstSheet(req.file));
+    } catch (e) {
+      return res.status(e.status || 400).json({ message: e.message });
+    }
+    const data = sanitizeRows(XLSX.utils.sheet_to_json(worksheet));
 
     if (data.length === 0) {
       return res.status(400).json({ message: "Excel file is empty" });
@@ -1723,7 +1746,7 @@ const initiateReconciliation = async (req, res) => {
         total_collected, total_realized, total_deferred,
         gross_commission, partner_advances, net_commission,
         reconciliation_status, initiated_by, snapshot_data
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'draft', $9, $10)
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', $9, $10)
       ON CONFLICT (reseller_id, reconciliation_month)
       DO UPDATE SET
         total_collected = EXCLUDED.total_collected,
@@ -1732,7 +1755,7 @@ const initiateReconciliation = async (req, res) => {
         gross_commission = EXCLUDED.gross_commission,
         partner_advances = EXCLUDED.partner_advances,
         net_commission = EXCLUDED.net_commission,
-        reconciliation_status = 'draft',
+        reconciliation_status = 'pending',
         initiated_by = EXCLUDED.initiated_by,
         snapshot_data = EXCLUDED.snapshot_data,
         updated_at = NOW()
@@ -1813,8 +1836,9 @@ const approveReconciliation = async (req, res) => {
       });
     }
 
-    // Check if pending
-    if (reconciliation.reconciliation_status !== "pending") {
+    // B1: accept legacy 'draft' rows too — initiate used to write 'draft' while
+    // approve required 'pending', which deadlocked the whole workflow.
+    if (!["pending", "draft"].includes(reconciliation.reconciliation_status)) {
       return res.status(400).json({
         success: false,
         error: "Cannot approve",

@@ -147,9 +147,12 @@ const updateReseller = async (req, res) => {
     const newPasswordRaw = String(password || "").trim();
     let newHashedPassword = null;
     if (newPasswordRaw) {
-      newHashedPassword = newPasswordRaw.startsWith("$2b$")
-        ? newPasswordRaw
-        : await bcrypt.hash(newPasswordRaw, 10);
+      // S18: never accept a pre-computed hash as the new password — always hash.
+      // A hash-looking input is rejected so a leaked DB hash can't be replayed.
+      if (/^\$2[aby]\$/.test(newPasswordRaw)) {
+        return res.status(400).json({ message: "Invalid password value" });
+      }
+      newHashedPassword = await bcrypt.hash(newPasswordRaw, 10);
     }
 
     const updateValuesBase = [

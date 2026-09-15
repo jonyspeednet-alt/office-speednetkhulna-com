@@ -9,6 +9,7 @@ const {
   parseAmount,
   getDhakaMonthYm,
   monthInfo,
+  toDateOnlyString,
   LOG_TYPE_EXPR,
 } = require("../reseller/utils");
 const { calculateMonthlyBillBreakdown } = require("../reseller/service");
@@ -190,7 +191,8 @@ const getPreviousDue = async (req, res) => {
 
     const rows = [];
     for (const b of billsRes.rows) {
-      const ym = new Date(b.bill_month).toISOString().slice(0, 7);
+      // B8: see invoiceController — never toISOString() a pg DATE.
+      const ym = toDateOnlyString(b.bill_month).slice(0, 7);
       const paidRes = await pool.query(
         `SELECT COALESCE(SUM(transaction_amount),0) AS total
          FROM billing_logs

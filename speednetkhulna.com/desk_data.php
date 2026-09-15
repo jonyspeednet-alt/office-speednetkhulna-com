@@ -5,18 +5,39 @@
 // ini_set('display_errors', 1);
 
 
-// ১. ডেটাবেস কানেকশন কনফিগারেশন
-$servername = "localhost";
-$username   = "speeuvmq_qr_user";      
-$password   = "Speed@123456789@@"; // <--- শুধু এটি পরিবর্তন করুন
-$dbname     = "speeuvmq_desk_qr_db";
+// ১. ডেটাবেস কানেকশন কনফিগারেশন (S4: no hard-coded creds in docroot)
+// Priority: env vars → config file OUTSIDE docroot → fail with generic message.
+// Server setup: set DESK_DB_USER / DESK_DB_PASS as env, OR create
+//   <docroot-parent>/desk_db_config.php  returning ['user'=>..,'pass'=>..,'name'=>..,'host'=>..]
+$servername = getenv('DESK_DB_HOST') ?: 'localhost';
+$dbname     = getenv('DESK_DB_NAME') ?: 'speeuvmq_desk_qr_db';
+$username   = getenv('DESK_DB_USER') ?: '';
+$password   = getenv('DESK_DB_PASS') ?: '';
+if ($username === '' || $password === '') {
+    $outsideConfig = dirname(__DIR__) . '/desk_db_config.php';
+    if (is_file($outsideConfig)) {
+        $cfg = include $outsideConfig;
+        if (is_array($cfg)) {
+            $servername = $cfg['host'] ?? $servername;
+            $dbname     = $cfg['name'] ?? $dbname;
+            $username   = $cfg['user'] ?? $username;
+            $password   = $cfg['pass'] ?? $password;
+        }
+    }
+}
+if ($username === '' || $password === '') {
+    error_log('desk_data: DB credentials not configured');
+    http_response_code(500);
+    die('সেবাটি সাময়িকভাবে অনুপলব্ধ। পরে আবার চেষ্টা করুন।');
+}
 
-// ডেটাবেস কানেকশন এবং ত্রুটি সামলানো
+// ডেটাবেস কানেকশন এবং ত্রুটি সামলানো (never expose raw DB errors)
 $conn = @new mysqli($servername, $username, $password, $dbname);
 
 if ($conn->connect_error) {
-    // যদি সংযোগ ব্যর্থ হয়, সুস্পষ্ট বার্তা দেখাবে
-    die("---CONNECTION FAILED---. ডেটাবেস ক্রেডেনশিয়াল চেক করুন। Error: " . $conn->connect_error);
+    error_log('desk_data: DB connect failed: ' . $conn->connect_error);
+    http_response_code(500);
+    die('সেবাটি সাময়িকভাবে অনুপলব্ধ। পরে আবার চেষ্টা করুন।');
 }
 
 // ২. URL থেকে desk id নেওয়া এবং ইনপুট যাচাইকরণ
@@ -35,8 +56,10 @@ $sql = "SELECT desk_number, emp_name, designation, email
 $stmt = $conn->prepare($sql);
 
 if (!$stmt) {
+    error_log('desk_data: prepare failed: ' . $conn->error);
     $conn->close();
-    die("কোয়েরি প্রস্তুতিতে সমস্যা হয়েছে: " . $conn->error);
+    http_response_code(500);
+    die('সেবাটি সাময়িকভাবে অনুপলব্ধ। পরে আবার চেষ্টা করুন।');
 }
 
 // ৪. প্যারামিটার যুক্ত করা, এক্সিকিউট এবং রেজাল্ট আনা

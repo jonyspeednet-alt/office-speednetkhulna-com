@@ -2,7 +2,9 @@ const pool = require('./db');
 
 const SMS_API_URL = 'https://smsplus.sslwireless.com/api/v3/send-sms';
 const SID = process.env.SMS_SID || 'SPEEDNET';
-const API_TOKEN = process.env.SMS_API_TOKEN || 'in9zgn15-8adg9k48-wja2sa3p-lcpm6lwz-tydii5fq';
+// Secret must come from env only — never hard-code a fallback (S3).
+// Set SMS_API_TOKEN in secrets/.env / production env. Fail closed if missing.
+const API_TOKEN = (process.env.SMS_API_TOKEN || '').trim();
 
 function normalizeMsisdn(phone) {
   if (!phone) return null;
@@ -18,6 +20,10 @@ function genCsmsId() {
 }
 
 async function sendSms({ msisdn, sms }) {
+  if (!API_TOKEN) {
+    console.error('[SMS] SMS_API_TOKEN is not configured — refusing to send');
+    return { success: false, error: 'SMS gateway not configured', msisdn: msisdn || null };
+  }
   const normalized = normalizeMsisdn(msisdn);
   if (!normalized) throw new Error('Invalid phone number');
   const csms_id = genCsmsId();

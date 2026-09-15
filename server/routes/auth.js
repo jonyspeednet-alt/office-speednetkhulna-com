@@ -14,19 +14,15 @@ const router = express.Router();
 // Uses in-memory store (sufficient for single-instance; PM2 fork shares per-process - still effective)
 // Skip successful logins from counting (only count failed attempts via handler)
 const rateLimit = require("express-rate-limit");
+// S10: key MUST be req.ip (trust proxy already resolves it). Reading the raw
+// X-Forwarded-For header lets an attacker rotate IPs and bypass the limiter
+// while poisoning audit logs. proxy.php now overwrites XFF with REMOTE_ADDR.
 const loginRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 5,
   standardHeaders: true, // RateLimit-* headers
   legacyHeaders: false,
   message: { message: "Too many login attempts. Please try again after 15 minutes." },
-  validate: false, // disable strict keyGenerator validation (we handle X-Forwarded-For ourselves)
-  // Key by X-Forwarded-For (Apache proxy) or IP
-  keyGenerator: (req) => {
-    const fwd = req.headers["x-forwarded-for"];
-    if (typeof fwd === "string" && fwd.length > 0) return fwd.split(",")[0].trim();
-    return req.ip || "unknown";
-  },
 });
 
 router.post("/login", loginRateLimiter, login);

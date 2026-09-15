@@ -118,12 +118,21 @@ const FreeInternetIds = () => {
     setBulkMessage(null);
 
     try {
+      // S14: client-side guardrails (server re-validates; this is just UX).
+      if (file.size > 5 * 1024 * 1024) {
+        setBulkMessage({ type: 'danger', text: 'ফাইলটি অনেক বড় (সর্বোচ্চ ৫ MB)।' });
+        return;
+      }
       const XLSX = await loadXlsx();
       const buffer = await file.arrayBuffer();
       const workbook = XLSX.read(buffer, { type: 'array' });
       const sheetName = workbook.SheetNames[0];
       const sheet = workbook.Sheets[sheetName];
       const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+      if (matrix.length > 5000) {
+        setBulkMessage({ type: 'danger', text: 'অনেক বেশি row (সর্বোচ্চ ৫০০০)।' });
+        return;
+      }
       const headers = Array.isArray(matrix[0]) ? matrix[0] : [];
       const branchMap = new Map(
         branches.map((branch) => [normalizeBranchHeader(branch.name), { code: branch.code, name: branch.name }])

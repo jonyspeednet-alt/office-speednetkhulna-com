@@ -1190,7 +1190,7 @@ const PartnerOnboardingForm = () => {
                 <tr>
                   <td className="po-hdr-left">
                     <img
-                      src="/speednet_logo.png"
+                      src="/speednet_logo.webp?v=20260912"
                       alt="Speed Net"
                       onError={(e) => { e.target.style.display = 'none'; e.target.nextSibling.style.display = 'block'; }}
                       style={{ height: '62px', maxWidth: '100%', objectFit: 'contain', filter: 'brightness(0) invert(1)' }}

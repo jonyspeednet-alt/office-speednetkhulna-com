@@ -23,6 +23,18 @@ class BillingReconciliation {
     try {
       await client.query("BEGIN");
 
+      // B3: never silently unlock an approved month — the legacy upsert below
+      // overwrites reconciliation_status unconditionally.
+      const existing = await client.query(
+        `SELECT id, reconciliation_status FROM billing_reconciliation_logs
+          WHERE reseller_id = $1 AND reconciliation_month = $2
+          FOR UPDATE`,
+        [resellerId, reconciliationPeriod],
+      );
+      if (existing.rows.length > 0 && existing.rows[0].reconciliation_status === 'approved') {
+        throw new Error('Month already reconciled and locked (approved). Re-initiation is not allowed.');
+      }
+
       // Get all active users for this reseller
       const usersResult = await client.query(
         `SELECT COUNT(*) as total_users FROM channel_partner_users
@@ -96,9 +108,11 @@ class BillingReconciliation {
       const expectedCommission = (totalRealized * profitSharePct) / 100;
 
       // Fetch product deduction for this month
+      // B8: never toISOString() a Date (UTC shift under Asia/Dhaka) — use
+      // local calendar fields.
       const monthYm = typeof reconciliationPeriod === 'string'
         ? reconciliationPeriod.slice(0, 7)
-        : reconciliationPeriod.toISOString().slice(0, 7);
+        : `${reconciliationPeriod.getFullYear()}-${String(reconciliationPeriod.getMonth() + 1).padStart(2, '0')}`;
       const productDeduction = (await getProductDeductionForMonth(resellerId, monthYm)) || 0;
 
       // Create or update reconciliation log using the active Phase 4 schema.
@@ -227,6 +241,15 @@ class BillingReconciliation {
       }
 
       const log = logResult.rows[0];
+
+      // B3: status guard — no re-approving approved/rejected rows (which would
+      // re-run the advance UPDATE below a second time).
+      if (log.reconciliation_status === 'approved') {
+        throw new Error('Reconciliation is already approved.');
+      }
+      if (!['pending', 'draft'].includes(log.reconciliation_status)) {
+        throw new Error(`Only pending reconciliations can be approved (current: ${log.reconciliation_status}).`);
+      }
 
       const reconciliationMonth = log.reconciliation_month;
 

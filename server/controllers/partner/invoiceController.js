@@ -2,7 +2,7 @@
 // Replaces payment_history.php and view_invoice.php (data side only; the
 // print/PNG rendering happens client-side in the React SPA).
 const pool = require("../../utilities/db");
-const { parseAmount } = require("../reseller/utils");
+const { parseAmount, toDateOnlyString } = require("../reseller/utils");
 
 const round2 = (n) => Math.round(Number(n || 0) * 100) / 100;
 
@@ -55,7 +55,9 @@ const getInvoice = async (req, res) => {
     }
     if (!Array.isArray(items)) items = [];
 
-    const ym = new Date(bill.bill_month).toISOString().slice(0, 7);
+    // B8: pg DATE arrives as a local-midnight Date — toISOString() would shift
+    // it a day back under Asia/Dhaka. Slice the calendar date instead.
+    const ym = toDateOnlyString(bill.bill_month).slice(0, 7);
     const paidRes = await pool.query(
       `SELECT COALESCE(SUM(transaction_amount),0) AS total
        FROM billing_logs

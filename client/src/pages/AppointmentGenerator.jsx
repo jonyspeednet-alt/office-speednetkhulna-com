@@ -664,7 +664,7 @@ const AppointmentGenerator = () => {
             <tbody>
               <tr>
                 <td className="hdr-left" style={{ verticalAlign: 'middle', textAlign: 'center', width: '22%' }}>
-                  <img src="/speednet_logo.png" alt="Speed Net" onError={(e) => { e.target.style.display = 'none'; e.target.nextSibling.style.display = 'block'; }} style={{ height: '70px', maxWidth: '100%', objectFit: 'contain', background: 'transparent', filter: 'brightness(0) invert(1)' }} />
+                  <img src="/speednet_logo.webp?v=20260912" alt="Speed Net" onError={(e) => { e.target.style.display = 'none'; e.target.nextSibling.style.display = 'block'; }} style={{ height: '70px', maxWidth: '100%', objectFit: 'contain', background: 'transparent', filter: 'brightness(0) invert(1)' }} />
                   <div style={{ display: 'none', color: '#fff', fontWeight: 800, fontSize: '15px', lineHeight: 1.2 }}>
                     Speed Net<br/><span style={{ fontSize: '10px', fontWeight: 600, opacity: 0.85 }}>Khulna</span>
                   </div>
@@ -903,7 +903,7 @@ const AppointmentGenerator = () => {
               <div className="sig-line"></div>
               <small className="text-muted d-block mt-1">Authorized Signatory</small>
               <small className="text-muted d-block mt-1">
-                <img src="/speednet_logo.png" alt="Speed Net" style={{ height: '35px', objectFit: 'contain', filter: 'brightness(0) invert(1)', background: 'transparent' }} />
+                <img src="/speednet_logo.webp?v=20260912" alt="Speed Net" style={{ height: '35px', objectFit: 'contain', filter: 'brightness(0) invert(1)', background: 'transparent' }} />
               </small>
             </div>
             <div className="sig-box">
@@ -934,7 +934,7 @@ const AppointmentGenerator = () => {
 
           <div className="footer">
               <span>
-                <img src="/speednet_logo.png" alt="Speed Net" style={{ height: '28px', objectFit: 'contain', verticalAlign: 'middle', filter: 'brightness(0) invert(1)', background: 'transparent' }} />
+                <img src="/speednet_logo.webp?v=20260912" alt="Speed Net" style={{ height: '28px', objectFit: 'contain', verticalAlign: 'middle', filter: 'brightness(0) invert(1)', background: 'transparent' }} />
               </span>
               <span>info@speednetkhulna.com | www.speednetkhulna.com</span>
             <span>HR-APPT v2.0</span>

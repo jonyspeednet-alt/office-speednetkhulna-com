@@ -570,7 +570,7 @@ const TerminationGenerator = () => {
             <tbody>
               <tr>
                 <td className="hdr-left" style={{ verticalAlign: 'middle', textAlign: 'center', width: '22%' }}>
-                  <img src="/speednet_logo.png" alt="Speed Net" onError={(e) => { e.target.style.display = 'none'; e.target.nextSibling.style.display = 'block'; }} style={{ height: '70px', maxWidth: '100%', objectFit: 'contain', background: 'transparent', filter: 'brightness(0) invert(1)' }} />
+                  <img src="/speednet_logo.webp?v=20260912" alt="Speed Net" onError={(e) => { e.target.style.display = 'none'; e.target.nextSibling.style.display = 'block'; }} style={{ height: '70px', maxWidth: '100%', objectFit: 'contain', background: 'transparent', filter: 'brightness(0) invert(1)' }} />
                   <div style={{ display: 'none', color: '#fff', fontWeight: 800, fontSize: '15px', lineHeight: 1.2 }}>
                     Speed Net<br/><span style={{ fontSize: '10px', fontWeight: 600, opacity: 0.85 }}>Khulna</span>
                   </div>
@@ -728,7 +728,7 @@ const TerminationGenerator = () => {
               <div className="sig-line"></div>
               <small className="text-muted d-block mt-1" style={{ fontSize: '9.5pt' }}>Authorized Signatory &amp; Company Seal</small>
               <small className="text-muted d-block" style={{ fontSize: '9.5pt' }}>
-                <img src="/speednet_logo.png" alt="Speed Net" style={{ height: '35px', objectFit: 'contain', filter: 'brightness(0) invert(1)', background: 'transparent' }} />
+                <img src="/speednet_logo.webp?v=20260912" alt="Speed Net" style={{ height: '35px', objectFit: 'contain', filter: 'brightness(0) invert(1)', background: 'transparent' }} />
               </small>
             </div>
             <div className="sig-box">
@@ -783,7 +783,7 @@ const TerminationGenerator = () => {
           {/* Footer */}
           <div className="footer">
             <span>
-              <img src="/speednet_logo.png" alt="Speed Net" style={{ height: '28px', objectFit: 'contain', verticalAlign: 'middle', filter: 'brightness(0) invert(1)', background: 'transparent' }} />
+              <img src="/speednet_logo.webp?v=20260912" alt="Speed Net" style={{ height: '28px', objectFit: 'contain', verticalAlign: 'middle', filter: 'brightness(0) invert(1)', background: 'transparent' }} />
             </span>
             <span>Speed Net | 83/3 গগন বাবু রোড, খুলনা | info@speednetkhulna.com</span>
             <span>SN-HR-TERM-v1.0</span>

@@ -43,8 +43,9 @@ const login = async (req, res) => {
       [username],
     );
     const reseller = result.rows[0];
+    // Generic message — must not reveal whether the username exists (S7)
     if (!reseller) {
-      return res.status(401).json({ message: "ভুল ইউজারনেম!" });
+      return res.status(401).json({ message: "ইউজারনেম বা পাসওয়ার্ড ভুল!" });
     }
 
     const stored = String(reseller.password ?? "").trim();
@@ -59,7 +60,8 @@ const login = async (req, res) => {
     }
 
     // Legacy plaintext fallback → auto-upgrade to bcrypt.
-    if (!isMatch && stored !== "" && stored === password) {
+    // Only for non-hash rows: otherwise the hash string itself would authenticate (S18).
+    if (!isMatch && stored !== "" && !BCRYPT_RE.test(stored) && stored === password) {
       isMatch = true;
       try {
         const newHash = await bcrypt.hash(password, 10);
@@ -73,7 +75,7 @@ const login = async (req, res) => {
     }
 
     if (!isMatch) {
-      return res.status(401).json({ message: "ভুল পাসওয়ার্ড!" });
+      return res.status(401).json({ message: "ইউজারনেম বা পাসওয়ার্ড ভুল!" });
     }
 
     if (String(reseller.status || "").toLowerCase() !== "active") {

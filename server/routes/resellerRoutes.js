@@ -1,11 +1,22 @@
 const express = require('express');
+const rateLimit = require('express-rate-limit');
 const authMiddleware = require('../middleware/auth');
 const controller = require('../controllers/resellerController');
 const { requirePermission, requireAnyPermission } = require('../middleware/checkPermission');
 
 const router = express.Router();
 
-router.post('/partner-sheets/webhook', controller.ingestPartnerSheetWebhook);
+// Partner-sheets webhook: token-based sync endpoint (public, no session).
+// Rate-limit it so a leaked/guessed token cannot hammer the DB upsert.
+const webhookLimiter = rateLimit({
+  windowMs: 60 * 1000, // 1 minute
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: "Too many webhook requests. Try again later." },
+});
+
+router.post('/partner-sheets/webhook', webhookLimiter, controller.ingestPartnerSheetWebhook);
 router.use(authMiddleware);
 
 router.get('/resellers', requireAnyPermission(['reseller.list', 'reseller.tasks.manage']), controller.listResellers);

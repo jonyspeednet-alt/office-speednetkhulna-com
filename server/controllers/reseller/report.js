@@ -36,7 +36,7 @@ const getDetailedMonthlyReport = async (req, res) => {
         const previousSummary = await pool.query(
             `SELECT
                 COALESCE((SELECT previous_due FROM monthly_bills WHERE reseller_id = $1 AND bill_month < $2::date ORDER BY bill_month ASC LIMIT 1), 0) AS first_prev_due,
-                COALESCE(SUM(amount + COALESCE(adjustment, 0)), 0) AS total_billed,
+                COALESCE((SELECT SUM(amount + COALESCE(adjustment, 0)) FROM monthly_bills WHERE reseller_id = $1 AND bill_month < $2::date), 0) AS total_billed,
                 (SELECT COALESCE(SUM(transaction_amount), 0) FROM billing_logs WHERE reseller_id = $1 AND effective_date < $2::date AND log_type IN ('payment', 'discount')) AS total_paid,
                 (SELECT COALESCE(SUM(transaction_amount), 0) FROM billing_logs WHERE reseller_id = $1 AND effective_date < $2::date AND log_type IN ('product', 'product_charge', 'charge')) AS total_product`,
             [resellerId, startDate]
