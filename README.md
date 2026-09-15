@@ -24,7 +24,7 @@ npm run dev
 ### For Production
 ```bash
 # SSH to server
-ssh -p ${SSH_PORT} speeuvmq@[REDACTED]
+ssh -p ${SSH_PORT} officemgt@[REDACTED]
 
 # Check status
 pm2 status

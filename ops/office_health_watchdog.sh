@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 set -u
-APP_ROOT="/home/speeuvmq/office_app"
+APP_ROOT="/home/officemgt/office_app"
 WRAPPER="$APP_ROOT/scripts/api_wrapper.sh"
 LOG_FILE="$APP_ROOT/logs/health_watchdog.log"
-HTACCESS="/home/speeuvmq/office.speednetkhulna.com/.htaccess"
 ENV_FILE="$APP_ROOT/.monitor.env"
 ALERT_STATE_FILE="$APP_ROOT/logs/watchdog_alert_state.txt"
 mkdir -p "$APP_ROOT/logs"
@@ -13,8 +12,8 @@ WEBHOOK_URL="${MONITOR_WEBHOOK_URL:-}"
 
 export NVM_DIR="$HOME/.nvm"
 [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
-export HOME="/home/speeuvmq"
-export PATH="/home/speeuvmq/.nvm/versions/node/v24.13.1/bin:/usr/local/bin:/usr/bin:/bin"
+export HOME="/home/officemgt"
+export PATH="/home/officemgt/.nvm/versions/node/v24.13.1/bin:/usr/local/bin:/usr/bin:/bin"
 
 send_alert() {
   local text="$1"
@@ -51,35 +50,35 @@ ensure_running() {
   send_alert "started $name on port $port"
 }
 
-active_port=$(grep -Eo '127.0.0.1:500[01]/api/' "$HTACCESS" 2>/dev/null | head -1 | sed -E 's#.*:(500[01]).*#\1#')
-[ -z "$active_port" ] && active_port="5000"
-standby_port="5001"
-[ "$active_port" == "5001" ] && standby_port="5000"
+active_port="5002"
+standby_port="5003"
+[ "$active_port" == "5003" ] && standby_port="5002"
 
 a_ok=0; b_ok=0
-check_port 5000 && a_ok=1
-check_port 5001 && b_ok=1
+check_port 5002 && a_ok=1
+check_port 5003 && b_ok=1
 
 if [ "$a_ok" -eq 0 ]; then
-  echo "$(date -Iseconds) port 5000 unhealthy" >> "$LOG_FILE"
-  ensure_running office-api-a 5000
+  echo "$(date -Iseconds) port 5002 unhealthy" >> "$LOG_FILE"
+  ensure_running office-api-a 5002
   sleep 2
-  check_port 5000 && a_ok=1
+  check_port 5002 && a_ok=1
 fi
 if [ "$b_ok" -eq 0 ]; then
-  echo "$(date -Iseconds) port 5001 unhealthy" >> "$LOG_FILE"
-  ensure_running office-api-b 5001
+  echo "$(date -Iseconds) port 5003 unhealthy" >> "$LOG_FILE"
+  ensure_running office-api-b 5003
   sleep 2
-  check_port 5001 && b_ok=1
+  check_port 5003 && b_ok=1
 fi
 
-if [ "$a_ok" -eq 0 ] && [ "$b_ok" -eq 1 ] && [ "$active_port" == "5000" ]; then
-  sed -Ei 's#http://127.0.0.1:500[01]/api/#http://127.0.0.1:5001/api/#g' "$HTACCESS"
-  echo "$(date -Iseconds) switch upstream 5000 -> 5001" >> "$LOG_FILE"
-elif [ "$b_ok" -eq 0 ] && [ "$a_ok" -eq 1 ] && [ "$active_port" == "5001" ]; then
-  sed -Ei 's#http://127.0.0.1:500[01]/api/#http://127.0.0.1:5000/api/#g' "$HTACCESS"
-  echo "$(date -Iseconds) switch upstream 5001 -> 5000" >> "$LOG_FILE"
+if [ "$a_ok" -eq 0 ] && [ "$b_ok" -eq 1 ] && [ "$active_port" == "5002" ]; then
+  pm2 restart office-api-a >/dev/null 2>&1 || true
+  echo "$(date -Iseconds) restart office-api-a (5002)" >> "$LOG_FILE"
+elif [ "$b_ok" -eq 0 ] && [ "$a_ok" -eq 1 ] && [ "$active_port" == "5003" ]; then
+  pm2 restart office-api-b >/dev/null 2>&1 || true
+  echo "$(date -Iseconds) restart office-api-b (5003)" >> "$LOG_FILE"
 elif [ "$a_ok" -eq 0 ] && [ "$b_ok" -eq 0 ]; then
   echo "$(date -Iseconds) both backends unhealthy -> restarted both" >> "$LOG_FILE"
   send_alert "both backends unhealthy -> restarted both"
 fi
+pm2 save >/dev/null 2>&1 || true

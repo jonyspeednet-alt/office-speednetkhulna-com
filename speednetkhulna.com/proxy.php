@@ -1,5 +1,5 @@
 // Simple PHP proxy for API requests to Node.js backend
-// Place this in the web root (e.g., /home/speeuvmq/office.speednetkhulna.com/proxy.php)
+// Place this in the web root (e.g., /home/officemgt/office_app/client/dist/proxy.php)
 
 error_reporting(E_ALL);
 ini_set('display_errors', 1);

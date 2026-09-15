@@ -5,10 +5,10 @@
 ### plink (PuTTY) — Primary Remote Execution
 ```powershell
 # plink path (C:\Program Files\PuTTY\plink.exe)
-& "C:\Program Files\PuTTY\plink.exe" -batch -ssh -P ${SSH_PORT} -pw "${SSH_PASS}" -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" ${SSH_USER}@${PROD_IP} "COMMAND"
+& "C:\Program Files\PuTTY\plink.exe" -batch -ssh -P ${SSH_PORT} -pw "${SSH_PASS}" -hostkey "ssh-ed25519 255 SHA256:/s0WMjqRbngnyZoelbD+m66omOJGuGxiQYZLV9LJXpU" ${SSH_USER}@${PROD_IP} "COMMAND"
 
 # Alternative: plink via Git Bash path
-/c/Program\ Files/PuTTY/plink -batch -ssh -P ${SSH_PORT} -pw "${SSH_PASS}" -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" ${SSH_USER}@${PROD_IP} "COMMAND"
+/c/Program\ Files/PuTTY/plink -batch -ssh -P ${SSH_PORT} -pw "${SSH_PASS}" -hostkey "ssh-ed25519 255 SHA256:/s0WMjqRbngnyZoelbD+m66omOJGuGxiQYZLV9LJXpU" ${SSH_USER}@${PROD_IP} "COMMAND"
 ```
 
 ### SSH with Key
@@ -26,13 +26,13 @@ ssh -p ${SSH_PORT} -i secrets/ssh_key ${SSH_USER}@${PROD_IP} "COMMAND"
 
 ### PostgreSQL via plink (remote)
 ```powershell
-& "C:\Program Files\PuTTY\plink.exe" -batch -ssh -P ${SSH_PORT} -pw "${SSH_PASS}" -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" ${SSH_USER}@${PROD_IP} "PGPASSWORD='${DB_PASS}' psql -h localhost -U ${DB_USER} -d ${DB_NAME} -c \"SQL\""
+& "C:\Program Files\PuTTY\plink.exe" -batch -ssh -P ${SSH_PORT} -pw "${SSH_PASS}" -hostkey "ssh-ed25519 255 SHA256:/s0WMjqRbngnyZoelbD+m66omOJGuGxiQYZLV9LJXpU" ${SSH_USER}@${PROD_IP} "PGPASSWORD='${DB_PASS}' psql -h localhost -U ${DB_USER} -d ${DB_NAME} -c \"SQL\""
 ```
 
 ### PostgreSQL via tunnel (local)
 ```powershell
 # Tunnel on port 5433 (via plink)
-& "C:\Program Files\PuTTY\plink.exe" -batch -ssh -P ${SSH_PORT} -pw "${SSH_PASS}" -hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0" -L 5433:localhost:5432 ${SSH_USER}@${PROD_IP} -N
+& "C:\Program Files\PuTTY\plink.exe" -batch -ssh -P ${SSH_PORT} -pw "${SSH_PASS}" -hostkey "ssh-ed25519 255 SHA256:/s0WMjqRbngnyZoelbD+m66omOJGuGxiQYZLV9LJXpU" -L 5433:localhost:5432 ${SSH_USER}@${PROD_IP} -N
 
 # Then connect locally
 psql -h 127.0.0.1 -p 5433 -U ${DB_USER} -d ${DB_NAME}
@@ -251,7 +251,7 @@ router.get('/', auth, requirePermission('p_reseller_list'), handler);
 - Rolling reload in deploy should prevent this (sequential restart)
 
 ### plink hangs
-- Missing host key → add `-hostkey "ssh-ed25519 255 SHA256:/sbt3HuY0mLj/N5SX1x/BGX2j8xvTiZuiwHOkZXUZc0"`
+- Missing host key → add `-hostkey "ssh-ed25519 255 SHA256:/s0WMjqRbngnyZoelbD+m66omOJGuGxiQYZLV9LJXpU"`
 - Interactive prompt → ensure `-batch` flag is present
 
 ### Local tunnel won't connect
