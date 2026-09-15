@@ -48,7 +48,7 @@ jobs:
 
       - name: Validate server syntax
         working-directory: server
-        run: node --check index.js && node --check config/db.js && echo "server syntax OK"
+        run: node --check index.js && node --check utilities/db.js && echo "server syntax OK"
 
       - name: Install client dependencies
         working-directory: client
