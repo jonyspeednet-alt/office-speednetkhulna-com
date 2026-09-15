@@ -12,18 +12,34 @@
 
 header('Content-Type: application/json');
 
-$secret   = 'd3pl0y_s3cr3t_sp33t_sp33dn3t_2026';
-$token    = $_SERVER['HTTP_X_DEPLOY_TOKEN'] ?? $_POST['token'] ?? $_GET['token'] ?? '';
-$method   = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+// ── Secret: env or file OUTSIDE docroot — never hard-code (S5).
+// Set DEPLOY_WEBHOOK_SECRET as env, or write it to
+//   /home/speeuvmq/.deploy_webhook_secret  (chmod 600, no newline needed)
+$secret = getenv('DEPLOY_WEBHOOK_SECRET') ?: '';
+if ($secret === '') {
+    $secretFile = '/home/speeuvmq/.deploy_webhook_secret';
+    if (is_file($secretFile)) {
+        $secret = trim(@file_get_contents($secretFile) ?: '');
+    }
+}
+if ($secret === '') {
+    error_log('deploy_webhook: secret not configured');
+    http_response_code(500);
+    echo json_encode(['ok' => false, 'error' => 'Webhook not configured']);
+    exit;
+}
 
-// ── Security ──────────────────────────────────────────────
-if ($method !== 'POST' && $method !== 'GET') {
+// POST + header only (S5): token in query string lands in access logs,
+// so $_GET/$_POST are deliberately NOT accepted.
+$method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+if ($method !== 'POST') {
     http_response_code(405);
     echo json_encode(['ok' => false, 'error' => 'Method not allowed']);
     exit;
 }
+$token = $_SERVER['HTTP_X_DEPLOY_TOKEN'] ?? '';
 
-if (!hash_equals($secret, $token)) {
+if ($token === '' || strlen($token) !== strlen($secret) || !hash_equals($secret, $token)) {
     http_response_code(401);
     echo json_encode(['ok' => false, 'error' => 'Invalid token']);
     exit;
@@ -106,17 +122,12 @@ file_put_contents($logFile, $logEntry . $logOutput . "\n---\n", FILE_APPEND);
 
 $healthOk = strpos($logOutput, 'HEALTH_OK') !== false;
 
+// Never echo command output to the HTTP response (S5) — full log stays
+// server-side in $logFile for the owner to inspect via SSH.
 if ($returnCode === 0 && $healthOk) {
     http_response_code(200);
-    echo json_encode([
-        'ok'     => true,
-        'output' => array_slice($output, -10),
-    ]);
+    echo json_encode(['ok' => true]);
 } else {
     http_response_code(500);
-    echo json_encode([
-        'ok'         => false,
-        'returnCode' => $returnCode,
-        'output'     => array_slice($output, -20),
-    ]);
+    echo json_encode(['ok' => false, 'error' => 'Deploy failed — see server log']);
 }

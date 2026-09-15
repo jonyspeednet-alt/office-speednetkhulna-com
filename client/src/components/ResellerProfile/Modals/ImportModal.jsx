@@ -38,6 +38,13 @@ const ImportModal = ({
       return;
     }
 
+    // S14: client-side guardrails — 5 MB / 5000 rows, proto-key strip.
+    // (Server re-validates everything in xlsxGuard.js; this is just UX.)
+    if (importFile.size > 5 * 1024 * 1024) {
+      setParsedRows([]);
+      setParseError("ফাইলটি অনেক বড় (সর্বোচ্চ ৫ MB)।");
+      return;
+    }
     const reader = new FileReader();
     reader.onload = (evt) => {
       try {
@@ -50,6 +57,23 @@ const ImportModal = ({
         if (data.length === 0) {
           setParseError("ফাইলটিতে কোনো ডাটা পাওয়া যায়নি।");
           return;
+        }
+        if (data.length > 5000) {
+          setParsedRows([]);
+          setParseError("অনেক বেশি row (সর্বোচ্চ ৫০০০)। ফাইল ছোট করে আবার দিন।");
+          return;
+        }
+        // Rebuild rows with a null prototype so hostile keys
+        // (__proto__/constructor/prototype) can never pollute anything.
+        for (let i = 0; i < data.length; i++) {
+          const row = data[i];
+          if (!row || typeof row !== "object") continue;
+          const clean = {};
+          for (const k of Object.keys(row)) {
+            if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+            clean[k] = row[k];
+          }
+          data[i] = clean;
         }
 
         // Count occurrences of each Customer Name to detect duplicates

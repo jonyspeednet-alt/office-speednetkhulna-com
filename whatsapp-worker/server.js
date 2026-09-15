@@ -1,4 +1,5 @@
 const express = require('express');
+const crypto = require('crypto');
 const bodyParser = require('body-parser');
 const cors = require('cors');
 const compression = require('compression');
@@ -28,6 +29,24 @@ const {
 const app = express();
 const PORT = Number(process.env.PORT || 4010);
 const apiKey = String(process.env.WHATSAPP_WORKER_API_KEY || '').trim();
+// S8: never silently run without auth. In production refuse to boot;
+// in dev fail closed per-request with a loud error.
+if (!apiKey) {
+  console.error('[Worker] FATAL: WHATSAPP_WORKER_API_KEY is not set — API auth would be disabled');
+  if (String(process.env.NODE_ENV || '').toLowerCase() === 'production') process.exit(1);
+}
+// S8: bind loopback by default; set WORKER_HOST=0.0.0.0 only if the worker
+// must accept remote connections (then firewall it to the portal IP).
+const HOST = String(process.env.WORKER_HOST || '127.0.0.1').trim() || '127.0.0.1';
+// Constant-time comparison on fixed-length digests (avoids length oracle)
+const apiKeyDigest = apiKey ? crypto.createHash('sha256').update(apiKey, 'utf8').digest() : null;
+const keysEqual = (incoming) => {
+  if (!apiKeyDigest) return false;
+  try {
+    const d = crypto.createHash('sha256').update(String(incoming || ''), 'utf8').digest();
+    return d.length === apiKeyDigest.length && crypto.timingSafeEqual(d, apiKeyDigest);
+  } catch { return false; }
+};
 const mainPortalBaseUrl = String(process.env.MAIN_PORTAL_BASE_URL || 'https://office.speednetkhulna.com').trim().replace(/\/+$/, '');
 const workerName = String(process.env.WHATSAPP_WORKER_NAME || 'office_whatsapp_worker').trim();
 let pollBusy = false;
@@ -59,7 +78,8 @@ const allowedWorkerOrigins = [
 app.use(cors({
   origin: (origin, callback) => {
     if (!origin) return callback(null, true);
-    if (allowedWorkerOrigins.some(o => origin === o || origin.startsWith(o))) {
+    // I8: exact match only — startsWith would accept office...attacker.tld
+    if (allowedWorkerOrigins.some(o => origin === o)) {
       return callback(null, true);
     }
     console.error(`[Worker] CORS blocked for origin: ${origin}`);
@@ -197,9 +217,12 @@ const pollNextJob = async () => {
 };
 
 const requireApiKey = (req, res, next) => {
-  if (!apiKey) return next();
+  // S8: fail closed — a missing server key must deny, never allow.
+  if (!apiKey) {
+    return res.status(503).json({ message: 'Worker auth not configured' });
+  }
   const incoming = String(req.headers['x-worker-api-key'] || '').trim();
-  if (incoming !== apiKey) {
+  if (!incoming || !keysEqual(incoming)) {
     return res.status(401).json({ message: 'Unauthorized worker request' });
   }
   return next();
@@ -296,8 +319,8 @@ app.use((req, res) => {
   res.status(404).json({ error: 'Not Found', path: req.path });
 });
 
-app.listen(PORT, '0.0.0.0', async () => {
-  console.log(`[Worker] WhatsApp worker listening on http://0.0.0.0:${PORT}`);
+app.listen(PORT, HOST, async () => {
+  console.log(`[Worker] WhatsApp worker listening on http://${HOST}:${PORT}`);
   if (String(process.env.WHATSAPP_GROUP_NOTIFICATIONS_ENABLED || 'false').toLowerCase() === 'true') {
     launchClientInBackground({ headless: true });
   }

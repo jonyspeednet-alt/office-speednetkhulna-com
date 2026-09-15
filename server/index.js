@@ -263,9 +263,20 @@ server.keepAliveTimeout = serverKeepAliveTimeoutMs;
 server.headersTimeout = serverHeadersTimeoutMs;
 if ('requestTimeout' in server) server.requestTimeout = serverRequestTimeoutMs;
 
+// B21: one LocalAuth dir must be owned by ONE process. office-api-a (:5000) is
+// the primary — instance B (:5001) must not launch a second Chromium on the
+// same session (profile corruption + 2× memory against the 512 MB cap).
+// Override explicitly with WHATSAPP_LOCAL_PRIMARY=true when needed.
+const whatsappLocalPrimary =
+  String(process.env.WHATSAPP_LOCAL_PRIMARY || '').toLowerCase() === 'true' ||
+  String(process.env.PORT || '5000') === '5000';
 if (String(process.env.WHATSAPP_GROUP_NOTIFICATIONS_ENABLED || 'false').toLowerCase() === 'true') {
-    console.log('[WhatsApp] Auto-init enabled. Starting approval notification client...');
-    ensureWhatsAppClient().catch((err) => console.error('[WhatsApp] Startup init failed:', err.message));
+    if (!whatsappLocalPrimary) {
+      console.log('[WhatsApp] Auto-init skipped: not the primary instance (PORT 5000).');
+    } else {
+      console.log('[WhatsApp] Auto-init enabled. Starting approval notification client...');
+      ensureWhatsAppClient().catch((err) => console.error('[WhatsApp] Startup init failed:', err.message));
+    }
 }
 
 // ── Graceful Shutdown ─────────────────────────────────────

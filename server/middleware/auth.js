@@ -6,6 +6,7 @@ const {
   getDefaultRolePermissions,
   getEffectivePermissions,
 } = require("../utilities/permissionRegistry");
+const { requestLogEnabled } = require("../config/env");
 const RETRYABLE_DB_CODES = new Set([
   "ECONNRESET",
   "ECONNREFUSED",
@@ -18,6 +19,13 @@ const AUTH_CACHE_TTL_MS = Math.max(
 );
 const AUTH_CACHE_MAX_SIZE = 1000; // max cached users to prevent memory leak
 const authUserCache = new Map();
+// P1: hot-path freshness window for the cache-first shortcut below. Short on
+// purpose — permission/role/status changes propagate within this window.
+// Degraded-mode fallback still uses the longer AUTH_CACHE_TTL_MS.
+const AUTH_HOT_CACHE_TTL_MS = Math.max(
+  10000,
+  Number(process.env.AUTH_HOT_CACHE_TTL_MS || 60 * 1000),
+);
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -59,6 +67,7 @@ const cacheAuthUser = (userId, user) => {
   }
   authUserCache.set(String(userId), {
     user,
+    cachedAt: Date.now(),
     expiresAt: Date.now() + AUTH_CACHE_TTL_MS,
   });
 };
@@ -163,6 +172,23 @@ const authMiddleware = async (req, res, next) => {
 
     decoded = jwt.verify(token, authSecret);
 
+    // P1: cache-first hot path — skip both DB round-trips when we verified
+    // this user moments ago AND the token_version still matches (password
+    // changes bump it, which forces a DB refetch here).
+    const hotEntry = authUserCache.get(String(decoded?.id || ""));
+    if (
+      hotEntry &&
+      hotEntry.user &&
+      Date.now() - Number(hotEntry.cachedAt || 0) < AUTH_HOT_CACHE_TTL_MS &&
+      Date.now() < Number(hotEntry.expiresAt || 0) &&
+      hotEntry.user.token_version !== undefined &&
+      decoded.token_version !== undefined &&
+      hotEntry.user.token_version === decoded.token_version
+    ) {
+      req.user = hotEntry.user;
+      return next();
+    }
+
     // 3. Fetch User + Role, then resolve effective permissions via the
     // single shared source of truth (RBAC v2 view + legacy fallback for
     // users without a role_id). See permissionRegistry.getEffectivePermissions.
@@ -199,9 +225,14 @@ const authMiddleware = async (req, res, next) => {
     // 4. Attach to request
     req.user = buildUserFromDb(userData, permissions, isSuperAdmin);
     cacheAuthUser(req.user.id, req.user);
-    console.log(
-      `[Auth] User: ${req.user.full_name} (${req.user.id}), Role: ${effectiveRole}, Permissions Keys: ${Object.keys(permissions)}`,
-    );
+    // P1/S31: no per-request user+permission dump to stdout (PII + disk I/O
+    // on every /api call). Debug log only when the request log flag is on
+    // (non-production by default, opt-in via REQUEST_LOG_ENABLED in prod).
+    if (requestLogEnabled) {
+      console.log(
+        `[Auth] User: ${req.user.full_name} (${req.user.id}), Role: ${effectiveRole}`,
+      );
+    }
     next();
   } catch (error) {
     console.error("Auth Middleware Error:", error);

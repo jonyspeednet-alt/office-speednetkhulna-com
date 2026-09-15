@@ -3,6 +3,11 @@ import { Modal } from 'react-bootstrap';
 import QRCode from 'react-qr-code';
 import html2canvas from 'html2canvas';
 
+const escapeHtml = (str) => {
+  if (!str) return '';
+  return String(str).replace(/[&<>"']/g, (ch) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+};
+
 const getProfileUrl = (employee_id) => {
   const base = window.location.origin;
   return `${base}/employee/${employee_id}`;
@@ -65,7 +70,7 @@ const EmployeeQRModal = ({ show, onHide, employee }) => {
       <!DOCTYPE html>
       <html>
         <head>
-          <title>ID Card - ${employee.full_name}</title>
+          <title>ID Card - ${escapeHtml(employee.full_name)}</title>
           <meta charset="utf-8" />
           <style>
             * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -100,10 +105,13 @@ const EmployeeQRModal = ({ show, onHide, employee }) => {
           </style>
         </head>
         <body>
-          ${printContent.innerHTML}
         </body>
       </html>
     `);
+    // cloneNode approach: avoids re-parsing innerHTML — prevents any
+    // <img onerror>/<svg onload> embedded in React output from executing.
+    const cardClone = printContent.querySelector('.id-card')?.cloneNode(true);
+    if (cardClone) win.document.body.appendChild(cardClone);
     win.document.close();
     win.focus();
     setTimeout(() => { win.print(); win.close(); }, 400);

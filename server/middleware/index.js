@@ -21,7 +21,7 @@ function applyMiddleware(app) {
                 scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'"],
                 styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com", "https://cdnjs.cloudflare.com"],
                 fontSrc: ["'self'", "https://fonts.gstatic.com", "https://cdnjs.cloudflare.com", "data:"],
-                imgSrc: ["'self'", "data:", "blob:", "https://speednetkhulna.com", "https://ui-avatars.com", "https://quickchart.io", "https://*.google.com"],
+                imgSrc: ["'self'", "data:", "blob:", "https://speednetkhulna.com", "https://ui-avatars.com", "https://*.google.com"],
                 connectSrc: ["'self'"],
                 frameSrc: ["'none'"],
                 objectSrc: ["'none'"],
@@ -53,10 +53,17 @@ function applyMiddleware(app) {
     app.use(bodyParser.urlencoded({ extended: true, limit: '20mb' }));
     app.use(bodyParser.json({ limit: '20mb' }));
 
-    // Static uploads
+    // Static uploads (S12): never let an uploaded file execute as same-origin
+    // script — nosniff always, attachment for non-image content.
     app.use('/uploads', express.static(path.join(__dirname, '../../uploads'), {
         maxAge: '1d',
         etag: true,
+        setHeaders: (res, filePath) => {
+            res.set('X-Content-Type-Options', 'nosniff');
+            if (!/\.(png|jpe?g|gif|webp|avif|bmp|ico)$/i.test(filePath || '')) {
+                res.set('Content-Disposition', 'attachment');
+            }
+        },
     }));
 
     // Request logger (disabled in production by default)

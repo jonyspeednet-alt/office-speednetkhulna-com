@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import QRCode from 'react-qr-code';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import moment from 'moment';
@@ -308,8 +309,9 @@ const AdminDashboard = () => {
     const accountNumber = whatsAppStatus?.account?.number || '';
     const accountPlatform = whatsAppStatus?.account?.platform || '';
     const qrText = whatsAppQr?.qr || '';
-    const qrImageUrl = qrText ? `https://quickchart.io/qr?size=220&text=${encodeURIComponent(qrText)}` : '';
-    const showQrLoading = !connected && qrLoading && !qrImageUrl;
+    // F1: render the pairing QR locally — never send the linking secret to a
+    // third party (quickchart.io) where it lands in their logs/proxies.
+    const showQrLoading = !connected && qrLoading && !qrText;
     const timelineSteps = [
       { key: 'prepare', label: 'Prepare session' },
       { key: 'scan', label: 'Scan QR' },
@@ -406,9 +408,9 @@ const AdminDashboard = () => {
           </div>
         )}
 
-        {!connected && qrImageUrl && (
+        {!connected && qrText && (
           <div className="qr-frame">
-            <img src={qrImageUrl} alt="WhatsApp QR" />
+            <QRCode value={qrText} size={220} level="M" aria-label="WhatsApp QR" />
           </div>
         )}
 

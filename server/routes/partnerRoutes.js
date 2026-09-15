@@ -13,7 +13,17 @@ const invoice = require("../controllers/partner/invoiceController");
 const settings = require("../controllers/partner/settingsController");
 
 // ── Auth ────────────────────────────────────────────────────
-router.post("/login", auth.login);
+// S7: partner login had no rate limit while accepting phone numbers as usernames.
+// 5 attempts per 15 min per IP (same policy as office /api/auth/login).
+const rateLimit = require("express-rate-limit");
+const partnerLoginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: "অনেকবার চেষ্টা করা হয়েছে। ১৫ মিনিট পর আবার চেষ্টা করুন।" },
+});
+router.post("/login", partnerLoginLimiter, auth.login);
 router.post("/logout", auth.logout);
 router.get("/me", requirePartner, auth.me);
 

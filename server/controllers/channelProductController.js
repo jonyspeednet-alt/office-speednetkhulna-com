@@ -1,4 +1,5 @@
 const XLSX = require("xlsx");
+const { openFirstSheet, sanitizeRows } = require("../utilities/xlsxGuard");
 const pool = require("../utilities/db");
 const { initChannelPartnerTables } = require("../utilities/channelPartnerInit");
 const {
@@ -148,9 +149,13 @@ const importProducts = async (req, res) => {
     if (!req.file) {
       return res.status(400).json({ message: "No file uploaded" });
     }
-    const workbook = XLSX.read(req.file.buffer, { type: "buffer" });
-    const sheetName = workbook.SheetNames[0];
-    const worksheet = workbook.Sheets[sheetName];
+    // S14: guarded parse (type check + row cap + proto-key strip)
+    let worksheet;
+    try {
+      ({ worksheet } = openFirstSheet(req.file));
+    } catch (e) {
+      return res.status(e.status || 400).json({ message: e.message });
+    }
 
     // Detect if first row is a merged "Product" title row by reading header: 1
     const rowsRaw = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
@@ -163,10 +168,10 @@ const importProducts = async (req, res) => {
       }
     }
 
-    const rows = XLSX.utils.sheet_to_json(worksheet, {
+    const rows = sanitizeRows(XLSX.utils.sheet_to_json(worksheet, {
       range: rangeOption,
       defval: "",
-    });
+    }));
 
     let created = 0;
     let updated = 0;
@@ -522,9 +527,13 @@ const importUserProductUsage = async (req, res) => {
       });
     }
 
-    // ── Parse Excel ──────────────────────────────────────────────────────────
-    const workbook = XLSX.read(req.file.buffer, { type: "buffer" });
-    const worksheet = workbook.Sheets[workbook.SheetNames[0]];
+    // ── Parse Excel (S14: guarded) ───────────────────────────────────────────
+    let worksheet;
+    try {
+      ({ worksheet } = openFirstSheet(req.file));
+    } catch (e) {
+      return res.status(e.status || 400).json({ message: e.message });
+    }
     const rawRows = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
 
     // Auto-detect header row (skip title/merged rows with 1 or fewer columns)
@@ -540,10 +549,10 @@ const importUserProductUsage = async (req, res) => {
         break;
       }
     }
-    const rows = XLSX.utils.sheet_to_json(worksheet, {
+    const rows = sanitizeRows(XLSX.utils.sheet_to_json(worksheet, {
       range: headerRowIdx,
       defval: "",
-    });
+    }));
 
     // Detect if this is user-wise or reseller-wide.
     const keys = rows.length > 0 ? Object.keys(rows[0]).map(normalizeSheetHeader) : [];

@@ -9,6 +9,9 @@ const exactAllowedOrigins = new Set([
     'http://localhost:5176',
     'http://127.0.0.1:5173',
     'http://127.0.0.1:5174',
+    // First-party production SPAs served by this backend (office + partner portal)
+    'https://office.speednetkhulna.com',
+    'https://partner.speednetkhulna.com',
     process.env.FRONTEND_URL,
 ].filter(Boolean));
 
@@ -28,13 +31,15 @@ if (process.env.CORS_SERVER_IP) {
 const normalizeOrigin = (origin) =>
     !origin ? '' : String(origin).trim().replace(/\/+$/, '').toLowerCase();
 
-const speednetDomainPattern = /^https?:\/\/([a-z0-9-]+\.)*speednetkhulna\.com(?::\d+)?$/i;
-
+// S11: NO wildcard subdomain matching. A wildcard with credentials:true lets
+// any XSS on the public marketing site (speednetkhulna.com, jQuery 1.12.4) or
+// any other subdomain drive the office API with the victim's session cookie
+// (SameSite=Strict does not isolate subdomains). New origins go in
+// CORS_ALLOWED_ORIGINS / FRONTEND_URL env — never a regex.
 const isAllowedOrigin = (origin) => {
     if (!origin) return true;
     const normalized = normalizeOrigin(origin);
     if (exactAllowedOrigins.has(origin) || exactAllowedOrigins.has(normalized)) return true;
-    if (speednetDomainPattern.test(normalized)) return true;
     return false;
 };
 

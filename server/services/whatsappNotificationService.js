@@ -283,16 +283,14 @@ const resolveBrowserExecutable = () => {
 };
 
 const cleanupStaleSessionLocks = () => {
+  // B21: NEVER delete Chromium Singleton* locks — with two PM2 instances
+  // sharing one LocalAuth dir that kills the sibling's live browser (two
+  // browsers on one profile = corruption). Only the wwebjs/level lockfile,
+  // stale LOCK and DevTools port files are safe to clear on fresh start.
   const candidates = [
     path.join(sessionDir, 'lockfile'),
-    path.join(sessionDir, 'SingletonLock'),
-    path.join(sessionDir, 'SingletonCookie'),
-    path.join(sessionDir, 'SingletonSocket'),
     path.join(sessionDir, 'Default', 'LOCK'),
     path.join(sessionDir, 'Default', 'LOCK.old'),
-    path.join(sessionDir, 'Default', 'SingletonLock'),
-    path.join(sessionDir, 'Default', 'SingletonCookie'),
-    path.join(sessionDir, 'Default', 'SingletonSocket'),
     path.join(sessionDir, 'Default', 'DevToolsActivePort')
   ];
 
@@ -383,6 +381,15 @@ const ensureClient = async (options = {}) => {
       latestStatus = 'auth_failure';
       latestError = String(msg || 'Authentication failed');
       console.error('[WhatsApp] Authentication failed:', msg);
+      // B21: settle initPromise — otherwise every later ensureClient() /
+      // notification awaits forever on a client that will never be ready.
+      clientInstance = null;
+      initPromise = null;
+      try {
+        const p = client.destroy();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch (_) {}
+      reject(new Error(String(msg || 'WhatsApp authentication failed')));
     });
 
     client.on('disconnected', (reason) => {
@@ -394,6 +401,11 @@ const ensureClient = async (options = {}) => {
       console.warn('[WhatsApp] Client disconnected:', reason);
       clientInstance = null;
       initPromise = null;
+      // B21: destroy the browser too — otherwise Chromium leaks per disconnect.
+      try {
+        const p = client.destroy();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch (_) {}
     });
 
     client.initialize().catch((error) => {

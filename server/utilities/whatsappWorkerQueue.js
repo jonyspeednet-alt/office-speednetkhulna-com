@@ -116,15 +116,39 @@ const markJobCompleted = async (jobId) => {
   );
 };
 
+// B22: cap retries — without this a failing job bounces pending →
+// processing → pending forever (retry storm), and attempts was never read.
+const MAX_JOB_ATTEMPTS = 5;
+
 const markJobFailed = async (jobId, errorMessage, retry = false) => {
   await pool.query(
     `UPDATE whatsapp_worker_jobs
-     SET status = $2,
+     SET status = CASE
+           WHEN $2 = 'pending' AND COALESCE(attempts, 0) >= ${MAX_JOB_ATTEMPTS} THEN 'failed'
+           ELSE $2
+         END,
          last_error = $3,
          updated_at = NOW()
      WHERE id = $1`,
     [jobId, retry ? 'pending' : 'failed', String(errorMessage || 'Unknown worker error').slice(0, 2000)]
   );
+};
+
+// B22: reclaim jobs stuck in 'processing' after a worker crash (no heartbeat
+// for > staleMinutes). Called best-effort on each poll — idempotent.
+const reclaimStaleJobs = async (staleMinutes = 10) => {
+  const result = await pool.query(
+    `UPDATE whatsapp_worker_jobs
+     SET status = 'pending',
+         worker_name = NULL,
+         last_error = COALESCE(last_error, 'Reclaimed: worker died while processing'),
+         updated_at = NOW()
+     WHERE status = 'processing'
+       AND updated_at < NOW() - ($1 || ' minutes')::interval
+     RETURNING id`,
+    [String(staleMinutes)],
+  );
+  return result.rows.map((r) => r.id);
 };
 
 const updateWorkerState = async (state = {}) => {
@@ -280,6 +304,8 @@ module.exports = {
   claimNextJob,
   markJobCompleted,
   markJobFailed,
+  reclaimStaleJobs,
+  MAX_JOB_ATTEMPTS,
   updateWorkerState,
   getWorkerState,
   getWorkerDiagnostics

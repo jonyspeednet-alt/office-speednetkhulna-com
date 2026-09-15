@@ -1,12 +1,17 @@
 const pool = require('../utilities/db');
 const fs = require('fs');
 const path = require('path');
+const bcrypt = require('bcrypt');
 const { resolvePermission } = require('../utilities/permissionRegistry');
 
 const UPLOADS_DIR = path.resolve(__dirname, '../../uploads');
+const BCRYPT_RE = /^\$2[aby]\$/;
+const MIN_PASSWORD_LEN = 4;
 
 const canManageUsers = (user) => resolvePermission(user, 'users.manage');
-const allowProfileEditOverride = String(process.env.ALLOW_PROFILE_EDIT_OVERRIDE || 'true').toLowerCase() === 'true';
+// S1: fail closed — only users with users.edit.any may edit others unless
+// the operator explicitly opts back into the legacy override.
+const allowProfileEditOverride = String(process.env.ALLOW_PROFILE_EDIT_OVERRIDE || 'false').toLowerCase() === 'true';
 const canEditAnyProfile = (user) => {
   if (resolvePermission(user, 'users.edit.any')) return true;
   return allowProfileEditOverride;
@@ -48,9 +53,16 @@ const getEmployees = async (req, res) => {
     query += ' ORDER BY id DESC LIMIT 500';
     const result = await pool.query(query, params);
     const currentUserId = Number(req.user?.id || 0);
+    const viewerIsManager = canManageUsers(req.user);
     const employees = result.rows.map(user => {
       const { password, ...userInfo } = user;
-      if (Number(userInfo.id) !== currentUserId && !canManageUsers(req.user)) userInfo.employee_id = null;
+      if (Number(userInfo.id) !== currentUserId && !viewerIsManager) {
+        userInfo.employee_id = null;
+        // S1/S17: never expose NID / addresses to non-managers for other users
+        userInfo.nid_number = null;
+        userInfo.present_address = null;
+        userInfo.permanent_address = null;
+      }
       return userInfo;
     });
     res.json(employees);
@@ -78,7 +90,9 @@ const addEmployee = async (req, res) => {
     const j_date = joining_date || new Date().toISOString().split('T')[0];
     const userStatus = status || 'Active';
     if (!password) return res.status(400).json({ message: 'Password is required' });
-    const pass = password;
+    if (String(password).length < MIN_PASSWORD_LEN) return res.status(400).json({ message: `Password must be at least ${MIN_PASSWORD_LEN} characters` });
+    // S2: always store bcrypt hash, never plaintext
+    const pass = await bcrypt.hash(String(password), 10);
     const roleIdRes = await pool.query('SELECT id FROM roles WHERE LOWER(name) = LOWER($1) LIMIT 1', [employeeRole || 'Staff']);
     const role_id = roleIdRes.rows[0]?.id || null;
     const query = 'INSERT INTO users (employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, joining_date, password, role, role_id, department, can_take_action, profile_pic, status, reporting_manager, work_location, employment_type) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23) RETURNING id, employee_id';
@@ -104,6 +118,14 @@ const getEmployeeById = async (req, res) => {
     if (result.rows.length === 0) return res.status(404).json({ message: 'User not found' });
     const user = result.rows[0];
     delete user.password;
+    // S1: token_version is session-security internals — never expose.
+    // Non-managers viewing someone else get a reduced column set.
+    delete user.token_version;
+    if (targetUserId !== currentUserId && !canManageUsers(req.user)) {
+      user.nid_number = null;
+      user.present_address = null;
+      user.permanent_address = null;
+    }
     res.json(user);
   } catch (error) {
     console.error(error);
@@ -170,20 +192,50 @@ const updateEmployee = async (req, res) => {
       }
       nid_pic = req.files.nid_pic[0].filename;
     }
-    const newPassword = (password && password.trim() !== '') ? password : currentUserData.password;
+    // S1: privilege fields (role/status/employee_id) are users.manage-only.
+    // A caller can never change their OWN role/status/employee_id either.
+    const isManager = canManageUsers(req.user);
+    const isSelf = targetUserId === Number(currentUserId);
+    if (!isManager) {
+      role = currentUserData.role;
+      status = currentUserData.status;
+      employee_id = currentUserData.employee_id;
+    } else if (isSelf) {
+      role = currentUserData.role;
+      status = currentUserData.status;
+      employee_id = currentUserData.employee_id;
+    }
+    // S2: hash any newly supplied password; non-managers may not set
+    // passwords for OTHER users (profile fields only).
+    let passwordChanged = false;
+    let newPassword = currentUserData.password;
+    const passwordSupplied = password && String(password).trim() !== '';
+    if (passwordSupplied && (isManager || isSelf)) {
+      if (String(password).length < MIN_PASSWORD_LEN) return res.status(400).json({ message: `Password must be at least ${MIN_PASSWORD_LEN} characters` });
+      newPassword = await bcrypt.hash(String(password), 10);
+      passwordChanged = true;
+    } else if (passwordSupplied && !BCRYPT_RE.test(String(currentUserData.password || ''))) {
+      // Legacy plaintext row being re-saved without a new password — upgrade opportunistically
+      newPassword = await bcrypt.hash(String(currentUserData.password), 10);
+      passwordChanged = false;
+    }
     let query, values;
-    if (canManageUsers(req.user) || hasOverrideEdit) {
-      const can_take_action = ['admin', 'super admin'].includes(role.toLowerCase()) ? 1 : 0;
+    if (isManager) {
+      const can_take_action = ['admin', 'super admin'].includes(String(role || 'Staff').toLowerCase()) ? 1 : 0;
       const updatedStatus = status || 'Active';
       const roleIdRes = await pool.query('SELECT id FROM roles WHERE LOWER(name) = LOWER($1) LIMIT 1', [role || 'Staff']);
       const role_id = roleIdRes.rows[0]?.id || currentUserData.role_id || null;
-      // Increment token_version when admin changes password to invalidate old tokens
-      const passwordChanged = password && password.trim() !== '';
+      // Increment token_version when password changes to invalidate old tokens
       const tokenVersionInc = passwordChanged ? ', token_version = COALESCE(token_version, 0) + 1' : '';
       query = `UPDATE users SET employee_id=$1, full_name=$2, father_name=$3, designation=$4, email=$5, phone=$6, joining_date=$7::date, password=$8, role=$9, role_id=$10, department=$11, can_take_action=$12, profile_pic=$13, emergency_phone=$14, nid_number=$15, nid_pic=$16, blood_group=$17, present_address=$18, permanent_address=$19, status=$20, reporting_manager=$21, work_location=$22, employment_type=$23${tokenVersionInc} WHERE id=$24`;
       values = [employee_id, full_name, father_name, designation, email, phone, joining_date, newPassword, role, role_id, department, can_take_action, profile_pic, emergency_phone, nid_number, nid_pic, blood_group, present_address, permanent_address, updatedStatus, reporting_manager || null, work_location || null, employment_type || null, id];
+    } else if (!isSelf && hasOverrideEdit) {
+      // HR-style edit: profile fields only — no password/role/status/employee_id.
+      query = `UPDATE users SET full_name=$1, father_name=$2, designation=$3, email=$4, phone=$5, joining_date=$6::date, department=$7, profile_pic=$8, emergency_phone=$9, nid_number=$10, nid_pic=$11, blood_group=$12, present_address=$13, permanent_address=$14, reporting_manager=$15, work_location=$16, employment_type=$17 WHERE id=$18`;
+      values = [full_name, father_name, designation, email, phone, joining_date, department, profile_pic, emergency_phone, nid_number, nid_pic, blood_group, present_address, permanent_address, reporting_manager || null, work_location || null, employment_type || null, id];
     } else {
-      query = 'UPDATE users SET password=$1 WHERE id=$2';
+      if (!passwordChanged) return res.status(400).json({ message: 'Nothing to update' });
+      query = 'UPDATE users SET password=$1, token_version = COALESCE(token_version, 0) + 1 WHERE id=$2';
       values = [newPassword, id];
     }
     await pool.query(query, values);
