@@ -371,6 +371,15 @@
 - **#50 JWT_SECRET** → `grep -c change_me` = **0**; length = **64** — production secret strong। `tmp_*`/`test_*`/`gen_local.js` old server path-এও নেই। **এখন ধরে নিতে হবে #50 মিটgat।**
 - **#45 Legacy proxy** → `curl https://speednetkhulna.com/proxy.php` → **503** (dead, removed)। #45 resolved।
 
+## Deploy Log (2026-09-15) — commit 2289ed6 push + server deploy
+
+- Local: `git add -A` (57 files, scanned: নো secret shapes) → commit `2289ed6` → `git push origin main` OK।
+- Server (103.122.91.254, user `officemgt`): no `.git` — `git archive HEAD` → SFTP upload → extract → code copy (server/ ops/ whatsapp-worker/ client/src/ client/public/ docs/ ecosystem.config.js)।
+- `server/.env` + `secrets/` + `uploads/` + `logs/` **untouched** (verify করা হয়েছে tarball-এ নাই)।
+- `npm ci --omit=dev` (359 packages) + `client/dist` rebuild + `pm2 reload`।
+- **⚠️ Port mismatch caught & fixed:** repo `ecosystem.config.js` says PORT 5000/5001, কিন্তু এই server-এর nginx upstream `office_backend` → `127.0.0.1:5002`/`5003`। Reload-এ app 5000/5001-এ বসে nginx ভেঙেছিল (site 000)। Fix: server-এ ecosystem-এর PORT `5002`/`5003` করা হয়েছে → reload → 5002/5003 200 + external site 200।
+- **যা memo রাখবেন:** এখান থেকে deploy করলে ecosystem.config.js-এর PORT server-wise edit লাগবে (repo-তে 5000/5001, nginx-এ 5002/5003)। Git-ভিত্তিক auto-deploy (deploy_webhook.php) এই server-এ set up নেই।
+
 ## Verify-pending (server-side, Owner-এর জন্য)
 
 - [ ] Finding #50: production `JWT_SECRET` length + `change_me` check (server-এ)।
