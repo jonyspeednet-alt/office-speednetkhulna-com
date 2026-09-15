@@ -1,6 +1,6 @@
 param(
   [string]$Server = $null,
-  [int]$Port = ${SSH_PORT},
+  [int]$Port = 22,
   [string]$Password = $null,
   [string]$RemoteRoot = '/home/officemgt/office_app',
   [switch]$SkipNpmInstall,
@@ -56,7 +56,6 @@ $bundlePath = Join-Path $tmpDir 'server_bundle.tgz'
 $browserBundlePath = Join-Path $tmpDir 'browser_bundle.tgz'
 $browserDownloadDir = Join-Path $tmpDir 'linux_browser_download'
 $browserLibsDir = Join-Path $tmpDir 'browser_libs'
-$htaccessTemplate = Join-Path $root 'ops/office_spa.htaccess'
 $dailyReportTemplate = Join-Path $root 'server/scripts/uptime_daily_report.sh'
 
 $pscp = Join-Path $root 'ops\pscp.exe'
@@ -74,7 +73,6 @@ $remoteFrontendStage = "$remoteTmp/frontend_stage_$stamp"
 $officeDomainRoot = "$RemoteRoot/client/dist"
 $watchdogRemotePath = "$RemoteRoot/scripts/office_health_watchdog.sh"
 $switchRemotePath = "$RemoteRoot/scripts/switch_api_upstream.sh"
-$autoRestartRemotePath = "$RemoteRoot/scripts/auto_restart.sh"
 $syntheticRemotePath = "$RemoteRoot/scripts/synthetic_30s_monitor.sh"
 $dailyReportRemotePath = "$RemoteRoot/scripts/uptime_daily_report.sh"
 $monitorEnvRemotePath = "$RemoteRoot/.monitor.env"
@@ -84,7 +82,7 @@ $whatsappEnvBlock = @"
 WHATSAPP_GROUP_NOTIFICATIONS_ENABLED=true
 WHATSAPP_GROUP_NAME=Speed Net | Leave Updates
 WHATSAPP_APPROVAL_BASE_URL=https://office.speednetkhulna.com
-WHATSAPP_WORKER_BASE_URL=http://203.0.113.2:4010
+WHATSAPP_WORKER_BASE_URL=http://127.0.0.1:4010
 WHATSAPP_WORKER_API_KEY=$WhatsAppApiKey
 WHATSAPP_WORKER_PULL_MODE=true
 # Set this only if Chrome/Chromium exists on the host.
@@ -222,7 +220,6 @@ Assert-Tool -path $pscp -name 'pscp'
 Assert-Tool -path $plink -name 'plink'
 Require-Path -path $clientDir -label 'client directory'
 Require-Path -path (Join-Path $root 'server') -label 'server directory'
-Require-Path -path $htaccessTemplate -label 'ops/office_spa.htaccess'
 Require-Path -path $dailyReportTemplate -label 'server/scripts/uptime_daily_report.sh'
 
 $frontendInputHash = Get-PathFingerprint $clientDir @('dist', 'node_modules')
@@ -252,7 +249,7 @@ if ($preHealth -ne '200') {
 }
 
 Write-Host '[1.1/14] Remote env safety gate...'
-$remoteEnvPath = "$RemoteRoot/.env"
+$remoteEnvPath = "$RemoteRoot/secrets/.env.production"
 $remoteEnvGuard = Invoke-Remote @"
 if [ ! -f "$remoteEnvPath" ]; then
   echo "ERR:NO_ENV_FILE"
@@ -416,28 +413,18 @@ Invoke-Remote "find $RemoteRoot/server -type d -exec chmod u+rwx {} \; && find $
 Invoke-Remote "grep -q '^WHATSAPP_GROUP_NOTIFICATIONS_ENABLED=' $remoteEnvPath || printf '\n$whatsappEnvBlock\n' >> $remoteEnvPath"
 Invoke-Remote "grep -q '^WHATSAPP_GROUP_NAME=' $remoteEnvPath || echo 'WHATSAPP_GROUP_NAME=Speed Net | Leave Updates' >> $remoteEnvPath"
 Invoke-Remote "grep -q '^WHATSAPP_APPROVAL_BASE_URL=' $remoteEnvPath || echo 'WHATSAPP_APPROVAL_BASE_URL=https://office.speednetkhulna.com' >> $remoteEnvPath"
-Invoke-Remote "grep -q '^WHATSAPP_WORKER_BASE_URL=' $remoteEnvPath || echo 'WHATSAPP_WORKER_BASE_URL=http://203.0.113.2:4010' >> $remoteEnvPath"
+Invoke-Remote "grep -q '^WHATSAPP_WORKER_BASE_URL=' $remoteEnvPath || echo 'WHATSAPP_WORKER_BASE_URL=http://127.0.0.1:4010' >> $remoteEnvPath"
 Invoke-Remote "grep -q '^WHATSAPP_WORKER_API_KEY=' $remoteEnvPath || echo 'WHATSAPP_WORKER_API_KEY=$WhatsAppApiKey' >> $remoteEnvPath"
 Invoke-Remote "grep -q '^WHATSAPP_WORKER_PULL_MODE=' $remoteEnvPath || echo 'WHATSAPP_WORKER_PULL_MODE=true' >> $remoteEnvPath"
 Invoke-Remote "grep -q '^PUPPETEER_EXECUTABLE_PATH=' $remoteEnvPath || true"
 
 Write-Host '[5/14] Uploading frontend to staging folder...'
 if ($shouldDeployFrontend) {
-  # Copy .htaccess and proxy.php to local dist directory temporarily for bundling
-  $htaccessDest = Join-Path $distDir '.htaccess'
-  $proxyDest = Join-Path $distDir 'proxy.php'
-  Copy-Item -Path $htaccessTemplate -Destination $htaccessDest -Force
-  Copy-Item -Path (Join-Path $root 'ops/proxy.php') -Destination $proxyDest -Force
-
   $frontendBundlePath = Join-Path $tmpDir 'frontend_bundle.tgz'
   if (Test-Path $frontendBundlePath) { Remove-Item -Path $frontendBundlePath -Force }
 
   Write-Host "Creating local frontend archive..."
   tar.exe -czf $frontendBundlePath --format=ustar -C $distDir .
-  
-  # Clean up local temporary copies immediately
-  Remove-Item -Path $htaccessDest -Force
-  Remove-Item -Path $proxyDest -Force
 
   if ($LASTEXITCODE -ne 0) { throw 'Failed to create frontend bundle.' }
 
@@ -454,7 +441,7 @@ if ($shouldDeployFrontend) {
 Write-Host '[6/14] Swapping frontend atomically...'
 if ($shouldDeployFrontend) {
   Invoke-Remote "mkdir -p $RemoteRoot/client/dist && rm -rf $RemoteRoot/client/dist/* && cp -a $remoteFrontendStage/. $RemoteRoot/client/dist/ && rm -rf $remoteFrontendStage"
-  Invoke-Remote "mkdir -p $officeDomainRoot && find $officeDomainRoot -maxdepth 1 -type l \( -name index.html -o -name assets -o -name logo-b.png -o -name brand-logo.svg -o -name speednet_logo.png -o -name proxy.php -o -name .htaccess \) -delete && rm -rf $officeDomainRoot/assets && cp -a $RemoteRoot/client/dist/. $officeDomainRoot/ && chmod 644 $officeDomainRoot/index.html && chmod 644 $officeDomainRoot/.htaccess && chmod 644 $officeDomainRoot/proxy.php && find $officeDomainRoot/assets -type f -exec chmod 644 {} \; && find $officeDomainRoot/assets -type d -exec chmod 755 {} \;"
+  Invoke-Remote "mkdir -p $officeDomainRoot && cp -a $RemoteRoot/client/dist/. $officeDomainRoot/"
   Set-RemoteMeta 'frontend.sha256' $frontendInputHash
 } else {
   Write-Host 'Skipped frontend swap (unchanged source).'
@@ -471,8 +458,7 @@ if ($shouldDeployBackend) {
   Write-Host 'Skipped backend upload/extract (unchanged source).'
 }
 
-Write-Host '[8/14] Domain routing hardening (uploads symlink)...'
-Invoke-Remote "if [ -e $officeDomainRoot/uploads ] && [ ! -L $officeDomainRoot/uploads ]; then mv $officeDomainRoot/uploads $officeDomainRoot/uploads_backup_$stamp; fi; ln -sfn $RemoteRoot/uploads $officeDomainRoot/uploads"
+Write-Host '[8/14] Uploads health marker (nginx aliases /uploads/ from $RemoteRoot/uploads)...'
 Invoke-Remote "echo 'ok' > $RemoteRoot/uploads/health-check.txt && chmod 664 $RemoteRoot/uploads/health-check.txt"
 
 if ($shouldRunNpmInstall) {
@@ -607,25 +593,45 @@ if ($shouldDeployBrowser) {
   Write-Host "Skipped Linux Chrome bundle deploy (unchanged existing browser at $browserRemoteExecutable)."
 }
 
-Write-Host '[10/14] Wrapper dual-instance rollout (replaces PM2)...'
-Invoke-Remote "rm -f $RemoteRoot/run/*.pid 2>/dev/null || true; pkill -f '[n]ode server/index.js' 2>/dev/null || true; pkill -f '[a]pi_wrapper.sh' 2>/dev/null || true; sleep 2"
-Invoke-Remote "cd $RemoteRoot && (nohup bash scripts/api_wrapper.sh office-api-a </dev/null >/dev/null 2>&1 &) && sleep 1 && (nohup env PORT=5003 bash scripts/api_wrapper.sh office-api-b </dev/null >/dev/null 2>&1 &) && sleep 4"
+Write-Host '[10/14] PM2 rolling reload (apps office-api-a:5002 / office-api-b:5003)...'
+Invoke-Remote @"
+cd $RemoteRoot
+export PM2_HOME="`${PM2_HOME:-/home/officemgt/.pm2}"
+export PATH="`${PATH}:/home/officemgt/.nvm/versions/node/v24.13.1/bin:/usr/local/bin:/usr/bin:/bin"
+PM2_BIN="`$(command -v pm2 2>/dev/null || ls -1 /home/officemgt/.nvm/versions/node/*/bin/pm2 2>/dev/null | tail -n 1 || echo pm2)"
+health_ok() {
+  curl -fsS -m 10 "http://127.0.0.1:`$1/api/health/ready" >/dev/null 2>&1
+}
+if `$PM2_BIN pid office-api-a >/dev/null 2>&1 && `$PM2_BIN pid office-api-b >/dev/null 2>&1; then
+  `$PM2_BIN reload ecosystem.config.js --only office-api-a --env production --update-env >/dev/null 2>&1 || true
+  sleep 4
+  `$PM2_BIN reload ecosystem.config.js --only office-api-b --env production --update-env >/dev/null 2>&1 || true
+  sleep 4
+else
+  `$PM2_BIN start ecosystem.config.js --only office-api-a,office-api-b --env production --update-env >/dev/null 2>&1 || true
+  sleep 6
+fi
+`$PM2_BIN save >/dev/null 2>&1 || true
+echo "PM2_APPS="`$(`$PM2_BIN jlist 2>/dev/null | grep -c '"name":"office-api' || true)
+"@
 
 Write-Host '[11/14] Installing failover + watchdog + synthetic monitors...'
 $switchScript = @"
 #!/usr/bin/env bash
 set -euo pipefail
 TARGET_PORT="`${1:-}"
-HTACCESS_FILE="$officeDomainRoot/.htaccess"
 if [[ "`$TARGET_PORT" != "5002" && "`$TARGET_PORT" != "5003" ]]; then
   echo "usage: switch_api_upstream.sh 5002|5003" >&2
   exit 1
 fi
-if [[ ! -f "`$HTACCESS_FILE" ]]; then
-  echo "htaccess not found: `$HTACCESS_FILE" >&2
-  exit 1
+mkdir -p "`${HOME:-/home/officemgt}/.pm2"
+export PM2_HOME="`${PM2_HOME:-`${HOME:-/home/officemgt}/.pm2}"
+PM2_BIN="`$(command -v pm2 2>/dev/null || ls -1 "`${HOME:-/home/officemgt}/.nvm/versions/node/"*/bin/pm2 2>/dev/null | tail -n 1 || echo pm2)"
+if [[ "`$TARGET_PORT" == "5002" ]]; then
+  "`$PM2_BIN" restart office-api-a --update-env >/dev/null 2>&1 || true
+else
+  "`$PM2_BIN" restart office-api-b --update-env >/dev/null 2>&1 || true
 fi
-sed -Ei "s#http://127.0.0.1:500[01]/api/#http://127.0.0.1:`$TARGET_PORT/api/#g" "`$HTACCESS_FILE"
 echo "active_upstream=`$TARGET_PORT"
 "@
 
@@ -633,85 +639,86 @@ $watchdogScript = @"
 #!/usr/bin/env bash
 set -u
 APP_ROOT="$RemoteRoot"
-WRAPPER="`$APP_ROOT/scripts/api_wrapper.sh"
 LOG_FILE="`$APP_ROOT/logs/health_watchdog.log"
-HTACCESS="$officeDomainRoot/.htaccess"
+ECO_FILE="`$APP_ROOT/ecosystem.config.js"
 ENV_FILE="$monitorEnvRemotePath"
+SWITCH_SCRIPT="`$APP_ROOT/scripts/switch_api_upstream.sh"
 ALERT_STATE_FILE="`$APP_ROOT/logs/watchdog_alert_state.txt"
+STATE_FILE="`$APP_ROOT/logs/health_watchdog_state.env"
+LOCK_DIR="`$APP_ROOT/logs/health_watchdog.lock"
+WATCHDOG_FAIL_THRESHOLD="`${WATCHDOG_FAIL_THRESHOLD:-2}"
+PM2_PING_FAIL_THRESHOLD="`${PM2_PING_FAIL_THRESHOLD:-2}"
 mkdir -p "`$APP_ROOT/logs"
-
 [ -f "`$ENV_FILE" ] && source "`$ENV_FILE"
-WEBHOOK_URL="`${MONITOR_WEBHOOK_URL:-}"
-
-export NVM_DIR="`$HOME/.nvm"
-[ -s "`$NVM_DIR/nvm.sh" ] && . "`$NVM_DIR/nvm.sh"
 export HOME="/home/officemgt"
+export PM2_HOME="`${PM2_HOME:-/home/officemgt/.pm2}"
 export PATH="/home/officemgt/.nvm/versions/node/v24.13.1/bin:/usr/local/bin:/usr/bin:/bin"
-
+if ! mkdir "`$LOCK_DIR" 2>/dev/null; then exit 0; fi
+trap 'rmdir "`$LOCK_DIR" >/dev/null 2>&1 || true' EXIT
+PM2_BIN="`$(command -v pm2 2>/dev/null || ls -1 /home/officemgt/.nvm/versions/node/*/bin/pm2 2>/dev/null | tail -n 1 || echo pm2)"
+`$APP_ROOT/logs 2>/dev/null || true
 send_alert() {
   local text="`$1"
-  [ -z "`$WEBHOOK_URL" ] && return 0
+  [ -z "`${WEBHOOK_URL:-}" ] && return 0
   local now=`$(date +%s)
   local last=0
   [ -f "`$ALERT_STATE_FILE" ] && last=`$(cat "`$ALERT_STATE_FILE" 2>/dev/null || echo 0)
   [ `$((now-last)) -lt 120 ] && return 0
   echo "`$now" > "`$ALERT_STATE_FILE"
   local payload="{\"text\":\"office watchdog: `$text @ `$(date -Iseconds)\"}"
-  curl -k -s -m 8 -X POST -H "Content-Type: application/json" -d "`$payload" "`$WEBHOOK_URL" >/dev/null 2>&1 || true
+  curl -k -s -m 8 -X POST -H "Content-Type: application/json" -d "`$payload" "`${WEBHOOK_URL}" >/dev/null 2>&1 || true
 }
-
+ensure_pm2_apps() {
+  local have_a=0 have_b=0
+  "`$PM2_BIN" describe office-api-a >/dev/null 2>&1 && have_a=1
+  "`$PM2_BIN" describe office-api-b >/dev/null 2>&1 && have_b=1
+  if [ `$((have_a+have_b)) -lt 2 ]; then
+    "`$PM2_BIN" start "`$ECO_FILE" --only office-api-a,office-api-b --update-env >/dev/null 2>&1 || true
+    "`$PM2_BIN" save >/dev/null 2>&1 || true
+    echo "`$(date -Iseconds) pm2 app list repaired" >> "`$LOG_FILE"
+    send_alert "pm2 app list repaired"
+    sleep 2
+  fi
+}
 check_port() {
   local p="`$1"
-  local code=`$(curl -s -m 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:`$p/api/health/ready" || echo 000)
+  local code=`$(curl -s -m 6 -o /dev/null -w '%{http_code}' "http://127.0.0.1:`$p/api/health/ready" || echo 000)
   [ "`$code" == "200" ]
 }
-
-ensure_running() {
-  local name="`$1"
-  local port="`$2"
-  local pid_file="`$APP_ROOT/run/`${name}.pid"
-  if [ -f "`$pid_file" ]; then
-    local pid=`$(cat "`$pid_file")
-    if kill -0 "`$pid" 2>/dev/null; then
-      return 0
-    fi
-  fi
-  rm -f "`$pid_file"
-  nohup env PORT="`$port" bash "`$WRAPPER" "`$name" >/dev/null 2>&1 &
-  local new_pid=`$!
-  echo "`$(date -Iseconds) started `$name on port `$port (pid=`$new_pid)" >> "`$LOG_FILE"
-  send_alert "started `$name on port `$port"
-}
-
-active_port=`$(grep -Eo '127.0.0.1:500[01]/api/' "`$HTACCESS" 2>/dev/null | head -1 | sed -E 's#.*:(500[01]).*#\1#')
-[ -z "`$active_port" ] && active_port="5002"
+if ! "`$PM2_BIN" ping >/dev/null 2>&1; then
+  "`$PM2_BIN" resurrect >/dev/null 2>&1 || true
+  sleep 3
+  "`$PM2_BIN" ping >/dev/null 2>&1 || "`$PM2_BIN" start "`$ECO_FILE" --only office-api-a,office-api-b --update-env >/dev/null 2>&1 || true
+  "`$PM2_BIN" save >/dev/null 2>&1 || true
+  exit 0
+fi
+ensure_pm2_apps
+active_port="5002"
 standby_port="5003"
-[ "`$active_port" == "5003" ] && standby_port="5002"
-
 a_ok=0; b_ok=0
 check_port 5002 && a_ok=1
 check_port 5003 && b_ok=1
-
 if [ "`$a_ok" -eq 0 ]; then
-  echo "`$(date -Iseconds) port 5002 unhealthy" >> "`$LOG_FILE"
-  ensure_running office-api-a 5002
+  "`$PM2_BIN" restart office-api-a --update-env >/dev/null 2>&1 || true
+  echo "`$(date -Iseconds) restarted office-api-a (5002)" >> "`$LOG_FILE"
   sleep 2
   check_port 5002 && a_ok=1
 fi
 if [ "`$b_ok" -eq 0 ]; then
-  echo "`$(date -Iseconds) port 5003 unhealthy" >> "`$LOG_FILE"
-  ensure_running office-api-b 5003
+  "`$PM2_BIN" restart office-api-b --update-env >/dev/null 2>&1 || true
+  echo "`$(date -Iseconds) restarted office-api-b (5003)" >> "`$LOG_FILE"
   sleep 2
   check_port 5003 && b_ok=1
 fi
-
-if [ "`$a_ok" -eq 0 ] && [ "`$b_ok" -eq 1 ] && [ "`$active_port" == "5002" ]; then
-  sed -Ei 's#http://127.0.0.1:500[01]/api/#http://127.0.0.1:5003/api/#g' "`$HTACCESS"
+if [ "`$a_ok" -eq 0 ] && [ "`$b_ok" -eq 1 ]; then
+  "`$SWITCH_SCRIPT" 5003 >/dev/null 2>&1
   echo "`$(date -Iseconds) switch upstream 5002 -> 5003" >> "`$LOG_FILE"
-elif [ "`$b_ok" -eq 0 ] && [ "`$a_ok" -eq 1 ] && [ "`$active_port" == "5003" ]; then
-  sed -Ei 's#http://127.0.0.1:500[01]/api/#http://127.0.0.1:5002/api/#g' "`$HTACCESS"
+elif [ "`$b_ok" -eq 0 ] && [ "`$a_ok" -eq 1 ]; then
+  "`$SWITCH_SCRIPT" 5002 >/dev/null 2>&1
   echo "`$(date -Iseconds) switch upstream 5003 -> 5002" >> "`$LOG_FILE"
 elif [ "`$a_ok" -eq 0 ] && [ "`$b_ok" -eq 0 ]; then
+  "`$PM2_BIN" restart office-api-a --update-env >/dev/null 2>&1 || true
+  "`$PM2_BIN" restart office-api-b --update-env >/dev/null 2>&1 || true
   echo "`$(date -Iseconds) both backends unhealthy -> restarted both" >> "`$LOG_FILE"
   send_alert "both backends unhealthy -> restarted both"
 fi
@@ -791,9 +798,7 @@ $scriptsInputHash = Get-StringHash(@(
   (Get-PathFingerprint $watchdogLocalPath),
   (Get-PathFingerprint $syntheticLocalPath),
   (Get-PathFingerprint $monitorEnvLocalPath),
-  (Get-PathFingerprint $dailyReportLocalPath),
-  (Get-PathFingerprint (Join-Path $root 'ops/api_wrapper.sh')),
-  (Get-PathFingerprint (Join-Path $root 'ops/auto_restart.sh'))
+  (Get-PathFingerprint $dailyReportLocalPath)
 ) -join "`n")
 $shouldDeployScripts = $ForceScripts -or ($remoteScriptsHash -ne $scriptsInputHash)
 $scriptsReason = if ($ForceScripts) {
@@ -816,8 +821,6 @@ if ($shouldDeployScripts) {
   Copy-Item -Path $watchdogLocalPath -Destination (Join-Path $scriptsTmpDir 'office_health_watchdog.sh') -Force
   Copy-Item -Path $syntheticLocalPath -Destination (Join-Path $scriptsTmpDir 'synthetic_30s_monitor.sh') -Force
   Copy-Item -Path $dailyReportLocalPath -Destination (Join-Path $scriptsTmpDir 'uptime_daily_report.sh') -Force
-  Copy-Item -Path (Join-Path $root 'ops/api_wrapper.sh') -Destination (Join-Path $scriptsTmpDir 'api_wrapper.sh') -Force
-  Copy-Item -Path (Join-Path $root 'ops/auto_restart.sh') -Destination (Join-Path $scriptsTmpDir 'auto_restart.sh') -Force
 
   $scriptsBundlePath = Join-Path $tmpDir 'scripts_bundle.tgz'
   if (Test-Path $scriptsBundlePath) { Remove-Item -Path $scriptsBundlePath -Force }
@@ -840,19 +843,19 @@ if ($shouldDeployScripts) {
   Invoke-Remote "[ -f $monitorEnvRemotePath ] || cat > $monitorEnvRemotePath <<'EOF'
 $monitorEnv
 EOF"
-  Invoke-Remote "chmod +x $switchRemotePath $watchdogRemotePath $syntheticRemotePath $dailyReportRemotePath $autoRestartRemotePath $RemoteRoot/scripts/api_wrapper.sh && chmod 600 $monitorEnvRemotePath"
-  Invoke-Remote "(crontab -l 2>/dev/null | grep -v 'office_health_watchdog.sh' | grep -v 'synthetic_30s_monitor.sh' | grep -v 'sync_projected_bills.sh' | grep -v 'uptime_daily_report.sh' | grep -v 'pm2' | grep -v 'api_wrapper' | grep -v 'auto_restart' | grep -v '@reboot'; echo '* * * * * for i in 0 10 20 30 40 50; do (sleep \`\$i; $watchdogRemotePath) & done; wait'; echo '* * * * * $syntheticRemotePath'; echo '* * * * * sleep 30; $syntheticRemotePath'; echo '5 0 * * * $dailyReportRemotePath'; echo '@reboot sleep 10 && $autoRestartRemotePath > /dev/null 2>&1') | crontab -"
+  Invoke-Remote "chmod +x $switchRemotePath $watchdogRemotePath $syntheticRemotePath $dailyReportRemotePath && chmod 600 $monitorEnvRemotePath"
+  Invoke-Remote "(crontab -l 2>/dev/null | grep -v 'office_health_watchdog.sh' | grep -v 'synthetic_30s_monitor.sh' | grep -v 'sync_projected_bills.sh' | grep -v 'uptime_daily_report.sh' | grep -v 'pm2' | grep -v 'auto_restart' | grep -v '@reboot'; echo '* * * * * for i in 0 10 20 30 40 50; do (sleep \`\$i; $watchdogRemotePath) & done; wait'; echo '* * * * * $syntheticRemotePath'; echo '* * * * * sleep 30; $syntheticRemotePath'; echo '5 0 * * * $dailyReportRemotePath'; echo '@reboot sleep 10 && cd /home/officemgt/office_app && pm2 resurrect > /dev/null 2>&1') | crontab -"
   Set-RemoteMeta 'scripts.sha256' $scriptsInputHash
 } else {
   Write-Host 'Skipped failover/watchdog/synthetic script upload (unchanged generated content).'
 }
 
-Write-Host '[12/14] Post-deploy health gate (dual backend + domain)...'
-$health5000 = (Invoke-Remote "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5002/api/health/ready || true").Trim()
-$health5001 = (Invoke-Remote "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5003/api/health/ready || true").Trim()
-$healthDomain = (Invoke-Remote "curl -k -s -o /dev/null -w '%{http_code}' https://office.speednetkhulna.com/api/health || true").Trim()
-if ($health5000 -ne '200' -or $health5001 -ne '200' -or $healthDomain -ne '200') {
-  throw "Post-deploy health gate failed. 5002=$health5000 5003=$health5001 domain=$healthDomain"
+Write-Host '[12/14] Post-deploy health gate (dual backend + nginx reverse proxy)...'
+$health5002 = (Invoke-Remote "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5002/api/health/ready || true").Trim()
+$health5003 = (Invoke-Remote "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5003/api/health/ready || true").Trim()
+$healthNginx = (Invoke-Remote "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/health/ready || true").Trim()
+if ($health5002 -ne '200' -or $health5003 -ne '200' -or $healthNginx -ne '200') {
+  throw "Post-deploy health gate failed. 5002=$health5002 5003=$health5003 nginx=$healthNginx"
 }
 $healthPayload = Invoke-Remote "curl -sS -m 12 http://127.0.0.1:5002/api/health"
 if ($healthPayload -notmatch 'Connected') {
@@ -867,8 +870,8 @@ $incidentCmd = @"
   pm2 status office-api-a office-api-b
   echo '--- recent restarts ---'
   pm2 jlist | sed -n '1,200p'
-  echo '--- 503 samples (domain logs) ---'
-  zgrep -h ' 503 ' /home/officemgt/logs/office.speednetkhulna.com-ssl_log-*.gz 2>/dev/null | tail -n 200
+  echo '--- 5xx samples (nginx access log) ---'
+  tail -n 5000 /var/log/nginx/access.log 2>/dev/null | grep -E 'HTTP/1\.[01]" 5[0-9][0-9]' | tail -n 200 || true
 } > $incidentReportPath
 "@
 Invoke-Remote $incidentCmd
