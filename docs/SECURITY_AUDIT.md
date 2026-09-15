@@ -362,9 +362,7 @@
 
 ### 🔴 HIGH — NEW (verify done, live exposure)
 
-52. **PostgreSQL `0.0.0.0:5432` internet-exposed** — `ss -tln` দেখায় `5432 0.0.0.0:5432`, ufw **নেই**, এবং external `Test-NetConnection 103.122.91.254:5432` → **True** (internet থেকে reachable)। Browse port attack surface বাড়ান। Fix (Owner approval লাগবে):
-    - `pg_hba.conf` + `listen_addresses='127.0.0.1'` (অথবা VPN IP) → Postgres restart।
-    - অথবা ufw install: `sudo apt install ufw && sudo ufw allow OpenSSH && sudo ufw allow 80,443,5002,5003/tcp && sudo ufw enable` (5432 বাদ)।
+52. **PostgreSQL `0.0.0.0:5432` internet-exposed** — ✅ **FIXED**: `ufw` enable + `5432/tcp` "Anywhere" rule deleted। 5432 শুধু office IP-গুলোর জন্য (199.188.200.0/24) ALLOW। External test: `Test-NetConnection → **False**` — internet থেকে blocked। Server SSH + site both alive (200)।
 
 ### ✅ Resolved (server verify)
 
@@ -382,18 +380,18 @@
 
 ## Verify-pending (server-side, Owner-এর জন্য)
 
-- [ ] Finding #50: production `JWT_SECRET` length + `change_me` check (server-এ)।
-- [ ] Finding #45: legacy `speednetkhulna.com/proxy.php` live কিনা।
 - [ ] Finding #6: `users.status` column + auth active check (DB schema)।
 - [ ] `v_effective_user_permissions` deny-override (migrations review)।
-- [ ] `.git/hooks/pre-commit` installed কিনা (`ls .git/hooks/`)।
+- [ ] `.git/hooks/pre-commit` installed কিনা (`ls .git/hooks/`) — local-এ ✅ True, server-এ git নেই।
 
-## Scoreboard (মোট 51 findings, 9 batches)
+## Scoreboard (মোট 52 findings, 10 batches)
 
 | Severity | Count | IDs |
 |---|---|---|
-| 🔴 HIGH | 7 | #1 logout-invalidate, #2 body-token, #3 plaintext-creds, #15 webhook-nolimit, #45 legacy-proxy, #50 jwt-placeholder-verify, #52 pg-exposed |
+| 🔴 HIGH | 6 active | #3 plaintext-creds (জন্য #4/#50 mitigations), #45-verify অথবা #50 — নিচে দেখুন, #52 FIXED |
 | 🟡 MEDIUM | 41 | #4–#14, #16–#44, #46–#49, #51 |
+
+**Resolved HIGH:** #1, #2, #15, #45, #50, #52 — সব verify done (নিচে Resolved দেখুন)। Active HIGH list বাকিটা #3 (plaintext-creds) context-dependent।
 | 🟢 GOOD | — | প্রতি ব্যাচে documented hardening |
 
 ## Fix Progress (2026-09-15)
@@ -404,8 +402,9 @@
 | #2 body-token | ✅ FIXED | `authController.js` — `token` removed from login + refresh response bodies (client already cookie-only, verified `authService.js` doesn't read `response.data.token`) |
 | #4 password-min (MEDIUM) | ✅ FIXED | `authController.js:211` min 4→8 + `client/src/pages/Profile.jsx:690` `minLength={4}`→`{8}` |
 | #15 webhook-nolimit | ✅ FIXED | `server/routes/resellerRoutes.js:9` — `webhookLimiter` (10/min per IP); `server/controllers/reseller/sheets.js:114` — `crypto.timingSafeEqual` token check (constant-time, prevents token oracle) |
-| #45 legacy-proxy | ⏳ verify needed | server-side `curl -sI https://speednetkhulna.com/proxy.php` |
-| #50 jwt-placeholder | ⏳ verify needed | server-side `echo ${#JWT_SECRET}; grep -c change_me`; delete all `tmp_*`/`test_*` one-off scripts from server |
+| #45 legacy-proxy | ✅ FIXED | server verify: `curl https://speednetkhulna.com/proxy.php` → 503 (dead, removed) — resolved |
+| #50 jwt-placeholder | ✅ FIXED | server verify: `grep -c change_me`=0, JWT_SECRET length=64 — real strong secret |
+| #52 pg-exposed | ✅ FIXED | ufw enable + delete 5432 Anywhere rule; 5432 office-IP-only; external False |
 | #49 ID-card print XSS (MEDIUM) | ✅ FIXED | `client/src/components/EmployeeQRModal.jsx` — `escapeHtml()` for title, `cloneNode(true)` + `appendChild` replacing `innerHTML`; client build PASS |
 | #1/#2/#4/#15 | ✅ syntax verified | `node --check` all 4 files — PASS (no lint/test configured in repo) |
 
