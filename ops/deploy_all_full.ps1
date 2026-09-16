@@ -70,7 +70,6 @@ if (Test-Path (Join-Path $portableNode 'node.exe')) {
 $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
 $remoteTmp = "$RemoteRoot/.deploy_tmp"
 $remoteFrontendStage = "$remoteTmp/frontend_stage_$stamp"
-$officeDomainRoot = "$RemoteRoot/client/dist"
 $watchdogRemotePath = "$RemoteRoot/scripts/office_health_watchdog.sh"
 $switchRemotePath = "$RemoteRoot/scripts/switch_api_upstream.sh"
 $syntheticRemotePath = "$RemoteRoot/scripts/synthetic_30s_monitor.sh"
@@ -221,6 +220,13 @@ Assert-Tool -path $plink -name 'plink'
 Require-Path -path $clientDir -label 'client directory'
 Require-Path -path (Join-Path $root 'server') -label 'server directory'
 Require-Path -path $dailyReportTemplate -label 'server/scripts/uptime_daily_report.sh'
+
+$remoteNodeBin = (Invoke-Remote "ls -d `$HOME/.nvm/versions/node/*/bin 2>/dev/null | tail -n1 || true").Trim()
+if ([string]::IsNullOrWhiteSpace($remoteNodeBin)) {
+  Write-Warning "Remote node bin dir not detected; falling back to /usr/local/bin"
+  $remoteNodeBin = '/usr/local/bin'
+}
+Write-Host "Remote node bin: $remoteNodeBin"
 
 $frontendInputHash = Get-PathFingerprint $clientDir @('dist', 'node_modules')
 $serverInputHash = Get-PathFingerprint (Join-Path $root 'server') @('node_modules', '.env')
@@ -441,7 +447,6 @@ if ($shouldDeployFrontend) {
 Write-Host '[6/14] Swapping frontend atomically...'
 if ($shouldDeployFrontend) {
   Invoke-Remote "mkdir -p $RemoteRoot/client/dist && rm -rf $RemoteRoot/client/dist/* && cp -a $remoteFrontendStage/. $RemoteRoot/client/dist/ && rm -rf $remoteFrontendStage"
-  Invoke-Remote "mkdir -p $officeDomainRoot && cp -a $RemoteRoot/client/dist/. $officeDomainRoot/"
   Set-RemoteMeta 'frontend.sha256' $frontendInputHash
 } else {
   Write-Host 'Skipped frontend swap (unchanged source).'
@@ -465,6 +470,7 @@ if ($shouldRunNpmInstall) {
   Write-Host '[9/14] Installing backend dependencies...'
   Invoke-Remote @"
 set -e
+export PATH="${remoteNodeBin}:`$PATH"
 cd $RemoteRoot/server
 PUPPETEER_SKIP_DOWNLOAD=1 npm install --omit=dev --no-audit --no-fund > "$RemoteRoot/logs/npm-install.log" 2>&1
 STATUS=`$?
@@ -597,7 +603,7 @@ Write-Host '[10/14] PM2 rolling reload (apps office-api-a:5002 / office-api-b:50
 Invoke-Remote @"
 cd $RemoteRoot
 export PM2_HOME="`${PM2_HOME:-/home/officemgt/.pm2}"
-export PATH="`${PATH}:/home/officemgt/.nvm/versions/node/v24.13.1/bin:/usr/local/bin:/usr/bin:/bin"
+export PATH="${remoteNodeBin}:/usr/local/bin:/usr/bin:/bin"
 PM2_BIN="`$(command -v pm2 2>/dev/null || ls -1 /home/officemgt/.nvm/versions/node/*/bin/pm2 2>/dev/null | tail -n 1 || echo pm2)"
 health_ok() {
   curl -fsS -m 10 "http://127.0.0.1:`$1/api/health/ready" >/dev/null 2>&1
@@ -652,7 +658,7 @@ mkdir -p "`$APP_ROOT/logs"
 [ -f "`$ENV_FILE" ] && source "`$ENV_FILE"
 export HOME="/home/officemgt"
 export PM2_HOME="`${PM2_HOME:-/home/officemgt/.pm2}"
-export PATH="/home/officemgt/.nvm/versions/node/v24.13.1/bin:/usr/local/bin:/usr/bin:/bin"
+export PATH="${remoteNodeBin}:/usr/local/bin:/usr/bin:/bin"
 if ! mkdir "`$LOCK_DIR" 2>/dev/null; then exit 0; fi
 trap 'rmdir "`$LOCK_DIR" >/dev/null 2>&1 || true' EXIT
 PM2_BIN="`$(command -v pm2 2>/dev/null || ls -1 /home/officemgt/.nvm/versions/node/*/bin/pm2 2>/dev/null | tail -n 1 || echo pm2)"
@@ -844,7 +850,7 @@ if ($shouldDeployScripts) {
 $monitorEnv
 EOF"
   Invoke-Remote "chmod +x $switchRemotePath $watchdogRemotePath $syntheticRemotePath $dailyReportRemotePath && chmod 600 $monitorEnvRemotePath"
-  Invoke-Remote "(crontab -l 2>/dev/null | grep -v 'office_health_watchdog.sh' | grep -v 'synthetic_30s_monitor.sh' | grep -v 'sync_projected_bills.sh' | grep -v 'uptime_daily_report.sh' | grep -v 'pm2' | grep -v 'auto_restart' | grep -v '@reboot'; echo '* * * * * for i in 0 10 20 30 40 50; do (sleep \`\$i; $watchdogRemotePath) & done; wait'; echo '* * * * * $syntheticRemotePath'; echo '* * * * * sleep 30; $syntheticRemotePath'; echo '5 0 * * * $dailyReportRemotePath'; echo '@reboot sleep 10 && cd /home/officemgt/office_app && pm2 resurrect > /dev/null 2>&1') | crontab -"
+  Invoke-Remote "(crontab -l 2>/dev/null | grep -v 'office_health_watchdog.sh' | grep -v 'synthetic_30s_monitor.sh' | grep -v 'sync_projected_bills.sh' | grep -v 'uptime_daily_report.sh' | grep -v 'pm2' | grep -v 'auto_restart' | grep -v '@reboot'; echo '* * * * * for i in 0 10 20 30 40 50; do (sleep \`\$i; $watchdogRemotePath) & done; wait'; echo '* * * * * $syntheticRemotePath'; echo '* * * * * sleep 30; $syntheticRemotePath'; echo '5 0 * * * $dailyReportRemotePath'; echo '@reboot sleep 10 && cd /home/officemgt/office_app && $remoteNodeBin/pm2 resurrect > /dev/null 2>&1') | crontab -"
   Set-RemoteMeta 'scripts.sha256' $scriptsInputHash
 } else {
   Write-Host 'Skipped failover/watchdog/synthetic script upload (unchanged generated content).'
@@ -865,6 +871,8 @@ if ($healthPayload -notmatch 'Connected') {
 Write-Host '[13/14] Incident-correlation baseline snapshot (7-day window)...'
 $incidentCmd = @"
 {
+  export PATH="${remoteNodeBin}:/usr/local/bin:/usr/bin:/bin"
+  export PM2_HOME="`${PM2_HOME:-/home/officemgt/.pm2}"
   date -Iseconds | sed 's/^/generated_at=/'
   echo '--- pm2 status ---'
   pm2 status office-api-a office-api-b
