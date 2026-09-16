@@ -9,13 +9,16 @@
 সমস্ত access credentials `secrets/` folder-এ আছে (local Windows machine):
 - `secrets/ACCESS_CREDENTIALS.md`, `secrets/.env`, `secrets/ssh_key`
 
-### Server (Production)
-- **IP:** `${PROD_IP}`
-- **SSH Port:** `${SSH_PORT}`
-- **SSH User:** `${SSH_USER}`
-- **App root:** `/home/${SSH_USER}/office_app`
+### Server (Production) — migrated 2026-09-15 from speeuvmq/21098 to officemgt/22
+- **IP:** `${PROD_IP}` (SpeedNet AS136009, Khulna)
+- **SSH Port:** 22
+- **SSH User:** `officemgt`
+- **App root:** `/home/officemgt/office_app`
 - **Node:** v24.13.1 (nvm), npm 11.8.0
-- **PM2:** 2 fork instances (`office-api-a`:5000, `office-api-b`:5001)
+- **PM2:** 2 fork instances (`office-api-a`:5002, `office-api-b`:5003), ecosystem.config.js
+- **nginx:** reverse proxy `127.0.0.1:8080` (site config `office`) → upstream office_backend 5002/5003; static `/home/officemgt/office_app/client/dist`
+- **Env file (authoritative):** `/home/officemgt/office_app/secrets/.env.production` (loaded via `server/utilities/envLoader.js` root=`app root`). `server/.env` is legacy/UNUSED (stale DB_HOST, PORT=5000).
+- **Note:** GitHub Actions canNOT reach this server yet — runner (US) SSH :22 times out (provider/ISP edge block; check-host worldwide also timeout). Deploys via PC only. DNS `office.speednetkhulna.com` STILL points OLD server (199.188.200.186, Namecheap). nginx not yet listening publicly on 80/443; site still live from old server.
 
 ### Database (Production)
 - **Engine:** PostgreSQL
@@ -29,26 +32,27 @@
 ### Domains & Paths
 | Site | Path | URL |
 |------|------|-----|
-| Office App (frontend) | `/home/${SSH_USER}/office.speednetkhulna.com/` | `https://office.speednetkhulna.com` |
-| Office App (backend) | `/home/${SSH_USER}/office_app/` | Same domain, `/api/*` via proxy.php |
-| Partner Portal | `/home/${SSH_USER}/partner.speednetkhulna.com/` | `https://partner.speednetkhulna.com` |
-| Public Website | `/home/${SSH_USER}/public_html/` | `https://speednetkhulna.com` |
+| Office App (frontend) | `/home/officemgt/office_app/client/dist` | `https://office.speednetkhulna.com` |
+| Office App (backend) | `/home/officemgt/office_app/server/` | Same domain, `/api/*` via nginx reverse proxy |
+| Partner Portal | `/home/officemgt/office_app/client-partner` | `https://partner.speednetkhulna.com` |
+| Public Website | `/home/officemgt/office_app/public_html/` | `https://speednetkhulna.com` |
 
-### Proxy Architecture
-- Office domain: Apache + `proxy.php` → Node.js `:5000`/`:5001` (failover)
-- Partner domain: Apache + `proxy.php` → same Node backends
-- Both proxy.php files have self-heal (hardened 2026-08-22): calls `~/.crontab_bootstrap.sh` (CR-proof) → auto-restart PM2 if both backends down; lock ` /tmp/proxy_restart.lock` (30s)
+### Proxy Architecture (new server — nginx, no Apache/proxy.php)
+- nginx site `office`: server_name office.speednetkhulna.com; listens 127.0.0.1:8080; static from `client/dist`; `/api/` and `/uploads/` proxied to upstream `office_backend` (5002/5003, least_conn failover)
+- Legacy Apache + `proxy.php` architecture applied to the OLD server only.
 
 ### Key Internal Tokens
 - `INTERNAL_AUTOMATION_TOKEN`: for internal API calls (see server .env)
 - `WHATSAPP_WORKER_API_KEY`: for WhatsApp worker communication
 - `JWT_SECRET` / `SESSION_SECRET`: in server `.env`
 
-### Crontab (hardened 2026-08-22)
-- `@reboot sleep 10 && /bin/bash /home/${SSH_USER}/.crontab_bootstrap.sh > /dev/null 2>&1`
-- `*/5 * * * * /bin/bash /home/${SSH_USER}/.crontab_bootstrap.sh > /dev/null 2>&1` — via `~/.crontab_bootstrap.sh` (CR-strips then execs `scripts/auto_restart.sh`; survives CRLF uploads)
-- `17 4 * * * ~/.acme.sh/acme.sh --cron --home ~/.acme.sh` — SSL auto-renew
-- Installer: `ops/install_crontab.sh` (idempotent, also purges legacy direct-call entries); wired into `ops/deploy_webhook.php` Step 5b so every deploy re-verifies
+### Crontab (new server — PM2-based watchdog, hardened 2026-09-15)
+- `* * * * *` staggered (0/10/20/30/40/50s) `office_health_watchdog.sh` (PM2-based, lock-dir `logs/health_watchdog.lock`)
+- `* * * * *` + `* * * * * sleep 30` `synthetic_30s_monitor.sh`
+- `5 0 * * *` `uptime_daily_report.sh`
+- `@reboot sleep 10 && cd /home/officemgt/office_app && pm2 resurrect > /dev/null 2>&1`
+- Watchdog scripts: `server/scripts/office_health_watchdog.sh` (5839B, PM2-based, Sep 15). Legacy wrapper-based `scripts/office_health_watchdog.sh` (Sep 7) still on server, unused.
+- Deploy installs updated script versions to `$RemoteRoot/scripts/` matching repo `server/scripts/`.
 
 ### SSL (speednetkhulna.com + www)
 - **Tool:** acme.sh at `/home/${SSH_USER}/.acme.sh/`, webroot HTTP-01 via `~/public_html`
@@ -61,7 +65,7 @@
 
 - **Employee joining_date update failure:** `employeeController.js:updateEmployee` — the UPDATE query was missing `::date` cast on `joining_date` parameter (`$5`). Unlike reseller update which uses `$32::date`. Fixed: added `$5::date` cast + server-side date validation with fallback to DB value.
 - **MAC partner profit_share not saving (2026-08-18):** 6 bugs fixed across backend + frontend. Key issues: `partnerType === "channel_partner"` check excluded mac_partner, `req.body.reseller_type` used instead of `req.body.partner_type`, update guard only allowed channel_partner, frontend conditionally hid profit_share for MAC. All fixed, verified in production.
-- **Partner portal 502 (2026-08-12):** Both PM2 backends went down during simultaneous git pushes → proxy.php returned 502. Fixed deploy.yml with sequential rolling reload (office-api-a → health check → office-api-b → health check).
+- **Partner portal 502 (2026-08-12, OLD server/apache era):** Both PM2 backends went down during simultaneous git pushes → proxy.php returned 502. Fixed deploy.yml with sequential rolling reload (office-api-a → health check → office-api-b → health check).
 - **Reseller password reset (2026-08-12):** plink strips embedded quotes in remote commands → use `echo <base64> | base64 -d | bash` for complex scripts. Temp scripts must be inside app dir (not /tmp) for `require('pg')` to work.
 - **Prod 502 "API upstream unavailable" (2026-08-22):** PM2 daemon died + auto-restart crons missing from crontab + server `auto_restart.sh` had CRLF (`bash\r` exit 127). Fix: pm2 resurrect, restored `*/5` + `@reboot` cron entries, `sed -i "s/\r$//"` on server *.sh, added `.gitattributes` (`*.sh text eol=lf`) and converted all local *.sh to LF. Hardened with 4 layers: (1) proxy self-heal via `~/.crontab_bootstrap.sh` (CR-proof), (2) cron via bootstrap `ops/install_crontab.sh`, (3) deploy webhook Step 5b (re-verifies on every push), (4) repo LF guard. Verified: `pm2 kill` → single public request revived both backends in ~3s; CRLF injection → bootstrap stripped and healed. If login shows 502 → `bash ~/.crontab_bootstrap.sh` manually.
 - **curl.exe JSON from PowerShell:** quoting gets mangled — write JSON to temp file and use `--data @file.json`.
@@ -102,9 +106,9 @@
 
 - Backend: Express.js + PostgreSQL
 - Frontend: React (client/dist)
-- Process manager: Bash wrapper (two instances: port 5000, 5001)
-- Deploy: Local build → upload → extract → npm install → wrapper restart
-- Health check: `http://127.0.0.1:5000/api/health/ready`
+- Process manager: **PM2** (two fork instances: port 5002, 5003) via ecosystem.config.js
+- Deploy: Local build → upload → extract → npm install → PM2 rolling reload (see `ops/deploy_all_full.bat`)
+- Health check: `http://127.0.0.1:5002/api/health/ready`
 
 ## Appointment Generator (AppointmentGenerator)
 
@@ -140,9 +144,9 @@
 | Purpose | Path |
 |---|---|
 | Credentials | `secrets/ACCESS_CREDENTIALS.md` |
-| Deploy script | `deploy_all_full.bat` / `.ps1` |
-| Wrapper script | `ops/api_wrapper.sh` |
-| Watchdog | `ops/office_health_watchdog.sh` |
+| Deploy script | `ops/deploy_all_full.bat` / `.ps1` (+ `.sh`) |
+| PM2 config | `ecosystem.config.js` |
+| Watchdog (PM2-based) | `server/scripts/office_health_watchdog.sh` |
 | Backend entry | `server/index.js` |
 | Frontend | `client/` |
 
@@ -152,9 +156,9 @@
 
 - **Language:** Bengali (বাংলা) — replies should be in Bengali
 - **Communication style:** Direct, no unnecessary questions when info is already in files
-- **Deploy method (local Windows):** `deploy_all_full.bat`
-- **Deploy method (GitHub):** `git push to main` → GitHub Actions auto-deploy (preferred)
-- **Deploy method (remote agent):** edit code locally → `git push` to main → auto-deploy
+- **Deploy method (local Windows):** `deploy_all_full.bat` (ops/) — CURRENT WORKING PATH to new server
+- **Deploy method (GitHub):** `git push to main` → GitHub Actions auto-deploy — **currently BLOCKED** (runner can't reach new server; see GitHub section)
+- **Deploy method (remote agent):** edit code locally → `git push` to main → auto-deploy (blocked until reachability fixed)
 - **Self-update rule:** Proactively update MEMORY.md / USER.md as you learn new things — don't wait to be asked.
 
 ## GitHub & CI/CD
@@ -166,18 +170,14 @@
 
 ### GitHub Actions Deploy Workflow (`.github/workflows/deploy.yml`)
 1. **Build job (ubuntu-latest):**
-   - Checkout → Node 20 → `npm ci` (server + client) → `npm run build` (client)
-   - Upload `client/dist` as artifact
+   - Checkout → Node 20 → `npm ci` (server + client) → `npm run build` (client); syntax-checks `server/utilities/db.js` (NOT `config/db.js`)
+   - Upload `client/dist` + `server/` as artifacts
 2. **Deploy job (ubuntu-latest, needs build):**
-   - SCP upload (client/dist, htaccess, proxy.php, ecosystem.config.js) to server
-   - SSH steps:
-     1. Backup current git SHA
-     2. `git fetch origin && git reset --hard origin/main`
-     3. `npm ci --omit=dev` in server/
-     4. Copy frontend to `office.speednetkhulna.com/` + `office_app/client/dist/`
-     5. **Rolling reload:** reload api-a → health check :5000 → reload api-b → health check :5001
-     6. On failure: auto-rollback to previous SHA
-     7. Cleanup old uploads/backups
+   - SCP upload to `officemgt@103.122.91.254:22` (new server) using PROD_* secrets
+   - SSH: `git reset --hard origin/main` → `npm ci --omit=dev` → PM2 rolling reload (office-api-a:5002 → health → office-api-b:5003 → health)
+   - On failure: auto-rollback
+   - **BLOCKED (2026-09-15):** GitHub runner cannot reach new server (TCP :22 times out — ISP edge block). Workflow runs fail at scp/ssh. PC deploy works.
+   - Secrets: `PROD_HOST=103.122.91.254`, `PROD_USER=officemgt`, `PROD_PASSWORD=...`, `PROD_SSH_KEY` (passphrase-protected — would fail key auth once reachable; password fallback configured)
 
 ### Deploy Secrets (GitHub repo settings)
 - `PROD_HOST`, `PROD_USER`, `PROD_PASSWORD`, `PROD_SSH_KEY`
@@ -263,22 +263,25 @@ plink --% -ssh -P ${SSH_PORT} -pw [REDACTED] -hostkey "ssh-ed25519 255 SHA256:/s
 ssh -p ${SSH_PORT} -i secrets/ssh_key ${SSH_USER}@[REDACTED] "COMMAND"
 ```
 
-**Process Management:**
+**Process Management (new server — PM2):**
 ```bash
-# Check PIDs
-cat /home/${SSH_USER}/office_app/run/*.pid
+# Check PM2 status
+pm2 status office-api-a office-api-b
 
 # View logs
-tail -f /home/${SSH_USER}/office_app/logs/office-api-a.log
+pm2 logs office-api-a --lines 50
 
-# Restart an instance (wrapper auto-restarts it)
-kill -TERM $(cat /home/${SSH_USER}/office_app/run/office-api-a.pid)
+# Restart / rolling reload
+pm2 restart office-api-a            # hard restart
+pm2 reload ecosystem.config.js --only office-api-a,office-api-b --update-env
+pm2 resurrect                       # restore saved process list
 ```
 
-**Health Check:**
+**Health Check (new server — internal):**
 ```bash
-curl -sS -m 10 http://127.0.0.1:5000/api/health/ready
-curl -sS -m 10 http://127.0.0.1:5000/api/health/live
+curl -sS -m 10 http://127.0.0.1:5002/api/health/ready
+curl -sS -m 10 http://127.0.0.1:5002/api/health/live
+curl -sS -m 10 http://127.0.0.1:8080/api/health/ready   # via nginx
 ```
 
 **Deploy:**
@@ -311,7 +314,7 @@ PGPASSWORD=[REDACTED] psql -h 127.0.0.1 -p 5433 -U [REDACTED] -d [REDACTED]
 **Backend:** Express 5 + PostgreSQL (pg) + JWT auth + bcrypt
 **Frontend:** React 18 + Vite 5 + Bootstrap 5 + React Query + Axios
 **Integrations:** WhatsApp Web.js, Google Sheets, Puppeteer, SSH2, Nodemailer, PDFKit
-**Process:** 2 bash wrapper instances (port 5000/5001), auto-restart on crash, exponential backoff (max 30s)
+**Process:** PM2 2 fork instances (port 5002/5003), auto-restart on crash, exp backoff (max_restarts 50, restart_delay 3000), max_memory_restart 512M
 
 ## Key Modules
 
@@ -339,10 +342,10 @@ PGPASSWORD=[REDACTED] psql -h 127.0.0.1 -p 5433 -U [REDACTED] -d [REDACTED]
 
 | Task | How |
 |---|---|
-| Deploy | `deploy_all_full.bat` |
-| Check server status | SSH + `ps aux | grep node` or `cat /home/${SSH_USER}/office_app/run/*.pid` |
-| View logs | SSH + `tail -f /home/${SSH_USER}/office_app/logs/office-api-a.log` |
-| Health check | `curl -sS http://127.0.0.1:5000/api/health/ready` |
+| Deploy | `deploy_all_full.bat` (ops/) |
+| Check server status | SSH + `pm2 status` |
+| View logs | `pm2 logs office-api-a --lines 50` |
+| Health check | `curl -sS http://127.0.0.1:5002/api/health/ready` |
 | DB query | SSH + `PGPASSWORD=${DB_PASS} psql -h 127.0.0.1 -p 5433 -U ${DB_USER} -d ${DB_NAME}` |
 | Restart instance | SSH + `kill -TERM $(cat /home/${SSH_USER}/office_app/run/office-api-a.pid)` |
 | Local dev | `run-local.bat` (root) |
@@ -368,8 +371,9 @@ PGPASSWORD=[REDACTED] psql -h 127.0.0.1 -p 5433 -U [REDACTED] -d [REDACTED]
 
 - **Trigger:** Push to `main` or PR to `main`
 - **Pipeline:** Lint → Build → Deploy via SSH/SCP
-- **Deploy steps:** SCP frontend dist + .htaccess → git reset → npm install → wrapper restart → health check
-- **Health check:** 10 retries on both ports 5000/5001
+- **Deploy steps:** SCP dist + server → git reset → npm install → **PM2 rolling reload** → health check
+- **Health check:** ready gate on both ports 5002/5003 (internal)
+- **Status:** Build passes; Deploy to new server blocked by provider network reachability (see GitHub section)
 
 ## Billing Reconciliation
 
@@ -461,12 +465,14 @@ PGPASSWORD=[REDACTED] psql -h 127.0.0.1 -p 5433 -U [REDACTED] -d [REDACTED]
 
 Mode: `APP_ENV` or `NODE_ENV` → `production` = production, else = local
 
-## Env Keys (server/.env)
+## Env Keys (secrets/.env.production — NOT server/.env)
 
 - DB: `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`
 - Main DB: `MAIN_DB_HOST`, `MAIN_DB_PORT`, `MAIN_DB_USER`, `MAIN_DB_PASSWORD`, `MAIN_DB_NAME`
 - Flags: `USE_MAIN_DB_IN_LOCAL`, `EXPECTED_DB_NAME`, `STRICT_DB_TARGET`
-- Server: `PORT`, `JWT_SECRET`, `SESSION_SECRET`
+- Server: `PORT`, `JWT_SECRET`, `SESSION_SECRET`, `FRONTEND_URL`, `CORS_ALLOWED_ORIGINS`
+- WhatsApp: `WHATSAPP_GROUP_NOTIFICATIONS_ENABLED`, `WHATSAPP_GROUP_NAME`, `WHATSAPP_APPROVAL_BASE_URL`, `WHATSAPP_WORKER_BASE_URL=http://127.0.0.1:4010`, `WHATSAPP_WORKER_API_KEY`, `WHATSAPP_WORKER_PULL_MODE=true`
+- SMS: `SMS_SID`, `SMS_API_TOKEN`
 
 ## Upload Middleware
 
@@ -504,13 +510,18 @@ Mode: `APP_ENV` or `NODE_ENV` → `production` = production, else = local
 - `getDhakaDateYmd()` → today in Asia/Dhaka
 - `partnerTypeLabel(value)` → Mac/Distribution/Channel Partner
 
-## Deploy Script (deploy_all_full.ps1)
+## Deploy Script (ops/deploy_all_full.ps1 + .bat + .sh)
 
-- **915 lines** PowerShell
-- **Steps:** Build frontend → SCP upload → Extract backend → npm install → wrapper rollout → Health check (10s watchdog)
+- **~900 lines** PowerShell; uses PM2 + nginx (new server), no Apache/.htaccess/proxy.php artifacts
+- **Steps:** Build frontend → SCP upload → Extract backend → npm install → **PM2 rolling reload** → health gates → watchdog/synthetic install
 - **Tools:** PuTTY (pscp, plink), portable Node.js
-- **Switches:** SkipNpmInstall, SkipFrontendBuild, ForceFrontend, ForceBackend, DryRun
+- **Switches:** SkipNpmInstall, SkipFrontendBuild, ForceFrontend, ForceBackend, ForceScripts, DryRun
+- **Config:** loads `ops/deploy.env` (gitignored): `SSH_SERVER=officemgt@103.122.91.254`, `SSH_PORT=22`, `SSH_PASSWORD=...`, `SSH_HOSTKEY` (pinned)
 - **SSH host key pinned:** ssh-ed25519 255 SHA256:/s0WMjqRbngnyZoelbD+m66omOJGuGxiQYZLV9LJXpU
+- **Health gates:** internal `127.0.0.1:5002/5003` + nginx `127.0.0.1:8080` (NOT external domain — still resolves to old server)
+- **Remote env path:** `$RemoteRoot/secrets/.env.production` (matches envLoader)
+- **Gotcha (encoding):** .ps1 sources must stay ASCII-only; BOM-less UTF-8 non-ASCII (e.g. `→` bytes `E2 86 92`) breaks PS 5.1 parse — byte `0x92` decodes to `'` in Windows-1252.
+- **Legacy `deploy_speednetkhulna.ps1`** (Apache flow, .htaccess/proxy.php, port 21098) still exists but is superseded — do not use for new server.
 
 ## .gitignore Patterns
 
@@ -1619,8 +1630,9 @@ Before I consider a task complete:
 - Transaction handling
 
 ### Upstream Switch (switch_api_upstream.sh)
-- `sed -Ei` regex replace in `.htaccess`
-- Validates input (5000 or 5001)
+- PM2-based: `pm2 restart office-api-a|office-api-b --update-env` (5002 or 5003)
+- Validates input (5002 or 5003)
+- Legacy version (deployed Scripts) did `sed -Ei` on `.htaccess` — obsolete
 
 ### Health Watchdog (office_health_watchdog.sh)
 - Directory-based locking
