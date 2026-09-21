@@ -350,7 +350,7 @@
 - `pre-commit` hook: staged secrets/internal patterns block — **exists** (install করা আছে কিনা `ls .git/hooks/` দিয়ে verify করবেন)।
 - Deploy placeholder guard (`change_me` → `ERR:JWT_PLACEHOLDER`) — **exists**।
 
-## Batch-10: Production Server Verify (2026-09-15, 103.122.91.254 / user `officemgt`)
+## Batch-10: Production Server Verify (2026-09-15, ${PROD_IP} / user `officemgt`)
 
 এবারের deployment: `/home/officemgt/office_app` (আগের `officemgt` না — নতুন user)।
 
@@ -372,7 +372,7 @@
 ## Deploy Log (2026-09-15) — commit 2289ed6 push + server deploy
 
 - Local: `git add -A` (57 files, scanned: নো secret shapes) → commit `2289ed6` → `git push origin main` OK।
-- Server (103.122.91.254, user `officemgt`): no `.git` — `git archive HEAD` → SFTP upload → extract → code copy (server/ ops/ whatsapp-worker/ client/src/ client/public/ docs/ ecosystem.config.js)।
+- Server (${PROD_IP}, user `officemgt`): no `.git` — `git archive HEAD` → SFTP upload → extract → code copy (server/ ops/ whatsapp-worker/ client/src/ client/public/ docs/ ecosystem.config.js)।
 - `server/.env` + `secrets/` + `uploads/` + `logs/` **untouched** (verify করা হয়েছে tarball-এ নাই)।
 - `npm ci --omit=dev` (359 packages) + `client/dist` rebuild + `pm2 reload`।
 - **⚠️ Port mismatch caught & fixed:** repo `ecosystem.config.js` says PORT 5000/5001, কিন্তু এই server-এর nginx upstream `office_backend` → `127.0.0.1:5002`/`5003`। Reload-এ app 5000/5001-এ বসে nginx ভেঙেছিল (site 000)। Fix: server-এ ecosystem-এর PORT `5002`/`5003` করা হয়েছে → reload → 5002/5003 200 + external site 200।

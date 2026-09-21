@@ -1,7 +1,7 @@
 #!/usr/bin/env pwsh
-# Install pre-commit hook from ops/pre-commit-hook.sh
+# Install canonical pre-commit hook from .github/hooks/pre-commit
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
-$hookSrc = Join-Path $root 'ops/pre-commit-hook.sh'
+$hookSrc = Join-Path $root '.github/hooks/pre-commit'
 $hookDst = Join-Path $root '.git/hooks/pre-commit'
 
 if (-not (Test-Path $hookSrc)) {
