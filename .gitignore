@@ -154,6 +154,11 @@ tunnel.bat
 memory/
 !memory/.gitkeep
 
+# Local memory files (untracked — may contain prod IPs/secrets; deploy uses working-tree tarball, not git-track)
+MEMORY.md
+TOOLS.md
+USER.md
+
 # AI agent workspaces (local only - never public)
 .idx/
 .kiro/
