@@ -159,11 +159,6 @@ const Employees = () => {
 
   // Reset to first page whenever the server-side filter changes
   useEffect(() => { setPage(1); }, [debouncedSearch, filters.dept, filters.status, pageSize]);
-  // Clamp page if the result set shrank below the current page
-  useEffect(() => {
-    if (page > totalPages) setPage(totalPages);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [totalPages]);
 
   const { data: departments = [], isError: deptIsError, refetch: refetchDepts } = useQuery({
     queryKey: ['departments'],
@@ -213,6 +208,11 @@ const Employees = () => {
   const totalCount = normalized.total;
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
   const safePage = Math.min(page, totalPages);
+  // Clamp page if the result set shrank below the current page
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [totalPages]);
   const showCapWarning = normalized.paginated && totalCount > normalized.rows.length;
 
   // Global counts for metric buttons (unpaginated, same search/dept filter)
