@@ -11,7 +11,15 @@ import '../styles/Sidebar.css';
 const Sidebar = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(() => {
-    return localStorage.getItem('sidebarCollapsed') === 'true';
+    try {
+      const stored = typeof window !== 'undefined' ? window.localStorage.getItem('sidebarCollapsed') : null;
+      if (stored === 'true') return true;
+      if (stored === 'false') return false;
+      if (typeof window !== 'undefined' && window.innerWidth < 1100) return true;
+    } catch {
+      // private-mode safety: fall through to default
+    }
+    return false;
   });
   const [isDarkMode, setIsDarkMode] = useState(() => {
     return localStorage.getItem('darkMode') === 'true';
@@ -83,6 +91,7 @@ const Sidebar = () => {
 
   useEffect(() => {
     localStorage.setItem('sidebarCollapsed', isCollapsed);
+    window.dispatchEvent(new CustomEvent('sidebar-collapsed-change', { detail: isCollapsed }));
   }, [isCollapsed]);
 
   useEffect(() => {
@@ -222,6 +231,9 @@ const Sidebar = () => {
     const assetMenuPresent = Object.values(normalized).some((menus) =>
       Array.isArray(menus) && menus.some((menu) => getCleanLink(menu.link) === '/asset-management')
     );
+    const poMenuPresent = Object.values(normalized).some((menus) =>
+      Array.isArray(menus) && menus.some((menu) => getCleanLink(menu.link) === '/create-po')
+    );
 
     if (isSuperAdmin && !assetMenuPresent) {
       if (!normalized['Work & Assets']) normalized['Work & Assets'] = [];
@@ -233,6 +245,20 @@ const Sidebar = () => {
         category: 'Work & Assets',
         parent_id: null,
         sort_order: 41,
+        children: [],
+      });
+    }
+
+    if (isSuperAdmin && !poMenuPresent) {
+      if (!normalized['Work & Assets']) normalized['Work & Assets'] = [];
+      normalized['Work & Assets'].push({
+        id: 1014,
+        menu_name: 'Purchase Order',
+        link: '/create-po',
+        icon: 'fa-file-invoice-dollar',
+        category: 'Work & Assets',
+        parent_id: null,
+        sort_order: 42,
         children: [],
       });
     }

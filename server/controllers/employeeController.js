@@ -6,6 +6,7 @@ const { resolvePermission } = require('../utilities/permissionRegistry');
 
 const UPLOADS_DIR = path.resolve(__dirname, '../../uploads');
 const BCRYPT_RE = /^\$2[aby]\$/;
+const escapeLike = (s) => String(s).replace(/([%_\\])/g, '\\$1');
 const MIN_PASSWORD_LEN = 4;
 
 const canManageUsers = (user) => resolvePermission(user, 'users.manage');
@@ -47,7 +48,7 @@ const getEmployees = async (req, res) => {
     let query = 'SELECT id, employee_id, full_name, father_name, designation, email, role, department, status, phone, blood_group, profile_pic, present_address, permanent_address, nid_number, joining_date, reporting_manager, work_location, employment_type FROM users';
     const params = [];
     const conditions = [];
-    if (search) { conditions.push(`(full_name ILIKE $${params.length + 1} OR employee_id ILIKE $${params.length + 1})`); params.push(`%${search}%`); }
+    if (search) { conditions.push(`(full_name ILIKE $${params.length + 1} ESCAPE '\\' OR employee_id ILIKE $${params.length + 1} ESCAPE '\\')`); params.push(`%${escapeLike(search)}%`); }
     if (dept && dept.trim() !== '') { conditions.push(`department = $${params.length + 1}`); params.push(dept); }
     if (conditions.length > 0) query += ' WHERE ' + conditions.join(' AND ');
     query += ' ORDER BY id DESC LIMIT 500';

@@ -24,7 +24,10 @@ const notFound = (res, message = "Resource not found") =>
 const unauthorized = (res, message = "Unauthorized") =>
   fail(res, message, 403);
 
-const serverError = (res, err, message) =>
-  fail(res, message || err?.message || "Internal Server Error", 500);
+const serverError = (res, err, message) => {
+  const isProd = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
+  const body = isProd ? 'Server Error' : (message || err?.message || 'Internal Server Error');
+  return fail(res, body, 500);
+};
 
 module.exports = { success, fail, notFound, unauthorized, serverError };

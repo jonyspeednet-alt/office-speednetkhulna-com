@@ -119,6 +119,12 @@ const fileToDataUri = (filePath) => {
 const renderApprovalHtml = (payload) => {
   const { info, leaves, joining_info } = payload;
 
+  // Stored-XSS guard: DB fields (names/designations/departments/leave types)
+  // are interpolated into HTML — escape everything user-controlled.
+  const escapeHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+
   const formatDate = (value) => {
     if (!value) return '-';
     const d = new Date(value);
@@ -149,9 +155,9 @@ const renderApprovalHtml = (payload) => {
   const rows = leaves.map((lv, idx) => `
     <tr>
       <td style="padding:12px;border:1px solid #ddd;">${idx + 1}</td>
-      <td style="padding:12px;border:1px solid #ddd;">${lv.type_name}${lv.is_half ? ` (${lv.half_day_period === 'Morning' ? 'প্রথম ভাগ' : 'দ্বিতীয় ভাগ'})` : ''}</td>
+      <td style="padding:12px;border:1px solid #ddd;">${escapeHtml(lv.type_name)}${lv.is_half ? ` (${lv.half_day_period === 'Morning' ? 'প্রথম ভাগ' : 'দ্বিতীয় ভাগ'})` : ''}</td>
       <td style="padding:12px;border:1px solid #ddd;">${lv.is_half ? formatDate(lv.start_date) : `${formatDate(lv.start_date)} - ${formatDate(lv.end_date)}`}</td>
-      <td style="padding:12px;border:1px solid #ddd;">${lv.day_count} দিন</td>
+      <td style="padding:12px;border:1px solid #ddd;">${escapeHtml(lv.day_count)} দিন</td>
     </tr>
   `).join('');
 
@@ -204,10 +210,10 @@ const renderApprovalHtml = (payload) => {
       </div>
       <div class="content">
         <div class="meta">
-          <div>সূত্র: ${refCode}</div>
-          <div>তারিখ: <strong>${formatDate(info.action_at)}</strong></div>
+          <div>সূত্র: ${escapeHtml(refCode)}</div>
+          <div>তারিখ: <strong>${escapeHtml(formatDate(info.action_at))}</strong></div>
         </div>
-        <p>বরাবর,<br><strong>${info.full_name || '-'}</strong><br>পদবী: ${info.designation || '-'}<br>বিভাগ: ${info.department || '-'}</p>
+        <p>বরাবর,<br><strong>${escapeHtml(info.full_name) || '-'}</strong><br>পদবী: ${escapeHtml(info.designation) || '-'}<br>বিভাগ: ${escapeHtml(info.department) || '-'}</p>
         <p style="margin-top:5px;">আপনার আবেদনের প্রেক্ষিতে জানানো যাচ্ছে যে, কর্তৃপক্ষের সিদ্ধান্ত অনুযায়ী আপনার ${isMulti ? 'নিম্নোক্ত একাধিক ছুটির আবেদনসমূহ' : 'নিম্নোক্ত ছুটির আবেদনটি'} অনুমোদিত হয়েছে:</p>
         <table>
           <thead>
@@ -220,7 +226,7 @@ const renderApprovalHtml = (payload) => {
           </thead>
           <tbody>${rows}</tbody>
         </table>
-        <p>${isMulti ? 'উপরোক্ত সব ছুটি শেষে আপনাকে' : 'ছুটি শেষে আপনাকে'} আগামী <strong>${formatNumericDate(joining_info?.date)}</strong> তারিখ <strong>(${joiningWeekDay}${joiningSuffix})</strong> যথাসময়ে কর্মস্থলে উপস্থিত হওয়ার জন্য অনুরোধ করা হলো।</p>
+        <p>${isMulti ? 'উপরোক্ত সব ছুটি শেষে আপনাকে' : 'ছুটি শেষে আপনাকে'} আগামী <strong>${escapeHtml(formatNumericDate(joining_info?.date))}</strong> তারিখ <strong>(${escapeHtml(joiningWeekDay)}${escapeHtml(joiningSuffix)})</strong> যথাসময়ে কর্মস্থলে উপস্থিত হওয়ার জন্য অনুরোধ করা হলো।</p>
         <p>ভবিষ্যতে যেকোনো প্রয়োজনে কর্তৃপক্ষের সাথে যোগাযোগ করার পরামর্শ দেওয়া হলো। আপনার সুস্থতা কামনা করছি।</p>
       </div>
       <div class="footer">
@@ -228,7 +234,7 @@ const renderApprovalHtml = (payload) => {
           ${sealDataUri ? `<img class="seal" src="${sealDataUri}" alt="Seal" />` : ''}
           <div class="sig-content">
             <hr />
-            <strong>${info.admin_name || '-'}</strong><br />
+            <strong>${escapeHtml(info.admin_name) || '-'}</strong><br />
             <small>ব্যবস্থাপনা কর্তৃপক্ষ</small><br />
             <small>স্পিড নেট খুলনা</small>
           </div>
@@ -287,6 +293,8 @@ const renderPublicApprovalLetter = async (req, res) => {
     }
 
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     return res.status(200).send(renderApprovalHtml(payload));
   } catch (error) {
     console.error('Public approval letter error:', error);

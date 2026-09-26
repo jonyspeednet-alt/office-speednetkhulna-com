@@ -357,7 +357,8 @@
 }
 .sidebar-overlay.active { opacity: 1; visibility: visible; }
 
-@media (max-width: 768px) {
+/* Drawer breakpoint matches AdminDashboard content breakpoint (991.98px) — no dead zone */
+@media (max-width: 991.98px) {
     .sidebar { transform: translateX(-100%); }
     .sidebar.active { transform: translateX(0); box-shadow: 0 0 60px rgba(0,0,0,0.25); }
     .mobile-toggle { display: flex; }

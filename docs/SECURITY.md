@@ -233,7 +233,7 @@ RewriteCond %{HTTPS} off -> 301 https://
 ## 17. Build & Deploy
 
 - Vite `sourcemap:false, manualChunks` `client/vite.config.js:28`
-- Deploy `ops/deploy_all_full.ps1` — SCP `client/dist` + `.htaccess` + `proxy.php` + `ecosystem.config.js`, `npm install`, `pm2 reload`, health `curl http://127.0.0.1:5000/api/health`
+- Deploy `ops/deploy_all_full.ps1` — SCP `client/dist` + `.htaccess` + `proxy.php` + `ecosystem.config.js`, `npm install`, `pm2 reload`, health `curl http://127.0.0.1:8080/api/health/ready` (nginx 127.0.0.1:8080 → dual 5002/5003)
 - Partner alada docroot `partner.speednetkhulna.com` `docs/PARTNER_PORTAL_RUNBOOK.md:44`
 - `.well-known/security.txt` `client/public/.well-known/security.txt` + `server/index.js:178` fallback chain, `.gitignore` `!**/security.txt`
 

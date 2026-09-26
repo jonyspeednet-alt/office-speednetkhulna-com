@@ -7,6 +7,7 @@ const { isSuperAdmin, resolvePermission } = require('../utilities/permissionRegi
 
 // Ensure upload dir exists (also done in init, but belt-and-suspenders)
 const UPLOADS_DIR = path.resolve(__dirname, '../../uploads/partner_onboarding');
+const escapeLike = (s) => String(s).replace(/([%_\\])/g, '\\$1');
 try { if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true }); } catch (e) {}
 
 const storage = multer.diskStorage({
@@ -422,9 +423,9 @@ const listOnboardings = async (req, res) => {
     const params = [];
     const where = [];
     if (search) {
-      params.push(`%${search}%`);
+      params.push(`%${escapeLike(search)}%`);
       const p = `$${params.length}`;
-      where.push(`(p.ref_number ILIKE ${p} OR COALESCE(p.reseller_code,'') ILIKE ${p} OR p.partner_name ILIKE ${p} OR COALESCE(p.contact_number,'') ILIKE ${p})`);
+      where.push(`(p.ref_number ILIKE ${p} ESCAPE '\\' OR COALESCE(p.reseller_code,'') ILIKE ${p} ESCAPE '\\' OR p.partner_name ILIKE ${p} ESCAPE '\\' OR COALESCE(p.contact_number,'') ILIKE ${p} ESCAPE '\\')`);
     }
     if (status && ['draft','submitted','verified','approved','rejected','converted'].includes(status)) {
       params.push(status);

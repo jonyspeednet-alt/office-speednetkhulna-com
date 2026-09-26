@@ -3,7 +3,11 @@
 const express = require("express");
 const router = express.Router();
 
-const { requirePartner } = require("../middleware/partnerAuth");
+const {
+  requirePartner,
+  requireDistributionPartner,
+  requireCommissionPartner,
+} = require("../middleware/partnerAuth");
 const { upload } = require("../middleware/uploadMiddleware");
 
 const auth = require("../controllers/partner/authController");
@@ -11,6 +15,7 @@ const dashboard = require("../controllers/partner/dashboardController");
 const requests = require("../controllers/partner/requestController");
 const invoice = require("../controllers/partner/invoiceController");
 const settings = require("../controllers/partner/settingsController");
+const commission = require("../controllers/partner/commissionController");
 
 // ── Auth ────────────────────────────────────────────────────
 // S7: partner login had no rate limit while accepting phone numbers as usernames.
@@ -31,18 +36,23 @@ router.get("/me", requirePartner, auth.me);
 router.get("/avatar/:file", requirePartner, settings.serveAvatar);
 
 router.get("/dashboard", requirePartner, dashboard.getDashboard);
-router.get("/billing/current-bill", requirePartner, dashboard.getCurrentBill);
-router.get("/billing/previous-due", requirePartner, dashboard.getPreviousDue);
-router.get("/billing/paid-this-month", requirePartner, dashboard.getPaidThisMonth);
+router.get("/billing/current-bill", requirePartner, requireDistributionPartner, dashboard.getCurrentBill);
+router.get("/billing/previous-due", requirePartner, requireDistributionPartner, dashboard.getPreviousDue);
+router.get("/billing/paid-this-month", requirePartner, requireDistributionPartner, dashboard.getPaidThisMonth);
+
+// Channel and MAC partners receive their own reseller-scoped, read-only views.
+router.get("/commission-summary", requirePartner, requireCommissionPartner, commission.getSummary);
+router.get("/commission-history", requirePartner, requireCommissionPartner, commission.getHistory);
+router.get("/commission-payments", requirePartner, requireCommissionPartner, commission.getPayments);
 
 // ── Bandwidth requests ──────────────────────────────────────
-router.get("/requests", requirePartner, requests.listRequests);
-router.post("/requests", requirePartner, requests.createRequest);
-router.put("/requests/:id", requirePartner, requests.updateRequest);
+router.get("/requests", requirePartner, requireDistributionPartner, requests.listRequests);
+router.post("/requests", requirePartner, requireDistributionPartner, requests.createRequest);
+router.put("/requests/:id", requirePartner, requireDistributionPartner, requests.updateRequest);
 
 // ── Payments & invoices ─────────────────────────────────────
-router.get("/payments", requirePartner, invoice.listPayments);
-router.get("/invoice/:billId", requirePartner, invoice.getInvoice);
+router.get("/payments", requirePartner, requireDistributionPartner, invoice.listPayments);
+router.get("/invoice/:billId", requirePartner, requireDistributionPartner, invoice.getInvoice);
 
 // ── Settings ────────────────────────────────────────────────
 router.post("/settings/password", requirePartner, settings.changePassword);

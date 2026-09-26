@@ -10,6 +10,7 @@ const {
   signPartnerToken,
   partnerCookieOptions,
   PARTNER_COOKIE,
+  normalizePartnerType,
 } = require("../../middleware/partnerAuth");
 
 const BCRYPT_RE = /^\$2[aby]\$/;
@@ -22,6 +23,7 @@ const publicReseller = (r) => ({
   user_id: r.user_id,
   pop_location: r.pop_location,
   status: r.status,
+  partner_type: normalizePartnerType(r.partner_type),
   profile_image: r.profile_image || null,
 });
 
@@ -85,7 +87,7 @@ const login = async (req, res) => {
     }
 
     const token = signPartnerToken(reseller);
-    res.cookie(PARTNER_COOKIE, token, partnerCookieOptions());
+    res.cookie(PARTNER_COOKIE, token, partnerCookieOptions(req));
     res.json({ message: "Login successful", reseller: publicReseller(reseller) });
   } catch (error) {
     console.error("partner login error:", error);
@@ -98,7 +100,7 @@ const me = async (req, res) => {
 };
 
 const logout = (req, res) => {
-  const opts = partnerCookieOptions();
+  const opts = partnerCookieOptions(req);
   delete opts.maxAge;
   res.clearCookie(PARTNER_COOKIE, opts);
   res.json({ message: "Logged out successfully" });

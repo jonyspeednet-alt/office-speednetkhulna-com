@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# NOTE: minimal path - no WhatsApp/hash-gates/crontab management; use deploy_all_full.ps1 for full deploy
 
 set -euo pipefail
 
@@ -20,10 +21,19 @@ else
     echo "[FullDeploy][ERROR] SSH_SERVER or SSH_HOST required in deploy.env" >&2
     exit 1
 fi
+# SSH_HOSTKEY support (mirrors deploy_all_full.ps1): empty/placeholder means unset
+SSH_HOSTKEY="${SSH_HOSTKEY:-}"
+if [ -z "${SSH_HOSTKEY// /}" ] || [ "$SSH_HOSTKEY" = '""' ]; then
+    SSH_HOSTKEY=""
+fi
+case "$SSH_HOSTKEY" in
+    *REPLACE_WITH*) SSH_HOSTKEY="" ;;
+esac
 
 SERVER="${SSH_USER}@${SSH_HOST}"
 PORT="${PORT:-${SSH_PORT:-22}}"
-PASSWORD="${PASSWORD:-${SSH_PASSWORD:-[REDACTED]}}"
+PASSWORD="${PASSWORD:-${SSH_PASSWORD:-}}"
+[ -n "$PASSWORD" ] || { echo "[FullDeploy][ERROR] SSH_PASSWORD required (ops/deploy.env)" >&2; exit 1; }
 REMOTE_ROOT="${REMOTE_ROOT:-/home/officemgt/office_app}"
 SKIP_NPM_INSTALL=0
 SKIP_FRONTEND_BUILD=0
@@ -92,7 +102,13 @@ ssh_cmd() {
     echo "[DRY-RUN][SSH] $cmd"
     return 0
   fi
-  sshpass -p "$PASSWORD" ssh -o StrictHostKeyChecking=accept-new -p "$PORT" "$SERVER" "$cmd"
+  export SSHPASS="$PASSWORD"
+  set +e
+  sshpass -e ssh "${SSH_OPTS[@]}" -p "$PORT" "$SERVER" "$cmd"
+  local rc=$?
+  set -e
+  unset SSHPASS
+  return $rc
 }
 
 scp_upload() {
@@ -102,11 +118,26 @@ scp_upload() {
     echo "[DRY-RUN][SCP] $src -> $dst"
     return 0
   fi
-  sshpass -p "$PASSWORD" scp -P "$PORT" -o StrictHostKeyChecking=accept-new -r "$src" "$SERVER:$dst"
+  export SSHPASS="$PASSWORD"
+  set +e
+  sshpass -e scp -P "$PORT" "${SSH_OPTS[@]}" -r "$src" "$SERVER:$dst"
+  local rc=$?
+  set -e
+  unset SSHPASS
+  return $rc
 }
 
 command -v sshpass >/dev/null 2>&1 || die "Missing command: sshpass (install sshpass first)"
-command -v tar >/dev/null 2>&1    || die "Missing command: tar"
+for dep in ssh scp npm curl tar; do
+  command -v "$dep" >/dev/null 2>&1 || die "Missing command: $dep"
+done
+
+if [[ -n "${SSH_HOSTKEY:-}" ]]; then
+  SSH_OPTS=(-o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts")
+else
+  echo "[FullDeploy][WARN] SSH_HOSTKEY not set in ops/deploy.env; using StrictHostKeyChecking=accept-new" >&2
+  SSH_OPTS=(-o StrictHostKeyChecking=accept-new)
+fi
 
 [[ -d "$CLIENT_DIR" ]] || die "client directory not found: $CLIENT_DIR"
 [[ -d "$SERVER_DIR" ]] || die "server directory not found: $SERVER_DIR"
@@ -119,7 +150,7 @@ log "Remote root: $REMOTE_ROOT"
 log "[1/10] Pre-deploy health gate"
 PRE_HEALTH="$(ssh_cmd "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5002/api/health || true" | tr -d '\r')"
 if [[ "$DRY_RUN" -eq 0 && "$PRE_HEALTH" != "200" ]]; then
-  die "Pre-deploy gate failed: current backend health is HTTP $PRE_HEALTH"
+  echo "[FullDeploy][WARN] Pre-deploy gate: current backend unhealthy (HTTP $PRE_HEALTH). Continuing because this deploy is intended to recover the app." >&2
 fi
 
 log "[2/10] Building frontend"
@@ -168,13 +199,20 @@ log "[9/10] Reloading PM2"
 ssh_cmd "cd '$REMOTE_ROOT' && (pm2 pid office-api-a >/dev/null 2>&1 && pm2 pid office-api-b >/dev/null 2>&1 && pm2 reload ecosystem.config.js --only office-api-a,office-api-b --update-env || pm2 start ecosystem.config.js --only office-api-a,office-api-b --update-env) && pm2 save >/dev/null 2>&1"
 
 log "[10/10] Installing watchdog + synthetic monitors"
-ssh_cmd "chmod +x '$REMOTE_ROOT/server/scripts/office_health_watchdog.sh' '$REMOTE_ROOT/server/scripts/synthetic_30s_monitor.sh' '$REMOTE_ROOT/server/scripts/switch_api_upstream.sh' '$REMOTE_ROOT/server/scripts/uptime_daily_report.sh'"
+ssh_cmd "chmod +x '$REMOTE_ROOT/server/scripts/office_health_watchdog.sh' '$REMOTE_ROOT/server/scripts/synthetic_30s_monitor.sh' '$REMOTE_ROOT/server/scripts/switch_api_upstream.sh' '$REMOTE_ROOT/server/scripts/uptime_daily_report.sh' '$REMOTE_ROOT/server/scripts/office_pg_backup.sh' '$REMOTE_ROOT/server/scripts/office_files_backup.sh' && mkdir -p '$REMOTE_ROOT/backups/db' '$REMOTE_ROOT/backups/files'"
 ssh_cmd "[ -f '$REMOTE_ROOT/.monitor.env' ] || cp '$REMOTE_ROOT/server/scripts/monitor.env.example' '$REMOTE_ROOT/.monitor.env'"
-ssh_cmd "(crontab -l 2>/dev/null | grep -v 'office_health_watchdog.sh' | grep -v 'synthetic_30s_monitor.sh' | grep -v 'uptime_daily_report.sh' | grep -v 'pm2 resurrect'; echo '* * * * * for i in 0 10 20 30 40 50; do (sleep \$i; $REMOTE_ROOT/server/scripts/office_health_watchdog.sh) & done; wait'; echo '* * * * * $REMOTE_ROOT/server/scripts/synthetic_30s_monitor.sh'; echo '* * * * * sleep 30; $REMOTE_ROOT/server/scripts/synthetic_30s_monitor.sh'; echo '5 0 * * * $REMOTE_ROOT/server/scripts/uptime_daily_report.sh'; echo '@reboot sleep 10 && cd $REMOTE_ROOT && pm2 resurrect >/dev/null 2>&1') | crontab -"
+ssh_cmd "(crontab -l 2>/dev/null | grep -v 'office_health_watchdog.sh' | grep -v 'synthetic_30s_monitor.sh' | grep -v 'uptime_daily_report.sh' | grep -v 'office_pg_backup.sh' | grep -v 'office_files_backup.sh' | grep -v 'pm2 resurrect'; echo '* * * * * for i in 0 10 20 30 40 50; do (sleep \$i; $REMOTE_ROOT/server/scripts/office_health_watchdog.sh) & done; wait'; echo '* * * * * $REMOTE_ROOT/server/scripts/synthetic_30s_monitor.sh'; echo '* * * * * sleep 30; $REMOTE_ROOT/server/scripts/synthetic_30s_monitor.sh'; echo '5 0 * * * $REMOTE_ROOT/server/scripts/uptime_daily_report.sh'; echo '30 2 * * * bash $REMOTE_ROOT/server/scripts/office_pg_backup.sh >> $REMOTE_ROOT/backups/backup.log 2>&1'; echo '45 2 * * * bash $REMOTE_ROOT/server/scripts/office_files_backup.sh >> $REMOTE_ROOT/backups/backup.log 2>&1'; echo '@reboot sleep 10 && cd $REMOTE_ROOT && pm2 resurrect >/dev/null 2>&1') | crontab -"
 
-POST_HEALTH="$(ssh_cmd "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5002/api/health || true" | tr -d '\r')"
-if [[ "$DRY_RUN" -eq 0 && "$POST_HEALTH" != "200" ]]; then
-  die "Post-deploy health failed: HTTP $POST_HEALTH"
+POST_5002="$(ssh_cmd "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5002/api/health/ready || true" | tr -d '\r')"
+POST_5003="$(ssh_cmd "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5003/api/health/ready || true" | tr -d '\r')"
+POST_NGINX="$(ssh_cmd "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/health/ready || true" | tr -d '\r')"
+if [[ "$DRY_RUN" -eq 0 && ("$POST_5002" != "200" || "$POST_5003" != "200" || "$POST_NGINX" != "200") ]]; then
+  die "Post-deploy health gate failed. 5002=$POST_5002 5003=$POST_5003 nginx=$POST_NGINX"
+fi
+if [[ "$DRY_RUN" -eq 0 ]]; then
+  HEALTH_PAYLOAD="$(ssh_cmd "curl -sS -m 12 http://127.0.0.1:5002/api/health || true" | tr -d '\r')"
+  echo "$HEALTH_PAYLOAD" | grep -Eq '"status"[[:space:]]*:[[:space:]]*"OK"' \
+    || die "Unexpected API health after deploy: $HEALTH_PAYLOAD"
 fi
 
 run "rm -rf \"$TMP_DIR\""

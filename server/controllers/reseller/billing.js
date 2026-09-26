@@ -129,18 +129,27 @@ const addDiscount = async (req, res) => {
 const getBillingLogs = async (req, res) => {
     try {
         const resellerId = req.params.resellerId || req.query.reseller_id;
-        if (!resellerId) return res.status(400).json({ message: "resellerId is required" });
-
         const { start, end, limit = 50, offset = 0 } = req.query;
-        let query = `SELECT * FROM billing_logs WHERE reseller_id = $1`;
-        const params = [resellerId];
+        const params = [];
+        let where = "";
+        if (resellerId) {
+            params.push(resellerId);
+            where = `WHERE bl.reseller_id = $1`;
+        }
 
         if (start && end) {
             params.push(start, end);
-            query += ` AND effective_date BETWEEN $${params.length - 1} AND $${params.length}`;
+            where += `${where ? " AND" : "WHERE"} bl.effective_date BETWEEN $${params.length - 1} AND $${params.length}`;
         }
 
-        query += ` ORDER BY effective_date DESC, created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
+        const query = `SELECT bl.*,
+          bl.transaction_amount AS amount,
+          bl.change_desc AS note,
+          COALESCE(r.reseller_name, r.company_name, '') AS reseller_name
+          FROM billing_logs bl
+          LEFT JOIN resellers r ON r.id = bl.reseller_id
+          ${where}
+          ORDER BY bl.effective_date DESC, bl.created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
         params.push(parseInt(limit, 10), parseInt(offset, 10));
 
         const result = await pool.query(query, params);

@@ -10,8 +10,8 @@ Production deploy:
 - `ops/deploy_all_full.bat` -> Full production deploy (Windows)
 - `ops/deploy_all_full.ps1` -> Full production deploy (PowerShell)
 - `ops/deploy_all_full.sh` -> Full production deploy (Linux/macOS)
+  - NOTE: minimal path - no WhatsApp/hash-gates/crontab management; use deploy_all_full.ps1 for full deploy
   - Deploy assets: `ops/office_spa.htaccess`
-  - Predeploy guard: `ops/predeploy_guard.js`
 
 Logs:
 - Stored in `ops/logs/`
