@@ -42,15 +42,15 @@ const checkSmsRateLimit = (userId) => {
   return { allowed: true };
 };
 const STATUS_TRANSITIONS = {
-  new: ['assigned','in_progress','waiting_customer','waiting_vendor','resolved','closed','cancelled'],
-  assigned: ['in_progress','waiting_customer','waiting_vendor','resolved','closed','cancelled'],
-  in_progress: ['waiting_customer','waiting_vendor','resolved','closed','cancelled'],
-  waiting_customer: ['assigned','in_progress','resolved','closed','cancelled'],
-  waiting_vendor: ['assigned','in_progress','resolved','closed','cancelled'],
-  verification_pending: ['resolved','closed','reopened','assigned'],
-  resolved: ['closed','reopened'],
+  new: ['assigned','in_progress','waiting_customer','waiting_vendor','verification_pending','resolved','closed','cancelled'],
+  assigned: ['in_progress','waiting_customer','waiting_vendor','verification_pending','resolved','closed','cancelled'],
+  in_progress: ['waiting_customer','waiting_vendor','verification_pending','resolved','closed','cancelled'],
+  waiting_customer: ['assigned','in_progress','verification_pending','resolved','closed','cancelled'],
+  waiting_vendor: ['assigned','in_progress','verification_pending','resolved','closed','cancelled'],
+  verification_pending: ['resolved','closed','reopened','assigned','cancelled'],
+  resolved: ['closed','reopened','verification_pending'],
   closed: ['reopened'],
-  reopened: ['assigned','in_progress','waiting_customer','waiting_vendor','resolved','closed','cancelled'],
+  reopened: ['assigned','in_progress','waiting_customer','waiting_vendor','verification_pending','resolved','closed','cancelled'],
   cancelled: ['reopened']
 };
 
@@ -116,7 +116,7 @@ const listTickets = async (req, res) => {
       }
     } else if (isHistory) {
       // only apply history filter when no explicit status filter
-      where.push(`t.status IN ('closed', 'resolved')`);
+      where.push(`t.status IN ('closed', 'resolved', 'cancelled')`);
     }
 
     if (office && office !== 'All') {
@@ -255,7 +255,7 @@ const getDashboard = async (req, res) => {
     const dashboardWhere = whereClause ? whereClause.replace('WHERE office_name = $1', `WHERE (office_name = $1 OR zone = $1)`) : '';
     const [counts, overdueRes, responseTimeRes, categories, technicians] = await Promise.all([
       pool.query(`SELECT status, COUNT(*)::int AS count FROM support_tickets ${dashboardWhere} GROUP BY status`, params),
-      pool.query(`SELECT COUNT(*)::int AS overdue FROM support_tickets ${dashboardWhere ? dashboardWhere + ' AND' : 'WHERE'} due_at < NOW() AND status NOT IN ('closed','cancelled')`, params),
+      pool.query(`SELECT COUNT(*)::int AS overdue FROM support_tickets ${dashboardWhere ? dashboardWhere + ' AND' : 'WHERE'} due_at < NOW() AND status NOT IN ('closed','resolved','cancelled')`, params),
       pool.query(`SELECT COALESCE(ROUND(AVG(EXTRACT(EPOCH FROM (first_response_at - created_at))))::int, 0) AS seconds FROM support_tickets ${dashboardWhere ? dashboardWhere + ' AND' : 'WHERE'} first_response_at IS NOT NULL`, params),
       pool.query(`SELECT id, name, name_bn, default_priority FROM support_categories WHERE is_active=TRUE ORDER BY sort_order, name`),
       pool.query(`SELECT id, full_name, phone, profile_pic FROM users WHERE LOWER(status)='active' AND LOWER(department) LIKE '%network%operation%' AND designation ~* 'tec.*(ician|itian|nician)' ORDER BY full_name`)
@@ -401,8 +401,12 @@ const getTicket = async (req, res) => {
       `SELECT a.*, u.full_name AS uploaded_by_name FROM ticket_attachments a LEFT JOIN users u ON u.id=a.uploaded_by WHERE a.ticket_id=$1 ORDER BY a.created_at ASC`,
       [req.params.id]
     );
+    const comments = await pool.query(
+      `SELECT c.*, u.full_name AS created_by_name FROM support_ticket_comments c LEFT JOIN users u ON u.id=c.created_by WHERE c.ticket_id=$1 ORDER BY c.created_at ASC`,
+      [req.params.id]
+    );
 
-    return success(res, { ticket: ticket.rows[0], events: events.rows, verification: verification.rows[0] || null, attachments: attachments.rows });
+    return success(res, { ticket: ticket.rows[0], events: events.rows, verification: verification.rows[0] || null, attachments: attachments.rows, comments: comments.rows });
   } catch (error) { return serverError(res, error); }
 };
 
@@ -495,7 +499,7 @@ const updateTicket = async (req, res) => {
 
     // --- Terminal guard: closed/cancelled cannot be edited without reopen; resolved->closed allowed ---
     // Note: blank/missing subject counts as "no touch" (COALESCE keeps old value) — not an edit.
-    const hasEditFields = !!(priority || category_id || (description && String(description).trim() !== String(row.description||'').trim()) || req.body.office_name || req.body.connection_type || req.body.connection_subtype || req.body.complaint_no || (subject !== undefined && subject !== null && String(subject).trim() !== '') || resolution_note || wantManualPhone || wantManualAddress);
+    const hasEditFields = !!(priority || (category_id !== undefined && Number(category_id || 0) !== Number(row.category_id || 0)) || (description !== undefined && description !== null && String(description).trim() !== String(row.description || '').trim()) || req.body.office_name || req.body.connection_type || req.body.connection_subtype || (complaint_no !== undefined && String(complaint_no || '').trim() !== String(row.complaint_no || '').trim()) || (subject !== undefined && subject !== null && String(subject).trim() !== '') || resolution_note || wantManualPhone || wantManualAddress);
     if (TERMINAL_STATUSES.has(row.status)) {
       const isResolvedToClosed = row.status === 'resolved' && newStatus === 'closed';
       if (newStatus !== row.status && newStatus !== 'reopened' && !isResolvedToClosed) {
@@ -565,16 +569,17 @@ const updateTicket = async (req, res) => {
              $6::text AS description, $7::text AS resolution_note, $8::int AS user_id,
              $10::varchar(100) AS office_name, $11::varchar(30) AS connection_type, $12::boolean AS inc_reopen,
              $13::varchar(200) AS subject, $14::varchar(50) AS complaint_no,
-             $15::varchar(30) AS connection_subtype, $16::boolean AS clear_subtype, $17::jsonb AS additional_technician_ids
+             $15::varchar(30) AS connection_subtype, $16::boolean AS clear_subtype, $17::jsonb AS additional_technician_ids,
+             $18::boolean AS description_provided, $19::boolean AS complaint_no_provided, $20::boolean AS category_provided
     )
     UPDATE support_tickets AS t SET 
       status=p.status, 
       assigned_to=CASE WHEN p.is_unassign THEN NULL ELSE COALESCE(p.assigned_to,t.assigned_to) END, 
       priority=COALESCE(p.priority,t.priority), 
-      category_id=COALESCE(p.category_id,t.category_id),
+      category_id=CASE WHEN p.category_provided THEN p.category_id ELSE t.category_id END,
       subject=COALESCE(p.subject,t.subject),
-      complaint_no=COALESCE(p.complaint_no,t.complaint_no),
-      description=COALESCE(p.description,t.description),
+      complaint_no=CASE WHEN p.complaint_no_provided THEN p.complaint_no ELSE t.complaint_no END,
+      description=CASE WHEN p.description_provided THEN p.description ELSE t.description END,
       resolution_note=COALESCE(p.resolution_note,t.resolution_note),
       office_name=COALESCE(p.office_name,t.office_name),
       zone=COALESCE(p.office_name,t.zone),
@@ -587,7 +592,7 @@ const updateTicket = async (req, res) => {
       reopen_count=CASE WHEN p.inc_reopen THEN t.reopen_count + 1 ELSE t.reopen_count END,
       updated_by=p.user_id, 
       updated_at=NOW() FROM p WHERE t.id=p.id RETURNING t.*`, 
-      [cleanId, String(newStatus), cleanAssigned, priority || null, cleanCatId, description || null, resolution_note || null, cleanUserId, isUnassign, normalizedOffice, connType, shouldIncrementReopen, cleanSubject, cleanComplaintNo, connSubtype, clearSubtype, additionalTechnicianIds === null ? null : JSON.stringify(additionalTechnicianIds)]);
+      [cleanId, String(newStatus), cleanAssigned, priority || null, cleanCatId, description === undefined || description === null ? null : String(description).trim(), resolution_note || null, cleanUserId, isUnassign, normalizedOffice, connType, shouldIncrementReopen, cleanSubject, cleanComplaintNo, connSubtype, clearSubtype, additionalTechnicianIds === null ? null : JSON.stringify(additionalTechnicianIds), description !== undefined && description !== null, complaint_no !== undefined && complaint_no !== null, category_id !== undefined]);
 
     // Apply manual contact override to customer + refresh ticket snapshot
     if ((wantManualPhone || wantManualAddress) && row.customer_id) {
@@ -603,67 +608,99 @@ const updateTicket = async (req, res) => {
       }
     }
 
-    // Build field-level diff for audit trail
+    // Build a complete before/after record for every field changed in this save.
     const changes = {};
+    const hasStatusChange = newStatus !== row.status;
     const track = (field, oldVal, newVal) => {
-      const o = oldVal == null ? '' : String(oldVal);
-      const n = newVal == null ? '' : String(newVal);
-      if (n && o !== n) changes[field] = { from: o || '-', to: n };
+      const from = oldVal == null || String(oldVal) === '' ? '—' : String(oldVal);
+      const to = newVal == null || String(newVal) === '' ? '—' : String(newVal);
+      if (from !== to) changes[field] = { from, to };
     };
-    // priority, category, description, resolution_note, office/connection from body if provided
-    if (priority && priority !== row.priority) track('priority', row.priority, priority);
-    if (cleanCatId && cleanCatId !== row.category_id) track('category', row.category_id, cleanCatId);
+    if (priority !== undefined && priority !== row.priority) track('priority', row.priority, priority);
+    if (category_id !== undefined && Number(category_id || 0) !== Number(row.category_id || 0)) {
+      const categoryIds = [...new Set([row.category_id, cleanCatId].filter(Boolean).map(Number))];
+      const categoryRows = categoryIds.length ? await client.query("SELECT id, COALESCE(NULLIF(TRIM(name_bn),''),name) AS label FROM support_categories WHERE id=ANY($1::int[])", [categoryIds]) : { rows: [] };
+      const categoryLabels = new Map(categoryRows.rows.map((category) => [Number(category.id), category.label]));
+      track('category', row.category_id ? categoryLabels.get(Number(row.category_id)) || `Category ${row.category_id}` : null, cleanCatId ? categoryLabels.get(Number(cleanCatId)) || `Category ${cleanCatId}` : null);
+    }
     if (cleanSubject && cleanSubject !== row.subject) track('subject', row.subject, cleanSubject);
-    if (cleanComplaintNo && cleanComplaintNo !== row.complaint_no) track('complaint_no', row.complaint_no, cleanComplaintNo);
-    if (description && String(description).trim() !== String(row.description || '').trim()) track('description', (String(row.description||'').trim().substring(0,30) || '-'), (String(description).trim().substring(0,30) || '-'));
-    if (resolution_note && resolution_note !== row.resolution_note) track('resolution_note', (row.resolution_note||'').substring(0,40), (resolution_note||'').substring(0,40));
-    if (req.body.office_name && req.body.office_name !== row.office_name) track('office', row.office_name, req.body.office_name);
-    if (req.body.connection_type && req.body.connection_type !== row.connection_type) track('connection_type', row.connection_type, req.body.connection_type);
-    if (clearSubtype && row.connection_subtype) changes['connection_subtype'] = { from: String(row.connection_subtype), to: '-' };
+    if (complaint_no !== undefined && String(complaint_no || '').trim() !== String(row.complaint_no || '').trim()) track('complaint_no', row.complaint_no, String(complaint_no || '').trim());
+    if (description !== undefined && description !== null && String(description).trim() !== String(row.description || '').trim()) track('description', String(row.description || '').trim(), String(description).trim());
+    if (resolution_note !== undefined && resolution_note !== null && String(resolution_note).trim() !== String(row.resolution_note || '').trim()) track('resolution_note', row.resolution_note, String(resolution_note).trim());
+    if (req.body.office_name && normalizeOfficeName(req.body.office_name) !== row.office_name) track('office', row.office_name, normalizeOfficeName(req.body.office_name));
+    if (connType && connType !== row.connection_type) track('connection_type', row.connection_type, connType);
+    if (clearSubtype && row.connection_subtype) track('connection_subtype', row.connection_subtype, null);
     else if (connSubtype && connSubtype !== row.connection_subtype) track('connection_subtype', row.connection_subtype, connSubtype);
     if (wantManualPhone) track('mobile', row.customer_snapshot?.phone, cleanManualPhone);
     if (wantManualAddress) track('address', row.customer_snapshot?.address, cleanManualAddress);
 
-    const hasChanges = Object.keys(changes).length > 0;
+    const assignmentChanged = isReassigned || (isUnassignAttempt && row.assigned_to !== null);
+    const assignmentIds = [...new Set([row.assigned_to, assignedUserId].filter(Boolean).map(Number))];
+    const assignmentUsers = assignmentIds.length ? await client.query('SELECT id, full_name FROM users WHERE id=ANY($1::int[])', [assignmentIds]) : { rows: [] };
+    const assignmentNames = new Map(assignmentUsers.rows.map((user) => [Number(user.id), user.full_name]));
+    if (assignmentChanged) {
+      const previousName = row.assigned_to ? assignmentNames.get(Number(row.assigned_to)) || `User ${row.assigned_to}` : null;
+      const nextName = assignedUserId ? assignmentNames.get(Number(assignedUserId)) || `User ${assignedUserId}` : null;
+      track('assigned_to', previousName, nextName);
+    }
+
+    const previousTeamIds = Array.isArray(row.additional_technician_ids) ? row.additional_technician_ids.map(Number) : [];
+    let teamChanged = false;
     if (additionalTechnicianIds !== null) {
-      const before = Array.isArray(row.additional_technician_ids) ? row.additional_technician_ids.map(Number) : [];
-      const changed = before.length !== additionalTechnicianIds.length || before.some(id => !additionalTechnicianIds.includes(id));
-      if (changed) {
-        const names = await client.query(`SELECT full_name FROM users WHERE id = ANY($1::int[]) ORDER BY full_name`, [additionalTechnicianIds]);
-        await client.query(`INSERT INTO support_ticket_events (ticket_id,event_type,message,created_by) VALUES ($1,'team_updated',$2,$3)`, [cleanId, `Additional technicians: ${names.rows.map(x => x.full_name).join(', ') || 'None'}`, cleanUserId]);
+      teamChanged = previousTeamIds.length !== additionalTechnicianIds.length || previousTeamIds.some((id) => !additionalTechnicianIds.includes(id));
+      if (teamChanged) {
+        const allTeamIds = [...new Set([...previousTeamIds, ...additionalTechnicianIds])];
+        const teamUsers = allTeamIds.length ? await client.query('SELECT id, full_name FROM users WHERE id=ANY($1::int[])', [allTeamIds]) : { rows: [] };
+        const teamNames = new Map(teamUsers.rows.map((user) => [Number(user.id), user.full_name]));
+        const beforeNames = previousTeamIds.map((id) => teamNames.get(id) || `User ${id}`);
+        const afterNames = additionalTechnicianIds.map((id) => teamNames.get(id) || `User ${id}`);
+        track('additional_technicians', beforeNames.join(', '), afterNames.join(', '));
       }
     }
-    const shouldLog = newStatus !== row.status || note || isReassigned || hasChanges || resolution_note;
 
-    if (shouldLog) {
-      let eventType = 'note';
-      let msg = note || '';
-      if (isReassigned) {
-        eventType = row.assigned_to ? 'reassigned' : 'assigned';
-        // Resolve IDs to names so the timeline never leaks raw "ID:20" to users.
-        let _newName = String(assigned_to || '').trim();
-        let _oldName = '';
-        try {
-          if (assignedUserId) {
-            const _nt = await client.query('SELECT full_name FROM users WHERE id=$1', [assignedUserId]);
-            if (_nt.rowCount && _nt.rows[0].full_name) _newName = _nt.rows[0].full_name;
-          }
-          if (row.assigned_to) {
-            const _ot = await client.query('SELECT full_name FROM users WHERE id=$1', [row.assigned_to]);
-            if (_ot.rowCount && _ot.rows[0].full_name) _oldName = _ot.rows[0].full_name;
-          }
-        } catch {}
-        const _same = _oldName && _newName && _oldName.trim().toLowerCase() === _newName.trim().toLowerCase();
-        const _was = !row.assigned_to ? ' (was Unassigned)' : (_oldName && !_same ? ` (was ${_oldName})` : '');
-        msg = `${eventType === 'reassigned' ? 'Re-assigned' : 'Assigned'} technician: ${_newName || assigned_to}${_was}`;
-      }
-      else if (newStatus !== row.status) { eventType = 'status_changed'; msg = `Status: ${row.status} → ${newStatus}`; if (note) msg += ` — ${note}`; if (resolution_note && newStatus === 'closed') msg += ` — Report: ${resolution_note.substring(0,80)}`; }
-      else if (hasChanges) { eventType = 'edited'; const keys = Object.keys(changes); msg = keys.length === 1 && keys[0] === 'description' ? 'Edited description' : `Edited: ${keys.join(', ')}`; if (note) msg += ` — ${note}`; }
-      else if (note) { eventType = 'note'; msg = note; }
-      else if (resolution_note) { eventType = 'note'; msg = resolution_note; }
+    if (hasStatusChange) track('status', row.status, newStatus);
+    const fieldChanges = Object.fromEntries(Object.entries(changes).filter(([field]) => !['assigned_to', 'additional_technicians', 'status'].includes(field)));
+    const hasFieldChanges = Object.keys(fieldChanges).length > 0;
+    const hasNote = String(note || '').trim().length > 0;
 
-      await client.query(`INSERT INTO support_ticket_events (ticket_id,event_type,message,old_status,new_status,metadata,created_by) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7)`, 
-        [cleanId, eventType, msg, row.status, newStatus, JSON.stringify({ assigned_to: assigned_to || null, changes, note: note || null, resolution_note: resolution_note || null }), cleanUserId]);
+    if (assignmentChanged) {
+      const oldName = row.assigned_to ? assignmentNames.get(Number(row.assigned_to)) || `User ${row.assigned_to}` : 'Unassigned';
+      const newName = assignedUserId ? assignmentNames.get(Number(assignedUserId)) || `User ${assignedUserId}` : 'Unassigned';
+      const eventType = !assignedUserId ? 'unassigned' : row.assigned_to ? 'reassigned' : 'assigned';
+      const msg = !assignedUserId ? `Unassigned technician: ${oldName}` : `${eventType === 'reassigned' ? 'Re-assigned' : 'Assigned'} technician: ${newName}${row.assigned_to ? ` (was ${oldName})` : ' (was Unassigned)'}`;
+      await client.query(
+        `INSERT INTO support_ticket_events (ticket_id,event_type,message,old_status,new_status,metadata,created_by) VALUES ($1,$2,$3,$4,$5,$6::jsonb,$7)`,
+        [cleanId, eventType, msg, row.status, newStatus, JSON.stringify({ changes: { assigned_to: changes.assigned_to }, note: note || null }), cleanUserId]
+      );
+    }
+    if (hasStatusChange) {
+      let msg = `Status: ${row.status} → ${newStatus}`;
+      if (note) msg += ` — ${String(note).trim()}`;
+      if (resolution_note && newStatus === 'closed') msg += ` — Report: ${String(resolution_note).trim().substring(0, 80)}`;
+      await client.query(
+        `INSERT INTO support_ticket_events (ticket_id,event_type,message,old_status,new_status,metadata,created_by) VALUES ($1,'status_changed',$2,$3,$4,$5::jsonb,$6)`,
+        [cleanId, msg, row.status, newStatus, JSON.stringify({ changes: { status: changes.status }, note: note || null }), cleanUserId]
+      );
+    }
+    if (hasNote || (resolution_note && !hasStatusChange)) {
+      await client.query(
+        `INSERT INTO support_ticket_events (ticket_id,event_type,message,old_status,new_status,metadata,created_by) VALUES ($1,'note',$2,$3,$4,$5::jsonb,$6)`,
+        [cleanId, String(note || resolution_note).trim(), row.status, newStatus, JSON.stringify({ note: note || null, resolution_note: resolution_note || null }), cleanUserId]
+      );
+    }
+    if (teamChanged) {
+      await client.query(
+        `INSERT INTO support_ticket_events (ticket_id,event_type,message,old_status,new_status,metadata,created_by) VALUES ($1,'team_updated',$2,$3,$4,$5::jsonb,$6)`,
+        [cleanId, `Additional technicians: ${changes.additional_technicians?.to || 'None'}`, row.status, newStatus, JSON.stringify({ changes: { additional_technicians: changes.additional_technicians } }), cleanUserId]
+      );
+    }
+    if (hasFieldChanges) {
+      const keys = Object.keys(fieldChanges);
+      const editMessage = keys.length === 1 && keys[0] === 'description' ? 'Edited remarks' : `Edited: ${keys.join(', ')}`;
+      await client.query(
+        `INSERT INTO support_ticket_events (ticket_id,event_type,message,old_status,new_status,metadata,created_by) VALUES ($1,'edited',$2,$3,$4,$5::jsonb,$6)`,
+        [cleanId, editMessage, row.status, newStatus, JSON.stringify({ changes: fieldChanges }), cleanUserId]
+      );
     }
     
     await client.query('COMMIT'); 
@@ -710,11 +747,23 @@ const deleteTicket = async (req, res) => {
     if (isNaN(id)) return fail(res, 'Invalid ticket ID');
     const existing = await pool.query('SELECT id, ticket_no, status FROM support_tickets WHERE id=$1', [id]);
     if (!existing.rowCount) return notFound(res, 'Ticket not found');
-    if (TERMINAL_STATUSES.has(existing.rows[0].status)) {
-      return fail(res, `Solved/Closed ticket (${existing.rows[0].status}) cannot be deleted. Reopen or contact admin.`, 409);
+    const oldStatus = existing.rows[0].status;
+    if (oldStatus === 'cancelled') {
+      return fail(res, 'Ticket already cancelled.', 409);
     }
-    await pool.query('DELETE FROM support_tickets WHERE id=$1', [id]);
-    return success(res, { message: `Ticket ${existing.rows[0].ticket_no} deleted` });
+    if (TERMINAL_STATUSES.has(oldStatus)) {
+      return fail(res, `Solved/Closed ticket (${oldStatus}) cannot be cancelled. Reopen first.`, 409);
+    }
+    const allowedToCancel = STATUS_TRANSITIONS[oldStatus] || [];
+    if (!allowedToCancel.includes('cancelled')) {
+      return fail(res, `Invalid status transition: ${oldStatus} → cancelled`, 409);
+    }
+    await pool.query('UPDATE support_tickets SET status=$1, updated_by=$2, updated_at=NOW() WHERE id=$3', ['cancelled', req.user?.id || null, id]);
+    await pool.query(
+      `INSERT INTO support_ticket_events (ticket_id,event_type,message,old_status,new_status,created_by) VALUES ($1,'status_changed',$2,$3,$4,$5)`,
+      [id, `Status: ${oldStatus} → cancelled`, oldStatus, 'cancelled', req.user?.id || null]
+    );
+    return success(res, { message: `Ticket ${existing.rows[0].ticket_no} moved to Cancelled (history preserved)` });
   } catch (error) { return serverError(res, error); }
 };
 
@@ -746,6 +795,17 @@ const saveVerificationCall = async (req, res) => {
         created_at=NOW()
       RETURNING *`,
       [ticket_id, q1_technical ?? true, q2_media ?? true, q3_customercare ?? true, q4_payment ?? true, q5_service_satisfaction ?? true, q6_time_satisfaction ?? true, q7_technician_behavior ?? true, feedback_remarks || null, req.user?.id || null]
+    );
+
+    // History event so who/when is visible on the timeline
+    const v = result.rows[0];
+    const yesCount = [v.q1_technical, v.q2_media, v.q3_customercare, v.q4_payment, v.q5_service_satisfaction, v.q6_time_satisfaction, v.q7_technician_behavior].filter((x) => x === true).length;
+    const fb = String(v.feedback_remarks || '').trim();
+    const vMsg = `Verification call completed (${yesCount}/7 positive)` + (fb ? ` — ${fb.substring(0, 120)}` : '');
+    const vStatus = ticketCheck.rows[0].status;
+    await pool.query(
+      `INSERT INTO support_ticket_events (ticket_id,event_type,message,old_status,new_status,metadata,created_by) VALUES ($1,'verification',$2,$3,$3,$4::jsonb,$5)`,
+      [ticket_id, vMsg, vStatus, JSON.stringify({ verification_id: v.id, yes_count: yesCount, feedback: v.feedback_remarks || null }), req.user?.id || null]
     );
 
     return success(res, result.rows[0]);
@@ -858,11 +918,11 @@ const listTicketComments = async (req, res) => {
     const ticket = await pool.query('SELECT id, customer_id FROM support_tickets WHERE id=$1', [ticketId]);
     if (!ticket.rowCount) return notFound(res, 'Ticket not found');
     const comments = await pool.query(
-      `SELECT c.*, u.full_name AS created_by_name, 'comment'::text AS kind FROM support_ticket_comments c LEFT JOIN users u ON u.id=c.created_by WHERE c.ticket_id=$1 ORDER BY c.created_at ASC`,
+      `SELECT c.*, u.full_name AS created_by_name, 'comment'::text AS kind FROM support_ticket_comments c LEFT JOIN users u ON u.id=c.created_by WHERE c.ticket_id=$1 ORDER BY c.created_at ASC, c.id ASC`,
       [ticketId]
     );
     const events = await pool.query(
-      `SELECT e.*, u.full_name AS created_by_name, 'event'::text AS kind FROM support_ticket_events e LEFT JOIN users u ON u.id=e.created_by WHERE e.ticket_id=$1 ORDER BY e.created_at ASC`,
+      `SELECT e.*, u.full_name AS created_by_name, 'event'::text AS kind FROM support_ticket_events e LEFT JOIN users u ON u.id=e.created_by WHERE e.ticket_id=$1 ORDER BY e.created_at ASC, e.id ASC`,
       [ticketId]
     );
     const verifications = await pool.query(`SELECT v.*, u.full_name AS verified_by_name FROM support_verifications v LEFT JOIN users u ON u.id=v.verified_by WHERE v.ticket_id=$1`, [ticketId]);
@@ -878,8 +938,11 @@ const addTicketAttachment = async (req, res) => {
     const ticketId = parseInt(req.params.id, 10);
     if (isNaN(ticketId)) return fail(res, 'Invalid ticket ID');
     if (!req.file) return fail(res, 'Photo file is required (field: photo)', 400);
-    const ticket = await pool.query('SELECT id FROM support_tickets WHERE id=$1', [ticketId]);
+    const ticket = await pool.query('SELECT id, status FROM support_tickets WHERE id=$1', [ticketId]);
     if (!ticket.rowCount) return notFound(res, 'Ticket not found');
+    if (TERMINAL_STATUSES.has(ticket.rows[0].status)) {
+      return fail(res, `Cannot attach photo to ${ticket.rows[0].status} ticket. Reopen first.`, 409);
+    }
     const row = await pool.query(
       `INSERT INTO ticket_attachments (ticket_id, file_name, file_path, file_size, mime_type, uploaded_by)
        VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,

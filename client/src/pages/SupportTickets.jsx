@@ -380,6 +380,8 @@ const SupportTickets = () => {
       setEditingTicket(null);
       qc.invalidateQueries({ queryKey: ['supportTickets'] });
       qc.invalidateQueries({ queryKey: ['supportDashboard'] });
+      qc.invalidateQueries({ queryKey: ['ticketComments'] });
+      qc.invalidateQueries({ queryKey: ['customerComments'] });
     },
     onError: (e) => notify.error(e?.response?.data?.message || 'Failed to update.')
   });
@@ -1037,7 +1039,6 @@ const SupportTickets = () => {
               <span className="small fw-bold">Bulk Action:</span>
               <select className="form-select form-select-sm" style={{ width: '150px' }} value={bulkAction} onChange={(e) => setBulkAction(e.target.value)}>
                 <option value="">Select Action</option>
-                <option value="assign">Re-Assign</option>
                 <option value="solve">Mark as Solved</option>
                 <option value="close">Close Tickets</option>
               </select>
@@ -1055,12 +1056,10 @@ const SupportTickets = () => {
                   setSelectedTickets([]);
                   qc.invalidateQueries({ queryKey: ['supportTickets'] });
                   qc.invalidateQueries({ queryKey: ['supportDashboard'] });
-                } else if (bulkAction === 'assign') {
-                  notify.error('Bulk Re-Assign: select tickets then use Assign button per ticket or contact manager.');
                 }
               }}>Apply</button>
             </div>
-            <button className="btn-export ms-2" onClick={exportToExcel}>
+            <button className="btn-export ms-2" title="Exports current page only" onClick={exportToExcel}>
               <i className="fas fa-download" /> Export
             </button>
           </div>
@@ -1166,14 +1165,17 @@ const SupportTickets = () => {
                       <td onClick={(e) => e.stopPropagation()}>
                         <div className="table-actions-group">
                           {isTerminalStatus(t.status) ? (
-                            <button className="btn-table-action" title="Reopen ticket" style={{ color: '#fd7e14' }} onClick={(e) => { e.stopPropagation(); handleReopen(t); }}>
-                              <i className="fas fa-undo" />
-                            </button>
-                          ) : (
-                            <button className="btn-table-action" title="Verification call" onClick={(e) => { e.stopPropagation(); if (!['closed','resolved'].includes(t.status)) { notify.error('Verification only for Solved tickets.'); return; } setVerifyingTicket(t); }}>
-                              <i className="fas fa-phone-volume" />
-                            </button>
-                          )}
+                            <>
+                              <button className="btn-table-action" title="Reopen ticket" style={{ color: '#fd7e14' }} onClick={(e) => { e.stopPropagation(); handleReopen(t); }}>
+                                <i className="fas fa-undo" />
+                              </button>
+                              {['closed','resolved'].includes(t.status) && (
+                                <button className="btn-table-action" title="Verification call" onClick={(e) => { e.stopPropagation(); setVerifyingTicket(t); }}>
+                                  <i className="fas fa-phone-volume" />
+                                </button>
+                              )}
+                            </>
+                          ) : null}
                           {!isTerminalStatus(t.status) && (
                             <button className="btn-table-action" title="Solved / Close" style={{ color: '#198754' }} onClick={(e) => {
                               e.stopPropagation();
@@ -1186,7 +1188,7 @@ const SupportTickets = () => {
                           <button className="btn-table-action" title={isTerminalStatus(t.status) ? 'Solved ticket cannot be deleted' : 'Delete ticket'} disabled={isTerminalStatus(t.status)} style={{ color: isTerminalStatus(t.status) ? '#adb5bd' : '#dc3545', cursor: isTerminalStatus(t.status) ? 'not-allowed' : 'pointer' }} onClick={(e) => {
                             e.stopPropagation();
                             if (isTerminalStatus(t.status)) { notify.error(`Solved/Closed ticket cannot be deleted. Reopen first.`); return; }
-                            if (window.confirm(`Delete ticket ${t.ticket_no}? This cannot be undone.`)) {
+                            if (window.confirm(`Cancel ticket ${t.ticket_no}? It will move to Cancelled history (history preserved). Continue?`)) {
                               deleteMut.mutate(t.id);
                             }
                           }}>
@@ -1482,75 +1484,78 @@ const SupportTickets = () => {
       {/* --- MODAL 2: EDIT & RE-ASSIGN SUPPORT TICKET (Page 4 of PDF) --- */}
       {editingTicket && (
         <div className="support-modal-backdrop">
-          <div className="support-modal p-4" style={{ width: 'min(620px, 95%)' }} role="dialog" aria-modal="true" aria-labelledby="reassign-modal-title">
-            <button className="modal-close-btn reassign-close" onClick={() => setEditingTicket(null)} aria-label="Close dialog">×</button>
-            <h5 id="reassign-modal-title" className="fw-bold text-primary mb-1">Edit &amp; Re-Assign Ticket</h5>
-            <p className="text-muted small mb-3">Ticket: {editingTicket.ticket_no} · {editingTicket.pppoe_username}</p>
+          <div className="support-modal reassign-modal" role="dialog" aria-modal="true" aria-labelledby="reassign-modal-title">
+            <header className="reassign-head">
+              <div className="reassign-head-icon"><i className="fas fa-headset" /></div>
+              <div className="reassign-head-copy">
+                <span className="reassign-eyebrow">SUPPORT TICKET</span>
+                <h5 id="reassign-modal-title">Edit &amp; Re-Assign</h5>
+                <div className="reassign-ticket-meta"><strong>{editingTicket.ticket_no}</strong><span>{editingTicket.pppoe_username || 'Customer ticket'}</span></div>
+              </div>
+              <button type="button" className="reassign-close" onClick={() => setEditingTicket(null)} aria-label="Close dialog">×</button>
+            </header>
 
-            <div className="row g-3 mb-3">
-              <div className="col-12">
-                <label className="form-label fw-bold small reassign-label" htmlFor="reassign-tech-search">ASSIGNED TEAM</label>
-                <div className="tech-picker reassign-picker">
-                  <div className="assigned-team-list">
-                    {(editForm.assigned_to || editForm.assigned_to_name) && <div className="assigned-team-row primary"><span><small>PRIMARY TECHNICIAN</small>{editForm.assigned_to_name || (/^\d+$/.test(String(editForm.assigned_to).trim()) ? `ID:${String(editForm.assigned_to).trim()}` : editForm.assigned_to)}</span><button type="button" className="reassign-remove" aria-label="Remove primary technician" onClick={() => { setEditForm({ ...editForm, assigned_to: '', assigned_to_name: '' }); }}>×</button></div>}
-                    {(editForm.additional_technician_ids || []).map((id) => { const t = technicians.find(x => String(x.id) === String(id)); const tName = t ? (t.full_name || t.name) : ''; return t ? <div key={id} className="assigned-team-row"><span><small>TEAM MEMBER</small>{t.full_name || t.name}</span><button type="button" className="reassign-remove" aria-label={`Remove ${tName}`} onClick={() => setEditForm({ ...editForm, additional_technician_ids: editForm.additional_technician_ids.filter(x => String(x) !== String(id)) })}>×</button></div> : null; })}
-                  </div>
-                  <div className="tech-picker-count">{((editForm.assigned_to || editForm.assigned_to_name) ? 1 : 0) + ((editForm.additional_technician_ids || []).length)} selected ({(editForm.assigned_to || editForm.assigned_to_name) ? 1 : 0} primary + {(editForm.additional_technician_ids || []).length} members)</div>
-                  <label className="visually-hidden" htmlFor="reassign-tech-search">Search technician by name</label>
-                  <input id="reassign-tech-search" className="form-control" value={technicianSearch} onChange={(e) => { setTechnicianSearch(e.target.value); setReassignPickerOpen(true); }} onFocus={() => setReassignPickerOpen(true)} onBlur={() => setReassignPickerOpen(false)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setReassignPickerOpen(false); setTechnicianSearch(''); } }} placeholder="Search technician by name..." role="combobox" aria-expanded={reassignPickerOpen} aria-controls="reassign-tech-listbox" aria-autocomplete="list" autoComplete="off" />
-                  {reassignError && <p className="reassign-error" role="alert">{reassignError}</p>}
-                  {/* single selected representation: rows list only (chips removed) */}
-                  {reassignPickerOpen && <div id="reassign-tech-listbox" className="tech-picker-results" role="listbox" aria-label="Technicians">{(() => { const q = (technicianSearch || '').trim().toLowerCase(); const memberIds = (editForm.additional_technician_ids || []).map(String); const filtered = [...technicians].filter((t) => !q || String(t.full_name || t.name || '').toLowerCase().includes(q)).sort((a, b) => String(a.full_name || a.name).localeCompare(String(b.full_name || b.name))); if (!filtered.length) return <div className="tech-picker-empty">No technician found</div>; return filtered.map((t) => { const sid = String(t.id); const isPrimary = String(editForm.assigned_to_name || editForm.assigned_to) === String(t.full_name || t.name); const isMember = memberIds.includes(sid); const isSelected = isPrimary || isMember; return <button type="button" key={t.id} role="option" aria-selected={isSelected} disabled={isSelected} onMouseDown={(e) => e.preventDefault()} onClick={() => { if (!(editForm.assigned_to || editForm.assigned_to_name)) { setEditForm({ ...editForm, assigned_to: t.full_name || t.name, assigned_to_name: t.full_name || t.name }); setReassignError(''); } else if (!(editForm.additional_technician_ids || []).map(String).includes(sid)) setEditForm({ ...editForm, additional_technician_ids: [...(editForm.additional_technician_ids || []), sid] }); setTechnicianSearch(''); setReassignPickerOpen(false); }}><TechnicianAvatar technician={t} />{t.full_name || t.name}{isSelected && <span className="tech-picker-check">✓</span>}</button>; }); })()}</div>}
+            <div className="reassign-content">
+              <section className="reassign-section reassign-team-section">
+                <div className="reassign-section-heading">
+                  <div><span className="reassign-step">01</span><div><h6>Assigned team</h6><p>Choose a lead technician and add teammates if needed.</p></div></div>
+                  <span className="reassign-team-total">{((editForm.assigned_to || editForm.assigned_to_name) ? 1 : 0) + ((editForm.additional_technician_ids || []).length)} selected</span>
                 </div>
+                <div className="tech-picker reassign-picker">
+                  <label className="reassign-field-label" htmlFor="reassign-tech-search">Search technicians</label>
+                  <div className="reassign-search-wrap"><i className="fas fa-search" aria-hidden="true" />
+                    <input id="reassign-tech-search" className="form-control" value={technicianSearch} onChange={(e) => { setTechnicianSearch(e.target.value); setReassignPickerOpen(true); }} onClick={() => setReassignPickerOpen(true)} onFocus={() => setReassignPickerOpen(true)} onBlur={() => setReassignPickerOpen(false)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setReassignPickerOpen(false); setTechnicianSearch(''); } }} placeholder="Type a name to search..." role="combobox" aria-expanded={reassignPickerOpen} aria-controls="reassign-tech-listbox" aria-autocomplete="list" autoComplete="off" />
+                  </div>
+                  {reassignError && <p className="reassign-error" role="alert">{reassignError}</p>}
+                  {reassignPickerOpen && <div id="reassign-tech-listbox" className="tech-picker-results" role="listbox" aria-label="Technicians">{(() => { const q = (technicianSearch || '').trim().toLowerCase(); const memberIds = (editForm.additional_technician_ids || []).map(String); const filtered = [...technicians].filter((t) => !q || String(t.full_name || t.name || '').toLowerCase().includes(q)).sort((a, b) => String(a.full_name || a.name).localeCompare(String(b.full_name || b.name))); if (!filtered.length) return <div className="tech-picker-empty">No technician found</div>; return filtered.map((t) => { const sid = String(t.id); const isPrimary = String(editForm.assigned_to_name || editForm.assigned_to) === String(t.full_name || t.name); const isMember = memberIds.includes(sid); const isSelected = isPrimary || isMember; return <button type="button" key={t.id} role="option" aria-selected={isSelected} disabled={isSelected} onMouseDown={(e) => e.preventDefault()} onClick={() => { if (!(editForm.assigned_to || editForm.assigned_to_name)) { setEditForm({ ...editForm, assigned_to: t.full_name || t.name, assigned_to_name: t.full_name || t.name }); setReassignError(''); } else if (!(editForm.additional_technician_ids || []).map(String).includes(sid)) setEditForm({ ...editForm, additional_technician_ids: [...(editForm.additional_technician_ids || []), sid] }); setTechnicianSearch(''); setReassignPickerOpen(false); }}><TechnicianAvatar technician={t} /><span>{t.full_name || t.name}</span>{isSelected && <span className="tech-picker-check">✓</span>}</button>; }); })()}</div>}
+                </div>
+                <div className="reassign-assigned-list">
+                  {(editForm.assigned_to || editForm.assigned_to_name) && <div className="assigned-team-row primary"><span className="reassign-role-icon"><i className="fas fa-star" /></span><span className="reassign-person"><small>LEAD TECHNICIAN</small>{editForm.assigned_to_name || (/^\d+$/.test(String(editForm.assigned_to).trim()) ? `ID:${String(editForm.assigned_to).trim()}` : editForm.assigned_to)}</span><button type="button" className="reassign-remove" aria-label="Remove primary technician" onClick={() => { setEditForm({ ...editForm, assigned_to: '', assigned_to_name: '' }); }}>×</button></div>}
+                  {(editForm.additional_technician_ids || []).map((id) => { const t = technicians.find(x => String(x.id) === String(id)); const tName = t ? (t.full_name || t.name) : ''; return t ? <div key={id} className="assigned-team-row"><span className="reassign-role-icon"><i className="fas fa-user" /></span><span className="reassign-person"><small>TEAM MEMBER</small>{tName}</span><button type="button" className="reassign-remove" aria-label={`Remove ${tName}`} onClick={() => setEditForm({ ...editForm, additional_technician_ids: editForm.additional_technician_ids.filter(x => String(x) !== String(id)) })}>×</button></div> : null; })}
+                  {!editForm.assigned_to && !(editForm.additional_technician_ids || []).length && <div className="reassign-empty-team"><i className="fas fa-user-plus" /><span>No technicians selected yet</span></div>}
+                </div>
+              </section>
+
+              <div className="reassign-details-grid">
+                <section className="reassign-section">
+                  <div className="reassign-section-heading"><div><span className="reassign-step">02</span><div><h6>Ticket details</h6><p>Update category and urgency.</p></div></div></div>
+                  <label className="reassign-field-label" htmlFor="reassign-category">Problem category</label>
+                  <select id="reassign-category" className="form-select reassign-control" value={editForm.category_id} onChange={(e) => setEditForm({ ...editForm, category_id: e.target.value })}>
+                    <option value="">Select category</option>
+                    {categories.map(c => <option key={c.id} value={c.id}>{c.name_bn || c.name}</option>)}
+                  </select>
+                  <label className="reassign-field-label reassign-label-spaced" htmlFor="reassign-priority">Priority</label>
+                  <select id="reassign-priority" className="form-select reassign-control" value={editForm.priority} onChange={(e) => setEditForm({ ...editForm, priority: e.target.value })}>
+                    <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="critical">Critical</option>
+                  </select>
+                </section>
+                <section className="reassign-section">
+                  <div className="reassign-section-heading"><div><span className="reassign-step">03</span><div><h6>Customer contact</h6><p>Correct contact details for this ticket.</p></div></div></div>
+                  <label className="reassign-field-label" htmlFor="reassign-phone">Mobile</label>
+                  <input id="reassign-phone" className="form-control reassign-control" value={editForm.manual_phone || ''} onChange={(e) => setEditForm({ ...editForm, manual_phone: e.target.value })} placeholder="01XXXXXXXXX" inputMode="tel" />
+                  <label className="reassign-field-label reassign-label-spaced" htmlFor="reassign-address">Address</label>
+                  <input id="reassign-address" className="form-control reassign-control" value={editForm.manual_address || ''} onChange={(e) => setEditForm({ ...editForm, manual_address: e.target.value })} placeholder="Customer address" />
+                </section>
               </div>
+
+              <section className="reassign-section reassign-note-section">
+                <label className="reassign-field-label" htmlFor="reassign-description">Remark / work note</label>
+                <textarea id="reassign-description" className="form-control reassign-control" rows="3" value={editForm.description} onChange={(e) => setEditForm({ ...editForm, description: e.target.value })} placeholder="Add a note about the issue or assignment..." />
+              </section>
+
+              <label className="reassign-sms-option" htmlFor="reassignSms">
+                <span className="reassign-sms-icon"><i className="fas fa-comment-dots" /></span>
+                <span><strong>SMS notification</strong><small>{editingTicket.assigned_to || editingTicket.assigned_to_name ? 'Notify technician when this ticket is reassigned' : 'Notify technician when assigned'}</small></span>
+                <input type="checkbox" id="reassignSms" checked={editForm.send_sms} onChange={(e) => setEditForm({ ...editForm, send_sms: e.target.checked })} />
+              </label>
             </div>
 
-            <div className="row g-3 mb-3">
-              <div className="col-md-6">
-                <label className="form-label fw-bold small">PROBLEM CATEGORY</label>
-                <select className="form-select" value={editForm.category_id} onChange={(e) => setEditForm({ ...editForm, category_id: e.target.value })}>
-                  <option value="">Select Category</option>
-                  {categories.map(c => <option key={c.id} value={c.id}>{c.name_bn || c.name}</option>)}
-                </select>
-              </div>
-              <div className="col-md-6">
-                <label className="form-label fw-bold small">PRIORITY</label>
-                <select className="form-select" value={editForm.priority} onChange={(e) => setEditForm({ ...editForm, priority: e.target.value })}>
-                  <option value="low">Low</option>
-                  <option value="medium">Medium</option>
-                  <option value="high">High</option>
-                  <option value="critical">Critical</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="mb-3">
-              <label className="form-label fw-bold small">REMARK / NOTE / COMMENTS</label>
-              <textarea className="form-control" rows="3" value={editForm.description} onChange={(e) => setEditForm({ ...editForm, description: e.target.value })} />
-            </div>
-
-            <div className="row g-3 mb-3">
-              <div className="col-12 col-sm-6">
-                <label className="form-label fw-bold small">MOBILE (CLIENT)</label>
-                <input className="form-control" value={editForm.manual_phone || ''} onChange={(e) => setEditForm({ ...editForm, manual_phone: e.target.value })} placeholder="01XXXXXXXXX" inputMode="tel" />
-              </div>
-              <div className="col-12 col-sm-6">
-                <label className="form-label fw-bold small">ADDRESS (CLIENT)</label>
-                <input className="form-control" value={editForm.manual_address || ''} onChange={(e) => setEditForm({ ...editForm, manual_address: e.target.value })} placeholder="Client address" />
-              </div>
-            </div>
-
-            <div className="form-check mb-3">
-              <input className="form-check-input" type="checkbox" id="reassignSms" checked={editForm.send_sms} onChange={(e) => setEditForm({ ...editForm, send_sms: e.target.checked })} />
-              <label className="form-check-label fw-bold small" htmlFor="reassignSms">{editingTicket.assigned_to || editingTicket.assigned_to_name ? 'Send automatic SMS to technician on Re-Assign' : 'Send automatic SMS to technician on Assign'}</label>
-            </div>
-
-            <div className="reassign-footer d-flex justify-content-end gap-2">
-              <button className="btn btn-light border" onClick={() => setEditingTicket(null)}>Cancel</button>
-              <button className="btn btn-primary px-4" onClick={handleEditSubmit} disabled={updateMut.isPending}>
-                {updateMut.isPending ? 'Saving...' : (editingTicket.assigned_to || editingTicket.assigned_to_name ? 'Update & Re-Assign' : 'Assign')}
+            <footer className="reassign-footer">
+              <button type="button" className="btn btn-light border" onClick={() => setEditingTicket(null)}>Cancel</button>
+              <button type="button" className="btn btn-primary reassign-save" onClick={handleEditSubmit} disabled={updateMut.isPending}>
+                {updateMut.isPending ? <><i className="fas fa-spinner fa-spin me-2" />Saving...</> : <><i className="fas fa-check me-2" />{editingTicket.assigned_to || editingTicket.assigned_to_name ? 'Save changes' : 'Assign ticket'}</>}
               </button>
-            </div>
+            </footer>
           </div>
         </div>
       )}
@@ -1571,7 +1576,7 @@ const SupportTickets = () => {
                   <div className="mb-1 d-flex align-items-center justify-content-end gap-2">
                     <button type="button" className="ticket-premium-msg" title="Timeline / comments" onClick={() => { try { timelineRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch {} }}><i className="fas fa-comment-dots" />{(ticketCommentsQ.data?.timeline?.length || 0) + (customerCommentsQ.data?.comments?.length || 0)}</button>
                     {(() => { const b = getStatusBadge(viewingTicket.status); return <span className={`${b.cls} ticket-premium-pill`}>{b.label}</span>; })()}
-                    <button type="button" className="ticket-premium-bell" title={viewingTicket.assigned_to_name || viewingTicket.assigned_to ? `Assigned: ${viewingTicket.assigned_to_name || viewingTicket.assigned_to}` : 'Unassigned — needs assignment'} onClick={() => { setViewingTicket(null); openEditModal(viewingTicket); }}>
+                    <button type="button" className="ticket-premium-bell" title={isTerminalStatus(viewingTicket.status) ? `Ticket ${viewingTicket.status} — Reopen to re-assign` : (viewingTicket.assigned_to_name || viewingTicket.assigned_to ? `Assigned: ${viewingTicket.assigned_to_name || viewingTicket.assigned_to}` : 'Unassigned — needs assignment')} disabled={isTerminalStatus(viewingTicket.status)} style={isTerminalStatus(viewingTicket.status) ? { opacity: 0.5, cursor: 'not-allowed' } : {}} onClick={() => { if (isTerminalStatus(viewingTicket.status)) { notify.error(`Ticket ${viewingTicket.status}. Reopen first.`); return; } setViewingTicket(null); openEditModal(viewingTicket); }}>
                       <i className="fas fa-bell" />{!(viewingTicket.assigned_to_name || viewingTicket.assigned_to) && <span className="ticket-premium-dot" />}
                     </button>
                   </div>
@@ -1885,13 +1890,27 @@ const SupportTickets = () => {
                 <div className="d-flex border-bottom">
                   <button className="btn btn-sm flex-fill btn-primary" style={{ borderRadius: 0 }}><i className="fas fa-history me-1" />Customer Timeline — {viewingTicket.pppoe_username || viewingTicket.customer_snapshot?.pppoe_username || 'Customer'} ({(customerCommentsQ.data?.tickets?.length || 0)} tickets, {(customerCommentsQ.data?.comments?.length || 0) + (ticketCommentsQ.data?.timeline?.length || 0)} updates)</button>
                 </div>
-                <div className="d-flex flex-wrap gap-1 p-2 border-bottom" style={{ background: '#fafafa' }}>
-                  {[{ v: 'all', l: 'All' }, { v: 'comments', l: 'Comments' }, { v: 'assignments', l: 'Assignments' }, { v: 'edits', l: 'Edits' }, { v: 'status', l: 'Status' }].map(({ v, l }) => (
-                    <button key={v} className={`btn btn-xs btn-sm ${timelineFilter===v?'btn-dark':'btn-outline-secondary'}`} style={{ fontSize: '10px', padding: '2px 6px' }} aria-pressed={timelineFilter===v} onClick={() => setTimelineFilter(v)}>{l}</button>
-                  ))}
+                <div className="tl-filter-bar d-flex flex-wrap gap-1 p-2 border-bottom">
+                  {(() => {
+                    const tl = ticketCommentsQ.data?.timeline || [];
+                    const counts = {
+                      all: tl.length,
+                      comments: tl.filter(e => e.kind === 'comment' || e.event_type === 'verification').length,
+                      assignments: tl.filter(e => ['assigned','reassigned','unassigned','team_updated'].includes(e.event_type)).length,
+                      edits: tl.filter(e => e.event_type === 'edited').length,
+                      status: tl.filter(e => e.event_type === 'status_changed' || e.event_type === 'created').length,
+                    };
+                    return [{ v: 'all', l: 'All' }, { v: 'comments', l: '💬 Notes' }, { v: 'assignments', l: '👤 Assignment' }, { v: 'edits', l: '✏️ Edits' }, { v: 'status', l: '🔄 Status' }].map(({ v, l }) => (
+                      <button key={v} className={`tl-filter-btn ${timelineFilter===v?'active':''}`} aria-pressed={timelineFilter===v} onClick={() => setTimelineFilter(v)}>
+                        {l}{counts[v] > 0 ? <span className="tl-filter-count">{counts[v]}</span> : null}
+                      </button>
+                    ));
+                  })()}
                 </div>
-                <div ref={timelineRef} className="p-2">
-                  {ticketCommentsQ.isLoading || customerCommentsQ.isLoading ? <small className="text-muted">Loading history...</small> : (() => {
+                <div ref={timelineRef} className="tl-body">
+                  {ticketCommentsQ.isLoading || customerCommentsQ.isLoading ? (
+                    <div className="tl-loading"><i className="fas fa-circle-notch fa-spin me-2" />Loading history...</div>
+                  ) : (() => {
                     const ticketTimeline = ticketCommentsQ.data?.timeline || [];
                     const customerTickets = customerCommentsQ.data?.tickets || [];
                     const customerComments = customerCommentsQ.data?.comments || [];
@@ -1901,9 +1920,9 @@ const SupportTickets = () => {
                       .sort((a, b) => new Date(a.created_at) - new Date(b.created_at) || Number(a.id) - Number(b.id));
                     const filteredCurrent = ticketTimeline.filter(entry => {
                       if (timelineFilter === 'all') return true;
-                      if (timelineFilter === 'comments') return entry.kind === 'comment';
-                      if (timelineFilter === 'assignments') return ['assigned','reassigned'].includes(entry.event_type);
-                      if (timelineFilter === 'edits') return entry.event_type === 'edited';
+                      if (timelineFilter === 'comments') return entry.kind === 'comment' || entry.event_type === 'verification';
+                      if (timelineFilter === 'assignments') return ['assigned','reassigned','unassigned','team_updated'].includes(entry.event_type);
+                      if (timelineFilter === 'edits') return entry.event_type === 'edited' || Object.keys(entry.metadata?.changes || {}).some((field) => !['assigned_to', 'additional_technicians', 'status'].includes(field));
                       if (timelineFilter === 'status') return entry.event_type === 'status_changed' || entry.event_type === 'created';
                       return true;
                     });
@@ -1912,20 +1931,65 @@ const SupportTickets = () => {
                       if (entry.event_type === 'created') return 'Ticket opened';
                       if (entry.event_type === 'assigned') return cleanWasSuffix(entry.message.replace(/^Assigned technician:/, 'Assigned to:'));
                       if (entry.event_type === 'reassigned') return cleanWasSuffix(entry.message.replace(/^Re-assigned technician:/, 'Re-assigned to:'));
+                      if (entry.event_type === 'unassigned') return entry.message || 'Technician unassigned';
+                      if (entry.event_type === 'verification') return entry.message || 'Verification call';
                       if (entry.event_type === 'status_changed') return entry.message.replace(/^Status:/, 'Status updated:').replace(/\s+—\s+Report:\s+.+$/, '');
-                      if (entry.event_type === 'edited') return entry.message.replace(/^Edited:/, 'Updated:');
+                      if (entry.event_type === 'edited') {
+                        const changes = entry.metadata?.changes || {};
+                        const keys = Object.keys(changes);
+                        if (keys.length === 1 && keys[0] === 'description') return 'Remarks updated';
+                        const fieldLabels = { description: 'Remarks', resolution_note: 'Resolution', priority: 'Priority', category: 'Category', subject: 'Subject', complaint_no: 'Complaint#', office: 'Office', connection_type: 'Connection', assigned_to: 'Assignee', additional_technicians: 'Team' };
+                        return `Updated: ${keys.map(k => fieldLabels[k] || k.replace(/_/g,' ')).join(', ')}`;
+                      }
                       return entry.message || 'Activity recorded';
                     };
+                    const getEventConfig = (entry) => {
+                      const isComment = entry.kind === 'comment';
+                      if (isComment && entry.is_internal) return { icon: 'fa-lock', color: '#92400e', bg: '#fffbeb', border: '#fcd34d', dot: '#f59e0b', label: 'Internal Note' };
+                      if (isComment) return { icon: 'fa-comment-dots', color: '#1d4ed8', bg: '#eff6ff', border: '#bfdbfe', dot: '#3b82f6', label: 'Comment' };
+                      if (entry.event_type === 'created') return { icon: 'fa-ticket-alt', color: '#065f46', bg: '#ecfdf5', border: '#6ee7b7', dot: '#10b981', label: 'Created' };
+                      if (entry.event_type === 'assigned') return { icon: 'fa-user-plus', color: '#1e40af', bg: '#eff6ff', border: '#93c5fd', dot: '#3b82f6', label: 'Assigned' };
+                      if (entry.event_type === 'reassigned') return { icon: 'fa-exchange-alt', color: '#6d28d9', bg: '#f5f3ff', border: '#c4b5fd', dot: '#8b5cf6', label: 'Reassigned' };
+                      if (entry.event_type === 'unassigned') return { icon: 'fa-user-minus', color: '#92400e', bg: '#fffbeb', border: '#fde68a', dot: '#f59e0b', label: 'Unassigned' };
+                      if (entry.event_type === 'team_updated') return { icon: 'fa-users', color: '#1e40af', bg: '#eff6ff', border: '#93c5fd', dot: '#3b82f6', label: 'Team' };
+                      if (entry.event_type === 'edited') return { icon: 'fa-edit', color: '#7c3aed', bg: '#faf5ff', border: '#ddd6fe', dot: '#7c3aed', label: 'Edit' };
+                      if (entry.event_type === 'status_changed') return { icon: 'fa-circle-check', color: '#065f46', bg: '#ecfdf5', border: '#6ee7b7', dot: '#10b981', label: 'Status' };
+                      if (entry.event_type === 'note') return { icon: 'fa-sticky-note', color: '#b45309', bg: '#fffbeb', border: '#fde68a', dot: '#f59e0b', label: 'Note' };
+                      if (entry.event_type === 'verification') return { icon: 'fa-phone-volume', color: '#0d6efd', bg: '#eff6ff', border: '#93c5fd', dot: '#0d6efd', label: 'Verification call' };
+                      return { icon: 'fa-dot-circle', color: '#475569', bg: '#f8fafc', border: '#e2e8f0', dot: '#94a3b8', label: '' };
+                    };
+                    const editFieldLabel = (field) => ({ description: 'Remarks', resolution_note: 'Resolution note', priority: 'Priority', category: 'Category', subject: 'Subject', complaint_no: 'Complaint number', office: 'Office', connection_type: 'Connection type', connection_subtype: 'Connection subtype', mobile: 'Mobile', address: 'Address', assigned_to: 'Lead technician', additional_technicians: 'Team members', status: 'Status' }[field] || field.replace(/_/g, ' '));
                     const renderActivity = (entry, i) => {
                       const isComment = entry.kind === 'comment';
-                      const icon = isComment ? 'fa-comment-dots' : entry.event_type === 'assigned' ? 'fa-user-plus' : entry.event_type === 'reassigned' ? 'fa-exchange-alt' : entry.event_type === 'edited' ? 'fa-edit' : entry.event_type === 'status_changed' ? 'fa-circle-check' : entry.event_type === 'created' ? 'fa-ticket-alt' : 'fa-sticky-note';
-                      const bg = isComment ? (entry.is_internal ? '#fff3cd' : '#fff') : entry.event_type === 'assigned' || entry.event_type === 'reassigned' ? '#e7f3ff' : entry.event_type === 'edited' ? '#fff8e1' : entry.event_type === 'status_changed' ? '#ecfdf5' : '#f0f0f0';
+                      const cfg = getEventConfig(entry);
+                      const editChanges = entry.metadata?.changes && typeof entry.metadata.changes === 'object'
+                        ? Object.entries(entry.metadata.changes)
+                        : [];
                       return (
-                        <div key={`${entry.kind}-${entry.id || i}`} className="small mb-1 p-2 border rounded d-flex gap-2" style={{ background: bg }}>
-                          <i className={`fas ${icon} mt-1`} style={{ fontSize: '11px', minWidth: '14px', opacity: 0.8 }} />
-                          <div className="flex-grow-1">
-                            <div>{activityLabel(entry)} {isComment && entry.is_internal && <span className="badge bg-warning text-dark ms-1">Internal</span>}</div>
-                            <small className="text-muted">{entry.created_by_name || 'Not recorded'} · {fmt(entry.created_at)}</small>
+                        <div key={`${entry.kind}-${entry.id || i}`} className="tl-entry">
+                          <div className="tl-dot" style={{ background: cfg.dot }}><i className={`fas ${cfg.icon}`} style={{ color: '#fff', fontSize: '9px' }} /></div>
+                          <div className="tl-card" style={{ borderColor: cfg.border, background: cfg.bg }}>
+                            <div className="tl-card-header">
+                              <span className="tl-event-label" style={{ color: cfg.color }}>{cfg.label}</span>
+                              {isComment && entry.is_internal && <span className="tl-badge-internal">Internal</span>}
+                              <span className="tl-time" title={fmt(entry.created_at)}>{timeAgoUx(entry.created_at)}</span>
+                            </div>
+                            <div className="tl-card-body">{activityLabel(entry)}</div>
+                            {editChanges.length > 0 && (
+                              <div className="tl-diff-list">
+                                {editChanges.map(([field, diff]) => (
+                                  <div className="tl-diff-row" key={field}>
+                                    <span className="tl-diff-field">{editFieldLabel(field)}</span>
+                                    <div className="tl-diff-values">
+                                      <span className="tl-diff-old" title={diff?.from}>{diff?.from || '—'}</span>
+                                      <i className="fas fa-arrow-right tl-diff-arrow" />
+                                      <span className="tl-diff-new" title={diff?.to}>{diff?.to || '—'}</span>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                            <div className="tl-actor"><i className="fas fa-user-circle" />{entry.created_by_name || 'System'}</div>
                           </div>
                         </div>
                       );
@@ -1958,14 +2022,23 @@ const SupportTickets = () => {
                           </details>;
                         })}
                       </div>}
-                      <div className="customer-history-heading">Current Ticket</div>
-                      <div className="customer-history-current mb-2">
-                        <strong>{viewingTicket.ticket_no}</strong>
-                        <span className={`badge ms-2 ${isTerminalStatus(viewingTicket.status) ? 'bg-secondary' : 'bg-primary'}`}>{viewingTicket.status}</span>
-                        <span className="ms-2 text-muted">{fmt(viewingTicket.created_at)}</span>
+                      <div className="tl-section-header">
+                        <i className="fas fa-ticket-alt tl-section-icon" style={{ color: '#0d6efd' }} />
+                        <span>Current Ticket</span>
+                        <span className={`badge ms-1 ${isTerminalStatus(viewingTicket.status) ? 'bg-secondary' : 'bg-primary'}`} style={{ fontSize: '10px' }}>{viewingTicket.status}</span>
+                        <strong className="ms-1 text-muted" style={{ fontSize: '11px', fontWeight: 400 }}>{viewingTicket.ticket_no}</strong>
                       </div>
-                      <div className="customer-history-heading">Current Ticket Activity</div>
-                      {filteredCurrent.length ? filteredCurrent.map(renderActivity) : <small className="text-muted">No activity matches this filter.</small>}
+                      <div className="tl-section-sub mb-2 text-muted" style={{ fontSize: '11px' }}>
+                        <i className="fas fa-clock me-1" />Created {fmt(viewingTicket.created_at)}
+                        {viewingTicket.created_by_name && ` · by ${viewingTicket.created_by_name}`}
+                      </div>
+                      {filteredCurrent.length ? filteredCurrent.map(renderActivity) : (
+                        <div className="tl-empty">
+                          <i className="fas fa-stream" />
+                          <span>No activity recorded{timelineFilter !== 'all' ? ' for this filter' : ' yet'}.</span>
+                          {timelineFilter !== 'all' && <button className="tl-empty-reset" onClick={() => setTimelineFilter('all')}>Show all</button>}
+                        </div>
+                      )}
                     </>;
                   })()}
                 </div>
