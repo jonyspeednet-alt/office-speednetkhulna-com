@@ -71,7 +71,9 @@ async function logSms({ recipient_phone, message_body, status, sent_by, referenc
       `INSERT INTO sms_logs (recipient_phone, message_body, status, sent_by) VALUES ($1,$2,$3,$4)`,
       [recipient_phone, message_body, status, sent_by || null]
     );
-  } catch {}
+  } catch (e) {
+    console.error('[SMS] logSms failed:', e.message);
+  }
 }
 
 module.exports = { sendSms, logSms, normalizeMsisdn, SID, API_TOKEN };

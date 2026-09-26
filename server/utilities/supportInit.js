@@ -163,6 +163,14 @@ const initSupportTables = async () => {
         sent_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
         created_at TIMESTAMPTZ DEFAULT NOW()
       )`,
+      `ALTER TABLE sms_logs ALTER COLUMN status TYPE TEXT`,
+      `CREATE TABLE IF NOT EXISTS sms_rate_counters (
+        user_id TEXT PRIMARY KEY,
+        hour_window TEXT,
+        hour_count INT NOT NULL DEFAULT 0,
+        day_window TEXT,
+        day_count INT NOT NULL DEFAULT 0
+      )`,
       `CREATE TABLE IF NOT EXISTS support_ticket_comments (
         id BIGSERIAL PRIMARY KEY,
         ticket_id BIGINT NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
