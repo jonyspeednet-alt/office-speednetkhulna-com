@@ -207,6 +207,17 @@ const authMiddleware = async (req, res, next) => {
     }
 
     const userData = userResult.rows[0];
+
+    // Deactivated accounts are rejected on the non-degraded (DB) path,
+    // even if they still hold a structurally valid JWT.
+    if (String(userData.status || "").trim().toLowerCase() !== "active") {
+      authUserCache.delete(String(userData.id));
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+      return res
+        .status(403)
+        .json({ message: "Account deactivated. Contact admin." });
+    }
+
     const effectiveRole = userData.role_name || userData.role || "";
 
     // Token version check: invalidate tokens after password change

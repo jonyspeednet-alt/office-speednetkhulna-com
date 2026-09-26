@@ -1,5 +1,6 @@
 const pool = require('../utilities/db');
 const fs = require('fs');
+const fsp = fs.promises;
 const path = require('path');
 const bcrypt = require('bcrypt');
 const { resolvePermission } = require('../utilities/permissionRegistry');
@@ -7,7 +8,7 @@ const { resolvePermission } = require('../utilities/permissionRegistry');
 const UPLOADS_DIR = path.resolve(__dirname, '../../uploads');
 const BCRYPT_RE = /^\$2[aby]\$/;
 const escapeLike = (s) => String(s).replace(/([%_\\])/g, '\\$1');
-const MIN_PASSWORD_LEN = 4;
+const MIN_PASSWORD_LEN = 8;
 
 const canManageUsers = (user) => resolvePermission(user, 'users.manage');
 // S1: fail closed — only users with users.edit.any may edit others unless
@@ -16,6 +17,126 @@ const allowProfileEditOverride = String(process.env.ALLOW_PROFILE_EDIT_OVERRIDE 
 const canEditAnyProfile = (user) => {
   if (resolvePermission(user, 'users.edit.any')) return true;
   return allowProfileEditOverride;
+};
+
+// all_access on req.user lives as a top-level flag and/or inside the
+// permissions object (see permissionRegistry.resolvePermission); SN-01
+// master bypass is preserved because resolvePermission returns true for
+// super admins. Used to gate assignment of the Admin role.
+const canGrantAllAccess = (user) => resolvePermission(user, 'system.all_access');
+// Roles whose assignment hands out (or may hand out) all_access — gated to all_access holders.
+const isPrivilegedRoleName = (name) => ['admin', 'super admin', 'superadmin'].includes(String(name || '').trim().toLowerCase());
+
+// ---- Shared input validation (fix #1) + uniqueness helpers (fix #2) ----
+const BD_PHONE_RE = /^01[3-9]\d{8}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const NID_RE = /^\d{10}(\d{3,7})?$/;
+const BLOOD_GROUPS = new Set(['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-']);
+const RESERVED_EMPLOYEE_ID = 'sn-01';
+const MAX_EMPLOYEE_ID_LEN = 40;
+
+const isReservedEmployeeId = (v) => String(v || '').trim().toLowerCase() === RESERVED_EMPLOYEE_ID;
+
+// Create mode enforces required fields; update mode validates only fields
+// actually supplied in req.body. Returns { message, field } or null.
+const validateEmployeeInput = (input, { isUpdate = false } = {}) => {
+  const supplied = (name) => input[name] !== undefined && input[name] !== null;
+  // full_name: required ≥3 on create; if-supplied on update
+  if (!isUpdate || supplied('full_name')) {
+    if (String(input.full_name ?? '').trim().length < 3) {
+      return { message: 'Full name is required (min 3 characters)', field: 'full_name' };
+    }
+  }
+  // phone: required + BD format on create; if-supplied non-empty on update
+  // (legacy rows may hold non-BD numbers, so no regex on update)
+  if (!isUpdate) {
+    const v = String(input.phone ?? '').trim();
+    if (!v) return { message: 'Phone is required', field: 'phone' };
+    if (!BD_PHONE_RE.test(v)) return { message: 'Phone must be a valid BD mobile number (01XXXXXXXXX)', field: 'phone' };
+  } else if (supplied('phone')) {
+    if (!String(input.phone ?? '').trim()) return { message: 'Phone cannot be empty', field: 'phone' };
+  }
+  // email: optional, validated only when a non-empty value is present
+  if (supplied('email')) {
+    const v = String(input.email ?? '').trim();
+    if (v && !EMAIL_RE.test(v)) return { message: 'Invalid email address', field: 'email' };
+  }
+  // nid_number: optional, 10 digits + up to 7 more when present
+  if (supplied('nid_number')) {
+    const v = String(input.nid_number ?? '').trim();
+    if (v && !NID_RE.test(v)) return { message: 'NID must be 10-17 digits', field: 'nid_number' };
+  }
+  // joining_date: ''/undefined means keep-old (update) or today (create);
+  // a non-empty unparseable value is a 400, never a silent fallback
+  if (supplied('joining_date') && input.joining_date !== '') {
+    if (isNaN(Date.parse(input.joining_date))) return { message: 'Invalid joining date', field: 'joining_date' };
+  }
+  // department: required on create
+  if (!isUpdate && !String(input.department ?? '').trim()) {
+    return { message: 'Department is required', field: 'department' };
+  }
+  // blood_group: allowlist when present
+  if (supplied('blood_group')) {
+    const v = String(input.blood_group ?? '').trim();
+    if (v && !BLOOD_GROUPS.has(v.toUpperCase())) return { message: 'Invalid blood group', field: 'blood_group' };
+  }
+  // employee_id: length cap only (legacy formats exist — no format regex)
+  if (supplied('employee_id')) {
+    const v = String(input.employee_id ?? '').trim();
+    if (v && v.length > MAX_EMPLOYEE_ID_LEN) {
+      return { message: 'Employee ID must be 40 characters or fewer', field: 'employee_id' };
+    }
+  }
+  return null;
+};
+
+// Duplicate pre-check for phone / email / employee_id. excludeId skips the
+// row being updated so unchanged values don't false-positive.
+const findDuplicate = async (field, value, excludeId = null) => {
+  let query;
+  const params = [value];
+  if (field === 'email') {
+    query = 'SELECT id FROM users WHERE LOWER(TRIM(COALESCE(email, \'\'))) = LOWER(TRIM($1))';
+  } else if (field === 'phone') {
+    query = 'SELECT id FROM users WHERE TRIM(COALESCE(phone, \'\')) = TRIM($1)';
+  } else {
+    query = 'SELECT id FROM users WHERE employee_id = $1';
+  }
+  if (excludeId !== null && excludeId !== undefined) {
+    query += ` AND id <> $${params.length + 1}`;
+    params.push(excludeId);
+  }
+  query += ' LIMIT 1';
+  const res = await pool.query(query, params);
+  return res.rows.length > 0;
+};
+
+const isEmployeeIdConflict = (error) => {
+  const hay = `${error.constraint || ''} ${error.detail || ''}`.toLowerCase();
+  return hay.includes('employee_id');
+};
+
+// Map a 23505 unique violation to the actual conflicting field by
+// inspecting error.constraint / error.detail.
+const uniqueViolationResponse = (error) => {
+  const hay = `${error.constraint || ''} ${error.detail || ''}`.toLowerCase();
+  if (hay.includes('phone')) return { status: 409, body: { message: 'This phone number is already in use', field: 'phone' } };
+  if (hay.includes('email')) return { status: 409, body: { message: 'This email is already in use', field: 'email' } };
+  if (hay.includes('employee_id')) return { status: 409, body: { message: 'This employee ID is already in use', field: 'employee_id' } };
+  return { status: 409, body: { message: 'Duplicate value violates a unique constraint' } };
+};
+
+// Non-manager-safe row masking shared by list/detail responses.
+const maskEmployeeRow = (user, currentUserId, viewerIsManager) => {
+  const { password, ...userInfo } = user;
+  if (Number(userInfo.id) !== currentUserId && !viewerIsManager) {
+    userInfo.employee_id = null;
+    // S1/S17: never expose NID / addresses to non-managers for other users
+    userInfo.nid_number = null;
+    userInfo.present_address = null;
+    userInfo.permanent_address = null;
+  }
+  return userInfo;
 };
 
 const generateID = async () => {
@@ -44,32 +165,53 @@ const getNextEmployeeId = async (req, res) => {
 
 const getEmployees = async (req, res) => {
   try {
-    const { search, dept } = req.query;
-    let query = 'SELECT id, employee_id, full_name, father_name, designation, email, role, department, status, phone, blood_group, profile_pic, present_address, permanent_address, nid_number, joining_date, reporting_manager, work_location, employment_type FROM users';
+    const { search, dept, status } = req.query;
+    const baseCols = 'SELECT id, employee_id, full_name, father_name, designation, email, role, department, status, phone, blood_group, profile_pic, present_address, permanent_address, nid_number, joining_date, reporting_manager, work_location, employment_type FROM users';
     const params = [];
     const conditions = [];
-    if (search) { conditions.push(`(full_name ILIKE $${params.length + 1} ESCAPE '\\' OR employee_id ILIKE $${params.length + 1} ESCAPE '\\')`); params.push(`%${escapeLike(search)}%`); }
-    if (dept && dept.trim() !== '') { conditions.push(`department = $${params.length + 1}`); params.push(dept); }
-    if (conditions.length > 0) query += ' WHERE ' + conditions.join(' AND ');
-    query += ' ORDER BY id DESC LIMIT 500';
-    const result = await pool.query(query, params);
+    if (search) {
+      const idx = params.length + 1;
+      conditions.push(`(full_name ILIKE $${idx} ESCAPE '\\' OR employee_id ILIKE $${idx} ESCAPE '\\' OR phone ILIKE $${idx} ESCAPE '\\' OR designation ILIKE $${idx} ESCAPE '\\' OR department ILIKE $${idx} ESCAPE '\\')`);
+      params.push(`%${escapeLike(search)}%`);
+    }
+    if (dept && String(dept).trim() !== '') {
+      conditions.push(`LOWER(TRIM(COALESCE(department, ''))) = LOWER(TRIM($${params.length + 1}))`);
+      params.push(String(dept).trim());
+    }
+    if (status && String(status).trim() !== '') {
+      const s = String(status).trim().toLowerCase();
+      if (s === 'active' || s === 'inactive') {
+        conditions.push(`LOWER(TRIM(COALESCE(status, ''))) = $${params.length + 1}`);
+        params.push(s);
+      }
+    }
+    const where = conditions.length > 0 ? ' WHERE ' + conditions.join(' AND ') : '';
     const currentUserId = Number(req.user?.id || 0);
     const viewerIsManager = canManageUsers(req.user);
-    const employees = result.rows.map(user => {
-      const { password, ...userInfo } = user;
-      if (Number(userInfo.id) !== currentUserId && !viewerIsManager) {
-        userInfo.employee_id = null;
-        // S1/S17: never expose NID / addresses to non-managers for other users
-        userInfo.nid_number = null;
-        userInfo.present_address = null;
-        userInfo.permanent_address = null;
-      }
-      return userInfo;
-    });
-    res.json(employees);
+    // BACKWARD COMPAT: no page/limit params → legacy plain array capped at 500.
+    // With page/limit present → paginated { rows, total, page, limit }.
+    const paginated = req.query.page !== undefined || req.query.limit !== undefined;
+    if (!paginated) {
+      const result = await pool.query(baseCols + where + ' ORDER BY id DESC LIMIT 500', params);
+      res.json(result.rows.map(user => maskEmployeeRow(user, currentUserId, viewerIsManager)));
+      return;
+    }
+    let page = parseInt(req.query.page, 10);
+    let limit = parseInt(req.query.limit, 10);
+    if (Number.isNaN(page) || page < 1) page = 1;
+    if (Number.isNaN(limit) || limit < 1) limit = 50;
+    if (limit > 100) limit = 100;
+    const offset = (page - 1) * limit;
+    const countRes = await pool.query('SELECT COUNT(*)::int AS total FROM users' + where, params);
+    const total = countRes.rows[0]?.total ?? 0;
+    const dataRes = await pool.query(
+      baseCols + where + ` ORDER BY id DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      [...params, limit, offset]
+    );
+    res.json({ rows: dataRes.rows.map(user => maskEmployeeRow(user, currentUserId, viewerIsManager)), total, page, limit });
   } catch (error) {
     console.error('getEmployees Error:', error);
-    res.status(500).json({ message: 'Database Error: ' + error.message });
+    res.status(500).json({ message: 'Database Error' });
   }
 };
 
@@ -81,28 +223,74 @@ const getDepartments = async (req, res) => {
 const addEmployee = async (req, res) => {
   try {
     if (!canManageUsers(req.user)) return res.status(403).json({ message: 'Unauthorized' });
+    const validationError = validateEmployeeInput(req.body, { isUpdate: false });
+    if (validationError) return res.status(400).json(validationError);
     const { full_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, joining_date, password, department, role: employeeRole, status, reporting_manager, work_location, employment_type } = req.body;
     const father_name = (req.body.father_name || '').trim();
     const rawEmployeeId = (req.body.employee_id || '').trim();
-    const employee_id = rawEmployeeId || await generateID();
+    // SN-01 is reserved (master all_access holder) — privilege-escalation guard.
+    // No format regex here: legacy employee_id formats exist in production.
+    if (rawEmployeeId && isReservedEmployeeId(rawEmployeeId)) {
+      return res.status(403).json({ message: 'This employee ID is reserved', field: 'employee_id' });
+    }
+    let employee_id = rawEmployeeId || await generateID();
+    const serverGeneratedId = !rawEmployeeId;
     const profile_pic = req.files?.profile_pic ? req.files.profile_pic[0].filename : 'default.png';
     const nid_pic = req.files?.nid_pic ? req.files.nid_pic[0].filename : null;
     const can_take_action = (employeeRole === 'Admin' || employeeRole === 'HR') ? 1 : 0;
-    const j_date = joining_date || new Date().toISOString().split('T')[0];
+    const j_date = (joining_date !== undefined && joining_date !== '') ? joining_date : new Date().toISOString().split('T')[0];
     const userStatus = status || 'Active';
-    if (!password) return res.status(400).json({ message: 'Password is required' });
-    if (String(password).length < MIN_PASSWORD_LEN) return res.status(400).json({ message: `Password must be at least ${MIN_PASSWORD_LEN} characters` });
+    if (!password) return res.status(400).json({ message: 'Password is required', field: 'password' });
+    if (String(password).length < MIN_PASSWORD_LEN) return res.status(400).json({ message: `Password must be at least ${MIN_PASSWORD_LEN} characters`, field: 'password' });
+    // Assigning the Admin role requires all_access (SN-01 master bypass stays).
+    if (isPrivilegedRoleName(employeeRole) && !canGrantAllAccess(req.user)) {
+      return res.status(403).json({ message: 'Only all-access admins can assign the Admin role', field: 'role' });
+    }
+    // Unknown role name → 400, never a silent role_id=NULL.
+    // Legacy free-text roles (Manager/HR predate the roles table) keep role_id=NULL as today.
+    const roleNameToAssign = employeeRole || 'Staff';
+    const roleIdRes = await pool.query('SELECT id FROM roles WHERE LOWER(name) = LOWER($1) LIMIT 1', [roleNameToAssign]);
+    let role_id = roleIdRes.rows[0]?.id || null;
+    if (!roleIdRes.rows[0] && !['manager', 'hr'].includes(String(roleNameToAssign).trim().toLowerCase())) {
+      return res.status(400).json({ message: 'Unknown role', field: 'role' });
+    }
     // S2: always store bcrypt hash, never plaintext
     const pass = await bcrypt.hash(String(password), 10);
-    const roleIdRes = await pool.query('SELECT id FROM roles WHERE LOWER(name) = LOWER($1) LIMIT 1', [employeeRole || 'Staff']);
-    const role_id = roleIdRes.rows[0]?.id || null;
+    // Duplicate pre-checks → 409 with field-specific messages.
+    if (await findDuplicate('employee_id', employee_id)) {
+      return res.status(409).json({ message: 'This employee ID is already in use', field: 'employee_id' });
+    }
+    if (phone && String(phone).trim() && await findDuplicate('phone', String(phone).trim())) {
+      return res.status(409).json({ message: 'This phone number is already in use', field: 'phone' });
+    }
+    if (email && String(email).trim() && await findDuplicate('email', String(email).trim())) {
+      return res.status(409).json({ message: 'This email is already in use', field: 'email' });
+    }
     const query = 'INSERT INTO users (employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, joining_date, password, role, role_id, department, can_take_action, profile_pic, status, reporting_manager, work_location, employment_type) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23) RETURNING id, employee_id';
-    const values = [employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, j_date, pass, employeeRole, role_id, department, can_take_action, profile_pic, userStatus, reporting_manager || null, work_location || null, employment_type || null];
-    const result = await pool.query(query, values);
+    const values = [employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, j_date, pass, roleNameToAssign, role_id, department, can_take_action, profile_pic, userStatus, reporting_manager || null, work_location || null, employment_type || null];
+    // If the ID was server-generated and the INSERT races on employee_id,
+    // regenerate and retry up to 3 times before surfacing a 409.
+    let result;
+    let idRetries = 0;
+    while (true) {
+      try {
+        result = await pool.query(query, values);
+        break;
+      } catch (insertError) {
+        if (insertError.code === '23505' && serverGeneratedId && isEmployeeIdConflict(insertError) && idRetries < 3) {
+          idRetries += 1;
+          employee_id = await generateID();
+          values[0] = employee_id;
+          continue;
+        }
+        throw insertError;
+      }
+    }
     res.status(201).json({ message: 'Employee added successfully', employee_id: result.rows[0].employee_id });
   } catch (error) {
     if (error.code === '23505') {
-      return res.status(409).json({ message: 'এই কর্মী আইডিটি ইতিমধ্যে অন্য কর্মীর প্রোফাইলে ব্যবহৃত হচ্ছে। অন্য আইডি দিন অথবা খালি রাখুন।' });
+      const { status: dupStatus, body } = uniqueViolationResponse(error);
+      return res.status(dupStatus).json(body);
     }
     console.error('addEmployee Error:', error);
     res.status(500).json({ message: 'Database Error' });
@@ -114,6 +302,7 @@ const getEmployeeById = async (req, res) => {
     const { id } = req.params;
     const { id: currentUserId } = req.user;
     const targetUserId = parseInt(id, 10);
+    if (Number.isNaN(targetUserId)) return res.status(400).json({ message: 'Invalid employee ID' });
     if (targetUserId !== currentUserId && !canEditAnyProfile(req.user)) return res.status(403).json({ message: 'Unauthorized' });
     const result = await pool.query('SELECT id, employee_id, full_name, father_name, designation, email, role, department, status, phone, blood_group, profile_pic, present_address, permanent_address, nid_number, joining_date, reporting_manager, work_location, employment_type, token_version FROM users WHERE id = $1', [id]);
     if (result.rows.length === 0) return res.status(404).json({ message: 'User not found' });
@@ -139,23 +328,45 @@ const updateEmployee = async (req, res) => {
     const { id } = req.params;
     const currentUserId = req.user?.id;
     const targetUserId = parseInt(id, 10);
+    if (Number.isNaN(targetUserId)) return res.status(400).json({ message: 'Invalid employee ID' });
+    const isSelf = targetUserId === Number(currentUserId);
     const hasOverrideEdit = canEditAnyProfile(req.user);
     if (targetUserId !== currentUserId && !hasOverrideEdit) return res.status(403).json({ message: 'Unauthorized' });
+    // Supplied-fields-only validation on update.
+    const validationError = validateEmployeeInput(req.body, { isUpdate: true });
+    if (validationError) return res.status(400).json(validationError);
+    // Self-service password changes must go through Change Password
+    // (current password required). Managers resetting OTHER users' passwords
+    // here is still allowed without the current password.
+    if (isSelf && req.body.password !== undefined && String(req.body.password).trim() !== '') {
+      return res.status(400).json({ message: 'Use Change Password (current password required)' });
+    }
+    // Assigning the Admin role requires all_access (SN-01 master bypass stays).
+    if (req.body.role !== undefined && isPrivilegedRoleName(req.body.role) && !canGrantAllAccess(req.user)) {
+      return res.status(403).json({ message: 'Only all-access admins can assign the Admin role', field: 'role' });
+    }
     const currentDataRes = await pool.query('SELECT id, employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, joining_date, password, role, role_id, department, can_take_action, profile_pic, status, reporting_manager, work_location, employment_type, token_version FROM users WHERE id = $1', [id]);
     if (currentDataRes.rows.length === 0) return res.status(404).json({ message: 'User not found' });
     const currentUserData = currentDataRes.rows[0];
     let { full_name, designation, email, phone, joining_date, password, role, department, emergency_phone, nid_number, blood_group, present_address, permanent_address, status, reporting_manager, work_location, employment_type } = req.body;
     let employee_id = req.body.employee_id !== undefined ? String(req.body.employee_id).trim() : currentUserData.employee_id;
     if (!employee_id) employee_id = currentUserData.employee_id;
+    // SN-01 is reserved (master all_access holder): reject only when the value
+    // is being changed to a different value that equals SN-01 (case-insensitive).
+    // No format regex here: legacy employee_id formats exist in production.
+    if (String(employee_id || '').trim() && isReservedEmployeeId(employee_id) &&
+        String(employee_id).trim().toLowerCase() !== String(currentUserData.employee_id || '').trim().toLowerCase()) {
+      return res.status(403).json({ message: 'This employee ID is reserved', field: 'employee_id' });
+    }
     const father_name = req.body.father_name !== undefined ? String(req.body.father_name).trim() : (currentUserData.father_name || '');
     full_name = full_name !== undefined ? full_name : currentUserData.full_name;
     designation = designation !== undefined ? designation : currentUserData.designation;
     email = email !== undefined ? email : currentUserData.email;
     phone = phone !== undefined ? phone : currentUserData.phone;
     joining_date = (joining_date !== undefined && joining_date !== '') ? joining_date : currentUserData.joining_date;
-    if (joining_date && isNaN(Date.parse(joining_date))) {
-      console.warn(`Invalid joining_date value received: "${joining_date}" for user ${id}, falling back to DB value`);
-      joining_date = currentUserData.joining_date;
+    // A non-empty unparseable joining_date is a 400 — never a silent fallback.
+    if (joining_date !== undefined && joining_date !== null && joining_date !== '' && isNaN(Date.parse(joining_date))) {
+      return res.status(400).json({ message: 'Invalid joining date', field: 'joining_date' });
     }
     role = role !== undefined ? role : currentUserData.role;
     department = department !== undefined ? department : currentUserData.department;
@@ -168,35 +379,26 @@ const updateEmployee = async (req, res) => {
     reporting_manager = reporting_manager !== undefined ? reporting_manager : currentUserData.reporting_manager;
     work_location = work_location !== undefined ? work_location : currentUserData.work_location;
     employment_type = employment_type !== undefined ? employment_type : currentUserData.employment_type;
+    // Old files are deleted only AFTER a successful UPDATE (see below);
+    // newly uploaded files are tracked so the catch block can clean them up.
+    const oldProfilePic = currentUserData.profile_pic;
+    const oldNidPic = currentUserData.nid_pic;
     let profile_pic = currentUserData.profile_pic;
     let nid_pic = currentUserData.nid_pic;
-    if (req.files?.profile_pic) {
-      if (profile_pic && profile_pic !== 'default.png') { 
-        const oldPath = path.join(UPLOADS_DIR, profile_pic); 
-        if (fs.existsSync(oldPath)) { 
-          try { fs.unlinkSync(oldPath); } catch (err) { console.error(err); } 
-        } 
-      }
-      const newFile = req.files.profile_pic[0];
-      const savedPath = path.join(UPLOADS_DIR, newFile.filename);
-      if (!fs.existsSync(savedPath)) {
-        console.error('Uploaded profile_pic not found on disk:', savedPath);
-      }
-      profile_pic = newFile.filename;
+    const newProfilePic = req.files?.profile_pic ? req.files.profile_pic[0].filename : null;
+    const newNidPic = req.files?.nid_pic ? req.files.nid_pic[0].filename : null;
+    if (newProfilePic) {
+      const savedPath = path.join(UPLOADS_DIR, path.basename(String(newProfilePic)));
+      try { await fsp.access(savedPath); }
+      catch (_) { console.error('Uploaded profile_pic not found on disk:', savedPath); }
+      profile_pic = newProfilePic;
     }
-    if (req.files?.nid_pic) {
-      if (nid_pic) { 
-        const oldPath = path.join(UPLOADS_DIR, nid_pic); 
-        if (fs.existsSync(oldPath)) { 
-          try { fs.unlinkSync(oldPath); } catch (err) { console.error(err); } 
-        } 
-      }
-      nid_pic = req.files.nid_pic[0].filename;
+    if (newNidPic) {
+      nid_pic = newNidPic;
     }
     // S1: privilege fields (role/status/employee_id) are users.manage-only.
     // A caller can never change their OWN role/status/employee_id either.
     const isManager = canManageUsers(req.user);
-    const isSelf = targetUserId === Number(currentUserId);
     if (!isManager) {
       role = currentUserData.role;
       status = currentUserData.status;
@@ -220,12 +422,33 @@ const updateEmployee = async (req, res) => {
       newPassword = await bcrypt.hash(String(currentUserData.password), 10);
       passwordChanged = false;
     }
+    // Duplicate pre-checks on supplied fields (exclude self) → 409 field-specific.
+    if (req.body.employee_id !== undefined && employee_id && await findDuplicate('employee_id', employee_id, targetUserId)) {
+      return res.status(409).json({ message: 'This employee ID is already in use', field: 'employee_id' });
+    }
+    if (req.body.phone !== undefined && phone && String(phone).trim() && await findDuplicate('phone', String(phone).trim(), targetUserId)) {
+      return res.status(409).json({ message: 'This phone number is already in use', field: 'phone' });
+    }
+    if (req.body.email !== undefined && email && String(email).trim() && await findDuplicate('email', String(email).trim(), targetUserId)) {
+      return res.status(409).json({ message: 'This email is already in use', field: 'email' });
+    }
     let query, values;
     if (isManager) {
       const can_take_action = ['admin', 'super admin'].includes(String(role || 'Staff').toLowerCase()) ? 1 : 0;
       const updatedStatus = status || 'Active';
-      const roleIdRes = await pool.query('SELECT id FROM roles WHERE LOWER(name) = LOWER($1) LIMIT 1', [role || 'Staff']);
-      const role_id = roleIdRes.rows[0]?.id || currentUserData.role_id || null;
+      // Unknown explicitly-assigned role name → 400, never a silent role_id=NULL.
+      // Untouched roles keep the current role_id (no lookup needed).
+      // Legacy free-text roles (Manager/HR predate the roles table) keep role_id=NULL as today.
+      let role_id;
+      if (req.body.role !== undefined) {
+        const roleIdRes = await pool.query('SELECT id FROM roles WHERE LOWER(name) = LOWER($1) LIMIT 1', [role || 'Staff']);
+        role_id = roleIdRes.rows[0]?.id || null;
+        if (!roleIdRes.rows[0] && !['manager', 'hr'].includes(String(role || '').trim().toLowerCase())) {
+          return res.status(400).json({ message: 'Unknown role', field: 'role' });
+        }
+      } else {
+        role_id = currentUserData.role_id || null;
+      }
       // Increment token_version when password changes to invalidate old tokens
       const tokenVersionInc = passwordChanged ? ', token_version = COALESCE(token_version, 0) + 1' : '';
       query = `UPDATE users SET employee_id=$1, full_name=$2, father_name=$3, designation=$4, email=$5, phone=$6, joining_date=$7::date, password=$8, role=$9, role_id=$10, department=$11, can_take_action=$12, profile_pic=$13, emergency_phone=$14, nid_number=$15, nid_pic=$16, blood_group=$17, present_address=$18, permanent_address=$19, status=$20, reporting_manager=$21, work_location=$22, employment_type=$23${tokenVersionInc} WHERE id=$24`;
@@ -240,13 +463,28 @@ const updateEmployee = async (req, res) => {
       values = [newPassword, id];
     }
     await pool.query(query, values);
+    // Delete replaced files only AFTER the successful UPDATE above.
+    if (newProfilePic && oldProfilePic && oldProfilePic !== 'default.png' && String(oldProfilePic) !== String(profile_pic)) {
+      try { await fsp.unlink(path.join(UPLOADS_DIR, path.basename(String(oldProfilePic)))); }
+      catch (cleanupErr) { console.error('Old profile_pic cleanup failed:', cleanupErr.message); }
+    }
+    if (newNidPic && oldNidPic && String(oldNidPic) !== String(nid_pic)) {
+      try { await fsp.unlink(path.join(UPLOADS_DIR, path.basename(String(oldNidPic)))); }
+      catch (cleanupErr) { console.error('Old nid_pic cleanup failed:', cleanupErr.message); }
+    }
     res.json({ message: 'Profile updated successfully' });
   } catch (error) {
+    // Best-effort delete of newly uploaded files when the UPDATE failed.
+    for (const f of [req.files?.profile_pic?.[0]?.filename, req.files?.nid_pic?.[0]?.filename].filter(Boolean)) {
+      try { await fsp.unlink(path.join(UPLOADS_DIR, path.basename(String(f)))); }
+      catch (_) { /* best-effort cleanup */ }
+    }
     if (error.code === '23505') {
-      return res.status(409).json({ message: 'এই কর্মী আইডিটি ইতিমধ্যে অন্য কর্মীর প্রোফাইলে ব্যবহৃত হচ্ছে। অন্য আইডি দিন।' });
+      const { status: dupStatus, body } = uniqueViolationResponse(error);
+      return res.status(dupStatus).json(body);
     }
     console.error('updateEmployee Error:', error);
-    res.status(500).json({ message: 'Database Error', detail: error.message });
+    res.status(500).json({ message: 'Database Error' });
   }
 };
 
@@ -256,12 +494,14 @@ const toggleEmployeeStatus = async (req, res) => {
     if (!canManageUsers(req.user)) return res.status(403).json({ message: 'Unauthorized: Only admins can change employee status' });
     const { id } = req.params;
     const targetUserId = parseInt(id, 10);
+    if (Number.isNaN(targetUserId)) return res.status(400).json({ message: 'Invalid employee ID' });
     if (targetUserId === Number(req.user?.id)) return res.status(400).json({ message: 'You cannot change your own status' });
     const currentRes = await pool.query('SELECT id, full_name, status FROM users WHERE id = $1', [id]);
     if (currentRes.rows.length === 0) return res.status(404).json({ message: 'Employee not found' });
     const currentStatus = String(currentRes.rows[0].status || 'Active').toLowerCase();
     const newStatus = currentStatus === 'active' ? 'Inactive' : 'Active';
-    await pool.query('UPDATE users SET status = $1 WHERE id = $2', [newStatus, id]);
+    // Bump token_version in the same UPDATE so existing JWTs die with the status flip.
+    await pool.query('UPDATE users SET status = $1, token_version = COALESCE(token_version, 0) + 1 WHERE id = $2', [newStatus, id]);
     res.json({ message: `Employee status updated to ${newStatus}`, id: targetUserId, name: currentRes.rows[0].full_name, old_status: currentStatus === 'active' ? 'Active' : 'Inactive', new_status: newStatus });
   } catch (error) {
     console.error('toggleEmployeeStatus Error:', error);

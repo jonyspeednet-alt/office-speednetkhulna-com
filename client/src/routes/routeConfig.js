@@ -48,4 +48,5 @@ export const protectedRouteConfig = [
   { path: '/performance-improvement-plan-generator', key: 'PerformanceImprovementPlanGenerator' },
   { path: '/punishment-letter-generator', key: 'PunishmentLetterGenerator' },
   { path: '/partner-onboarding-form', key: 'PartnerOnboardingForm' },
+  { path: '/appointment-generator', key: 'AppointmentGenerator' },
 ];
