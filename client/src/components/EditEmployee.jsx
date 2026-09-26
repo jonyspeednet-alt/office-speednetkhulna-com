@@ -1,26 +1,93 @@
 import React, { useEffect, useState } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { getEmployeeById, updateEmployee, getDepartments, getEmployees } from '../services/employeeService';
+import apiClient from '../config/axiosConfig';
 import ImageWithFallback from './ImageWithFallback';
 import Swal from 'sweetalert2';
 import moment from 'moment';
 import '../styles/EditEmployee.css';
 
+const resolveUploadUrl = (pic) => {
+    if (!pic || pic === 'default.png') return null;
+    if (/^https?:\/\//i.test(pic)) return pic;
+    if (String(pic).startsWith('/api/')) return pic;
+    const base = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+    const path = String(pic).startsWith('/') ? pic : `/uploads/${pic}`;
+    return `${base}${path}`;
+};
+
 const EditEmployee = () => {
     const { id } = useParams();
     const navigate = useNavigate();
+    const location = useLocation();
+    const queryClient = useQueryClient();
     const [loading, setLoading] = useState(true);
     const [departments, setDepartments] = useState([]);
     const [allEmployees, setAllEmployees] = useState([]);
     const [formData, setFormData] = useState({});
     const [preview, setPreview] = useState(null);
     const [activeTab, setActiveTab] = useState('official');
-    
-    // Get current user role from localStorage
-    const currentUser = JSON.parse(localStorage.getItem('user') || '{}');
-    const currentUserId = Number(currentUser?.id || 0);
-    const isOwnProfile = Number(id) === currentUserId;
-    const isPowerUser = ['admin', 'super admin', 'hr'].includes((currentUser.role || '').toLowerCase());
+    const [serverUser, setServerUser] = useState(null);
+
+    // Server is the source of truth for permissions (/api/auth/me). Never gate on raw role strings.
+    useEffect(() => {
+        let cancelled = false;
+        (async () => {
+            try {
+                const { data } = await apiClient.get('/api/auth/me');
+                if (!cancelled && data?.user) {
+                    setServerUser(data.user);
+                    // Keep the cached session user fresh (permissions originate from server)
+                    try {
+                        const cached = JSON.parse(localStorage.getItem('user') || '{}');
+                        localStorage.setItem('user', JSON.stringify({ ...cached, ...data.user, permissions: data.user.permissions || cached.permissions }));
+                    } catch { /* ignore */ }
+                }
+            } catch { /* non-blocking: fall back to no power */ }
+        })();
+        return () => { cancelled = true; };
+    }, []);
+
+    const serverPerms = serverUser?.permissions || {};
+    // Identity (id) is not a permission — cached id is fine as a fallback until /me resolves.
+    const currentUserId = Number(serverUser?.id || (() => {
+        try { return JSON.parse(localStorage.getItem('user') || '{}')?.id || 0; }
+        catch { return 0; }
+    })());
+    const hasServerPerm = (key) => Boolean(
+        serverUser?.all_access || serverPerms.all_access || serverPerms[key] || serverUser?.[key]
+    );
+    const isPowerUser = hasServerPerm('users.manage') || hasServerPerm('p_manage_users')
+        || hasServerPerm('employees.create_edit') || hasServerPerm('p_employee_create_edit');
+    const isOwnProfile = currentUserId ? Number(id) === currentUserId : false;
+    // Self (non-power) users only get the Security section
+    useEffect(() => {
+        if (serverUser && isOwnProfile && !isPowerUser) setActiveTab('security');
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [serverUser, isOwnProfile, isPowerUser]);
+    // Self password via PUT is rejected by the server — always use change-password for own account.
+    const showPasswordField = !isOwnProfile;
+
+    // Back-এ গেলে employees list আগের জায়গাতেই থাকবে (scroll + filter preserve)
+    const handleBack = () => {
+        try { sessionStorage.setItem('employees-highlight', String(id)); } catch { /* ignore */ }
+        const fallback = isPowerUser ? '/employees' : '/profile';
+        // state-এ highlightId দিলে Employees page ওই row-তে scroll করে highlight করবে
+        if (window.history.length > 1 && location.key !== 'default') {
+            navigate(-1);
+            // history back async হলে fallback হিসেবে state set — Employees mount-এ sessionStorage থেকে পড়বে
+            setTimeout(() => {
+                try {
+                    if (window.location.pathname.includes('/edit-employee/')) {
+                        navigate(fallback, { state: { highlightId: String(id) } });
+                    }
+                } catch { /* ignore */ }
+            }, 300);
+        } else {
+            navigate(fallback, { state: { highlightId: String(id) } });
+        }
+    };
 
     useEffect(() => {
         const fetchData = async () => {
@@ -35,12 +102,12 @@ const EditEmployee = () => {
             }
             
             setFormData(empData);
-            setDepartments(deptData);
-            setPreview(empData.profile_pic ? `/uploads/${empData.profile_pic}` : null);
+            setDepartments(Array.isArray(deptData) ? deptData : []);
+            setPreview(resolveUploadUrl(empData.profile_pic));
 
             try {
                 const empList = await getEmployees();
-                setAllEmployees(empList);
+                setAllEmployees(Array.isArray(empList) ? empList : (empList?.rows || []));
             } catch { /* non-blocking */ }
             } catch (error) {
                 const unauthorized = Number(error?.response?.status) === 403;
@@ -49,7 +116,8 @@ const EditEmployee = () => {
                     unauthorized ? 'আপনি শুধু নিজের প্রোফাইল সম্পাদনা করতে পারবেন।' : 'কর্মীর তথ্য লোড করা যায়নি',
                     unauthorized ? 'warning' : 'error'
                 );
-                navigate(unauthorized ? `/profile/${id}` : '/employees');
+                try { sessionStorage.setItem('employees-highlight', String(id)); } catch { /* ignore */ }
+                navigate(unauthorized ? `/profile/${id}` : '/employees', { state: { highlightId: String(id) } });
             } finally {
                 setLoading(false);
             }
@@ -72,25 +140,43 @@ const EditEmployee = () => {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
-        
+
         const data = new FormData();
         Object.keys(formData).forEach(key => {
+            if (key === 'password' && isOwnProfile) return; // self password via PUT is rejected — use change-password
             if (formData[key] !== null && formData[key] !== undefined) {
                 data.append(key, formData[key]);
             }
         });
 
         try {
-            await updateEmployee(id, data);
-            Swal.fire({
+            const updated = await updateEmployee(id, data);
+            queryClient.invalidateQueries({ queryKey: ['employees'] });
+            queryClient.invalidateQueries({ queryKey: ['employees-stats'] });
+            // Keep the cached session user in sync when editing own profile
+            if (isOwnProfile) {
+                try {
+                    const cached = JSON.parse(localStorage.getItem('user') || '{}');
+                    const fresh = { ...cached, ...(updated?.user || updated || {}) };
+                    delete fresh.password;
+                    localStorage.setItem('user', JSON.stringify(fresh));
+                } catch { /* ignore */ }
+            }
+            await Swal.fire({
                 title: 'সফল হয়েছে!',
                 text: 'প্রোফাইল তথ্য আপডেট করা হয়েছে।',
                 icon: 'success',
                 timer: 2000,
                 showConfirmButton: false
             });
+            try { sessionStorage.setItem('employees-highlight', String(id)); } catch { /* ignore */ }
+            navigate(`/profile/${id}`, { state: { highlightId: String(id) } });
         } catch (error) {
-            Swal.fire('ত্রুটি', error.response?.data?.message || 'প্রোফাইল হালনাগাদ করা যায়নি।', 'error');
+            const resp = error.response?.data || {};
+            const msg = resp.field && resp.message
+                ? `${resp.field}: ${resp.message}`
+                : (resp.message || 'প্রোফাইল হালনাগাদ করা যায়নি।');
+            Swal.fire('ত্রুটি', msg, 'error');
         }
     };
 
@@ -132,9 +218,9 @@ const EditEmployee = () => {
                     </div>
                 </div>
                 <div className="mt-4 mt-lg-0">
-                    <Link to={isPowerUser ? "/employees" : "/profile"} className="btn-back-premium">
+                    <button type="button" onClick={handleBack} className="btn-back-premium" style={{ border: 'none', cursor: 'pointer' }}>
                         <i className="fas fa-arrow-left me-2"></i> ফিরে যান
-                    </Link>
+                    </button>
                 </div>
             </div>
 
@@ -142,19 +228,26 @@ const EditEmployee = () => {
                 {/* Navigation Sidebar */}
                 <div className="col-lg-3">
                     <div className="nav-pills-premium glass-card-modern fade-in-up" style={{ animationDelay: '0.1s' }}>
-                        <button 
-                            className={`nav-link-premium ${activeTab === 'official' ? 'active' : ''}`}
-                            onClick={() => setActiveTab('official')}
-                        >
-                            <i className="fas fa-building-columns"></i> অফিসিয়াল তথ্য
-                        </button>
-                        <button 
-                            className={`nav-link-premium ${activeTab === 'personal' ? 'active' : ''}`}
-                            onClick={() => setActiveTab('personal')}
-                        >
-                            <i className="fas fa-user-gear"></i> ব্যক্তিগত তথ্য
-                        </button>
-                        <button 
+                        {(isPowerUser || !isOwnProfile) && (
+                            <>
+                                <button
+                                    type="button"
+                                    className={`nav-link-premium ${activeTab === 'official' ? 'active' : ''}`}
+                                    onClick={() => setActiveTab('official')}
+                                >
+                                    <i className="fas fa-building-columns"></i> অফিসিয়াল তথ্য
+                                </button>
+                                <button
+                                    type="button"
+                                    className={`nav-link-premium ${activeTab === 'personal' ? 'active' : ''}`}
+                                    onClick={() => setActiveTab('personal')}
+                                >
+                                    <i className="fas fa-user-gear"></i> ব্যক্তিগত তথ্য
+                                </button>
+                            </>
+                        )}
+                        <button
+                            type="button"
                             className={`nav-link-premium ${activeTab === 'security' ? 'active' : ''}`}
                             onClick={() => setActiveTab('security')}
                         >
@@ -167,7 +260,7 @@ const EditEmployee = () => {
                 <div className="col-lg-9">
                     <form onSubmit={handleSubmit} className="fade-in-up" style={{ animationDelay: '0.2s' }}>
                         <div className="glass-card-modern">
-                            {activeTab === 'official' && (
+                            {(isPowerUser || !isOwnProfile) && activeTab === 'official' && (
                                 <div className="tab-pane">
                                     <h4 className="fw-bold mb-4 d-flex align-items-center gap-2">
                                         <div style={{ width: '4px', height: '24px', background: 'var(--emp-primary)', borderRadius: '2px' }}></div>
@@ -275,7 +368,7 @@ const EditEmployee = () => {
                                 </div>
                             )}
 
-                            {activeTab === 'personal' && (
+                            {(isPowerUser || !isOwnProfile) && activeTab === 'personal' && (
                                 <div className="tab-pane">
                                     <h4 className="fw-bold mb-4 d-flex align-items-center gap-2">
                                         <div style={{ width: '4px', height: '24px', background: 'var(--emp-primary)', borderRadius: '2px' }}></div>
@@ -349,26 +442,42 @@ const EditEmployee = () => {
                                         <div style={{ width: '4px', height: '24px', background: '#ee5d50', borderRadius: '2px' }}></div>
                                         অ্যাকাউন্ট সিকিউরিটি
                                     </h4>
-                                    <div className="alert bg-light border-0 rounded-4 p-4 mb-4 d-flex align-items-start gap-3">
-                                        <i className="fas fa-shield-check text-primary mt-1" style={{ fontSize: '1.5rem' }}></i>
-                                        <div>
-                                            <h6 className="fw-bold m-0 mb-1">নিরাপত্তা পরামর্শ</h6>
-                                            <p className="m-0 text-muted small">আপনার অ্যাকাউন্টের নিরাপত্তার জন্য কমপক্ষে ৮ অক্ষরের একটি শক্তিশালী পাসওয়ার্ড ব্যবহার করুন।</p>
+                                    {isOwnProfile ? (
+                                        <div className="alert bg-light border-0 rounded-4 p-4 mb-4 d-flex align-items-start gap-3">
+                                            <i className="fas fa-shield-check text-primary mt-1" style={{ fontSize: '1.5rem' }}></i>
+                                            <div>
+                                                <h6 className="fw-bold m-0 mb-1">নিজের পাসওয়ার্ড এখানে বদলানো যায় না</h6>
+                                                <p className="m-0 text-muted small mb-3">নিরাপত্তার জন্য নিজের পাসওয়ার্ড বদলাতে প্রোফাইলের পাসওয়ার্ড সেকশন ব্যবহার করুন।</p>
+                                                <Link to={`/profile/${id}`} className="btn btn-primary btn-sm">
+                                                    <i className="fas fa-lock me-2"></i>পাসওয়ার্ড বদলাতে যান
+                                                </Link>
+                                            </div>
                                         </div>
-                                    </div>
-                                    <div className="col-md-12">
-                                        <label className="form-label-premium">নতুন পাসওয়ার্ড</label>
-                                        <div className="input-group-premium">
-                                            <input 
-                                                type="password" 
-                                                name="password" 
-                                                className="form-control-premium" 
-                                                placeholder="পরিবর্তন না করতে চাইলে খালি রাখুন..." 
-                                                onChange={handleInputChange}
-                                            />
-                                            <i className="fas fa-lock-keyhole input-icon-premium"></i>
-                                        </div>
-                                    </div>
+                                    ) : (
+                                        <>
+                                            <div className="alert bg-light border-0 rounded-4 p-4 mb-4 d-flex align-items-start gap-3">
+                                                <i className="fas fa-shield-check text-primary mt-1" style={{ fontSize: '1.5rem' }}></i>
+                                                <div>
+                                                    <h6 className="fw-bold m-0 mb-1">নিরাপত্তা পরামর্শ</h6>
+                                                    <p className="m-0 text-muted small">কমপক্ষে ৮ অক্ষরের একটি শক্তিশালী পাসওয়ার্ড ব্যবহার করুন।</p>
+                                                </div>
+                                            </div>
+                                            <div className="col-md-12">
+                                                <label className="form-label-premium">নতুন পাসওয়ার্ড</label>
+                                                <div className="input-group-premium">
+                                                    <input
+                                                        type="password"
+                                                        name="password"
+                                                        className="form-control-premium"
+                                                        placeholder="পরিবর্তন না করতে চাইলে খালি রাখুন..."
+                                                        minLength={8}
+                                                        onChange={handleInputChange}
+                                                    />
+                                                    <i className="fas fa-lock-keyhole input-icon-premium"></i>
+                                                </div>
+                                            </div>
+                                        </>
+                                    )}
                                 </div>
                             )}
 

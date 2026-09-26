@@ -2,6 +2,7 @@ import React, { useRef, useCallback } from 'react';
 import { Modal } from 'react-bootstrap';
 import QRCode from 'react-qr-code';
 import html2canvas from 'html2canvas';
+import ImageWithFallback from './ImageWithFallback';
 
 const escapeHtml = (str) => {
   if (!str) return '';
@@ -117,10 +118,16 @@ const EmployeeQRModal = ({ show, onHide, employee }) => {
     setTimeout(() => { win.print(); win.close(); }, 400);
   };
 
-  const photoSrc = employee.profile_pic && employee.profile_pic !== 'default.png'
-    ? `/uploads/${employee.profile_pic}`
-    : null;
+  const resolveUploadUrl = (pic) => {
+    if (!pic || pic === 'default.png') return null;
+    if (/^https?:\/\//i.test(pic)) return pic;
+    if (String(pic).startsWith('/api/')) return pic;
+    const base = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+    const path = String(pic).startsWith('/') ? pic : `/uploads/${pic}`;
+    return `${base}${path}`;
+  };
 
+  const photoSrc = resolveUploadUrl(employee.profile_pic);
   const initial = (employee.full_name || 'E').charAt(0).toUpperCase();
 
   return (
@@ -166,7 +173,16 @@ const EmployeeQRModal = ({ show, onHide, employee }) => {
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
               }}>
                 {photoSrc
-                  ? <img src={photoSrc} alt={employee.full_name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  ? (
+                    <ImageWithFallback
+                      src={photoSrc}
+                      fallbackName={employee.full_name}
+                      alt={employee.full_name}
+                      width="100%"
+                      height="100%"
+                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    />
+                  )
                   : <span style={{ fontSize: 26, fontWeight: 700, color: '#1a56db' }}>{initial}</span>
                 }
               </div>
