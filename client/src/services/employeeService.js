@@ -2,8 +2,15 @@ import apiClient from '../config/axiosConfig';
 
 const API_URL = '/api/employees';
 
-export const getEmployees = async (params) => {
-    const response = await apiClient.get(API_URL, { params });
+export const getEmployees = async (params = {}) => {
+    const { search, dept, status, page, limit } = params || {};
+    const query = {};
+    if (search) query.search = search;
+    if (dept) query.dept = dept;
+    if (status && String(status).toLowerCase() !== 'all') query.status = String(status).toLowerCase();
+    if (page) query.page = page;
+    if (limit) query.limit = limit;
+    const response = await apiClient.get(API_URL, { params: query });
     return response.data;
 };
 

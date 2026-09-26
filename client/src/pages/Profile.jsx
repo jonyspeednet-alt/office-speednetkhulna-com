@@ -21,6 +21,7 @@ const Profile = () => {
   const currentUserId = Number(currentUser?.id || 0);
   const [loading, setLoading] = useState(true);
   const [profileData, setProfileData] = useState(null);
+  const [loadError, setLoadError] = useState(null);
   const [activeTab, setActiveTab] = useState("overview");
   const [filters, setFilters] = useState({
     month: "",
@@ -35,13 +36,27 @@ const Profile = () => {
   const [pwError, setPwError] = useState("");
   const [pwSuccess, setPwSuccess] = useState("");
 
+  const goBackToEmployees = () => {
+    const pid = id || profileData?.user?.id;
+    try { if (pid) sessionStorage.setItem('employees-highlight', String(pid)); } catch { /* ignore */ }
+    if (window.history.length > 1) navigate(-1);
+    else navigate('/employees', { state: pid ? { highlightId: String(pid) } : undefined });
+  };
+
   const fetchProfile = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const data = await getUserProfile(id, filters.month, filters.year);
       setProfileData(data);
     } catch (error) {
       console.error(t("profile.loadFailed"), error);
+      const status = Number(error?.response?.status || 0);
+      if (!error?.response) setLoadError({ kind: 'network', message: error?.message || '' });
+      else if (status === 404) setLoadError({ kind: 'notfound' });
+      else if (status === 403) setLoadError({ kind: 'forbidden', message: error?.response?.data?.message || '' });
+      else setLoadError({ kind: 'server', message: error?.response?.data?.message || '' });
+      setProfileData(null);
     } finally {
       setLoading(false);
     }
@@ -65,22 +80,36 @@ const Profile = () => {
       </div>
     );
 
-  if (!profileData)
+  if (!profileData) {
+    const kind = loadError?.kind || 'notfound';
+    const card = kind === 'forbidden'
+      ? { code: '403', title: 'অ্যাক্সেস নিষিদ্ধ', text: loadError?.message || 'এই প্রোফাইল দেখার অনুমতি নেই।' }
+      : kind === 'network'
+        ? { code: '!', title: 'নেটওয়ার্ক সমস্যা', text: 'সার্ভারের সাথে সংযোগ করা যায়নি। ইন্টারনেট যাচাই করে আবার চেষ্টা করুন।' }
+        : kind === 'server'
+          ? { code: '500', title: 'সার্ভার ত্রুটি', text: loadError?.message || 'প্রোফাইল লোড করা যায়নি। পরে আবার চেষ্টা করুন।' }
+          : { code: '404', title: t("profile.notFound"), text: t("profile.notFoundText") };
     return (
       <div className="d-flex flex-column justify-content-center align-items-center h-100 py-5 text-center">
         <div className="error-card glass-card p-5">
-          <div className="display-1 fw-bold text-danger opacity-25">404</div>
-          <h2 className="fw-bold text-dark">{t("profile.notFound")}</h2>
-          <p className="text-muted mb-4">{t("profile.notFoundText")}</p>
-          <button
-            onClick={() => navigate("/employees")}
-            className="btn btn-primary rounded-pill px-5 shadow"
-          >
-            {t("profile.backToEmployees")}
-          </button>
+          <div className="display-1 fw-bold text-danger opacity-25">{card.code}</div>
+          <h2 className="fw-bold text-dark">{card.title}</h2>
+          <p className="text-muted mb-4">{card.text}</p>
+          <div className="d-flex gap-2 justify-content-center">
+            <button onClick={fetchProfile} className="btn btn-outline-primary rounded-pill px-4 shadow-sm">
+              <i className="fas fa-rotate me-2"></i>{t("employees.retry")}
+            </button>
+            <button
+              onClick={goBackToEmployees}
+              className="btn btn-primary rounded-pill px-5 shadow"
+            >
+              {t("profile.backToEmployees")}
+            </button>
+          </div>
         </div>
       </div>
     );
+  }
 
   const { user, leaves, filteredTotalDays } = profileData;
   const canEditOwnProfile = Number(user?.id) === currentUserId;
@@ -123,8 +152,8 @@ const Profile = () => {
       setPwError("নতুন পাসওয়ার্ড এবং নিশ্চিতকরণ পাসওয়ার্ড মিলছে না");
       return;
     }
-    if (pwForm.newPass.length < 4) {
-      setPwError("নতুন পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে");
+    if (pwForm.newPass.length < 8) {
+      setPwError("নতুন পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে");
       return;
     }
 
@@ -225,7 +254,7 @@ const Profile = () => {
                     </button>
                   )}
                   <button
-                    onClick={() => navigate("/employees")}
+                    onClick={goBackToEmployees}
                     className="btn btn-light-glass"
                   >
                     <i className="fas fa-chevron-left me-2"></i>
@@ -245,6 +274,9 @@ const Profile = () => {
                             nid_number: user.nid_number,
                             present_address: user.present_address,
                             permanent_address: user.permanent_address,
+                            reporting_manager: user.reporting_manager,
+                            work_location: user.work_location,
+                            employment_type: user.employment_type,
                           },
                         })
                       }
@@ -681,7 +713,7 @@ const Profile = () => {
                       <input
                         type="password"
                         className="form-control"
-                        placeholder="নতুন পাসওয়ার্ড দিন (কমপক্ষে ৪ অক্ষর)"
+                        placeholder="নতুন পাসওয়ার্ড দিন (কমপক্ষে ৮ অক্ষর)"
                         value={pwForm.newPass}
                         onChange={(e) =>
                           setPwForm({ ...pwForm, newPass: e.target.value })

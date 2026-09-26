@@ -51,15 +51,24 @@ const upload = multer({
     },
 });
 
+const employeeUpload = upload.fields([{ name: 'profile_pic', maxCount: 1 }, { name: 'nid_pic', maxCount: 1 }]);
+// Convert multer errors (size/type) into JSON 400s instead of HTML pages.
+const handleEmployeeUpload = (req, res, next) => {
+    employeeUpload(req, res, (err) => {
+        if (err) return res.status(400).json({ message: 'Photo must be ≤5 MB (JPG/PNG/WebP/GIF)' });
+        next();
+    });
+};
+
 router.get('/', authMiddleware, employeeController.getEmployees);
 router.get('/departments', authMiddleware, employeeController.getDepartments);
 router.get('/next-id', authMiddleware, requireAnyPermission(['users.manage', 'employees.create_edit']), employeeController.getNextEmployeeId);
-router.post('/', authMiddleware, requireAnyPermission(['users.manage', 'employees.create_edit']), upload.fields([{ name: 'profile_pic', maxCount: 1 }, { name: 'nid_pic', maxCount: 1 }]), employeeController.addEmployee);
+router.post('/', authMiddleware, requireAnyPermission(['users.manage', 'employees.create_edit']), handleEmployeeUpload, employeeController.addEmployee);
 
 // NEW: Toggle employee status (Active <-> Inactive)
 router.patch('/:id/status', authMiddleware, requireAnyPermission(['users.manage', 'employees.create_edit']), employeeController.toggleEmployeeStatus);
 
 router.get('/:id', authMiddleware, employeeController.getEmployeeById);
-router.put('/:id', authMiddleware, requireAnyPermission(['users.manage', 'employees.create_edit']), upload.fields([{ name: 'profile_pic', maxCount: 1 }, { name: 'nid_pic', maxCount: 1 }]), employeeController.updateEmployee);
+router.put('/:id', authMiddleware, requireAnyPermission(['users.manage', 'employees.create_edit']), handleEmployeeUpload, employeeController.updateEmployee);
 
 module.exports = router;

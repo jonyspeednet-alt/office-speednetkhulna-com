@@ -1,35 +1,131 @@
-import React, { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useMemo, useState, useEffect, useRef } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Modal } from 'react-bootstrap';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import Swal from 'sweetalert2';
 import ImageWithFallback from '../components/ImageWithFallback';
 import EmployeeQRModal from '../components/EmployeeQRModal';
 import { getEmployees, getDepartments, getNextEmployeeId, addEmployee, toggleEmployeeStatus } from '../services/employeeService';
+import { getSidebarMenus } from '../services/sidebarService';
+import apiClient from '../config/axiosConfig';
 import { t } from '../i18n';
 import '../styles/AdminDashboard.css';
 import '../styles/Employees.css';
 
+const resolveUploadUrl = (pic) => {
+  if (!pic || pic === 'default.png') return null;
+  if (/^https?:\/\//i.test(pic)) return pic;
+  if (String(pic).startsWith('/api/')) return pic;
+  const base = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+  const path = String(pic).startsWith('/') ? pic : `/uploads/${pic}`;
+  return `${base}${path}`;
+};
+
+const toCsvCell = (v) => {
+  const s = v == null ? '' : String(v);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
 const Employees = () => {
   const queryClient = useQueryClient();
-  const [filters, setFilters] = useState({ search: '', dept: '', status: 'all' });
-  const loggedInUser = useMemo(() => {
-    try { return JSON.parse(localStorage.getItem('user') || '{}'); }
-    catch { return {}; }
-  }, []);
-  const canAddEmployee = useMemo(() => {
-    const perms = loggedInUser?.permissions || {};
-    return Boolean(
-      loggedInUser?.all_access || loggedInUser?.p_manage_users || loggedInUser?.['users.manage'] ||
-      perms.all_access || perms.p_manage_users || perms['users.manage']
-    );
-  }, [loggedInUser]);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const FILTER_KEY = 'employees-filters';
+  const SCROLL_KEY = 'employees-scroll';
+  const HIGHLIGHT_KEY = 'employees-highlight';
+  const getInitialFilters = () => {
+    try {
+      const saved = sessionStorage.getItem(FILTER_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        return {
+          search: typeof parsed.search === 'string' ? parsed.search : '',
+          dept: typeof parsed.dept === 'string' ? parsed.dept : '',
+          status: typeof parsed.status === 'string' ? parsed.status : 'all',
+        };
+      }
+    } catch { /* ignore */ }
+    return { search: '', dept: '', status: 'all' };
+  };
+  const [filters, setFilters] = useState(getInitialFilters);
+  const [highlightId, setHighlightId] = useState(() => {
+    try {
+      return location.state?.highlightId
+        ? String(location.state.highlightId)
+        : (sessionStorage.getItem(HIGHLIGHT_KEY) || null);
+    } catch { return location.state?.highlightId ? String(location.state.highlightId) : null; }
+  });
+  const restoredRef = useRef(false);
+  // Permissions come from server-provided data only (/api/auth/me + /api/sidebar).
+  // Never gate UI on a raw role string or raw localStorage values.
+  const { data: meData } = useQuery({
+    queryKey: ['me'],
+    queryFn: async () => (await apiClient.get('/api/auth/me')).data,
+    staleTime: 1000 * 60 * 5,
+    retry: false,
+  });
+  const { data: sidebarData } = useQuery({
+    queryKey: ['sidebarMenus'],
+    queryFn: getSidebarMenus,
+    staleTime: 1000 * 60 * 5,
+    retry: false,
+  });
+  const serverUser = meData?.user || {};
+  const serverPerms = serverUser.permissions || {};
+  const hasServerPerm = (key) => Boolean(
+    serverUser.all_access || serverPerms.all_access ||
+    serverPerms[key] || serverUser[key]
+  );
+  const allAccess = hasServerPerm('all_access');
+  const canManageUsers = hasServerPerm('users.manage') || hasServerPerm('p_manage_users')
+    || hasServerPerm('employees.create_edit') || hasServerPerm('p_employee_create_edit');
+  const canEditAnyProfile = hasServerPerm('users.edit.any') || hasServerPerm('p_edit_any_profile') || canManageUsers;
+  const sidebarLinks = useMemo(() => {
+    try { return Object.values(sidebarData?.menuData || {}).flat().map((m) => String(m?.link || '')); }
+    catch { return []; }
+  }, [sidebarData]);
+  const canViewEmployees = sidebarLinks.length === 0 || sidebarLinks.some((l) => l.includes('/employees'));
+  // Row identity only (not a permission): server id first, cached id as fallback until /me resolves.
+  const loggedInUserId = Number(serverUser?.id || (() => {
+    try { return JSON.parse(localStorage.getItem('user') || '{}')?.id || 0; }
+    catch { return 0; }
+  })());
 
   const [debouncedSearch, setDebouncedSearch] = useState(filters.search);
   React.useEffect(() => {
     const handler = setTimeout(() => setDebouncedSearch(filters.search), 400);
     return () => clearTimeout(handler);
   }, [filters.search]);
+
+  // Persist filters so back from edit/profile keeps search/dept/status
+  useEffect(() => {
+    try { sessionStorage.setItem(FILTER_KEY, JSON.stringify(filters)); } catch { /* ignore */ }
+  }, [filters]);
+
+  // Save scroll position continuously + on unmount (edit/profile থেকে back এলে restore হবে)
+  useEffect(() => {
+    let ticking = false;
+    const save = () => {
+      try { sessionStorage.setItem(SCROLL_KEY, String(window.scrollY || 0)); } catch { /* ignore */ }
+    };
+    const onScroll = () => {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(() => { save(); ticking = false; });
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      save();
+      window.removeEventListener('scroll', onScroll);
+    };
+  }, []);
+
+  const saveRowNav = (userId) => () => {
+    try {
+      sessionStorage.setItem(SCROLL_KEY, String(window.scrollY || 0));
+      sessionStorage.setItem(HIGHLIGHT_KEY, String(userId));
+    } catch { /* ignore */ }
+  };
 
   const [showModal, setShowModal] = useState(false);
   const [qrEmployee, setQrEmployee] = useState(null);
@@ -42,6 +138,7 @@ const Employees = () => {
     permanent_address: '',
     nid_number: '',
     password: '',
+    confirm_password: '',
     full_name: '',
     father_name: '',
     email: '',
@@ -56,88 +153,317 @@ const Employees = () => {
   });
   const [formData, setFormData] = useState(getBlankFormData());
 
-  const { data: departments = [] } = useQuery({ queryKey: ['departments'], queryFn: getDepartments });
+  const PAGE_SIZES = [20, 50, 100];
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(50);
 
-  const { data: allEmployees = [], isLoading: loading } = useQuery({
-    queryKey: ['employees', debouncedSearch, filters.dept],
-    queryFn: () => getEmployees({ search: debouncedSearch, dept: filters.dept }),
+  // Reset to first page whenever the server-side filter changes
+  useEffect(() => { setPage(1); }, [debouncedSearch, filters.dept, filters.status, pageSize]);
+  // Clamp page if the result set shrank below the current page
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [totalPages]);
+
+  const { data: departments = [], isError: deptIsError, refetch: refetchDepts } = useQuery({
+    queryKey: ['departments'],
+    queryFn: getDepartments,
+    staleTime: 1000 * 60 * 10,
+    retry: 1,
+  });
+  const deptList = Array.isArray(departments) ? departments : [];
+
+  const {
+    data: employeesPayload,
+    isLoading: loading,
+    isError,
+    error: employeesError,
+    refetch: refetchEmployees,
+  } = useQuery({
+    queryKey: ['employees', debouncedSearch, filters.dept, filters.status, page, pageSize],
+    queryFn: () => getEmployees({
+      search: debouncedSearch,
+      dept: filters.dept,
+      status: filters.status,
+      page,
+      limit: pageSize,
+    }),
     placeholderData: (prev) => prev,
   });
 
-  // Client-side status filter
+  // Normalize: paginated {rows,total,page,limit} or legacy array
+  const normalized = useMemo(() => {
+    if (Array.isArray(employeesPayload)) return { rows: employeesPayload, total: employeesPayload.length, paginated: false };
+    if (employeesPayload && Array.isArray(employeesPayload.rows)) {
+      return {
+        rows: employeesPayload.rows,
+        total: Number(employeesPayload.total ?? employeesPayload.rows.length),
+        paginated: true,
+      };
+    }
+    return { rows: [], total: 0, paginated: false };
+  }, [employeesPayload]);
+
+  // Server is the source of truth for status; keep a client fallback only for legacy arrays
   const employees = useMemo(() => {
-    if (filters.status === 'all') return allEmployees;
-    return allEmployees.filter((emp) => String(emp.status || 'Active').toLowerCase() === filters.status);
-  }, [allEmployees, filters.status]);
+    if (normalized.paginated) return normalized.rows;
+    if (filters.status === 'all') return normalized.rows;
+    return normalized.rows.filter((emp) => String(emp.status || 'Active').toLowerCase() === filters.status);
+  }, [normalized, filters.status]);
+  const totalCount = normalized.total;
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const showCapWarning = normalized.paginated && totalCount > normalized.rows.length;
+
+  // Global counts for metric buttons (unpaginated, same search/dept filter)
+  const { data: statsPayload } = useQuery({
+    queryKey: ['employees-stats', debouncedSearch, filters.dept],
+    queryFn: () => getEmployees({ search: debouncedSearch, dept: filters.dept }),
+    staleTime: 1000 * 60 * 2,
+    retry: false,
+  });
+  const statsRows = useMemo(() => {
+    if (Array.isArray(statsPayload)) return statsPayload;
+    if (statsPayload && Array.isArray(statsPayload.rows)) return statsPayload.rows;
+    return employees;
+  }, [statsPayload, employees]);
+
+  const fileInputRef = useRef(null);
+  const [photoPreview, setPhotoPreview] = useState(null);
+  const [nextIdLoading, setNextIdLoading] = useState(false);
+  const [togglingId, setTogglingId] = useState(null);
+  const [copiedKey, setCopiedKey] = useState(null);
 
   const addMutation = useMutation({
     mutationFn: addEmployee,
-    onSuccess: () => {
+    onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['employees'] });
+      queryClient.invalidateQueries({ queryKey: ['employees-stats'] });
+      const createdName = formData.full_name || '';
+      const createdId = data?.employee_id || formData.employee_id || '';
+      const createdPass = formData.password || '';
       setShowModal(false);
-      Swal.fire(t('employees.successTitle'), t('employees.addSuccess'), 'success');
+      setFormData(getBlankFormData());
+      if (photoPreview) { try { URL.revokeObjectURL(photoPreview); } catch { /* ignore */ } }
+      setPhotoPreview(null);
+      try { if (fileInputRef.current) fileInputRef.current.value = ''; } catch { /* ignore */ }
+      Swal.fire({
+        icon: 'success',
+        title: t('employees.createdTitle'),
+        html: `<p>${t('employees.createdText', { name: createdName, employee_id: createdId })}</p>`
+          + (createdId ? `<p style="margin:0"><strong>ID:</strong> ${createdId}</p>` : '')
+          + (createdPass ? `<p style="margin:0"><strong>Password:</strong> ${createdPass}</p>` : ''),
+      });
     },
     onError: (error) => {
-      Swal.fire(t('employees.errorTitle'), error.response?.data?.message || t('employees.addFailed'), 'error');
+      const resp = error.response?.data || {};
+      const msg = resp.field && resp.message
+        ? `${resp.field}: ${resp.message}`
+        : (resp.message || t('employees.addFailed'));
+      Swal.fire(t('employees.errorTitle'), msg, 'error');
     }
   });
 
   const toggleStatusMutation = useMutation({
     mutationFn: toggleEmployeeStatus,
+    onMutate: (id) => setTogglingId(Number(id)),
+    onSettled: () => setTogglingId(null),
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['employees'] });
+      queryClient.invalidateQueries({ queryKey: ['employees-stats'] });
+      const nowActive = String(data.new_status || '').toLowerCase() === 'active';
       Swal.fire({
-        icon: data.new_status === 'Active' ? 'success' : 'warning',
-        title: data.new_status === 'Active' ? 'সক্রিয় করা হয়েছে' : 'নিষ্ক্রিয় করা হয়েছে',
-        text: `${data.name}-এর অ্যাকাউন্ট এখন ${data.new_status === 'Active' ? 'Active' : 'Inactive'} করা হয়েছে।`,
+        icon: nowActive ? 'success' : 'warning',
+        title: nowActive ? t('employees.activateTitle') : t('employees.deactivateTitle'),
+        text: nowActive
+          ? t('employees.activateText', { name: data.name || '' })
+          : t('employees.deactivateText', { name: data.name || '' }),
         timer: 2500,
         showConfirmButton: false,
       });
     },
     onError: (error) => {
-      Swal.fire('Error', error.response?.data?.message || 'Status update failed', 'error');
+      Swal.fire(t('employees.errorTitle'), error.response?.data?.message || t('employees.toggleFailed'), 'error');
     }
   });
 
   const handleToggleStatus = (emp) => {
     const isActive = String(emp.status || 'Active').toLowerCase() === 'active';
     Swal.fire({
-      title: isActive ? `"${emp.full_name}" কে Inactive করবেন?` : `"${emp.full_name}" কে Active করবেন?`,
-      html: isActive
-        ? '<p style="color:#6b7280;margin:0">এই কর্মী আর সিস্টেমে লগইন করতে পারবেন না।</p>'
-        : '<p style="color:#6b7280;margin:0">এই কর্মী আবার সিস্টেমে অ্যাক্সেস পাবেন।</p>',
+      title: isActive
+        ? t('employees.confirmDeactivateTitle', { name: emp.full_name || '' })
+        : t('employees.confirmActivateTitle', { name: emp.full_name || '' }),
+      html: `<p style="color:#6b7280;margin:0">${isActive ? t('employees.confirmDeactivateHint') : t('employees.confirmActivateHint')}</p>`,
       icon: isActive ? 'warning' : 'question',
       showCancelButton: true,
       confirmButtonColor: isActive ? '#ef4444' : '#10b981',
       cancelButtonColor: '#6b7280',
-      confirmButtonText: isActive ? 'হ্যাঁ, Inactive করুন' : 'হ্যাঁ, Active করুন',
-      cancelButtonText: 'বাতিল',
+      confirmButtonText: isActive ? t('employees.confirmDeactivateBtn') : t('employees.confirmActivateBtn'),
+      cancelButtonText: t('employees.cancel'),
     }).then((result) => {
       if (result.isConfirmed) toggleStatusMutation.mutate(emp.id);
     });
   };
 
+  const copyText = async (key, value) => {
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(String(value));
+    } catch {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = String(value);
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch { /* ignore */ }
+    }
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey((k) => (k === key ? null : k)), 1500);
+  };
+
+  const handleExportCsv = async () => {
+    try {
+      const all = await getEmployees({
+        search: debouncedSearch,
+        dept: filters.dept,
+        status: filters.status,
+        page: 1,
+        limit: Math.max(totalCount || employees.length, 1),
+      });
+      const rows = Array.isArray(all) ? all : (all?.rows || employees);
+      const header = ['name', 'id', 'phone', 'email', 'dept', 'designation', 'status'];
+      const lines = [header.join(',')];
+      rows.forEach((u) => {
+        lines.push([
+          toCsvCell(u.full_name),
+          toCsvCell(u.employee_id),
+          toCsvCell(u.phone),
+          toCsvCell(u.email),
+          toCsvCell(u.department),
+          toCsvCell(u.designation),
+          toCsvCell(u.status),
+        ].join(','));
+      });
+      const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'employees.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      Swal.fire(t('employees.errorTitle'), err?.response?.data?.message || t('employees.loadFailed'), 'error');
+    }
+  };
+
   const stats = useMemo(() => {
-    const active = allEmployees.filter((emp) => String(emp.status || 'Active').toLowerCase() === 'active').length;
-    return { total: allEmployees.length, active, inactive: Math.max(allEmployees.length - active, 0) };
-  }, [allEmployees]);
+    const active = statsRows.filter((emp) => String(emp.status || 'Active').toLowerCase() === 'active').length;
+    return { total: totalCount || statsRows.length, active, inactive: Math.max((totalCount || statsRows.length) - active, 0) };
+  }, [statsRows, totalCount]);
 
   const handleFilterChange = (e) => setFilters((prev) => ({ ...prev, [e.target.name]: e.target.value }));
-  const handleReset = () => setFilters({ search: '', dept: '', status: 'all' });
+  const handleReset = () => {
+    setFilters({ search: '', dept: '', status: 'all' });
+    setPage(1);
+    try {
+      sessionStorage.removeItem(FILTER_KEY);
+      sessionStorage.removeItem(SCROLL_KEY);
+    } catch { /* ignore */ }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
-  const openAddModal = () => {
-    if (!canAddEmployee) { Swal.fire(t('employees.unauthorizedTitle'), t('employees.unauthorizedAdd'), 'warning'); return; }
+  // Restore scroll after data loads; highlight row that was just edited
+  useEffect(() => {
+    if (loading || restoredRef.current) return;
+    restoredRef.current = true;
+    let y = 0;
+    try { y = parseInt(sessionStorage.getItem(SCROLL_KEY) || '0', 10) || 0; } catch { y = 0; }
+    const doRestore = () => {
+      if (highlightId) {
+        const el = document.getElementById(`emp-row-${highlightId}`);
+        if (el) {
+          el.scrollIntoView({ block: 'center', behavior: 'auto' });
+          // highlight few seconds then clear
+          const t = setTimeout(() => {
+            setHighlightId(null);
+            try { sessionStorage.removeItem(HIGHLIGHT_KEY); } catch { /* ignore */ }
+            // location.state clear so refresh doesn't re-highlight
+            try { navigate(location.pathname, { replace: true }); } catch { /* ignore */ }
+          }, 3500);
+          return () => clearTimeout(t);
+        }
+      }
+      if (y > 0) window.scrollTo(0, y);
+    };
+    // wait a tick for table render
+    const raf = requestAnimationFrame(() => setTimeout(doRestore, 60));
+    return () => cancelAnimationFrame(raf);
+  }, [loading, employees.length]);
+
+  const openAddModal = async () => {
+    if (!canManageUsers) { Swal.fire(t('employees.unauthorizedTitle'), t('employees.unauthorizedAdd'), 'warning'); return; }
     setFormData(getBlankFormData());
+    if (photoPreview) { try { URL.revokeObjectURL(photoPreview); } catch { /* ignore */ } }
+    setPhotoPreview(null);
+    try { if (fileInputRef.current) fileInputRef.current.value = ''; } catch { /* ignore */ }
     setShowModal(true);
+    setNextIdLoading(true);
+    try {
+      const nextId = await getNextEmployeeId();
+      if (nextId) setFormData((prev) => ({ ...prev, employee_id: prev.employee_id || nextId }));
+    } catch { /* keep blank for server auto-generate */ }
+    finally { setNextIdLoading(false); }
   };
 
   const handleInputChange = (e) => setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
-  const handleFileChange = (e) => setFormData((prev) => ({ ...prev, [e.target.name]: e.target.files[0] }));
+  const handleFileChange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    if (!allowed.includes(file.type)) {
+      Swal.fire(t('employees.errorTitle'), t('employees.photoBadType'), 'error');
+      try { e.target.value = ''; } catch { /* ignore */ }
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      Swal.fire(t('employees.errorTitle'), t('employees.photoTooLarge'), 'error');
+      try { e.target.value = ''; } catch { /* ignore */ }
+      return;
+    }
+    setFormData((prev) => ({ ...prev, [e.target.name]: file }));
+    if (e.target.name === 'profile_pic') {
+      if (photoPreview) { try { URL.revokeObjectURL(photoPreview); } catch { /* ignore */ } }
+      setPhotoPreview(URL.createObjectURL(file));
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if ((formData.password || '') !== (formData.confirm_password || '')) {
+      Swal.fire(t('employees.errorTitle'), t('employees.passwordMismatch'), 'error');
+      return;
+    }
+    const file = formData.profile_pic;
+    if (file instanceof File) {
+      const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+      if (!allowed.includes(file.type)) {
+        Swal.fire(t('employees.errorTitle'), t('employees.photoBadType'), 'error');
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        Swal.fire(t('employees.errorTitle'), t('employees.photoTooLarge'), 'error');
+        return;
+      }
+    }
     const payload = new FormData();
-    Object.keys(formData).forEach((key) => { if (formData[key] !== undefined && formData[key] !== null) payload.append(key, formData[key]); });
+    Object.keys(formData).forEach((key) => {
+      if (key === 'confirm_password') return;
+      if (formData[key] !== undefined && formData[key] !== null && formData[key] !== '') payload.append(key, formData[key]);
+    });
     addMutation.mutate(payload);
   };
 
@@ -150,21 +476,21 @@ const Employees = () => {
           <p>{t('employees.heroSubtitle')}</p>
         </div>
         <div className="emp-hero-side">
-          <div className="emp-metrics">
-            <article style={{ cursor: 'pointer' }} onClick={() => setFilters(f => ({ ...f, status: 'all' }))}>
+          <div className="emp-metrics" role="group" aria-label={t('employees.listTitle')}>
+            <button type="button" className="emp-metric-btn" onClick={() => setFilters(f => ({ ...f, status: 'all' }))} aria-pressed={filters.status === 'all'}>
               <span>{t('employees.total')}</span>
               <strong>{stats.total}</strong>
-            </article>
-            <article style={{ cursor: 'pointer' }} onClick={() => setFilters(f => ({ ...f, status: 'active' }))}>
+            </button>
+            <button type="button" className="emp-metric-btn" onClick={() => setFilters(f => ({ ...f, status: 'active' }))} aria-pressed={filters.status === 'active'}>
               <span>{t('employees.active')}</span>
               <strong style={{ color: '#10b981' }}>{stats.active}</strong>
-            </article>
-            <article style={{ cursor: 'pointer' }} onClick={() => setFilters(f => ({ ...f, status: 'inactive' }))}>
+            </button>
+            <button type="button" className="emp-metric-btn" onClick={() => setFilters(f => ({ ...f, status: 'inactive' }))} aria-pressed={filters.status === 'inactive'}>
               <span>{t('employees.inactive')}</span>
               <strong style={{ color: '#ef4444' }}>{stats.inactive}</strong>
-            </article>
+            </button>
           </div>
-          {canAddEmployee && (
+          {canManageUsers && (
             <button className="emp-add-btn" onClick={openAddModal}>
               <i className="fas fa-user-plus"></i>{t('employees.addEmployee')}
             </button>
@@ -177,16 +503,16 @@ const Employees = () => {
           <div className="emp-input with-icon">
             <i className="fas fa-search"></i>
             <input type="text" name="search" placeholder={t('employees.searchPlaceholder')} value={filters.search} onChange={handleFilterChange} />
-            {filters.search && (<button type="button" className="clear-btn" onClick={() => setFilters((prev) => ({ ...prev, search: '' }))}><i className="fas fa-times"></i></button>)}
+            {filters.search && (<button type="button" className="clear-btn" aria-label={t('employees.reset')} onClick={() => setFilters((prev) => ({ ...prev, search: '' }))}><i className="fas fa-times"></i></button>)}
           </div>
-          <select name="dept" value={filters.dept} onChange={handleFilterChange}>
+          <select name="dept" value={filters.dept} onChange={handleFilterChange} aria-label={t('employees.department')}>
             <option value="">{t('employees.allDepartments')}</option>
-            {departments.map((dept) => (<option key={dept.id} value={dept.dept_name}>{dept.dept_name}</option>))}
+            {deptList.map((dept) => (<option key={dept.id} value={dept.dept_name}>{dept.dept_name}</option>))}
           </select>
-          <select name="status" value={filters.status} onChange={handleFilterChange}>
-            <option value="all">সকল কর্মী</option>
-            <option value="active">Active কর্মী</option>
-            <option value="inactive">Inactive কর্মী</option>
+          <select name="status" value={filters.status} onChange={handleFilterChange} aria-label={t('employees.status')}>
+            <option value="all">{t('employees.statusAll')}</option>
+            <option value="active">{t('employees.statusActive')}</option>
+            <option value="inactive">{t('employees.statusInactive')}</option>
           </select>
           <button type="button" className="emp-btn secondary" onClick={handleReset}>
             <i className="fas fa-rotate"></i>{t('employees.reset')}
@@ -194,11 +520,41 @@ const Employees = () => {
         </form>
       </section>
 
+      {deptIsError && (
+        <div className="emp-notice" role="alert">
+          <span>{t('employees.departmentsFailed')}</span>
+          <button type="button" className="emp-btn secondary" onClick={() => refetchDepts()}>{t('employees.retry')}</button>
+        </div>
+      )}
+
       <section className="emp-table-card">
         <header>
           <h2>{t('employees.listTitle')}</h2>
-          <p>{loading ? t('employees.loadingRecords') : t('employees.foundCount', { count: employees.length })}</p>
+          <div className="emp-table-meta">
+            <p>{loading ? t('employees.loadingRecords') : t('employees.showingXofY', { shown: employees.length, total: totalCount })}</p>
+            <div className="emp-table-tools">
+              <label className="emp-pagesize">
+                {t('employees.pageSizeLabel')}
+                <select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))} aria-label={t('employees.pageSizeLabel')}>
+                  {PAGE_SIZES.map((s) => (<option key={s} value={s}>{s}</option>))}
+                </select>
+              </label>
+              <button type="button" className="emp-btn secondary" onClick={handleExportCsv} aria-label={t('employees.exportCsv')}>
+                <i className="fas fa-file-csv"></i>{t('employees.exportCsv')}
+              </button>
+            </div>
+          </div>
         </header>
+        {showCapWarning && (
+          <p className="emp-cap-warning" role="note">{t('employees.capWarning', { shown: employees.length, total: totalCount })}</p>
+        )}
+        {isError && (
+          <div className="emp-error-panel" role="alert">
+            <strong>{t('employees.loadFailed')}</strong>
+            <span>{employeesError?.response?.data?.message || employeesError?.message || ''}</span>
+            <button type="button" className="emp-btn secondary" onClick={() => refetchEmployees()}>{t('employees.retry')}</button>
+          </div>
+        )}
         <div className="table-responsive">
           <table className="table align-middle mb-0 emp-table">
             <thead>
@@ -226,17 +582,31 @@ const Employees = () => {
                   </div>
                 </td></tr>
               )}
-              {!loading && employees.map((user) => {
+              {!loading && !isError && employees.map((user) => {
                 const isActive = String(user.status || 'Active').toLowerCase() === 'active';
-                const isSelf = Number(user.id) === Number(loggedInUser?.id);
-                const isAdminUser = ['admin', 'super admin'].includes((loggedInUser?.role || '').toLowerCase());
+                const isSelf = Number(user.id) === Number(loggedInUserId);
+                const canEditRow = isSelf || canEditAnyProfile;
+                const canToggleRow = canManageUsers && !isSelf;
+                const isToggling = togglingId === Number(user.id);
+                const isHighlighted = highlightId && String(user.id) === String(highlightId);
+                const gotoWithScroll = saveRowNav(user.id);
                 return (
-                  <tr key={user.id} style={{ opacity: isActive ? 1 : 0.6 }}>
+                  <tr
+                    key={user.id}
+                    id={`emp-row-${user.id}`}
+                    style={{
+                      opacity: isActive ? 1 : 0.6,
+                      background: isHighlighted ? '#eef2ff' : undefined,
+                      outline: isHighlighted ? '2px solid #6366f1' : undefined,
+                      outlineOffset: isHighlighted ? '-2px' : undefined,
+                      transition: 'background 0.3s',
+                    }}
+                  >
                     <td>
-                      <Link to={`/profile/${user.id}`} className="text-decoration-none emp-user-cell">
+                      <Link to={`/profile/${user.id}`} onClick={gotoWithScroll} className="text-decoration-none emp-user-cell">
                         <div style={{ position: 'relative', display: 'inline-block' }}>
                           <ImageWithFallback
-                            src={user.profile_pic && user.profile_pic !== 'default.png' ? `/uploads/${user.profile_pic}` : null}
+                            src={resolveUploadUrl(user.profile_pic)}
                             fallbackName={user.full_name} className="emp-avatar" alt={t('employees.profileAlt')}
                             width="44px" height="44px"
                             style={{ filter: isActive ? 'none' : 'grayscale(100%)' }}
@@ -251,7 +621,24 @@ const Employees = () => {
                     </td>
                     <td>
                       <div className="emp-contact">
-                        <div><i className="fas fa-phone"></i>{user.phone || t('employees.na')}</div>
+                        <div>
+                          <i className="fas fa-phone"></i>
+                          {user.phone ? (<a href={`tel:${user.phone}`}>{user.phone}</a>) : t('employees.na')}
+                          {user.phone && (
+                            <button type="button" className="emp-mini-btn" aria-label={`${t('employees.copyLabel')}: ${user.phone}`} title={copiedKey === `p-${user.id}` ? t('employees.copiedLabel') : t('employees.copyLabel')} onClick={() => copyText(`p-${user.id}`, user.phone)}>
+                              <i className={`fas fa-${copiedKey === `p-${user.id}` ? 'check' : 'copy'}`}></i>
+                            </button>
+                          )}
+                        </div>
+                        <div>
+                          <i className="fas fa-envelope"></i>
+                          {user.email ? (<a href={`mailto:${user.email}`}>{user.email}</a>) : t('employees.na')}
+                          {user.email && (
+                            <button type="button" className="emp-mini-btn" aria-label={`${t('employees.copyLabel')}: ${user.email}`} title={copiedKey === `e-${user.id}` ? t('employees.copiedLabel') : t('employees.copyLabel')} onClick={() => copyText(`e-${user.id}`, user.email)}>
+                              <i className={`fas fa-${copiedKey === `e-${user.id}` ? 'check' : 'copy'}`}></i>
+                            </button>
+                          )}
+                        </div>
                         <div><i className="fas fa-droplet"></i>{t('employees.bloodLabel')}: {user.blood_group || t('employees.bloodUnknown')}</div>
                       </div>
                     </td>
@@ -268,31 +655,37 @@ const Employees = () => {
                     </td>
                     <td>
                       <div className="emp-actions">
-                        <Link title={t('employees.viewProfile')} to={`/profile/${user.id}`}>
-                          <i className="fas fa-eye"></i>
-                        </Link>
+                        {canViewEmployees && (
+                          <Link title={t('employees.viewProfile')} aria-label={`${t('employees.viewProfile')}: ${user.full_name}`} to={`/profile/${user.id}`} onClick={gotoWithScroll}>
+                            <i className="fas fa-eye"></i>
+                          </Link>
+                        )}
                         {user.employee_id && (
                           <button
+                            type="button"
                             title="QR Code / ID Card"
+                            aria-label={`QR Code / ID Card: ${user.full_name}`}
                             onClick={() => setQrEmployee(user)}
                             style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '5px 7px', borderRadius: 7, color: '#6366f1', fontSize: 15, transition: 'all 0.2s' }}
                           >
                             <i className="fas fa-qrcode"></i>
                           </button>
                         )}
-                        {(isSelf || isAdminUser) && (
-                          <Link title={t('employees.editProfile')} to={`/edit-employee/${user.id}`} className="edit">
+                        {canEditRow && (
+                          <Link title={t('employees.editProfile')} aria-label={`${t('employees.editProfile')}: ${user.full_name}`} to={`/edit-employee/${user.id}`} onClick={gotoWithScroll} className="edit">
                             <i className="fas fa-user-edit"></i>
                           </Link>
                         )}
-                        {canAddEmployee && !isSelf && (
+                        {canToggleRow && (
                           <button
-                            title={isActive ? 'Inactive করুন' : 'Active করুন'}
+                            type="button"
+                            title={isActive ? t('employees.confirmDeactivateBtn') : t('employees.confirmActivateBtn')}
+                            aria-label={isActive ? t('employees.confirmDeactivateBtn') : t('employees.confirmActivateBtn')}
                             onClick={() => handleToggleStatus(user)}
-                            disabled={toggleStatusMutation.isPending}
-                            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '5px 7px', borderRadius: 7, color: isActive ? '#ef4444' : '#10b981', fontSize: 15, transition: 'all 0.2s' }}
+                            disabled={isToggling}
+                            style={{ background: 'none', border: 'none', cursor: isToggling ? 'wait' : 'pointer', padding: '5px 7px', borderRadius: 7, color: isActive ? '#ef4444' : '#10b981', fontSize: 15, transition: 'all 0.2s', opacity: isToggling ? 0.5 : 1 }}
                           >
-                            <i className={`fas fa-${isActive ? 'user-slash' : 'user-check'}`}></i>
+                            <i className={`fas fa-${isToggling ? 'spinner fa-spin' : (isActive ? 'user-slash' : 'user-check')}`}></i>
                           </button>
                         )}
                       </div>
@@ -303,6 +696,22 @@ const Employees = () => {
             </tbody>
           </table>
         </div>
+        <div className="emp-pager" role="navigation" aria-label={t('employees.listTitle')}>
+          <button type="button" className="emp-btn secondary" disabled={safePage <= 1} onClick={() => setPage(1)} aria-label={t('employees.pageFirst')}>
+            <i className="fas fa-angles-left"></i>{t('employees.pageFirst')}
+          </button>
+          <button type="button" className="emp-btn secondary" disabled={safePage <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} aria-label={t('employees.pagePrev')}>
+            <i className="fas fa-angle-left"></i>{t('employees.pagePrev')}
+          </button>
+          <span className="emp-page-info">{t('employees.pageInfo', { page: safePage, pages: totalPages })}</span>
+          <button type="button" className="emp-btn secondary" disabled={safePage >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))} aria-label={t('employees.pageNext')}>
+            {t('employees.pageNext')}<i className="fas fa-angle-right"></i>
+          </button>
+          <button type="button" className="emp-btn secondary" disabled={safePage >= totalPages} onClick={() => setPage(totalPages)} aria-label={t('employees.pageLast')}>
+            {t('employees.pageLast')}<i className="fas fa-angles-right"></i>
+          </button>
+        </div>
+        <p className="emp-legend">{t('employees.inactiveLegend')}</p>
       </section>
 
       <EmployeeQRModal
@@ -323,8 +732,8 @@ const Employees = () => {
               <div className="col-12"><div className="emp-form-section">{t('employees.sectionBasic')}</div></div>
               <div className="col-md-4">
                 <label className="emp-form-label">{t('employees.employeeId')}</label>
-                <input type="text" name="employee_id" className="emp-form-input fw-bold text-primary" placeholder="যেমন: SNKHL-AD-CEO-M-0715-0001" value={formData.employee_id || ''} onChange={handleInputChange} autoComplete="off" />
-                <small className="text-muted">খালি রাখলে স্বয়ংক্রিয়ভাবে তৈরি হবে</small>
+                <input type="text" name="employee_id" className="emp-form-input fw-bold text-primary" placeholder={nextIdLoading ? t('employees.generating') : t('employees.nextIdPlaceholder')} value={formData.employee_id || ''} onChange={handleInputChange} autoComplete="off" />
+                <small className="text-muted">{t('employees.autoIdHint')}</small>
               </div>
               <div className="col-md-8">
                 <label className="emp-form-label">{t('employees.fullName')}</label>
@@ -340,19 +749,26 @@ const Employees = () => {
               </div>
               <div className="col-md-6">
                 <label className="emp-form-label">{t('employees.phone')}</label>
-                <input type="text" name="phone" className="emp-form-input" onChange={handleInputChange} required />
+                <input type="tel" name="phone" className="emp-form-input" onChange={handleInputChange} required pattern="01[3-9][0-9]{8}" title={t('employees.phoneHint')} placeholder="01XXXXXXXXX" />
+                <small className="text-muted">{t('employees.phoneHint')}</small>
               </div>
               <div className="col-md-6">
                 <label className="emp-form-label">পাসওয়ার্ড</label>
-                <input type="password" name="password" className="emp-form-input" onChange={handleInputChange} required />
+                <input type="password" name="password" className="emp-form-input" onChange={handleInputChange} required minLength={8} placeholder={t('employees.passwordHint')} autoComplete="new-password" />
+                <small className="text-muted">{t('employees.passwordHint')}</small>
+              </div>
+              <div className="col-md-6">
+                <label className="emp-form-label">{t('employees.confirmPassword')}</label>
+                <input type="password" name="confirm_password" className="emp-form-input" onChange={handleInputChange} required minLength={8} autoComplete="new-password" />
               </div>
               <div className="col-12 mt-2"><div className="emp-form-section">{t('employees.sectionOfficial')}</div></div>
               <div className="col-md-4">
                 <label className="emp-form-label">{t('employees.department')}</label>
                 <select name="department" className="emp-form-input" onChange={handleInputChange} required>
                   <option value="">{t('employees.selectDepartment')}</option>
-                  {departments.map((dept) => (<option key={dept.id} value={dept.dept_name}>{dept.dept_name}</option>))}
+                  {deptList.map((dept) => (<option key={dept.id} value={dept.dept_name}>{dept.dept_name}</option>))}
                 </select>
+                {deptList.length === 0 && !deptIsError && (<small className="text-muted">{t('employees.noDepartments')}</small>)}
               </div>
               <div className="col-md-4">
                 <label className="emp-form-label">{t('employees.designation')}</label>
@@ -362,7 +778,7 @@ const Employees = () => {
                 <label className="emp-form-label">{t('employees.role')}</label>
                 <select name="role" className="emp-form-input" value={formData.role || 'Staff'} onChange={handleInputChange}>
                   <option value="Staff">{t('employees.staff')}</option>
-                  <option value="Admin">{t('employees.roleAdmin')}</option>
+                  {allAccess && (<option value="Admin">{t('employees.roleAdmin')}</option>)}
                   <option value="HR">{t('employees.roleHr')}</option>
                   <option value="Manager">{t('employees.roleManager')}</option>
                 </select>
@@ -388,7 +804,8 @@ const Employees = () => {
               </div>
               <div className="col-md-4">
                 <label className="emp-form-label">{t('employees.nidNumber')}</label>
-                <input type="text" name="nid_number" className="emp-form-input" onChange={handleInputChange} />
+                <input type="text" name="nid_number" className="emp-form-input" onChange={handleInputChange} pattern="[0-9]{10,17}" title={t('employees.nidHint')} inputMode="numeric" />
+                <small className="text-muted">{t('employees.nidHint')}</small>
               </div>
               <div className="col-md-6">
                 <label className="emp-form-label">{t('employees.presentAddress')}</label>
@@ -403,18 +820,18 @@ const Employees = () => {
                 <input type="date" name="joining_date" className="emp-form-input" value={formData.joining_date || ''} onChange={handleInputChange} />
               </div>
               <div className="col-md-6">
-                <label className="emp-form-label">রিপোর্টিং ম্যানেজার</label>
+                <label className="emp-form-label">{t('employees.reportingManager')}</label>
                 <select name="reporting_manager" className="emp-form-input" value={formData.reporting_manager || ''} onChange={handleInputChange}>
-                  <option value="">নির্বাচন করুন</option>
-                  {allEmployees.filter(e => String(e.status || 'Active').toLowerCase() === 'active').map((emp) => (
+                  <option value="">{t('employees.select')}</option>
+                  {statsRows.filter(e => String(e.status || 'Active').toLowerCase() === 'active').map((emp) => (
                     <option key={emp.id} value={emp.full_name}>{emp.full_name} ({emp.designation || '—'})</option>
                   ))}
                 </select>
               </div>
               <div className="col-md-6">
-                <label className="emp-form-label">কর্মস্থল</label>
+                <label className="emp-form-label">{t('employees.workLocation')}</label>
                 <select name="work_location" className="emp-form-input" value={formData.work_location || ''} onChange={handleInputChange}>
-                  <option value="">নির্বাচন করুন</option>
+                  <option value="">{t('employees.select')}</option>
                   <option value="Khulna Head Office">Khulna Head Office</option>
                   <option value="Sonadanga Office">Sonadanga Office</option>
                   <option value="Gollamari Office">Gollamari Office</option>
@@ -422,9 +839,9 @@ const Employees = () => {
                 </select>
               </div>
               <div className="col-md-6">
-                <label className="emp-form-label">নিয়োগের ধরন</label>
+                <label className="emp-form-label">{t('employees.employmentType')}</label>
                 <select name="employment_type" className="emp-form-input" value={formData.employment_type || ''} onChange={handleInputChange}>
-                  <option value="">নির্বাচন করুন</option>
+                  <option value="">{t('employees.select')}</option>
                   <option value="পূর্ণকালীন (Full-Time, Permanent)">পূর্ণকালীন (Full-Time, Permanent)</option>
                   <option value="আংশিককালীন (Part-Time)">আংশিককালীন (Part-Time)</option>
                   <option value="চুক্তিভিত্তিক (Contract)">চুক্তিভিত্তিক (Contract)</option>
@@ -433,12 +850,17 @@ const Employees = () => {
               </div>
               <div className="col-md-6">
                 <label className="emp-form-label">{t('employees.profilePic')}</label>
-                <input type="file" name="profile_pic" className="emp-form-input" onChange={handleFileChange} accept="image/*" />
+                <input ref={fileInputRef} type="file" name="profile_pic" className="emp-form-input" onChange={handleFileChange} accept="image/jpeg,image/png,image/webp,image/gif" />
+                {photoPreview && (
+                  <div className="mt-2">
+                    <img src={photoPreview} alt={t('employees.photoPreview')} style={{ width: 96, height: 96, objectFit: 'cover', borderRadius: 12, border: '1px solid #e2e8f0' }} />
+                  </div>
+                )}
               </div>
             </div>
             <div className="mt-4 text-end">
-              <button type="button" className="emp-btn secondary me-2" onClick={() => setShowModal(false)}>{t('employees.cancel')}</button>
-              <button type="submit" className="emp-btn primary">{t('employees.saveEmployee')}</button>
+              <button type="button" className="emp-btn secondary me-2" onClick={() => setShowModal(false)} disabled={addMutation.isPending}>{t('employees.cancel')}</button>
+              <button type="submit" className="emp-btn primary" disabled={addMutation.isPending}>{addMutation.isPending ? t('employees.saving') : t('employees.saveEmployee')}</button>
             </div>
           </form>
         </Modal.Body>

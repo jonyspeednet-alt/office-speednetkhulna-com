@@ -65,6 +65,16 @@ const login = async (req, res) => {
       return res.status(401).json({ message: "Invalid login credentials" });
     }
 
+    // Deactivated accounts cannot log in, even with a correct password.
+    if (String(user.status || "").trim().toLowerCase() !== "active") {
+      res.locals.auditAction = "LOGIN_FAILED_DEACTIVATED";
+      res.locals.auditError = "Account deactivated";
+      console.log(`Login Failed: Account deactivated for '${rawIdentifier}'`);
+      return res
+        .status(403)
+        .json({ message: "Account deactivated. Contact admin." });
+    }
+
     // 2. Verify Password
     let isMatch = false;
     // ডাটাবেস পাসওয়ার্ড ক্লিন করা (স্পেস রিমুভ)
