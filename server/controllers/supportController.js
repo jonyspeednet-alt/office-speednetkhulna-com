@@ -17,29 +17,53 @@ const escapeLike = (s) => String(s).replace(/([%_\\])/g, '\\$1');
 const BD_MOBILE_RE = /^01[3-9]\d{8}$/;
 const isValidBdMobile = (v) => BD_MOBILE_RE.test(String(v || '').trim());
 
-// SMS cost-bomb guard: per-user 10/hour + 50/day (in-memory, single-instance)
-const smsHourStamps = new Map(); // userId -> number[] (epoch ms)
-const smsDayCounts = new Map(); // userId -> { day: 'YYYY-MM-DD', count: number }
+// SMS cost-bomb guard: per-user 10/hour + 50/day (DB-backed so it survives
+// restarts and is shared across fork/cluster instances).
 const SMS_HOURLY_LIMIT = 10;
 const SMS_DAILY_LIMIT = 50;
-const checkSmsRateLimit = (userId) => {
-  const key = String(userId || 'anon');
-  const now = Date.now();
-  const hourAgo = now - 60 * 60 * 1000;
-  const arr = (smsHourStamps.get(key) || []).filter((t) => t > hourAgo);
-  if (arr.length >= SMS_HOURLY_LIMIT) {
-    return { allowed: false, message: 'SMS rate limit exceeded (10/hour). Try again later.' };
+const smsRateWindowKeys = () => {
+  const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
+  const hour = new Date().toLocaleString('en-GB', { timeZone: 'Asia/Dhaka', hour: '2-digit', hourCycle: 'h23' });
+  return { hourWindow: `${day}-${hour}`, dayWindow: day };
+};
+const peekSmsQuota = async (userId) => {
+  const key = String(userId ?? 'anon');
+  try {
+    const { hourWindow, dayWindow } = smsRateWindowKeys();
+    const r = await pool.query('SELECT hour_window, hour_count, day_window, day_count FROM sms_rate_counters WHERE user_id=$1', [key]);
+    if (!r.rowCount) return { allowed: true };
+    const row = r.rows[0];
+    const hourCount = row.hour_window === hourWindow ? Number(row.hour_count || 0) : 0;
+    const dayCount = row.day_window === dayWindow ? Number(row.day_count || 0) : 0;
+    if (hourCount >= SMS_HOURLY_LIMIT) {
+      return { allowed: false, message: 'SMS rate limit exceeded (10/hour). Try again later.' };
+    }
+    if (dayCount >= SMS_DAILY_LIMIT) {
+      return { allowed: false, message: 'Daily SMS limit exceeded (50/day). Try again tomorrow.' };
+    }
+    return { allowed: true };
+  } catch (e) {
+    console.error('[SMS quota] peek failed (fail-open):', e.message);
+    return { allowed: true };
   }
-  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
-  const dayEntry = smsDayCounts.get(key);
-  const dayCount = dayEntry && dayEntry.day === today ? dayEntry.count : 0;
-  if (dayCount >= SMS_DAILY_LIMIT) {
-    return { allowed: false, message: 'Daily SMS limit exceeded (50/day). Try again tomorrow.' };
+};
+const consumeSmsQuota = async (userId) => {
+  const key = String(userId ?? 'anon');
+  try {
+    const { hourWindow, dayWindow } = smsRateWindowKeys();
+    await pool.query(
+      `INSERT INTO sms_rate_counters (user_id, hour_window, hour_count, day_window, day_count)
+       VALUES ($1, $2, 1, $3, 1)
+       ON CONFLICT (user_id) DO UPDATE SET
+         hour_count = CASE WHEN sms_rate_counters.hour_window = $2 THEN sms_rate_counters.hour_count + 1 ELSE 1 END,
+         hour_window = $2,
+         day_count = CASE WHEN sms_rate_counters.day_window = $3 THEN sms_rate_counters.day_count + 1 ELSE 1 END,
+         day_window = $3`,
+      [key, hourWindow, dayWindow]
+    );
+  } catch (e) {
+    console.error('[SMS quota] consume failed:', e.message);
   }
-  arr.push(now);
-  smsHourStamps.set(key, arr);
-  smsDayCounts.set(key, { day: today, count: dayCount + 1 });
-  return { allowed: true };
 };
 const STATUS_TRANSITIONS = {
   new: ['assigned','in_progress','waiting_customer','waiting_vendor','verification_pending','resolved','closed','cancelled'],
@@ -47,7 +71,7 @@ const STATUS_TRANSITIONS = {
   in_progress: ['waiting_customer','waiting_vendor','verification_pending','resolved','closed','cancelled'],
   waiting_customer: ['assigned','in_progress','verification_pending','resolved','closed','cancelled'],
   waiting_vendor: ['assigned','in_progress','verification_pending','resolved','closed','cancelled'],
-  verification_pending: ['resolved','closed','reopened','assigned','cancelled'],
+  verification_pending: ['resolved','closed','reopened','assigned','in_progress','waiting_customer','cancelled'],
   resolved: ['closed','reopened','verification_pending'],
   closed: ['reopened'],
   reopened: ['assigned','in_progress','waiting_customer','waiting_vendor','verification_pending','resolved','closed','cancelled'],
@@ -72,7 +96,8 @@ const searchCustomers = async (req, res) => {
     const techId = techScoped ? Number(req.user.id) : null;
     const rows = await pool.query(`SELECT id, router_id, pppoe_username, package_profile, service, remote_address, disabled, is_online, comment_raw, vlan_id, vlan_name, session_service,
       COALESCE(manual_phone, phone) AS phone, alternate_phones, COALESCE(manual_address, address) AS address, parse_status, last_synced_at
-      FROM network_customers nc WHERE (pppoe_username ILIKE $1 ESCAPE '\\' OR COALESCE(manual_phone, phone, '') ILIKE $1 ESCAPE '\\' OR comment_raw ILIKE $1 ESCAPE '\\')
+      FROM network_customers nc WHERE (pppoe_username ILIKE $1 ESCAPE '\\' OR COALESCE(manual_phone, phone, '') ILIKE $1 ESCAPE '\\' OR comment_raw ILIKE $1 ESCAPE '\\'
+        OR EXISTS (SELECT 1 FROM support_tickets t WHERE t.customer_id = nc.id AND COALESCE(t.customer_snapshot->>'phone','') ILIKE $1 ESCAPE '\\'))
       ${techScoped ? 'AND EXISTS (SELECT 1 FROM support_tickets t WHERE t.customer_id = nc.id AND t.assigned_to = $2)' : ''}
       ORDER BY is_online DESC, disabled ASC, pppoe_username ASC LIMIT 30`, techScoped ? [`%${safe}%`, techId] : [`%${safe}%`]);
     return success(res, rows.rows);
@@ -200,7 +225,7 @@ const listTickets = async (req, res) => {
       params.push(like);
       const p = params.length;
       if (searchBy === 'phone') {
-        where.push(`COALESCE(c.manual_phone,c.phone,'') ILIKE $${p} ESCAPE '\\'`);
+        where.push(`(COALESCE(c.manual_phone,c.phone,'') ILIKE $${p} ESCAPE '\\' OR COALESCE(t.customer_snapshot->>'phone','') ILIKE $${p} ESCAPE '\\')`);
       } else if (searchBy === 'username') {
         where.push(`(c.pppoe_username ILIKE $${p} ESCAPE '\\' OR t.ticket_no ILIKE $${p} ESCAPE '\\')`);
       } else if (searchBy === 'customer_name') {
@@ -352,7 +377,7 @@ const createTicket = async (req, res) => {
     
     await client.query('COMMIT');
 
-    // Create-path SMS (non-blocking): rate-limit guard + sms_logs via logSms; invalid/rate-limited → sms_skipped flag
+    // Create-path SMS (non-blocking): peek quota, send, consume only on success
     let smsSkipped = false;
     if (send_sms) {
       const destPhone = String(customer.rows[0].phone || '').trim();
@@ -360,7 +385,7 @@ const createTicket = async (req, res) => {
         smsSkipped = true;
         if (destPhone) console.warn('[SMS create] skipped: invalid BD mobile format');
       } else {
-        const rl = checkSmsRateLimit(req.user?.id);
+        const rl = await peekSmsQuota(req.user?.id);
         if (!rl.allowed) {
           smsSkipped = true;
           console.warn('[SMS create] skipped:', rl.message);
@@ -375,6 +400,7 @@ const createTicket = async (req, res) => {
             try {
               const { sendSms, logSms } = require('../utilities/smsService');
               const r = await sendSms({ msisdn: destPhone, sms: `Your support ticket ${ticketNo} created. SpeedNet will contact you soon.` });
+              if (r.success) await consumeSmsQuota(req.user?.id);
               await logSms({ recipient_phone: destPhone, message_body: `Ticket ${ticketNo} created`, status: (r.success ? 'Sent' : `Failed: ${r.data?.error_message || r.error}`).substring(0,50), sent_by: req.user?.id || null });
             } catch (e) { console.error('[SMS create] failed:', e.message); }
           })();
@@ -382,7 +408,19 @@ const createTicket = async (req, res) => {
       }
     }
 
-    return success(res, smsSkipped ? { ...created.rows[0], sms_skipped: true } : created.rows[0], 201);
+    // Non-blocking: other open tickets for the same customer (context for the UI)
+    let openTickets = [];
+    try {
+      const ot = await pool.query(
+        `SELECT id, ticket_no, status, created_at FROM support_tickets
+         WHERE customer_id=$1 AND status NOT IN ('closed','resolved','cancelled')
+         ORDER BY created_at DESC LIMIT 5`,
+        [customerIdNum]
+      );
+      openTickets = ot.rows;
+    } catch (e) { console.error('[createTicket] open_tickets lookup failed:', e.message); }
+
+    return success(res, smsSkipped ? { ...created.rows[0], sms_skipped: true, open_tickets: openTickets } : { ...created.rows[0], open_tickets: openTickets }, 201);
   } catch (error) { try { await client.query('ROLLBACK'); } catch {} return serverError(res, error); } finally { client.release(); }
 };
 
@@ -413,7 +451,7 @@ const getTicket = async (req, res) => {
 const updateTicket = async (req, res) => {
   const client = await pool.connect();
   try {
-    let { status, assigned_to, additional_technician_ids, note, resolution_note, priority, category_id, complain_phone, description, send_sms, subject, complaint_no } = req.body || {};
+    let { status, assigned_to, additional_technician_ids, note, resolution_note, priority, category_id, description, send_sms, subject, complaint_no } = req.body || {};
     if (status && !allowedStatuses.has(status)) return fail(res, 'Invalid ticket status');
     if (priority && !['critical','high','medium','low'].includes(priority)) return fail(res, 'Invalid priority');
     if (subject !== undefined && subject !== null && String(subject).trim().length > 200) return fail(res, 'Subject must be <= 200 chars.', 400);
@@ -564,7 +602,7 @@ const updateTicket = async (req, res) => {
     }
     const cleanSubject = subject !== undefined && String(subject).trim() !== '' ? String(subject).trim() : null;
     const cleanComplaintNo = complaint_no !== undefined && String(complaint_no).trim() !== '' ? String(complaint_no).trim() : null;
-    const shouldIncrementReopen = newStatus === 'reopened' && row.status !== 'reopened';
+    const shouldIncrementReopen = newStatus === 'reopened' && row.status !== 'reopened' && row.status !== 'cancelled';
     const updated = await client.query(`WITH p AS (
       SELECT $1::int AS id, $2::varchar(30) AS status, $3::int AS assigned_to, $9::boolean AS is_unassign,
              $4::varchar(20) AS priority, $5::int AS category_id,
@@ -708,20 +746,33 @@ const updateTicket = async (req, res) => {
     await client.query('COMMIT'); 
 
     // Auto SMS (non-blocking) — keep local only
-    if (send_sms || isReassigned) {
+    const isCloseTransition = ['resolved', 'closed'].includes(newStatus) && !['resolved', 'closed'].includes(row.status);
+    if (send_sms === true || isReassigned || isCloseTransition) {
       (async () => {
         try {
           const { sendSms, logSms } = require('../utilities/smsService');
           const customerPhone = updated.rows[0].customer_snapshot?.phone || row.customer_snapshot?.phone;
           const techPhoneRow = cleanAssigned ? await pool.query('SELECT phone FROM users WHERE id=$1', [cleanAssigned]) : null;
           const techPhone = techPhoneRow?.rows?.[0]?.phone;
-          if (isReassigned && techPhone && isValidBdMobile(techPhone)) {
-            const r = await sendSms({ msisdn: techPhone, sms: `New ticket assigned: ${row.ticket_no} - ${updated.rows[0].subject || ''}. Please check office portal.` });
-            await logSms({ recipient_phone: techPhone, message_body: `Assigned ${row.ticket_no}`, status: (r.success ? 'Sent' : `Failed: ${r.data?.error_message || r.error}`).substring(0,50), sent_by: cleanUserId });
+          if (isReassigned && send_sms !== false && techPhone && isValidBdMobile(techPhone)) {
+            const quota = await peekSmsQuota(cleanUserId);
+            if (!quota.allowed) {
+              await logSms({ recipient_phone: techPhone, message_body: `Assigned ${row.ticket_no}`, status: 'Skipped: rate limited', sent_by: cleanUserId });
+            } else {
+              const r = await sendSms({ msisdn: techPhone, sms: `New ticket assigned: ${row.ticket_no} - ${updated.rows[0].subject || ''}. Please check office portal.` });
+              if (r.success) await consumeSmsQuota(cleanUserId);
+              await logSms({ recipient_phone: techPhone, message_body: `Assigned ${row.ticket_no}`, status: (r.success ? 'Sent' : `Failed: ${r.data?.error_message || r.error}`).substring(0,50), sent_by: cleanUserId });
+            }
           }
-          if (customerPhone && isValidBdMobile(customerPhone) && (newStatus === 'closed' || newStatus === 'resolved')) {
-            const r2 = await sendSms({ msisdn: customerPhone, sms: `Your support ticket ${row.ticket_no} is now ${newStatus}. SpeedNet - Thank you.` });
-            await logSms({ recipient_phone: customerPhone, message_body: `Ticket ${row.ticket_no} ${newStatus}`, status: (r2.success ? 'Sent' : `Failed: ${r2.data?.error_message || r2.error}`).substring(0,50), sent_by: cleanUserId });
+          if ((isCloseTransition || send_sms === true) && send_sms !== false && customerPhone && isValidBdMobile(customerPhone)) {
+            const quota = await peekSmsQuota(cleanUserId);
+            if (!quota.allowed) {
+              await logSms({ recipient_phone: customerPhone, message_body: `Ticket ${row.ticket_no} ${newStatus}`, status: 'Skipped: rate limited', sent_by: cleanUserId });
+            } else {
+              const r2 = await sendSms({ msisdn: customerPhone, sms: `Your support ticket ${row.ticket_no} is now ${newStatus}. SpeedNet - Thank you.` });
+              if (r2.success) await consumeSmsQuota(cleanUserId);
+              await logSms({ recipient_phone: customerPhone, message_body: `Ticket ${row.ticket_no} ${newStatus}`, status: (r2.success ? 'Sent' : `Failed: ${r2.data?.error_message || r2.error}`).substring(0,50), sent_by: cleanUserId });
+            }
           }
           // FCM push to the assigned technician's app (non-blocking, fail-soft)
           if (isReassigned && cleanAssigned) {
@@ -781,6 +832,9 @@ const saveVerificationCall = async (req, res) => {
       return fail(res, 'Verification is allowed only for Solved/Closed tickets.', 409);
     }
 
+    const cleanFeedback = feedback_remarks === undefined || feedback_remarks === null
+      ? null
+      : String(feedback_remarks).trim().substring(0, 1000) || null;
     const result = await pool.query(`INSERT INTO support_verifications 
       (ticket_id, q1_technical, q2_media, q3_customercare, q4_payment, q5_service_satisfaction, q6_time_satisfaction, q7_technician_behavior, feedback_remarks, verified_by)
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -796,7 +850,7 @@ const saveVerificationCall = async (req, res) => {
         verified_by=EXCLUDED.verified_by,
         created_at=NOW()
       RETURNING *`,
-      [ticket_id, q1_technical ?? true, q2_media ?? true, q3_customercare ?? true, q4_payment ?? true, q5_service_satisfaction ?? true, q6_time_satisfaction ?? true, q7_technician_behavior ?? true, feedback_remarks || null, req.user?.id || null]
+      [ticket_id, q1_technical ?? true, q2_media ?? true, q3_customercare ?? true, q4_payment ?? true, q5_service_satisfaction ?? true, q6_time_satisfaction ?? true, q7_technician_behavior ?? true, cleanFeedback, req.user?.id || null]
     );
 
     // History event so who/when is visible on the timeline
@@ -836,27 +890,40 @@ const unregisterDeviceToken = async (req, res) => {
 };
 
 // --- SMS Portal & Template Handlers ---
+const validateSmsTemplate = (body) => {
+  const name = body?.template_name !== undefined && body?.template_name !== null ? String(body.template_name).trim() : '';
+  const msg = body?.message_body !== undefined && body?.message_body !== null ? String(body.message_body).trim() : '';
+  if (!name) return { error: 'Template name is required' };
+  if (name.length > 100) return { error: 'Template name must be <= 100 chars' };
+  if (!msg) return { error: 'Message body is required' };
+  if (msg.length > 1000) return { error: 'Message body must be <= 1000 chars' };
+  return { values: { template_name: name, message_body: msg } };
+};
 const getSmsTemplates = async (req, res) => {
   try {
-    const result = await pool.query(`SELECT * FROM sms_templates ORDER BY id DESC`);
+    const result = await pool.query(`SELECT * FROM sms_templates ORDER BY id DESC LIMIT 200`);
     return success(res, result.rows);
   } catch (error) { return serverError(res, error); }
 };
 
 const createSmsTemplate = async (req, res) => {
   try {
-    const { template_name, template_type = 'Custom', message_body } = req.body || {};
-    if (!template_name || !message_body) return fail(res, 'Template name & body are required');
+    const v = validateSmsTemplate(req.body);
+    if (v.error) return fail(res, v.error, 400);
+    const { template_type = 'Custom' } = req.body || {};
 
     const result = await pool.query(`INSERT INTO sms_templates (template_name, template_type, message_body, created_by)
-      VALUES ($1, $2, $3, $4) RETURNING *`, [template_name, template_type, message_body, req.user?.id || null]);
+      VALUES ($1, $2, $3, $4) RETURNING *`, [v.values.template_name, String(template_type).trim() || 'Custom', v.values.message_body, req.user?.id || null]);
     return success(res, result.rows[0], 201);
   } catch (error) { return serverError(res, error); }
 };
 
 const deleteSmsTemplate = async (req, res) => {
   try {
-    await pool.query(`DELETE FROM sms_templates WHERE id=$1`, [req.params.id]);
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id)) return fail(res, 'Invalid template ID', 400);
+    const result = await pool.query(`DELETE FROM sms_templates WHERE id=$1 RETURNING id`, [id]);
+    if (!result.rowCount) return notFound(res, 'Template not found');
     return success(res, { message: 'Template deleted' });
   } catch (error) { return serverError(res, error); }
 };
@@ -865,16 +932,14 @@ const updateSmsTemplate = async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     if (isNaN(id)) return fail(res, 'Invalid template ID', 400);
-    const { template_name, template_type = 'Custom', message_body } = req.body || {};
-    if (!template_name || !String(template_name).trim()) return fail(res, 'Template name is required', 400);
-    if (!message_body || !String(message_body).trim()) return fail(res, 'Message body is required', 400);
-    if (String(template_name).trim().length > 100) return fail(res, 'Template name must be <= 100 chars', 400);
-    if (String(message_body).trim().length > 1000) return fail(res, 'Message body must be <= 1000 chars', 400);
+    const v = validateSmsTemplate(req.body);
+    if (v.error) return fail(res, v.error, 400);
+    const { template_type = 'Custom' } = req.body || {};
     const existing = await pool.query('SELECT id FROM sms_templates WHERE id=$1', [id]);
     if (!existing.rowCount) return notFound(res, 'Template not found');
     const result = await pool.query(
       `UPDATE sms_templates SET template_name=$1, template_type=$2, message_body=$3, updated_at=NOW() WHERE id=$4 RETURNING *`,
-      [String(template_name).trim(), String(template_type).trim() || 'Custom', String(message_body).trim(), id]
+      [v.values.template_name, String(template_type).trim() || 'Custom', v.values.message_body, id]
     );
     return success(res, result.rows[0]);
   } catch (error) { return serverError(res, error); }
@@ -1025,22 +1090,45 @@ const listCustomerComments = async (req, res) => {
   } catch (error) { return serverError(res, error); }
 };
 
+const listSmsLogs = async (req, res) => {
+  try {
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limitRaw = parseInt(req.query.limit, 10) || 50;
+    const limit = Math.min(200, Math.max(1, limitRaw));
+    const offset = (page - 1) * limit;
+    const q = String(req.query.q || '').trim();
+    const params = [];
+    let whereSql = '';
+    if (q) {
+      params.push(`%${escapeLike(q)}%`);
+      whereSql = `WHERE recipient_phone ILIKE $1 ESCAPE '\\'`;
+    }
+    const [countRes, dataRes] = await Promise.all([
+      pool.query(`SELECT COUNT(*)::int AS total FROM sms_logs ${whereSql}`, params),
+      pool.query(`SELECT * FROM sms_logs ${whereSql} ORDER BY id DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`, [...params, limit, offset]),
+    ]);
+    const total = countRes.rows[0].total;
+    return success(res, { rows: dataRes.rows, total, page, limit });
+  } catch (error) { return serverError(res, error); }
+};
+
 const sendSmsPortal = async (req, res) => {
   try {
-    const { send_to, template_id, message_body } = req.body || {};
+    const { send_to, message_body } = req.body || {};
     if (!send_to || !message_body) return fail(res, 'Phone number and message are required');
     const dest = String(send_to).trim();
     if (!isValidBdMobile(dest)) return fail(res, 'Invalid BD mobile number. Use 01XXXXXXXXX format.', 400);
     if (String(message_body).trim().length > 1000) return fail(res, 'Message body must be <= 1000 chars.', 400);
-    const rl = checkSmsRateLimit(req.user?.id);
+    const rl = await peekSmsQuota(req.user?.id);
     if (!rl.allowed) return fail(res, rl.message, 429);
-    const { sendSms, logSms } = require('../utilities/smsService');
+    const { sendSms } = require('../utilities/smsService');
     const result = await sendSms({ msisdn: dest, sms: String(message_body).trim() });
+    if (result.success) await consumeSmsQuota(req.user?.id);
     const status = (result.success ? 'Sent' : `Failed: ${result.data?.error_message || result.error || 'Unknown'}`).substring(0, 50);
     const log = await pool.query(`INSERT INTO sms_logs (recipient_phone, message_body, status, sent_by)
       VALUES ($1, $2, $3, $4) RETURNING *`, [dest, String(message_body).trim(), status, req.user?.id || null]);
     if (!result.success) return fail(res, `SMS failed: ${result.data?.error_message || result.error || 'Unknown error'}`, 500);
-    return success(res, { success: true, message: 'SMS Sent Successfully', log: log.rows[0], provider: result.data });
+    return success(res, { success: true, message: 'SMS Sent Successfully', log: log.rows[0], provider: { csms_id: result.csms_id || null, msisdn: result.msisdn || null } });
   } catch (error) { return serverError(res, error); }
 };
 
@@ -1110,6 +1198,6 @@ module.exports = {
   searchCustomers, listTickets, getDashboard, createTicket, getTicket, updateTicket, deleteTicket,
   addTicketComment, listTicketComments, listCustomerComments, addTicketAttachment, getTicketAttachment,
   saveVerificationCall, registerDeviceToken, unregisterDeviceToken,
-  getSmsTemplates, getSmsTemplate, createSmsTemplate, updateSmsTemplate, deleteSmsTemplate, sendSmsPortal,
+  getSmsTemplates, getSmsTemplate, createSmsTemplate, updateSmsTemplate, deleteSmsTemplate, sendSmsPortal, listSmsLogs,
   syncMikrotik, getSyncRuns, getAppConfig 
 };

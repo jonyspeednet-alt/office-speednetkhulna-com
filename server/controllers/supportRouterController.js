@@ -348,11 +348,15 @@ const TEST_COOLDOWN_MS = 60 * 1000;
 // Generic buckets only: never the lib error string, never credentials.
 const classifyRouterTestError = (err) => {
   const msg = String(err?.message || '').toLowerCase();
-  if (/timed?\s?out|etimedout|abort/.test(msg)) return 'Router connection timed out. Check IP/port and firewall.';
+  if (!msg) return { code: 'UNKNOWN', message: 'Router test failed for an unknown reason.' };
+  if (/timed?\s?out|etimedout|abort/.test(msg)) return { code: 'TIMEOUT', message: 'Router connection timed out. Check IP/port and firewall.' };
   if (/auth|401|403|unauthorized|forbidden|invalid user|bad username|login|password|wrong/.test(msg)) {
-    return 'Router authentication failed. Check username/password.';
+    return { code: 'AUTH', message: 'Router authentication failed. Check username/password.' };
   }
-  return 'Router is unreachable. Check network, IP/port and firewall.';
+  if (/unknown|unexpected|internal/.test(msg) && !/unreach|refus|econn|enotfound|ehost|enet/.test(msg)) {
+    return { code: 'UNKNOWN', message: 'Router test failed for an unknown reason.' };
+  }
+  return { code: 'UNREACHABLE', message: 'Router is unreachable. Check network, IP/port and firewall.' };
 };
 
 const testRouterConnection = async (req, res) => {
@@ -360,7 +364,7 @@ const testRouterConnection = async (req, res) => {
     const id = String(req.params.id || '').trim();
     const cd = testCooldowns.get(id);
     if (cd && cd.cooldownUntil > Date.now()) {
-      return fail(res, 'Router test is temporarily paused after repeated failures. Try again later.', 503);
+      return fail(res, 'Router test is temporarily paused after repeated failures. Try again later.', 503, { code: 'UNKNOWN', retry_after_seconds: 60 });
     }
     const existing = await pool.query('SELECT * FROM mikrotik_routers WHERE id=$1', [id]);
     if (!existing.rowCount) return notFound(res, 'Router not found.');
@@ -382,7 +386,8 @@ const testRouterConnection = async (req, res) => {
       const entry = { fails, cooldownUntil: fails >= TEST_MAX_FAILS ? Date.now() + TEST_COOLDOWN_MS : 0 };
       testCooldowns.set(id, entry);
       res.locals.auditAction = 'MIKROTIK_ROUTER_TEST';
-      return fail(res, classifyRouterTestError(e), 503);
+      const bucket = classifyRouterTestError(e);
+      return fail(res, bucket.message, 503, { code: bucket.code });
     }
   } catch (error) { return serverError(res, error); }
 };
@@ -403,7 +408,8 @@ const syncOneRouter = async (req, res) => {
       const result = await mikrotik.syncDevice(toDevice(row, plain));
       return success(res, { routerId: result.routerId, synced: result.synced });
     } catch (e) {
-      return fail(res, (e && e.message) || 'Router sync failed.', 503);
+      const bucket = classifyRouterTestError(e);
+      return fail(res, bucket.message, 503, { code: bucket.code });
     }
   } catch (error) { return serverError(res, error); }
 };

@@ -6,7 +6,7 @@ const CACHE_TTL_MS = 90_000;
 const THROTTLE_WINDOW_MS = 60_000;
 const THROTTLE_LIMIT = 10;
 
-const ERROR_BUCKETS = new Set(['TIMEOUT', 'UNREACHABLE', 'AUTH', 'NOT_FOUND_ON_ROUTER']);
+const ERROR_BUCKETS = new Set(['TIMEOUT', 'UNREACHABLE', 'AUTH', 'NOT_FOUND_ON_ROUTER', 'ROUTER_INACTIVE']);
 
 // customerId -> { payload, at } (payload = last live/db-fallback response data)
 const liveCache = new Map();
@@ -41,6 +41,7 @@ const checkThrottle = (userId) => {
 // Map any underlying failure to a safe enum bucket. Never leaks raw messages,
 // hosts, usernames, or passwords to the client.
 const classifyError = (err) => {
+  if (err && (err.code === 'ROUTER_INACTIVE' || /router (missing|inactive|not found)/i.test(String(err.message || '')))) return 'ROUTER_INACTIVE';
   const msg = String((err && (err.code || err.message)) || err || '').toUpperCase();
   if (/ETIMEDOUT|ECONNABORTED|TIMEOUT|TIMED OUT/.test(msg)) return 'TIMEOUT';
   if (/EAUTH|AUTH|LOGIN FAIL|INVALID USER|WRONG PASSWORD|UNAUTHOR/.test(msg)) return 'AUTH';
@@ -168,6 +169,7 @@ const getTicketLiveStatus = async (req, res) => {
             if (labelRes.rowCount) base.router_label = labelRes.rows[0].label;
           } catch { /* label stays null; never fail the request for it */ }
         }
+        if (!device) throw Object.assign(new Error('router missing or inactive'), { code: 'ROUTER_INACTIVE' });
         const liveRaw = await fetchLiveUserStatus(device, base.pppoe_username);
 
         // Router answered but has no such user: still 200, unknown + enum error.
