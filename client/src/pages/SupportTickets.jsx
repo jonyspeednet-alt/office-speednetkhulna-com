@@ -281,7 +281,29 @@ const SupportTickets = () => {
     const t = setTimeout(() => { viewCloseRef.current?.focus(); }, 50);
     return () => { window.removeEventListener('keydown', onKey); clearTimeout(t); };
   }, [viewingTicket]);
+  const [editForm, setEditForm] = useState({
+    status: '', assigned_to: '', priority: '', category_id: '', description: '', note: '', send_sms: true
+  });
+  const [reassignError, setReassignError] = useState('');
+  const [reassignPickerOpen, setReassignPickerOpen] = useState(false);
+
+  // Verification Form State
+  const [verifyForm, setVerifyForm] = useState({
+    q1_technical: true, q2_media: true, q3_customercare: true, q4_payment: true,
+    q5_service_satisfaction: true, q6_time_satisfaction: true, q7_technician_behavior: true,
+    feedback_remarks: ''
+  });
+
+  // SMS Portal & Template Creator State
+  const [smsRecipient, setSmsRecipient] = useState('');
+  const [smsSelectedTemplate, setSmsSelectedTemplate] = useState('');
+  const [smsBody, setSmsBody] = useState('');
+  const [newTemplate, setNewTemplate] = useState({ template_name: '', template_type: 'Custom', message_body: '' });
+  const [showCreateTemplateModal, setShowCreateTemplateModal] = useState(false);
+  const [editingTemplate, setEditingTemplate] = useState(null);
+  const [viewingTemplate, setViewingTemplate] = useState(null);
   // Escape-to-close for other modals (same pattern as viewingTicket above).
+  // NOTE: must stay BELOW all modal state declarations (TDZ guard — see 9a58a1f).
   useEffect(() => {
     if (!showNewTicketModal && !closingTicket && !verifyingTicket && !editingTicket && !showCreateTemplateModal && !viewingTemplate && !editingTemplate) return;
     const onKey = (e) => {
@@ -305,27 +327,6 @@ const SupportTickets = () => {
     document.body.style.overflow = 'hidden';
     return () => { document.body.style.overflow = prev; };
   }, [showNewTicketModal, viewingTicket, editingTicket, closingTicket, verifyingTicket, showCreateTemplateModal, viewingTemplate, editingTemplate]);
-  const [editForm, setEditForm] = useState({
-    status: '', assigned_to: '', priority: '', category_id: '', description: '', note: '', send_sms: true
-  });
-  const [reassignError, setReassignError] = useState('');
-  const [reassignPickerOpen, setReassignPickerOpen] = useState(false);
-
-  // Verification Form State
-  const [verifyForm, setVerifyForm] = useState({
-    q1_technical: true, q2_media: true, q3_customercare: true, q4_payment: true,
-    q5_service_satisfaction: true, q6_time_satisfaction: true, q7_technician_behavior: true,
-    feedback_remarks: ''
-  });
-
-  // SMS Portal & Template Creator State
-  const [smsRecipient, setSmsRecipient] = useState('');
-  const [smsSelectedTemplate, setSmsSelectedTemplate] = useState('');
-  const [smsBody, setSmsBody] = useState('');
-  const [newTemplate, setNewTemplate] = useState({ template_name: '', template_type: 'Custom', message_body: '' });
-  const [showCreateTemplateModal, setShowCreateTemplateModal] = useState(false);
-  const [editingTemplate, setEditingTemplate] = useState(null);
-  const [viewingTemplate, setViewingTemplate] = useState(null);
 
   // Queries
   const dashboard = useQuery({
