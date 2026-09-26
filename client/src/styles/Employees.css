@@ -22,9 +22,12 @@
   padding: 0.35rem 0.8rem;
   font-size: 0.78rem;
   font-weight: 700;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+:lang(en) .emp-chip {
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  background: rgba(255, 255, 255, 0.18);
 }
 
 .emp-hero h1 {
@@ -84,8 +87,37 @@
 }
 
 .emp-metrics strong {
-  font-size: 1.24rem;
+  font-size: 1.5rem;
+  font-weight: 800;
   line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.emp-metric-btn[aria-pressed="true"] {
+  background: #fff;
+  color: #113d78;
+  border-color: #fff;
+}
+
+.emp-metric-btn[aria-pressed="true"] strong {
+  color: #113d78 !important;
+}
+
+.emp-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 0.35rem;
+  vertical-align: baseline;
+}
+
+.emp-dot.green {
+  background: #10b981;
+}
+
+.emp-dot.red {
+  background: #ef4444;
 }
 
 .emp-add-btn {
@@ -179,6 +211,16 @@
 .emp-btn.secondary {
   color: #274060;
   background: #eaf1ff;
+}
+
+.emp-btn.secondary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.emp-btn.is-disabled {
+  opacity: 0.45;
+  pointer-events: none;
 }
 
 .emp-table-card > header {
@@ -291,6 +333,29 @@
   border-radius: 6px;
   cursor: pointer;
   font-size: 0.75rem;
+  min-width: 28px;
+  min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+}
+
+.emp-mini-btn.copied {
+  color: #067647;
+  background: #ecfdf3;
+  opacity: 1;
+}
+
+tr:hover .emp-mini-btn,
+.emp-mini-btn:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .emp-mini-btn {
+    opacity: 1;
+  }
 }
 
 .emp-mini-btn:hover {
@@ -325,15 +390,23 @@
   background: #f8fbff;
   border-bottom: 1px solid #e6edf8;
   color: #486581;
+  font-size: 0.8rem;
+}
+
+:lang(en) .emp-table thead th {
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  font-size: 0.8rem;
-  white-space: nowrap;
+}
+
+@media (min-width: 768px) {
+  .emp-table thead th,
+  .emp-table td {
+    white-space: nowrap;
+  }
 }
 
 .emp-table td {
   border-bottom: 1px solid #edf2fa;
-  white-space: nowrap;
   color: #334e68;
 }
 
@@ -423,9 +496,12 @@
   gap: 0.45rem;
 }
 
-.emp-actions a {
-  width: 34px;
-  height: 34px;
+.emp-actions a,
+.emp-actions button.emp-icon-btn {
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  min-height: 40px;
   border-radius: 10px;
   text-decoration: none;
   display: inline-flex;
@@ -433,6 +509,11 @@
   justify-content: center;
   color: #1756d9;
   background: #e8f0ff;
+  border: none;
+  cursor: pointer;
+  padding: 5px 7px;
+  font-size: 15px;
+  transition: all 0.2s;
 }
 
 .emp-actions a.edit {
@@ -440,14 +521,45 @@
   background: #fff7e6;
 }
 
+.emp-actions button.emp-icon-btn.qr {
+  color: #6366f1;
+  background: #eef0ff;
+}
+
+.emp-actions button.emp-icon-btn.danger {
+  color: #ef4444;
+  background: #fef3f2;
+}
+
+.emp-actions button.emp-icon-btn.success {
+  color: #10b981;
+  background: #ecfdf3;
+}
+
+.emp-actions .emp-sep {
+  border-left: 1px solid #e6edf8;
+  padding-left: 0.45rem;
+  margin-left: 0.1rem;
+  display: inline-flex;
+}
+
+.emp-actions a:focus-visible,
+.emp-actions button:focus-visible {
+  outline: 2px solid #155eef;
+  outline-offset: 2px;
+}
+
 .emp-form-section {
   font-size: 0.8rem;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   color: #486581;
   font-weight: 800;
   border-bottom: 1px solid #e6edf8;
   padding-bottom: 0.4rem;
+}
+
+:lang(en) .emp-form-section {
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
 }
 
 .emp-form-label {
@@ -498,5 +610,287 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 0.35rem;
+  }
+
+  /* Card view: thead hidden, rows become grid cards */
+  .emp-table thead {
+    display: none;
+  }
+
+  .emp-table,
+  .emp-table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .emp-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.6rem;
+    padding: 0.9rem;
+    margin: 0.6rem 0.75rem;
+    width: auto;
+    border: 1px solid #e6edf8;
+    border-radius: 14px;
+    background: #fff;
+  }
+
+  .emp-table td {
+    border-bottom: none;
+    padding: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .emp-actions {
+    flex-wrap: wrap;
+  }
+}
+
+/* Filter fields + chips */
+.emp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.emp-field > label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #486581;
+}
+
+:lang(en) .emp-field > label {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.emp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+}
+
+:lang(en) .emp-chips {
+  letter-spacing: 0.02em;
+}
+
+.emp-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 1px solid #c9dcff;
+  background: #eef4ff;
+  color: #274060;
+  border-radius: 999px;
+  padding: 0.25rem 0.35rem 0.25rem 0.7rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.emp-filter-chip button {
+  border: none;
+  background: #fff;
+  color: #274060;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  cursor: pointer;
+  line-height: 1;
+}
+
+.emp-input.searching i {
+  color: #155eef;
+}
+
+/* Inactive rows */
+.emp-table tbody tr.emp-row-inactive {
+  opacity: 0.75;
+  box-shadow: inset 3px 0 0 #fecdca;
+}
+
+/* Tabular numbers for ID / phone */
+.emp-contact a[href^="tel:"],
+.emp-id-num {
+  font-variant-numeric: tabular-nums;
+}
+
+html[lang="bn"] .emp-table td,
+html[lang="bn"] .emp-form-label {
+  line-height: 1.75;
+}
+
+/* Empty state */
+.emp-empty-actions {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-top: 0.8rem;
+}
+
+.emp-filter-summary {
+  font-size: 0.82rem;
+  color: #627d98;
+  margin: 0.4rem 0 0;
+}
+
+/* SweetAlert app button look */
+.emp-swal {
+  border-radius: 16px;
+}
+
+.emp-swal .swal2-actions {
+  gap: 0.5rem;
+}
+
+.emp-swal .swal2-confirm,
+.emp-swal .swal2-cancel {
+  border-radius: 12px;
+  min-height: 42px;
+  padding: 0 0.95rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  border: none;
+  cursor: pointer;
+}
+
+.emp-swal .swal2-confirm {
+  background: #155eef;
+  color: #fff;
+}
+
+.emp-swal .swal2-cancel {
+  background: #eaf1ff;
+  color: #274060;
+}
+
+.emp-swal .swal2-confirm:focus-visible,
+.emp-swal .swal2-cancel:focus-visible {
+  outline: 2px solid #155eef;
+  outline-offset: 2px;
+}
+
+/* Add-employee modal */
+.emp-form-label.required::after {
+  content: ' *';
+  color: #d92d20;
+}
+
+.emp-required-note {
+  font-size: 0.78rem;
+  color: #627d98;
+  margin: 0 0 0.25rem;
+}
+
+.emp-required-note strong {
+  color: #d92d20;
+}
+
+.invalid-feedback {
+  display: block;
+  font-size: 0.78rem;
+  color: #b42318;
+  margin-top: 0.25rem;
+}
+
+.emp-form-input.is-invalid {
+  border-color: #fecdca;
+  background: #fffbfb;
+}
+
+.emp-match-ok {
+  font-size: 0.78rem;
+  color: #067647;
+  margin-top: 0.25rem;
+}
+
+.emp-match-bad {
+  font-size: 0.78rem;
+  color: #b42318;
+  margin-top: 0.25rem;
+}
+
+.emp-micro-btn {
+  border: 1px solid #c9dcff;
+  background: #eef4ff;
+  color: #274060;
+  border-radius: 999px;
+  padding: 0.2rem 0.6rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  margin-top: 0.35rem;
+}
+
+.emp-photo-preview {
+  cursor: zoom-in;
+}
+
+.emp-photo-hint {
+  font-size: 0.78rem;
+  color: #627d98;
+}
+
+.emp-modal .modal-dialog {
+  max-height: 92vh;
+}
+
+.emp-modal .modal-content {
+  max-height: 92vh;
+  overflow: hidden;
+  border-radius: 16px;
+}
+
+.emp-modal .modal-body {
+  overflow-y: auto;
+}
+
+.emp-modal .emp-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 767px) {
+  .emp-modal .modal-dialog {
+    margin: 0;
+    max-width: 100%;
+    height: 100%;
+    max-height: 100vh;
+  }
+
+  .emp-modal .modal-content {
+    height: 100%;
+    max-height: 100vh;
+    border-radius: 0;
+  }
+
+  .emp-modal .emp-modal-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .emp-modal .emp-modal-footer .emp-btn {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .emp-hero,
+  .emp-metric-btn,
+  .emp-btn,
+  .emp-actions a,
+  .emp-actions button,
+  .emp-mini-btn,
+  .emp-table tbody tr {
+    animation: none !important;
+    transition: none !important;
   }
 }

@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { useMemo } from "react";
 import { getUserProfile } from "../services/profileService";
 import { changePassword } from "../services/authService";
 import ImageWithFallback from "../components/ImageWithFallback";
+import EmployeeQRModal from "../components/EmployeeQRModal";
 import moment from "moment";
 import { t } from "../i18n";
 import "../styles/AdminDashboard.css";
@@ -11,6 +12,7 @@ import "../styles/AdminDashboard.css";
 const Profile = () => {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const currentUser = (() => {
     try {
       return JSON.parse(localStorage.getItem("user") || "{}");
@@ -35,6 +37,10 @@ const Profile = () => {
   const [pwLoading, setPwLoading] = useState(false);
   const [pwError, setPwError] = useState("");
   const [pwSuccess, setPwSuccess] = useState("");
+  const [showQRModal, setShowQRModal] = useState(false);
+  const [nidRevealed, setNidRevealed] = useState(false);
+  const [copiedField, setCopiedField] = useState("");
+  const [pwShow, setPwShow] = useState({ current: false, newPass: false, confirm: false });
 
   const goBackToEmployees = () => {
     const pid = id || profileData?.user?.id;
@@ -65,6 +71,11 @@ const Profile = () => {
   useEffect(() => {
     fetchProfile();
   }, [id, filters.month, filters.year]);
+
+  // Deep-link: /profile/:id#password opens the Security tab directly.
+  useEffect(() => {
+    if (location.hash === "#password") setActiveTab("security");
+  }, [id, location.hash]);
 
   if (loading)
     return (
@@ -143,13 +154,63 @@ const Profile = () => {
 
   const displayId = user?.employee_id || user?.emp_id;
 
+  // Active state: prefer explicit status field, fall back to can_take_action.
+  const isActiveUser = user?.status
+    ? String(user.status).toLowerCase() === "active"
+    : Boolean(user?.can_take_action);
+  const statusText = isActiveUser ? t("profile.active") : t("employees.inactive");
+
+  // Tenure badge: "2y 5m • Joined 12 Jan, 2023" computed from joining_date.
+  const tenureText = (() => {
+    if (!user?.joining_date) return null;
+    const j = moment(user.joining_date);
+    if (!j.isValid()) return null;
+    const now = moment();
+    if (j.isAfter(now)) return null;
+    const years = now.diff(j, "years");
+    const months = now.diff(j.clone().add(years, "years"), "months");
+    return `${years}y ${months}m`;
+  })();
+  const joiningText = user?.joining_date
+    ? moment(user.joining_date).format("DD MMM, YYYY")
+    : "N/A";
+
+  // Restricted section (NID + addresses) is visible to power users and self.
+  const canViewRestricted = isProfilePowerUser || canEditOwnProfile;
+
+  // NID masking: show ****-****-1234 until the viewer clicks to reveal.
+  const nidDigits = String(user?.nid_number || "").replace(/\D/g, "");
+  const nidLast4 = nidDigits.slice(-4);
+  const nidMasked = user?.nid_number ? `****-****-${nidLast4 || "----"}` : "";
+
+  const copyText = async (key, txt) => {
+    if (!txt) return;
+    try {
+      await navigator.clipboard.writeText(txt);
+      setCopiedField(key);
+      setTimeout(() => setCopiedField(""), 1500);
+    } catch {
+      /* clipboard unavailable — ignore */
+    }
+  };
+
+  // Password strength: 4 bars [8+ chars, has number, mixed case, 12+ chars].
+  const pwChecks = {
+    len8: (pwForm.newPass || "").length >= 8,
+    number: /\d/.test(pwForm.newPass || ""),
+    mixed: /[a-z]/.test(pwForm.newPass || "") && /[A-Z]/.test(pwForm.newPass || ""),
+    len12: (pwForm.newPass || "").length >= 12,
+  };
+  const pwScore = [pwChecks.len8, pwChecks.number, pwChecks.mixed, pwChecks.len12].filter(Boolean).length;
+  const pwBarColors = ["#ef4444", "#f59e0b", "#3b82f6", "#10b981"];
+
   const handlePasswordChange = async (e) => {
     e.preventDefault();
     setPwError("");
     setPwSuccess("");
 
     if (pwForm.newPass !== pwForm.confirm) {
-      setPwError("নতুন পাসওয়ার্ড এবং নিশ্চিতকরণ পাসওয়ার্ড মিলছে না");
+      setPwError(t("employees.passwordMismatch"));
       return;
     }
     if (pwForm.newPass.length < 8) {
@@ -194,6 +255,10 @@ const Profile = () => {
 
   return (
     <>
+      <button onClick={goBackToEmployees} className="profile-breadcrumb-link mb-2">
+        <i className="fas fa-chevron-left me-1"></i>
+        {t("profile.backToEmployees")}
+      </button>
       <div className="profile-header-container mb-4">
         <div className="profile-banner"></div>
         <div className="profile-info-overlay glass-card">
@@ -209,14 +274,15 @@ const Profile = () => {
                   height="140px"
                 />
                 <div
-                  className={`status-indicator ${user.can_take_action ? "active" : ""}`}
+                  className={`status-indicator ${isActiveUser ? "active" : ""}`}
+                  title={statusText}
                 ></div>
               </div>
             </div>
             <div className="col">
               <div className="d-flex flex-wrap justify-content-between align-items-center gap-3">
                 <div className="profile-titles">
-                  <div className="d-flex align-items-center mb-1">
+                  <div className="d-flex align-items-center mb-1 flex-wrap gap-2">
                     <h1 className="user-name mb-0">{user.full_name}</h1>
                     {canViewEmployeeId && displayId && (
                       <span
@@ -231,6 +297,17 @@ const Profile = () => {
                         {displayId}
                       </span>
                     )}
+                    <span
+                      className={`badge rounded-pill px-3 py-2 ${isActiveUser ? "bg-success-soft text-success" : "bg-danger-soft text-danger"}`}
+                      title={statusText}
+                      style={{ fontSize: "0.8rem", fontWeight: "700" }}
+                    >
+                      <span
+                        className={`status-dot ${isActiveUser ? "active" : ""}`}
+                        title={statusText}
+                      ></span>
+                      {statusText}
+                    </span>
                   </div>
                   <div className="user-meta d-flex gap-3 flex-wrap">
                     <span>
@@ -241,10 +318,16 @@ const Profile = () => {
                       <i className="fas fa-layer-group me-1"></i>{" "}
                       {user.department}
                     </span>
+                    {tenureText && (
+                      <span title={`${t("profile.joiningDate")}: ${joiningText}`}>
+                        <i className="fas fa-clock me-1"></i>{" "}
+                        {tenureText} • {t("profile.joiningDate")} {joiningText}
+                      </span>
+                    )}
                   </div>
                 </div>
                 <div className="profile-actions d-flex gap-2">
-                  {(canEditOwnProfile || canCreateEditEmployee) && (
+                  {(canEditOwnProfile || canCreateEditEmployee) ? (
                     <button
                       onClick={() => navigate(`/edit-employee/${user.id}`)}
                       className="btn btn-primary-glass"
@@ -252,15 +335,18 @@ const Profile = () => {
                       <i className="fas fa-user-edit me-2"></i>
                       {t("profile.editProfile")}
                     </button>
+                  ) : (
+                    <button
+                      className="btn btn-primary-glass"
+                      disabled
+                      title="আপনার এই প্রোফাইল সম্পাদনার অনুমতি নেই"
+                      style={{ opacity: 0.55, cursor: "not-allowed" }}
+                    >
+                      <i className="fas fa-lock me-2"></i>
+                      {t("profile.editProfile")}
+                    </button>
                   )}
-                  <button
-                    onClick={goBackToEmployees}
-                    className="btn btn-light-glass"
-                  >
-                    <i className="fas fa-chevron-left me-2"></i>
-                    {t("profile.back")}
-                  </button>
-                  {canGenerateAppointment && (
+                  {canGenerateAppointment ? (
                     <button
                       onClick={() =>
                         navigate("/appointment-generator", {
@@ -280,10 +366,29 @@ const Profile = () => {
                           },
                         })
                       }
-                      className="btn btn-warning btn-sm"
+                      className="btn btn-primary-glass btn-ghost"
                     >
                       <i className="fas fa-file-signature me-2"></i>
                       Appointment Letter
+                    </button>
+                  ) : (
+                    <button
+                      className="btn btn-primary-glass btn-ghost"
+                      disabled
+                      title="নিয়োগপত্র তৈরি করার অনুমতি নেই"
+                      style={{ opacity: 0.55, cursor: "not-allowed" }}
+                    >
+                      <i className="fas fa-lock me-2"></i>
+                      Appointment Letter
+                    </button>
+                  )}
+                  {canViewEmployeeId && (
+                    <button
+                      onClick={() => setShowQRModal(true)}
+                      className="btn btn-primary-glass btn-ghost"
+                    >
+                      <i className="fas fa-qrcode me-2"></i>
+                      QR / ID Card
                     </button>
                   )}
                 </div>
@@ -474,92 +579,158 @@ const Profile = () => {
 
         {activeTab === "details" && (
           <div className="fade-in">
-            <div className="row g-4">
-              <div className="col-lg-6">
-                <div className="widget-card glass-card p-4">
-                  <h5 className="section-title mb-4">
-                    <i className="fas fa-people-roof me-2"></i>
-                    {t("profile.familyInfo")}
-                  </h5>
-                  <div className="address-card p-3 rounded-4 bg-light">
-                    <div className="text-primary fw-bold mb-1">
-                      <i className="fas fa-user-tie me-2"></i>
-                      {t("profile.fatherName")}
-                    </div>
-                    <p className="mb-0 text-muted">
-                      {user.father_name || t("profile.noInfo")}
-                    </p>
-                  </div>
+            {canViewRestricted ? (
+              <div className="restricted-section mb-4">
+                <div className="restricted-eyebrow">
+                  <i className="fas fa-lock me-2"></i>
+                  Restricted • সীমাবদ্ধ তথ্য
                 </div>
-              </div>
-              <div className="col-lg-6">
-                <div className="widget-card glass-card p-4">
-                  <h5 className="section-title mb-4">
-                    <i className="fas fa-map-marker-alt me-2"></i>
-                    {t("profile.addresses")}
-                  </h5>
-                  <div className="address-card p-3 rounded-4 bg-light mb-3">
-                    <div className="text-primary fw-bold mb-1">
-                      <i className="fas fa-home me-2"></i>
-                      {t("profile.presentAddress")}
+                <div className="row g-4">
+                  <div className="col-lg-6">
+                    <div className="widget-card glass-card p-4 h-100">
+                      <h5 className="section-title mb-4">
+                        <i className="fas fa-id-card me-2"></i>
+                        পরিচয় (Identity)
+                      </h5>
+                      <div className="address-card p-3 rounded-4 bg-light mb-3">
+                        <div className="text-primary fw-bold mb-1">
+                          <i className="fas fa-user-tie me-2"></i>
+                          {t("profile.fatherName")}
+                        </div>
+                        <p className="mb-0 text-muted">
+                          {user.father_name || t("profile.noInfo")}
+                        </p>
+                      </div>
+                      <h5 className="section-title mb-3">
+                        <i className="fas fa-id-card me-2"></i>
+                        {t("profile.nidTitle")}
+                      </h5>
+                      {user.nid_number ? (
+                        <div className="mb-3">
+                          <strong>{t("profile.nidNumber")}:</strong>{" "}
+                          <span className="font-monospace">
+                            {nidRevealed ? user.nid_number : nidMasked}
+                          </span>{" "}
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-secondary ms-1"
+                            onClick={() => setNidRevealed((v) => !v)}
+                            title={nidRevealed ? "মাস্ক করুন" : "দেখুন"}
+                          >
+                            <i className={`fas fa-eye${nidRevealed ? "-slash" : ""}`}></i>
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-secondary ms-1"
+                            onClick={() => copyText("nid", user.nid_number)}
+                            title={t("employees.copyLabel")}
+                          >
+                            <i className="fas fa-copy"></i>
+                            {copiedField === "nid" ? ` ${t("employees.copiedLabel")}` : ""}
+                          </button>
+                        </div>
+                      ) : null}
+                      {user.nid_pic ? (
+                        <div className="nid-image-container rounded-4 overflow-hidden border">
+                          <ImageWithFallback
+                            src={`/uploads/${user.nid_pic}`}
+                            className="img-fluid"
+                            alt="NID"
+                            type="nid"
+                          />
+                          <div className="overlay-btn">
+                            <button
+                              className="btn btn-white btn-sm shadow"
+                              data-bs-toggle="modal"
+                              data-bs-target="#nidModal"
+                            >
+                              <i className="fas fa-expand-arrows-alt me-2"></i>
+                              {t("profile.viewLarge")}
+                            </button>
+                          </div>
+                        </div>
+                      ) : isProfilePowerUser ? (
+                        <div className="text-center py-5 bg-light rounded-4">
+                          <i className="fas fa-id-card-alt fa-3x mb-3 text-muted opacity-25"></i>
+                          <p className="text-muted">{t("profile.nidNotUploaded")}</p>
+                          <button
+                            className="btn btn-primary-glass btn-sm"
+                            onClick={() => navigate(`/edit-employee/${user.id}`)}
+                          >
+                            <i className="fas fa-upload me-2"></i>
+                            NID আপলোড করুন
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="text-center py-5 bg-light rounded-4">
+                          <i className="fas fa-id-card-alt fa-3x mb-3 text-muted opacity-25"></i>
+                          <p className="text-muted">
+                            {t("profile.nidNotUploaded")}
+                          </p>
+                        </div>
+                      )}
                     </div>
-                    <p className="mb-0 text-muted">
-                      {user.present_address || t("profile.noInfo")}
-                    </p>
                   </div>
-                  <div className="address-card p-3 rounded-4 bg-light">
-                    <div className="text-primary fw-bold mb-1">
-                      <i className="fas fa-building me-2"></i>
-                      {t("profile.permanentAddress")}
-                    </div>
-                    <p className="mb-0 text-muted">
-                      {user.permanent_address || t("profile.noInfo")}
-                    </p>
-                  </div>
-                </div>
-              </div>
-              <div className="col-lg-6">
-                <div className="widget-card glass-card p-4 h-100">
-                  <h5 className="section-title mb-4">
-                    <i className="fas fa-id-card me-2"></i>
-                    {t("profile.nidTitle")}
-                  </h5>
-                  {user.nid_number && (
-                    <div className="mb-3">
-                      <strong>{t("profile.nidNumber")}:</strong>{" "}
-                      {user.nid_number}
-                    </div>
-                  )}
-                  {user.nid_pic ? (
-                    <div className="nid-image-container rounded-4 overflow-hidden border">
-                      <ImageWithFallback
-                        src={`/uploads/${user.nid_pic}`}
-                        className="img-fluid"
-                        alt="NID"
-                        type="nid"
-                      />
-                      <div className="overlay-btn">
-                        <button
-                          className="btn btn-white btn-sm shadow"
-                          data-bs-toggle="modal"
-                          data-bs-target="#nidModal"
-                        >
-                          <i className="fas fa-expand-arrows-alt me-2"></i>
-                          {t("profile.viewLarge")}
-                        </button>
+                  <div className="col-lg-6">
+                    <div className="widget-card glass-card p-4 h-100">
+                      <h5 className="section-title mb-4">
+                        <i className="fas fa-map-marker-alt me-2"></i>
+                        {t("profile.addresses")}
+                      </h5>
+                      <div className="address-card p-3 rounded-4 bg-light mb-3">
+                        <div className="text-primary fw-bold mb-1 d-flex justify-content-between align-items-center">
+                          <span>
+                            <i className="fas fa-home me-2"></i>
+                            {t("profile.presentAddress")}
+                          </span>
+                          {user.present_address && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline-secondary"
+                              onClick={() => copyText("present", user.present_address)}
+                              title={t("employees.copyLabel")}
+                            >
+                              <i className="fas fa-copy"></i>
+                              {copiedField === "present" ? ` ${t("employees.copiedLabel")}` : ""}
+                            </button>
+                          )}
+                        </div>
+                        <p className="mb-0 text-muted">
+                          {user.present_address || t("profile.noInfo")}
+                        </p>
+                      </div>
+                      <div className="address-card p-3 rounded-4 bg-light">
+                        <div className="text-primary fw-bold mb-1 d-flex justify-content-between align-items-center">
+                          <span>
+                            <i className="fas fa-building me-2"></i>
+                            {t("profile.permanentAddress")}
+                          </span>
+                          {user.permanent_address && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline-secondary"
+                              onClick={() => copyText("permanent", user.permanent_address)}
+                              title={t("employees.copyLabel")}
+                            >
+                              <i className="fas fa-copy"></i>
+                              {copiedField === "permanent" ? ` ${t("employees.copiedLabel")}` : ""}
+                            </button>
+                          )}
+                        </div>
+                        <p className="mb-0 text-muted">
+                          {user.permanent_address || t("profile.noInfo")}
+                        </p>
                       </div>
                     </div>
-                  ) : (
-                    <div className="text-center py-5 bg-light rounded-4">
-                      <i className="fas fa-id-card-alt fa-3x mb-3 text-muted opacity-25"></i>
-                      <p className="text-muted">
-                        {t("profile.nidNotUploaded")}
-                      </p>
-                    </div>
-                  )}
+                  </div>
                 </div>
               </div>
-            </div>
+            ) : (
+              <div className="restricted-section restricted-locked mb-4 text-center py-4">
+                <i className="fas fa-lock fa-2x mb-2 text-muted"></i>
+                <p className="text-muted mb-0">সীমাবদ্ধ তথ্য দেখার অনুমতি নেই।</p>
+              </div>
+            )}
           </div>
         )}
 
@@ -672,7 +843,7 @@ const Profile = () => {
           <div className="fade-in">
             <div className="row justify-content-center">
               <div className="col-lg-5 col-md-7">
-                <div className="widget-card glass-card p-4">
+                <div id="password" className="widget-card glass-card p-4">
                   <h5 className="section-title mb-4">
                     <i className="fas fa-lock me-2"></i>পাসওয়ার্ড পরিবর্তন
                   </h5>
@@ -695,47 +866,112 @@ const Profile = () => {
                       <label className="form-label small fw-bold">
                         বর্তমান পাসওয়ার্ড
                       </label>
-                      <input
-                        type="password"
-                        className="form-control"
-                        placeholder="বর্তমান পাসওয়ার্ড দিন"
-                        value={pwForm.current}
-                        onChange={(e) =>
-                          setPwForm({ ...pwForm, current: e.target.value })
-                        }
-                        required
-                      />
+                      <div className="position-relative">
+                        <input
+                          type={pwShow.current ? "text" : "password"}
+                          className="form-control pe-5"
+                          placeholder="বর্তমান পাসওয়ার্ড দিন"
+                          value={pwForm.current}
+                          onChange={(e) =>
+                            setPwForm({ ...pwForm, current: e.target.value })
+                          }
+                          required
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-sm position-absolute top-50 end-0 translate-middle-y me-1 text-muted border-0"
+                          onClick={() => setPwShow((s) => ({ ...s, current: !s.current }))}
+                          title={pwShow.current ? "লুকান" : "দেখুন"}
+                          tabIndex={-1}
+                        >
+                          <i className={`fas fa-eye${pwShow.current ? "-slash" : ""}`}></i>
+                        </button>
+                      </div>
                     </div>
                     <div className="mb-3">
                       <label className="form-label small fw-bold">
                         নতুন পাসওয়ার্ড
                       </label>
-                      <input
-                        type="password"
-                        className="form-control"
-                        placeholder="নতুন পাসওয়ার্ড দিন (কমপক্ষে ৮ অক্ষর)"
-                        value={pwForm.newPass}
-                        onChange={(e) =>
-                          setPwForm({ ...pwForm, newPass: e.target.value })
-                        }
-                        required
-                        minLength={8}
-                      />
+                      <div className="position-relative">
+                        <input
+                          type={pwShow.newPass ? "text" : "password"}
+                          className="form-control pe-5"
+                          placeholder="নতুন পাসওয়ার্ড দিন (কমপক্ষে ৮ অক্ষর)"
+                          value={pwForm.newPass}
+                          onChange={(e) =>
+                            setPwForm({ ...pwForm, newPass: e.target.value })
+                          }
+                          required
+                          minLength={8}
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-sm position-absolute top-50 end-0 translate-middle-y me-1 text-muted border-0"
+                          onClick={() => setPwShow((s) => ({ ...s, newPass: !s.newPass }))}
+                          title={pwShow.newPass ? "লুকান" : "দেখুন"}
+                          tabIndex={-1}
+                        >
+                          <i className={`fas fa-eye${pwShow.newPass ? "-slash" : ""}`}></i>
+                        </button>
+                      </div>
+                      {pwForm.newPass && (
+                        <>
+                          <div className="d-flex gap-1 mt-2" aria-hidden="true">
+                            {[0, 1, 2, 3].map((i) => (
+                              <div
+                                key={i}
+                                style={{
+                                  height: 5,
+                                  flex: 1,
+                                  borderRadius: 3,
+                                  background: i < pwScore ? pwBarColors[pwScore - 1] : "#e2e8f0",
+                                  transition: "background 0.2s",
+                                }}
+                              />
+                            ))}
+                          </div>
+                          <ul className="list-unstyled small mt-2 mb-0">
+                            <li className={pwChecks.len8 ? "text-success" : "text-muted"}>
+                              <i className={`fas fa-${pwChecks.len8 ? "check" : "times"} me-1`}></i>
+                              কমপক্ষে ৮ অক্ষর
+                            </li>
+                            <li className={pwChecks.number ? "text-success" : "text-muted"}>
+                              <i className={`fas fa-${pwChecks.number ? "check" : "times"} me-1`}></i>
+                              অন্তত একটি সংখ্যা
+                            </li>
+                            <li className={pwChecks.mixed ? "text-success" : "text-muted"}>
+                              <i className={`fas fa-${pwChecks.mixed ? "check" : "times"} me-1`}></i>
+                              বড় ও ছোট হাতের অক্ষর (Aa)
+                            </li>
+                          </ul>
+                        </>
+                      )}
                     </div>
                     <div className="mb-4">
                       <label className="form-label small fw-bold">
                         পাসওয়ার্ড নিশ্চিত করুন
                       </label>
-                      <input
-                        type="password"
-                        className="form-control"
-                        placeholder="নতুন পাসওয়ার্ড আবার দিন"
-                        value={pwForm.confirm}
-                        onChange={(e) =>
-                          setPwForm({ ...pwForm, confirm: e.target.value })
-                        }
-                        required
-                      />
+                      <div className="position-relative">
+                        <input
+                          type={pwShow.confirm ? "text" : "password"}
+                          className="form-control pe-5"
+                          placeholder="নতুন পাসওয়ার্ড আবার দিন"
+                          value={pwForm.confirm}
+                          onChange={(e) =>
+                            setPwForm({ ...pwForm, confirm: e.target.value })
+                          }
+                          required
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-sm position-absolute top-50 end-0 translate-middle-y me-1 text-muted border-0"
+                          onClick={() => setPwShow((s) => ({ ...s, confirm: !s.confirm }))}
+                          title={pwShow.confirm ? "লুকান" : "দেখুন"}
+                          tabIndex={-1}
+                        >
+                          <i className={`fas fa-eye${pwShow.confirm ? "-slash" : ""}`}></i>
+                        </button>
+                      </div>
                     </div>
                     <button
                       type="submit"
@@ -765,6 +1001,11 @@ const Profile = () => {
         )}
       </div>
 
+      <EmployeeQRModal
+        show={showQRModal}
+        onHide={() => setShowQRModal(false)}
+        employee={user}
+      />
       <div className="modal fade" id="nidModal" tabIndex="-1">
         <div className="modal-dialog modal-lg modal-dialog-centered">
           <div className="modal-content glass-card border-0">
@@ -804,8 +1045,22 @@ const Profile = () => {
 
         .btn-primary-glass { background: #4318ff; color: #fff; border: none; padding: 10px 24px; border-radius: 12px; font-weight: 600; transition: 0.3s; box-shadow: 0 4px 14px 0 rgba(67, 24, 255, 0.39); }
         .btn-primary-glass:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(67, 24, 255, 0.4); }
+        .btn-primary-glass:disabled { transform: none; box-shadow: none; }
+        .btn-primary-glass.btn-ghost { background: transparent; color: #4318ff; border: 1px solid rgba(67,24,255,0.35); box-shadow: none; }
+        .btn-primary-glass.btn-ghost:hover { background: rgba(67,24,255,0.08); }
+        .btn-primary-glass.btn-ghost:disabled { color: #94a3b8; border-color: #e2e8f0; background: #f8fafc; }
         .btn-light-glass { background: rgba(255,255,255,0.8); color: #1b2559; border: 1px solid #e2e8f0; padding: 10px 24px; border-radius: 12px; font-weight: 600; transition: 0.3s; }
         .btn-light-glass:hover { background: #fff; transform: translateY(-2px); }
+
+        .profile-breadcrumb-link { background: none; border: none; padding: 0; color: #64748b; font-weight: 600; font-size: 0.85rem; cursor: pointer; }
+        .profile-breadcrumb-link:hover { color: #4318ff; text-decoration: underline; }
+
+        .status-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ef4444; margin-right: 6px; vertical-align: baseline; }
+        .status-dot.active { background: #10b981; }
+
+        .restricted-section { border-left: 4px solid #f59e0b; background: rgba(245,158,11,0.06); border-radius: 0 16px 16px 0; padding: 16px; }
+        .restricted-section.restricted-locked { border-left-color: #cbd5e1; background: #f8fafc; }
+        .restricted-eyebrow { display: flex; align-items: center; font-size: 0.75rem; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: #b45309; margin-bottom: 12px; }
 
         .profile-tabs-container .nav-pills .nav-link { color: #64748b; font-weight: 600; padding: 10px 20px; border-radius: 12px; border: none; transition: 0.3s; }
         .profile-tabs-container .nav-pills .nav-link.active { background: #4318ff; color: #fff; box-shadow: 0 4px 12px rgba(67,24,255,0.2); }

@@ -26,6 +26,12 @@ const toCsvCell = (v) => {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
+// Non-empty + equal check for the two password fields (helper keeps JSX clean).
+const passwordsMatch = (a, b) => {
+  const x = String(a || '');
+  return x !== '' && x === String(b || '');
+};
+
 const Employees = () => {
   const queryClient = useQueryClient();
   const location = useLocation();
@@ -152,6 +158,26 @@ const Employees = () => {
     employment_type: '',
   });
   const [formData, setFormData] = useState(getBlankFormData());
+  const [errors, setErrors] = useState({});
+  const blankSignature = useMemo(() => JSON.stringify(getBlankFormData()), []);
+  const dirty = useMemo(() => {
+    try {
+      const cur = { ...formData };
+      const blank = JSON.parse(blankSignature);
+      const baseDirty = Object.keys(blank).some((k) => String(cur[k] ?? '') !== String(blank[k] ?? ''));
+      if (baseDirty) return true;
+      return Object.keys(cur).some((k) => !(k in blank) && cur[k] !== '' && cur[k] != null);
+    } catch { return false; }
+  }, [formData, blankSignature]);
+  const filtersActive = Boolean(filters.search || filters.dept || filters.status !== 'all');
+  const isSearching = filters.search !== debouncedSearch;
+  const activeChips = useMemo(() => {
+    const chips = [];
+    if (filters.search) chips.push({ key: 'search', label: filters.search });
+    if (filters.dept) chips.push({ key: 'dept', label: filters.dept });
+    if (filters.status !== 'all') chips.push({ key: 'status', label: filters.status });
+    return chips;
+  }, [filters]);
 
   const PAGE_SIZES = [20, 50, 100];
   const [page, setPage] = useState(1);
@@ -216,7 +242,7 @@ const Employees = () => {
   const showCapWarning = normalized.paginated && totalCount > normalized.rows.length;
 
   // Global counts for metric buttons (unpaginated, same search/dept filter)
-  const { data: statsPayload } = useQuery({
+  const { data: statsPayload, isLoading: statsLoading } = useQuery({
     queryKey: ['employees-stats', debouncedSearch, filters.dept],
     queryFn: () => getEmployees({ search: debouncedSearch, dept: filters.dept }),
     staleTime: 1000 * 60 * 2,
@@ -244,6 +270,7 @@ const Employees = () => {
       const createdPass = formData.password || '';
       setShowModal(false);
       setFormData(getBlankFormData());
+      setErrors({});
       if (photoPreview) { try { URL.revokeObjectURL(photoPreview); } catch { /* ignore */ } }
       setPhotoPreview(null);
       try { if (fileInputRef.current) fileInputRef.current.value = ''; } catch { /* ignore */ }
@@ -251,16 +278,46 @@ const Employees = () => {
         icon: 'success',
         title: t('employees.createdTitle'),
         html: `<p>${t('employees.createdText', { name: createdName, employee_id: createdId })}</p>`
-          + (createdId ? `<p style="margin:0"><strong>ID:</strong> ${createdId}</p>` : '')
-          + (createdPass ? `<p style="margin:0"><strong>Password:</strong> ${createdPass}</p>` : ''),
+          + (createdId ? `<p style="margin:.4rem 0 0"><strong>ID:</strong> <span id="emp-cred-id">${createdId}</span> <button type="button" data-copy="${createdId}" class="emp-micro-btn">${t('employees.copyLabel')}</button></p>` : '')
+          + (createdPass ? `<p style="margin:.4rem 0 0"><strong>${t('employees.password')}:</strong> <span id="emp-cred-pass">${createdPass}</span> <button type="button" data-copy="${createdPass}" class="emp-micro-btn">${t('employees.copyLabel')}</button></p>` : '')
+          + `<p style="margin:.6rem 0 0;color:#6b7280;font-size:.82rem">${t('employees.credentialsKeepNote')}</p>`,
+        customClass: { popup: 'emp-swal' },
+        buttonsStyling: false,
+        didOpen: (el) => {
+          el.querySelectorAll('[data-copy]').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+              const val = btn.getAttribute('data-copy') || '';
+              try { await navigator.clipboard.writeText(String(val)); }
+              catch {
+                try {
+                  const ta = document.createElement('textarea');
+                  ta.value = String(val);
+                  document.body.appendChild(ta);
+                  ta.select();
+                  document.execCommand('copy');
+                  document.body.removeChild(ta);
+                } catch { /* ignore */ }
+              }
+              const orig = btn.textContent;
+              btn.textContent = t('employees.copiedLabel');
+              setTimeout(() => { btn.textContent = orig; }, 1500);
+            });
+          });
+        },
       });
     },
     onError: (error) => {
       const resp = error.response?.data || {};
+      if (resp.field) {
+        setErrors({ [resp.field]: resp.message || t('employees.addFailed') });
+        setTimeout(() => {
+          try { document.querySelector(`[name="${resp.field}"]`)?.focus(); } catch { /* ignore */ }
+        }, 60);
+      }
       const msg = resp.field && resp.message
         ? `${resp.field}: ${resp.message}`
         : (resp.message || t('employees.addFailed'));
-      Swal.fire(t('employees.errorTitle'), msg, 'error');
+      Swal.fire({ title: t('employees.errorTitle'), text: msg, icon: 'error', customClass: { popup: 'emp-swal' }, buttonsStyling: false });
     }
   });
 
@@ -280,10 +337,12 @@ const Employees = () => {
           : t('employees.deactivateText', { name: data.name || '' }),
         timer: 2500,
         showConfirmButton: false,
+        customClass: { popup: 'emp-swal' },
+        buttonsStyling: false,
       });
     },
     onError: (error) => {
-      Swal.fire(t('employees.errorTitle'), error.response?.data?.message || t('employees.toggleFailed'), 'error');
+      Swal.fire({ title: t('employees.errorTitle'), text: error.response?.data?.message || t('employees.toggleFailed'), icon: 'error', customClass: { popup: 'emp-swal' }, buttonsStyling: false });
     }
   });
 
@@ -300,6 +359,8 @@ const Employees = () => {
       cancelButtonColor: '#6b7280',
       confirmButtonText: isActive ? t('employees.confirmDeactivateBtn') : t('employees.confirmActivateBtn'),
       cancelButtonText: t('employees.cancel'),
+      customClass: { popup: 'emp-swal' },
+      buttonsStyling: false,
     }).then((result) => {
       if (result.isConfirmed) toggleStatusMutation.mutate(emp.id);
     });
@@ -356,7 +417,7 @@ const Employees = () => {
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     } catch (err) {
-      Swal.fire(t('employees.errorTitle'), err?.response?.data?.message || t('employees.loadFailed'), 'error');
+      Swal.fire({ title: t('employees.errorTitle'), text: err?.response?.data?.message || t('employees.loadFailed'), icon: 'error', customClass: { popup: 'emp-swal' }, buttonsStyling: false });
     }
   };
 
@@ -405,8 +466,9 @@ const Employees = () => {
   }, [loading, employees.length]);
 
   const openAddModal = async () => {
-    if (!canManageUsers) { Swal.fire(t('employees.unauthorizedTitle'), t('employees.unauthorizedAdd'), 'warning'); return; }
+    if (!canManageUsers) { Swal.fire({ title: t('employees.unauthorizedTitle'), text: t('employees.unauthorizedAdd'), icon: 'warning', customClass: { popup: 'emp-swal' }, buttonsStyling: false }); return; }
     setFormData(getBlankFormData());
+    setErrors({});
     if (photoPreview) { try { URL.revokeObjectURL(photoPreview); } catch { /* ignore */ } }
     setPhotoPreview(null);
     try { if (fileInputRef.current) fileInputRef.current.value = ''; } catch { /* ignore */ }
@@ -419,18 +481,71 @@ const Employees = () => {
     finally { setNextIdLoading(false); }
   };
 
-  const handleInputChange = (e) => setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
+  const handleModalHide = () => {
+    if (dirty) {
+      Swal.fire({
+        title: t('employees.unsavedTitle'),
+        text: t('employees.unsavedText'),
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonText: t('employees.discardChanges'),
+        cancelButtonText: t('employees.keepEditing'),
+        confirmButtonColor: '#ef4444',
+        cancelButtonColor: '#6b7280',
+        customClass: { popup: 'emp-swal' },
+        buttonsStyling: false,
+      }).then((r) => { if (r.isConfirmed) { setShowModal(false); setErrors({}); } });
+      return;
+    }
+    setShowModal(false);
+    setErrors({});
+  };
+
+  const removePhoto = () => {
+    if (photoPreview) { try { URL.revokeObjectURL(photoPreview); } catch { /* ignore */ } }
+    setPhotoPreview(null);
+    setFormData((prev) => {
+      const next = { ...prev };
+      delete next.profile_pic;
+      return next;
+    });
+    try { if (fileInputRef.current) fileInputRef.current.value = ''; } catch { /* ignore */ }
+  };
+
+  const openPhotoDialog = () => {
+    if (!photoPreview) return;
+    Swal.fire({
+      imageUrl: photoPreview,
+      imageAlt: t('employees.photoPreview'),
+      showConfirmButton: false,
+      showCloseButton: true,
+      customClass: { popup: 'emp-swal' },
+      buttonsStyling: false,
+    });
+  };
+
+  const validatePhotoFile = (file) => {
+    const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    if (!allowed.includes(file.type)) return t('employees.photoBadType');
+    if (file.size > 5 * 1024 * 1024) return t('employees.photoTooLarge');
+    return null;
+  };
+
+  const handleInputChange = (e) => {
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: value }));
+    if (errors[name]) setErrors((prev) => {
+      const next = { ...prev };
+      delete next[name];
+      return next;
+    });
+  };
   const handleFileChange = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-    if (!allowed.includes(file.type)) {
-      Swal.fire(t('employees.errorTitle'), t('employees.photoBadType'), 'error');
-      try { e.target.value = ''; } catch { /* ignore */ }
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      Swal.fire(t('employees.errorTitle'), t('employees.photoTooLarge'), 'error');
+    const err = validatePhotoFile(file);
+    if (err) {
+      Swal.fire({ title: t('employees.errorTitle'), text: err, icon: 'error', customClass: { popup: 'emp-swal' }, buttonsStyling: false });
       try { e.target.value = ''; } catch { /* ignore */ }
       return;
     }
@@ -444,18 +559,16 @@ const Employees = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if ((formData.password || '') !== (formData.confirm_password || '')) {
-      Swal.fire(t('employees.errorTitle'), t('employees.passwordMismatch'), 'error');
+      setErrors((prev) => ({ ...prev, confirm_password: t('employees.passwordMismatch') }));
+      Swal.fire({ title: t('employees.errorTitle'), text: t('employees.passwordMismatch'), icon: 'error', customClass: { popup: 'emp-swal' }, buttonsStyling: false });
+      try { document.querySelector('[name="confirm_password"]')?.focus(); } catch { /* ignore */ }
       return;
     }
     const file = formData.profile_pic;
     if (file instanceof File) {
-      const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-      if (!allowed.includes(file.type)) {
-        Swal.fire(t('employees.errorTitle'), t('employees.photoBadType'), 'error');
-        return;
-      }
-      if (file.size > 5 * 1024 * 1024) {
-        Swal.fire(t('employees.errorTitle'), t('employees.photoTooLarge'), 'error');
+      const err = validatePhotoFile(file);
+      if (err) {
+        Swal.fire({ title: t('employees.errorTitle'), text: err, icon: 'error', customClass: { popup: 'emp-swal' }, buttonsStyling: false });
         return;
       }
     }
@@ -479,15 +592,15 @@ const Employees = () => {
           <div className="emp-metrics" role="group" aria-label={t('employees.listTitle')}>
             <button type="button" className="emp-metric-btn" onClick={() => setFilters(f => ({ ...f, status: 'all' }))} aria-pressed={filters.status === 'all'}>
               <span>{t('employees.total')}</span>
-              <strong>{stats.total}</strong>
+              <strong>{(loading || statsLoading) ? '···' : stats.total}</strong>
             </button>
             <button type="button" className="emp-metric-btn" onClick={() => setFilters(f => ({ ...f, status: 'active' }))} aria-pressed={filters.status === 'active'}>
-              <span>{t('employees.active')}</span>
-              <strong style={{ color: '#10b981' }}>{stats.active}</strong>
+              <span><span className="emp-dot green" aria-hidden="true" />{t('employees.active')}</span>
+              <strong style={{ color: '#10b981' }}>{(loading || statsLoading) ? '···' : stats.active}</strong>
             </button>
             <button type="button" className="emp-metric-btn" onClick={() => setFilters(f => ({ ...f, status: 'inactive' }))} aria-pressed={filters.status === 'inactive'}>
-              <span>{t('employees.inactive')}</span>
-              <strong style={{ color: '#ef4444' }}>{stats.inactive}</strong>
+              <span><span className="emp-dot red" aria-hidden="true" />{t('employees.inactive')}</span>
+              <strong style={{ color: '#ef4444' }}>{(loading || statsLoading) ? '···' : stats.inactive}</strong>
             </button>
           </div>
           {canManageUsers && (
@@ -500,30 +613,61 @@ const Employees = () => {
 
       <section className="emp-filter-card">
         <form onSubmit={(e) => e.preventDefault()} className="emp-filter-form">
-          <div className="emp-input with-icon">
-            <i className="fas fa-search"></i>
-            <input type="text" name="search" placeholder={t('employees.searchPlaceholder')} value={filters.search} onChange={handleFilterChange} />
-            {filters.search && (<button type="button" className="clear-btn" aria-label={t('employees.reset')} onClick={() => setFilters((prev) => ({ ...prev, search: '' }))}><i className="fas fa-times"></i></button>)}
+          <div className="emp-field">
+            <label htmlFor="emp-search">{t('employees.searchLabel')}</label>
+            <div className={`emp-input with-icon${isSearching ? ' searching' : ''}`}>
+              <i className={`fas ${isSearching ? 'fa-spinner fa-spin' : 'fa-search'}`}></i>
+              <input id="emp-search" type="text" name="search" placeholder={t('employees.searchPlaceholder')} value={filters.search} onChange={handleFilterChange} autoComplete="off" />
+              {filters.search && (<button type="button" className="clear-btn" aria-label={t('employees.reset')} onClick={() => setFilters((prev) => ({ ...prev, search: '' }))}><i className="fas fa-times"></i></button>)}
+            </div>
           </div>
-          <select name="dept" value={filters.dept} onChange={handleFilterChange} aria-label={t('employees.department')}>
-            <option value="">{t('employees.allDepartments')}</option>
-            {deptList.map((dept) => (<option key={dept.id} value={dept.dept_name}>{dept.dept_name}</option>))}
-          </select>
-          <select name="status" value={filters.status} onChange={handleFilterChange} aria-label={t('employees.status')}>
-            <option value="all">{t('employees.statusAll')}</option>
-            <option value="active">{t('employees.statusActive')}</option>
-            <option value="inactive">{t('employees.statusInactive')}</option>
-          </select>
-          <button type="button" className="emp-btn secondary" onClick={handleReset}>
-            <i className="fas fa-rotate"></i>{t('employees.reset')}
-          </button>
+          <div className="emp-field">
+            <label htmlFor="emp-dept">{t('employees.department')}</label>
+            <select id="emp-dept" name="dept" value={filters.dept} onChange={handleFilterChange} aria-label={t('employees.department')}>
+              <option value="">{t('employees.allDepartments')}</option>
+              {deptList.map((dept) => (<option key={dept.id} value={dept.dept_name}>{dept.dept_name}</option>))}
+            </select>
+          </div>
+          <div className="emp-field">
+            <label htmlFor="emp-status">{t('employees.status')}</label>
+            <select id="emp-status" name="status" value={filters.status} onChange={handleFilterChange} aria-label={t('employees.status')}>
+              <option value="all">{t('employees.statusAll')}</option>
+              <option value="active">{t('employees.statusActive')}</option>
+              <option value="inactive">{t('employees.statusInactive')}</option>
+            </select>
+          </div>
+          <div className="emp-field">
+            <label aria-hidden="true">&nbsp;</label>
+            <button type="button" className={`emp-btn secondary${filtersActive ? '' : ' is-disabled'}`} onClick={handleReset}>
+              <i className="fas fa-rotate"></i>{t('employees.reset')}
+            </button>
+          </div>
         </form>
+        {filtersActive && (
+          <div className="emp-chips" aria-label={t('employees.listTitle')}>
+            {activeChips.map((chip) => (
+              <span key={chip.key} className="emp-filter-chip">
+                {chip.key === 'dept' ? `${t('employees.department')}: ${chip.label}` : chip.label}
+                <button
+                  type="button"
+                  aria-label={`${t('employees.removeFilter')}: ${chip.label}`}
+                  onClick={() => {
+                    if (chip.key === 'search') setFilters((prev) => ({ ...prev, search: '' }));
+                    if (chip.key === 'dept') setFilters((prev) => ({ ...prev, dept: '' }));
+                    if (chip.key === 'status') setFilters((prev) => ({ ...prev, status: 'all' }));
+                  }}
+                >×</button>
+              </span>
+            ))}
+          </div>
+        )}
       </section>
 
-      {deptIsError && (
-        <div className="emp-notice" role="alert">
-          <span>{t('employees.departmentsFailed')}</span>
-          <button type="button" className="emp-btn secondary" onClick={() => refetchDepts()}>{t('employees.retry')}</button>
+      {(deptIsError || isError) && (
+        <div className="emp-error-panel" role="alert">
+          <strong>{deptIsError ? t('employees.departmentsFailed') : t('employees.loadFailed')}</strong>
+          {!deptIsError && <span>{employeesError?.response?.data?.message || employeesError?.message || ''}</span>}
+          <button type="button" className="emp-btn secondary" onClick={() => { if (deptIsError) refetchDepts(); if (isError) refetchEmployees(); }}>{t('employees.retry')}</button>
         </div>
       )}
 
@@ -547,13 +691,6 @@ const Employees = () => {
         </header>
         {showCapWarning && (
           <p className="emp-cap-warning" role="note">{t('employees.capWarning', { shown: employees.length, total: totalCount })}</p>
-        )}
-        {isError && (
-          <div className="emp-error-panel" role="alert">
-            <strong>{t('employees.loadFailed')}</strong>
-            <span>{employeesError?.response?.data?.message || employeesError?.message || ''}</span>
-            <button type="button" className="emp-btn secondary" onClick={() => refetchEmployees()}>{t('employees.retry')}</button>
-          </div>
         )}
         <div className="table-responsive">
           <table className="table align-middle mb-0 emp-table">
@@ -579,6 +716,19 @@ const Employees = () => {
                   <div className="ui-empty">
                     <i className="fas fa-users-slash ui-empty-icon"></i>
                     <span className="ui-empty-title">{t('employees.noEmployees')}</span>
+                    <p className="emp-filter-summary">{filtersActive ? t('employees.filterSummary', { summary: activeChips.map((c) => c.label).join(' · ') }) : t('employees.noResultsHint')}</p>
+                    <div className="emp-empty-actions">
+                      {filtersActive && (
+                        <button type="button" className="emp-btn secondary" onClick={handleReset}>
+                          <i className="fas fa-rotate"></i>{t('employees.reset')}
+                        </button>
+                      )}
+                      {canManageUsers && (
+                        <button type="button" className="emp-btn primary" onClick={openAddModal}>
+                          <i className="fas fa-user-plus"></i>{t('employees.addEmployee')}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </td></tr>
               )}
@@ -594,8 +744,8 @@ const Employees = () => {
                   <tr
                     key={user.id}
                     id={`emp-row-${user.id}`}
+                    className={isActive ? undefined : 'emp-row-inactive'}
                     style={{
-                      opacity: isActive ? 1 : 0.6,
                       background: isHighlighted ? '#eef2ff' : undefined,
                       outline: isHighlighted ? '2px solid #6366f1' : undefined,
                       outlineOffset: isHighlighted ? '-2px' : undefined,
@@ -604,7 +754,7 @@ const Employees = () => {
                   >
                     <td>
                       <Link to={`/profile/${user.id}`} onClick={gotoWithScroll} className="text-decoration-none emp-user-cell">
-                        <div style={{ position: 'relative', display: 'inline-block' }}>
+                        <div style={{ position: 'relative', display: 'inline-block' }} title={user.blood_group ? `${t('employees.bloodLabel')}: ${user.blood_group}` : t('employees.bloodUnknown')}>
                           <ImageWithFallback
                             src={resolveUploadUrl(user.profile_pic)}
                             fallbackName={user.full_name} className="emp-avatar" alt={t('employees.profileAlt')}
@@ -614,7 +764,7 @@ const Employees = () => {
                           <span style={{ position: 'absolute', bottom: 1, right: 1, width: 10, height: 10, borderRadius: '50%', background: isActive ? '#10b981' : '#9ca3af', border: '2px solid white' }} />
                         </div>
                         <div>
-                          <strong style={{ color: isActive ? undefined : '#9ca3af' }}>{user.full_name}</strong>
+                          <strong style={{ color: isActive ? undefined : '#9ca3af' }}><span className="emp-id-num">{user.full_name}</span></strong>
                           <small>{user.designation || t('employees.positionNa')}</small>
                         </div>
                       </Link>
@@ -625,7 +775,7 @@ const Employees = () => {
                           <i className="fas fa-phone"></i>
                           {user.phone ? (<a href={`tel:${user.phone}`}>{user.phone}</a>) : t('employees.na')}
                           {user.phone && (
-                            <button type="button" className="emp-mini-btn" aria-label={`${t('employees.copyLabel')}: ${user.phone}`} title={copiedKey === `p-${user.id}` ? t('employees.copiedLabel') : t('employees.copyLabel')} onClick={() => copyText(`p-${user.id}`, user.phone)}>
+                            <button type="button" className={`emp-mini-btn${copiedKey === `p-${user.id}` ? ' copied' : ''}`} aria-label={`${t('employees.copyLabel')}: ${user.phone}`} title={copiedKey === `p-${user.id}` ? t('employees.copiedLabel') : t('employees.copyLabel')} onClick={() => copyText(`p-${user.id}`, user.phone)}>
                               <i className={`fas fa-${copiedKey === `p-${user.id}` ? 'check' : 'copy'}`}></i>
                             </button>
                           )}
@@ -634,12 +784,11 @@ const Employees = () => {
                           <i className="fas fa-envelope"></i>
                           {user.email ? (<a href={`mailto:${user.email}`}>{user.email}</a>) : t('employees.na')}
                           {user.email && (
-                            <button type="button" className="emp-mini-btn" aria-label={`${t('employees.copyLabel')}: ${user.email}`} title={copiedKey === `e-${user.id}` ? t('employees.copiedLabel') : t('employees.copyLabel')} onClick={() => copyText(`e-${user.id}`, user.email)}>
+                            <button type="button" className={`emp-mini-btn${copiedKey === `e-${user.id}` ? ' copied' : ''}`} aria-label={`${t('employees.copyLabel')}: ${user.email}`} title={copiedKey === `e-${user.id}` ? t('employees.copiedLabel') : t('employees.copyLabel')} onClick={() => copyText(`e-${user.id}`, user.email)}>
                               <i className={`fas fa-${copiedKey === `e-${user.id}` ? 'check' : 'copy'}`}></i>
                             </button>
                           )}
                         </div>
-                        <div><i className="fas fa-droplet"></i>{t('employees.bloodLabel')}: {user.blood_group || t('employees.bloodUnknown')}</div>
                       </div>
                     </td>
                     <td>
@@ -649,7 +798,7 @@ const Employees = () => {
                       </div>
                     </td>
                     <td>
-                      <span className={`emp-status ${isActive ? 'active' : 'inactive'}`}>
+                      <span className={`emp-status ${isActive ? 'active' : 'inactive'}`} title={t('employees.inactiveLegend')}>
                         {isActive ? t('employees.active') : t('employees.inactive')}
                       </span>
                     </td>
@@ -663,10 +812,10 @@ const Employees = () => {
                         {user.employee_id && (
                           <button
                             type="button"
+                            className="emp-icon-btn qr"
                             title="QR Code / ID Card"
                             aria-label={`QR Code / ID Card: ${user.full_name}`}
                             onClick={() => setQrEmployee(user)}
-                            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '5px 7px', borderRadius: 7, color: '#6366f1', fontSize: 15, transition: 'all 0.2s' }}
                           >
                             <i className="fas fa-qrcode"></i>
                           </button>
@@ -677,16 +826,19 @@ const Employees = () => {
                           </Link>
                         )}
                         {canToggleRow && (
+                          <span className="emp-sep">
                           <button
                             type="button"
+                            className={`emp-icon-btn ${isActive ? 'danger' : 'success'}`}
                             title={isActive ? t('employees.confirmDeactivateBtn') : t('employees.confirmActivateBtn')}
                             aria-label={isActive ? t('employees.confirmDeactivateBtn') : t('employees.confirmActivateBtn')}
                             onClick={() => handleToggleStatus(user)}
                             disabled={isToggling}
-                            style={{ background: 'none', border: 'none', cursor: isToggling ? 'wait' : 'pointer', padding: '5px 7px', borderRadius: 7, color: isActive ? '#ef4444' : '#10b981', fontSize: 15, transition: 'all 0.2s', opacity: isToggling ? 0.5 : 1 }}
+                            style={isToggling ? { opacity: 0.5, cursor: 'wait' } : undefined}
                           >
                             <i className={`fas fa-${isToggling ? 'spinner fa-spin' : (isActive ? 'user-slash' : 'user-check')}`}></i>
                           </button>
+                          </span>
                         )}
                       </div>
                     </td>
@@ -697,19 +849,23 @@ const Employees = () => {
           </table>
         </div>
         <div className="emp-pager" role="navigation" aria-label={t('employees.listTitle')}>
+          {totalPages > 3 && (
           <button type="button" className="emp-btn secondary" disabled={safePage <= 1} onClick={() => setPage(1)} aria-label={t('employees.pageFirst')}>
             <i className="fas fa-angles-left"></i>{t('employees.pageFirst')}
           </button>
+          )}
           <button type="button" className="emp-btn secondary" disabled={safePage <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} aria-label={t('employees.pagePrev')}>
             <i className="fas fa-angle-left"></i>{t('employees.pagePrev')}
           </button>
-          <span className="emp-page-info">{t('employees.pageInfo', { page: safePage, pages: totalPages })}</span>
+          <span className="emp-page-info">{t('employees.pageInfo', { page: safePage, pages: totalPages })} · {pageSize} {t('employees.rowsLabel')}</span>
           <button type="button" className="emp-btn secondary" disabled={safePage >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))} aria-label={t('employees.pageNext')}>
             {t('employees.pageNext')}<i className="fas fa-angle-right"></i>
           </button>
+          {totalPages > 3 && (
           <button type="button" className="emp-btn secondary" disabled={safePage >= totalPages} onClick={() => setPage(totalPages)} aria-label={t('employees.pageLast')}>
             {t('employees.pageLast')}<i className="fas fa-angles-right"></i>
           </button>
+          )}
         </div>
         <p className="emp-legend">{t('employees.inactiveLegend')}</p>
       </section>
@@ -720,59 +876,60 @@ const Employees = () => {
         employee={qrEmployee}
       />
 
-      <Modal show={showModal} onHide={() => setShowModal(false)} size="lg" centered className="emp-modal" unmountOnExit>
+      <Modal show={showModal} onHide={handleModalHide} size="lg" centered className="emp-modal" unmountOnExit backdrop={dirty ? 'static' : true}>
         <Modal.Header closeButton className="border-0 pt-4 px-4 bg-white rounded-top-4">
           <Modal.Title className="fw-bold">
             <i className="fas fa-user-plus text-primary me-2"></i>{t('employees.modalTitle')}
           </Modal.Title>
         </Modal.Header>
         <Modal.Body className="p-4 bg-white rounded-bottom-4">
-          <form onSubmit={handleSubmit} autoComplete="off">
+          <form onSubmit={handleSubmit} autoComplete="off" noValidate>
             <div className="row g-3">
-              <div className="col-12"><div className="emp-form-section">{t('employees.sectionBasic')}</div></div>
+              <div className="col-12"><div className="emp-form-section">{t('employees.sectionBasic')}</div><p className="emp-required-note"><strong>*</strong> {t('employees.requiredNote')}</p></div>
               <div className="col-md-4">
                 <label className="emp-form-label">{t('employees.employeeId')}</label>
-                <input type="text" name="employee_id" className="emp-form-input fw-bold text-primary" placeholder={nextIdLoading ? t('employees.generating') : t('employees.nextIdPlaceholder')} value={formData.employee_id || ''} onChange={handleInputChange} autoComplete="off" />
+                <input type="text" name="employee_id" className={`emp-form-input fw-bold text-primary${errors.employee_id ? ' is-invalid' : ''}`} placeholder={nextIdLoading ? t('employees.generating') : t('employees.nextIdPlaceholder')} value={formData.employee_id || ''} onChange={handleInputChange} autoComplete="off" />
                 <small className="text-muted">{t('employees.autoIdHint')}</small>
+                {errors.employee_id && <div className="invalid-feedback">{errors.employee_id}</div>}
               </div>
               <div className="col-md-8">
-                <label className="emp-form-label">{t('employees.fullName')}</label>
-                <input type="text" name="full_name" className="emp-form-input" onChange={handleInputChange} required />
+                <label className="emp-form-label required">{t('employees.fullName')}</label>
+                <input type="text" name="full_name" className={`emp-form-input${errors.full_name ? ' is-invalid' : ''}`} value={formData.full_name || ''} onChange={handleInputChange} required autoFocus autoComplete="name" />
+                {errors.full_name && <div className="invalid-feedback">{errors.full_name}</div>}
               </div>
               <div className="col-md-6">
-                <label className="emp-form-label">{t('employees.fatherName')}</label>
-                <input type="text" name="father_name" className="emp-form-input" onChange={handleInputChange} />
+                <label className="emp-form-label required">{t('employees.phone')}</label>
+                <input type="tel" name="phone" className={`emp-form-input${errors.phone ? ' is-invalid' : ''}`} value={formData.phone || ''} onChange={handleInputChange} required pattern="01[3-9][0-9]{8}" title={t('employees.phoneHint')} placeholder="01XXXXXXXXX" autoComplete="tel" inputMode="tel" />
+                <small className="text-muted">{t('employees.phoneHint')}</small>
+                {errors.phone && <div className="invalid-feedback">{errors.phone}</div>}
               </div>
               <div className="col-md-6">
                 <label className="emp-form-label">{t('employees.email')}</label>
-                <input type="email" name="email" className="emp-form-input" onChange={handleInputChange} />
+                <input type="email" name="email" className={`emp-form-input${errors.email ? ' is-invalid' : ''}`} value={formData.email || ''} onChange={handleInputChange} autoComplete="email" />
+                {errors.email && <div className="invalid-feedback">{errors.email}</div>}
               </div>
               <div className="col-md-6">
-                <label className="emp-form-label">{t('employees.phone')}</label>
-                <input type="tel" name="phone" className="emp-form-input" onChange={handleInputChange} required pattern="01[3-9][0-9]{8}" title={t('employees.phoneHint')} placeholder="01XXXXXXXXX" />
-                <small className="text-muted">{t('employees.phoneHint')}</small>
-              </div>
-              <div className="col-md-6">
-                <label className="emp-form-label">পাসওয়ার্ড</label>
-                <input type="password" name="password" className="emp-form-input" onChange={handleInputChange} required minLength={8} placeholder={t('employees.passwordHint')} autoComplete="new-password" />
-                <small className="text-muted">{t('employees.passwordHint')}</small>
-              </div>
-              <div className="col-md-6">
-                <label className="emp-form-label">{t('employees.confirmPassword')}</label>
-                <input type="password" name="confirm_password" className="emp-form-input" onChange={handleInputChange} required minLength={8} autoComplete="new-password" />
+                <label className="emp-form-label">{t('employees.fatherName')}</label>
+                <input type="text" name="father_name" className={`emp-form-input${errors.father_name ? ' is-invalid' : ''}`} value={formData.father_name || ''} onChange={handleInputChange} autoComplete="off" />
+                {errors.father_name && <div className="invalid-feedback">{errors.father_name}</div>}
               </div>
               <div className="col-12 mt-2"><div className="emp-form-section">{t('employees.sectionOfficial')}</div></div>
               <div className="col-md-4">
-                <label className="emp-form-label">{t('employees.department')}</label>
-                <select name="department" className="emp-form-input" onChange={handleInputChange} required>
-                  <option value="">{t('employees.selectDepartment')}</option>
-                  {deptList.map((dept) => (<option key={dept.id} value={dept.dept_name}>{dept.dept_name}</option>))}
-                </select>
+                <label className="emp-form-label required">{t('employees.department')}</label>
+                <input list="emp-dept-list" name="department" className={`emp-form-input${errors.department ? ' is-invalid' : ''}`} value={formData.department || ''} onChange={handleInputChange} required placeholder={t('employees.selectDepartment')} autoComplete="off" />
+                <datalist id="emp-dept-list">
+                  {deptList.map((dept) => (<option key={dept.id} value={dept.dept_name} />))}
+                </datalist>
+                {errors.department && <div className="invalid-feedback">{errors.department}</div>}
                 {deptList.length === 0 && !deptIsError && (<small className="text-muted">{t('employees.noDepartments')}</small>)}
               </div>
               <div className="col-md-4">
                 <label className="emp-form-label">{t('employees.designation')}</label>
-                <input type="text" name="designation" className="emp-form-input" onChange={handleInputChange} />
+                <input type="text" list="emp-designation-list" name="designation" className={`emp-form-input${errors.designation ? ' is-invalid' : ''}`} value={formData.designation || ''} onChange={handleInputChange} autoComplete="off" />
+                <datalist id="emp-designation-list">
+                  {[...new Set(statsRows.map((e) => e.designation).filter(Boolean))].map((d) => (<option key={d} value={d} />))}
+                </datalist>
+                {errors.designation && <div className="invalid-feedback">{errors.designation}</div>}
               </div>
               <div className="col-md-4">
                 <label className="emp-form-label">{t('employees.role')}</label>
@@ -800,20 +957,25 @@ const Employees = () => {
               </div>
               <div className="col-md-4">
                 <label className="emp-form-label">{t('employees.emergencyPhone')}</label>
-                <input type="text" name="emergency_phone" className="emp-form-input" onChange={handleInputChange} />
+                <input type="tel" name="emergency_phone" className={`emp-form-input${errors.emergency_phone ? ' is-invalid' : ''}`} value={formData.emergency_phone || ''} onChange={handleInputChange} autoComplete="tel" inputMode="tel" />
+                {errors.emergency_phone && <div className="invalid-feedback">{errors.emergency_phone}</div>}
               </div>
               <div className="col-md-4">
                 <label className="emp-form-label">{t('employees.nidNumber')}</label>
-                <input type="text" name="nid_number" className="emp-form-input" onChange={handleInputChange} pattern="[0-9]{10,17}" title={t('employees.nidHint')} inputMode="numeric" />
+                <input type="text" name="nid_number" className={`emp-form-input${errors.nid_number ? ' is-invalid' : ''}`} value={formData.nid_number || ''} onChange={handleInputChange} pattern="([0-9]{10}|[0-9]{13}|[0-9]{17})" title={t('employees.nidHint')} inputMode="numeric" />
                 <small className="text-muted">{t('employees.nidHint')}</small>
+                {errors.nid_number && <div className="invalid-feedback">{errors.nid_number}</div>}
               </div>
               <div className="col-md-6">
                 <label className="emp-form-label">{t('employees.presentAddress')}</label>
-                <textarea name="present_address" className="emp-form-input" rows="2" onChange={handleInputChange}></textarea>
+                <textarea name="present_address" className={`emp-form-input${errors.present_address ? ' is-invalid' : ''}`} rows="2" value={formData.present_address || ''} onChange={handleInputChange}></textarea>
+                <button type="button" className="emp-micro-btn" onClick={() => setFormData((prev) => ({ ...prev, permanent_address: prev.present_address || prev.permanent_address }))}>{t('employees.copyAddress')}</button>
+                {errors.present_address && <div className="invalid-feedback">{errors.present_address}</div>}
               </div>
               <div className="col-md-6">
                 <label className="emp-form-label">{t('employees.permanentAddress')}</label>
-                <textarea name="permanent_address" className="emp-form-input" rows="2" onChange={handleInputChange}></textarea>
+                <textarea name="permanent_address" className={`emp-form-input${errors.permanent_address ? ' is-invalid' : ''}`} rows="2" value={formData.permanent_address || ''} onChange={handleInputChange}></textarea>
+                {errors.permanent_address && <div className="invalid-feedback">{errors.permanent_address}</div>}
               </div>
               <div className="col-md-6">
                 <label className="emp-form-label">{t('employees.joiningDate')}</label>
@@ -821,12 +983,13 @@ const Employees = () => {
               </div>
               <div className="col-md-6">
                 <label className="emp-form-label">{t('employees.reportingManager')}</label>
-                <select name="reporting_manager" className="emp-form-input" value={formData.reporting_manager || ''} onChange={handleInputChange}>
-                  <option value="">{t('employees.select')}</option>
+                <input list="emp-manager-list" name="reporting_manager" className={`emp-form-input${errors.reporting_manager ? ' is-invalid' : ''}`} value={formData.reporting_manager || ''} onChange={handleInputChange} placeholder={t('employees.select')} autoComplete="off" />
+                <datalist id="emp-manager-list">
                   {statsRows.filter(e => String(e.status || 'Active').toLowerCase() === 'active').map((emp) => (
-                    <option key={emp.id} value={emp.full_name}>{emp.full_name} ({emp.designation || '—'})</option>
+                    <option key={emp.id} value={emp.full_name}>{emp.designation || ''}</option>
                   ))}
-                </select>
+                </datalist>
+                {errors.reporting_manager && <div className="invalid-feedback">{errors.reporting_manager}</div>}
               </div>
               <div className="col-md-6">
                 <label className="emp-form-label">{t('employees.workLocation')}</label>
@@ -851,15 +1014,34 @@ const Employees = () => {
               <div className="col-md-6">
                 <label className="emp-form-label">{t('employees.profilePic')}</label>
                 <input ref={fileInputRef} type="file" name="profile_pic" className="emp-form-input" onChange={handleFileChange} accept="image/jpeg,image/png,image/webp,image/gif" />
+                <small className="emp-photo-hint">{t('employees.photoHint')}</small>
                 {photoPreview && (
-                  <div className="mt-2">
-                    <img src={photoPreview} alt={t('employees.photoPreview')} style={{ width: 96, height: 96, objectFit: 'cover', borderRadius: 12, border: '1px solid #e2e8f0' }} />
+                  <div className="mt-2 d-flex align-items-center gap-2">
+                    <img src={photoPreview} alt={t('employees.photoPreview')} title={t('employees.photoPreview')} onClick={openPhotoDialog} className="emp-photo-preview" style={{ width: 96, height: 96, objectFit: 'cover', borderRadius: 12, border: '1px solid #e2e8f0' }} />
+                    <button type="button" className="emp-btn secondary" onClick={removePhoto}>{t('employees.removePhoto')}</button>
                   </div>
                 )}
               </div>
+              <div className="col-12 mt-2"><div className="emp-form-section">{t('employees.sectionCredentials')}</div></div>
+              <div className="col-md-6">
+                <label className="emp-form-label required">{t('employees.password')}</label>
+                <input type="password" name="password" className={`emp-form-input${errors.password ? ' is-invalid' : ''}`} value={formData.password || ''} onChange={handleInputChange} required minLength={8} placeholder={t('employees.passwordHint')} autoComplete="new-password" />
+                <small className="text-muted">{t('employees.passwordHint')}</small>
+                {errors.password && <div className="invalid-feedback">{errors.password}</div>}
+              </div>
+              <div className="col-md-6">
+                <label className="emp-form-label required">{t('employees.confirmPassword')}</label>
+                <input type="password" name="confirm_password" className={`emp-form-input${errors.confirm_password ? ' is-invalid' : ''}`} value={formData.confirm_password || ''} onChange={handleInputChange} required minLength={8} autoComplete="new-password" />
+                {(formData.password || formData.confirm_password) && (
+                  passwordsMatch(formData.password, formData.confirm_password)
+                    ? <div className="emp-match-ok">{t('employees.passwordMatch')}</div>
+                    : <div className="emp-match-bad">{t('employees.passwordNoMatch')}</div>
+                )}
+                {errors.confirm_password && <div className="invalid-feedback">{errors.confirm_password}</div>}
+              </div>
             </div>
-            <div className="mt-4 text-end">
-              <button type="button" className="emp-btn secondary me-2" onClick={() => setShowModal(false)} disabled={addMutation.isPending}>{t('employees.cancel')}</button>
+            <div className="mt-4 emp-modal-footer">
+              <button type="button" className="emp-btn secondary" onClick={handleModalHide} disabled={addMutation.isPending}>{t('employees.cancel')}</button>
               <button type="submit" className="emp-btn primary" disabled={addMutation.isPending}>{addMutation.isPending ? t('employees.saving') : t('employees.saveEmployee')}</button>
             </div>
           </form>
