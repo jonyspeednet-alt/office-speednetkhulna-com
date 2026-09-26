@@ -22,6 +22,10 @@ const loginRateLimiter = rateLimit({
   max: 5,
   standardHeaders: true, // RateLimit-* headers
   legacyHeaders: false,
+  // Only FAILED logins count — successful logins (correct password) never
+  // trigger the lock, so normal testing/usage is never blocked. Brute-force
+  // guessing (wrong passwords) is still limited to 5 per 15 min per IP.
+  skipSuccessfulRequests: true,
   message: { message: "Too many login attempts. Please try again after 15 minutes." },
 });
 
