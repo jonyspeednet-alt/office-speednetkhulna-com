@@ -100,7 +100,10 @@ const deleteRole = async (req, res) => {
       return res.status(400).json({ message: 'Cannot delete role assigned to users' });
     }
     
-    await pool.query('DELETE FROM roles WHERE id = $1', [id]);
+    const delResult = await pool.query('DELETE FROM roles WHERE id = $1', [id]);
+    if (delResult.rowCount === 0) {
+      return res.status(404).json({ message: 'Role not found' });
+    }
     res.json({ message: 'Role deleted successfully' });
   } catch (error) {
     console.error('Delete Role Error:', error);
@@ -118,6 +121,13 @@ const assignRoleToUser = async (req, res) => {
   }
 
   try {
+    if (role_id) {
+      const roleCheck = await pool.query('SELECT 1 FROM roles WHERE id = $1', [role_id]);
+      if (roleCheck.rowCount === 0) {
+        return res.status(404).json({ message: 'Role not found' });
+      }
+    }
+
     const result = await pool.query(
       'UPDATE users SET role_id = $1 WHERE id = $2',
       [role_id || null, user_id]

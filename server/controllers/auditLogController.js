@@ -1,5 +1,7 @@
 const pool = require('../utilities/db');
 
+const escapeLike = (s) => String(s).replace(/([%_\\])/g, '\\$1');
+
 const toInt = (value, fallback) => {
   const n = Number.parseInt(value, 10);
   return Number.isFinite(n) ? n : fallback;
@@ -20,13 +22,13 @@ const listAuditLogs = async (req, res) => {
     }
 
     if (req.query.action_type) {
-      params.push(`%${String(req.query.action_type).trim()}%`);
-      conditions.push(`action_type ILIKE $${params.length}`);
+      params.push(`%${escapeLike(String(req.query.action_type).trim())}%`);
+      conditions.push(`action_type ILIKE $${params.length} ESCAPE '\\'`);
     }
 
     if (req.query.route_path) {
-      params.push(`%${String(req.query.route_path).trim()}%`);
-      conditions.push(`route_path ILIKE $${params.length}`);
+      params.push(`%${escapeLike(String(req.query.route_path).trim())}%`);
+      conditions.push(`route_path ILIKE $${params.length} ESCAPE '\\'`);
     }
 
     if (req.query.success === 'true' || req.query.success === 'false') {

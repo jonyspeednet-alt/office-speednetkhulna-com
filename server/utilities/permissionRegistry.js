@@ -33,6 +33,7 @@ const ALL_MENU_PERMISSIONS = [
   "p_support_update",
   "p_support_assign",
   "p_support_mikrotik_sync",
+  "p_support_router_manage",
 ];
 
 const LEGACY_TO_CANONICAL = {
@@ -56,6 +57,7 @@ const LEGACY_TO_CANONICAL = {
   p_add_reseller: "reseller.add",
   p_request_bw: "reseller.requests.create",
   p_requests_admin: "reseller.requests.review",
+  p_approve_request: "reseller.requests.approve",
   p_tech_task: "reseller.tasks.manage",
   p_noc_view: "reseller.status_noc.view",
   p_billing_logs: "billing.logs.view",
@@ -81,6 +83,7 @@ const LEGACY_TO_CANONICAL = {
   p_support_update: "support.ticket.update",
   p_support_assign: "support.ticket.assign",
   p_support_mikrotik_sync: "support.mikrotik.sync",
+  p_support_router_manage: "support.router.manage",
 };
 
 const CANONICAL_TO_LEGACY = Object.entries(LEGACY_TO_CANONICAL).reduce(

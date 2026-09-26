@@ -20,9 +20,13 @@ const updatePermission = async (req, res) => {
 
     const { user_id, column, value } = req.body;
 
+    if (!user_id) {
+      return res.status(400).json({ message: 'user_id is required' });
+    }
+
     // 2. Dynamic Validation
     // Check if key starts with 'p_' and contains only alphanumeric/underscores
-    if (column.startsWith('p_') && /^[a-zA-Z0-9_]+$/.test(column)) {
+    if (typeof column === 'string' && column.startsWith('p_') && /^[a-zA-Z0-9_]+$/.test(column)) {
 
       if (parseInt(value) === 1) {
         // Grant Permission (Insert)

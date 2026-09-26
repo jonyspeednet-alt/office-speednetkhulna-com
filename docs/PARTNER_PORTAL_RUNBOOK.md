@@ -13,7 +13,7 @@
 
 | Domain | Stack | Served how |
 |---|---|---|
-| office.speednetkhulna.com | Node/Express + React + PostgreSQL | Apache docroot SPA + `/api/*` → `proxy.php` → Node (PM2 5000/5001) |
+| office.speednetkhulna.com | Node/Express + React + PostgreSQL | nginx 127.0.0.1:8080 reverse-proxy → dual Node (PM2 5002/5003), SPA + `/api/*` on the same app |
 | **partner.speednetkhulna.com** | **same** (was PHP) | **same pattern, its own SPA build** |
 
 - **One backend, one DB.** Both domains hit the same Express app (`office_app/server`, PM2 apps
@@ -22,6 +22,8 @@
   own subdomain docroot; only `/api/*` is proxied to Node.
 - Reseller auth is a **separate realm** from employees: own login against the `resellers` table,
   own cookie `partner_token`. Employee auth (`users` table, `token` cookie) is untouched.
+- Login is open to all **active partner types** (distribution, channel, and MAC). Distribution
+  users get bandwidth/billing pages; channel/MAC users get commission/profit-share summaries.
 
 ---
 
@@ -33,13 +35,24 @@ Backend (shared app at `/home/officemgt/office_app/server`):
 |---|---|
 | `server/middleware/partnerAuth.js` | reseller JWT guard (`requirePartner`), `partner_token` cookie |
 | `server/controllers/partner/authController.js` | login / logout / me |
-| `server/controllers/partner/dashboardController.js` | dashboard + billing detail endpoints |
+| `server/controllers/partner/dashboardController.js` | distribution dashboard + billing detail endpoints |
+| `server/controllers/partner/commissionController.js` | channel/MAC own-account commission summary, finalized history, and payment history (read-only) |
 | `server/controllers/partner/requestController.js` | bandwidth requests (list/create/edit) |
 | `server/controllers/partner/invoiceController.js` | payments list + invoice |
 | `server/controllers/partner/settingsController.js` | password, avatar upload, avatar serve |
 | `server/routes/partnerRoutes.js` | mounts everything under `/api/partner` |
 | `server/routes/index.js` (edited) | adds `router.use('/partner', …)` |
 | `server/index.js` (edited) | host-based static fallback + `/uploads` static |
+
+Partner API access is category-scoped after `requirePartner` loads the authenticated reseller:
+
+- All active types can log in and change their password/profile image.
+- Distribution partners use bandwidth billing, requests, payments, and invoices.
+- Channel and MAC partners use commission/profit-share summary, finalized commission history,
+  and commission payment history. These endpoints use the reseller ID from the authenticated
+  session and do not accept a client-supplied reseller ID.
+- Channel/MAC accounts get 403 from distribution-only billing/request routes; distribution
+  accounts get 403 from commission routes.
 
 Frontend (partner docroot `/home/officemgt/partner.speednetkhulna.com`):
 
@@ -49,6 +62,7 @@ Frontend (partner docroot `/home/officemgt/partner.speednetkhulna.com`):
 | `client-partner/dist/assets/*` | `assets/` |
 | `ops/proxy.php` | `proxy.php` |
 | `ops/partner_spa.htaccess` | `.htaccess` |
+| `client-partner/package.json` | standalone Vite build manifest for the Partner SPA |
 
 The old PHP files were moved to `/home/officemgt/partner.speednetkhulna.com/_old_php/` (kept as
 reference; safe to delete once parity is confirmed in production).
@@ -134,8 +148,9 @@ process (dev loads a different secret). The exact script is in `secrets/PARTNER_
 - office startup (`reseller/dbSetup.js`) DROPs `resellers.previous_month_due` /
   `current_projected_bill`. The partner code never uses them (computes via `fn_reseller_previous_due`
   + `monthly_bills`), so it's safe whether or not those columns exist.
-- **Channel vs distribution partners:** the portal currently shows the bandwidth/distribution billing
-  model only; channel-partner commission data is not surfaced yet.
+- **Channel vs distribution partners:** active accounts for all partner types can log in. Channel/MAC
+  commission views are read-only; channel-user management and commission/payment modifications are
+  still handled in the office app.
 
 ---
 

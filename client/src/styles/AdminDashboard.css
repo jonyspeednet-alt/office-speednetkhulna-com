@@ -15,6 +15,9 @@
   --dash-warn: var(--warn);
   --dash-danger: var(--danger);
   --dash-radius: var(--r-xl);
+  /* keep in sync with Sidebar.css :root */
+  --side-width: 265px;
+  --side-collapsed-width: 72px;
 }
 
 * {
@@ -37,15 +40,16 @@ body {
 .main-content.admin-dashboard-page {
   flex: 1;
   min-width: 0;
-  margin-left: 280px;
-  width: calc(100% - 280px);
+  margin-left: var(--side-width, 265px);
+  width: calc(100% - var(--side-width, 265px));
   min-height: 100vh;
   padding: 0;
 }
 
-.sidebar.collapsed+.main-content.admin-dashboard-page {
-  margin-left: 85px;
-  width: calc(100% - 85px);
+.sidebar.collapsed+.main-content.admin-dashboard-page,
+.admin-wrapper.is-collapsed .main-content.admin-dashboard-page {
+  margin-left: var(--side-collapsed-width, 72px);
+  width: calc(100% - var(--side-collapsed-width, 72px));
 }
 
 @media (max-width: 991.98px) {

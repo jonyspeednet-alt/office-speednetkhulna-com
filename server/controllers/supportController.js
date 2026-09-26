@@ -1,12 +1,46 @@
 const pool = require('../utilities/db');
 const { success, fail, notFound, serverError } = require('../utilities/apiResponse');
+const { isFieldTechnician, blockFieldTechnician } = require('../middleware/technicianScope');
 const { syncConfiguredDevices } = require('../services/mikrotikSupportService');
 const { normalizeOfficeName, ALLOWED_OFFICE_NAMES } = require('../constants/branches');
 
 const allowedStatuses = new Set(['new','assigned','in_progress','waiting_customer','waiting_vendor','resolved','verification_pending','closed','reopened','cancelled']);
+const ALLOWED_CONNECTION_TYPES = ['Fiber', 'CAT', 'Conseal', 'Wireless', 'Cat6', 'Other'];
+const ALLOWED_CONSEAL_SUBTYPES = ['Fiber Conseal', 'CAT Conseal'];
+// SLA: priority → resolution hours (createTicket sets due_at = NOW() + interval)
+const TICKET_SLA_HOURS = { critical: 4, high: 8, medium: 24, low: 72 };
 const TERMINAL_STATUSES = new Set(['closed','resolved','cancelled']);
 // escape % _ \ for ILIKE: parameter is still parameterized but wildcards inside value must be neutralized
 const escapeLike = (s) => String(s).replace(/([%_\\])/g, '\\$1');
+
+// BD mobile validation (E.164 local): 01[3-9] + 8 digits (11 digits total)
+const BD_MOBILE_RE = /^01[3-9]\d{8}$/;
+const isValidBdMobile = (v) => BD_MOBILE_RE.test(String(v || '').trim());
+
+// SMS cost-bomb guard: per-user 10/hour + 50/day (in-memory, single-instance)
+const smsHourStamps = new Map(); // userId -> number[] (epoch ms)
+const smsDayCounts = new Map(); // userId -> { day: 'YYYY-MM-DD', count: number }
+const SMS_HOURLY_LIMIT = 10;
+const SMS_DAILY_LIMIT = 50;
+const checkSmsRateLimit = (userId) => {
+  const key = String(userId || 'anon');
+  const now = Date.now();
+  const hourAgo = now - 60 * 60 * 1000;
+  const arr = (smsHourStamps.get(key) || []).filter((t) => t > hourAgo);
+  if (arr.length >= SMS_HOURLY_LIMIT) {
+    return { allowed: false, message: 'SMS rate limit exceeded (10/hour). Try again later.' };
+  }
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
+  const dayEntry = smsDayCounts.get(key);
+  const dayCount = dayEntry && dayEntry.day === today ? dayEntry.count : 0;
+  if (dayCount >= SMS_DAILY_LIMIT) {
+    return { allowed: false, message: 'Daily SMS limit exceeded (50/day). Try again tomorrow.' };
+  }
+  arr.push(now);
+  smsHourStamps.set(key, arr);
+  smsDayCounts.set(key, { day: today, count: dayCount + 1 });
+  return { allowed: true };
+};
 const STATUS_TRANSITIONS = {
   new: ['assigned','in_progress','waiting_customer','waiting_vendor','resolved','closed','cancelled'],
   assigned: ['in_progress','waiting_customer','waiting_vendor','resolved','closed','cancelled'],
@@ -20,31 +54,23 @@ const STATUS_TRANSITIONS = {
   cancelled: ['reopened']
 };
 
-// Standard ticket number: SUP-YYYYMMDD-XXXX where XXXX is zero-padded daily sequence (0001, 0002 ...)
-// Uses support_ticket_counters table for atomic per-day increment, timezone Asia/Dhaka
-const generateTicketNo = async (client) => {
-  const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' }); // YYYY-MM-DD
-  const datePart = todayStr.replace(/-/g, '');
-  const res = await client.query(
-    `INSERT INTO support_ticket_counters (date, last_seq)
-     VALUES ($1::date, 1)
-     ON CONFLICT (date) DO UPDATE SET last_seq = support_ticket_counters.last_seq + 1, updated_at = NOW()
-     RETURNING last_seq`,
-    [todayStr]
-  );
-  const seq = res.rows[0].last_seq;
-  return `SUP-${datePart}-${String(seq).padStart(4, '0')}`;
-};
+// Simple globally increasing ticket number derived from the existing BIGSERIAL ID.
+// Example: TKT-123. Existing ticket numbers remain unchanged.
+const generateTicketNo = (ticketId) => `TKT-${ticketId}`;
 
 const searchCustomers = async (req, res) => {
   try {
     const q = String(req.query.q || '').trim();
     if (q.length < 2) return success(res, []);
     const safe = escapeLike(q);
-    const rows = await pool.query(`SELECT id, router_id, pppoe_username, package_profile, service, remote_address, disabled, is_online, comment_raw,
+    // Field technicians: scope customer search to customers with tickets assigned to them
+    const techScoped = isFieldTechnician(req.user);
+    const techId = techScoped ? Number(req.user.id) : null;
+    const rows = await pool.query(`SELECT id, router_id, pppoe_username, package_profile, service, remote_address, disabled, is_online, comment_raw, vlan_id, vlan_name, session_service,
       COALESCE(manual_phone, phone) AS phone, alternate_phones, COALESCE(manual_address, address) AS address, parse_status, last_synced_at
-      FROM network_customers WHERE pppoe_username ILIKE $1 ESCAPE '\\' OR COALESCE(manual_phone, phone, '') ILIKE $1 ESCAPE '\\' OR comment_raw ILIKE $1 ESCAPE '\\'
-      ORDER BY is_online DESC, disabled ASC, pppoe_username ASC LIMIT 30`, [`%${safe}%`]);
+      FROM network_customers nc WHERE (pppoe_username ILIKE $1 ESCAPE '\\' OR COALESCE(manual_phone, phone, '') ILIKE $1 ESCAPE '\\' OR comment_raw ILIKE $1 ESCAPE '\\')
+      ${techScoped ? 'AND EXISTS (SELECT 1 FROM support_tickets t WHERE t.customer_id = nc.id AND t.assigned_to = $2)' : ''}
+      ORDER BY is_online DESC, disabled ASC, pppoe_username ASC LIMIT 30`, techScoped ? [`%${safe}%`, techId] : [`%${safe}%`]);
     return success(res, rows.rows);
   } catch (error) { return serverError(res, error); }
 };
@@ -104,7 +130,22 @@ const listTickets = async (req, res) => {
       where.push(`t.priority = $${params.length}`);
     }
 
-    if (myUserId && /^\d+$/.test(myUserId)) {
+    // Mobile "my tickets": forced server-side scope to the logged-in user.
+    // Takes precedence over myUserId/assignee/creator so a scoped client
+    // cannot escape its own assignment by passing someone else's id.
+    // Field technicians: force assigned_to = self (query override, not 403)
+    const techOnly = isFieldTechnician(req.user) && req.user?.id;
+    if (techOnly) {
+      params.push(Number(req.user.id));
+      where.push(`t.assigned_to = $${params.length}`);
+    }
+    const mineOnly = !techOnly && (req.query.mine === 'true' || req.query.mine === '1') && req.user?.id;
+    if (techOnly) {
+      // already scoped above — ignore myUserId/assignee/creator overrides
+    } else if (mineOnly) {
+      params.push(Number(req.user.id));
+      where.push(`t.assigned_to = $${params.length}`);
+    } else if (myUserId && /^\d+$/.test(myUserId)) {
       params.push(Number(myUserId));
       where.push(`(t.assigned_to = $${params.length} OR t.created_by = $${params.length})`);
     } else {
@@ -213,7 +254,7 @@ const getDashboard = async (req, res) => {
       pool.query(`SELECT COUNT(*)::int AS overdue FROM support_tickets ${dashboardWhere ? dashboardWhere + ' AND' : 'WHERE'} due_at < NOW() AND status NOT IN ('closed','cancelled')`, params),
       pool.query(`SELECT COALESCE(ROUND(AVG(EXTRACT(EPOCH FROM (first_response_at - created_at))))::int, 0) AS seconds FROM support_tickets ${dashboardWhere ? dashboardWhere + ' AND' : 'WHERE'} first_response_at IS NOT NULL`, params),
       pool.query(`SELECT id, name, name_bn, default_priority FROM support_categories WHERE is_active=TRUE ORDER BY sort_order, name`),
-      pool.query(`SELECT id, full_name, phone FROM users WHERE LOWER(status)='active' AND LOWER(department) LIKE '%network%operation%' AND designation ~* 'tec.*(ician|itian|nician)' ORDER BY full_name`)
+      pool.query(`SELECT id, full_name, phone, profile_pic FROM users WHERE LOWER(status)='active' AND LOWER(department) LIKE '%network%operation%' AND designation ~* 'tec.*(ician|itian|nician)' ORDER BY full_name`)
     ]);
 
     const statusCounts = Object.fromEntries(counts.rows.map((r) => [r.status, r.count]));
@@ -233,61 +274,117 @@ const createTicket = async (req, res) => {
   try {
     const ALLOWED_SOURCES = new Set(['phone','email','walk_in','facebook','other']);
     const ALLOWED_PRIORITIES = new Set(['critical','high','medium','low']);
-    const ALLOWED_CONN = new Set(['Fiber','CAT','Console','Wireless','Cat6','Other']);
-    let { customer_id, category_id, subject, description, source = 'phone', priority = 'medium', office_name = 'Corporate Office', connection_type = 'Fiber', send_sms = false, complaint_no = null, zone = null } = req.body || {};
+    let { customer_id, category_id, subject, description, source = 'phone', priority = 'medium', office_name = 'Corporate Office', connection_type = 'Fiber', connection_subtype = null, send_sms = false, complaint_no = null, zone = null, technician_ids = [] } = req.body || {};
     source = String(source).trim().toLowerCase();
     priority = String(priority).trim().toLowerCase();
     connection_type = String(connection_type).trim();
     if (!ALLOWED_SOURCES.has(source)) return fail(res, 'Invalid source', 400);
     if (!ALLOWED_PRIORITIES.has(priority)) return fail(res, 'Invalid priority', 400);
-    if (!ALLOWED_CONN.has(connection_type)) connection_type = 'Fiber';
-    const normalizedOffice = normalizeOfficeName(office_name);
+    if (!ALLOWED_CONNECTION_TYPES.includes(connection_type)) return fail(res, 'Invalid connection type.', 400);
+    const cleanSubtype = (connection_subtype === undefined || connection_subtype === null || String(connection_subtype).trim() === '') ? null : String(connection_subtype).trim();
+    if (connection_type === 'Conseal') {
+      if (!cleanSubtype) return fail(res, 'Conseal subtype is required (Fiber Conseal / CAT Conseal)', 400);
+      if (!ALLOWED_CONSEAL_SUBTYPES.includes(cleanSubtype)) return fail(res, 'Invalid Conseal subtype (Fiber Conseal / CAT Conseal)', 400);
+    } else if (cleanSubtype) {
+      return fail(res, 'connection_subtype only allowed with Conseal', 400);
+    }
+    // Raw blank check BEFORE normalize (normalizeOfficeName('') → 'Corporate Office' would mask it)
+    const officeRaw = office_name === undefined || office_name === null ? '' : String(office_name);
+    if (!officeRaw.trim()) return fail(res, 'Office/branch is required', 400);
+    const normalizedOffice = normalizeOfficeName(officeRaw.trim());
     if (!ALLOWED_OFFICE_NAMES.has(normalizedOffice)) {
       return fail(res, 'Invalid Office / Branch.', 400);
     }
-    if (!String(subject || '').trim()) return fail(res, 'Subject is required.');
-    if (String(subject).trim().length > 200) return fail(res, 'Subject must be <= 200 chars.', 400);
+    // CONTRACT: frontend does not send `subject` — optional, auto-generated if missing/blank.
+    const rawSubject = subject !== undefined && subject !== null ? String(subject).trim() : '';
+    if (rawSubject.length > 200) return fail(res, 'Subject must be <= 200 chars.', 400);
     if (String(description || '').trim().length > 2000) return fail(res, 'Description must be <= 2000 chars.', 400);
-    if (!customer_id) return fail(res, 'Please select a MikroTik customer.');
-    if (!normalizedOffice) return fail(res, 'Please select Office / Branch.');
-    if (category_id) {
-      const cat = await client.query('SELECT id FROM support_categories WHERE id=$1 AND is_active=TRUE', [Number(category_id)]);
-      if (!cat.rowCount) return fail(res, 'Invalid category.', 400);
+    const cleanComplaintNo = (complaint_no === undefined || complaint_no === null || String(complaint_no).trim() === '') ? null : String(complaint_no).trim();
+    if (cleanComplaintNo && cleanComplaintNo.length > 50) return fail(res, 'Complaint number must be <= 50 chars.', 400);
+    if (customer_id === undefined || customer_id === null || String(customer_id).trim() === '') return fail(res, 'Please select a MikroTik customer.');
+    const customerIdNum = Number(customer_id);
+    if (!Number.isInteger(customerIdNum)) return fail(res, 'Invalid customer.', 400);
+    if (!Array.isArray(technician_ids) || technician_ids.length > 10) return fail(res, 'Select up to 10 technicians.', 400);
+    const technicianIds = [...new Set(technician_ids.map(Number))].filter(Number.isInteger).filter(id => id > 0);
+    if (technicianIds.length !== technician_ids.length) return fail(res, 'Invalid technician selection.', 400);
+    if (technicianIds.length) {
+      const validTechs = await client.query(`SELECT id FROM users WHERE id = ANY($1::int[]) AND LOWER(status)='active'`, [technicianIds]);
+      if (validTechs.rowCount !== technicianIds.length) return fail(res, 'One or more technicians are inactive or unavailable.', 400);
     }
-    const customer = await client.query(`SELECT id, router_id, pppoe_username, package_profile, remote_address, disabled, is_online, comment_raw, COALESCE(manual_phone,phone) AS phone, COALESCE(manual_address,address) AS address, last_synced_at FROM network_customers WHERE id=$1`, [customer_id]);
+    // category_id: NaN/non-integer → 400 (never 500 from PG int cast)
+    const cleanCategoryId = (category_id === undefined || category_id === null || String(category_id).trim() === '') ? null : Number(category_id);
+    if (cleanCategoryId !== null && !Number.isInteger(cleanCategoryId)) return fail(res, 'Invalid category.', 400);
+    // Auto-subject fallback category name: lookup display name, default 'General'.
+    let autoCategoryName = 'General';
+    if (cleanCategoryId !== null) {
+      const cat = await client.query('SELECT id, COALESCE(NULLIF(TRIM(name_bn), \'\'), name) AS display_name FROM support_categories WHERE id=$1 AND is_active=TRUE', [cleanCategoryId]);
+      if (!cat.rowCount) return fail(res, 'Invalid category.', 400);
+      if (String(cat.rows[0].display_name || '').trim()) autoCategoryName = String(cat.rows[0].display_name).trim();
+    }
+    const customer = await client.query(`SELECT id, router_id, pppoe_username, package_profile, remote_address, disabled, is_online, comment_raw, vlan_id, vlan_name, session_service, COALESCE(manual_phone,phone) AS phone, COALESCE(manual_address,address) AS address, last_synced_at FROM network_customers WHERE id=$1`, [customerIdNum]);
     if (!customer.rowCount) return fail(res, 'Customer not found.', 404);
 
     await client.query('BEGIN');
-    const ticketNo = await generateTicketNo(client);
+    // Auto-generate subject when missing/blank: "{CategoryName} - {pppoe_username}".
+    // Guarantees DB `support_tickets.subject NOT NULL` — no schema change needed.
+    let finalSubject = rawSubject;
+    if (!finalSubject) {
+      const uname = String(customer.rows[0]?.pppoe_username || '').trim() || 'Customer';
+      finalSubject = `${autoCategoryName} - ${uname}`.trim().substring(0, 200);
+    }
+    const slaHours = TICKET_SLA_HOURS[priority] || 24;
     const created = await client.query(`INSERT INTO support_tickets 
-      (ticket_no, customer_id, customer_snapshot, category_id, subject, description, source, priority, office_name, connection_type, complaint_no, zone, created_by, updated_by)
-      VALUES ($1,$2,$3::jsonb,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13) RETURNING *`, 
-      [ticketNo, customer_id, JSON.stringify(customer.rows[0]), category_id || null, String(subject).trim(), String(description || '').trim() || null, source, priority, normalizedOffice, connection_type, String(complaint_no || '').trim() || null, String(zone || normalizedOffice).trim() || null, req.user?.id || null]);
+      (ticket_no, customer_id, customer_snapshot, category_id, subject, description, source, priority, office_name, connection_type, connection_subtype, complaint_no, zone, created_by, updated_by, due_at, assigned_to, additional_technician_ids)
+      VALUES ('PENDING',$1,$2::jsonb,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13, NOW() + ($14::int * INTERVAL '1 hour'),$15,$16::jsonb) RETURNING *`,
+      [customerIdNum, JSON.stringify(customer.rows[0]), cleanCategoryId, finalSubject, String(description || '').trim() || null, source, priority, normalizedOffice, connection_type, cleanSubtype, cleanComplaintNo, String(zone || normalizedOffice).trim() || null, req.user?.id || null, slaHours, technicianIds[0] || null, JSON.stringify(technicianIds.slice(1))]);
+    const ticketNo = generateTicketNo(created.rows[0].id);
+    const numbered = await client.query('UPDATE support_tickets SET ticket_no=$1 WHERE id=$2 RETURNING *', [ticketNo, created.rows[0].id]);
     
     await client.query(`INSERT INTO support_ticket_events (ticket_id,event_type,message,new_status,created_by) VALUES ($1,'created',$2,'new',$3)`, [created.rows[0].id, 'Ticket created', req.user?.id || null]);
+    if (technicianIds.length) await client.query(`INSERT INTO support_ticket_events (ticket_id,event_type,message,created_by) VALUES ($1,'assigned',$2,$3)`, [created.rows[0].id, `Assigned team: ${(await client.query('SELECT full_name FROM users WHERE id = ANY($1::int[]) ORDER BY array_position($1::int[], id)', [technicianIds])).rows.map(x => x.full_name).join(', ')}`, req.user?.id || null]);
     if (String(description || '').trim()) {
-      await client.query(`INSERT INTO support_ticket_comments (ticket_id, customer_id, comment, created_by) VALUES ($1,$2,$3,$4)`, [created.rows[0].id, customer_id, String(description).trim(), req.user?.id || null]);
+      await client.query(`INSERT INTO support_ticket_comments (ticket_id, customer_id, comment, created_by) VALUES ($1,$2,$3,$4)`, [created.rows[0].id, customerIdNum, String(description).trim(), req.user?.id || null]);
     }
     
     await client.query('COMMIT');
 
-    if (send_sms && customer.rows[0].phone) {
-      (async () => {
-        try {
-          const { sendSms, logSms } = require('../utilities/smsService');
-          const r = await sendSms({ msisdn: customer.rows[0].phone, sms: `Your support ticket ${created.rows[0].ticket_no} created. SpeedNet will contact you soon.` });
-          await logSms({ recipient_phone: customer.rows[0].phone, message_body: `Ticket ${created.rows[0].ticket_no} created`, status: (r.success ? 'Sent' : `Failed: ${r.data?.error_message || r.error}`).substring(0,50), sent_by: req.user?.id || null });
-        } catch (e) { console.error('[SMS create] failed:', e.message); }
-      })();
+    // Create-path SMS (non-blocking): rate-limit guard + sms_logs via logSms; invalid/rate-limited → sms_skipped flag
+    let smsSkipped = false;
+    if (send_sms) {
+      const destPhone = String(customer.rows[0].phone || '').trim();
+      if (!destPhone || !isValidBdMobile(destPhone)) {
+        smsSkipped = true;
+        if (destPhone) console.warn('[SMS create] skipped: invalid BD mobile format');
+      } else {
+        const rl = checkSmsRateLimit(req.user?.id);
+        if (!rl.allowed) {
+          smsSkipped = true;
+          console.warn('[SMS create] skipped:', rl.message);
+          (async () => {
+            try {
+              const { logSms } = require('../utilities/smsService');
+              await logSms({ recipient_phone: destPhone, message_body: `Ticket ${ticketNo} created`, status: 'Skipped: rate limited', sent_by: req.user?.id || null });
+            } catch (e) { console.error('[SMS create] log failed:', e.message); }
+          })();
+        } else {
+          (async () => {
+            try {
+              const { sendSms, logSms } = require('../utilities/smsService');
+              const r = await sendSms({ msisdn: destPhone, sms: `Your support ticket ${ticketNo} created. SpeedNet will contact you soon.` });
+              await logSms({ recipient_phone: destPhone, message_body: `Ticket ${ticketNo} created`, status: (r.success ? 'Sent' : `Failed: ${r.data?.error_message || r.error}`).substring(0,50), sent_by: req.user?.id || null });
+            } catch (e) { console.error('[SMS create] failed:', e.message); }
+          })();
+        }
+      }
     }
 
-    return success(res, created.rows[0], 201);
+    return success(res, smsSkipped ? { ...numbered.rows[0], sms_skipped: true } : numbered.rows[0], 201);
   } catch (error) { try { await client.query('ROLLBACK'); } catch {} return serverError(res, error); } finally { client.release(); }
 };
 
 const getTicket = async (req, res) => {
   try {
-    const ticket = await pool.query(`SELECT t.*, c.pppoe_username, c.package_profile, COALESCE(c.manual_phone,c.phone) AS phone, COALESCE(c.manual_address,c.address) AS address, cat.name_bn AS category_name 
+    const ticket = await pool.query(`SELECT t.*, c.pppoe_username, c.package_profile, c.vlan_id, c.vlan_name, c.session_service, COALESCE(c.manual_phone,c.phone) AS phone, COALESCE(c.manual_address,c.address) AS address, cat.name_bn AS category_name 
       FROM support_tickets t 
       LEFT JOIN network_customers c ON c.id=t.customer_id 
       LEFT JOIN support_categories cat ON cat.id=t.category_id 
@@ -296,22 +393,26 @@ const getTicket = async (req, res) => {
     
     const events = await pool.query(`SELECT e.*, COALESCE(u.full_name,'') AS actor_name FROM support_ticket_events e LEFT JOIN users u ON u.id=e.created_by WHERE e.ticket_id=$1 ORDER BY e.created_at ASC`, [req.params.id]);
     const verification = await pool.query(`SELECT * FROM support_verifications WHERE ticket_id=$1`, [req.params.id]);
+    const attachments = await pool.query(
+      `SELECT a.*, u.full_name AS uploaded_by_name FROM ticket_attachments a LEFT JOIN users u ON u.id=a.uploaded_by WHERE a.ticket_id=$1 ORDER BY a.created_at ASC`,
+      [req.params.id]
+    );
 
-    return success(res, { ticket: ticket.rows[0], events: events.rows, verification: verification.rows[0] || null });
+    return success(res, { ticket: ticket.rows[0], events: events.rows, verification: verification.rows[0] || null, attachments: attachments.rows });
   } catch (error) { return serverError(res, error); }
 };
 
 const updateTicket = async (req, res) => {
   const client = await pool.connect();
   try {
-    let { status, assigned_to, note, resolution_note, priority, category_id, complain_phone, description, send_sms, subject, complaint_no } = req.body || {};
+    let { status, assigned_to, additional_technician_ids, note, resolution_note, priority, category_id, complain_phone, description, send_sms, subject, complaint_no } = req.body || {};
     if (status && !allowedStatuses.has(status)) return fail(res, 'Invalid ticket status');
     if (priority && !['critical','high','medium','low'].includes(priority)) return fail(res, 'Invalid priority');
     if (subject !== undefined && subject !== null && String(subject).trim().length > 200) return fail(res, 'Subject must be <= 200 chars.', 400);
     if (description !== undefined && description !== null && String(description).trim().length > 2000) return fail(res, 'Description must be <= 2000 chars.', 400);
     if (complaint_no !== undefined && complaint_no !== null && String(complaint_no).trim().length > 50) return fail(res, 'Complaint number must be <= 50 chars.', 400);
     if (req.body.office_name && !ALLOWED_OFFICE_NAMES.has(normalizeOfficeName(req.body.office_name))) return fail(res, 'Invalid Office / Branch.', 400);
-    if (req.body.connection_type && !['Fiber','CAT','Console','Wireless','Cat6','Other'].includes(String(req.body.connection_type).trim())) return fail(res, 'Invalid connection type.', 400);
+    if (req.body.connection_type && !ALLOWED_CONNECTION_TYPES.includes(String(req.body.connection_type).trim())) return fail(res, 'Invalid connection type.', 400);
     if (category_id) {
       const catChk = await pool.query('SELECT id FROM support_categories WHERE id=$1 AND is_active=TRUE', [Number(category_id)]);
       if (!catChk.rowCount) return fail(res, 'Invalid category.', 400);
@@ -338,6 +439,14 @@ const updateTicket = async (req, res) => {
     if (assignFailed) {
       return fail(res, `Technician "${assigned_to}" not found or inactive.`);
     }
+    let additionalTechnicianIds = null;
+    if (additional_technician_ids !== undefined) {
+      if (!Array.isArray(additional_technician_ids) || additional_technician_ids.length > 9) return fail(res, 'Additional technicians must be a list of up to 9 users.', 400);
+      additionalTechnicianIds = [...new Set(additional_technician_ids.map(Number))].filter(Number.isInteger).filter(id => id > 0);
+      if (additionalTechnicianIds.length !== additional_technician_ids.length) return fail(res, 'Invalid additional technician.', 400);
+      const valid = await client.query(`SELECT id FROM users WHERE id = ANY($1::int[]) AND LOWER(status)='active'`, [additionalTechnicianIds]);
+      if (valid.rowCount !== additionalTechnicianIds.length) return fail(res, 'One or more additional technicians are inactive or unavailable.', 400);
+    }
 
     await client.query('BEGIN');
     const existing = await client.query('SELECT * FROM support_tickets WHERE id=$1 FOR UPDATE', [req.params.id]);
@@ -345,13 +454,44 @@ const updateTicket = async (req, res) => {
       await client.query('ROLLBACK');
       return notFound(res, 'Ticket not found.');
     }
-    const row = existing.rows[0]; 
+    const row = existing.rows[0];
     let newStatus = status || row.status;
     const isReassigned = assignedUserId !== null && assignedUserId !== row.assigned_to;
     const isUnassignAttempt = req.body.assigned_to === '';
 
+    // Field technicians work their own tickets only: no re-assign/unassign.
+    // (Route-level requireOwnTicket already guarantees the ticket is theirs.)
+    if (isFieldTechnician(req.user) && (isReassigned || isUnassignAttempt)) {
+      await client.query('ROLLBACK');
+      return fail(res, 'Field technicians cannot re-assign tickets', 403);
+    }
+
+    // --- Manual customer contact override (pending/processing only; terminal guard below blocks solved/closed) ---
+    const rawManualPhone = req.body.manual_phone;
+    const rawManualAddress = req.body.manual_address;
+    const wantManualPhone = rawManualPhone !== undefined && rawManualPhone !== null;
+    const wantManualAddress = rawManualAddress !== undefined && rawManualAddress !== null;
+    let cleanManualPhone = null, cleanManualAddress = null;
+    if (wantManualPhone) {
+      const v = String(rawManualPhone).trim();
+      if (v !== '' && !isValidBdMobile(v)) {
+        await client.query('ROLLBACK');
+        return fail(res, 'Invalid mobile number. Use 11-digit BD format (01XXXXXXXXX).', 400);
+      }
+      cleanManualPhone = v === '' ? null : v;
+    }
+    if (wantManualAddress) {
+      const v = String(rawManualAddress).trim();
+      if (v.length > 500) {
+        await client.query('ROLLBACK');
+        return fail(res, 'Address must be <= 500 chars.', 400);
+      }
+      cleanManualAddress = v === '' ? null : v;
+    }
+
     // --- Terminal guard: closed/cancelled cannot be edited without reopen; resolved->closed allowed ---
-    const hasEditFields = !!(priority || category_id || (description && String(description).trim() !== String(row.description||'').trim()) || req.body.office_name || req.body.connection_type || req.body.complaint_no || req.body.subject || resolution_note);
+    // Note: blank/missing subject counts as "no touch" (COALESCE keeps old value) — not an edit.
+    const hasEditFields = !!(priority || category_id || (description && String(description).trim() !== String(row.description||'').trim()) || req.body.office_name || req.body.connection_type || req.body.connection_subtype || req.body.complaint_no || (subject !== undefined && subject !== null && String(subject).trim() !== '') || resolution_note || wantManualPhone || wantManualAddress);
     if (TERMINAL_STATUSES.has(row.status)) {
       const isResolvedToClosed = row.status === 'resolved' && newStatus === 'closed';
       if (newStatus !== row.status && newStatus !== 'reopened' && !isResolvedToClosed) {
@@ -390,16 +530,38 @@ const updateTicket = async (req, res) => {
     const isUnassign = isUnassignAttempt;
     const normalizedOffice = req.body.office_name ? normalizeOfficeName(req.body.office_name) : null;
     const connType = req.body.connection_type ? String(req.body.connection_type).trim() : null;
+    const rawSubtype = req.body.connection_subtype;
+    const connSubtype = (rawSubtype === undefined || rawSubtype === null || String(rawSubtype).trim() === '') ? null : String(rawSubtype).trim();
+    const effectiveType = connType || row.connection_type;
+    let clearSubtype = false;
+    if (effectiveType === 'Conseal') {
+      const effectiveSubtype = connSubtype || row.connection_subtype;
+      if (connSubtype && !ALLOWED_CONSEAL_SUBTYPES.includes(connSubtype)) {
+        await client.query('ROLLBACK');
+        return fail(res, 'Invalid Conseal subtype (Fiber Conseal / CAT Conseal)', 400);
+      }
+      if (!effectiveSubtype) {
+        await client.query('ROLLBACK');
+        return fail(res, 'Conseal subtype is required (Fiber Conseal / CAT Conseal)', 400);
+      }
+    } else {
+      if (connSubtype) {
+        await client.query('ROLLBACK');
+        return fail(res, 'connection_subtype only allowed with Conseal', 400);
+      }
+      // Switching away from Conseal → clear stale subtype
+      if (connType && row.connection_subtype) clearSubtype = true;
+    }
     const cleanSubject = subject !== undefined && String(subject).trim() !== '' ? String(subject).trim() : null;
     const cleanComplaintNo = complaint_no !== undefined && String(complaint_no).trim() !== '' ? String(complaint_no).trim() : null;
-
     const shouldIncrementReopen = newStatus === 'reopened' && row.status !== 'reopened';
     const updated = await client.query(`WITH p AS (
       SELECT $1::int AS id, $2::varchar(30) AS status, $3::int AS assigned_to, $9::boolean AS is_unassign,
              $4::varchar(20) AS priority, $5::int AS category_id,
              $6::text AS description, $7::text AS resolution_note, $8::int AS user_id,
              $10::varchar(100) AS office_name, $11::varchar(30) AS connection_type, $12::boolean AS inc_reopen,
-             $13::varchar(200) AS subject, $14::varchar(50) AS complaint_no
+             $13::varchar(200) AS subject, $14::varchar(50) AS complaint_no,
+             $15::varchar(30) AS connection_subtype, $16::boolean AS clear_subtype, $17::jsonb AS additional_technician_ids
     )
     UPDATE support_tickets AS t SET 
       status=p.status, 
@@ -413,13 +575,29 @@ const updateTicket = async (req, res) => {
       office_name=COALESCE(p.office_name,t.office_name),
       zone=COALESCE(p.office_name,t.zone),
       connection_type=COALESCE(p.connection_type,t.connection_type),
+      connection_subtype=CASE WHEN p.clear_subtype THEN NULL ELSE COALESCE(p.connection_subtype,t.connection_subtype) END,
+      additional_technician_ids=COALESCE(p.additional_technician_ids,t.additional_technician_ids),
       first_response_at=CASE WHEN t.first_response_at IS NULL AND p.status <> 'new' THEN NOW() ELSE t.first_response_at END,
       resolved_at=CASE WHEN p.status='reopened' THEN NULL WHEN p.status IN ('resolved','closed') AND t.resolved_at IS NULL THEN NOW() ELSE t.resolved_at END,
       closed_at=CASE WHEN p.status='reopened' THEN NULL WHEN p.status='closed' AND t.closed_at IS NULL THEN NOW() ELSE t.closed_at END, 
       reopen_count=CASE WHEN p.inc_reopen THEN t.reopen_count + 1 ELSE t.reopen_count END,
       updated_by=p.user_id, 
       updated_at=NOW() FROM p WHERE t.id=p.id RETURNING t.*`, 
-      [cleanId, String(newStatus), cleanAssigned, priority || null, cleanCatId, description || null, resolution_note || null, cleanUserId, isUnassign, normalizedOffice, connType, shouldIncrementReopen, cleanSubject, cleanComplaintNo]);
+      [cleanId, String(newStatus), cleanAssigned, priority || null, cleanCatId, description || null, resolution_note || null, cleanUserId, isUnassign, normalizedOffice, connType, shouldIncrementReopen, cleanSubject, cleanComplaintNo, connSubtype, clearSubtype, additionalTechnicianIds === null ? null : JSON.stringify(additionalTechnicianIds)]);
+
+    // Apply manual contact override to customer + refresh ticket snapshot
+    if ((wantManualPhone || wantManualAddress) && row.customer_id) {
+      if (wantManualPhone) {
+        await client.query('UPDATE network_customers SET manual_phone=$1, updated_at=NOW() WHERE id=$2', [cleanManualPhone, row.customer_id]);
+      }
+      if (wantManualAddress) {
+        await client.query('UPDATE network_customers SET manual_address=$1, updated_at=NOW() WHERE id=$2', [cleanManualAddress, row.customer_id]);
+      }
+      const eff = await client.query('SELECT COALESCE(manual_phone,phone) AS phone, COALESCE(manual_address,address) AS address FROM network_customers WHERE id=$1', [row.customer_id]);
+      if (eff.rowCount) {
+        await client.query(`UPDATE support_tickets SET customer_snapshot = COALESCE(customer_snapshot,'{}'::jsonb) || jsonb_build_object('phone',$2::text,'address',$3::text) WHERE id=$1`, [cleanId, eff.rows[0].phone, eff.rows[0].address]);
+      }
+    }
 
     // Build field-level diff for audit trail
     const changes = {};
@@ -437,14 +615,44 @@ const updateTicket = async (req, res) => {
     if (resolution_note && resolution_note !== row.resolution_note) track('resolution_note', (row.resolution_note||'').substring(0,40), (resolution_note||'').substring(0,40));
     if (req.body.office_name && req.body.office_name !== row.office_name) track('office', row.office_name, req.body.office_name);
     if (req.body.connection_type && req.body.connection_type !== row.connection_type) track('connection_type', row.connection_type, req.body.connection_type);
+    if (clearSubtype && row.connection_subtype) changes['connection_subtype'] = { from: String(row.connection_subtype), to: '-' };
+    else if (connSubtype && connSubtype !== row.connection_subtype) track('connection_subtype', row.connection_subtype, connSubtype);
+    if (wantManualPhone) track('mobile', row.customer_snapshot?.phone, cleanManualPhone);
+    if (wantManualAddress) track('address', row.customer_snapshot?.address, cleanManualAddress);
 
     const hasChanges = Object.keys(changes).length > 0;
+    if (additionalTechnicianIds !== null) {
+      const before = Array.isArray(row.additional_technician_ids) ? row.additional_technician_ids.map(Number) : [];
+      const changed = before.length !== additionalTechnicianIds.length || before.some(id => !additionalTechnicianIds.includes(id));
+      if (changed) {
+        const names = await client.query(`SELECT full_name FROM users WHERE id = ANY($1::int[]) ORDER BY full_name`, [additionalTechnicianIds]);
+        await client.query(`INSERT INTO support_ticket_events (ticket_id,event_type,message,created_by) VALUES ($1,'team_updated',$2,$3)`, [cleanId, `Additional technicians: ${names.rows.map(x => x.full_name).join(', ') || 'None'}`, cleanUserId]);
+      }
+    }
     const shouldLog = newStatus !== row.status || note || isReassigned || hasChanges || resolution_note;
 
     if (shouldLog) {
       let eventType = 'note';
       let msg = note || '';
-      if (isReassigned) { eventType = row.assigned_to ? 'reassigned' : 'assigned'; msg = `${eventType === 'reassigned' ? 'Re-assigned' : 'Assigned'} technician: ${assigned_to} (was ${row.assigned_to ? `ID:${row.assigned_to}` : 'Unassigned'})`; }
+      if (isReassigned) {
+        eventType = row.assigned_to ? 'reassigned' : 'assigned';
+        // Resolve IDs to names so the timeline never leaks raw "ID:20" to users.
+        let _newName = String(assigned_to || '').trim();
+        let _oldName = '';
+        try {
+          if (assignedUserId) {
+            const _nt = await client.query('SELECT full_name FROM users WHERE id=$1', [assignedUserId]);
+            if (_nt.rowCount && _nt.rows[0].full_name) _newName = _nt.rows[0].full_name;
+          }
+          if (row.assigned_to) {
+            const _ot = await client.query('SELECT full_name FROM users WHERE id=$1', [row.assigned_to]);
+            if (_ot.rowCount && _ot.rows[0].full_name) _oldName = _ot.rows[0].full_name;
+          }
+        } catch {}
+        const _same = _oldName && _newName && _oldName.trim().toLowerCase() === _newName.trim().toLowerCase();
+        const _was = !row.assigned_to ? ' (was Unassigned)' : (_oldName && !_same ? ` (was ${_oldName})` : '');
+        msg = `${eventType === 'reassigned' ? 'Re-assigned' : 'Assigned'} technician: ${_newName || assigned_to}${_was}`;
+      }
       else if (newStatus !== row.status) { eventType = 'status_changed'; msg = `Status: ${row.status} → ${newStatus}`; if (note) msg += ` — ${note}`; if (resolution_note && newStatus === 'closed') msg += ` — Report: ${resolution_note.substring(0,80)}`; }
       else if (hasChanges) { eventType = 'edited'; const keys = Object.keys(changes); msg = keys.length === 1 && keys[0] === 'description' ? 'Edited description' : `Edited: ${keys.join(', ')}`; if (note) msg += ` — ${note}`; }
       else if (note) { eventType = 'note'; msg = note; }
@@ -464,13 +672,24 @@ const updateTicket = async (req, res) => {
           const customerPhone = updated.rows[0].customer_snapshot?.phone || row.customer_snapshot?.phone;
           const techPhoneRow = cleanAssigned ? await pool.query('SELECT phone FROM users WHERE id=$1', [cleanAssigned]) : null;
           const techPhone = techPhoneRow?.rows?.[0]?.phone;
-          if (isReassigned && techPhone) {
+          if (isReassigned && techPhone && isValidBdMobile(techPhone)) {
             const r = await sendSms({ msisdn: techPhone, sms: `New ticket assigned: ${row.ticket_no} - ${updated.rows[0].subject || ''}. Please check office portal.` });
             await logSms({ recipient_phone: techPhone, message_body: `Assigned ${row.ticket_no}`, status: (r.success ? 'Sent' : `Failed: ${r.data?.error_message || r.error}`).substring(0,50), sent_by: cleanUserId });
           }
-          if (customerPhone && (newStatus === 'closed' || newStatus === 'resolved')) {
+          if (customerPhone && isValidBdMobile(customerPhone) && (newStatus === 'closed' || newStatus === 'resolved')) {
             const r2 = await sendSms({ msisdn: customerPhone, sms: `Your support ticket ${row.ticket_no} is now ${newStatus}. SpeedNet - Thank you.` });
             await logSms({ recipient_phone: customerPhone, message_body: `Ticket ${row.ticket_no} ${newStatus}`, status: (r2.success ? 'Sent' : `Failed: ${r2.data?.error_message || r2.error}`).substring(0,50), sent_by: cleanUserId });
+          }
+          // FCM push to the assigned technician's app (non-blocking, fail-soft)
+          if (isReassigned && cleanAssigned) {
+            try {
+              const { sendPushToUser } = require('../utilities/pushService');
+              await sendPushToUser(cleanAssigned, {
+                title: 'New ticket assigned',
+                body: `${row.ticket_no} — ${updated.rows[0].subject || 'Support ticket'}`,
+                data: { type: 'ticket_assigned', ticketId: String(cleanId), ticket_no: row.ticket_no },
+              });
+            } catch (e) { console.error('[Push assign] failed:', e.message); }
           }
         } catch (e) { console.error('[SMS auto] failed:', e.message); }
       })();
@@ -482,6 +701,7 @@ const updateTicket = async (req, res) => {
 
 const deleteTicket = async (req, res) => {
   try {
+    if (blockFieldTechnician(req, res)) return;
     const id = parseInt(req.params.id, 10);
     if (isNaN(id)) return fail(res, 'Invalid ticket ID');
     const existing = await pool.query('SELECT id, ticket_no, status FROM support_tickets WHERE id=$1', [id]);
@@ -497,6 +717,7 @@ const deleteTicket = async (req, res) => {
 // --- Verification Call Handlers ---
 const saveVerificationCall = async (req, res) => {
   try {
+    if (blockFieldTechnician(req, res)) return;
     const { ticket_id, q1_technical, q2_media, q3_customercare, q4_payment, q5_service_satisfaction, q6_time_satisfaction, q7_technician_behavior, feedback_remarks } = req.body || {};
     if (!ticket_id) return fail(res, 'Ticket ID required');
     const ticketCheck = await pool.query('SELECT status FROM support_tickets WHERE id=$1', [ticket_id]);
@@ -524,6 +745,27 @@ const saveVerificationCall = async (req, res) => {
     );
 
     return success(res, result.rows[0]);
+  } catch (error) { return serverError(res, error); }
+};
+
+// --- Mobile device tokens (FCM push) ---
+const registerDeviceToken = async (req, res) => {
+  try {
+    const { fcm_token, platform } = req.body || {};
+    if (!fcm_token || !String(fcm_token).trim()) return fail(res, 'fcm_token is required', 400);
+    const pushSvc = require('../utilities/pushService');
+    await pushSvc.registerDeviceToken(req.user.id, fcm_token, platform);
+    return success(res, { message: 'Device registered', push_configured: pushSvc.isPushConfigured() });
+  } catch (error) { return serverError(res, error); }
+};
+
+const unregisterDeviceToken = async (req, res) => {
+  try {
+    const { fcm_token } = req.body || {};
+    if (!fcm_token || !String(fcm_token).trim()) return fail(res, 'fcm_token is required', 400);
+    // Scoped delete: a user can only remove their OWN token (prevents deleting others' tokens)
+    await pool.query('DELETE FROM device_tokens WHERE fcm_token=$1 AND user_id=$2', [String(fcm_token).trim(), Number(req.user.id)]);
+    return success(res, { message: 'Device unregistered' });
   } catch (error) { return serverError(res, error); }
 };
 
@@ -625,6 +867,59 @@ const listTicketComments = async (req, res) => {
   } catch (error) { return serverError(res, error); }
 };
 
+// Work photo attached from the technician mobile app (multer puts the file
+// on req.file; route-level requireOwnTicket scopes techs to their tickets).
+const addTicketAttachment = async (req, res) => {
+  try {
+    const ticketId = parseInt(req.params.id, 10);
+    if (isNaN(ticketId)) return fail(res, 'Invalid ticket ID');
+    if (!req.file) return fail(res, 'Photo file is required (field: photo)', 400);
+    const ticket = await pool.query('SELECT id FROM support_tickets WHERE id=$1', [ticketId]);
+    if (!ticket.rowCount) return notFound(res, 'Ticket not found');
+    const row = await pool.query(
+      `INSERT INTO ticket_attachments (ticket_id, file_name, file_path, file_size, mime_type, uploaded_by)
+       VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+      [ticketId, req.file.originalname || req.file.filename, `/uploads/ticket_attachments/${req.file.filename}`,
+       req.file.size || null, req.file.mimetype || null, req.user?.id || null]
+    );
+    await pool.query(
+      `INSERT INTO support_ticket_events (ticket_id, event_type, message, created_by) VALUES ($1,'note',$2,$3)`,
+      [ticketId, `Photo attached: ${req.file.originalname || req.file.filename}`, req.user?.id || null]
+    );
+    // Respond with the authenticated serve path (not the direct /uploads public path)
+    const served = { ...row.rows[0], file_path: `/api/support/tickets/${ticketId}/attachments/${req.file.filename}` };
+    return success(res, served, 201);
+  } catch (error) { return serverError(res, error); }
+};
+
+// Authenticated attachment serve (replaces direct-public /uploads/ticket_attachments).
+// Route-level requireOwnTicket scopes techs; filename strictly whitelisted.
+const ATTACHMENT_FILE_RE = /^ticket-\d+-\d+\.(jpg|png|webp|gif)$/;
+const getTicketAttachment = async (req, res) => {
+  try {
+    const ticketId = parseInt(req.params.id, 10);
+    if (isNaN(ticketId)) return fail(res, 'Invalid ticket ID', 400);
+    const file = String(req.params.file || '');
+    if (!ATTACHMENT_FILE_RE.test(file)) return fail(res, 'Invalid attachment filename', 400);
+    const att = await pool.query(
+      `SELECT file_path FROM ticket_attachments WHERE ticket_id=$1`, [ticketId]
+    );
+    const names = att.rows.map((r) => String(r.file_path || '').split('/').pop());
+    if (!names.includes(file)) return notFound(res, 'Attachment not found.');
+    const path = require('path');
+    const fs = require('fs');
+    const abs = path.join(__dirname, '..', 'uploads', 'ticket_attachments', file);
+    if (!fs.existsSync(abs)) return notFound(res, 'Attachment not found.');
+    const ext = file.split('.').pop().toLowerCase();
+    const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : ext === 'gif' ? 'image/gif' : 'image/jpeg';
+    res.set('Content-Type', mime);
+    res.set('Content-Disposition', 'inline');
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Cache-Control', 'private, no-cache, must-revalidate');
+    return res.sendFile(abs);
+  } catch (error) { return serverError(res, error); }
+};
+
 const listCustomerComments = async (req, res) => {
   try {
     const customerId = parseInt(req.params.customerId, 10);
@@ -639,7 +934,15 @@ const listCustomerComments = async (req, res) => {
     );
     // also include ticket-level history for the customer
     const tickets = await pool.query(
-      `SELECT id, ticket_no, status, subject, description, resolution_note, created_at, resolved_at, closed_at FROM support_tickets WHERE customer_id=$1 ORDER BY created_at DESC LIMIT 20`,
+      `SELECT t.id, t.ticket_no, t.status, t.subject, t.description, t.resolution_note,
+              t.priority, t.office_name, t.created_at, t.resolved_at, t.closed_at,
+              creator.full_name AS created_by_name, technician.full_name AS assigned_to_name,
+              category.name_bn AS category_name
+       FROM support_tickets t
+       LEFT JOIN users creator ON creator.id=t.created_by
+       LEFT JOIN users technician ON technician.id=t.assigned_to
+       LEFT JOIN support_categories category ON category.id=t.category_id
+       WHERE t.customer_id=$1 ORDER BY t.created_at ASC, t.id ASC LIMIT 20`,
       [customerId]
     );
     const events = await pool.query(
@@ -657,22 +960,87 @@ const sendSmsPortal = async (req, res) => {
   try {
     const { send_to, template_id, message_body } = req.body || {};
     if (!send_to || !message_body) return fail(res, 'Phone number and message are required');
+    const dest = String(send_to).trim();
+    if (!isValidBdMobile(dest)) return fail(res, 'Invalid BD mobile number. Use 01XXXXXXXXX format.', 400);
+    if (String(message_body).trim().length > 1000) return fail(res, 'Message body must be <= 1000 chars.', 400);
+    const rl = checkSmsRateLimit(req.user?.id);
+    if (!rl.allowed) return fail(res, rl.message, 429);
     const { sendSms, logSms } = require('../utilities/smsService');
-    const result = await sendSms({ msisdn: send_to, sms: message_body });
+    const result = await sendSms({ msisdn: dest, sms: String(message_body).trim() });
     const status = (result.success ? 'Sent' : `Failed: ${result.data?.error_message || result.error || 'Unknown'}`).substring(0, 50);
     const log = await pool.query(`INSERT INTO sms_logs (recipient_phone, message_body, status, sent_by)
-      VALUES ($1, $2, $3, $4) RETURNING *`, [send_to, message_body, status, req.user?.id || null]);
+      VALUES ($1, $2, $3, $4) RETURNING *`, [dest, String(message_body).trim(), status, req.user?.id || null]);
     if (!result.success) return fail(res, `SMS failed: ${result.data?.error_message || result.error || 'Unknown error'}`, 500);
     return success(res, { success: true, message: 'SMS Sent Successfully', log: log.rows[0], provider: result.data });
   } catch (error) { return serverError(res, error); }
 };
 
-const syncMikrotik = async (req, res) => { try { return success(res, await syncConfiguredDevices()); } catch (error) { return fail(res, error.message, 503); } };
-const getSyncRuns = async (req, res) => { try { const r=await pool.query(`SELECT router_id,status,records_seen,records_synced,error_message,started_at,completed_at FROM mikrotik_sync_runs ORDER BY id DESC LIMIT 30`); return success(res,r.rows); } catch(error) { return serverError(res,error); } };
+const syncMikrotik = async (req, res) => {
+  try {
+    const result = await syncConfiguredDevices();
+    // Partial shape (Agent A contract): { synced, failed }. All-fail keeps the
+    // old 503 behavior; partial success returns 200 with a warning.
+    if (result && typeof result === 'object' && !Array.isArray(result) && ('synced' in result || 'failed' in result)) {
+      const synced = Array.isArray(result.synced) ? result.synced : [];
+      const failed = Array.isArray(result.failed) ? result.failed : [];
+      if (failed.length && !synced.length) {
+        return fail(res, `MikroTik sync failed for all ${failed.length} router(s).`, 503, { failed });
+      }
+      if (failed.length) {
+        return success(res, { synced, failed, warning: `${failed.length} of ${synced.length + failed.length} router(s) failed to sync.` });
+      }
+      return success(res, result);
+    }
+    return success(res, result);
+  } catch (error) { return fail(res, error.message, 503); }
+};
+const getSyncRuns = async (req, res) => {
+  try {
+    const routerId = String(req.query.router_id || req.query.routerId || '').trim();
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limitRaw = parseInt(req.query.limit, 10) || 30;
+    const limit = Math.min(200, Math.max(1, limitRaw));
+    const offset = (page - 1) * limit;
+    const params = [];
+    const where = [];
+    if (routerId) {
+      params.push(routerId);
+      where.push(`router_id = $${params.length}`);
+    }
+    const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const [countRes, r] = await Promise.all([
+      pool.query(`SELECT COUNT(*)::int AS total FROM mikrotik_sync_runs ${whereSql}`, params),
+      pool.query(`SELECT router_id,status,records_seen,records_synced,error_message,started_at,completed_at
+        FROM mikrotik_sync_runs ${whereSql} ORDER BY id DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+        [...params, limit, offset]),
+    ]);
+    const total = countRes.rows[0].total;
+    if (req.query.page || req.query.limit || routerId) {
+      return success(res, { rows: r.rows, total, page, limit, totalPages: Math.ceil(total / limit) });
+    }
+    return success(res, r.rows);
+  } catch (error) { return serverError(res, error); }
+};
+
+// Mobile app config (any authenticated user, no permission check).
+// Env-driven; defaults match technician-app/app.json version '1.0.0'.
+const getAppConfig = async (req, res) => {
+  try {
+    const DEFAULT_VERSION = '1.0.0';
+    const minVersion = String(process.env.MIN_APP_VERSION || '').trim() || DEFAULT_VERSION;
+    return success(res, {
+      min_version: minVersion,
+      latest_version: String(process.env.LATEST_APP_VERSION || '').trim() || minVersion,
+      apk_url: String(process.env.APP_APK_URL || '').trim() || null,
+      message: String(process.env.APP_MESSAGE || '').trim() || null,
+    });
+  } catch (error) { return serverError(res, error); }
+};
 
 module.exports = { 
   searchCustomers, listTickets, getDashboard, createTicket, getTicket, updateTicket, deleteTicket,
-  addTicketComment, listTicketComments, listCustomerComments,
-  saveVerificationCall, getSmsTemplates, getSmsTemplate, createSmsTemplate, updateSmsTemplate, deleteSmsTemplate, sendSmsPortal,
-  syncMikrotik, getSyncRuns 
+  addTicketComment, listTicketComments, listCustomerComments, addTicketAttachment, getTicketAttachment,
+  saveVerificationCall, registerDeviceToken, unregisterDeviceToken,
+  getSmsTemplates, getSmsTemplate, createSmsTemplate, updateSmsTemplate, deleteSmsTemplate, sendSmsPortal,
+  syncMikrotik, getSyncRuns, getAppConfig 
 };

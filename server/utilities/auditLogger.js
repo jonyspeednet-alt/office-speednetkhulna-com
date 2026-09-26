@@ -15,6 +15,18 @@ const SENSITIVE_KEYS = new Set([
   'cookie',
   'jwt',
   'secret',
+  'password_enc',
+  'fcm_token',
+  'api_key',
+  'api_token',
+  'send_to',
+  'recipient_phone',
+  'phone',
+  'msisdn',
+  'message_body',
+  'otp',
+  'newpassword',
+  'oldpassword',
 ]);
 
 const safeJson = (value) => {
@@ -29,6 +41,8 @@ const redactByKey = (key, value) => {
   if (!key) return value;
   const normalized = String(key).toLowerCase();
   if (SENSITIVE_KEYS.has(normalized)) return '[REDACTED]';
+  // substring / case-insensitive fallback: any key containing password/token/secret is sensitive
+  if (normalized.includes('password') || normalized.includes('token') || normalized.includes('secret')) return '[REDACTED]';
   return value;
 };
 

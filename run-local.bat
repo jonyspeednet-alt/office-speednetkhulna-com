@@ -24,13 +24,15 @@ if exist ".env" (
     )
 )
 
+rem ops\deploy.env is authoritative (current server) - loaded AFTER root .env so it wins
 if exist "ops\deploy.env" (
     for /f "usebackq tokens=1,* delims==" %%A in ("ops\deploy.env") do (
         if "%%A"=="SSH_HOST" if "%%B" NEQ "" set "SSH_HOST=%%B"
         if "%%A"=="SSH_PASSWORD" if "%%B" NEQ "" set "SSH_PASSWORD=%%B"
         if "%%A"=="SSH_PORT" if "%%B" NEQ "" set "SSH_PORT=%%B"
         if "%%A"=="SSH_USER" if "%%B" NEQ "" set "SSH_USER=%%B"
-        if "%%A"=="SSH_SERVER" if not defined SSH_HOST (
+        if "%%A"=="SSH_HOSTKEY" if "%%B" NEQ "" set "SSH_HOSTKEY=%%B"
+        if "%%A"=="SSH_SERVER" (
             for /f "tokens=1,2 delims=@" %%U in ("%%B") do (
                 set "SSH_USER=%%U"
                 set "SSH_HOST=%%V"

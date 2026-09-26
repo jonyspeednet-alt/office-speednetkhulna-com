@@ -28,6 +28,7 @@ foreach ($cfgFile in @($envPath, $deployConfigPath)) {
         $val = $Matches[2]
         switch ($key) {
           'SSH_HOST'     { if (-not $sshHost) { $sshHost = $val } }
+          'SSH_SERVER'   { if (-not $sshHost) { if ($val -match '^([^@]+)@(.+)$') { if ($sshUser -eq 'officemgt') { $sshUser = $Matches[1] }; $sshHost = $Matches[2] } else { $sshHost = $val } } }
           'SSH_PORT'     { if ($sshPort -eq '${SSH_PORT}') { $sshPort = $val } }
           'SSH_USER'     { if ($sshUser -eq 'officemgt') { $sshUser = $val } }
           'SSH_PASSWORD' { if (-not $sshPassword) { $sshPassword = $val } }
@@ -41,7 +42,7 @@ foreach ($cfgFile in @($envPath, $deployConfigPath)) {
 # Env var fallbacks
 if (-not $sshHost -and $env:SSH_HOST) { $sshHost = $env:SSH_HOST }
 if (-not $sshPassword -and $env:SSH_PASSWORD) { $sshPassword = $env:SSH_PASSWORD }
-if (-not $sshHost) { throw "No SSH host configured. Set SSH_HOST in .env or $env:SSH_HOST environment variable." }
+if (-not $sshHost) { throw "No SSH host configured. Set SSH_HOST or SSH_SERVER in .env / ops/deploy.env or `$env:SSH_HOST environment variable." }
 
 $sshKeyFile = $env:SSH_KEY_FILE
 if (-not $sshKeyFile) { $sshKeyFile = Join-Path $root 'secrets\ssh_key' }

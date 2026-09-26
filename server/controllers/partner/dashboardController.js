@@ -8,6 +8,7 @@ const pool = require("../../utilities/db");
 const {
   parseAmount,
   getDhakaMonthYm,
+  normalizePartnerType,
   monthInfo,
   toDateOnlyString,
   LOG_TYPE_EXPR,
@@ -20,6 +21,18 @@ const round2 = (n) => Math.round(Number(n || 0) * 100) / 100;
 const getDashboard = async (req, res) => {
   try {
     const reseller = req.reseller;
+    const partnerType = normalizePartnerType(reseller.partner_type);
+    if (partnerType !== "distribution_partner") {
+      return res.json({
+        reseller: {
+          id: reseller.id,
+          partner_type: partnerType,
+          reseller_name: reseller.reseller_name,
+          company_name: reseller.company_name,
+          profile_image: reseller.profile_image || null,
+        },
+      });
+    }
     const resellerId = reseller.id;
     const ym = getDhakaMonthYm();
     const info = monthInfo(ym);
@@ -97,6 +110,7 @@ const getDashboard = async (req, res) => {
     res.json({
       reseller: {
         id: reseller.id,
+        partner_type: reseller.partner_type || "distribution_partner",
         reseller_name: reseller.reseller_name,
         company_name: reseller.company_name,
         contact_no: reseller.contact_no,

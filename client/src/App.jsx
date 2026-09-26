@@ -44,8 +44,8 @@ const AssetManagementV2 = lazy(() => import("./pages/AssetManagementV2"));
 const InternetRegistration = lazy(() => import("./pages/InternetRegistration"));
 const FreeInternetIds = lazy(() => import("./pages/FreeInternetIds"));
 const SupportTickets = lazy(() => import("./pages/SupportTickets"));
+const SupportRouters = lazy(() => import("./pages/SupportRouters"));
 const CreatePO = lazy(() => import("./pages/CreatePO"));
-const ViewPOs = lazy(() => import("./pages/ViewPOs"));
 const PartnerReport = lazy(() => import("./pages/PartnerReport"));
 const EmployeePublicProfile = lazy(() => import("./pages/EmployeePublicProfile"));
 const AppointmentGenerator = lazy(() => import("./pages/AppointmentGenerator"));
@@ -121,8 +121,8 @@ const routeComponentByKey = {
   InternetRegistration,
   FreeInternetIds,
   SupportTickets,
+  SupportRouters,
   CreatePO,
-  ViewPOs,
   PartnerReport,
   AppointmentGenerator,
   NocGenerator,

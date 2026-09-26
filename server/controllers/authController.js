@@ -180,6 +180,10 @@ const login = async (req, res) => {
       message: "Login successful",
       user: enrichedUser,
       expiresAt,
+      // Bearer token in body for native mobile clients (Expo app), which
+      // cannot reliably use httpOnly cookies. Web flow unchanged — it keeps
+      // using the cookie set above and ignores this field.
+      token,
     });
   } catch (error) {
     res.locals.auditAction = "LOGIN_FAILED_SERVER_ERROR";
@@ -301,7 +305,7 @@ const refreshToken = async (req, res) => {
     res.locals.auditAction = "TOKEN_REFRESHED";
     res.locals.auditUserId = userId;
     const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
-    res.json({ message: "Token refreshed", expiresAt });
+    res.json({ message: "Token refreshed", expiresAt, token });
   } catch (error) {
     console.error("refreshToken Error:", error);
     res.status(500).json({ message: "Server Error" });

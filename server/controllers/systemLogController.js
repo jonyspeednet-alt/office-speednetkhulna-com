@@ -1,6 +1,8 @@
 const pool = require('../utilities/db');
 const { isSuperAdmin } = require('../utilities/permissionRegistry');
 
+const escapeLike = (s) => String(s).replace(/([%_\\])/g, '\\$1');
+
 const toInt = (value, fallback) => {
   const parsed = Number.parseInt(value, 10);
   return Number.isFinite(parsed) ? parsed : fallback;
@@ -39,8 +41,8 @@ const getSystemLogs = async (req, res) => {
       auditWhere.push(`created_at <= $${auditParams.length}::timestamptz`);
     }
     if (req.query.action_type) {
-      auditParams.push(`%${String(req.query.action_type).trim()}%`);
-      auditWhere.push(`action_type ILIKE $${auditParams.length}`);
+      auditParams.push(`%${escapeLike(String(req.query.action_type).trim())}%`);
+      auditWhere.push(`action_type ILIKE $${auditParams.length} ESCAPE '\\'`);
     }
     if (req.query.user_id) {
       auditParams.push(toInt(req.query.user_id, 0));
@@ -73,8 +75,8 @@ const getSystemLogs = async (req, res) => {
       finWhere.push(`l.created_at <= $${finParams.length}::timestamptz`);
     }
     if (req.query.action_type) {
-      finParams.push(`%${String(req.query.action_type).trim()}%`);
-      finWhere.push(`l.action_type ILIKE $${finParams.length}`);
+      finParams.push(`%${escapeLike(String(req.query.action_type).trim())}%`);
+      finWhere.push(`l.action_type ILIKE $${finParams.length} ESCAPE '\\'`);
     }
     if (req.query.reseller_id) {
       finParams.push(toInt(req.query.reseller_id, 0));

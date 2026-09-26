@@ -30,7 +30,7 @@ export default function Login() {
           <img src={LOGO} alt="Speed Net" style={{ height: 50 }} />
         </div>
         <div className="text-center text-muted mb-4" style={{ fontSize: 14 }}>
-          ডিস্ট্রিবিউশন পার্টনার পোর্টাল
+          পার্টনার পোর্টাল
         </div>
 
         {error && (

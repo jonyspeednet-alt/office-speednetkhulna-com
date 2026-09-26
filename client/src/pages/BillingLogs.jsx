@@ -10,7 +10,7 @@ const BillingLogs = () => {
   const load = async () => {
     const data = await getBillingLogs(filters.reseller_id);
     const month = filters.month;
-    const filtered = (Array.isArray(data) ? data : []).filter((x) => !month || (x.created_at || '').startsWith(month));
+    const filtered = (Array.isArray(data) ? data : []).filter((x) => !month || ((x.effective_date || x.created_at || '').slice(0, 7) === month));
     setRows(filtered);
   };
 
@@ -48,15 +48,18 @@ const BillingLogs = () => {
           <table className="table align-middle mb-0">
             <thead><tr><th>{t('billingLogs.dateTime')}</th><th>{t('billingLogs.reseller')}</th><th>{t('billingLogs.description')}</th><th>{t('billingLogs.action')}</th><th>{t('billingLogs.note')}</th></tr></thead>
             <tbody>
-              {rows.length === 0 ? <tr><td colSpan="5" className="text-center text-muted py-4">{t('billingLogs.noLogs')}</td></tr> : rows.map((r) => (
+              {rows.length === 0 ? <tr><td colSpan="5" className="text-center text-muted py-4">{t('billingLogs.noLogs')}</td></tr> : rows.map((r) => {
+                const resellerName = r.reseller_name || (resellers.find((x) => String(x.id) === String(r.reseller_id))?.name) || `#${r.reseller_id || ''}`;
+                return (
                 <tr key={r.id}>
-                  <td>{new Date(r.created_at).toLocaleString('bn-BD')}</td>
-                  <td>{r.reseller_name}</td>
-                  <td>{Number(r.amount || 0).toLocaleString()} ৳</td>
+                  <td>{new Date(r.effective_date || r.created_at).toLocaleString('bn-BD')}</td>
+                  <td>{resellerName}</td>
+                  <td>{Number(r.amount ?? r.transaction_amount ?? 0).toLocaleString()} ৳</td>
                   <td>{r.log_type}</td>
-                  <td>{r.note || '-'}</td>
+                  <td>{r.note ?? r.change_desc ?? '-'}</td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
