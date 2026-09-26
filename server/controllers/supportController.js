@@ -510,8 +510,10 @@ const updateTicket = async (req, res) => {
         await client.query('ROLLBACK');
         return fail(res, `Solved/Closed ticket cannot be edited or re-assigned. Please reopen first.`, 409);
       }
-      // resolved->closed is allowed but must not carry re-assign/edit side-effects
-      if (isResolvedToClosed && (isReassigned || isUnassignAttempt || hasEditFields)) {
+      // resolved->closed is allowed with a closing report (resolution_note/note) but
+      // must not carry re-assign or other field-edit side-effects
+      const hasNonReportEdits = !!(priority || (category_id !== undefined && Number(category_id || 0) !== Number(row.category_id || 0)) || (description !== undefined && description !== null && String(description).trim() !== String(row.description || '').trim()) || req.body.office_name || req.body.connection_type || req.body.connection_subtype || (complaint_no !== undefined && String(complaint_no || '').trim() !== String(row.complaint_no || '').trim()) || (subject !== undefined && subject !== null && String(subject).trim() !== '') || wantManualPhone || wantManualAddress);
+      if (isResolvedToClosed && (isReassigned || isUnassignAttempt || hasNonReportEdits)) {
         await client.query('ROLLBACK');
         return fail(res, `Cannot edit/re-assign while closing a resolved ticket. Close first, or reopen to edit.`, 409);
       }
