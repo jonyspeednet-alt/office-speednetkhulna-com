@@ -55,8 +55,12 @@ const STATUS_TRANSITIONS = {
 };
 
 // Simple globally increasing ticket number derived from the existing BIGSERIAL ID.
+// Reserve the ID first so the ticket number is available in the same INSERT.
 // Example: TKT-123. Existing ticket numbers remain unchanged.
-const generateTicketNo = (ticketId) => `TKT-${ticketId}`;
+const reserveTicketId = async (client) => {
+  const result = await client.query("SELECT nextval(pg_get_serial_sequence('support_tickets', 'id')) AS id");
+  return result.rows[0].id;
+};
 
 const searchCustomers = async (req, res) => {
   try {
@@ -333,12 +337,12 @@ const createTicket = async (req, res) => {
       finalSubject = `${autoCategoryName} - ${uname}`.trim().substring(0, 200);
     }
     const slaHours = TICKET_SLA_HOURS[priority] || 24;
+    const ticketId = await reserveTicketId(client);
+    const ticketNo = `TKT-${ticketId}`;
     const created = await client.query(`INSERT INTO support_tickets 
-      (ticket_no, customer_id, customer_snapshot, category_id, subject, description, source, priority, office_name, connection_type, connection_subtype, complaint_no, zone, created_by, updated_by, due_at, assigned_to, additional_technician_ids)
-      VALUES ('PENDING',$1,$2::jsonb,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13, NOW() + ($14::int * INTERVAL '1 hour'),$15,$16::jsonb) RETURNING *`,
-      [customerIdNum, JSON.stringify(customer.rows[0]), cleanCategoryId, finalSubject, String(description || '').trim() || null, source, priority, normalizedOffice, connection_type, cleanSubtype, cleanComplaintNo, String(zone || normalizedOffice).trim() || null, req.user?.id || null, slaHours, technicianIds[0] || null, JSON.stringify(technicianIds.slice(1))]);
-    const ticketNo = generateTicketNo(created.rows[0].id);
-    const numbered = await client.query('UPDATE support_tickets SET ticket_no=$1 WHERE id=$2 RETURNING *', [ticketNo, created.rows[0].id]);
+      (id, ticket_no, customer_id, customer_snapshot, category_id, subject, description, source, priority, office_name, connection_type, connection_subtype, complaint_no, zone, created_by, updated_by, due_at, assigned_to, additional_technician_ids)
+      VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15, NOW() + ($16::int * INTERVAL '1 hour'),$17,$18::jsonb) RETURNING *`,
+      [ticketId, ticketNo, customerIdNum, JSON.stringify(customer.rows[0]), cleanCategoryId, finalSubject, String(description || '').trim() || null, source, priority, normalizedOffice, connection_type, cleanSubtype, cleanComplaintNo, String(zone || normalizedOffice).trim() || null, req.user?.id || null, slaHours, technicianIds[0] || null, JSON.stringify(technicianIds.slice(1))]);
     
     await client.query(`INSERT INTO support_ticket_events (ticket_id,event_type,message,new_status,created_by) VALUES ($1,'created',$2,'new',$3)`, [created.rows[0].id, 'Ticket created', req.user?.id || null]);
     if (technicianIds.length) await client.query(`INSERT INTO support_ticket_events (ticket_id,event_type,message,created_by) VALUES ($1,'assigned',$2,$3)`, [created.rows[0].id, `Assigned team: ${(await client.query('SELECT full_name FROM users WHERE id = ANY($1::int[]) ORDER BY array_position($1::int[], id)', [technicianIds])).rows.map(x => x.full_name).join(', ')}`, req.user?.id || null]);
@@ -378,7 +382,7 @@ const createTicket = async (req, res) => {
       }
     }
 
-    return success(res, smsSkipped ? { ...numbered.rows[0], sms_skipped: true } : numbered.rows[0], 201);
+    return success(res, smsSkipped ? { ...created.rows[0], sms_skipped: true } : created.rows[0], 201);
   } catch (error) { try { await client.query('ROLLBACK'); } catch {} return serverError(res, error); } finally { client.release(); }
 };
 
