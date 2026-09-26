@@ -171,68 +171,70 @@
 /* Main Filter Panel Card */
 .support-filters-panel {
   background: var(--surface, #ffffff);
-  border-radius: 12px;
-  border: 1px solid #e9eef4;
-  padding: 20px;
+  border-radius: 14px;
+  border: 1px solid #e2e8f0;
+  padding: 16px 20px;
   margin-bottom: 20px;
-  box-shadow: var(--shadow-sm, 0 2px 8px rgba(15, 23, 42, 0.06));
+  box-shadow: 0 4px 12px -2px rgba(15, 23, 42, 0.05), 0 2px 6px -1px rgba(15, 23, 42, 0.02);
   color: var(--text, #1e293b);
 }
-.filter-group-label {
-  font-size: 12px;
-  font-weight: 700;
-  color: #1e293b;
-  margin-bottom: 6px;
-  display: block;
-}
-.filter-select, .filter-input {
-  height: 40px;
-  font-size: 13px;
-  border-radius: 10px;
-  border: 1px solid #cbd5e1;
-}
-.filter-select:focus, .filter-input:focus {
-  border-color: #2563eb;
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.15);
+
+.filter-header-bar {
+  border-color: #f1f5f9 !important;
 }
 
-.search-input-group {
-  display: flex;
-  gap: 8px;
-}
-.btn-filter-search {
-  background: #2563eb;
-  color: #fff;
-  border: none;
+.filter-search-combo .input-group {
   border-radius: 10px;
-  padding: 0 16px;
-  font-size: 13px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
 }
-.btn-filter-search:hover {
-  background: #1d4ed8;
-  color: #fff;
-}
-.btn-reset-filters {
-  background: var(--surface, #fff);
-  border: 1px solid #cbd5e1;
-  border-radius: 10px;
-  font-size: 12px;
-  font-weight: 600;
+
+.filter-searchby-select {
+  border-color: #cbd5e1;
   color: #334155;
-  padding: 6px 14px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 38px;
-  width: 100%;
-  justify-content: center;
+  cursor: pointer;
 }
-.btn-reset-filters:hover {
-  background: #f1f5f9;
+
+.filter-search-input {
+  height: 40px;
+  font-size: 13.5px;
+  border-color: #cbd5e1;
+}
+
+.filter-search-input:focus,
+.filter-searchby-select:focus {
+  border-color: #2563eb;
+  box-shadow: none;
+}
+
+.filter-group-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #475569;
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+}
+
+.filter-select, .filter-input {
+  height: 38px;
+  font-size: 13px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background-color: #ffffff;
+  color: #1e293b;
+  transition: all 0.15s ease-in-out;
+}
+
+.filter-select:hover, .filter-input:hover {
+  border-color: #94a3b8;
+}
+
+.filter-select:focus, .filter-input:focus {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+  background-color: #ffffff;
 }
 
 /* Table Card — horizontal scroll on small screens */
@@ -283,105 +285,131 @@
   background: #f8fafc;
 }
 
-/* Custom Table Design — compact fit, horizontal scroll on small screens */
+/* Custom Table Design — clean, readable layout with proper horizontal scroll */
 .support-table-card .table-responsive {
   overflow-x: auto;
+  border-radius: 8px;
+  -webkit-overflow-scrolling: touch;
 }
 .ticket-management-table {
   width: 100%;
-  min-width: 1020px;
+  min-width: 1000px;
   font-size: 13px;
-  border-collapse: collapse;
-  white-space: normal;
-  table-layout: fixed;
-  word-wrap: break-word;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: auto;
 }
 .ticket-management-table thead th {
-  background: #082855; /* intentional dark navy header — not part of primary-blue scale */
+  background: #0a2540;
   color: #ffffff;
   font-weight: 700;
   font-size: 12px;
-  padding: 9px 6px;
+  padding: 12px 10px;
   border: none;
-  text-align: center;
-  white-space: normal;
+  text-align: left;
+  white-space: nowrap;
   line-height: 1.3;
-  word-break: break-word;
   vertical-align: middle;
+  letter-spacing: 0.02em;
 }
 .ticket-management-table thead th:first-child {
-  border-top-left-radius: 6px;
+  border-top-left-radius: 8px;
+  text-align: center;
 }
 .ticket-management-table thead th:last-child {
-  border-top-right-radius: 6px;
+  border-top-right-radius: 8px;
+  text-align: center;
+}
+.ticket-management-table thead th.text-center {
+  text-align: center;
 }
 .ticket-management-table tbody td {
-  padding: 9px 6px;
-  border-bottom: 1px solid #f1f5f9;
+  padding: 10px 10px;
+  border-bottom: 1px solid #edf2f7;
   vertical-align: middle;
   color: #334155;
   font-size: 13px;
-  white-space: normal;
-  word-break: break-word;
   line-height: 1.4;
-  text-align: center;
-  /* NOTE: no text-overflow:ellipsis here — ellipsis only works with white-space:nowrap, so it was dead code */
-}
-/* Phone/ID columns stay single-line */
-.ticket-management-table tbody td:nth-child(2),
-.ticket-management-table tbody td:nth-child(3),
-.ticket-management-table tbody td:nth-child(4) {
-  word-break: normal;
-  white-space: nowrap;
-}
-/* Description column clamps to 2 lines */
-.ticket-management-table tbody td:nth-child(5) {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.ticket-management-table tbody td:nth-child(5),
-.ticket-management-table tbody td:nth-child(11) {
   text-align: left;
 }
-/* Fixed column widths to fit 15 columns in 100% (Client Code removed) */
+
+/* Explicit widths & alignment for the 10 streamlined columns */
+/* 1. Checkbox */
 .ticket-management-table thead th:nth-child(1),
-.ticket-management-table tbody td:nth-child(1) { width: 40px; min-width: 40px; }
-.ticket-management-table thead th:nth-child(2),
-.ticket-management-table tbody td:nth-child(2) { width: 6.8%; }
-.ticket-management-table thead th:nth-child(3),
-.ticket-management-table tbody td:nth-child(3) { width: 7%; }
-.ticket-management-table thead th:nth-child(4),
-.ticket-management-table tbody td:nth-child(4) { width: 8.5%; }
-.ticket-management-table thead th:nth-child(5),
-.ticket-management-table tbody td:nth-child(5) { width: 7.2%; }
-.ticket-management-table thead th:nth-child(6),
-.ticket-management-table tbody td:nth-child(6) { width: 6.8%; }
-.ticket-management-table thead th:nth-child(7),
-.ticket-management-table tbody td:nth-child(7) { width: 6.5%; }
-.ticket-management-table thead th:nth-child(8),
-.ticket-management-table tbody td:nth-child(8) { width: 7.8%; }
-.ticket-management-table thead th:nth-child(9),
-.ticket-management-table tbody td:nth-child(9) { width: 5.8%; }
-.ticket-management-table thead th:nth-child(10),
-.ticket-management-table tbody td:nth-child(10) { width: 7.8%; }
-.ticket-management-table thead th:nth-child(11),
-.ticket-management-table tbody td:nth-child(11) { width: 5.8%; }
-.ticket-management-table thead th:nth-child(12),
-.ticket-management-table tbody td:nth-child(12) { width: 5.8%; }
-.ticket-management-table thead th:nth-child(13),
-.ticket-management-table tbody td:nth-child(13) { width: 6.8%; }
-.ticket-management-table thead th:nth-child(14),
-.ticket-management-table tbody td:nth-child(14) { width: 6.8%; }
-.ticket-management-table thead th:nth-child(15),
-.ticket-management-table tbody td:nth-child(15) { width: 6.2%; }
-.ticket-management-table tbody tr:hover {
-  background-color: #f8fafc;
+.ticket-management-table tbody td:nth-child(1) {
+  width: 38px;
+  min-width: 38px;
+  text-align: center;
 }
-.ticket-management-table tbody tr:hover td:nth-child(1),
-.ticket-management-table tbody tr:hover td:nth-child(2) {
-  background-color: #f8fafc;
+/* 2. Ticket */
+.ticket-management-table thead th:nth-child(2),
+.ticket-management-table tbody td:nth-child(2) {
+  width: 95px;
+  min-width: 85px;
+  white-space: nowrap;
+}
+/* 3. Complaint No. */
+.ticket-management-table thead th:nth-child(3),
+.ticket-management-table tbody td:nth-child(3) {
+  width: 115px;
+  min-width: 105px;
+  white-space: nowrap;
+}
+/* 4. Customer Info (Name + Username + Phone) */
+.ticket-management-table thead th:nth-child(4),
+.ticket-management-table tbody td:nth-child(4) {
+  min-width: 200px;
+}
+/* 5. Problem & Office */
+.ticket-management-table thead th:nth-child(5),
+.ticket-management-table tbody td:nth-child(5) {
+  min-width: 150px;
+}
+/* 6. Priority */
+.ticket-management-table thead th:nth-child(6),
+.ticket-management-table tbody td:nth-child(6) {
+  width: 75px;
+  text-align: center;
+  white-space: nowrap;
+}
+/* 7. Timeline (Date + Duration/Solved) */
+.ticket-management-table thead th:nth-child(7),
+.ticket-management-table tbody td:nth-child(7) {
+  width: 130px;
+  white-space: nowrap;
+}
+/* 8. Created By */
+.ticket-management-table thead th:nth-child(8),
+.ticket-management-table tbody td:nth-child(8) {
+  width: 115px;
+  min-width: 105px;
+  white-space: nowrap;
+}
+/* 9. Status */
+.ticket-management-table thead th:nth-child(9),
+.ticket-management-table tbody td:nth-child(9) {
+  width: 85px;
+  text-align: center;
+  white-space: nowrap;
+}
+/* 10. Assign To */
+.ticket-management-table thead th:nth-child(10),
+.ticket-management-table tbody td:nth-child(10) {
+  width: 130px;
+  text-align: center;
+}
+/* 11. Actions */
+.ticket-management-table thead th:nth-child(11),
+.ticket-management-table tbody td:nth-child(11) {
+  width: 85px;
+  text-align: center;
+}
+
+.ticket-management-table tbody tr {
+  transition: background-color 0.15s ease;
+}
+.ticket-management-table tbody tr:hover {
+  background-color: #f1f5f9;
 }
 
 /* Status Badges — readable */
