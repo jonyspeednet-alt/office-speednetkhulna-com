@@ -77,6 +77,7 @@ const getSidebarData = async (req, res) => {
           'Internet': [
             { id: 1012, menu_name: 'Internet Registration', link: '/internet-registration', icon: 'fa-wifi', children: [] },
             { id: 1015, menu_name: 'Support Tickets', link: '/support', icon: 'fa-headset', children: [] },
+            { id: 1016, menu_name: 'MikroTik Routers', link: '/support/routers', icon: 'fa-network-wired', children: [] },
           ],
           'System': [
             { id: 1006, menu_name: 'Permissions', link: '/manage-permissions', icon: 'fa-user-shield', children: [] },
@@ -98,6 +99,13 @@ const getSidebarData = async (req, res) => {
 
       if (isSuperAdmin || (permissions && permissions['all_access'])) return true;
       if (ALWAYS_VISIBLE_LINKS.has(normalizedLink)) return true;
+      // MikroTik Routers is a standalone module with its own permission,
+      // separate from Support Tickets. Allow either router-manage or
+      // mikrotik-sync (mirrors SupportRouters.jsx canView).
+      if (normalizedLink === '/support/routers') {
+        return resolvePermission(req.user, 'support.router.manage')
+          || resolvePermission(req.user, 'support.mikrotik.sync');
+      }
       if (!menu.permission_column) return true;
       return permissions && permissions[menu.permission_column];
     });
@@ -159,6 +167,15 @@ const getSidebarData = async (req, res) => {
     const hasSupport = visibleMenus.some((m) => normalizeMenuLink(m.link) === '/support');
     if (canAccessSupport && !hasSupport) {
       visibleMenus.push({ id: 1015, menu_name: 'Support Tickets', link: '/support', icon: 'fa-headset', category: 'Internet', parent_id: null, sort_order: 51 });
+    }
+
+    // MikroTik Routers — standalone module, separate permission from tickets.
+    const canAccessRouters = isSuperAdmin
+      || resolvePermission(req.user, 'support.router.manage')
+      || resolvePermission(req.user, 'support.mikrotik.sync');
+    const hasRouters = visibleMenus.some((m) => normalizeMenuLink(m.link) === '/support/routers');
+    if (canAccessRouters && !hasRouters) {
+      visibleMenus.push({ id: 1016, menu_name: 'MikroTik Routers', link: '/support/routers', icon: 'fa-network-wired', category: 'Internet', parent_id: null, sort_order: 52 });
     }
 
     const canAccessAssetManagement =

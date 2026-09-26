@@ -30,9 +30,13 @@ const MyLeaves = () => {
     }
   };
 
-  const countDays = (start, end) => {
-    const startDate = moment(start);
-    const endDate = moment(end);
+  const countDays = (leave) => {
+    // Half Day (leave_type_id === 3) সবসময় 0.5 দিন
+    if (parseInt(leave.leave_type_id, 10) === 3 || leave.leave_name === 'Half Day') {
+      return 0.5;
+    }
+    const startDate = moment(leave.start_date);
+    const endDate = moment(leave.end_date);
     return endDate.diff(startDate, 'days') + 1;
   };
 
@@ -95,7 +99,7 @@ const MyLeaves = () => {
                     </td>
                     <td className="p-3">
                       <span className="badge bg-light text-dark rounded-pill border">
-                        {countDays(leave.start_date, leave.end_date)} {t('myLeaves.day')}
+                        {countDays(leave)} {t('myLeaves.day')}
                       </span>
                     </td>
                     <td className="p-3">

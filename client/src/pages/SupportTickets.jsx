@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { 
   createSupportTicket, getSupportDashboard, getSupportTickets, searchSupportCustomers, 
@@ -156,11 +155,16 @@ const resolveAttachmentUrl = (a) => {
 
 const SupportTickets = () => {
   const qc = useQueryClient();
-  const navigate = useNavigate();
 
   const syncAllMut = useMutation({
     mutationFn: syncMikrotikCustomers,
-    onSuccess: (res) => notify.success(`MikroTik sync: ${res?.synced ?? 0} synced${res?.failed ? `, ${res.failed} failed` : ''}`),
+    onSuccess: (res) => {
+      const synced = Array.isArray(res?.synced) ? res.synced : [];
+      const failed = Array.isArray(res?.failed) ? res.failed : [];
+      const totalRecords = synced.reduce((sum, r) => sum + (Number(r?.synced ?? r?.count ?? 0) || 0), 0);
+      notify.success(`MikroTik sync: ${synced.length} router synced (${totalRecords} records)${failed.length ? `, ${failed.length} failed` : ''}`);
+      if (failed.length && res?.warning) (notify.warning || notify.info)(res.warning);
+    },
     onError: (e) => notify.error(e?.response?.data?.message || 'MikroTik sync failed.')
   });
 
@@ -277,6 +281,30 @@ const SupportTickets = () => {
     const t = setTimeout(() => { viewCloseRef.current?.focus(); }, 50);
     return () => { window.removeEventListener('keydown', onKey); clearTimeout(t); };
   }, [viewingTicket]);
+  // Escape-to-close for other modals (same pattern as viewingTicket above).
+  useEffect(() => {
+    if (!showNewTicketModal && !closingTicket && !verifyingTicket && !editingTicket && !showCreateTemplateModal && !viewingTemplate && !editingTemplate) return;
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      if (editingTemplate) { setEditingTemplate(null); setNewTemplate({ template_name: '', template_type: 'Custom', message_body: '' }); }
+      else if (viewingTemplate) setViewingTemplate(null);
+      else if (showCreateTemplateModal) setShowCreateTemplateModal(false);
+      else if (verifyingTicket) setVerifyingTicket(null);
+      else if (closingTicket) setClosingTicket(null);
+      else if (editingTicket) setEditingTicket(null);
+      else if (showNewTicketModal) setShowNewTicketModal(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showNewTicketModal, closingTicket, verifyingTicket, editingTicket, showCreateTemplateModal, viewingTemplate, editingTemplate]);
+  // Body scroll-lock while any modal is open (mount/unmount pattern, restores prior value).
+  useEffect(() => {
+    const anyOpen = !!(showNewTicketModal || viewingTicket || editingTicket || closingTicket || verifyingTicket || showCreateTemplateModal || viewingTemplate || editingTemplate);
+    if (!anyOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = prev; };
+  }, [showNewTicketModal, viewingTicket, editingTicket, closingTicket, verifyingTicket, showCreateTemplateModal, viewingTemplate, editingTemplate]);
   const [editForm, setEditForm] = useState({
     status: '', assigned_to: '', priority: '', category_id: '', description: '', note: '', send_sms: true
   });
@@ -939,9 +967,6 @@ const SupportTickets = () => {
         <button className="btn-open-new-ticket" onClick={() => setShowNewTicketModal(true)}>
           <i className="fas fa-plus" /> Open New Ticket
         </button>
-        <button className="pill-btn" onClick={() => navigate('/support/routers')} title="MikroTik Routers">
-          <i className="fas fa-network-wired text-primary" /> Routers
-        </button>
         <button className="pill-btn" onClick={() => syncAllMut.mutate()} disabled={syncAllMut.isPending} title="Sync All MikroTik">
           <i className="fas fa-sync text-success" /> {syncAllMut.isPending ? 'Syncing...' : 'Sync All'}
         </button>
@@ -950,7 +975,7 @@ const SupportTickets = () => {
 
       {/* 3. Stats Cards Grid */}
       <div className="row g-3 mb-4">
-        <div className="col-12 col-sm-6 col-lg">
+        <div className="col-12 col-sm-6 col-md-4 col-xl-2">
           <div className="support-stat-card">
             <div className="stat-icon-wrapper blue">
               <i className="fas fa-file-lines" />
@@ -963,7 +988,7 @@ const SupportTickets = () => {
           </div>
         </div>
 
-        <div className="col-12 col-sm-6 col-lg">
+        <div className="col-12 col-sm-6 col-md-4 col-xl-2">
           <div className="support-stat-card">
             <div className="stat-icon-wrapper orange">
               <i className="fas fa-hourglass-start" />
@@ -976,7 +1001,7 @@ const SupportTickets = () => {
           </div>
         </div>
 
-        <div className="col-12 col-sm-6 col-lg">
+        <div className="col-12 col-sm-6 col-md-4 col-xl-2">
           <div className="support-stat-card">
             <div className="stat-icon-wrapper amber">
               <i className="fas fa-gear" />
@@ -989,7 +1014,7 @@ const SupportTickets = () => {
           </div>
         </div>
 
-        <div className="col-12 col-sm-6 col-lg">
+        <div className="col-12 col-sm-6 col-md-4 col-xl-2">
           <div className="support-stat-card">
             <div className="stat-icon-wrapper green">
               <i className="fas fa-circle-check" />
@@ -1002,7 +1027,7 @@ const SupportTickets = () => {
           </div>
         </div>
 
-        <div className="col-12 col-sm-6 col-lg">
+        <div className="col-12 col-sm-6 col-md-4 col-xl-2">
           <div className="support-stat-card">
             <div className="stat-icon-wrapper purple">
               <i className="fas fa-clock-rotate-left" />
@@ -1015,10 +1040,10 @@ const SupportTickets = () => {
           </div>
         </div>
 
-        <div className="col-12 col-sm-6 col-lg">
+        <div className="col-12 col-sm-6 col-md-4 col-xl-2">
           <div className="support-stat-card">
-            <div className="stat-icon-wrapper" style={{ background: '#dc2626' }}>
-              <i className="fas fa-triangle-exclamation" />
+            <div className="stat-icon-wrapper red">
+              <i className="fas fa-triangle-exclamation" aria-hidden="true" />
             </div>
             <div className="stat-info">
               <span className="stat-label">Overdue Tickets</span>
@@ -1034,16 +1059,16 @@ const SupportTickets = () => {
         <div className="row g-3 align-items-end">
           {/* Row 1 */}
           <div className="col-12 col-sm-6 col-md-3">
-            <label className="filter-group-label">Support Category</label>
-            <select className="form-select filter-select" value={selectedCategory} onChange={(e) => setSelectedCategory(e.target.value)}>
+            <label className="filter-group-label" htmlFor="flt-category">Support Category</label>
+            <select id="flt-category" className="form-select filter-select" value={selectedCategory} onChange={(e) => setSelectedCategory(e.target.value)}>
               <option value="">Select Category</option>
               {categories.map((c) => <option key={c.id} value={c.id}>{c.name_bn || c.name}</option>)}
             </select>
           </div>
 
           <div className="col-12 col-sm-6 col-md-2">
-            <label className="filter-group-label">Office / Branch</label>
-            <select className="form-select filter-select" value={selectedZone} onChange={(e) => setSelectedZone(e.target.value)}>
+            <label className="filter-group-label" htmlFor="flt-office">Office / Branch</label>
+            <select id="flt-office" className="form-select filter-select" value={selectedZone} onChange={(e) => setSelectedZone(e.target.value)}>
               <option value="">Select Office</option>
               {SUPPORT_OFFICES.map((b) => (
                 <option key={b.code} value={b.name}>{b.displayName}</option>
@@ -1052,8 +1077,8 @@ const SupportTickets = () => {
           </div>
 
           <div className="col-12 col-sm-6 col-md-3">
-            <label className="filter-group-label">Solved By (Assign To)</label>
-            <select className="form-select filter-select" value={selectedAssignee} onChange={(e) => setSelectedAssignee(e.target.value)}>
+            <label className="filter-group-label" htmlFor="flt-assignee">Solved By (Assign To)</label>
+            <select id="flt-assignee" className="form-select filter-select" value={selectedAssignee} onChange={(e) => setSelectedAssignee(e.target.value)}>
               <option value="">Select Assignee</option>
               {technicians.map(t => (
                 <option key={t.id} value={t.id}>{t.full_name || t.name}</option>
@@ -1062,8 +1087,8 @@ const SupportTickets = () => {
           </div>
 
           <div className="col-12 col-sm-6 col-md-2">
-            <label className="filter-group-label">Created By</label>
-            <input className="form-control filter-input" placeholder="Creator name/ID" value={selectedCreator} onChange={(e) => setSelectedCreator(e.target.value)} disabled={activeTab === 'my'} title={activeTab === 'my' ? 'My Tickets tab already filters by you — creator filter is ignored.' : 'Filter by creator name or ID'} />
+            <label className="filter-group-label" htmlFor="flt-creator">Created By</label>
+            <input id="flt-creator" className="form-control filter-input" placeholder="Creator name/ID" value={selectedCreator} onChange={(e) => setSelectedCreator(e.target.value)} disabled={activeTab === 'my'} title={activeTab === 'my' ? 'My Tickets tab already filters by you — creator filter is ignored.' : 'Filter by creator name or ID'} />
           </div>
 
           <div className="col-12 col-sm-6 col-md-2">
@@ -1073,9 +1098,9 @@ const SupportTickets = () => {
           </div>
 
           {/* Row 2 */}
-          <div className="col-12 col-sm-6 col-md-3">
-            <label className="filter-group-label">Status</label>
-            <select className="form-select filter-select" value={selectedStatus} onChange={(e) => setSelectedStatus(e.target.value)} disabled={['pending','processing','solved'].includes(activeTab)} title={['pending','processing','solved'].includes(activeTab) ? `Status is controlled by the "${activeTab}" tab.` : 'Filter by status'}>
+          <div className="col-12 col-sm-6 col-md-2">
+            <label className="filter-group-label" htmlFor="flt-status">Status</label>
+            <select id="flt-status" className="form-select filter-select" value={selectedStatus} onChange={(e) => setSelectedStatus(e.target.value)} disabled={['pending','processing','solved'].includes(activeTab)} title={['pending','processing','solved'].includes(activeTab) ? `Status is controlled by the "${activeTab}" tab.` : 'Filter by status'}>
               <option value="">Select Status</option>
               <option value="new,waiting_customer,reopened">Pending (new / waiting_customer / reopened)</option>
               <option value="assigned,in_progress,waiting_vendor,verification_pending">Processing (assigned / in_progress / waiting_vendor / verification_pending)</option>
@@ -1088,8 +1113,8 @@ const SupportTickets = () => {
           </div>
 
           <div className="col-12 col-sm-6 col-md-2">
-            <label className="filter-group-label">Priority</label>
-            <select className="form-select filter-select" value={selectedPriority} onChange={(e) => setSelectedPriority(e.target.value)}>
+            <label className="filter-group-label" htmlFor="flt-priority">Priority</label>
+            <select id="flt-priority" className="form-select filter-select" value={selectedPriority} onChange={(e) => setSelectedPriority(e.target.value)}>
               <option value="">Select Priority</option>
               <option value="low">Low</option>
               <option value="medium">Medium</option>
@@ -1098,9 +1123,9 @@ const SupportTickets = () => {
             </select>
           </div>
 
-          <div className="col-12 col-sm-6 col-md-3">
-            <label className="filter-group-label">Search By</label>
-            <select className="form-select filter-select" value={searchByOption} onChange={(e) => setSearchByOption(e.target.value)}>
+          <div className="col-12 col-sm-6 col-md-2">
+            <label className="filter-group-label" htmlFor="flt-searchby">Search By</label>
+            <select id="flt-searchby" className="form-select filter-select" value={searchByOption} onChange={(e) => setSearchByOption(e.target.value)}>
               <option value="all">All fields</option>
               <option value="username">User Name / ID</option>
               <option value="phone">Mobile Number</option>
@@ -1109,27 +1134,28 @@ const SupportTickets = () => {
           </div>
 
           <div className="col-12 col-sm-6 col-md-2">
-            <label className="filter-group-label">From Date</label>
-            <input type="date" className="form-control filter-input" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
+            <label className="filter-group-label" htmlFor="flt-from">From Date</label>
+            <input id="flt-from" type="date" className="form-control filter-input" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
           </div>
 
           <div className="col-12 col-sm-6 col-md-2">
-            <label className="filter-group-label">To Date</label>
-            <input type="date" className="form-control filter-input" value={toDate} onChange={(e) => setToDate(e.target.value)} />
+            <label className="filter-group-label" htmlFor="flt-to">To Date</label>
+            <input id="flt-to" type="date" className="form-control filter-input" value={toDate} onChange={(e) => setToDate(e.target.value)} />
             {fromDate && toDate && fromDate > toDate && (
               <small className="text-danger">From date must be on or before To date.</small>
             )}
           </div>
 
           <div className="col-12 col-sm-6 col-md-2">
-            <label className="filter-group-label">Closed Date</label>
-            <input type="date" className="form-control filter-input" value={closeDate} onChange={(e) => setCloseDate(e.target.value)} />
+            <label className="filter-group-label" htmlFor="flt-closed">Closed Date</label>
+            <input id="flt-closed" type="date" className="form-control filter-input" value={closeDate} onChange={(e) => setCloseDate(e.target.value)} />
           </div>
 
           {/* Row 3 */}
           <div className="col-12 col-sm-6 col-md-5">
-            <label className="filter-group-label">Complaint Number</label>
+            <label className="filter-group-label" htmlFor="flt-complaint">Complaint Number</label>
             <input 
+              id="flt-complaint"
               type="text" 
               className="form-control filter-input" 
               placeholder="Type complaint number to filter"
@@ -1159,9 +1185,9 @@ const SupportTickets = () => {
       {activeTab !== 'sms' ? (
         <div className="support-table-card">
           <div className="bulk-export-bar">
-            <div className="d-flex align-items-center gap-2">
-              <span className="small fw-bold">Bulk Action:</span>
-              <select className="form-select form-select-sm" style={{ width: '150px' }} value={bulkAction} onChange={(e) => setBulkAction(e.target.value)}>
+            <div className="d-flex align-items-center gap-2" style={{ flexWrap: 'wrap' }}>
+              <label htmlFor="bulk-action" className="small fw-bold m-0">Bulk Action:</label>
+              <select id="bulk-action" className="form-select form-select-sm" style={{ width: '150px', maxWidth: '100%' }} value={bulkAction} onChange={(e) => setBulkAction(e.target.value)}>
                 <option value="">Select Action</option>
                 <option value="solve">Mark as Solved</option>
                 <option value="close">Close Tickets</option>
@@ -1202,6 +1228,7 @@ const SupportTickets = () => {
                     <input 
                       type="checkbox" 
                       title="Select current page"
+                      aria-label="Select all on page"
                       onChange={(e) => {
                         const pageIds = paginatedList.map(t => t.id);
                         setSelectedTickets((prev) => e.target.checked
@@ -1229,44 +1256,49 @@ const SupportTickets = () => {
               </thead>
               <tbody>
                 {tickets.isLoading ? (
-                  <tr><td colSpan="15" className="text-center py-5">Loading tickets...</td></tr>
+                  // NOTE: colSpan 15 matches all table columns; 3 cols are CSS-hidden on mobile — keep in sync with thead if columns change.
+                  <tr><td colSpan={15} className="text-center py-5">Loading tickets...</td></tr>
                 ) : tickets.isError ? (
-                  <tr><td colSpan="15" className="text-center py-5">
+                  // NOTE: colSpan 15 matches all table columns; 3 cols are CSS-hidden on mobile — keep in sync with thead if columns change.
+                  <tr><td colSpan={15} className="text-center py-5">
                     <div className="text-danger fw-bold mb-1">Failed to load tickets</div>
                     <div className="text-muted small mb-2">{tickets.error?.response?.data?.message || tickets.error?.message || 'Unknown error.'}</div>
-                    <button className="btn btn-sm btn-outline-secondary" onClick={handleResetFilters}>Clear filters</button>
+                    <button className="btn btn-sm btn-outline-secondary" onClick={handleResetFilters}>Clear filters</button>{' '}
+                    <button className="btn btn-sm btn-outline-primary" onClick={() => tickets.refetch()}>Retry</button>
                   </td></tr>
                 ) : paginatedList.length === 0 ? (
-                  <tr><td colSpan="15" className="text-center py-5 text-muted">No support tickets found matching current filters.</td></tr>
+                  // NOTE: colSpan 15 matches all table columns; 3 cols are CSS-hidden on mobile — keep in sync with thead if columns change.
+                  <tr><td colSpan={15} className="text-center py-5 text-muted">No support tickets found matching current filters.</td></tr>
                 ) : (
                   paginatedList.map((t) => (
-                    <tr key={t.id} onClick={() => setViewingTicket(t)} style={{ cursor: 'pointer' }}>
+                    <tr key={t.id} onClick={() => setViewingTicket(t)} style={{ cursor: 'pointer' }} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setViewingTicket(t); } }} aria-label={`View ticket ${t.ticket_no || t.id}`}>
                       <td onClick={(e) => e.stopPropagation()}>
                         <input 
                           type="checkbox" 
                           checked={selectedTickets.includes(t.id)}
+                          aria-label={`Select ticket ${t.ticket_no || t.id}`}
                           onChange={() => setSelectedTickets(prev => prev.includes(t.id) ? prev.filter(x => x !== t.id) : [...prev, t.id])}
                         />
                       </td>
                       <td><strong>{t.ticket_no || '—'}</strong></td>
-                      <td><span className="fw-semibold">{t.pppoe_username || 'username'}</span></td>
+                      <td><span className="fw-semibold">{t.pppoe_username || '—'}</span></td>
                       <td>
                         <div className="d-flex align-items-center gap-1">
                           <span style={{ textTransform: 'capitalize' }}>{getCustomerShortName(t.pppoe_username || t.customer_snapshot?.pppoe_username)}</span>
                           <i className="fas fa-user-circle text-primary" style={{ fontSize: '11px' }} />
                         </div>
                       </td>
-                      <td>{t.phone || '01700123456'}</td>
+                      <td>{t.phone || '—'}</td>
                       <td>{t.complaint_no || '—'}</td>
                       <td>{t.office_name || t.zone || 'Corporate Office'}</td>
-                      <td><span className="text-dark fw-medium">{t.category_name || t.subject || 'fiber cut'}</span></td>
+                      <td><span className="text-dark fw-medium">{t.category_name || t.subject || '—'}</span></td>
                       <td>
                         <span className={`badge-priority-${t.priority || 'low'}`}>
                           {t.priority || 'Low'}
                         </span>
                       </td>
-                      <td><small>{fmt(t.created_at)}</small></td>
-                      <td><span className="badge bg-light text-dark border">{t.created_by_name || t.created_by_username || 'admin'}</span></td>
+                      <td><small><time dateTime={t.created_at || undefined}>{fmt(t.created_at)}</time></small></td>
+                      <td><span className="badge bg-light text-dark border">{t.created_by_name || t.created_by_username || '—'}</span></td>
                       <td>
                         {(() => { const b = getStatusBadge(t.status); return <span className={b.cls}>{b.label}</span>; })()}
                       </td>
@@ -1310,44 +1342,44 @@ const SupportTickets = () => {
                         <div className="table-actions-group">
                           {isTerminalStatus(t.status) ? (
                             <>
-                              <button className="btn-table-action" title="Reopen ticket" style={{ color: '#fd7e14' }} onClick={(e) => { e.stopPropagation(); handleReopen(t); }}>
-                                <i className="fas fa-undo" />
+                              <button className="btn-table-action text-warning" title="Reopen ticket" aria-label={`Reopen ticket ${t.ticket_no || t.id}`} onClick={(e) => { e.stopPropagation(); handleReopen(t); }}>
+                                <i className="fas fa-undo" aria-hidden="true" />
                               </button>
                               {['closed','resolved'].includes(t.status) && (
-                                <button className="btn-table-action" title="Verification call" onClick={(e) => { e.stopPropagation(); setVerifyingTicket(t); }}>
-                                  <i className="fas fa-phone-volume" />
+                                <button className="btn-table-action" title="Verification call" aria-label={`Verification call for ticket ${t.ticket_no || t.id}`} onClick={(e) => { e.stopPropagation(); setVerifyingTicket(t); }}>
+                                  <i className="fas fa-phone-volume" aria-hidden="true" />
                                 </button>
                               )}
                               {t.status === 'resolved' && (
-                                <button className="btn-table-action" title="Close with report" style={{ color: '#198754' }} onClick={(e) => {
+                                <button className="btn-table-action text-success" title="Close with report" aria-label={`Close ticket ${t.ticket_no || t.id} with report`} onClick={(e) => {
                                   e.stopPropagation();
                                   setClosingTicket(t);
                                   setClosingNote('');
                                   setClosingSendSms(true);
                                 }}>
-                                  <i className="fas fa-check-circle" />
+                                  <i className="fas fa-check-circle" aria-hidden="true" />
                                 </button>
                               )}
                             </>
                           ) : null}
                           {!isTerminalStatus(t.status) && (
-                            <button className="btn-table-action" title="Solved / Close" style={{ color: '#198754' }} onClick={(e) => {
+                            <button className="btn-table-action text-success" title="Solved / Close" aria-label={`Solve or close ticket ${t.ticket_no || t.id}`} onClick={(e) => {
                               e.stopPropagation();
                               setClosingTicket(t);
                               setClosingNote('');
                               setClosingSendSms(true);
                             }}>
-                              <i className="fas fa-check-circle" />
+                              <i className="fas fa-check-circle" aria-hidden="true" />
                             </button>
                           )}
-                          <button className="btn-table-action" title={isTerminalStatus(t.status) ? 'Solved ticket cannot be deleted' : 'Delete ticket'} disabled={isTerminalStatus(t.status)} style={{ color: isTerminalStatus(t.status) ? '#adb5bd' : '#dc3545', cursor: isTerminalStatus(t.status) ? 'not-allowed' : 'pointer' }} onClick={(e) => {
+                          <button className={`btn-table-action ${isTerminalStatus(t.status) ? 'text-muted' : 'text-danger'}`} title={isTerminalStatus(t.status) ? 'Solved ticket cannot be deleted' : 'Delete ticket'} aria-label={`Delete ticket ${t.ticket_no || t.id}`} disabled={isTerminalStatus(t.status)} style={{ cursor: isTerminalStatus(t.status) ? 'not-allowed' : 'pointer' }} onClick={(e) => {
                             e.stopPropagation();
                             if (isTerminalStatus(t.status)) { notify.error(`Solved/Closed ticket cannot be deleted. Reopen first.`); return; }
                             if (window.confirm(`Cancel ticket ${t.ticket_no}? It will move to Cancelled history (history preserved). Continue?`)) {
                               deleteMut.mutate(t.id);
                             }
                           }}>
-                            <i className="fas fa-trash" />
+                            <i className="fas fa-trash" aria-hidden="true" />
                           </button>
                         </div>
                       </td>
@@ -1368,12 +1400,12 @@ const SupportTickets = () => {
                 <option value={20}>20</option>
                 <option value={50}>50</option>
               </select>
-              <div className="btn-group btn-group-sm">
-                <button className="btn btn-light border" disabled={currentPage === 1} onClick={() => setCurrentPage(1)}>First</button>
-                <button className="btn btn-light border" disabled={currentPage === 1} onClick={() => setCurrentPage(p => p - 1)}>Previous</button>
-                <button className="btn btn-primary">{currentPage} / {totalPages}</button>
-                <button className="btn btn-light border" disabled={currentPage >= totalPages} onClick={() => setCurrentPage(p => p + 1)}>Next</button>
-                <button className="btn btn-light border" disabled={currentPage >= totalPages} onClick={() => setCurrentPage(totalPages)}>Last</button>
+              <div className="btn-group btn-group-sm" role="group" aria-label="Ticket pagination">
+                <button className="btn btn-light border" aria-label="First page" disabled={currentPage === 1} onClick={() => setCurrentPage(1)}>First</button>
+                <button className="btn btn-light border" aria-label="Previous page" disabled={currentPage === 1} onClick={() => setCurrentPage(p => p - 1)}>Previous</button>
+                <span className="btn btn-primary" aria-current="page">{currentPage} / {totalPages}</span>
+                <button className="btn btn-light border" aria-label="Next page" disabled={currentPage >= totalPages} onClick={() => setCurrentPage(p => p + 1)}>Next</button>
+                <button className="btn btn-light border" aria-label="Last page" disabled={currentPage >= totalPages} onClick={() => setCurrentPage(totalPages)}>Last</button>
               </div>
             </div>
           </div>
@@ -1384,11 +1416,12 @@ const SupportTickets = () => {
           <div className="col-lg-5">
             <div className="support-table-card p-4">
               <h5 className="fw-bold mb-3"><i className="fas fa-paper-plane text-primary me-2" /> Individual SMS Portal</h5>
-              <label className="form-label fw-bold small">SEND TO</label>
-              <input className="form-control mb-3" placeholder="01970XXXXXX" value={smsRecipient} onChange={(e) => setSmsRecipient(e.target.value)} />
+              <label className="form-label fw-bold small" htmlFor="sms-to">SEND TO</label>
+              <input id="sms-to" className="form-control mb-3" placeholder="01970XXXXXX" value={smsRecipient} onChange={(e) => setSmsRecipient(e.target.value)} />
               
-              <label className="form-label fw-bold small">SELECT TEMPLATE</label>
+              <label className="form-label fw-bold small" htmlFor="sms-template">SELECT TEMPLATE</label>
               <select 
+                id="sms-template"
                 className="form-select mb-3" 
                 value={smsSelectedTemplate}
                 onChange={(e) => {
@@ -1403,8 +1436,8 @@ const SupportTickets = () => {
                 ))}
               </select>
 
-              <label className="form-label fw-bold small">SMS DESCRIPTION</label>
-              <textarea className="form-control mb-3" rows="6" value={smsBody} onChange={(e) => setSmsBody(e.target.value)} placeholder="Type SMS text..." />
+              <label className="form-label fw-bold small" htmlFor="sms-desc">SMS DESCRIPTION</label>
+              <textarea id="sms-desc" className="form-control mb-3" rows="6" value={smsBody} onChange={(e) => setSmsBody(e.target.value)} placeholder="Type SMS text..." />
 
               <button className="btn btn-primary w-100" disabled={sendSmsMut.isPending} onClick={() => sendSmsMut.mutate({ send_to: smsRecipient, message_body: smsBody })}>
                 {sendSmsMut.isPending ? 'Sending...' : 'Send SMS'}
@@ -1433,17 +1466,17 @@ const SupportTickets = () => {
                   </thead>
                   <tbody>
                     {(smsTemplates.data || []).map(tmpl => (
-                      <tr key={tmpl.id} style={{ cursor: 'pointer' }} onClick={() => setViewingTemplate(tmpl)} title="Click to view">
+                      <tr key={tmpl.id} style={{ cursor: 'pointer' }} onClick={() => setViewingTemplate(tmpl)} title="Click to view" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setViewingTemplate(tmpl); } }} aria-label={`View template ${tmpl.template_name}`}>
                         <td><strong>{tmpl.template_name}</strong></td>
                         <td><span className="badge bg-info">{tmpl.template_type}</span></td>
                         <td><small className="text-truncate d-inline-block" style={{ maxWidth: 'min(300px,40vw)', textOverflow: 'ellipsis', overflow: 'hidden' }}>{tmpl.message_body}</small></td>
                         <td onClick={(e) => e.stopPropagation()}>
                           <div className="d-flex gap-1">
-                            <button className="btn btn-sm btn-outline-primary" title="Edit template" onClick={() => { setEditingTemplate(tmpl); setNewTemplate({ template_name: tmpl.template_name, template_type: tmpl.template_type, message_body: tmpl.message_body }); }}>
-                              <i className="fas fa-edit" />
+                            <button className="btn btn-sm btn-outline-primary" title="Edit template" aria-label={`Edit template ${tmpl.template_name}`} onClick={() => { setEditingTemplate(tmpl); setNewTemplate({ template_name: tmpl.template_name, template_type: tmpl.template_type, message_body: tmpl.message_body }); }}>
+                              <i className="fas fa-edit" aria-hidden="true" />
                             </button>
-                            <button className="btn btn-sm btn-outline-danger" title="Delete template" onClick={() => { if (window.confirm(`Delete template "${tmpl.template_name}"?`)) deleteTemplateMut.mutate(tmpl.id); }}>
-                              <i className="fas fa-trash" />
+                            <button className="btn btn-sm btn-outline-danger" title="Delete template" aria-label={`Delete template ${tmpl.template_name}`} onClick={() => { if (window.confirm(`Delete template "${tmpl.template_name}"?`)) deleteTemplateMut.mutate(tmpl.id); }}>
+                              <i className="fas fa-trash" aria-hidden="true" />
                             </button>
                           </div>
                         </td>
@@ -1483,7 +1516,7 @@ const SupportTickets = () => {
                               <td>{s.recipient || s.send_to || s.phone || s.to || '—'}</td>
                               <td><small title={s.message_body || s.body || ''}>{String(s.message_body || s.body || '—').slice(0, 80)}{String(s.message_body || s.body || '').length > 80 ? '…' : ''}</small></td>
                               <td><span className="badge bg-light text-dark border">{s.status || '—'}</span></td>
-                              <td><small>{fmt(s.created_at || s.sent_at || s.time)}</small></td>
+                              <td><small><time dateTime={s.created_at || s.sent_at || s.time || undefined}>{fmt(s.created_at || s.sent_at || s.time)}</time></small></td>
                             </tr>
                           ))}
                         </tbody>
@@ -1500,10 +1533,10 @@ const SupportTickets = () => {
 
       {/* --- MODAL 1: OPEN NEW SUPPORT TICKET (Page 3 of PDF) --- */}
       {showNewTicketModal && (
-        <div className="support-modal-backdrop">
-          <div className="support-modal p-4" style={{ width: 'min(780px, 95%)' }}>
-            <button className="modal-close-btn" onClick={() => setShowNewTicketModal(false)}>×</button>
-            <h5 className="fw-bold text-primary mb-3"><i className="fas fa-ticket me-2" /> New Support Ticket Entry</h5>
+        <div className="support-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowNewTicketModal(false); }}>
+          <div className="support-modal p-4" style={{ width: 'min(780px, 95%)' }} role="dialog" aria-modal="true" aria-labelledby="new-ticket-modal-title">
+            <button className="modal-close-btn" aria-label="Close dialog" onClick={() => setShowNewTicketModal(false)}>×</button>
+            <h5 id="new-ticket-modal-title" className="fw-bold text-primary mb-3"><i className="fas fa-ticket me-2" /> New Support Ticket Entry</h5>
 
             <form onSubmit={handleCreateSubmit}>
               <div className="mb-3">
@@ -1531,9 +1564,10 @@ const SupportTickets = () => {
                       className="btn btn-sm btn-link position-absolute top-50 translate-middle-y p-0 px-2 text-muted"
                       style={{ right: 4 }}
                       title="Clear search"
+                      aria-label="Clear customer search"
                       onClick={() => { setLookup(''); setMatches([]); setSelectedCustomer(null); setActiveIndex(-1); lookupInputRef.current?.focus(); }}
                     >
-                      ✕
+                      <span aria-hidden="true">✕</span>
                     </button>
                   )}
                   {searching && (
@@ -1585,7 +1619,7 @@ const SupportTickets = () => {
                         return isOnline ? <span className="badge bg-success">Online</span> : <span className="badge bg-danger">Offline</span>;
                       })()}
                       <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => { setSelectedCustomer(null); lookupInputRef.current?.focus(); }}>Change</button>
-                      <button type="button" className="btn btn-sm btn-link text-muted p-0 px-1" title="Clear customer" onClick={() => { setSelectedCustomer(null); setLookup(''); setMatches([]); setActiveIndex(-1); }}>✕</button>
+                      <button type="button" className="btn btn-sm btn-link text-muted p-0 px-1" title="Clear customer" aria-label="Clear selected customer" onClick={() => { setSelectedCustomer(null); setLookup(''); setMatches([]); setActiveIndex(-1); }}><span aria-hidden="true">✕</span></button>
                     </span>
                   </div>
                   <div className="row g-2 small">
@@ -1662,8 +1696,10 @@ const SupportTickets = () => {
                       type="button"
                       className="form-control text-start d-flex justify-content-between align-items-center"
                       onClick={() => setConnMenuOpen((o) => !o)}
+                      onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setConnMenuOpen(false); setConnSubOpen(false); } }}
                       aria-haspopup="true"
                       aria-expanded={connMenuOpen}
+                      aria-label="Select connection type"
                     >
                       <span>{form.connection_type === 'Conseal' && form.connection_subtype ? `${form.connection_subtype}` : form.connection_type}</span>
                       <i className={`fas fa-chevron-${connMenuOpen ? 'up' : 'down'} ms-2 text-muted small`} />
@@ -1749,7 +1785,7 @@ const SupportTickets = () => {
                     <input id="reassign-tech-search" className="form-control" value={technicianSearch} onChange={(e) => { setTechnicianSearch(e.target.value); setReassignPickerOpen(true); }} onClick={() => setReassignPickerOpen(true)} onFocus={() => setReassignPickerOpen(true)} onBlur={() => setReassignPickerOpen(false)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setReassignPickerOpen(false); setTechnicianSearch(''); } }} placeholder="Type a name to search..." role="combobox" aria-expanded={reassignPickerOpen} aria-controls="reassign-tech-listbox" aria-autocomplete="list" autoComplete="off" />
                   </div>
                   {reassignError && <p className="reassign-error" role="alert">{reassignError}</p>}
-                  {reassignPickerOpen && <div id="reassign-tech-listbox" className="tech-picker-results" role="listbox" aria-label="Technicians">{(() => { const q = (technicianSearch || '').trim().toLowerCase(); const memberIds = (editForm.additional_technician_ids || []).map(String); const filtered = [...technicians].filter((t) => !q || String(t.full_name || t.name || '').toLowerCase().includes(q)).sort((a, b) => String(a.full_name || a.name).localeCompare(String(b.full_name || b.name))); if (!filtered.length) return <div className="tech-picker-empty">No technician found</div>; return filtered.map((t) => { const sid = String(t.id); const leadId = String(editForm.assigned_to || '').trim(); const leadName = String(editForm.assigned_to_name || '').trim().toLowerCase(); const isPrimary = leadId === sid || (!/^\d+$/.test(leadId) && leadId !== '' && leadId.toLowerCase() === String(t.full_name || t.name || '').toLowerCase()) || (leadName !== '' && leadName === String(t.full_name || t.name || '').toLowerCase()); const isMember = memberIds.includes(sid); const isSelected = isPrimary || isMember; return <button type="button" key={t.id} role="option" aria-selected={isSelected} disabled={isSelected} onMouseDown={(e) => e.preventDefault()} onClick={() => { const total = ((editForm.assigned_to || editForm.assigned_to_name) ? 1 : 0) + ((editForm.additional_technician_ids || []).length); if (total >= 9) { setReassignError('Team limit is 9 members.'); return; } if (!(editForm.assigned_to || editForm.assigned_to_name)) { setEditForm({ ...editForm, assigned_to: String(t.id), assigned_to_name: t.full_name || t.name }); setReassignError(''); } else if (!(editForm.additional_technician_ids || []).map(String).includes(sid)) setEditForm({ ...editForm, additional_technician_ids: [...(editForm.additional_technician_ids || []), sid] }); setTechnicianSearch(''); setReassignPickerOpen(false); }}><TechnicianAvatar technician={t} /><span>{t.full_name || t.name} <small className="text-muted">ID:{t.id}{t.phone ? ` · ${t.phone}` : ''}</small></span>{isSelected && <span className="tech-picker-check">✓</span>}</button>; }); })()}</div>}
+                  {reassignPickerOpen && <div id="reassign-tech-listbox" className="tech-picker-results" role="listbox" aria-label="Technicians">{(() => { const q = (technicianSearch || '').trim().toLowerCase(); const memberIds = (editForm.additional_technician_ids || []).map(String); const filtered = [...technicians].filter((t) => !q || String(t.full_name || t.name || '').toLowerCase().includes(q)).sort((a, b) => String(a.full_name || a.name).localeCompare(String(b.full_name || b.name))); if (!filtered.length) return <div className="tech-picker-empty">No technician found</div>; return filtered.map((t) => { const sid = String(t.id); const leadId = String(editForm.assigned_to || '').trim(); const leadName = String(editForm.assigned_to_name || '').trim().toLowerCase(); const isPrimary = leadId === sid || (!/^\d+$/.test(leadId) && leadId !== '' && leadId.toLowerCase() === String(t.full_name || t.name || '').toLowerCase()) || (leadName !== '' && leadName === String(t.full_name || t.name || '').toLowerCase()); const isMember = memberIds.includes(sid); const isSelected = isPrimary || isMember; return <button type="button" key={t.id} id={`reassign-opt-${t.id}`} role="option" aria-selected={isSelected} disabled={isSelected} onMouseDown={(e) => e.preventDefault()} onClick={() => { const total = ((editForm.assigned_to || editForm.assigned_to_name) ? 1 : 0) + ((editForm.additional_technician_ids || []).length); if (total >= 9) { setReassignError('Team limit is 9 members.'); return; } if (!(editForm.assigned_to || editForm.assigned_to_name)) { setEditForm({ ...editForm, assigned_to: String(t.id), assigned_to_name: t.full_name || t.name }); setReassignError(''); } else if (!(editForm.additional_technician_ids || []).map(String).includes(sid)) setEditForm({ ...editForm, additional_technician_ids: [...(editForm.additional_technician_ids || []), sid] }); setTechnicianSearch(''); setReassignPickerOpen(false); }}><TechnicianAvatar technician={t} /><span>{t.full_name || t.name} <small className="text-muted">ID:{t.id}{t.phone ? ` · ${t.phone}` : ''}</small></span>{isSelected && <span className="tech-picker-check">✓</span>}</button>; }); })()}</div>}
                 </div>
                 <div className="reassign-assigned-list">
                   {(editForm.assigned_to || editForm.assigned_to_name) && <div className="assigned-team-row primary"><span className="reassign-role-icon"><i className="fas fa-star" /></span><span className="reassign-person"><small>LEAD TECHNICIAN</small>{editForm.assigned_to_name || (/^\d+$/.test(String(editForm.assigned_to).trim()) ? `ID:${String(editForm.assigned_to).trim()}` : editForm.assigned_to)}</span><button type="button" className="reassign-remove" aria-label="Remove primary technician" onClick={() => { setEditForm({ ...editForm, assigned_to: '', assigned_to_name: '' }); }}>×</button></div>}
@@ -1818,7 +1854,7 @@ const SupportTickets = () => {
               <div className="d-flex justify-content-between align-items-start gap-2 flex-wrap">
                 <div className="min-w-0">
                   <h5 className="fw-bold mb-1 ticket-premium-no"><i className="fas fa-ticket-alt me-2" />{viewingTicket.ticket_no}</h5>
-                  <small className="ticket-premium-date">{viewingTicket.complaint_no && viewingTicket.complaint_no !== viewingTicket.ticket_no ? `Complaint: ${viewingTicket.complaint_no} · ` : ''}{fmt(viewingTicket.created_at)}</small>
+                  <small className="ticket-premium-date">{viewingTicket.complaint_no && viewingTicket.complaint_no !== viewingTicket.ticket_no ? `Complaint: ${viewingTicket.complaint_no} · ` : ''}<time dateTime={viewingTicket.created_at || undefined}>{fmt(viewingTicket.created_at)}</time></small>
                 </div>
                 <div className="text-end ticket-premium-statusWrap">
                   <div className="mb-1 d-flex align-items-center justify-content-end gap-2">
@@ -1852,7 +1888,7 @@ const SupportTickets = () => {
                       <div className="ticket-premium-cname">{shortName} <i className="fas fa-check-circle text-primary ms-1" style={{ fontSize: '12px' }} /></div>
                       <div className="ticket-premium-pppoe">{viewingTicket.pppoe_username || '-'}</div>
                       <div className="ticket-premium-contactRow">
-                        <button type="button" className="ticket-premium-iconBtn" title="Copy customer ID" onClick={(e) => { e.preventDefault(); try { navigator.clipboard?.writeText(viewingTicket.pppoe_username || ''); notify.success('Copied ID'); } catch {} }} style={{ cursor: 'pointer' }}><i className="fas fa-copy" /></button>
+                        <button type="button" className="ticket-premium-iconBtn" title="Copy customer ID" aria-label="Copy customer ID" onClick={(e) => { e.preventDefault(); try { navigator.clipboard?.writeText(viewingTicket.pppoe_username || ''); notify.success('Copied ID'); } catch {} }} style={{ cursor: 'pointer' }}><i className="fas fa-copy" aria-hidden="true" /></button>
                         {viewingTicket.phone ? <a className="ticket-premium-iconBtn" title={`Call ${viewingTicket.phone}`} href={`tel:${viewingTicket.phone}`}><i className="fas fa-phone" /></a> : <span className="ticket-premium-iconBtn disabled"><i className="fas fa-phone" /></span>}
                       </div>
                       <div className="ticket-premium-phoneRow">
@@ -1901,24 +1937,20 @@ const SupportTickets = () => {
                       if (live) {
                         const s = String(live.status ?? '').toLowerCase();
                         const unkSuffix = (s === 'unknown' && liveStatus?.db_fallback) ? ' · Last sync' : '';
-                        if (['online','up','active','connected'].includes(s)) return <span className="live-pill" style={{ color: 'green' }}>● Online</span>;
-                        if (['offline','down','inactive','disconnected'].includes(s)) return <span className="live-pill" style={{ color: 'red' }}>● Offline</span>;
-                        return <span className="live-pill" style={{ color: 'grey' }}>○ Unknown{unkSuffix}</span>;
+                        if (['online','up','active','connected'].includes(s)) return <span className="live-pill on">● Online</span>;
+                        if (['offline','down','inactive','disconnected'].includes(s)) return <span className="live-pill off">● Offline</span>;
+                        return <span className="live-pill unk">○ Unknown{unkSuffix}</span>;
                       }
                       if (liveStatus && db) {
-                        if (db.is_online === true) return <span className="live-pill" style={{ color: 'green' }}>● Online · Last sync</span>;
-                        if (db.is_online === false) return <span className="live-pill" style={{ color: 'red' }}>● Offline · Last sync</span>;
-                        return <span className="live-pill" style={{ color: 'grey' }}>○ Unknown · Last sync</span>;
+                        if (db.is_online === true) return <span className="live-pill on">● Online · Last sync</span>;
+                        if (db.is_online === false) return <span className="live-pill off">● Offline · Last sync</span>;
+                        return <span className="live-pill unk">○ Unknown · Last sync</span>;
                       }
-                      return <span className="live-pill" style={{ color: 'grey' }}>○ Unknown</span>;
+                      return <span className="live-pill unk">○ Unknown</span>;
                     })()}
                   </div>
                   {liveLoading ? (
-                    <>
-                      <div className="live-skeleton">Checking…</div>
-                      <div className="live-skeleton">Checking…</div>
-                      <div className="live-skeleton">Checking…</div>
-                    </>
+                    <div role="status" aria-label="Checking live line" className="live-skeleton"><span /><span /><span /></div>
                   ) : !liveStatus && !liveError ? (
                     <div className="small text-muted">Tap Refresh to check live line.</div>
                   ) : (
@@ -2193,9 +2225,9 @@ const SupportTickets = () => {
                       edits: tl.filter(e => e.event_type === 'edited').length,
                       status: tl.filter(e => e.event_type === 'status_changed' || e.event_type === 'created').length,
                     };
-                    return [{ v: 'all', l: 'All' }, { v: 'comments', l: '💬 Notes' }, { v: 'assignments', l: '👤 Assignment' }, { v: 'edits', l: '✏️ Edits' }, { v: 'status', l: '🔄 Status' }].map(({ v, l }) => (
+                    return [{ v: 'all', l: 'All' }, { v: 'comments', l: 'Notes', icon: 'fa-comment' }, { v: 'assignments', l: 'Assignment', icon: 'fa-user' }, { v: 'edits', l: 'Edits', icon: 'fa-pen' }, { v: 'status', l: 'Status', icon: 'fa-rotate' }].map(({ v, l, icon }) => (
                       <button key={v} className={`tl-filter-btn ${timelineFilter===v?'active':''}`} aria-pressed={timelineFilter===v} onClick={() => setTimelineFilter(v)}>
-                        {l}{counts[v] > 0 ? <span className="tl-filter-count">{counts[v]}</span> : null}
+                        {icon && <i className={`fas ${icon} me-1`} aria-hidden="true" />}{l}<span className="tl-filter-count">{counts[v] ?? 0}</span>
                       </button>
                     ));
                   })()}
@@ -2413,10 +2445,10 @@ const SupportTickets = () => {
 
       {/* Closing Report Modal */}
       {closingTicket && (
-        <div className="support-modal-backdrop">
-          <div className="support-modal p-4" style={{ width: 'min(480px, 95%)' }}>
-            <button className="modal-close-btn" onClick={() => setClosingTicket(null)}>×</button>
-            <h5 className="fw-bold mb-2"><i className="fas fa-check-circle text-success me-2" />Close Ticket — Report</h5>
+        <div className="support-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setClosingTicket(null); }}>
+          <div className="support-modal p-4" style={{ width: 'min(480px, 95%)' }} role="dialog" aria-modal="true" aria-labelledby="closing-modal-title">
+            <button className="modal-close-btn" aria-label="Close dialog" onClick={() => setClosingTicket(null)}>×</button>
+            <h5 id="closing-modal-title" className="fw-bold mb-2"><i className="fas fa-check-circle text-success me-2" />Close Ticket — Report</h5>
             <p className="small text-muted">Ticket: {closingTicket.ticket_no} · {closingTicket.pppoe_username}</p>
             <label className="form-label fw-bold small">Closing report / comment (optional but recommended)</label>
             <textarea className="form-control mb-2" rows="3" placeholder="e.g. Fiber joint fixed, customer confirmed OK, speed restored..." value={closingNote} onChange={(e) => setClosingNote(e.target.value)} />
@@ -2437,11 +2469,11 @@ const SupportTickets = () => {
 
       {/* --- MODAL 3: VERIFICATION CALL AFTER SUPPORT (Page 6 of PDF) --- */}
       {verifyingTicket && (
-        <div className="support-modal-backdrop">
-          <div className="support-modal p-4" style={{ width: 'min(640px, 95%)' }}>
-            <button className="modal-close-btn" onClick={() => setVerifyingTicket(null)}>×</button>
+        <div className="support-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setVerifyingTicket(null); }}>
+          <div className="support-modal p-4" style={{ width: 'min(640px, 95%)' }} role="dialog" aria-modal="true" aria-labelledby="verify-modal-title">
+            <button className="modal-close-btn" aria-label="Close dialog" onClick={() => setVerifyingTicket(null)}>×</button>
             <div className="text-center mb-3">
-              <h5 className="fw-bold text-success mb-1">Support Verification Call After Support</h5>
+              <h5 id="verify-modal-title" className="fw-bold text-success mb-1">Support Verification Call After Support</h5>
               <p className="small text-muted m-0">Customer: {verifyingTicket.pppoe_username} ({verifyingTicket.phone})</p>
             </div>
 
@@ -2503,10 +2535,10 @@ const SupportTickets = () => {
 
       {/* --- MODAL 4: CREATE SMS TEMPLATE (Page 9 of PDF) --- */}
       {showCreateTemplateModal && (
-        <div className="support-modal-backdrop">
-          <div className="support-modal p-4" style={{ width: 'min(480px, 95%)' }}>
-            <button className="modal-close-btn" onClick={() => setShowCreateTemplateModal(false)}>×</button>
-            <h5 className="fw-bold mb-3">Add SMS Template</h5>
+        <div className="support-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowCreateTemplateModal(false); }}>
+          <div className="support-modal p-4" style={{ width: 'min(480px, 95%)' }} role="dialog" aria-modal="true" aria-labelledby="sms-template-modal-title">
+            <button className="modal-close-btn" aria-label="Close dialog" onClick={() => setShowCreateTemplateModal(false)}>×</button>
+            <h5 id="sms-template-modal-title" className="fw-bold mb-3">Add SMS Template</h5>
 
             <label className="form-label fw-bold small">TEMPLATE NAME</label>
             <input className="form-control mb-3" value={newTemplate.template_name} onChange={(e) => setNewTemplate({ ...newTemplate, template_name: e.target.value })} placeholder="e.g. bKash Payment" />
@@ -2531,10 +2563,10 @@ const SupportTickets = () => {
 
       {/* View Template Modal — click row to show */}
       {viewingTemplate && (
-        <div className="support-modal-backdrop">
-          <div className="support-modal p-4" style={{ width: 'min(520px, 95%)' }}>
-            <button className="modal-close-btn" onClick={() => setViewingTemplate(null)}>×</button>
-            <h5 className="fw-bold text-primary mb-2"><i className="fas fa-eye me-2" />{viewingTemplate.template_name}</h5>
+        <div className="support-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setViewingTemplate(null); }}>
+          <div className="support-modal p-4" style={{ width: 'min(520px, 95%)' }} role="dialog" aria-modal="true" aria-labelledby="view-template-modal-title">
+            <button className="modal-close-btn" aria-label="Close dialog" onClick={() => setViewingTemplate(null)}>×</button>
+            <h5 id="view-template-modal-title" className="fw-bold text-primary mb-2"><i className="fas fa-eye me-2" />{viewingTemplate.template_name}</h5>
             <span className="badge bg-info mb-3">{viewingTemplate.template_type}</span>
             <div className="p-3 bg-light border rounded mb-3" style={{ whiteSpace: 'pre-wrap' }}>{viewingTemplate.message_body}</div>
             <div className="d-flex justify-content-end flex-wrap gap-2">
@@ -2548,10 +2580,10 @@ const SupportTickets = () => {
 
       {/* Edit Template Modal */}
       {editingTemplate && (
-        <div className="support-modal-backdrop">
-          <div className="support-modal p-4" style={{ width: 'min(480px, 95%)' }}>
-            <button className="modal-close-btn" onClick={() => { setEditingTemplate(null); setNewTemplate({ template_name: '', template_type: 'Custom', message_body: '' }); }}>×</button>
-            <h5 className="fw-bold mb-3"><i className="fas fa-edit me-2" />Edit SMS Template</h5>
+        <div className="support-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) { setEditingTemplate(null); setNewTemplate({ template_name: '', template_type: 'Custom', message_body: '' }); } }}>
+          <div className="support-modal p-4" style={{ width: 'min(480px, 95%)' }} role="dialog" aria-modal="true" aria-labelledby="edit-template-modal-title">
+            <button className="modal-close-btn" aria-label="Close dialog" onClick={() => { setEditingTemplate(null); setNewTemplate({ template_name: '', template_type: 'Custom', message_body: '' }); }}>×</button>
+            <h5 id="edit-template-modal-title" className="fw-bold mb-3"><i className="fas fa-edit me-2" />Edit SMS Template</h5>
             <label className="form-label fw-bold small">TEMPLATE NAME</label>
             <input className="form-control mb-3" value={newTemplate.template_name} onChange={(e) => setNewTemplate({ ...newTemplate, template_name: e.target.value })} />
             <label className="form-label fw-bold small">TYPE</label>
