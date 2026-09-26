@@ -1,20 +1,73 @@
 const express = require('express');
+const multer = require('multer');
+const path = require('path');
+const fs = require('fs');
 const auth = require('../middleware/auth');
 const { requirePermission, requireAnyPermission } = require('../middleware/checkPermission');
+const { requireOwnTicket } = require('../middleware/technicianScope');
+const appVersionGate = require('../middleware/appVersionGate');
+const { fail } = require('../utilities/apiResponse');
 const controller = require('../controllers/supportController');
+const routerController = require('../controllers/supportRouterController');
+const liveController = require('../controllers/supportLiveStatusController');
+
+// Work photos from the technician app. Stored under server/uploads so the
+// existing /uploads static mount serves them to mobile clients.
+const ATTACHMENTS_DIR = path.join(__dirname, '..', 'uploads', 'ticket_attachments');
+const attachmentUpload = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => {
+      try {
+        if (!fs.existsSync(ATTACHMENTS_DIR)) fs.mkdirSync(ATTACHMENTS_DIR, { recursive: true });
+        cb(null, ATTACHMENTS_DIR);
+      } catch (err) { cb(err); }
+    },
+    filename: (req, file, cb) => {
+      const mime = String(file.mimetype || '').toLowerCase();
+      const extByMime = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif' };
+      cb(null, `ticket-${Date.now()}-${Math.round(Math.random() * 1E9)}${extByMime[mime] || ''}`);
+    },
+  }),
+  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+  fileFilter: (req, file, cb) => {
+    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(String(file.mimetype || '').toLowerCase())) {
+      return cb(new Error('Only JPG/PNG/WebP/GIF images are allowed'), false);
+    }
+    cb(null, true);
+  },
+});
+// Convert multer errors (size/type) into JSON 400s instead of HTML pages.
+const handleAttachmentUpload = (req, res, next) => {
+  attachmentUpload.single('photo')(req, res, (err) => {
+    if (err) return fail(res, err.message || 'Photo upload failed', 400);
+    return next();
+  });
+};
 
 const router = express.Router();
 router.use(auth);
+// Mobile app config: auth only (no permission check). Kept BEFORE the
+// version gate so outdated apps can still fetch apk_url/message.
+router.get('/app-config', controller.getAppConfig);
+// Mobile version gate: skips web clients (no X-App-Version header).
+router.use(appVersionGate);
 router.get('/dashboard', requirePermission('support.ticket.view'), controller.getDashboard);
 router.get('/customers/search', requireAnyPermission(['support.ticket.view','support.ticket.create']), controller.searchCustomers);
 router.get('/tickets', requirePermission('support.ticket.view'), controller.listTickets);
 router.post('/tickets', requirePermission('support.ticket.create'), controller.createTicket);
-router.get('/tickets/:id', requirePermission('support.ticket.view'), controller.getTicket);
-router.patch('/tickets/:id', requireAnyPermission(['support.ticket.update','support.ticket.assign']), controller.updateTicket);
+router.get('/tickets/:id', requirePermission('support.ticket.view'), requireOwnTicket, controller.getTicket);
+router.get('/tickets/:id/live-status', requirePermission('support.ticket.view'), requireOwnTicket, liveController.getTicketLiveStatus);
+router.patch('/tickets/:id', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireOwnTicket, controller.updateTicket);
 router.delete('/tickets/:id', requirePermission('support.ticket.update'), controller.deleteTicket);
-router.get('/tickets/:id/comments', requirePermission('support.ticket.view'), controller.listTicketComments);
-router.post('/tickets/:id/comments', requireAnyPermission(['support.ticket.update','support.ticket.assign']), controller.addTicketComment);
+router.get('/tickets/:id/comments', requirePermission('support.ticket.view'), requireOwnTicket, controller.listTicketComments);
+router.post('/tickets/:id/comments', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireOwnTicket, controller.addTicketComment);
 router.get('/customers/:customerId/comments', requirePermission('support.ticket.view'), controller.listCustomerComments);
+router.post('/tickets/:id/attachments', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireOwnTicket, handleAttachmentUpload, controller.addTicketAttachment);
+router.get('/tickets/:id/attachments/:file', requirePermission('support.ticket.view'), requireOwnTicket, controller.getTicketAttachment);
+
+// Mobile push registration (any authenticated user; techs register from the app)
+router.post('/device-token', controller.registerDeviceToken);
+router.delete('/device-token', controller.unregisterDeviceToken);
 
 // Verification Call
 router.post('/verification', requireAnyPermission(['support.ticket.update','support.ticket.assign']), controller.saveVerificationCall);
@@ -30,6 +83,18 @@ router.post('/send-sms', requirePermission('support.ticket.create'), controller.
 
 router.post('/mikrotik/sync', requirePermission('support.mikrotik.sync'), controller.syncMikrotik);
 router.get('/mikrotik/sync-runs', requirePermission('support.mikrotik.sync'), controller.getSyncRuns);
+
+// MikroTik router inventory (password_enc never leaves the API).
+// `/mikrotik/routers/...` and `/mikrotik/sync-runs` are distinct paths, so no
+// clash; `:id` item routes and `:id/test|:id/sync` differ by full path+method.
+router.get('/mikrotik/routers', requirePermission('support.mikrotik.sync'), routerController.listRouters);
+router.post('/mikrotik/routers', requirePermission('support.router.manage'), routerController.createRouter);
+router.get('/mikrotik/routers/:id', requirePermission('support.mikrotik.sync'), routerController.getRouter);
+router.put('/mikrotik/routers/:id', requirePermission('support.router.manage'), routerController.updateRouter);
+router.patch('/mikrotik/routers/:id', requirePermission('support.router.manage'), routerController.updateRouter);
+router.delete('/mikrotik/routers/:id', requirePermission('support.router.manage'), routerController.deleteRouter);
+router.post('/mikrotik/routers/:id/test', requirePermission('support.router.manage'), routerController.testRouterConnection);
+router.post('/mikrotik/routers/:id/sync', requirePermission('support.mikrotik.sync'), routerController.syncOneRouter);
 
 module.exports = router;
 

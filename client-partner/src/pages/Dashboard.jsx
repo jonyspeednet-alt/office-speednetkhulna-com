@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import api, { resolveImage } from '../services/api.js';
 import { fmt, fmtDate, statusBn } from '../utils/format.js';
 import Modal from '../components/Modal.jsx';
+import CommissionDashboard from './CommissionDashboard.jsx';
 
 const BW_ROWS = [
   { key: 'iig_bw', rate: 'rate_iig', label: 'IIG', icon: 'fa-globe-americas', color: 'text-primary' },
@@ -62,6 +63,9 @@ export default function Dashboard() {
     );
 
   const r = data.reseller;
+  if (r.partner_type === 'channel_partner' || r.partner_type === 'mac_partner') {
+    return <CommissionDashboard reseller={r} />;
+  }
   const s = data.stats;
   const totalBw =
     r.iig_bw + r.bdix_bw + r.ggc_bw + r.fna_bw + r.cdn_bw + r.bcdn_bw;

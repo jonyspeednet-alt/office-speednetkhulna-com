@@ -82,12 +82,12 @@ initSupportTables();
   }
 })();
 
-// Start cron jobs — only on the primary instance (PORT 5000 / office-api-a).
+// Start cron jobs — only on the primary instance (PORT 5000 local dev / 5002 prod office-api-a).
 // Both PM2 apps run this same file, so without this guard every cron fires twice.
 // Note: use the `PORT` constant from config/env (captured pre-dotenv), not
 // process.env.PORT directly — loadEnv() overwrites process.env.PORT from
 // server/.env for every instance, masking the PM2-assigned port.
-if (String(PORT) === '5000') {
+if (String(PORT) === '5000' || String(PORT) === '5002') {
   const { startReconciliationCron } = require('./cron/reconciliationCron');
   startReconciliationCron();
 
@@ -124,26 +124,18 @@ app.get('/api/health/ready', async (req, res) => {
 });
 
 app.get('/api/health', async (req, res) => {
-    try {
-        const dbStart = Date.now();
-        const dbRes = await db.query('SELECT current_database() AS current_db');
-        const dbLatency = Date.now() - dbStart;
-        res.json({
-            status: 'OK',
-            message: 'Server is running',
-            database: { status: 'Connected', latency: `${dbLatency}ms`, current_database: dbRes.rows[0]?.current_db || 'unknown' },
-            pool: { total: db.totalCount, idle: db.idleCount, waiting: db.waitingCount },
-            environment: process.env.NODE_ENV || 'development',
-            timestamp: new Date().toISOString()
-        });
-    } catch (err) {
-        res.status(500).json({ status: 'Error', message: 'Database not reachable', timestamp: new Date().toISOString() });
-    }
+    // Public liveness only — no DB/pool/env detail (see /api/health/ready for internals)
+    res.json({
+        status: 'OK',
+        message: 'Server is running',
+        timestamp: new Date().toISOString()
+    });
 });
 
-// ── Uploaded Files (reseller profile images, etc.) ─────────
-const uploadsPath = path.join(__dirname, 'uploads');
-app.use('/uploads', express.static(uploadsPath, { maxAge: '7d', fallthrough: true }));
+// ── Uploaded Files ─────────────────────────────────────────
+// NOTE: /uploads static serving lives in middleware/index.js (hardened:
+// nosniff + attachment for non-images). No second mount here — a duplicate
+// unhardened express.static would bypass those headers.
 
 // ── Static Frontend Files (host-based: office vs partner portal) ──
 // partner.speednetkhulna.com is reverse-proxied to this same Node app and

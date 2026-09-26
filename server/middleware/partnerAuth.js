@@ -11,9 +11,25 @@ const PARTNER_COOKIE = "partner_token";
 const TOKEN_EXPIRY = "7d";
 const COOKIE_MAX_AGE = 7 * 24 * 60 * 60 * 1000; // 7 days
 
-const partnerCookieOptions = () => ({
+const normalizePartnerType = (value) => {
+  const type = String(value || "distribution_partner")
+    .trim()
+    .toLowerCase()
+    .replace(/[ -]+/g, "_");
+  if (["channel_partner", "channel", "chanel_partner", "chanel"].includes(type)) return "channel_partner";
+  if (["mac_partner", "mac"].includes(type)) return "mac_partner";
+  return "distribution_partner";
+};
+
+const partnerCookieOptions = (req) => ({
   httpOnly: true,
-  secure: process.env.NODE_ENV === "production",
+  // The temporary IP:port portal is HTTP-only until its DNS record can be
+  // moved. Keep cookies Secure everywhere else, including the HTTPS domain.
+  secure: !(
+    process.env.ALLOW_INSECURE_PARTNER_IP === "true" &&
+    req &&
+    !req.secure
+  ),
   sameSite: "lax",
   path: "/",
   maxAge: COOKIE_MAX_AGE,
@@ -93,9 +109,26 @@ const requirePartner = async (req, res, next) => {
   }
 };
 
+const requireDistributionPartner = (req, res, next) => {
+  if (normalizePartnerType(req.reseller?.partner_type) !== "distribution_partner") {
+    return res.status(403).json({ message: "এই সুবিধাটি ডিস্ট্রিবিউশন পার্টনারদের জন্য।" });
+  }
+  next();
+};
+
+const requireCommissionPartner = (req, res, next) => {
+  if (!["channel_partner", "mac_partner"].includes(normalizePartnerType(req.reseller?.partner_type))) {
+    return res.status(403).json({ message: "এই সুবিধাটি Channel ও MAC পার্টনারদের জন্য।" });
+  }
+  next();
+};
+
 module.exports = {
   requirePartner,
   signPartnerToken,
   partnerCookieOptions,
   PARTNER_COOKIE,
+  normalizePartnerType,
+  requireDistributionPartner,
+  requireCommissionPartner,
 };

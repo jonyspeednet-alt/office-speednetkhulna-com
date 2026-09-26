@@ -21,6 +21,19 @@ export const addTicketComment = async (id, data) => unwrap(await apiClient.post(
 export const getCustomerComments = async (customerId) => unwrap(await apiClient.get(`/api/support/customers/${customerId}/comments`));
 export const syncMikrotikCustomers = async () => unwrap(await apiClient.post('/api/support/mikrotik/sync'));
 
+// --- MikroTik router management (FRONTEND contract; Agent B backend) ---
+export const getMikrotikRouters = async (params = {}) => unwrap(await apiClient.get('/api/support/mikrotik/routers', { params }));
+export const getMikrotikRouter = async (id) => unwrap(await apiClient.get(`/api/support/mikrotik/routers/${id}`));
+export const createMikrotikRouter = async (data) => unwrap(await apiClient.post('/api/support/mikrotik/routers', data));
+export const updateMikrotikRouter = async (id, data) => unwrap(await apiClient.patch(`/api/support/mikrotik/routers/${id}`, data));
+export const deleteMikrotikRouter = async (id, hard = false) =>
+  unwrap(await apiClient.delete(`/api/support/mikrotik/routers/${id}`, { params: hard ? { hard: true } : {} }));
+// Frontend timeout 20s for test (backend may take a while dialing RouterOS)
+export const testMikrotikRouter = async (id) =>
+  unwrap(await apiClient.post(`/api/support/mikrotik/routers/${id}/test`, {}, { timeout: 20000 }));
+export const syncMikrotikRouter = async (id) => unwrap(await apiClient.post(`/api/support/mikrotik/routers/${id}/sync`));
+export const getMikrotikSyncRuns = async (params = {}) => unwrap(await apiClient.get('/api/support/mikrotik/sync-runs', { params }));
+
 export const saveVerificationCall = async (data) => unwrap(await apiClient.post('/api/support/verification', data));
 
 export const getSmsTemplates = async () => unwrap(await apiClient.get('/api/support/sms-templates'));
@@ -29,4 +42,8 @@ export const createSmsTemplate = async (data) => unwrap(await apiClient.post('/a
 export const updateSmsTemplate = async (id, data) => unwrap(await apiClient.put(`/api/support/sms-templates/${id}`, data));
 export const deleteSmsTemplate = async (id) => unwrap(await apiClient.delete(`/api/support/sms-templates/${id}`));
 export const sendSmsPortal = async (data) => unwrap(await apiClient.post('/api/support/send-sms', data));
+
+// --- Ticket live line status (per-call timeout 12s) ---
+export const getTicketLiveStatus = async (ticketId) =>
+  unwrap(await apiClient.get(`/api/support/tickets/${ticketId}/live-status`, { timeout: 12000 }));
 

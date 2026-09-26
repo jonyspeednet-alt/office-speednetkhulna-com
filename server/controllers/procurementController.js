@@ -18,21 +18,85 @@ const ensureProcurementSchema = async () => {
   // For now, we assume migrations are run.
 };
 
+const VALID_STATUSES = ['pending', 'approved', 'rejected', 'ordered', 'received', 'cancelled'];
+const TERMINAL_STATUSES = new Set(['received', 'cancelled']);
+// Allowed forward transitions; rejected can be reopened to pending
+const STATUS_TRANSITIONS = {
+  pending: ['approved', 'rejected', 'cancelled'],
+  approved: ['ordered', 'cancelled'],
+  rejected: ['pending'],
+  ordered: ['received', 'cancelled'],
+  received: [],
+  cancelled: []
+};
+
+const isValidDate = (v) => {
+  if (v === null || v === undefined || v === '') return true; // optional fields
+  const d = new Date(v);
+  return !Number.isNaN(d.getTime());
+};
+
+const escapeLike = (v) => String(v).replace(/[\\%_]/g, (m) => `\\${m}`);
+
 const listPurchaseOrders = async (req, res) => {
   try {
     if (!requireProcurementAccess(req, res, 'view')) return;
 
+    const { search = '', status = '', page, limit } = req.query;
+    const conditions = [];
+    const params = [];
+
+    if (status && VALID_STATUSES.includes(String(status))) {
+      params.push(String(status));
+      conditions.push(`po.status = $${params.length}`);
+    }
+
+    const q = String(search || '').trim();
+    if (q) {
+      params.push(`%${escapeLike(q)}%`);
+      const idx = params.length;
+      conditions.push(`(po.po_number ILIKE $${idx} ESCAPE '\\' OR v.name ILIKE $${idx} ESCAPE '\\')`);
+    }
+
+    const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
+
+    // Paginated mode: ?page&limit → { rows, total, page, limit }
+    const pageNum = parseNum(req.query.page, 0);
+    if (pageNum > 0) {
+      const lim = Math.min(Math.max(parseNum(limit, 20), 1), 100);
+      const offset = (pageNum - 1) * lim;
+      const countResult = await pool.query(
+        `SELECT COUNT(*)::int AS total FROM purchase_orders po
+         LEFT JOIN asset_vendors v ON v.id = po.vendor_id ${where}`,
+        params
+      );
+      const total = countResult.rows[0]?.total || 0;
+      const dataResult = await pool.query(
+        `SELECT po.*, v.name AS vendor_name, u.full_name AS creator_name,
+          (SELECT COUNT(*)::int FROM purchase_order_items poi WHERE poi.po_id = po.id) AS item_count
+        FROM purchase_orders po
+        LEFT JOIN asset_vendors v ON v.id = po.vendor_id
+        LEFT JOIN users u ON u.id = po.created_by
+        ${where}
+        ORDER BY po.order_date DESC, po.id DESC
+        LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+        [...params, lim, offset]
+      );
+      return res.json({ rows: dataResult.rows, total, page: pageNum, limit: lim });
+    }
+
     const result = await pool.query(`
-      SELECT 
-        po.*, 
+      SELECT
+        po.*,
         v.name AS vendor_name,
         u.full_name AS creator_name,
         (SELECT COUNT(*)::int FROM purchase_order_items poi WHERE poi.po_id = po.id) AS item_count
       FROM purchase_orders po
       LEFT JOIN asset_vendors v ON v.id = po.vendor_id
       LEFT JOIN users u ON u.id = po.created_by
+      ${where}
       ORDER BY po.order_date DESC, po.id DESC
-    `);
+    `, params);
 
     res.json(result.rows);
   } catch (error) {
@@ -78,15 +142,56 @@ const createPurchaseOrder = async (req, res) => {
     if (!requireProcurementAccess(req, res, 'manage')) return;
 
     const { vendor_id, order_date, expected_delivery_date, notes, items } = req.body;
-    
+
     if (!items || !Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ message: 'At least one item is required' });
     }
+    if (vendor_id === undefined || vendor_id === null || vendor_id === '') {
+      return res.status(400).json({ message: 'Vendor is required' });
+    }
+    if (!isValidDate(order_date) || !isValidDate(expected_delivery_date)) {
+      return res.status(400).json({ message: 'Invalid date provided' });
+    }
 
-    const totalAmount = items.reduce((sum, item) => sum + (parseNum(item.quantity) * parseNum(item.unit_price)), 0);
-    const poNumber = `PO-${Date.now()}`;
+    // Validate + sanitize line items server-side
+    const cleanItems = [];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i] || {};
+      const name = normalizeText(it.item_name);
+      const qty = Number(it.quantity);
+      const price = Number(it.unit_price);
+      if (!name) return res.status(400).json({ message: `Item #${i + 1}: name is required` });
+      if (!Number.isFinite(qty) || qty <= 0) return res.status(400).json({ message: `Item #${i + 1}: quantity must be greater than 0` });
+      if (!Number.isFinite(price) || price < 0) return res.status(400).json({ message: `Item #${i + 1}: unit price cannot be negative` });
+      cleanItems.push({
+        item_name: name,
+        description: normalizeText(it.description),
+        quantity: qty,
+        unit_price: price,
+        total_price: qty * price
+      });
+    }
+
+    const totalAmount = cleanItems.reduce((sum, item) => sum + item.total_price, 0);
 
     await client.query('BEGIN');
+
+    // Verify vendor exists
+    const vendorCheck = await client.query('SELECT id FROM asset_vendors WHERE id = $1', [parseNum(vendor_id, 0)]);
+    if (!vendorCheck.rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ message: 'Selected vendor does not exist' });
+    }
+
+    // Human-readable PO number: PO-YYYYMM-XXXX (monthly sequence)
+    const now = new Date();
+    const prefix = `PO-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const seqResult = await client.query(
+      `SELECT COUNT(*)::int AS c FROM purchase_orders WHERE po_number LIKE $1`,
+      [`${prefix}-%`]
+    );
+    const seq = String((seqResult.rows[0]?.c || 0) + 1).padStart(4, '0');
+    const poNumber = `${prefix}-${seq}`;
 
     const poResult = await client.query(`
       INSERT INTO purchase_orders (
@@ -94,10 +199,10 @@ const createPurchaseOrder = async (req, res) => {
       ) VALUES ($1, $2, $3, $4, $5, 'pending', $6, $7)
       RETURNING *
     `, [
-      poNumber, 
-      parseNum(vendor_id, null), 
-      order_date || new Date(), 
-      expected_delivery_date || null, 
+      poNumber,
+      parseNum(vendor_id, null),
+      order_date || new Date(),
+      expected_delivery_date || null,
       totalAmount,
       req.user?.id || null,
       normalizeText(notes)
@@ -105,18 +210,18 @@ const createPurchaseOrder = async (req, res) => {
 
     const poId = poResult.rows[0].id;
 
-    for (const item of items) {
+    for (const item of cleanItems) {
       await client.query(`
         INSERT INTO purchase_order_items (
           po_id, item_name, description, quantity, unit_price, total_price
         ) VALUES ($1, $2, $3, $4, $5, $6)
       `, [
         poId,
-        normalizeText(item.item_name),
-        normalizeText(item.description),
-        parseNum(item.quantity, 1),
-        parseNum(item.unit_price, 0),
-        parseNum(item.quantity, 1) * parseNum(item.unit_price, 0)
+        item.item_name,
+        item.description,
+        item.quantity,
+        item.unit_price,
+        item.total_price
       ]);
     }
 
@@ -139,11 +244,26 @@ const updatePOStatus = async (req, res) => {
     const { status } = req.body;
 
     if (!poId || !status) return res.status(400).json({ message: 'PO ID and status are required' });
+    if (!VALID_STATUSES.includes(String(status))) {
+      return res.status(400).json({ message: `Invalid status. Allowed: ${VALID_STATUSES.join(', ')}` });
+    }
+
+    const current = await pool.query('SELECT status FROM purchase_orders WHERE id = $1', [poId]);
+    if (!current.rows.length) return res.status(404).json({ message: 'Purchase Order not found' });
+
+    const from = current.rows[0].status;
+    const allowed = STATUS_TRANSITIONS[from] || [];
+    if (TERMINAL_STATUSES.has(from) && !allowed.includes(status)) {
+      return res.status(403).json({ message: `PO is ${from} — status cannot be changed` });
+    }
+    if (from !== status && !allowed.includes(status)) {
+      return res.status(400).json({ message: `Cannot move PO from ${from} to ${status}` });
+    }
 
     const result = await pool.query(`
-      UPDATE purchase_orders 
-      SET status = $1, updated_at = NOW() 
-      WHERE id = $2 
+      UPDATE purchase_orders
+      SET status = $1, updated_at = NOW()
+      WHERE id = $2
       RETURNING *
     `, [status, poId]);
 

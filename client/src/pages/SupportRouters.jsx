@@ -1,0 +1,430 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  getMikrotikRouters,
+  createMikrotikRouter,
+  updateMikrotikRouter,
+  deleteMikrotikRouter,
+  testMikrotikRouter,
+  syncMikrotikRouter,
+  getMikrotikSyncRuns,
+  syncMikrotikCustomers,
+} from '../services/supportService';
+import RouterFormModal from '../components/support/RouterFormModal';
+import { confirmAction } from '../utils/confirm';
+import { notify } from '../utils/notify';
+
+const isSuperAdminRole = (role) => {
+  const r = String(role || '').trim().toLowerCase();
+  return r === 'super admin' || r === 'superadmin';
+};
+
+const mapTestErrorBn = (err) => {
+  const status = err?.response?.status;
+  const msg = String(err?.response?.data?.message || err?.message || '').toLowerCase();
+  if (status === 401 || msg.includes('401') || msg.includes('unauthorized') || msg.includes('invalid user') || msg.includes('wrong')) {
+    return 'username/password ভুল';
+  }
+  if (
+    err?.code === 'ECONNABORTED' ||
+    msg.includes('timeout') ||
+    msg.includes('econnrefused') ||
+    msg.includes('refused') ||
+    msg.includes('ehostunreach') ||
+    msg.includes('network') ||
+    status === 503
+  ) {
+    return 'রাউটারে পৌঁছানো যাচ্ছে না (IP/port/firewall দেখুন)';
+  }
+  return err?.response?.data?.message || 'টেস্ট ব্যর্থ হয়েছে';
+};
+
+const SupportRouters = () => {
+  const queryClient = useQueryClient();
+  const user = useMemo(() => {
+    try {
+      return JSON.parse(localStorage.getItem('user') || '{}');
+    } catch {
+      return {};
+    }
+  }, []);
+
+  const isSuperAdmin = isSuperAdminRole(user?.role);
+  const hasPermission = (perm) => {
+    if (isSuperAdmin) return true;
+    return Boolean(
+      user?.all_access ||
+      user?.permissions?.all_access ||
+      user?.permissions?.[perm] ||
+      user?.[perm]
+    );
+  };
+  const canManage =
+    hasPermission('support.router.manage') || hasPermission('p_support_router_manage');
+  const canSync =
+    canManage || hasPermission('support.mikrotik.sync') || hasPermission('p_support_mikrotik_sync');
+  const canView =
+    canManage ||
+    canSync ||
+    hasPermission('p_support_view') ||
+    hasPermission('support.view') ||
+    hasPermission('p_support_mikrotik_sync');
+
+  const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState(search);
+  const [page, setPage] = useState(1);
+  const limit = 10;
+
+  useEffect(() => {
+    const handler = setTimeout(() => {
+      setDebouncedSearch(search);
+      setPage(1);
+    }, 400);
+    return () => clearTimeout(handler);
+  }, [search]);
+
+  const { data: routersPayload, isLoading: loading } = useQuery({
+    queryKey: ['mikrotikRouters', page, debouncedSearch],
+    queryFn: () => getMikrotikRouters({ page, limit, q: debouncedSearch || undefined }),
+    placeholderData: (prev) => prev,
+    enabled: canView,
+  });
+
+  const rows = Array.isArray(routersPayload?.rows)
+    ? routersPayload.rows
+    : Array.isArray(routersPayload)
+      ? routersPayload
+      : [];
+  const total = Number(routersPayload?.total ?? rows.length ?? 0);
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+
+  const { data: syncRunsPayload } = useQuery({
+    queryKey: ['mikrotikSyncRuns', 'latest'],
+    queryFn: () => getMikrotikSyncRuns({ limit: 100 }),
+    enabled: canView,
+  });
+  const syncRuns = Array.isArray(syncRunsPayload?.rows)
+    ? syncRunsPayload.rows
+    : Array.isArray(syncRunsPayload)
+      ? syncRunsPayload
+      : [];
+  const latestByRouter = useMemo(() => {
+    const map = {};
+    for (const run of syncRuns) {
+      const rid = run.router_id || run.routerId || run.id;
+      if (!rid || map[rid]) continue;
+      map[rid] = run;
+    }
+    return map;
+  }, [syncRuns]);
+
+  const [showModal, setShowModal] = useState(false);
+  const [isEdit, setIsEdit] = useState(false);
+  const [editingRouter, setEditingRouter] = useState(null);
+  const [testingIds, setTestingIds] = useState(new Set());
+  const [syncingIds, setSyncingIds] = useState(new Set());
+  const [syncingAll, setSyncingAll] = useState(false);
+
+  const upsertMutation = useMutation({
+    mutationFn: ({ payload, editId }) =>
+      editId ? updateMikrotikRouter(editId, payload) : createMikrotikRouter(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['mikrotikRouters'] });
+      notify.success(isEdit ? 'রাউটার আপডেট হয়েছে' : 'রাউটার যোগ হয়েছে');
+      setShowModal(false);
+    },
+    onError: (e) => notify.error(e?.response?.data?.message || 'সেভ ব্যর্থ হয়েছে'),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: ({ id, hard }) => deleteMikrotikRouter(id, hard),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['mikrotikRouters'] });
+      notify.success('রাউটার ডিলিট হয়েছে');
+    },
+    onError: (e) => notify.error(e?.response?.data?.message || 'ডিলিট ব্যর্থ হয়েছে'),
+  });
+
+  const markSet = (setter, id, on) => {
+    setter((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+
+  const handleTest = async (router) => {
+    markSet(setTestingIds, router.id, true);
+    try {
+      const res = await testMikrotikRouter(router.id);
+      notify.success(`সফল (${res?.records_seen ?? 0} records, ${res?.latency_ms ?? '?'}ms)`);
+    } catch (e) {
+      notify.error(mapTestErrorBn(e));
+    } finally {
+      markSet(setTestingIds, router.id, false);
+    }
+  };
+
+  const handleSyncOne = async (router) => {
+    markSet(setSyncingIds, router.id, true);
+    try {
+      const res = await syncMikrotikRouter(router.id);
+      notify.success(`সিঙ্ক হয়েছে (${res?.synced ?? 0})`);
+      queryClient.invalidateQueries({ queryKey: ['mikrotikRouters'] });
+      queryClient.invalidateQueries({ queryKey: ['mikrotikSyncRuns'] });
+    } catch (e) {
+      notify.error(e?.response?.data?.message || 'সিঙ্ক ব্যর্থ হয়েছে');
+    } finally {
+      markSet(setSyncingIds, router.id, false);
+    }
+  };
+
+  const handleSyncAll = async () => {
+    setSyncingAll(true);
+    try {
+      const res = await syncMikrotikCustomers();
+      notify.success(`Sync All: ${res?.synced ?? 0} synced${res?.failed ? `, ${res.failed} failed` : ''}`);
+      queryClient.invalidateQueries({ queryKey: ['mikrotikRouters'] });
+      queryClient.invalidateQueries({ queryKey: ['mikrotikSyncRuns'] });
+    } catch (e) {
+      notify.error(e?.response?.data?.message || 'Sync All ব্যর্থ হয়েছে');
+    } finally {
+      setSyncingAll(false);
+    }
+  };
+
+  const handleDelete = async (router) => {
+    const ok = await confirmAction({ title: `Delete ${router.label || router.id}?`, danger: true });
+    if (!ok) return;
+    let hard = false;
+    if (isSuperAdmin) {
+      hard = await confirmAction({
+        title: 'Permanently delete (hard)?',
+        text: 'Cancel = soft delete',
+        danger: true,
+        confirmText: 'Hard delete',
+      });
+    }
+    deleteMutation.mutate({ id: router.id, hard });
+  };
+
+  const openAddModal = () => {
+    setIsEdit(false);
+    setEditingRouter(null);
+    setShowModal(true);
+  };
+
+  const openEditModal = (router) => {
+    setIsEdit(true);
+    setEditingRouter(router);
+    setShowModal(true);
+  };
+
+  const renderLastSync = (router) => {
+    const run = latestByRouter[router.id] || (router.last_synced_at ? router : null);
+    if (!run || (!run.completed_at && !run.created_at && !router.last_synced_at)) {
+      return <span className="text-muted small">never synced</span>;
+    }
+    const status = run.last_sync_status || run.status || (run.success === false ? 'failed' : 'completed');
+    const date = run.last_synced_at || run.completed_at || run.created_at || '';
+    const records = run.records_synced ?? run.records_seen ?? run.synced ?? null;
+    if (String(status).toLowerCase().includes('fail') || run.success === false) {
+      return (
+        <span className="text-danger small">
+          failed: {String(run.last_error || run.error || run.message || '').slice(0, 80) || 'error'}
+        </span>
+      );
+    }
+    return (
+      <span className="small text-muted">
+        completed{records != null ? ` · ${records} records` : ''}{date ? ` · ${new Date(date).toLocaleString()}` : ''}
+      </span>
+    );
+  };
+
+  if (!canView) {
+    return (
+      <div className="container-fluid p-3 p-md-4">
+        <div className="alert alert-danger">অ্যাক্সেস নেই (MikroTik routers দেখার অনুমতি লাগবে)।</div>
+      </div>
+    );
+  }
+
+  const fromRecord = total === 0 ? 0 : (page - 1) * limit + 1;
+  const toRecord = Math.min(page * limit, total);
+
+  return (
+    <div className="container-fluid p-3 p-md-4">
+      <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-3">
+        <div>
+          <h3 className="fw-bold mb-1">MikroTik Routers</h3>
+          <p className="text-muted small mb-0">রাউটার যোগ, টেস্ট ও সিঙ্ক করুন</p>
+        </div>
+        <div className="d-flex flex-wrap gap-2 align-items-center d-print-none">
+          <form onSubmit={(e) => e.preventDefault()} className="d-flex" style={{ flex: '1 1 200px', minWidth: 0 }}>
+            <div className="input-group">
+              <span className="input-group-text bg-white border-end-0 rounded-start-pill ps-3"><i className="fas fa-search text-muted"></i></span>
+              <input
+                type="text"
+                className="form-control border-start-0 rounded-end-pill"
+                placeholder="Search routers..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+          </form>
+          {canSync && (
+            <button className="btn btn-outline-success rounded-pill px-3 px-md-4 fw-bold text-nowrap flex-shrink-0" onClick={handleSyncAll} disabled={syncingAll}>
+              {syncingAll && <span className="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>}
+              <i className="fas fa-sync me-2"></i>Sync All
+            </button>
+          )}
+          {canManage && (
+            <button className="btn btn-primary px-3 px-md-4 shadow-sm rounded-pill fw-bold text-nowrap flex-shrink-0" onClick={openAddModal}>
+              <i className="fas fa-plus me-2"></i>Add Router
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="ui-card p-3 p-md-4">
+        <div className="ui-table-wrap">
+          <table className="ui-table">
+            <thead>
+              <tr>
+                <th>Name / ID</th>
+                <th>Host / IP</th>
+                <th>Port / Protocol</th>
+                <th>Username</th>
+                <th>Connection</th>
+                <th>Last Sync</th>
+                <th className="text-end d-print-none">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                [...Array(5)].map((_, i) => (
+                  <tr key={`sk-${i}`}>
+                    {[...Array(7)].map((__, c) => (
+                      <td key={c}><span className="ui-skeleton ui-skeleton-line" /></td>
+                    ))}
+                  </tr>
+                ))
+              ) : rows.length === 0 ? (
+                <tr>
+                  <td colSpan="7">
+                    <div className="ui-empty">
+                      <i className="fas fa-network-wired ui-empty-icon"></i>
+                      <span className="ui-empty-title">কোনো রাউটার পাওয়া যায়নি</span>
+                    </div>
+                  </td>
+                </tr>
+              ) : (
+                rows.map((router) => {
+                  const testing = testingIds.has(router.id);
+                  const syncing = syncingIds.has(router.id);
+                  const busy = testing || syncing;
+                  return (
+                    <tr key={router.id}>
+                      <td>
+                        <div className="fw-bold text-dark">{router.label || router.id}</div>
+                        <div className="text-muted" style={{ fontSize: '11px' }}>{router.id}</div>
+                      </td>
+                      <td className="small">{router.host || '-'}</td>
+                      <td>
+                        <span className="d-inline-flex flex-wrap gap-1">
+                          <span className="badge bg-light text-primary fw-bold px-2 py-1 rounded">{router.port ?? '-'}</span>
+                          <span className={`badge px-2 py-1 rounded ${router.protocol === 'api' ? 'bg-warning text-dark' : 'bg-info text-dark'}`}>
+                            {router.protocol || 'rest'}
+                          </span>
+                        </span>
+                      </td>
+                      <td className="small">{router.username || '-'}</td>
+                      <td>
+                        <span
+                          title={router.last_sync_status || router.is_active ? 'active' : 'inactive'}
+                          style={{
+                            display: 'inline-block', width: '10px', height: '10px', borderRadius: '50%',
+                            background: router.is_active === false ? '#dc3545' : '#198754',
+                          }}
+                        />
+                      </td>
+                      <td><span className="d-inline-block text-truncate" style={{ maxWidth: 180 }}>{renderLastSync(router)}</span></td>
+                      <td className="text-end text-nowrap d-print-none">
+                        <span className="d-inline-flex gap-1">
+                        {canSync && (
+                          <>
+                            <button
+                              className="btn btn-sm btn-info bg-opacity-10 text-info border-0"
+                              onClick={() => handleTest(router)}
+                              disabled={busy}
+                              title="Test"
+                            >
+                              {testing ? <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> : <i className="fas fa-plug"></i>}
+                            </button>
+                            <button
+                              className="btn btn-sm btn-success bg-opacity-10 text-success border-0"
+                              onClick={() => handleSyncOne(router)}
+                              disabled={busy}
+                              title="Sync"
+                            >
+                              {syncing ? <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> : <i className="fas fa-sync"></i>}
+                            </button>
+                          </>
+                        )}
+                        {canManage && (
+                          <>
+                            <button className="btn btn-sm btn-warning bg-opacity-10 text-warning border-0" onClick={() => openEditModal(router)} disabled={busy} title="Edit">
+                              <i className="fas fa-edit"></i>
+                            </button>
+                            <button className="btn btn-sm btn-danger bg-opacity-10 text-danger border-0" onClick={() => handleDelete(router)} disabled={busy} title="Delete">
+                              <i className="fas fa-trash"></i>
+                            </button>
+                          </>
+                        )}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {totalPages > 1 && (
+          <div className="d-flex flex-wrap gap-2 justify-content-between align-items-center pt-3 border-top d-print-none">
+            <div className="text-muted small">Showing {fromRecord}-{toRecord} of {total}</div>
+            <nav>
+              <ul className="pagination pagination-sm mb-0">
+                <li className={`page-item ${page <= 1 ? 'disabled' : ''}`}>
+                  <button className="page-link rounded-start-pill" onClick={() => setPage(page - 1)}>Previous</button>
+                </li>
+                {[...Array(totalPages)].map((_, i) => (
+                  <li key={i + 1} className={`page-item ${page === i + 1 ? 'active' : ''}`}>
+                    <button className="page-link" onClick={() => setPage(i + 1)}>{i + 1}</button>
+                  </li>
+                ))}
+                <li className={`page-item ${page >= totalPages ? 'disabled' : ''}`}>
+                  <button className="page-link rounded-end-pill" onClick={() => setPage(page + 1)}>Next</button>
+                </li>
+              </ul>
+            </nav>
+          </div>
+        )}
+      </div>
+
+      <RouterFormModal
+        show={showModal}
+        onHide={() => setShowModal(false)}
+        isEdit={isEdit}
+        initialData={editingRouter || {}}
+        submitting={upsertMutation.isPending}
+        onSubmit={(payload) => upsertMutation.mutate({ payload, editId: isEdit ? editingRouter?.id : null })}
+      />
+    </div>
+  );
+};
+
+export default SupportRouters;

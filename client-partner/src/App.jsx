@@ -25,6 +25,14 @@ function Protected({ children }) {
   return children;
 }
 
+function DistributionOnly({ children }) {
+  const { reseller } = useAuth();
+  if (['channel_partner', 'mac_partner'].includes(reseller?.partner_type)) {
+    return <Navigate to="/" replace />;
+  }
+  return children;
+}
+
 export default function App() {
   const { reseller, loading } = useAuth();
 
@@ -39,7 +47,7 @@ export default function App() {
         path="/invoice/:id"
         element={
           <Protected>
-            <Invoice />
+            <DistributionOnly><Invoice /></DistributionOnly>
           </Protected>
         }
       />
@@ -51,9 +59,9 @@ export default function App() {
         }
       >
         <Route path="/" element={<Dashboard />} />
-        <Route path="/request/new" element={<RequestNew />} />
-        <Route path="/request/edit/:id" element={<RequestEdit />} />
-        <Route path="/history" element={<History />} />
+        <Route path="/request/new" element={<DistributionOnly><RequestNew /></DistributionOnly>} />
+        <Route path="/request/edit/:id" element={<DistributionOnly><RequestEdit /></DistributionOnly>} />
+        <Route path="/history" element={<DistributionOnly><History /></DistributionOnly>} />
         <Route path="/payments" element={<PaymentHistory />} />
         <Route path="/settings" element={<Settings />} />
       </Route>

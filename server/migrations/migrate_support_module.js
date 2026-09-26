@@ -17,8 +17,7 @@ async function migrate() {
     UPDATE support_tickets SET office_name = 'Corporate Office' WHERE LOWER(TRIM(office_name)) IN ('head office','khulna head office','head office (corporate office)');
     UPDATE support_tickets SET office_name = 'Shonadanga Office' WHERE LOWER(TRIM(office_name)) IN ('sonadanga office','sonadanga branch','shonadanga branch');
     UPDATE support_tickets SET zone = office_name WHERE zone IS NULL OR TRIM(zone) = '';
-    -- Backfill complaint_no from ticket_no where missing
-    UPDATE support_tickets SET complaint_no = ticket_no WHERE complaint_no IS NULL; 
+    -- Keep complaint_no separate; ticket_no is the system-generated identifier.
 
     CREATE TABLE IF NOT EXISTS support_verifications (
       id SERIAL PRIMARY KEY,
@@ -42,8 +41,11 @@ async function migrate() {
       template_type VARCHAR(50) DEFAULT 'Custom',
       message_body TEXT NOT NULL,
       created_by INT,
-      created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+      created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+      updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
     );
+
+    ALTER TABLE sms_templates ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW();
 
     CREATE TABLE IF NOT EXISTS sms_logs (
       id SERIAL PRIMARY KEY,

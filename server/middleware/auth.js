@@ -254,12 +254,22 @@ const authMiddleware = async (req, res, next) => {
         .toLowerCase()
         .includes("connection terminated");
     if (transientDbError) {
+      const degradedWriteBlocked = (req) => {
+        const m = String(req.method || 'GET').toUpperCase();
+        if (m === 'GET' || m === 'HEAD' || m === 'OPTIONS') return false;
+        return true;
+      };
       const cachedUser = decoded?.id ? getCachedAuthUser(decoded.id) : null;
       if (cachedUser) {
         req.user = { ...cachedUser, _degraded_auth: true };
         console.warn(
           `[Auth] Using cached auth for user ${cachedUser.id} due to transient DB error`,
         );
+        if (degradedWriteBlocked(req)) {
+          return res
+            .status(503)
+            .json({ message: 'Service temporarily degraded, writes disabled' });
+        }
         return next();
       }
 
@@ -268,6 +278,11 @@ const authMiddleware = async (req, res, next) => {
         console.warn(
           `[Auth] Using token-fallback auth for user ${decoded.id} due to transient DB error`,
         );
+        if (degradedWriteBlocked(req)) {
+          return res
+            .status(503)
+            .json({ message: 'Service temporarily degraded, writes disabled' });
+        }
         return next();
       }
 

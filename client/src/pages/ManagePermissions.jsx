@@ -21,7 +21,12 @@ import "../styles/AdminDashboard.css";
 import "../styles/ManagePermissions.css";
 
 const permissionGroups = {
-  user_management: ["p_manage_users", "p_edit_any_profile", "p_employees"],
+  user_management: [
+    "p_manage_users",
+    "p_edit_any_profile",
+    "p_employees",
+    "p_employee_create_edit",
+  ],
   leave_management: [
     "p_manage_leaves",
     "p_leave_submission",
@@ -45,7 +50,8 @@ const permissionGroups = {
     "p_add_reseller",
     "p_noc_view",
   ],
-  support: ["p_support_view", "p_support_create", "p_support_update", "p_support_assign", "p_support_mikrotik_sync"],
+  support: ["p_support_view", "p_support_create", "p_support_update", "p_support_assign", "p_support_mikrotik_sync", "p_support_router_manage"],
+  hr_documents: ["p_appointment_letter", "p_termination_letter"],
   assets: ["p_assets_view", "p_assets_manage"],
   officeWork: ["p_office_work"],
   system: [
@@ -68,6 +74,7 @@ const GROUP_ICONS = {
   system: "fa-cog",
   reseller_management: "fa-network-wired",
   support: "fa-headset",
+  hr_documents: "fa-file-lines",
   procurement: "fa-boxes-stacked",
   work_tracker: "fa-briefcase",
   asset: "fa-layer-group",
@@ -83,6 +90,7 @@ const groupTitle = (g) => {
   if (g === "reseller_management")
     return t("managePermissions.resellerManagement");
   if (g === "support") return "Support Ticket";
+  if (g === "hr_documents") return t("managePermissions.hrDocuments");
   if (g === "procurement") return t("managePermissions.procurement");
   if (g === "work_tracker") return t("managePermissions.workTracker");
   if (g === "asset") return t("managePermissions.asset");
@@ -109,6 +117,27 @@ const useAutoMessage = () => {
 };
 
 const ManagePermissions = () => {
+  const currentUser = (() => {
+    try {
+      return JSON.parse(localStorage.getItem("user") || "{}");
+    } catch {
+      return {};
+    }
+  })();
+  const canAccessPage = (() => {
+    const p = currentUser?.permissions || {};
+    const role = String(currentUser?.role || currentUser?.role_name || "").toLowerCase();
+    if (role === "super admin" || role === "super_admin") return true;
+    return Boolean(
+      currentUser?.all_access ||
+        p.all_access ||
+        p["permissions.manage"] ||
+        p["p_manage_permissions"] ||
+        currentUser?.["permissions.manage"] ||
+        currentUser?.["p_manage_permissions"],
+    );
+  })();
+
   const [loading, setLoading] = useState(true);
   const [users, setUsers] = useState([]);
   const [columns, setColumns] = useState([]);
@@ -246,7 +275,7 @@ const ManagePermissions = () => {
       setRoles((p) =>
         p.map((r) => (r.id === role.id ? { ...r, permissions: previous } : r)),
       );
-      showMessage("danger", "Role update failed");
+      showMessage("danger", t("managePermissions.roleUpdateFailed"));
     }
   };
 
@@ -264,7 +293,7 @@ const ManagePermissions = () => {
         ...p,
         [uid]: { ...(p[uid] || {}), [col]: cur },
       }));
-      showMessage("danger", "Override failed");
+      showMessage("danger", t("managePermissions.overrideUpdateFailed"));
     }
   };
 
@@ -276,10 +305,10 @@ const ManagePermissions = () => {
           u.id === uid ? { ...u, role_id: rid ? Number(rid) : null } : u,
         ),
       );
-      showMessage("info", "Role assigned");
+      showMessage("info", t("managePermissions.roleAssigned"));
     } catch (err) {
       console.error("Assign role error:", err);
-      showMessage("danger", err.message || "Assign failed");
+      showMessage("danger", err.message || t("managePermissions.roleAssignFailed"));
     }
   };
 
@@ -304,9 +333,9 @@ const ManagePermissions = () => {
       );
       const restore = Object.fromEntries(failedKeys.map((k) => [k, snap[k]]));
       setActivePermissions((p) => ({ ...p, [uid]: { ...p[uid], ...restore } }));
-      showMessage("danger", `${failed} override(s) failed to clear`);
+      showMessage("danger", t("managePermissions.overrideClearFailed"));
     } else {
-      showMessage("info", "All overrides cleared");
+      showMessage("info", t("managePermissions.overrideCleared"));
     }
   };
 
@@ -368,6 +397,16 @@ const ManagePermissions = () => {
         {[1, 2, 3].map((i) => (
           <div key={i} className="mp-skeleton-card" />
         ))}
+      </div>
+    );
+
+  if (!canAccessPage)
+    return (
+      <div className="manage-permissions-page">
+        <div className="alert alert-danger m-4" role="alert">
+          <i className="fas fa-lock me-2" />
+          {t("managePermissions.accessDenied") || "Access denied. You do not have permission to manage permissions."}
+        </div>
       </div>
     );
 
@@ -811,8 +850,8 @@ const ManagePermissions = () => {
               <h3>
                 <i className="fas fa-layer-group" /> Create New Role
               </h3>
-              <button type="button" onClick={() => setShowRoleModal(false)}>
-                x
+              <button type="button" onClick={() => setShowRoleModal(false)} aria-label="Close">
+                <i className="fas fa-times" />
               </button>
             </div>
             <form onSubmit={handleCreateRole} className="mp-modal-body">
