@@ -6,6 +6,7 @@ import {
   syncMikrotikCustomers, updateSupportTicket, deleteSupportTicket, getTicketComments, addTicketComment, getCustomerComments, saveVerificationCall, getSmsTemplates, 
   createSmsTemplate, updateSmsTemplate, deleteSmsTemplate, sendSmsPortal, getTicketLiveStatus 
 } from '../services/supportService';
+import * as supportService from '../services/supportService';
 import { notify } from '../utils/notify';
 import { toast } from 'react-hot-toast';
 import { BRANCHES } from '../constants/branches';
@@ -70,8 +71,10 @@ const TechnicianAvatar = ({ technician }) => {
 };
 
 const getStatusBadge = (status) => {
+  if (status === 'cancelled') return { label: 'Cancelled', cls: 'badge-status-cancelled' };
+  if (status === 'reopened') return { label: 'Reopened', cls: 'badge-status-reopened' };
   if (['closed','resolved'].includes(status)) return { label: 'Solved', cls: 'badge-status-solved' };
-  if (['new','waiting_customer','reopened'].includes(status)) return { label: 'Pending', cls: 'badge-status-pending' };
+  if (['new','waiting_customer'].includes(status)) return { label: 'Pending', cls: 'badge-status-pending' };
   if (['assigned','in_progress','verification_pending','waiting_vendor'].includes(status)) return { label: 'Processing', cls: 'badge-status-processing' };
   return { label: STATUS[status] || status, cls: 'badge-status-processing' };
 };
@@ -167,7 +170,8 @@ const SupportTickets = () => {
   };
   const initFilters = loadFilters();
   // Selected Tab Filter: 'all', 'pending', 'processing', 'solved', 'my', 'history', 'sms'
-  const [activeTab, setActiveTab] = useState(initFilters.activeTab || 'all');
+  const _initTab = initFilters.activeTab || 'all';
+  const [activeTab, setActiveTab] = useState(_initTab === 'sms' ? 'all' : _initTab);
 
   // Filter Bar State (matching screenshot inputs) — persisted
   const [selectedCategory, setSelectedCategory] = useState(initFilters.selectedCategory || '');
@@ -181,16 +185,18 @@ const SupportTickets = () => {
   const [toDate, setToDate] = useState(initFilters.toDate || '');
   const [complaintNo, setComplaintNo] = useState(initFilters.complaintNo || '');
   const [searchQuery, setSearchQuery] = useState(initFilters.searchQuery || '');
+  const [closeDate, setCloseDate] = useState(initFilters.closeDate || '');
   useEffect(() => {
-    const data = { selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, searchByOption, fromDate, toDate, complaintNo, searchQuery, activeTab };
+    const tabToPersist = activeTab === 'sms' ? 'all' : activeTab;
+    const data = { selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, searchByOption, fromDate, toDate, complaintNo, searchQuery, closeDate, activeTab: tabToPersist };
     localStorage.setItem(FILTER_KEY, JSON.stringify(data));
-  }, [selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, searchByOption, fromDate, toDate, complaintNo, searchQuery, activeTab]);
+  }, [selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, searchByOption, fromDate, toDate, complaintNo, searchQuery, closeDate, activeTab]);
 
   // Bulk action & Pagination
   const [bulkAction, setBulkAction] = useState('');
   const [selectedTickets, setSelectedTickets] = useState([]);
   const [currentPage, setCurrentPage] = useState(1);
-  const pageSize = 10;
+  const [pageSize, setPageSize] = useState(10);
 
   // Modals
   const [showNewTicketModal, setShowNewTicketModal] = useState(false);
@@ -212,7 +218,7 @@ const SupportTickets = () => {
   const [connSubOpen, setConnSubOpen] = useState(false);
   const [form, setForm] = useState({
     category_id: '', description: '', priority: 'medium', 
-    source: 'phone', connection_type: 'Fiber', connection_subtype: '', office_name: 'Corporate Office', send_sms: true,
+    source: 'phone', connection_type: 'Fiber', connection_subtype: '', office_name: '', send_sms: true,
     complaint_no: '', technician_ids: []
   });
 
@@ -250,6 +256,7 @@ const SupportTickets = () => {
   const [timelineFilter, setTimelineFilter] = useState('all');
   const [closingTicket, setClosingTicket] = useState(null);
   const [closingNote, setClosingNote] = useState('');
+  const [closingSendSms, setClosingSendSms] = useState(true);
   const timelineRef = React.useRef(null);
   const detailsRef = React.useRef(null);
   const activityRef = React.useRef(null);
@@ -299,7 +306,10 @@ const SupportTickets = () => {
   });
 
   const filterParams = useMemo(() => {
-    let statusFilter = selectedStatus === 'closed' ? 'closed,resolved' : selectedStatus;
+    // Tab overwrites status dropdown (dropdown disabled while tab is active — see Status select below).
+    let statusFilter = selectedStatus || '';
+    // Back-compat: legacy single 'closed' value maps to Solved group.
+    if (statusFilter === 'closed') statusFilter = 'closed,resolved';
     if (activeTab === 'pending') statusFilter = 'new,waiting_customer,reopened';
     else if (activeTab === 'processing') statusFilter = 'assigned,in_progress,waiting_vendor,verification_pending';
     else if (activeTab === 'solved') statusFilter = 'closed,resolved';
@@ -312,6 +322,8 @@ const SupportTickets = () => {
         if (uid) statusFilter = statusFilter; // keep status, assignee handled below
       } catch {}
     }
+    // History tab: backend includes closed/resolved/cancelled via isHistory flag; don't force a status group.
+    const isHistory = activeTab === 'history';
 
     let assigneeFilter = selectedAssignee;
     let myUserId = '';
@@ -326,11 +338,14 @@ const SupportTickets = () => {
       if (myUserId) assigneeFilter = '';
     }
 
+    // Client guard: ignore inverted date range (UI shows inline hint).
+    const rangeValid = !(fromDate && toDate && fromDate > toDate);
+
     return {
-      status: statusFilter,
+      status: isHistory ? (statusFilter || undefined) : statusFilter,
+      isHistory: isHistory ? true : undefined,
       category_id: selectedCategory,
       office: selectedZone,
-      zone: selectedZone,
       assignee: assigneeFilter,
       creator: activeTab === 'my' ? '' : selectedCreator,
       myUserId: myUserId,
@@ -339,16 +354,18 @@ const SupportTickets = () => {
       q: searchQuery,
       complaintNo: complaintNo,
       complaint_no: complaintNo,
-      fromDate,
-      toDate,
+      fromDate: rangeValid ? fromDate : undefined,
+      toDate: rangeValid ? toDate : undefined,
+      closeDate: closeDate || undefined,
     };
-  }, [activeTab, selectedStatus, selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedPriority, searchByOption, searchQuery, complaintNo, fromDate, toDate]);
+  }, [activeTab, selectedStatus, selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedPriority, searchByOption, searchQuery, complaintNo, fromDate, toDate, closeDate]);
 
-  const queryParams = useMemo(() => ({ ...filterParams, page: currentPage, limit: pageSize }), [filterParams, currentPage]);
+  const queryParams = useMemo(() => ({ ...filterParams, page: currentPage, limit: pageSize }), [filterParams, currentPage, pageSize]);
 
   // reset to page 1 only when filters (not pagination) change
   const filterKey = JSON.stringify(filterParams);
-  useEffect(() => { setCurrentPage(1); }, [filterKey]);
+  useEffect(() => { setCurrentPage(1); setSelectedTickets([]); }, [filterKey]);
+  useEffect(() => { setSelectedTickets([]); }, [pageSize]);
 
   const tickets = useQuery({
     queryKey: ['supportTickets', queryParams],
@@ -360,6 +377,20 @@ const SupportTickets = () => {
     queryKey: ['smsTemplates'],
     queryFn: getSmsTemplates,
     enabled: activeTab === 'sms'
+  });
+
+  // SMS history (recipient, body snippet, status, time; paginated if backend provides).
+  const smsLogsQ = useQuery({
+    queryKey: ['smsLogs'],
+    queryFn: () => supportService.getSmsLogs(),
+    enabled: activeTab === 'sms',
+  });
+
+  // Open-ticket warning for the create-modal selected customer.
+  const selectedCustomerQ = useQuery({
+    queryKey: ['customerComments', 'lookup', selectedCustomer?.id],
+    queryFn: () => getCustomerComments(selectedCustomer.id),
+    enabled: !!selectedCustomer?.id,
   });
 
   // Mutations
@@ -388,11 +419,12 @@ const SupportTickets = () => {
       } else {
         notify.success('Support ticket created successfully.');
       }
+      if (res?.sms_skipped) notify.warning('Ticket created, but SMS was skipped (no number / SMS disabled).');
       setShowNewTicketModal(false);
       setSelectedCustomer(null); setLookup(''); setMatches([]);
       setActiveIndex(-1); setSearching(false);
       setConnMenuOpen(false); setConnSubOpen(false);
-      setForm({ category_id: '', description: '', priority: 'medium', source: 'phone', connection_type: 'Fiber', connection_subtype: '', office_name: 'Corporate Office', send_sms: true, complaint_no: '' });
+      setForm({ category_id: '', description: '', priority: 'medium', source: 'phone', connection_type: 'Fiber', connection_subtype: '', office_name: '', send_sms: true, complaint_no: '' });
       qc.invalidateQueries({ queryKey: ['supportTickets'] });
       qc.invalidateQueries({ queryKey: ['supportDashboard'] });
     },
@@ -415,7 +447,7 @@ const SupportTickets = () => {
   const deleteMut = useMutation({
     mutationFn: deleteSupportTicket,
     onSuccess: () => {
-      notify.success('Ticket deleted successfully.');
+      notify.success('Ticket moved to Cancelled (history preserved).');
       qc.invalidateQueries({ queryKey: ['supportTickets'] });
       qc.invalidateQueries({ queryKey: ['supportDashboard'] });
     },
@@ -508,8 +540,9 @@ const SupportTickets = () => {
       try {
         const res = await searchSupportCustomers(lookup);
         if (ctrl.signal.aborted) return;
-        setMatches(Array.isArray(res) ? res : (res?.rows || res?.data || []));
-        setActiveIndex(-1);
+        const rows = Array.isArray(res) ? res : (res?.rows || res?.data || []);
+        setMatches(rows);
+        setActiveIndex(rows.length > 0 ? 0 : -1);
       } catch { if (!ctrl.signal.aborted) { setMatches([]); setActiveIndex(-1); } }
       finally { if (!ctrl.signal.aborted) setSearching(false); }
     }, 350);
@@ -536,8 +569,12 @@ const SupportTickets = () => {
   const pendingTickets = (Number(counts.new || 0) + Number(counts.waiting_customer || 0) + Number(counts.reopened || 0)) || rawTicketsList.filter(t => ['new','waiting_customer','reopened'].includes(t.status)).length;
   const processingTickets = (Number(counts.in_progress || 0) + Number(counts.assigned || 0) + Number(counts.verification_pending || 0) + Number(counts.waiting_vendor || 0)) || rawTicketsList.filter(t => ['in_progress','assigned','verification_pending','waiting_vendor'].includes(t.status)).length;
   const solvedTickets = (Number(counts.closed || 0) + Number(counts.resolved || 0)) || rawTicketsList.filter(t => ['closed','resolved'].includes(t.status)).length;
+  const overdueTickets = Number(dashboard.data?.overdue ?? dashboard.data?.counts?.overdue ?? 0) || 0;
 
-  const myTicketsCount = (() => {
+  // My-tab badge uses server total when on My tab (not current-page count).
+  const myTicketsCount = activeTab === 'my'
+    ? serverTotal
+    : (() => {
     try {
       const userStr = localStorage.getItem('user') || '';
       const user = userStr ? JSON.parse(userStr) : null;
@@ -574,6 +611,9 @@ const SupportTickets = () => {
     setToDate('');
     setComplaintNo('');
     setSearchQuery('');
+    setCloseDate('');
+    setCurrentPage(1);
+    setSelectedTickets([]);
   };
 
   const pickCustomer = (c) => {
@@ -600,13 +640,12 @@ const SupportTickets = () => {
       notify.error(`Ticket ${t.ticket_no} is ${t.status} (Solved/Closed). Please Reopen first to edit/re-assign.`);
       return;
     }
-    // PRIMARY TECHNICIAN data fix: resolve raw assigned_to (numeric ID or name) to a display name via technicians list.
-    // Backend updateTicket accepts BOTH numeric ID and full_name (supportController.js updateTicket) — send name when resolvable.
+    // PRIMARY TECHNICIAN: store numeric ID in assigned_to (backend resolves safely); name kept display-only.
     const _rawAssign = t.assigned_to ?? '';
     const _techMatch = technicians.find((x) => String(x.id) === String(_rawAssign).trim() || String(x.full_name || x.name || '').trim().toLowerCase() === String(_rawAssign || '').trim().toLowerCase());
     const _techName = _techMatch ? (_techMatch.full_name || _techMatch.name) : '';
     const _displayAssign = t.assigned_to_name || _techName || (String(_rawAssign).trim() !== '' ? (/^\d+$/.test(String(_rawAssign).trim()) ? `ID:${String(_rawAssign).trim()}` : String(_rawAssign)) : '');
-    const _backendAssign = _techName || t.assigned_to_name || t.assigned_to || '';
+    const _backendAssign = _techMatch ? String(_techMatch.id) : (t.assigned_to_name || t.assigned_to || '');
     setEditingTicket(t);
     setReassignError('');
     setReassignPickerOpen(false);
@@ -617,6 +656,7 @@ const SupportTickets = () => {
       assigned_to_name: _displayAssign,
       priority: t.priority || 'medium',
       category_id: t.category_id || '',
+      complaint_no: t.complaint_no || '',
       description: t.description || '',
       manual_phone: t.phone || '',
       manual_address: t.address || '',
@@ -628,6 +668,8 @@ const SupportTickets = () => {
 
   const startViewEdit = (t) => {
     if (!t || isTerminalStatus(t.status)) return;
+    const _r = t.assigned_to ?? '';
+    const _m = technicians.find((x) => String(x.id) === String(_r).trim() || String(x.full_name || x.name || '').trim().toLowerCase() === String(_r || '').trim().toLowerCase());
     setViewForm({
       office_name: t.office_name || '',
       category_id: t.category_id || '',
@@ -638,7 +680,7 @@ const SupportTickets = () => {
       description: t.description || '',
       manual_phone: t.phone || '',
       manual_address: t.address || t.customer_snapshot?.address || '',
-      assigned_to: (() => { const _r = t.assigned_to ?? ''; const _m = technicians.find((x) => String(x.id) === String(_r).trim() || String(x.full_name || x.name || '').trim().toLowerCase() === String(_r || '').trim().toLowerCase()); return t.assigned_to_name || (_m ? (_m.full_name || _m.name) : (t.assigned_to || '')); })(),
+      assigned_to: _m ? String(_m.id) : (t.assigned_to_name || t.assigned_to || ''),
     });
     setViewEditing(true);
   };
@@ -684,33 +726,35 @@ const SupportTickets = () => {
 
   const handleEditSubmit = () => {
     if (!editingTicket) return;
-    if (!String(editForm.assigned_to || editForm.assigned_to_name || '').trim()) {
-      setReassignError('Select a primary technician');
-      return;
-    }
+    // Unassign allowed: empty lead sends assigned_to:'' (backend logs as Unassigned). Team-without-lead allowed.
     setReassignError('');
-    // assigned_to_name is display-only; backend reads assigned_to (numeric ID or full_name)
+    // assigned_to_name is display-only; backend reads assigned_to (numeric ID or '')
     const { assigned_to_name: _drop, ..._payload } = editForm;
+    if (!_payload.assigned_to) _payload.assigned_to = '';
+    // Don't send category_id when '' (prevents accidental NULL-clear).
+    if (_payload.category_id === '') delete _payload.category_id;
     updateMut.mutate({ id: editingTicket.id, data: _payload });
   };
 
   const exportToExcel = () => {
     // use server-paginated shape: rawTicketsList is current page, but export should warn if not full
     const dataList = rawTicketsList || [];
-    if (!dataList.length) return notify.error('No data to export.');
+    if (!dataList.length) return notify.warning('No data to export.');
     if (isPaginated && serverTotal > dataList.length) {
-      notify.error(`Exporting current page only (${dataList.length}/${serverTotal}). Use filters to narrow or contact admin for full export.`);
+      notify.warning(`Exporting current page only (${dataList.length}/${serverTotal}). Use filters to narrow or contact admin for full export.`);
     }
 
     let csvContent = "Ticket No,ID / Account,Customer Name,Mobile,Complaint Number,Office,Problem,Priority,Complaint Time,Created By,Status,Assign To\n";
     const esc = (v) => {
-      const s = String(v ?? '').replace(/"/g, '""');
+      let s = String(v ?? '').replace(/"/g, '""');
+      // CSV-injection guard: prefix =, +, -, @ with a single quote
+      if (/^[=+\-@]/.test(s)) s = `'${s}`;
       return /[",\n]/.test(s) ? `"${s}"` : s;
     };
     dataList.forEach(row => {
       const tNo = row.ticket_no || '';
       const user = row.pppoe_username || '';
-      const name = row.customer_snapshot?.name || row.customer_name || 'Customer';
+      const name = row.pppoe_username || 'Customer';
       const phone = row.phone || '';
       const compNo = row.complaint_no || tNo;
       const zone = row.office_name || row.zone || 'Corporate Office';
@@ -738,6 +782,25 @@ const SupportTickets = () => {
   const paginatedList = rawTicketsList;
   const totalItems = serverTotal;
   const totalPages = isPaginated ? (ticketsPayload.totalPages || Math.ceil(totalItems / pageSize) || 1) : Math.ceil(totalItems / pageSize) || 1;
+  // Clamp: if filters shrink totalPages below currentPage, jump back into range.
+  useEffect(() => { if (currentPage > totalPages) setCurrentPage(totalPages); }, [totalPages]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // On view open, fetch full ticket (fields + attachments) and merge into viewingTicket.
+  useEffect(() => {
+    const id = viewingTicket?.id;
+    if (!id) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const full = await supportService.getTicket(id);
+        const t = full?.ticket || full?.data || full;
+        if (!cancelled && t && typeof t === 'object') {
+          setViewingTicket((prev) => (prev && prev.id === id ? { ...prev, ...t, attachments: t.attachments ?? prev.attachments } : prev));
+        }
+      } catch { /* keep row data; timeline queries still run */ }
+    })();
+    return () => { cancelled = true; };
+  }, [viewingTicket?.id]);
 
   // Latest-activity data selectors for the ticket view modal (logic only, no JSX).
   // Sources: ticketCommentsQ.data.timeline (current ticket) + customerCommentsQ.data (tickets/comments/events).
@@ -757,6 +820,10 @@ const SupportTickets = () => {
       const msg = message || '';
       if (eventType === 'assigned') return cleanWasSuffix(String(msg).replace(/^Assigned technician:/, 'Assigned to:'));
       if (eventType === 'reassigned') return cleanWasSuffix(String(msg).replace(/^Re-assigned technician:/, 'Re-assigned to:'));
+      if (eventType === 'unassigned') return msg || 'Technician unassigned';
+      if (eventType === 'team_updated') return msg || 'Team updated';
+      if (eventType === 'note') return msg || comment || 'Note';
+      if (eventType === 'verification') return msg || 'Verification call';
       if (eventType === 'status_changed') return String(msg).replace(/^Status:/, 'Status updated:').replace(/\s+—\s+Report:\s+.+$/, '');
       if (eventType === 'edited') return String(msg).replace(/^Edited:/, 'Updated:');
       return msg || 'Activity recorded';
@@ -787,7 +854,9 @@ const SupportTickets = () => {
     const prevCount = viewingTicket?.id != null
       ? cTickets.filter((t) => Number(t.id) !== Number(viewingTicket.id)).length
       : cTickets.length;
-    const updateCount = timeline.length + cComments.length;
+    const updateCount = timeline.length + (viewingTicket?.id != null
+      ? cComments.filter((c) => Number(c.ticket_id) !== Number(viewingTicket.id)).length
+      : cComments.length);
     return {
       latest,
       recent3,
@@ -818,7 +887,7 @@ const SupportTickets = () => {
         <div className="nav-pills-group">
           <button 
             className={`pill-btn ${activeTab === 'all' ? 'active' : ''}`}
-            onClick={() => { setActiveTab('all'); handleResetFilters(); }}
+            onClick={() => setActiveTab('all')}
           >
             <i className="fas fa-layer-group text-primary" /> All Tickets 
             <span className="pill-badge blue">{totalTickets}</span>
@@ -852,6 +921,13 @@ const SupportTickets = () => {
             <span className="pill-badge indigo">{myTicketsCount}</span>
           </button>
           <button 
+            className={`pill-btn ${activeTab === 'history' ? 'active' : ''}`}
+            onClick={() => setActiveTab('history')}
+            title="Closed / resolved / cancelled tickets"
+          >
+            <i className="fas fa-clock-rotate-left text-secondary" /> History
+          </button>
+          <button 
             className={`pill-btn ${activeTab === 'sms' ? 'active' : ''}`}
             onClick={() => setActiveTab('sms')}
           >
@@ -872,7 +948,7 @@ const SupportTickets = () => {
         </div>
       </div>
 
-      {/* 3. 5 Stats Cards Grid */}
+      {/* 3. Stats Cards Grid */}
       <div className="row g-3 mb-4">
         <div className="col-12 col-sm-6 col-lg">
           <div className="support-stat-card">
@@ -882,7 +958,7 @@ const SupportTickets = () => {
             <div className="stat-info">
               <span className="stat-label">Total Tickets</span>
               <span className="stat-val">{totalTickets}</span>
-              <span className="stat-subtext">This Month</span>
+              <span className="stat-subtext">All tickets</span>
             </div>
           </div>
         </div>
@@ -921,7 +997,7 @@ const SupportTickets = () => {
             <div className="stat-info">
               <span className="stat-label">Solved Tickets</span>
               <span className="stat-val">{solvedTickets}</span>
-              <span className="stat-subtext">This Month</span>
+              <span className="stat-subtext">Closed + resolved</span>
             </div>
           </div>
         </div>
@@ -934,7 +1010,20 @@ const SupportTickets = () => {
             <div className="stat-info">
               <span className="stat-label">Avg. Response Time</span>
               <span className="stat-val">{formatResponseTime(dashboard.data?.avgResponseSeconds)}</span>
-              <span className="stat-subtext">This Month</span>
+              <span className="stat-subtext">Avg first response</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="col-12 col-sm-6 col-lg">
+          <div className="support-stat-card">
+            <div className="stat-icon-wrapper" style={{ background: '#dc2626' }}>
+              <i className="fas fa-triangle-exclamation" />
+            </div>
+            <div className="stat-info">
+              <span className="stat-label">Overdue Tickets</span>
+              <span className="stat-val">{overdueTickets}</span>
+              <span className="stat-subtext">Past due &amp; open</span>
             </div>
           </div>
         </div>
@@ -967,14 +1056,14 @@ const SupportTickets = () => {
             <select className="form-select filter-select" value={selectedAssignee} onChange={(e) => setSelectedAssignee(e.target.value)}>
               <option value="">Select Assignee</option>
               {technicians.map(t => (
-                <option key={t.id} value={t.full_name || t.name}>{t.full_name || t.name}</option>
+                <option key={t.id} value={t.id}>{t.full_name || t.name}</option>
               ))}
             </select>
           </div>
 
           <div className="col-12 col-sm-6 col-md-2">
             <label className="filter-group-label">Created By</label>
-            <input className="form-control filter-input" placeholder="Creator name/ID" value={selectedCreator} onChange={(e) => setSelectedCreator(e.target.value)} />
+            <input className="form-control filter-input" placeholder="Creator name/ID" value={selectedCreator} onChange={(e) => setSelectedCreator(e.target.value)} disabled={activeTab === 'my'} title={activeTab === 'my' ? 'My Tickets tab already filters by you — creator filter is ignored.' : 'Filter by creator name or ID'} />
           </div>
 
           <div className="col-12 col-sm-6 col-md-2">
@@ -986,16 +1075,16 @@ const SupportTickets = () => {
           {/* Row 2 */}
           <div className="col-12 col-sm-6 col-md-3">
             <label className="filter-group-label">Status</label>
-            <select className="form-select filter-select" value={selectedStatus} onChange={(e) => setSelectedStatus(e.target.value)}>
+            <select className="form-select filter-select" value={selectedStatus} onChange={(e) => setSelectedStatus(e.target.value)} disabled={['pending','processing','solved'].includes(activeTab)} title={['pending','processing','solved'].includes(activeTab) ? `Status is controlled by the "${activeTab}" tab.` : 'Filter by status'}>
               <option value="">Select Status</option>
-              <option value="new">Pending (new / reopened / waiting_customer)</option>
-              <option value="assigned">Processing (assigned / in_progress)</option>
-              <option value="waiting_vendor">Waiting Vendor</option>
-              <option value="verification_pending">Verification Pending</option>
-              <option value="resolved">Resolved</option>
-              <option value="closed">Solved (closed)</option>
+              <option value="new,waiting_customer,reopened">Pending (new / waiting_customer / reopened)</option>
+              <option value="assigned,in_progress,waiting_vendor,verification_pending">Processing (assigned / in_progress / waiting_vendor / verification_pending)</option>
+              <option value="closed,resolved">Solved (closed / resolved)</option>
               <option value="cancelled">Cancelled</option>
             </select>
+            {['pending','processing','solved'].includes(activeTab) && (
+              <small className="text-muted">Status is set by the “{activeTab}” tab.</small>
+            )}
           </div>
 
           <div className="col-12 col-sm-6 col-md-2">
@@ -1012,6 +1101,7 @@ const SupportTickets = () => {
           <div className="col-12 col-sm-6 col-md-3">
             <label className="filter-group-label">Search By</label>
             <select className="form-select filter-select" value={searchByOption} onChange={(e) => setSearchByOption(e.target.value)}>
+              <option value="all">All fields</option>
               <option value="username">User Name / ID</option>
               <option value="phone">Mobile Number</option>
               <option value="customer_name">Customer Name</option>
@@ -1026,6 +1116,14 @@ const SupportTickets = () => {
           <div className="col-12 col-sm-6 col-md-2">
             <label className="filter-group-label">To Date</label>
             <input type="date" className="form-control filter-input" value={toDate} onChange={(e) => setToDate(e.target.value)} />
+            {fromDate && toDate && fromDate > toDate && (
+              <small className="text-danger">From date must be on or before To date.</small>
+            )}
+          </div>
+
+          <div className="col-12 col-sm-6 col-md-2">
+            <label className="filter-group-label">Closed Date</label>
+            <input type="date" className="form-control filter-input" value={closeDate} onChange={(e) => setCloseDate(e.target.value)} />
           </div>
 
           {/* Row 3 */}
@@ -1072,13 +1170,19 @@ const SupportTickets = () => {
                 if (selectedTickets.length === 0) return notify.error('Select at least one ticket.');
                 if (!bulkAction) return notify.error('Select a bulk action.');
                 if (bulkAction === 'close' || bulkAction === 'solve') {
-                  if (!window.confirm(`Close ${selectedTickets.length} ticket(s) as Solved?`)) return;
+                  const byId = new Map(paginatedList.map((t) => [t.id, t]));
+                  const terminalSkipped = selectedTickets.filter((id) => isTerminalStatus(byId.get(id)?.status)).length;
+                  const targets = selectedTickets.filter((id) => !isTerminalStatus(byId.get(id)?.status));
+                  if (!targets.length) { notify.warning(`Nothing to close — ${terminalSkipped} selected ticket(s) already terminal (skipped).`); return; }
+                  if (!window.confirm(`Close ${targets.length} ticket(s) as Solved?${terminalSkipped ? ` (${terminalSkipped} terminal skipped)` : ''}`)) return;
                   let ok=0, fail=0; const errs=[];
-                  for (const id of selectedTickets) {
+                  for (const id of targets) {
                     try { await updateSupportTicket(id, { status: 'closed' }); ok++; } catch(e){ fail++; errs.push(e?.response?.data?.message || e.message); }
                   }
-                  if (fail) notify.error(`${fail} failed: ${errs[0] || 'check status transitions'}` );
-                  if (ok) notify.success(`${ok} ticket(s) closed.`);
+                  const summary = `Bulk close: ${ok} ok, ${fail} failed, ${terminalSkipped} skipped.`;
+                  if (ok && !fail) notify.success(summary);
+                  else if (ok || terminalSkipped) notify.warning(`${summary}${errs[0] ? ` First error: ${errs[0]}` : ''}`);
+                  else notify.error(`${summary}${errs[0] ? ` First error: ${errs[0]}` : ''}`);
                   setSelectedTickets([]);
                   qc.invalidateQueries({ queryKey: ['supportTickets'] });
                   qc.invalidateQueries({ queryKey: ['supportDashboard'] });
@@ -1097,8 +1201,14 @@ const SupportTickets = () => {
                   <th style={{ width: '40px' }}>
                     <input 
                       type="checkbox" 
-                      onChange={(e) => setSelectedTickets(e.target.checked ? paginatedList.map(t => t.id) : [])}
-                      checked={selectedTickets.length === paginatedList.length && paginatedList.length > 0}
+                      title="Select current page"
+                      onChange={(e) => {
+                        const pageIds = paginatedList.map(t => t.id);
+                        setSelectedTickets((prev) => e.target.checked
+                          ? [...new Set([...prev, ...pageIds])]
+                          : prev.filter((id) => !pageIds.includes(id)));
+                      }}
+                      checked={paginatedList.length > 0 && paginatedList.every((t) => selectedTickets.includes(t.id))}
                     />
                   </th>
                   <th>Ticket No.</th>
@@ -1120,6 +1230,12 @@ const SupportTickets = () => {
               <tbody>
                 {tickets.isLoading ? (
                   <tr><td colSpan="15" className="text-center py-5">Loading tickets...</td></tr>
+                ) : tickets.isError ? (
+                  <tr><td colSpan="15" className="text-center py-5">
+                    <div className="text-danger fw-bold mb-1">Failed to load tickets</div>
+                    <div className="text-muted small mb-2">{tickets.error?.response?.data?.message || tickets.error?.message || 'Unknown error.'}</div>
+                    <button className="btn btn-sm btn-outline-secondary" onClick={handleResetFilters}>Clear filters</button>
+                  </td></tr>
                 ) : paginatedList.length === 0 ? (
                   <tr><td colSpan="15" className="text-center py-5 text-muted">No support tickets found matching current filters.</td></tr>
                 ) : (
@@ -1207,6 +1323,7 @@ const SupportTickets = () => {
                                   e.stopPropagation();
                                   setClosingTicket(t);
                                   setClosingNote('');
+                                  setClosingSendSms(true);
                                 }}>
                                   <i className="fas fa-check-circle" />
                                 </button>
@@ -1218,6 +1335,7 @@ const SupportTickets = () => {
                               e.stopPropagation();
                               setClosingTicket(t);
                               setClosingNote('');
+                              setClosingSendSms(true);
                             }}>
                               <i className="fas fa-check-circle" />
                             </button>
@@ -1243,12 +1361,20 @@ const SupportTickets = () => {
           {/* Server-side Pagination */}
           <div className="table-pagination-row">
             <div>Showing {totalItems === 0 ? 0 : (currentPage - 1) * pageSize + 1} to {Math.min(currentPage * pageSize, totalItems)} of {totalItems} entries {isPaginated ? '' : '(local)'}</div>
-            <div className="btn-group btn-group-sm">
-              <button className="btn btn-light border" disabled={currentPage === 1} onClick={() => setCurrentPage(1)}>First</button>
-              <button className="btn btn-light border" disabled={currentPage === 1} onClick={() => setCurrentPage(p => p - 1)}>Previous</button>
-              <button className="btn btn-primary">{currentPage} / {totalPages}</button>
-              <button className="btn btn-light border" disabled={currentPage >= totalPages} onClick={() => setCurrentPage(p => p + 1)}>Next</button>
-              <button className="btn btn-light border" disabled={currentPage >= totalPages} onClick={() => setCurrentPage(totalPages)}>Last</button>
+            <div className="d-flex align-items-center gap-2 flex-wrap">
+              <label className="small text-muted m-0" htmlFor="pageSizeSel">Per page</label>
+              <select id="pageSizeSel" className="form-select form-select-sm" style={{ width: '80px' }} value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setCurrentPage(1); }}>
+                <option value={10}>10</option>
+                <option value={20}>20</option>
+                <option value={50}>50</option>
+              </select>
+              <div className="btn-group btn-group-sm">
+                <button className="btn btn-light border" disabled={currentPage === 1} onClick={() => setCurrentPage(1)}>First</button>
+                <button className="btn btn-light border" disabled={currentPage === 1} onClick={() => setCurrentPage(p => p - 1)}>Previous</button>
+                <button className="btn btn-primary">{currentPage} / {totalPages}</button>
+                <button className="btn btn-light border" disabled={currentPage >= totalPages} onClick={() => setCurrentPage(p => p + 1)}>Next</button>
+                <button className="btn btn-light border" disabled={currentPage >= totalPages} onClick={() => setCurrentPage(totalPages)}>Last</button>
+              </div>
             </div>
           </div>
         </div>
@@ -1326,6 +1452,47 @@ const SupportTickets = () => {
                   </tbody>
                 </table>
               </div>
+            </div>
+
+            <div className="support-table-card p-4 mt-4">
+              <h5 className="fw-bold mb-3"><i className="fas fa-clock-rotate-left text-primary me-2" /> SMS History</h5>
+              {smsLogsQ.isLoading ? (
+                <div className="small text-muted">Loading SMS history...</div>
+              ) : smsLogsQ.isError ? (
+                <div className="small text-danger">{smsLogsQ.error?.response?.data?.message || smsLogsQ.error?.message || 'Failed to load SMS history.'}</div>
+              ) : (() => {
+                const payload = smsLogsQ.data;
+                const rows = Array.isArray(payload) ? payload : (payload?.rows || payload?.logs || payload?.data || []);
+                const total = Array.isArray(payload) ? rows.length : (payload?.total ?? payload?.count ?? rows.length);
+                if (!rows.length) return <div className="small text-muted">No SMS history yet.</div>;
+                return (
+                  <>
+                    <div className="table-responsive">
+                      <table className="ticket-management-table">
+                        <thead>
+                          <tr>
+                            <th>Recipient</th>
+                            <th>Message</th>
+                            <th>Status</th>
+                            <th>Time</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {rows.map((s, i) => (
+                            <tr key={s.id || i}>
+                              <td>{s.recipient || s.send_to || s.phone || s.to || '—'}</td>
+                              <td><small title={s.message_body || s.body || ''}>{String(s.message_body || s.body || '—').slice(0, 80)}{String(s.message_body || s.body || '').length > 80 ? '…' : ''}</small></td>
+                              <td><span className="badge bg-light text-dark border">{s.status || '—'}</span></td>
+                              <td><small>{fmt(s.created_at || s.sent_at || s.time)}</small></td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    {total > rows.length && <small className="text-muted">Showing {rows.length} of {total}</small>}
+                  </>
+                );
+              })()}
             </div>
           </div>
         </div>
@@ -1408,7 +1575,15 @@ const SupportTickets = () => {
                 <div className="p-3 bg-light border rounded mb-3">
                   <div className="d-flex justify-content-between align-items-center mb-2">
                     <strong className="small text-truncate">{selectedCustomer.pppoe_username}</strong>
-                    <span className="d-flex gap-2 flex-shrink-0">
+                    <span className="d-flex gap-2 flex-shrink-0 align-items-center">
+                      {(() => {
+                        const onlineRaw = selectedCustomer.is_online ?? selectedCustomer.online ?? selectedCustomer.status;
+                        const disabledRaw = selectedCustomer.is_disabled ?? selectedCustomer.disabled ?? selectedCustomer.isDisabled;
+                        const isDisabled = disabledRaw === true || String(disabledRaw || '').toLowerCase() === 'disabled';
+                        const isOnline = !isDisabled && (onlineRaw === true || String(onlineRaw || '').toLowerCase() === 'online' || String(onlineRaw || '').toLowerCase() === 'up' || String(onlineRaw || '').toLowerCase() === 'active');
+                        if (isDisabled) return <span className="badge bg-secondary">Disabled</span>;
+                        return isOnline ? <span className="badge bg-success">Online</span> : <span className="badge bg-danger">Offline</span>;
+                      })()}
                       <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => { setSelectedCustomer(null); lookupInputRef.current?.focus(); }}>Change</button>
                       <button type="button" className="btn btn-sm btn-link text-muted p-0 px-1" title="Clear customer" onClick={() => { setSelectedCustomer(null); setLookup(''); setMatches([]); setActiveIndex(-1); }}>✕</button>
                     </span>
@@ -1416,9 +1591,28 @@ const SupportTickets = () => {
                   <div className="row g-2 small">
                     <div className="col-md-4"><strong>Client Code:</strong> {selectedCustomer.id}</div>
                     <div className="col-md-4"><strong>Mobile:</strong> {selectedCustomer.phone || 'N/A'}</div>
-                    <div className="col-md-4"><strong>Package:</strong> {selectedCustomer.package_profile || 'N/A'}</div>
+                    <div className="col-md-4"><strong>Package:</strong> {selectedCustomer.package_profile || selectedCustomer.service || selectedCustomer.profile || 'N/A'}</div>
                     <div className="col-md-4"><strong>VLAN:</strong> {selectedCustomer.vlan_id || '-'} {selectedCustomer.vlan_name && <small className="text-muted">({selectedCustomer.vlan_name})</small>}</div>
+                    {(selectedCustomer.session || selectedCustomer.ip || selectedCustomer.last_ip) && (
+                      <div className="col-md-8"><strong>Session:</strong> {selectedCustomer.session || selectedCustomer.ip || selectedCustomer.last_ip || '-'}{selectedCustomer.service ? ` · ${selectedCustomer.service}` : ''}</div>
+                    )}
+                    {(selectedCustomer.last_synced_at || selectedCustomer.synced_at || selectedCustomer.updated_at) && (() => {
+                      const raw = selectedCustomer.last_synced_at || selectedCustomer.synced_at || selectedCustomer.updated_at;
+                      const t = new Date(raw).getTime();
+                      const ageH = Number.isNaN(t) ? null : (Date.now() - t) / 3600000;
+                      return (
+                        <div className="col-md-8">
+                          <strong>Last synced:</strong> {fmt(raw)}{ageH != null && ageH > 2 && <span className="badge bg-warning text-dark ms-1">STALE</span>}
+                        </div>
+                      );
+                    })()}
                     <div className="col-12"><strong>Address:</strong> {selectedCustomer.address || selectedCustomer.comment_raw || 'N/A'}</div>
+                    {(() => {
+                      const rows = selectedCustomerQ.data?.tickets || [];
+                      const open = rows.filter((x) => !['closed','resolved','cancelled'].includes(x.status)).length;
+                      if (!selectedCustomer?.id || selectedCustomerQ.isLoading || open === 0) return null;
+                      return <div className="col-12"><span className="badge bg-warning text-dark">⚠ Customer has {open} open ticket(s)</span></div>;
+                    })()}
                   </div>
                 </div>
               )}
@@ -1448,11 +1642,21 @@ const SupportTickets = () => {
                   </select>
                 </div>
                 <div className="col-12 col-sm-6">
-                  <label className="form-label fw-bold small">COMPLAINT NUMBER *</label>
-                  <input className="form-control" value={form.complaint_no} onChange={(e) => setForm({ ...form, complaint_no: e.target.value })} placeholder="017..." />
+                  <label className="form-label fw-bold small">SOURCE</label>
+                  <select className="form-select" value={form.source} onChange={(e) => setForm({ ...form, source: e.target.value })}>
+                    <option value="phone">Phone</option>
+                    <option value="email">Email</option>
+                    <option value="walk_in">Walk-in</option>
+                    <option value="facebook">Facebook</option>
+                    <option value="other">Other</option>
+                  </select>
                 </div>
                 <div className="col-12 col-sm-6">
-                  <label className="form-label fw-bold small">Connection Type: Fiber / CAT / Conseal *</label>
+                  <label className="form-label fw-bold small">COMPLAINT NUMBER</label>
+                  <input className="form-control" value={form.complaint_no} maxLength={50} onChange={(e) => setForm({ ...form, complaint_no: e.target.value })} placeholder="017..." />
+                </div>
+                <div className="col-12 col-sm-6">
+                  <label className="form-label fw-bold small">Connection Type *</label>
                   <div className="conn-dropdown">
                     <button
                       type="button"
@@ -1468,7 +1672,7 @@ const SupportTickets = () => {
                       <>
                         <div className="conn-backdrop" onClick={() => setConnMenuOpen(false)} />
                         <ul className="conn-menu">
-                          {['Fiber', 'CAT'].map((t) => (
+                          {['Fiber', 'CAT', 'Wireless', 'Cat6', 'Other'].map((t) => (
                             <li key={t}>
                               <button type="button" className={`conn-item${form.connection_type === t ? ' active' : ''}`} onClick={() => { setForm((prev) => ({ ...prev, connection_type: t, connection_subtype: '' })); setConnMenuOpen(false); }}>
                                 {t}{form.connection_type === t && <i className="fas fa-check ms-auto" />}
@@ -1504,7 +1708,8 @@ const SupportTickets = () => {
 
               <div className="mb-3">
                 <label className="form-label fw-bold small">REMARKS / NOTE / COMMENTS</label>
-                <textarea className="form-control support-remarks" rows="4" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Details here..." />
+                <textarea className="form-control support-remarks" rows="4" value={form.description} maxLength={2000} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Details here..." />
+                <small className="text-muted">{String(form.description || '').length}/2000</small>
               </div>
 
               <div className="support-modal-footer d-flex justify-content-end gap-2 flex-wrap">
@@ -1535,8 +1740,8 @@ const SupportTickets = () => {
             <div className="reassign-content">
               <section className="reassign-section reassign-team-section">
                 <div className="reassign-section-heading">
-                  <div><span className="reassign-step">01</span><div><h6>Assigned team</h6><p>Choose a lead technician and add teammates if needed.</p></div></div>
-                  <span className="reassign-team-total">{((editForm.assigned_to || editForm.assigned_to_name) ? 1 : 0) + ((editForm.additional_technician_ids || []).length)} selected</span>
+                  <div><span className="reassign-step">01</span><div><h6>Assigned team</h6><p>Choose a lead technician and add teammates if needed. Lead may be left empty to unassign.</p></div></div>
+                  <span className="reassign-team-total">{((editForm.assigned_to || editForm.assigned_to_name) ? 1 : 0) + ((editForm.additional_technician_ids || []).length)}/9 selected</span>
                 </div>
                 <div className="tech-picker reassign-picker">
                   <label className="reassign-field-label" htmlFor="reassign-tech-search">Search technicians</label>
@@ -1544,7 +1749,7 @@ const SupportTickets = () => {
                     <input id="reassign-tech-search" className="form-control" value={technicianSearch} onChange={(e) => { setTechnicianSearch(e.target.value); setReassignPickerOpen(true); }} onClick={() => setReassignPickerOpen(true)} onFocus={() => setReassignPickerOpen(true)} onBlur={() => setReassignPickerOpen(false)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setReassignPickerOpen(false); setTechnicianSearch(''); } }} placeholder="Type a name to search..." role="combobox" aria-expanded={reassignPickerOpen} aria-controls="reassign-tech-listbox" aria-autocomplete="list" autoComplete="off" />
                   </div>
                   {reassignError && <p className="reassign-error" role="alert">{reassignError}</p>}
-                  {reassignPickerOpen && <div id="reassign-tech-listbox" className="tech-picker-results" role="listbox" aria-label="Technicians">{(() => { const q = (technicianSearch || '').trim().toLowerCase(); const memberIds = (editForm.additional_technician_ids || []).map(String); const filtered = [...technicians].filter((t) => !q || String(t.full_name || t.name || '').toLowerCase().includes(q)).sort((a, b) => String(a.full_name || a.name).localeCompare(String(b.full_name || b.name))); if (!filtered.length) return <div className="tech-picker-empty">No technician found</div>; return filtered.map((t) => { const sid = String(t.id); const isPrimary = String(editForm.assigned_to_name || editForm.assigned_to) === String(t.full_name || t.name); const isMember = memberIds.includes(sid); const isSelected = isPrimary || isMember; return <button type="button" key={t.id} role="option" aria-selected={isSelected} disabled={isSelected} onMouseDown={(e) => e.preventDefault()} onClick={() => { if (!(editForm.assigned_to || editForm.assigned_to_name)) { setEditForm({ ...editForm, assigned_to: t.full_name || t.name, assigned_to_name: t.full_name || t.name }); setReassignError(''); } else if (!(editForm.additional_technician_ids || []).map(String).includes(sid)) setEditForm({ ...editForm, additional_technician_ids: [...(editForm.additional_technician_ids || []), sid] }); setTechnicianSearch(''); setReassignPickerOpen(false); }}><TechnicianAvatar technician={t} /><span>{t.full_name || t.name}</span>{isSelected && <span className="tech-picker-check">✓</span>}</button>; }); })()}</div>}
+                  {reassignPickerOpen && <div id="reassign-tech-listbox" className="tech-picker-results" role="listbox" aria-label="Technicians">{(() => { const q = (technicianSearch || '').trim().toLowerCase(); const memberIds = (editForm.additional_technician_ids || []).map(String); const filtered = [...technicians].filter((t) => !q || String(t.full_name || t.name || '').toLowerCase().includes(q)).sort((a, b) => String(a.full_name || a.name).localeCompare(String(b.full_name || b.name))); if (!filtered.length) return <div className="tech-picker-empty">No technician found</div>; return filtered.map((t) => { const sid = String(t.id); const leadId = String(editForm.assigned_to || '').trim(); const leadName = String(editForm.assigned_to_name || '').trim().toLowerCase(); const isPrimary = leadId === sid || (!/^\d+$/.test(leadId) && leadId !== '' && leadId.toLowerCase() === String(t.full_name || t.name || '').toLowerCase()) || (leadName !== '' && leadName === String(t.full_name || t.name || '').toLowerCase()); const isMember = memberIds.includes(sid); const isSelected = isPrimary || isMember; return <button type="button" key={t.id} role="option" aria-selected={isSelected} disabled={isSelected} onMouseDown={(e) => e.preventDefault()} onClick={() => { const total = ((editForm.assigned_to || editForm.assigned_to_name) ? 1 : 0) + ((editForm.additional_technician_ids || []).length); if (total >= 9) { setReassignError('Team limit is 9 members.'); return; } if (!(editForm.assigned_to || editForm.assigned_to_name)) { setEditForm({ ...editForm, assigned_to: String(t.id), assigned_to_name: t.full_name || t.name }); setReassignError(''); } else if (!(editForm.additional_technician_ids || []).map(String).includes(sid)) setEditForm({ ...editForm, additional_technician_ids: [...(editForm.additional_technician_ids || []), sid] }); setTechnicianSearch(''); setReassignPickerOpen(false); }}><TechnicianAvatar technician={t} /><span>{t.full_name || t.name} <small className="text-muted">ID:{t.id}{t.phone ? ` · ${t.phone}` : ''}</small></span>{isSelected && <span className="tech-picker-check">✓</span>}</button>; }); })()}</div>}
                 </div>
                 <div className="reassign-assigned-list">
                   {(editForm.assigned_to || editForm.assigned_to_name) && <div className="assigned-team-row primary"><span className="reassign-role-icon"><i className="fas fa-star" /></span><span className="reassign-person"><small>LEAD TECHNICIAN</small>{editForm.assigned_to_name || (/^\d+$/.test(String(editForm.assigned_to).trim()) ? `ID:${String(editForm.assigned_to).trim()}` : editForm.assigned_to)}</span><button type="button" className="reassign-remove" aria-label="Remove primary technician" onClick={() => { setEditForm({ ...editForm, assigned_to: '', assigned_to_name: '' }); }}>×</button></div>}
@@ -1565,19 +1770,25 @@ const SupportTickets = () => {
                   <select id="reassign-priority" className="form-select reassign-control" value={editForm.priority} onChange={(e) => setEditForm({ ...editForm, priority: e.target.value })}>
                     <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="critical">Critical</option>
                   </select>
+                  <label className="reassign-field-label reassign-label-spaced" htmlFor="reassign-complaint">Complaint number</label>
+                  <input id="reassign-complaint" className="form-control reassign-control" value={editForm.complaint_no || ''} maxLength={50} onChange={(e) => setEditForm({ ...editForm, complaint_no: e.target.value })} placeholder="Complaint number (optional)" />
                 </section>
                 <section className="reassign-section">
                   <div className="reassign-section-heading"><div><span className="reassign-step">03</span><div><h6>Customer contact</h6><p>Correct contact details for this ticket.</p></div></div></div>
                   <label className="reassign-field-label" htmlFor="reassign-phone">Mobile</label>
-                  <input id="reassign-phone" className="form-control reassign-control" value={editForm.manual_phone || ''} onChange={(e) => setEditForm({ ...editForm, manual_phone: e.target.value })} placeholder="01XXXXXXXXX" inputMode="tel" />
+                  <input id="reassign-phone" className="form-control reassign-control" value={editForm.manual_phone || ''} maxLength={11} onChange={(e) => setEditForm({ ...editForm, manual_phone: e.target.value })} placeholder="01XXXXXXXXX" inputMode="tel" />
+                  {editForm.manual_phone && !/^01\d{9}$/.test(String(editForm.manual_phone).trim()) && (
+                    <small className="text-danger">BD mobile must be 11 digits starting with 01.</small>
+                  )}
                   <label className="reassign-field-label reassign-label-spaced" htmlFor="reassign-address">Address</label>
-                  <input id="reassign-address" className="form-control reassign-control" value={editForm.manual_address || ''} onChange={(e) => setEditForm({ ...editForm, manual_address: e.target.value })} placeholder="Customer address" />
+                  <input id="reassign-address" className="form-control reassign-control" value={editForm.manual_address || ''} maxLength={500} onChange={(e) => setEditForm({ ...editForm, manual_address: e.target.value })} placeholder="Customer address" />
                 </section>
               </div>
 
               <section className="reassign-section reassign-note-section">
                 <label className="reassign-field-label" htmlFor="reassign-description">Remark / work note</label>
-                <textarea id="reassign-description" className="form-control reassign-control" rows="3" value={editForm.description} onChange={(e) => setEditForm({ ...editForm, description: e.target.value })} placeholder="Add a note about the issue or assignment..." />
+                <textarea id="reassign-description" className="form-control reassign-control" rows="3" value={editForm.description} maxLength={2000} onChange={(e) => setEditForm({ ...editForm, description: e.target.value })} placeholder="Add a note about the issue or assignment..." />
+                <small className="text-muted">{String(editForm.description || '').length}/2000</small>
               </section>
 
               <label className="reassign-sms-option" htmlFor="reassignSms">
@@ -1611,7 +1822,7 @@ const SupportTickets = () => {
                 </div>
                 <div className="text-end ticket-premium-statusWrap">
                   <div className="mb-1 d-flex align-items-center justify-content-end gap-2">
-                    <button type="button" className="ticket-premium-msg" title="Timeline / comments" onClick={() => { try { timelineRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch {} }}><i className="fas fa-comment-dots" />{(ticketCommentsQ.data?.timeline?.length || 0) + (customerCommentsQ.data?.comments?.length || 0)}</button>
+                    <button type="button" className="ticket-premium-msg" title="Timeline / comments" onClick={() => { try { timelineRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch {} }}><i className="fas fa-comment-dots" />{(ticketCommentsQ.data?.timeline?.length || 0) + ((customerCommentsQ.data?.comments || []).filter((c) => Number(c.ticket_id) !== Number(viewingTicket?.id)).length)}</button>
                     {(() => { const b = getStatusBadge(viewingTicket.status); return <span className={`${b.cls} ticket-premium-pill`}>{b.label}</span>; })()}
                     <button type="button" className="ticket-premium-bell" title={isTerminalStatus(viewingTicket.status) ? `Ticket ${viewingTicket.status} — Reopen to re-assign` : (viewingTicket.assigned_to_name || viewingTicket.assigned_to ? `Assigned: ${viewingTicket.assigned_to_name || viewingTicket.assigned_to}` : 'Unassigned — needs assignment')} disabled={isTerminalStatus(viewingTicket.status)} style={isTerminalStatus(viewingTicket.status) ? { opacity: 0.5, cursor: 'not-allowed' } : {}} onClick={() => { if (isTerminalStatus(viewingTicket.status)) { notify.error(`Ticket ${viewingTicket.status}. Reopen first.`); return; } setViewingTicket(null); openEditModal(viewingTicket); }}>
                       <i className="fas fa-bell" />{!(viewingTicket.assigned_to_name || viewingTicket.assigned_to) && <span className="ticket-premium-dot" />}
@@ -1647,7 +1858,7 @@ const SupportTickets = () => {
                       <div className="ticket-premium-phoneRow">
                         <i className="fas fa-phone me-1 text-muted" />
                         {viewEditing ? (
-                          <input className="form-control form-control-sm mt-1" value={viewForm.manual_phone || ''} onChange={(e) => setViewForm({ ...viewForm, manual_phone: e.target.value })} placeholder="01XXXXXXXXX" inputMode="tel" />
+                          <input className="form-control form-control-sm mt-1" value={viewForm.manual_phone || ''} maxLength={11} onChange={(e) => setViewForm({ ...viewForm, manual_phone: e.target.value })} placeholder="01XXXXXXXXX" inputMode="tel" />
                         ) : (
                           <span>{viewingTicket.phone || '-'}</span>
                         )}
@@ -1656,7 +1867,7 @@ const SupportTickets = () => {
                       <div className="addrx-card">
                         <small className="addrx-label">ADDRESS</small>
                         {viewEditing ? (
-                          <input className="form-control form-control-sm mt-1" value={viewForm.manual_address || ''} onChange={(e) => setViewForm({ ...viewForm, manual_address: e.target.value })} placeholder="Client address" />
+                          <input className="form-control form-control-sm mt-1" value={viewForm.manual_address || ''} maxLength={500} onChange={(e) => setViewForm({ ...viewForm, manual_address: e.target.value })} placeholder="Client address" />
                         ) : (
                           <>
                             <div className="addrx-text" title={addr || ''}>{addr || 'No address on file'}</div>
@@ -1683,11 +1894,15 @@ const SupportTickets = () => {
                     {(() => {
                       const live = liveStatus?.live || null;
                       const db = liveStatus?.db_fallback || null;
+                      const disabledFlag = live?.disabled === true || String(live?.disabled ?? '').toLowerCase() === 'true'
+                        || String(live?.status ?? '').toLowerCase() === 'disabled'
+                        || db?.disabled === true || String(db?.status ?? '').toLowerCase() === 'disabled';
+                      if (disabledFlag) return <span className="live-pill live-disabled">Disabled</span>;
                       if (live) {
                         const s = String(live.status ?? '').toLowerCase();
                         const unkSuffix = (s === 'unknown' && liveStatus?.db_fallback) ? ' · Last sync' : '';
-                        if (s === 'online' || s === 'up' || s === 'active' || s === 'connected' || s === 'true' || live.status === true) return <span className="live-pill" style={{ color: 'green' }}>● Online</span>;
-                        if (s === 'offline' || s === 'down' || s === 'disabled' || s === 'inactive' || s === 'disconnected' || s === 'false' || live.status === false) return <span className="live-pill" style={{ color: 'red' }}>● Offline</span>;
+                        if (['online','up','active','connected'].includes(s)) return <span className="live-pill" style={{ color: 'green' }}>● Online</span>;
+                        if (['offline','down','inactive','disconnected'].includes(s)) return <span className="live-pill" style={{ color: 'red' }}>● Offline</span>;
                         return <span className="live-pill" style={{ color: 'grey' }}>○ Unknown{unkSuffix}</span>;
                       }
                       if (liveStatus && db) {
@@ -1705,7 +1920,7 @@ const SupportTickets = () => {
                       <div className="live-skeleton">Checking…</div>
                     </>
                   ) : !liveStatus && !liveError ? (
-                    <div className="small text-muted">Not checked yet — hit Refresh.</div>
+                    <div className="small text-muted">Tap Refresh to check live line.</div>
                   ) : (
                     <>
                       {(() => {
@@ -1726,14 +1941,18 @@ const SupportTickets = () => {
                         const ip = live?.ip ?? live?.address ?? '-';
                         const uptime = live?.uptime ?? '-';
                         const profile = live?.profile ?? '-';
+                        const service = live?.service ?? live?.service_name ?? db?.service ?? null;
+                        const discReason = live?.last_disconnect_reason ?? live?.disconnect_reason ?? live?.last_down_reason ?? db?.last_disconnect_reason ?? null;
                         const router = liveStatus.router_label || (liveStatus.router_id != null ? String(liveStatus.router_id) : '-');
                         const suffix = isFallback ? ' · Last sync' : '';
                         return (
                           <>
-                            <div className="live-row"><span>IP{suffix}</span><span>{ip || '-'}</span></div>
-                            <div className="live-row"><span>Uptime{suffix}</span><span>{uptime || '-'}</span></div>
-                            <div className="live-row"><span>Profile{suffix}</span><span>{profile || '-'}</span></div>
-                            <div className="live-row"><span>Router{suffix}</span><span style={{ fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '60%' }} title={router}>{router}</span></div>
+                            <div className="live-row"><span className="k">IP{suffix}</span><span className="v mono">{ip || '-'}</span></div>
+                            <div className="live-row"><span className="k">Uptime{suffix}</span><span className="v">{uptime || '-'}</span></div>
+                            <div className="live-row"><span className="k">Profile{suffix}</span><span className="v">{profile || '-'}</span></div>
+                            {service && <div className="live-row"><span className="k">Service{suffix}</span><span className="v">{service}</span></div>}
+                            {discReason && <div className="live-row"><span className="k">Last disconnect</span><span className="v">{discReason}</span></div>}
+                            <div className="live-row"><span className="k">Router{suffix}</span><span className="v mono" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '60%' }} title={router}>{router}</span></div>
                           </>
                         );
                       })() : null}
@@ -1746,10 +1965,10 @@ const SupportTickets = () => {
                 </div>
                 </div>
                 <div className="ticket-premium-right">
-                  <div className="d-flex flex-wrap gap-1 mb-2" role="navigation" aria-label="Ticket sections">
+                  <div className="d-flex flex-wrap gap-1 mb-2 section-nav" role="navigation" aria-label="Ticket sections">
                     <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => { try { detailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch {} }}>Details</button>
                     <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => { try { activityRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch {} }}>Activity</button>
-                    <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => { try { prevRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch {} }}>Previous tickets</button>
+                    <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => { try { prevRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch {} }}>Previous tickets{((customerCommentsQ.data?.tickets || []).filter((t) => Number(t.id) !== Number(viewingTicket?.id)).length) > 0 && <span className="badge bg-primary ms-1">{(customerCommentsQ.data?.tickets || []).filter((t) => Number(t.id) !== Number(viewingTicket?.id)).length}</span>}</button>
                     <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => { try { statusRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch {} }}>Bottom status</button>
                   </div>
                   {(() => {
@@ -1769,19 +1988,17 @@ const SupportTickets = () => {
                     const sorted = [...all].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
                     const latest = sorted[0];
                     if (!latest) return null;
-                    const actor = latest.created_by_name || 'Not recorded';
+                    const actor = latest.created_by_name || 'System';
                     const rawText = latest.kind === 'comment' ? (latest.comment || '') : (latest.message || latest.comment || 'Activity recorded');
                     const strText = String(rawText || 'Activity recorded');
                     const shortText = strText.length > 140 ? `${strText.slice(0, 140)}…` : strText;
-                    const ts = latest.created_at ? new Date(latest.created_at).getTime() : 0;
-                    const diff = ts ? (Date.now() - ts) : 0;
-                    const timeAgoUx = !ts ? '-' : diff < 60000 ? 'just now' : diff < 3600000 ? `${Math.floor(diff / 60000)}m ago` : diff < 86400000 ? `${Math.floor(diff / 3600000)}h ago` : `${Math.floor(diff / 86400000)}d ago`;
+                    const ago = timeAgoUx(latest.created_at);
                     const isOther = latest._tid != null && Number(latest._tid) !== Number(viewingTicket?.id);
                     const otherNo = isOther && latest._tno ? String(latest._tno) : '';
                     return (
                       <div className="ticket-premium-card d-flex justify-content-between align-items-start gap-2 mb-2 p-2">
                         <div className="min-w-0">
-                          <small className="ticket-premium-label">LATEST UPDATE · {timeAgoUx}</small>
+                          <small className="ticket-premium-label" title={latest.created_at ? fmt(latest.created_at) : ''}>LATEST UPDATE · {ago}</small>
                           <div className="small" title={strText}><strong>{actor}: </strong>{shortText} {otherNo ? <span className="badge bg-light text-dark border ms-1">{otherNo}</span> : null}</div>
                           <small className="text-muted">{fmt(latest.created_at)}</small>
                         </div>
@@ -1814,6 +2031,9 @@ const SupportTickets = () => {
                           <option value="Fiber">Fiber</option>
                           <option value="CAT">CAT</option>
                           <option value="Conseal">Conseal</option>
+                          <option value="Wireless">Wireless</option>
+                          <option value="Cat6">Cat6</option>
+                          <option value="Other">Other</option>
                         </select>
                         {viewForm.connection_type === 'Conseal' && (
                           <select className="form-select form-select-sm mt-1" value={viewForm.connection_subtype} onChange={(e) => setViewForm({ ...viewForm, connection_subtype: e.target.value })}>
@@ -1828,8 +2048,20 @@ const SupportTickets = () => {
                     )}
                   </div>
                   <div className="ticket-premium-field">
-                    <small className="ticket-premium-fLabel">Package</small>
+                    <small className="ticket-premium-fLabel">Connection detail</small>
                     {viewingTicket.connection_subtype ? <span className="ticket-premium-fiberPill">{viewingTicket.connection_subtype}</span> : <span className="ticket-premium-fiberPill">{viewingTicket.connection_type || 'Fiber'}</span>}
+                    {(viewingTicket.vlan_name || viewingTicket.vlan_id) && (
+                      <div className="small text-muted mt-1">VLAN {viewingTicket.vlan_id || ''}{viewingTicket.vlan_name ? ` (${viewingTicket.vlan_name})` : ''}</div>
+                    )}
+                    {(() => {
+                      const svc = viewingTicket.service || viewingTicket.package_profile || viewingTicket.profile || '';
+                      const onlineRaw = viewingTicket.is_online ?? viewingTicket.online;
+                      const disabledRaw = viewingTicket.is_disabled ?? viewingTicket.disabled;
+                      const isDisabled = disabledRaw === true || String(disabledRaw || '').toLowerCase() === 'disabled';
+                      const line = isDisabled ? 'Disabled' : (onlineRaw === true || String(onlineRaw || '').toLowerCase() === 'online' ? 'Online' : (onlineRaw === false || String(onlineRaw || '').toLowerCase() === 'offline' ? 'Offline' : ''));
+                      if (!svc && !line) return null;
+                      return <div className="small mt-1">{svc ? <span>{svc}</span> : null}{svc && line ? ' · ' : ''}{line ? <span className={isDisabled ? 'text-muted' : ''}>{line}</span> : null}</div>;
+                    })()}
                   </div>
                   <div className="ticket-premium-field">
                     <small className="ticket-premium-fLabel">Category</small>
@@ -1848,7 +2080,7 @@ const SupportTickets = () => {
                       <select className="form-select form-select-sm" value={viewForm.assigned_to} onChange={(e) => setViewForm({ ...viewForm, assigned_to: e.target.value })}>
                         <option value="">Unassigned</option>
                         {technicians.map(t => (
-                          <option key={t.id} value={t.full_name || t.name}>{t.full_name || t.name}</option>
+                          <option key={t.id} value={t.id}>{t.full_name || t.name} (ID:{t.id}{t.phone ? ` · ${t.phone}` : ''})</option>
                         ))}
                       </select>
                     ) : (
@@ -1882,7 +2114,7 @@ const SupportTickets = () => {
                   <div className="ticket-premium-field">
                     <small className="ticket-premium-fLabel">Complaint No</small>
                     {viewEditing ? (
-                      <input className="form-control form-control-sm" value={viewForm.complaint_no || ''} onChange={(e) => setViewForm({ ...viewForm, complaint_no: e.target.value })} placeholder="Complaint No" />
+                      <input className="form-control form-control-sm" value={viewForm.complaint_no || ''} maxLength={50} onChange={(e) => setViewForm({ ...viewForm, complaint_no: e.target.value })} placeholder="Complaint No" />
                     ) : (
                       <span className="ticket-premium-fValue">{viewingTicket.complaint_no || '-'}</span>
                     )}
@@ -1892,13 +2124,26 @@ const SupportTickets = () => {
                     <span className="ticket-premium-fValue text-capitalize">{String(viewingTicket.status || '-').replace(/_/g, ' ')}</span>
                   </div>
                   <div className="ticket-premium-field">
+                    <small className="ticket-premium-fLabel">Due / SLA</small>
+                    {viewingTicket.due_at ? (
+                      <span className="ticket-premium-fValue">
+                        {fmt(viewingTicket.due_at)}{' '}
+                        {new Date(viewingTicket.due_at).getTime() < Date.now() && !isTerminalStatus(viewingTicket.status) && (
+                          <span className="badge bg-danger ms-1">OVERDUE</span>
+                        )}
+                      </span>
+                    ) : (
+                      <span className="ticket-premium-fValue text-muted">—</span>
+                    )}
+                  </div>
+                  <div className="ticket-premium-field">
                     <small className="ticket-premium-fLabel">Created By</small>
                     <span className="ticket-premium-fValue">{viewingTicket.created_by_name || viewingTicket.created_by_username || 'NOC'}</span>
                   </div>
                   <div className="ticket-premium-remarks">
                     <small className="ticket-premium-fLabel">Remarks</small>
                     {viewEditing ? (
-                      <textarea className="form-control form-control-sm" rows="2" value={viewForm.description || ''} onChange={(e) => setViewForm({ ...viewForm, description: e.target.value })} placeholder="Remarks..." />
+                      <textarea className="form-control form-control-sm" rows="2" value={viewForm.description || ''} maxLength={2000} onChange={(e) => setViewForm({ ...viewForm, description: e.target.value })} placeholder="Remarks..." />
                     ) : (
                       <span className="ticket-premium-fValue">{viewingTicket.description || 'No description'}</span>
                     )}
@@ -1936,7 +2181,7 @@ const SupportTickets = () => {
                 </div>
                 <div className="ticket-detail-timeline ticket-premium-fullTimeline">
                 <div className="d-flex border-bottom">
-                  <button className="btn btn-sm flex-fill btn-primary" style={{ borderRadius: 0 }}><i className="fas fa-history me-1" />Customer Timeline — {viewingTicket.pppoe_username || viewingTicket.customer_snapshot?.pppoe_username || 'Customer'} ({(customerCommentsQ.data?.tickets?.length || 0)} tickets, {(customerCommentsQ.data?.comments?.length || 0) + (ticketCommentsQ.data?.timeline?.length || 0)} updates)</button>
+                  <button className="btn btn-sm flex-fill btn-primary" style={{ borderRadius: 0 }}><i className="fas fa-history me-1" />Customer Timeline — {viewingTicket.pppoe_username || viewingTicket.customer_snapshot?.pppoe_username || 'Customer'} ({(customerCommentsQ.data?.tickets || []).filter((t) => Number(t.id) !== Number(viewingTicket?.id)).length} tickets, {(customerCommentsQ.data?.comments || []).filter((c) => Number(c.ticket_id) !== Number(viewingTicket?.id)).length + (ticketCommentsQ.data?.timeline?.length || 0)} updates)</button>
                 </div>
                 <div className="tl-filter-bar d-flex flex-wrap gap-1 p-2 border-bottom">
                   {(() => {
@@ -1961,11 +2206,12 @@ const SupportTickets = () => {
                   ) : (() => {
                     const ticketTimeline = ticketCommentsQ.data?.timeline || [];
                     const customerTickets = customerCommentsQ.data?.tickets || [];
-                    const customerComments = customerCommentsQ.data?.comments || [];
-                    const customerEvents = customerCommentsQ.data?.events || [];
+                    // Exclude current-ticket rows from customer-side lists (fixes double-count).
+                    const customerComments = (customerCommentsQ.data?.comments || []).filter((c) => Number(c.ticket_id) !== Number(viewingTicket.id));
+                    const customerEvents = (customerCommentsQ.data?.events || []).filter((e) => Number(e.ticket_id) !== Number(viewingTicket.id));
                     const priorTickets = customerTickets
                       .filter(t => Number(t.id) !== Number(viewingTicket.id))
-                      .sort((a, b) => new Date(a.created_at) - new Date(b.created_at) || Number(a.id) - Number(b.id));
+                      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at) || Number(b.id) - Number(a.id));
                     const filteredCurrent = ticketTimeline.filter(entry => {
                       if (timelineFilter === 'all') return true;
                       if (timelineFilter === 'comments') return entry.kind === 'comment' || entry.event_type === 'verification';
@@ -1980,6 +2226,8 @@ const SupportTickets = () => {
                       if (entry.event_type === 'assigned') return cleanWasSuffix(entry.message.replace(/^Assigned technician:/, 'Assigned to:'));
                       if (entry.event_type === 'reassigned') return cleanWasSuffix(entry.message.replace(/^Re-assigned technician:/, 'Re-assigned to:'));
                       if (entry.event_type === 'unassigned') return entry.message || 'Technician unassigned';
+                      if (entry.event_type === 'team_updated') return entry.message || 'Team updated';
+                      if (entry.event_type === 'note') return entry.message || entry.comment || 'Note';
                       if (entry.event_type === 'verification') return entry.message || 'Verification call';
                       if (entry.event_type === 'status_changed') return entry.message.replace(/^Status:/, 'Status updated:').replace(/\s+—\s+Report:\s+.+$/, '');
                       if (entry.event_type === 'edited') {
@@ -2010,7 +2258,7 @@ const SupportTickets = () => {
                     const renderActivity = (entry, i) => {
                       const isComment = entry.kind === 'comment';
                       const cfg = getEventConfig(entry);
-                      const editChanges = entry.metadata?.changes && typeof entry.metadata.changes === 'object'
+                      const editChanges = entry.event_type === 'edited' && entry.metadata?.changes && typeof entry.metadata.changes === 'object'
                         ? Object.entries(entry.metadata.changes)
                         : [];
                       return (
@@ -2044,9 +2292,10 @@ const SupportTickets = () => {
                     };
                     if (!priorTickets.length && !filteredCurrent.length) return <small className="text-muted">No ticket history recorded yet.</small>;
                     return <>
-                      {priorTickets.length > 0 && <div ref={prevRef} id="ticket-prev" className="customer-history-section mb-3">
-                        <div className="customer-history-heading">Previous Tickets ({priorTickets.length}) <span className="customer-history-order">Oldest first</span></div>
-                        {priorTickets.map((ticket) => {
+                      <div ref={prevRef} id="ticket-prev" className="customer-history-section mb-3">
+                        <div className="customer-history-heading">Previous Tickets ({priorTickets.length}) <span className="customer-history-order">Newest first</span></div>
+                        {priorTickets.length === 0 && <small className="text-muted">No previous tickets.</small>}
+                        {priorTickets.map((ticket, ti) => {
                           const activities = [
                             ...customerEvents.filter(e => Number(e.ticket_id) === Number(ticket.id)).map(e => ({ ...e, kind: 'event' })),
                             ...customerComments.filter(c => Number(c.ticket_id) === Number(ticket.id)).map(c => ({ ...c, kind: 'comment' })),
@@ -2056,10 +2305,10 @@ const SupportTickets = () => {
                           const showDescription = description && description.toLowerCase() !== String(problem).trim().toLowerCase();
                           const createdEvent = activities.find(a => a.event_type === 'created');
                           const assignmentEvent = [...activities].reverse().find(a => ['assigned', 'reassigned'].includes(a.event_type));
-                          const assignedFromEvent = assignmentEvent?.message?.match(/(?:Assigned|Re-assigned) technician:\s*(.+?)\s*\(was/i)?.[1];
-                          const createdBy = ticket.created_by_name || createdEvent?.created_by_name || 'Not recorded';
+                          const assignedFromEvent = assignmentEvent?.message?.match(/(?:Assigned|Re-assigned) (?:technician|team):\s*(.+?)\s*\(was/i)?.[1];
+                          const createdBy = ticket.created_by_name || createdEvent?.created_by_name || 'System';
                           const handledBy = ticket.assigned_to_name || assignedFromEvent || 'Not assigned';
-                          return <details key={ticket.id} className="customer-history-ticket">
+                          return <details key={ticket.id} className="customer-history-ticket" open={ti === 0}>
                             <summary><strong>{ticket.ticket_no}</strong><span className={`badge ms-2 ${isTerminalStatus(ticket.status) ? 'bg-secondary' : 'bg-warning text-dark'}`}>{ticket.status}</span><span className="ms-2 text-muted">{fmt(ticket.created_at)}</span></summary>
                             <div className="customer-history-content">
                               <div><span className="customer-history-label">Problem</span>{problem}{showDescription ? ` — ${description}` : ''}</div>
@@ -2069,7 +2318,7 @@ const SupportTickets = () => {
                             </div>
                           </details>;
                         })}
-                      </div>}
+                      </div>
                       <div className="tl-section-header">
                         <i className="fas fa-ticket-alt tl-section-icon" style={{ color: '#0d6efd' }} />
                         <span>Current Ticket</span>
@@ -2090,15 +2339,19 @@ const SupportTickets = () => {
                     </>;
                   })()}
                 </div>
-                <div className="p-2 border-top d-flex gap-2 align-items-end">
+                <div className="p-2 border-top d-flex gap-2 align-items-end comment-composer">
                   <div className="flex-grow-1">
-                    <textarea className="form-control form-control-sm" rows="2" placeholder="Add a comment for this customer..." value={newComment} onChange={(e) => setNewComment(e.target.value)} />
-                    <div className="form-check mt-1">
-                      <input className="form-check-input" type="checkbox" id="internalCheck" checked={isInternal} onChange={(e) => setIsInternal(e.target.checked)} />
-                      <label className="form-check-label small" htmlFor="internalCheck">Internal only</label>
+                    <textarea className="form-control form-control-sm" rows="2" placeholder={isTerminalStatus(viewingTicket.status) ? 'Reopen to comment' : 'Add a comment for this customer...'} value={newComment} maxLength={2000} disabled={isTerminalStatus(viewingTicket.status)} onChange={(e) => setNewComment(e.target.value)} />
+                    <div className="d-flex justify-content-between align-items-center mt-1">
+                      <div className="form-check">
+                        <input className="form-check-input" type="checkbox" id="internalCheck" checked={isInternal} disabled={isTerminalStatus(viewingTicket.status)} onChange={(e) => setIsInternal(e.target.checked)} />
+                        <label className="form-check-label small" htmlFor="internalCheck" title="Internal notes are visible to staff only, hidden from customer-facing views.">Internal only</label>
+                      </div>
+                      <small className="text-muted">{String(newComment || '').length}/2000</small>
                     </div>
+                    {isTerminalStatus(viewingTicket.status) && <small className="text-muted">Reopen to comment.</small>}
                   </div>
-                  <button className="btn btn-primary btn-sm" disabled={!newComment.trim() || addCommentMut.isPending} onClick={() => addCommentMut.mutate({ id: viewingTicket.id, data: { comment: newComment, is_internal: isInternal } })}>
+                  <button className="btn btn-primary btn-sm" disabled={isTerminalStatus(viewingTicket.status) || !newComment.trim() || addCommentMut.isPending} onClick={() => addCommentMut.mutate({ id: viewingTicket.id, data: { comment: newComment, is_internal: isInternal } })}>
                     {addCommentMut.isPending ? '...' : 'Add'}
                   </button>
                 </div>
@@ -2106,12 +2359,13 @@ const SupportTickets = () => {
               </div>
                 </div>{/* /.ticket-premium-right */}
               </div>{/* /.ticket-premium-grid */}
-              {/* Status bar: Created / Resolved / Closed */}
+              {/* Status bar: Created / Resolved / Closed / Due */}
               <div ref={statusRef} id="ticket-status" className="ticket-premium-statusbar">
                 {[
                   { label: 'Created', value: viewingTicket.created_at, done: !!viewingTicket.created_at },
                   { label: 'Resolved', value: viewingTicket.resolved_at, done: !!viewingTicket.resolved_at },
                   { label: 'Closed', value: viewingTicket.closed_at, done: !!viewingTicket.closed_at },
+                  { label: 'Due', value: viewingTicket.due_at, done: false, isDue: true },
                 ].map((s) => (
                   <div key={s.label} className="ticket-premium-statusbarItem" aria-label={`${s.label}: ${s.value ? fmt(s.value) : 'pending'}`}>
                     <span className={`ticket-premium-statusIcon ${s.done ? 'done' : ''}`}>
@@ -2119,7 +2373,7 @@ const SupportTickets = () => {
                     </span>
                     <span className="ticket-premium-statusText">
                       <small>{s.label}{s.done && s.label !== 'Created' ? ' ✓' : ''}</small>
-                      <strong>{s.value ? fmt(s.value) : '—'}</strong>
+                      <strong>{s.value ? fmt(s.value) : '—'}{s.isDue && s.value && new Date(s.value).getTime() < Date.now() && !isTerminalStatus(viewingTicket.status) && <span className="badge bg-danger ms-1">OVERDUE</span>}</strong>
                     </span>
                   </div>
                 ))}
@@ -2130,7 +2384,10 @@ const SupportTickets = () => {
                 <>
                   <span className="badge bg-secondary align-self-center">Locked — Solved/Closed</span>
                   {viewingTicket.status === 'resolved' && (
-                    <button className="btn btn-success btn-sm" onClick={() => { const t = viewingTicket; setViewingTicket(null); setClosingTicket(t); setClosingNote(''); }}><i className="fas fa-check-circle me-1" /> Close with report</button>
+                    <button className="btn btn-success btn-sm" onClick={() => { const t = viewingTicket; setViewingTicket(null); setClosingTicket(t); setClosingNote(''); setClosingSendSms(true); }}><i className="fas fa-check-circle me-1" /> Close with report</button>
+                  )}
+                  {['closed','resolved'].includes(viewingTicket.status) && (
+                    <button className="btn btn-outline-success btn-sm" onClick={() => { const t = viewingTicket; setViewingTicket(null); setVerifyingTicket(t); }}><i className="fas fa-phone-volume me-1" /> Verify</button>
                   )}
                 </>
               ) : viewEditing ? (
@@ -2162,11 +2419,15 @@ const SupportTickets = () => {
             <h5 className="fw-bold mb-2"><i className="fas fa-check-circle text-success me-2" />Close Ticket — Report</h5>
             <p className="small text-muted">Ticket: {closingTicket.ticket_no} · {closingTicket.pppoe_username}</p>
             <label className="form-label fw-bold small">Closing report / comment (optional but recommended)</label>
-            <textarea className="form-control mb-3" rows="3" placeholder="e.g. Fiber joint fixed, customer confirmed OK, speed restored..." value={closingNote} onChange={(e) => setClosingNote(e.target.value)} />
+            <textarea className="form-control mb-2" rows="3" placeholder="e.g. Fiber joint fixed, customer confirmed OK, speed restored..." value={closingNote} onChange={(e) => setClosingNote(e.target.value)} />
+            <div className="form-check mb-3">
+              <input className="form-check-input" type="checkbox" id="closeSmsCheck" checked={closingSendSms} onChange={(e) => setClosingSendSms(e.target.checked)} />
+              <label className="form-check-label small" htmlFor="closeSmsCheck">Notify customer by SMS</label>
+            </div>
             <div className="d-flex justify-content-end gap-2">
               <button className="btn btn-light border btn-sm" onClick={() => setClosingTicket(null)}>Cancel</button>
               <button className="btn btn-success btn-sm" disabled={updateMut.isPending} onClick={() => {
-                updateMut.mutate({ id: closingTicket.id, data: { status: 'closed', resolution_note: closingNote.trim() || undefined, note: closingNote.trim() || undefined } });
+                updateMut.mutate({ id: closingTicket.id, data: { status: 'closed', resolution_note: closingNote.trim() || undefined, send_sms: closingSendSms } });
                 setClosingTicket(null);
               }}>{updateMut.isPending ? 'Closing...' : 'Close as Solved'}</button>
             </div>
@@ -2220,12 +2481,14 @@ const SupportTickets = () => {
 
             <label className="form-label fw-bold small">Your feedback / suggestion (optional)</label>
             <textarea 
-              className="form-control mb-3" 
+              className="form-control mb-1" 
               rows="2" 
               value={verifyForm.feedback_remarks} 
+              maxLength={1000}
               onChange={(e) => setVerifyForm({ ...verifyForm, feedback_remarks: e.target.value })} 
               placeholder="Write here..." 
             />
+            <small className="text-muted d-block mb-3">{String(verifyForm.feedback_remarks || '').length}/1000</small>
 
             <button 
               className="btn btn-success w-100" 
@@ -2247,6 +2510,14 @@ const SupportTickets = () => {
 
             <label className="form-label fw-bold small">TEMPLATE NAME</label>
             <input className="form-control mb-3" value={newTemplate.template_name} onChange={(e) => setNewTemplate({ ...newTemplate, template_name: e.target.value })} placeholder="e.g. bKash Payment" />
+
+            <label className="form-label fw-bold small">TYPE</label>
+            <select className="form-select mb-3" value={newTemplate.template_type} onChange={(e) => setNewTemplate({ ...newTemplate, template_type: e.target.value })}>
+              <option value="Custom">Custom</option>
+              <option value="Reminder">Reminder</option>
+              <option value="Payment">Payment</option>
+              <option value="Support">Support</option>
+            </select>
 
             <label className="form-label fw-bold small">MESSAGE BODY</label>
             <textarea className="form-control mb-3" rows="5" value={newTemplate.message_body} onChange={(e) => setNewTemplate({ ...newTemplate, message_body: e.target.value })} placeholder="Type template body..." />

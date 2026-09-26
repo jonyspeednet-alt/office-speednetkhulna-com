@@ -58,7 +58,7 @@ router.post('/tickets', requirePermission('support.ticket.create'), controller.c
 router.get('/tickets/:id', requirePermission('support.ticket.view'), requireOwnTicket, controller.getTicket);
 router.get('/tickets/:id/live-status', requirePermission('support.ticket.view'), requireOwnTicket, liveController.getTicketLiveStatus);
 router.patch('/tickets/:id', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireOwnTicket, controller.updateTicket);
-router.delete('/tickets/:id', requirePermission('support.ticket.update'), controller.deleteTicket);
+router.delete('/tickets/:id', requireAnyPermission(['support.ticket.update','support.ticket.assign']), controller.deleteTicket);
 router.get('/tickets/:id/comments', requirePermission('support.ticket.view'), requireOwnTicket, controller.listTicketComments);
 router.post('/tickets/:id/comments', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireOwnTicket, controller.addTicketComment);
 router.get('/customers/:customerId/comments', requirePermission('support.ticket.view'), controller.listCustomerComments);
@@ -80,6 +80,7 @@ router.put('/sms-templates/:id', requirePermission('support.ticket.update'), con
 router.patch('/sms-templates/:id', requirePermission('support.ticket.update'), controller.updateSmsTemplate);
 router.delete('/sms-templates/:id', requirePermission('support.ticket.update'), controller.deleteSmsTemplate);
 router.post('/send-sms', requirePermission('support.ticket.create'), controller.sendSmsPortal);
+router.get('/sms-logs', requirePermission('support.ticket.view'), controller.listSmsLogs);
 
 router.post('/mikrotik/sync', requirePermission('support.mikrotik.sync'), controller.syncMikrotik);
 router.get('/mikrotik/sync-runs', requirePermission('support.mikrotik.sync'), controller.getSyncRuns);

@@ -57,33 +57,84 @@ const removeDeviceToken = async (fcmToken) => {
   await pool.query('DELETE FROM device_tokens WHERE fcm_token = $1', [String(fcmToken || '').trim()]);
 };
 
+const isExpoToken = (t) => String(t || '').trim().startsWith('ExponentPushToken');
+
+const sendExpoPush = (tokens, { title, body, data = {} } = {}) => {
+  const messages = tokens.map((to) => ({ to, title: String(title || 'SpeedNet'), body: String(body || ''), data }));
+  return new Promise((resolve) => {
+    try {
+      const https = require('https');
+      const payload = JSON.stringify(messages);
+      const req = https.request(
+        { hostname: 'exp.host', path: '/--/api/v2/push/send', method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'Content-Length': Buffer.byteLength(payload) } },
+        (res) => {
+          let raw = '';
+          res.on('data', (c) => (raw += c));
+          res.on('end', () => {
+            try {
+              const parsed = JSON.parse(raw);
+              const receipts = Array.isArray(parsed?.data) ? parsed.data : (Array.isArray(parsed) ? parsed : []);
+              let sent = 0;
+              receipts.forEach((r) => { if (r && r.status === 'ok') sent += 1; });
+              resolve({ sent, failed: messages.length - sent });
+            } catch {
+              resolve({ sent: 0, failed: messages.length });
+            }
+          });
+        }
+      );
+      req.on('error', (err) => {
+        console.error('[Push] expo send failed:', err.message);
+        resolve({ sent: 0, failed: messages.length, error: err.message });
+      });
+      req.setTimeout(15000, () => req.destroy(new Error('Expo push timeout')));
+      req.write(payload);
+      req.end();
+    } catch (error) {
+      console.error('[Push] expo send failed:', error.message);
+      resolve({ sent: 0, failed: messages.length, error: error.message });
+    }
+  });
+};
+
 const sendPushToTokens = async (tokens, { title, body, data = {} } = {}) => {
   const list = [...new Set((tokens || []).map((t) => String(t || '').trim()).filter(Boolean))];
   if (!list.length) return { sent: 0, failed: 0 };
+  const expoTokens = list.filter(isExpoToken);
+  const fcmTokens = list.filter((t) => !isExpoToken(t));
+  let sent = 0;
+  let failed = 0;
+  // Expo Push API path (never swept as FCM dead tokens)
+  if (expoTokens.length) {
+    const r = await sendExpoPush(expoTokens, { title, body, data });
+    sent += r.sent || 0;
+    failed += r.failed || 0;
+  }
+  if (!fcmTokens.length) return { sent, failed };
   const svc = getMessaging();
-  if (!svc) return { sent: 0, failed: 0, skipped: true };
+  if (!svc) return { sent, failed, skipped: true };
   const stringData = {};
   for (const [k, v] of Object.entries(data || {})) stringData[String(k)] = String(v ?? '');
   try {
     const res = await svc.sendEachForMulticast({
-      tokens: list,
+      tokens: fcmTokens,
       notification: { title: String(title || 'SpeedNet'), body: String(body || '') },
       data: stringData,
     });
-    // Drop dead tokens so future sends stay clean.
+    // Drop dead tokens so future sends stay clean (FCM-invalid only; Expo tokens never swept here).
     const dead = [];
     (res.responses || []).forEach((r, i) => {
       if (!r.success && ['messaging/invalid-registration-token', 'messaging/registration-token-not-registered'].includes(r.error?.code)) {
-        dead.push(list[i]);
+        dead.push(fcmTokens[i]);
       }
     });
     if (dead.length) {
       await pool.query('DELETE FROM device_tokens WHERE fcm_token = ANY($1::text[])', [dead]);
     }
-    return { sent: res.successCount || 0, failed: res.failureCount || 0 };
+    return { sent: sent + (res.successCount || 0), failed: failed + (res.failureCount || 0) };
   } catch (error) {
     console.error('[Push] send failed:', error.message);
-    return { sent: 0, failed: list.length, error: error.message };
+    return { sent, failed: failed + fcmTokens.length, error: error.message };
   }
 };
 

@@ -46,4 +46,6 @@ export const sendSmsPortal = async (data) => unwrap(await apiClient.post('/api/s
 // --- Ticket live line status (per-call timeout 12s) ---
 export const getTicketLiveStatus = async (ticketId) =>
   unwrap(await apiClient.get(`/api/support/tickets/${ticketId}/live-status`, { timeout: 12000 }));
+export const getTicket = async (id) => unwrap(await apiClient.get(`/api/support/tickets/${id}`));
+export const getSmsLogs = async (params = {}) => unwrap(await apiClient.get('/api/support/sms-logs', { params }));
 

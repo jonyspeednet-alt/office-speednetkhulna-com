@@ -11,6 +11,7 @@ import {
   syncMikrotikCustomers,
 } from '../services/supportService';
 import RouterFormModal from '../components/support/RouterFormModal';
+import { Modal } from 'react-bootstrap';
 import { confirmAction } from '../utils/confirm';
 import { notify } from '../utils/notify';
 
@@ -20,10 +21,26 @@ const isSuperAdminRole = (role) => {
 };
 
 const mapTestErrorBn = (err) => {
+  const rawData = err?.response?.data?.data ?? err?.response?.data ?? {};
+  const code = String(rawData?.code || err?.response?.data?.code || '').toUpperCase();
+  const retryAfter = rawData?.retry_after_seconds ?? err?.response?.data?.retry_after_seconds;
+  const retrySuffix = retryAfter ? ` (retry after ~${retryAfter}s)` : '';
+  if (code === 'AUTH') {
+    return `username/password ভুল${retrySuffix}`;
+  }
+  if (code === 'TIMEOUT') {
+    return `রাউটারে পৌঁছাতে সময় শেষ হয়েছে (timeout দেখুন)${retrySuffix}`;
+  }
+  if (code === 'UNREACHABLE') {
+    return `রাউটারে পৌঁছানো যাচ্ছে না (IP/port/firewall দেখুন)${retrySuffix}`;
+  }
+  if (code === 'UNKNOWN') {
+    return `${rawData?.message || err?.response?.data?.message || 'টেস্ট ব্যর্থ হয়েছে'}${retrySuffix}`;
+  }
   const status = err?.response?.status;
-  const msg = String(err?.response?.data?.message || err?.message || '').toLowerCase();
+  const msg = String(err?.response?.data?.message || rawData?.message || err?.message || '').toLowerCase();
   if (status === 401 || msg.includes('401') || msg.includes('unauthorized') || msg.includes('invalid user') || msg.includes('wrong')) {
-    return 'username/password ভুল';
+    return `username/password ভুল${retrySuffix}`;
   }
   if (
     err?.code === 'ECONNABORTED' ||
@@ -34,9 +51,9 @@ const mapTestErrorBn = (err) => {
     msg.includes('network') ||
     status === 503
   ) {
-    return 'রাউটারে পৌঁছানো যাচ্ছে না (IP/port/firewall দেখুন)';
+    return `রাউটারে পৌঁছানো যাচ্ছে না (IP/port/firewall দেখুন)${retrySuffix}`;
   }
-  return err?.response?.data?.message || 'টেস্ট ব্যর্থ হয়েছে';
+  return `${err?.response?.data?.message || rawData?.message || 'টেস্ট ব্যর্থ হয়েছে'}${retrySuffix}`;
 };
 
 const SupportRouters = () => {
@@ -124,6 +141,29 @@ const SupportRouters = () => {
   const [testingIds, setTestingIds] = useState(new Set());
   const [syncingIds, setSyncingIds] = useState(new Set());
   const [syncingAll, setSyncingAll] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyRouterId, setHistoryRouterId] = useState('');
+  const historyLimit = 10;
+
+  const { data: historyPayload, isLoading: historyLoading } = useQuery({
+    queryKey: ['mikrotikSyncRuns', 'history', historyPage, historyRouterId],
+    queryFn: () =>
+      getMikrotikSyncRuns({
+        page: historyPage,
+        limit: historyLimit,
+        router_id: historyRouterId || undefined,
+      }),
+    enabled: canView && showHistory,
+    placeholderData: (prev) => prev,
+  });
+  const historyRows = Array.isArray(historyPayload?.rows)
+    ? historyPayload.rows
+    : Array.isArray(historyPayload)
+      ? historyPayload
+      : [];
+  const historyTotal = Number(historyPayload?.total ?? historyRows.length ?? 0);
+  const historyTotalPages = Math.max(1, Math.ceil(historyTotal / historyLimit));
 
   const upsertMutation = useMutation({
     mutationFn: ({ payload, editId }) =>
@@ -138,9 +178,10 @@ const SupportRouters = () => {
 
   const deleteMutation = useMutation({
     mutationFn: ({ id, hard }) => deleteMikrotikRouter(id, hard),
-    onSuccess: () => {
+    onSuccess: (res, vars) => {
       queryClient.invalidateQueries({ queryKey: ['mikrotikRouters'] });
-      notify.success('রাউটার ডিলিট হয়েছে');
+      const isHard = Boolean(res?.hard ?? res?.data?.hard ?? vars?.hard);
+      notify.success(isHard ? 'রাউটার permanently deleted' : 'রাউটার deactivated (can be reactivated)');
     },
     onError: (e) => notify.error(e?.response?.data?.message || 'ডিলিট ব্যর্থ হয়েছে'),
   });
@@ -184,11 +225,24 @@ const SupportRouters = () => {
     setSyncingAll(true);
     try {
       const res = await syncMikrotikCustomers();
-      notify.success(`Sync All: ${res?.synced ?? 0} synced${res?.failed ? `, ${res.failed} failed` : ''}`);
+      const synced = Array.isArray(res?.synced) ? res.synced : [];
+      const failed = Array.isArray(res?.failed) ? res.failed : [];
+      notify.success(`Sync All: ${synced.length} synced, ${failed.length} failed`);
+      if (failed.length > 0 && res?.warning) {
+        (notify.warning || notify.info)(res.warning);
+      }
       queryClient.invalidateQueries({ queryKey: ['mikrotikRouters'] });
       queryClient.invalidateQueries({ queryKey: ['mikrotikSyncRuns'] });
     } catch (e) {
-      notify.error(e?.response?.data?.message || 'Sync All ব্যর্থ হয়েছে');
+      const errData = e?.response?.data?.data ?? e?.response?.data ?? {};
+      const synced = Array.isArray(errData?.synced) ? errData.synced : [];
+      const failed = Array.isArray(errData?.failed) ? errData.failed : [];
+      if (e?.response?.status === 503 && (synced.length > 0 || failed.length > 0)) {
+        const failedLabels = failed.map((f) => f?.router_id || f?.routerId || f?.id || f?.label || JSON.stringify(f)).join(', ');
+        notify.error(`Sync All: ${synced.length} synced, ${failed.length} failed${failedLabels ? ` — failed: ${failedLabels}` : ''}`);
+      } else {
+        notify.error(e?.response?.data?.message || errData?.message || 'Sync All ব্যর্থ হয়েছে');
+      }
     } finally {
       setSyncingAll(false);
     }
@@ -221,6 +275,27 @@ const SupportRouters = () => {
     setShowModal(true);
   };
 
+  const formatSyncAge = (dateStr) => {
+    if (!dateStr) return '';
+    const t = new Date(dateStr).getTime();
+    if (Number.isNaN(t)) return '';
+    const diffMs = Date.now() - t;
+    if (diffMs < 0) return 'synced just now';
+    const mins = Math.floor(diffMs / 60000);
+    if (mins < 1) return 'synced just now';
+    if (mins < 60) return `synced ${mins}m ago`;
+    const hours = Math.floor(mins / 60);
+    if (hours < 48) return `synced ${hours}h ago`;
+    return `synced ${Math.floor(hours / 24)}d ago`;
+  };
+
+  const isStaleSync = (dateStr) => {
+    if (!dateStr) return false;
+    const t = new Date(dateStr).getTime();
+    if (Number.isNaN(t)) return false;
+    return Date.now() - t > 2 * 60 * 60 * 1000;
+  };
+
   const renderLastSync = (router) => {
     const run = latestByRouter[router.id] || (router.last_synced_at ? router : null);
     if (!run || (!run.completed_at && !run.created_at && !router.last_synced_at)) {
@@ -229,16 +304,21 @@ const SupportRouters = () => {
     const status = run.last_sync_status || run.status || (run.success === false ? 'failed' : 'completed');
     const date = run.last_synced_at || run.completed_at || run.created_at || '';
     const records = run.records_synced ?? run.records_seen ?? run.synced ?? null;
+    const age = formatSyncAge(date);
+    const stale = isStaleSync(date);
     if (String(status).toLowerCase().includes('fail') || run.success === false) {
       return (
         <span className="text-danger small">
           failed: {String(run.last_error || run.error || run.message || '').slice(0, 80) || 'error'}
+          {age ? ` · ${age}` : ''}
+          {stale && <span className="badge bg-danger ms-1">STALE</span>}
         </span>
       );
     }
     return (
       <span className="small text-muted">
-        completed{records != null ? ` · ${records} records` : ''}{date ? ` · ${new Date(date).toLocaleString()}` : ''}
+        completed{records != null ? ` · ${records} records` : ''}{age ? ` · ${age}` : ''}{date ? ` · ${new Date(date).toLocaleString()}` : ''}
+        {stale && <span className="badge bg-danger ms-1">STALE</span>}
       </span>
     );
   };
@@ -280,6 +360,9 @@ const SupportRouters = () => {
               <i className="fas fa-sync me-2"></i>Sync All
             </button>
           )}
+          <button className="btn btn-outline-secondary rounded-pill px-3 px-md-4 fw-bold text-nowrap flex-shrink-0" onClick={() => { setHistoryPage(1); setShowHistory(true); }}>
+            <i className="fas fa-history me-2"></i>Sync history
+          </button>
           {canManage && (
             <button className="btn btn-primary px-3 px-md-4 shadow-sm rounded-pill fw-bold text-nowrap flex-shrink-0" onClick={openAddModal}>
               <i className="fas fa-plus me-2"></i>Add Router
@@ -414,6 +497,96 @@ const SupportRouters = () => {
           </div>
         )}
       </div>
+
+      <Modal show={showHistory} onHide={() => setShowHistory(false)} centered size="lg" scrollable>
+        <Modal.Header closeButton className="border-0 px-3 px-md-4 pt-4">
+          <Modal.Title className="fw-bold">Sync history</Modal.Title>
+        </Modal.Header>
+        <Modal.Body className="px-3 px-md-4">
+          <div className="d-flex flex-wrap gap-2 align-items-center mb-3">
+            <label htmlFor="sync-history-router" className="small fw-bold text-muted mb-0">Router</label>
+            <select
+              id="sync-history-router"
+              className="form-select rounded-3"
+              style={{ maxWidth: 260 }}
+              value={historyRouterId}
+              onChange={(e) => { setHistoryRouterId(e.target.value); setHistoryPage(1); }}
+            >
+              <option value="">All routers</option>
+              {rows.map((r) => (
+                <option key={r.id} value={r.id}>{r.label || r.id}</option>
+              ))}
+            </select>
+          </div>
+          <div className="ui-table-wrap">
+            <table className="ui-table">
+              <thead>
+                <tr>
+                  <th>Router</th>
+                  <th>Status</th>
+                  <th>Seen</th>
+                  <th>Synced</th>
+                  <th>Error</th>
+                  <th>Started</th>
+                  <th>Completed</th>
+                </tr>
+              </thead>
+              <tbody>
+                {historyLoading ? (
+                  [...Array(5)].map((_, i) => (
+                    <tr key={`hsk-${i}`}>
+                      {[...Array(7)].map((__, c) => (
+                        <td key={c}><span className="ui-skeleton ui-skeleton-line" /></td>
+                      ))}
+                    </tr>
+                  ))
+                ) : historyRows.length === 0 ? (
+                  <tr>
+                    <td colSpan="7">
+                      <div className="ui-empty">
+                        <span className="ui-empty-title">কোনো sync history পাওয়া যায়নি</span>
+                      </div>
+                    </td>
+                  </tr>
+                ) : (
+                  historyRows.map((run, idx) => (
+                    <tr key={run.id || idx}>
+                      <td className="small fw-bold">{run.router_id || run.routerId || run.router_label || run.id || '-'}</td>
+                      <td className="small">{run.status || (run.success === false ? 'failed' : 'completed')}</td>
+                      <td className="small">{run.records_seen ?? run.seen ?? '-'}</td>
+                      <td className="small">{run.records_synced ?? run.synced ?? '-'}</td>
+                      <td className="small" style={{ whiteSpace: 'normal', wordBreak: 'break-word', minWidth: 180 }}>
+                        {run.error_message || run.last_error || run.error || run.message || '-'}
+                      </td>
+                      <td className="small">{run.started_at ? new Date(run.started_at).toLocaleString() : (run.created_at ? new Date(run.created_at).toLocaleString() : '-')}</td>
+                      <td className="small">{run.completed_at ? new Date(run.completed_at).toLocaleString() : '-'}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+          <div className="d-flex flex-wrap gap-2 justify-content-between align-items-center pt-3">
+            <div className="text-muted small">Page {historyPage} of {historyTotalPages} ({historyTotal} total)</div>
+            <nav>
+              <ul className="pagination pagination-sm mb-0">
+                <li className={`page-item ${historyPage <= 1 ? 'disabled' : ''}`}>
+                  <button className="page-link rounded-start-pill" onClick={() => setHistoryPage(1)} disabled={historyPage <= 1}>First</button>
+                </li>
+                <li className={`page-item ${historyPage <= 1 ? 'disabled' : ''}`}>
+                  <button className="page-link" onClick={() => setHistoryPage((p) => Math.max(1, p - 1))} disabled={historyPage <= 1}>Prev</button>
+                </li>
+                <li className={`page-item ${historyPage >= historyTotalPages ? 'disabled' : ''}`}>
+                  <button className="page-link" onClick={() => setHistoryPage((p) => Math.min(historyTotalPages, p + 1))} disabled={historyPage >= historyTotalPages}>Next</button>
+                </li>
+                <li className={`page-item ${historyPage >= historyTotalPages ? 'disabled' : ''}`}>
+                  <button className="page-link rounded-end-pill" onClick={() => setHistoryPage(historyTotalPages)} disabled={historyPage >= historyTotalPages}>Last</button>
+                </li>
+              </ul>
+            </nav>
+          </div>
+        </Modal.Body>
+      </Modal>
 
       <RouterFormModal
         show={showModal}

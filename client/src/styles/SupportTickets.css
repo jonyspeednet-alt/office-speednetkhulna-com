@@ -371,6 +371,26 @@
   display: inline-block;
   white-space: nowrap;
 }
+.badge-status-cancelled {
+  background: #6b7280;
+  color: #fff;
+  padding: 3px 7px;
+  border-radius: 4px;
+  font-weight: 700;
+  font-size: 11px;
+  display: inline-block;
+  white-space: nowrap;
+}
+.badge-status-reopened {
+  background: #7c3aed;
+  color: #fff;
+  padding: 3px 7px;
+  border-radius: 4px;
+  font-weight: 700;
+  font-size: 11px;
+  display: inline-block;
+  white-space: nowrap;
+}
 .badge-priority-low {
   background: #fef08a;
   color: #854d0e;
@@ -626,7 +646,7 @@
 .ticket-premium-tlDot.grey { background: #cbd5e1; }
 .ticket-premium-fullTimeline { border: 1px solid #eef2f7; border-radius: 10px; overflow: hidden; }
 .ticket-premium-statusbar {
-  display: grid; grid-template-columns: repeat(3, 1fr);
+  display: grid; grid-template-columns: repeat(4, 1fr);
   background: #fff; border: 1px solid #e5eaf1; border-radius: 14px; margin-top: 12px;
   box-shadow: 0 2px 10px rgba(15,23,42,.05); overflow: hidden;
 }
@@ -870,7 +890,12 @@
   .ticket-detail-modal, .ticket-detail-modal * { visibility: visible; }
   .ticket-detail-modal { position: absolute; top: 0; left: 0; width: 100%; max-height: none; overflow: visible; box-shadow: none; }
   .ticket-detail-actions, .modal-close-btn { display: none !important; }
+  .ticket-premium-actions, .tl-filter-bar, .comment-composer, .live-refresh, .section-nav { display: none !important; }
 }
+
+/* Team picker wrap + chips (edit/reassign) */
+.team-field-wrap { display: flex; flex-wrap: wrap; gap: 6px; }
+.team-chip { display: inline-flex; align-items: center; gap: 6px; }
 
 /* Agent B: honest address card */
 .addrx-card {
@@ -1419,6 +1444,7 @@ button.topact-history-link:hover {
 .live-pill.on { color: #16a34a; background: #dcfce7; border: 1px solid #bbf7d0; }
 .live-pill.off { color: #dc2626; background: #fee2e2; border: 1px solid #fecaca; }
 .live-pill.unk { color: #64748b; background: #f1f5f9; border: 1px solid #e2e8f0; }
+.live-pill.live-disabled { color: #475569; background: #e2e8f0; border: 1px solid #cbd5e1; }
 .live-pill .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .live-rows { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
 .live-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12.5px; line-height: 1.45; color: #334155; }
