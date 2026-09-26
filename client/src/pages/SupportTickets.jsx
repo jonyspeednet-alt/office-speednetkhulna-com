@@ -950,13 +950,6 @@ const SupportTickets = () => {
             <span className="pill-badge indigo">{myTicketsCount}</span>
           </button>
           <button 
-            className={`pill-btn ${activeTab === 'history' ? 'active' : ''}`}
-            onClick={() => setActiveTab('history')}
-            title="Closed / resolved / cancelled tickets"
-          >
-            <i className="fas fa-clock-rotate-left text-secondary" /> History
-          </button>
-          <button 
             className={`pill-btn ${activeTab === 'sms' ? 'active' : ''}`}
             onClick={() => setActiveTab('sms')}
           >
@@ -974,9 +967,9 @@ const SupportTickets = () => {
         </div>
       </div>
 
-      {/* 3. Stats Cards Grid */}
+      {/* 3. Stats Cards Grid (5 clean cards) */}
       <div className="row g-3 mb-4">
-        <div className="col-12 col-sm-6 col-md-4 col-xl-2">
+        <div className="col-12 col-sm-6 col-md-4 col-xl">
           <div className="support-stat-card">
             <div className="stat-icon-wrapper blue">
               <i className="fas fa-file-lines" />
@@ -989,7 +982,7 @@ const SupportTickets = () => {
           </div>
         </div>
 
-        <div className="col-12 col-sm-6 col-md-4 col-xl-2">
+        <div className="col-12 col-sm-6 col-md-4 col-xl">
           <div className="support-stat-card">
             <div className="stat-icon-wrapper orange">
               <i className="fas fa-hourglass-start" />
@@ -1002,7 +995,7 @@ const SupportTickets = () => {
           </div>
         </div>
 
-        <div className="col-12 col-sm-6 col-md-4 col-xl-2">
+        <div className="col-12 col-sm-6 col-md-4 col-xl">
           <div className="support-stat-card">
             <div className="stat-icon-wrapper amber">
               <i className="fas fa-gear" />
@@ -1015,7 +1008,7 @@ const SupportTickets = () => {
           </div>
         </div>
 
-        <div className="col-12 col-sm-6 col-md-4 col-xl-2">
+        <div className="col-12 col-sm-6 col-md-4 col-xl">
           <div className="support-stat-card">
             <div className="stat-icon-wrapper green">
               <i className="fas fa-circle-check" />
@@ -1028,7 +1021,7 @@ const SupportTickets = () => {
           </div>
         </div>
 
-        <div className="col-12 col-sm-6 col-md-4 col-xl-2">
+        <div className="col-12 col-sm-6 col-md-4 col-xl">
           <div className="support-stat-card">
             <div className="stat-icon-wrapper purple">
               <i className="fas fa-clock-rotate-left" />
@@ -1040,83 +1033,123 @@ const SupportTickets = () => {
             </div>
           </div>
         </div>
-
-        <div className="col-12 col-sm-6 col-md-4 col-xl-2">
-          <div className="support-stat-card">
-            <div className="stat-icon-wrapper red">
-              <i className="fas fa-triangle-exclamation" aria-hidden="true" />
-            </div>
-            <div className="stat-info">
-              <span className="stat-label">Overdue Tickets</span>
-              <span className="stat-val">{overdueTickets}</span>
-              <span className="stat-subtext">Past due &amp; open</span>
-            </div>
-          </div>
-        </div>
       </div>
-
       {/* 4. Comprehensive Search & Filter Control Panel */}
       <div className="support-filters-panel">
-        <div className="row g-3 align-items-end">
-          {/* Row 1 */}
-          <div className="col-12 col-sm-6 col-md-3">
-            <label className="filter-group-label" htmlFor="flt-category">Support Category</label>
+        {/* Top Header: Unified Search Bar + Reset Filters */}
+        <div className="filter-header-bar mb-3 pb-3 border-bottom d-flex flex-wrap align-items-center justify-content-between gap-3">
+          <div className="filter-search-combo flex-grow-1" style={{ maxWidth: '720px' }}>
+            <div className="input-group">
+              <span className="input-group-text bg-white border-end-0 text-muted ps-3">
+                <i className="fas fa-search" />
+              </span>
+              <select
+                id="flt-searchby"
+                className="form-select border-start-0 border-end-0 filter-searchby-select"
+                style={{ maxWidth: '160px', backgroundColor: '#f8fafc', fontWeight: 600, fontSize: '13px' }}
+                value={searchByOption}
+                onChange={(e) => setSearchByOption(e.target.value)}
+                aria-label="Search field category"
+              >
+                <option value="all">All fields</option>
+                <option value="username">User Name / ID</option>
+                <option value="phone">Mobile Number</option>
+                <option value="customer_name">Customer Name</option>
+              </select>
+              <input
+                type="text"
+                className="form-control filter-search-input"
+                placeholder="Search ticket by username, customer, phone..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    qc.invalidateQueries({ queryKey: ['supportTickets'] });
+                  }
+                }}
+              />
+              <button
+                className="btn btn-primary px-3 fw-semibold d-inline-flex align-items-center gap-1"
+                type="button"
+                onClick={() => qc.invalidateQueries({ queryKey: ['supportTickets'] })}
+              >
+                Search
+              </button>
+            </div>
+          </div>
+
+          <div className="d-flex align-items-center gap-2">
+            <button
+              className="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-2 px-3 py-2 fw-semibold rounded-3"
+              onClick={handleResetFilters}
+              title="Reset all filters to default"
+            >
+              <i className="fas fa-rotate-left" />
+              <span>Reset Filters</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Structured Filter Controls Grid (4 equal columns on desktop) */}
+        <div className="row g-3">
+          {/* Col 1: Category */}
+          <div className="col-12 col-sm-6 col-lg-3">
+            <label className="filter-group-label" htmlFor="flt-category">
+              <i className="fas fa-layer-group text-primary me-1" /> Support Category
+            </label>
             <select id="flt-category" className="form-select filter-select" value={selectedCategory} onChange={(e) => setSelectedCategory(e.target.value)}>
-              <option value="">Select Category</option>
+              <option value="">All Categories</option>
               {categories.map((c) => <option key={c.id} value={c.id}>{c.name_bn || c.name}</option>)}
             </select>
           </div>
 
-          <div className="col-12 col-sm-6 col-md-2">
-            <label className="filter-group-label" htmlFor="flt-office">Office / Branch</label>
+          {/* Col 2: Office / Branch */}
+          <div className="col-12 col-sm-6 col-lg-3">
+            <label className="filter-group-label" htmlFor="flt-office">
+              <i className="fas fa-building text-primary me-1" /> Office / Branch
+            </label>
             <select id="flt-office" className="form-select filter-select" value={selectedZone} onChange={(e) => setSelectedZone(e.target.value)}>
-              <option value="">Select Office</option>
+              <option value="">All Offices</option>
               {SUPPORT_OFFICES.map((b) => (
                 <option key={b.code} value={b.name}>{b.displayName}</option>
               ))}
             </select>
           </div>
 
-          <div className="col-12 col-sm-6 col-md-3">
-            <label className="filter-group-label" htmlFor="flt-assignee">Solved By (Assign To)</label>
+          {/* Col 3: Solved By (Assignee) */}
+          <div className="col-12 col-sm-6 col-lg-3">
+            <label className="filter-group-label" htmlFor="flt-assignee">
+              <i className="fas fa-user-check text-primary me-1" /> Solved By (Assign To)
+            </label>
             <select id="flt-assignee" className="form-select filter-select" value={selectedAssignee} onChange={(e) => setSelectedAssignee(e.target.value)}>
-              <option value="">Select Assignee</option>
+              <option value="">All Assignees</option>
               {technicians.map(t => (
                 <option key={t.id} value={t.id}>{t.full_name || t.name}</option>
               ))}
             </select>
           </div>
 
-          <div className="col-12 col-sm-6 col-md-2">
-            <label className="filter-group-label" htmlFor="flt-creator">Created By</label>
-            <input id="flt-creator" className="form-control filter-input" placeholder="Creator name/ID" value={selectedCreator} onChange={(e) => setSelectedCreator(e.target.value)} disabled={activeTab === 'my'} title={activeTab === 'my' ? 'My Tickets tab already filters by you — creator filter is ignored.' : 'Filter by creator name or ID'} />
-          </div>
-
-          <div className="col-12 col-sm-6 col-md-2">
-            <button className="btn-reset-filters" onClick={handleResetFilters}>
-              Reset Filters <i className="fas fa-rotate-left" />
-            </button>
-          </div>
-
-          {/* Row 2 */}
-          <div className="col-12 col-sm-6 col-md-2">
-            <label className="filter-group-label" htmlFor="flt-status">Status</label>
+          {/* Col 4: Status */}
+          <div className="col-12 col-sm-6 col-lg-3">
+            <label className="filter-group-label" htmlFor="flt-status">
+              <i className="fas fa-traffic-light text-primary me-1" /> Status
+            </label>
             <select id="flt-status" className="form-select filter-select" value={selectedStatus} onChange={(e) => setSelectedStatus(e.target.value)} disabled={['pending','processing','solved'].includes(activeTab)} title={['pending','processing','solved'].includes(activeTab) ? `Status is controlled by the "${activeTab}" tab.` : 'Filter by status'}>
-              <option value="">Select Status</option>
+              <option value="">All Statuses</option>
               <option value="new,waiting_customer,reopened">Pending (new / waiting_customer / reopened)</option>
-              <option value="assigned,in_progress,waiting_vendor,verification_pending">Processing (assigned / in_progress / waiting_vendor / verification_pending)</option>
+              <option value="assigned,in_progress,waiting_vendor,verification_pending">Processing (assigned / in_progress / waiting_vendor)</option>
               <option value="closed,resolved">Solved (closed / resolved)</option>
               <option value="cancelled">Cancelled</option>
             </select>
-            {['pending','processing','solved'].includes(activeTab) && (
-              <small className="text-muted">Status is set by the “{activeTab}” tab.</small>
-            )}
           </div>
 
-          <div className="col-12 col-sm-6 col-md-2">
-            <label className="filter-group-label" htmlFor="flt-priority">Priority</label>
+          {/* Col 5: Priority */}
+          <div className="col-12 col-sm-6 col-lg-3">
+            <label className="filter-group-label" htmlFor="flt-priority">
+              <i className="fas fa-flag text-primary me-1" /> Priority
+            </label>
             <select id="flt-priority" className="form-select filter-select" value={selectedPriority} onChange={(e) => setSelectedPriority(e.target.value)}>
-              <option value="">Select Priority</option>
+              <option value="">All Priorities</option>
               <option value="low">Low</option>
               <option value="medium">Medium</option>
               <option value="high">High</option>
@@ -1124,60 +1157,42 @@ const SupportTickets = () => {
             </select>
           </div>
 
-          <div className="col-12 col-sm-6 col-md-2">
-            <label className="filter-group-label" htmlFor="flt-searchby">Search By</label>
-            <select id="flt-searchby" className="form-select filter-select" value={searchByOption} onChange={(e) => setSearchByOption(e.target.value)}>
-              <option value="all">All fields</option>
-              <option value="username">User Name / ID</option>
-              <option value="phone">Mobile Number</option>
-              <option value="customer_name">Customer Name</option>
-            </select>
-          </div>
-
-          <div className="col-12 col-sm-6 col-md-2">
-            <label className="filter-group-label" htmlFor="flt-from">From Date</label>
-            <input id="flt-from" type="date" className="form-control filter-input" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
-          </div>
-
-          <div className="col-12 col-sm-6 col-md-2">
-            <label className="filter-group-label" htmlFor="flt-to">To Date</label>
-            <input id="flt-to" type="date" className="form-control filter-input" value={toDate} onChange={(e) => setToDate(e.target.value)} />
-            {fromDate && toDate && fromDate > toDate && (
-              <small className="text-danger">From date must be on or before To date.</small>
-            )}
-          </div>
-
-          <div className="col-12 col-sm-6 col-md-2">
-            <label className="filter-group-label" htmlFor="flt-closed">Closed Date</label>
-            <input id="flt-closed" type="date" className="form-control filter-input" value={closeDate} onChange={(e) => setCloseDate(e.target.value)} />
-          </div>
-
-          {/* Row 3 */}
-          <div className="col-12 col-sm-6 col-md-5">
-            <label className="filter-group-label" htmlFor="flt-complaint">Complaint Number</label>
+          {/* Col 6: Complaint Number */}
+          <div className="col-12 col-sm-6 col-lg-3">
+            <label className="filter-group-label" htmlFor="flt-complaint">
+              <i className="fas fa-hashtag text-primary me-1" /> Complaint Number
+            </label>
             <input 
               id="flt-complaint"
               type="text" 
               className="form-control filter-input" 
-              placeholder="Type complaint number to filter"
+              placeholder="e.g. 01700000000"
               value={complaintNo}
               onChange={(e) => setComplaintNo(e.target.value)}
             />
           </div>
 
-          <div className="col-12 col-sm-6 col-md-5">
-            <div className="search-input-group mt-auto flex-wrap">
-              <input 
-                type="text" 
-                className="form-control filter-input" 
-                placeholder="Type here..." 
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
-              <button className="btn-filter-search flex-shrink-0" onClick={() => qc.invalidateQueries({ queryKey: ['supportTickets'] })}>
-                <i className="fas fa-search" /> Search
-              </button>
+          {/* Col 7: Created By */}
+          <div className="col-12 col-sm-6 col-lg-3">
+            <label className="filter-group-label" htmlFor="flt-creator">
+              <i className="fas fa-user-edit text-primary me-1" /> Created By
+            </label>
+            <input id="flt-creator" className="form-control filter-input" placeholder="Creator name/ID" value={selectedCreator} onChange={(e) => setSelectedCreator(e.target.value)} disabled={activeTab === 'my'} title={activeTab === 'my' ? 'My Tickets tab already filters by you — creator filter is ignored.' : 'Filter by creator name or ID'} />
+          </div>
+
+          {/* Col 8: Date Range & Closed Date combined dropdown/compact */}
+          <div className="col-12 col-sm-6 col-lg-3">
+            <label className="filter-group-label" htmlFor="flt-from">
+              <i className="fas fa-calendar-alt text-primary me-1" /> Complaint Date Range
+            </label>
+            <div className="d-flex align-items-center gap-1">
+              <input id="flt-from" type="date" className="form-control filter-input px-2" value={fromDate} onChange={(e) => setFromDate(e.target.value)} title="From Date" aria-label="From Date" />
+              <span className="text-muted small">to</span>
+              <input id="flt-to" type="date" className="form-control filter-input px-2" value={toDate} onChange={(e) => setToDate(e.target.value)} title="To Date" aria-label="To Date" />
             </div>
+            {fromDate && toDate && fromDate > toDate && (
+              <small className="text-danger d-block mt-1">From date must be on or before To date.</small>
+            )}
           </div>
         </div>
       </div>
@@ -1239,37 +1254,30 @@ const SupportTickets = () => {
                       checked={paginatedList.length > 0 && paginatedList.every((t) => selectedTickets.includes(t.id))}
                     />
                   </th>
-                  <th>Ticket No.</th>
-                  <th>ID / Account</th>
-                  <th>Customer Name</th>
-                  <th>Mobile (Existing)</th>
-                  <th>Complaint Number</th>
-                  <th>Office</th>
-                  <th>Problem</th>
+                  <th>Ticket</th>
+                  <th>Complaint No.</th>
+                  <th>Customer Info</th>
+                  <th>Problem / Office</th>
                   <th>Priority</th>
-                  <th>Complaint Time</th>
+                  <th>Timeline</th>
                   <th>Created By</th>
                   <th>Status</th>
                   <th>Assign To</th>
-                  <th>Solved Time</th>
-                  <th>Actions</th>
+                  <th className="text-center">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {tickets.isLoading ? (
-                  // NOTE: colSpan 15 matches all table columns; 3 cols are CSS-hidden on mobile — keep in sync with thead if columns change.
-                  <tr><td colSpan={15} className="text-center py-5">Loading tickets...</td></tr>
+                  <tr><td colSpan={11} className="text-center py-5">Loading tickets...</td></tr>
                 ) : tickets.isError ? (
-                  // NOTE: colSpan 15 matches all table columns; 3 cols are CSS-hidden on mobile — keep in sync with thead if columns change.
-                  <tr><td colSpan={15} className="text-center py-5">
+                  <tr><td colSpan={11} className="text-center py-5">
                     <div className="text-danger fw-bold mb-1">Failed to load tickets</div>
                     <div className="text-muted small mb-2">{tickets.error?.response?.data?.message || tickets.error?.message || 'Unknown error.'}</div>
                     <button className="btn btn-sm btn-outline-secondary" onClick={handleResetFilters}>Clear filters</button>{' '}
                     <button className="btn btn-sm btn-outline-primary" onClick={() => tickets.refetch()}>Retry</button>
                   </td></tr>
                 ) : paginatedList.length === 0 ? (
-                  // NOTE: colSpan 15 matches all table columns; 3 cols are CSS-hidden on mobile — keep in sync with thead if columns change.
-                  <tr><td colSpan={15} className="text-center py-5 text-muted">No support tickets found matching current filters.</td></tr>
+                  <tr><td colSpan={11} className="text-center py-5 text-muted">No support tickets found matching current filters.</td></tr>
                 ) : (
                   paginatedList.map((t) => (
                     <tr key={t.id} onClick={() => setViewingTicket(t)} style={{ cursor: 'pointer' }} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setViewingTicket(t); } }} aria-label={`View ticket ${t.ticket_no || t.id}`}>
@@ -1281,42 +1289,52 @@ const SupportTickets = () => {
                           onChange={() => setSelectedTickets(prev => prev.includes(t.id) ? prev.filter(x => x !== t.id) : [...prev, t.id])}
                         />
                       </td>
-                      <td><strong>{t.ticket_no || '—'}</strong></td>
-                      <td><span className="fw-semibold">{t.pppoe_username || '—'}</span></td>
+                      {/* 1. Ticket No */}
                       <td>
-                        <div className="d-flex align-items-center gap-1">
-                          <span style={{ textTransform: 'capitalize' }}>{getCustomerShortName(t.pppoe_username || t.customer_snapshot?.pppoe_username)}</span>
-                          <i className="fas fa-user-circle text-primary" style={{ fontSize: '11px' }} />
+                        <span className="fw-bold text-primary">{t.ticket_no || '—'}</span>
+                      </td>
+                      {/* 2. Complaint Number */}
+                      <td>
+                        <span className="fw-semibold text-secondary" style={{ fontSize: '12.5px' }}>
+                          {t.complaint_no || '—'}
+                        </span>
+                      </td>
+                      {/* 2. Customer Info: Name, Username & Phone */}
+                      <td>
+                        <div className="d-flex flex-column gap-1">
+                          <div className="d-flex align-items-center gap-1">
+                            <span className="fw-bold text-dark" style={{ textTransform: 'capitalize' }}>
+                              {getCustomerShortName(t.pppoe_username || t.customer_snapshot?.pppoe_username)}
+                            </span>
+                            <i className="fas fa-user-circle text-primary" style={{ fontSize: '11px' }} />
+                          </div>
+                          <div className="d-flex align-items-center gap-2" style={{ fontSize: '12px' }}>
+                            <span className="text-secondary fw-semibold">{t.pppoe_username || '—'}</span>
+                            {t.phone && (
+                              <span className="text-muted" style={{ whiteSpace: 'nowrap' }}>
+                                • <i className="fas fa-phone-alt me-1 text-secondary" style={{ fontSize: '10px' }} />{t.phone}
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </td>
-                      <td>{t.phone || '—'}</td>
-                      <td>{t.complaint_no || '—'}</td>
-                      <td>{t.office_name || t.zone || 'Corporate Office'}</td>
-                      <td><span className="text-dark fw-medium">{t.category_name || t.subject || '—'}</span></td>
+                      {/* 3. Problem & Office */}
+                      <td>
+                        <div className="d-flex flex-column">
+                          <span className="text-dark fw-semibold">{t.category_name || t.subject || '—'}</span>
+                          <span className="text-muted small" style={{ fontSize: '11px' }}>
+                            <i className="fas fa-building me-1" style={{ fontSize: '10px' }} />
+                            {t.office_name || t.zone || 'Corporate Office'}
+                          </span>
+                        </div>
+                      </td>
+                      {/* 4. Priority */}
                       <td>
                         <span className={`badge-priority-${t.priority || 'low'}`}>
                           {t.priority || 'Low'}
                         </span>
                       </td>
-                      <td><small><time dateTime={t.created_at || undefined}>{fmt(t.created_at)}</time></small></td>
-                      <td><span className="badge bg-light text-dark border">{t.created_by_name || t.created_by_username || '—'}</span></td>
-                      <td>
-                        {(() => { const b = getStatusBadge(t.status); return <span className={b.cls}>{b.label}</span>; })()}
-                      </td>
-                      <td onClick={(e) => e.stopPropagation()}>
-                        {(() => {
-                          const isAssigned = !!(t.assigned_to_name || t.assigned_to);
-                          const locked = isTerminalStatus(t.status);
-                          const team = resolveTeamNames(t.additional_technician_ids, technicians)
-                            .filter((m) => Number(m.id) !== Number(t.assigned_to));
-                          return (
-                            <button className="btn-reassign-tag" disabled={locked} title={locked ? 'Solved/Closed - Reopen required' : (isAssigned ? `Re-Assign technician${team.length ? ` (Team: ${team.map((m) => m.name).join(', ')})` : ''}` : 'Assign technician')} style={locked ? { opacity: 0.5, cursor: 'not-allowed' } : {}} onClick={(e) => { e.stopPropagation(); if (locked) { notify.error(`Ticket ${t.ticket_no} is ${t.status}. Reopen first.`); return; } openEditModal(t); }}>
-                              <span><i className="fas fa-user-plus me-1" /> {locked ? 'Locked' : (isAssigned ? 'Re-Assign' : 'Assign')}</span>
-                              <span style={{ fontSize: '11px', opacity: 0.9 }}>{locked ? `${t.status} - Reopen` : (t.assigned_to_name || (t.assigned_to ? `ID:${t.assigned_to}` : 'Unassigned'))}{!locked && team.length > 0 && <span className="badge bg-info text-dark ms-1" style={{ fontSize: '10px' }} title={`Team: ${team.map((m) => m.name).join(', ')}`}>+{team.length}</span>}</span>
-                            </button>
-                          );
-                        })()}
-                      </td>
+                      {/* 5. Timeline (Created + Solved/Duration) */}
                       <td>
                         {(() => {
                           const fmtDuration = (start, end) => {
@@ -1330,12 +1348,55 @@ const SupportTickets = () => {
                           };
                           const end = t.closed_at || t.resolved_at;
                           const label = end ? 'Solved' : 'Duration';
-                          const value = t.created_at ? fmtDuration(t.created_at, end) : '-';
+                          const durValue = t.created_at ? fmtDuration(t.created_at, end) : '-';
                           return (
                             <div className="d-flex flex-column">
-                              <span className="fw-bold" style={{ fontSize: '11px' }}>{label}</span>
-                              <span className="text-muted" style={{ fontSize: '11px' }}>{value}</span>
+                              <span style={{ fontSize: '12px', fontWeight: 500 }}><time dateTime={t.created_at || undefined}>{fmt(t.created_at)}</time></span>
+                              <span className="text-muted small" style={{ fontSize: '11px' }}>
+                                <span className="fw-semibold">{label}:</span> {durValue}
+                              </span>
                             </div>
+                          );
+                        })()}
+                      </td>
+                      {/* 6. Created By */}
+                      <td>
+                        <span className="badge bg-light text-dark border" style={{ fontSize: '11.5px', fontWeight: 600 }}>
+                          <i className="fas fa-user-edit me-1 text-secondary" style={{ fontSize: '10px' }} />
+                          {t.created_by_name || t.created_by_username || '—'}
+                        </span>
+                      </td>
+                      {/* 7. Status */}
+                      <td>
+                        {(() => { const b = getStatusBadge(t.status); return <span className={b.cls}>{b.label}</span>; })()}
+                      </td>
+                      {/* 7. Assign To */}
+                      <td onClick={(e) => e.stopPropagation()}>
+                        {(() => {
+                          const isAssigned = !!(t.assigned_to_name || t.assigned_to);
+                          const locked = isTerminalStatus(t.status);
+                          const team = resolveTeamNames(t.additional_technician_ids, technicians)
+                            .filter((m) => Number(m.id) !== Number(t.assigned_to));
+                          if (locked) {
+                            return (
+                              <div className="d-flex flex-column align-items-center">
+                                <span className="fw-semibold text-secondary" style={{ fontSize: '12px' }}>
+                                  <i className="fas fa-user-check me-1 text-success" />
+                                  {t.assigned_to_name || (t.assigned_to ? `ID:${t.assigned_to}` : 'Unassigned')}
+                                </span>
+                                {team.length > 0 && (
+                                  <span className="badge bg-light text-muted border mt-1" style={{ fontSize: '10px' }} title={`Team: ${team.map((m) => m.name).join(', ')}`}>
+                                    +{team.length} team
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          }
+                          return (
+                            <button className="btn-reassign-tag" title={isAssigned ? `Re-Assign technician${team.length ? ` (Team: ${team.map((m) => m.name).join(', ')})` : ''}` : 'Assign technician'} onClick={(e) => { e.stopPropagation(); openEditModal(t); }}>
+                              <span><i className="fas fa-user-plus me-1" /> {isAssigned ? 'Re-Assign' : 'Assign'}</span>
+                              <span style={{ fontSize: '11px', opacity: 0.9 }}>{t.assigned_to_name || (t.assigned_to ? `ID:${t.assigned_to}` : 'Unassigned')}{team.length > 0 && <span className="badge bg-info text-dark ms-1" style={{ fontSize: '10px' }} title={`Team: ${team.map((m) => m.name).join(', ')}`}>+{team.length}</span>}</span>
+                            </button>
                           );
                         })()}
                       </td>
@@ -1343,9 +1404,6 @@ const SupportTickets = () => {
                         <div className="table-actions-group">
                           {isTerminalStatus(t.status) ? (
                             <>
-                              <button className="btn-table-action text-warning" title="Reopen ticket" aria-label={`Reopen ticket ${t.ticket_no || t.id}`} onClick={(e) => { e.stopPropagation(); handleReopen(t); }}>
-                                <i className="fas fa-undo" aria-hidden="true" />
-                              </button>
                               {['closed','resolved'].includes(t.status) && (
                                 <button className="btn-table-action" title="Verification call" aria-label={`Verification call for ticket ${t.ticket_no || t.id}`} onClick={(e) => { e.stopPropagation(); setVerifyingTicket(t); }}>
                                   <i className="fas fa-phone-volume" aria-hidden="true" />
@@ -2435,9 +2493,6 @@ const SupportTickets = () => {
                 </>
               )}
               <button className="btn btn-light border btn-sm" onClick={() => window.print()}><i className="fas fa-print me-1" /> Print</button>
-              {isTerminalStatus(viewingTicket.status) && (
-                <button className="btn btn-warning btn-sm" onClick={() => { const t = viewingTicket; setViewingTicket(null); handleReopen(t); }}><i className="fas fa-undo me-1" /> Reopen</button>
-              )}
               <button className="btn btn-light border btn-sm" onClick={() => setViewingTicket(null)}>Close</button>
             </div>
           </div>
@@ -2451,18 +2506,42 @@ const SupportTickets = () => {
             <button className="modal-close-btn" aria-label="Close dialog" onClick={() => setClosingTicket(null)}>×</button>
             <h5 id="closing-modal-title" className="fw-bold mb-2"><i className="fas fa-check-circle text-success me-2" />Close Ticket — Report</h5>
             <p className="small text-muted">Ticket: {closingTicket.ticket_no} · {closingTicket.pppoe_username}</p>
-            <label className="form-label fw-bold small">Closing report / comment (optional but recommended)</label>
-            <textarea className="form-control mb-2" rows="3" placeholder="e.g. Fiber joint fixed, customer confirmed OK, speed restored..." value={closingNote} onChange={(e) => setClosingNote(e.target.value)} />
+            <label className="form-label fw-bold small text-dark">
+              Closing report / resolution comment <span className="text-danger">* (Required)</span>
+            </label>
+            <textarea 
+              className="form-control mb-2" 
+              rows="3" 
+              required
+              placeholder="e.g. Fiber joint fixed, customer confirmed OK, router rebooted..." 
+              value={closingNote} 
+              onChange={(e) => setClosingNote(e.target.value)} 
+            />
+            {!closingNote.trim() && (
+              <small className="text-danger d-block mb-2" style={{ fontSize: '11.5px' }}>
+                * Resolution report is required before closing this ticket.
+              </small>
+            )}
             <div className="form-check mb-3">
               <input className="form-check-input" type="checkbox" id="closeSmsCheck" checked={closingSendSms} onChange={(e) => setClosingSendSms(e.target.checked)} />
               <label className="form-check-label small" htmlFor="closeSmsCheck">Notify customer by SMS</label>
             </div>
             <div className="d-flex justify-content-end gap-2">
               <button className="btn btn-light border btn-sm" onClick={() => setClosingTicket(null)}>Cancel</button>
-              <button className="btn btn-success btn-sm" disabled={updateMut.isPending} onClick={() => {
-                updateMut.mutate({ id: closingTicket.id, data: { status: 'closed', resolution_note: closingNote.trim() || undefined, send_sms: closingSendSms } });
-                setClosingTicket(null);
-              }}>{updateMut.isPending ? 'Closing...' : 'Close as Solved'}</button>
+              <button 
+                className="btn btn-success btn-sm px-3 fw-semibold" 
+                disabled={updateMut.isPending || !closingNote.trim()} 
+                onClick={() => {
+                  if (!closingNote.trim()) {
+                    notify.error('Closing report / comment is required to solve the ticket.');
+                    return;
+                  }
+                  updateMut.mutate({ id: closingTicket.id, data: { status: 'closed', resolution_note: closingNote.trim(), send_sms: closingSendSms } });
+                  setClosingTicket(null);
+                }}
+              >
+                {updateMut.isPending ? 'Closing...' : 'Close as Solved'}
+              </button>
             </div>
           </div>
         </div>
