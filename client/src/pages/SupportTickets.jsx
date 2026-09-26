@@ -109,6 +109,32 @@ const getCustomerShortName = (pppoe) => {
   const nameOnly = beforeAt.replace(/[0-9]+$/g, '').replace(/[^A-Za-z]+$/g, '');
   return nameOnly || beforeAt || 'Unknown';
 };
+// Additional/team technicians: stored as JSONB array of user IDs (may arrive as
+// array, JSON string, or null). Resolve to display names via the technicians list.
+const parseAdditionalTechIds = (raw) => {
+  if (raw === undefined || raw === null) return [];
+  if (Array.isArray(raw)) return raw.map(Number).filter((n) => Number.isInteger(n) && n > 0);
+  if (typeof raw === 'string') {
+    const s = raw.trim();
+    if (!s) return [];
+    try {
+      const parsed = JSON.parse(s);
+      if (Array.isArray(parsed)) return parsed.map(Number).filter((n) => Number.isInteger(n) && n > 0);
+    } catch { /* not JSON — fall through */ }
+    return [];
+  }
+  return [];
+};
+const resolveTeamNames = (raw, technicians) => {
+  const ids = parseAdditionalTechIds(raw);
+  if (!ids.length) return [];
+  const list = Array.isArray(technicians) ? technicians : [];
+  return ids.map((id) => {
+    const t = list.find((x) => Number(x.id) === id);
+    const name = t ? (t.full_name || t.name) : '';
+    return { id, name: String(name || '').trim() || `ID:${id}` };
+  });
+};
 // Ticket work-photo attachments: served via authenticated API
 // GET /api/support/tickets/:id/attachments/:file (same-origin, cookie auth).
 // Legacy rows may still carry /uploads/ticket_attachments/<file> — map them.
@@ -1132,10 +1158,12 @@ const SupportTickets = () => {
                         {(() => {
                           const isAssigned = !!(t.assigned_to_name || t.assigned_to);
                           const locked = isTerminalStatus(t.status);
+                          const team = resolveTeamNames(t.additional_technician_ids, technicians)
+                            .filter((m) => Number(m.id) !== Number(t.assigned_to));
                           return (
-                            <button className="btn-reassign-tag" disabled={locked} title={locked ? 'Solved/Closed - Reopen required' : (isAssigned ? 'Re-Assign technician' : 'Assign technician')} style={locked ? { opacity: 0.5, cursor: 'not-allowed' } : {}} onClick={(e) => { e.stopPropagation(); if (locked) { notify.error(`Ticket ${t.ticket_no} is ${t.status}. Reopen first.`); return; } openEditModal(t); }}>
+                            <button className="btn-reassign-tag" disabled={locked} title={locked ? 'Solved/Closed - Reopen required' : (isAssigned ? `Re-Assign technician${team.length ? ` (Team: ${team.map((m) => m.name).join(', ')})` : ''}` : 'Assign technician')} style={locked ? { opacity: 0.5, cursor: 'not-allowed' } : {}} onClick={(e) => { e.stopPropagation(); if (locked) { notify.error(`Ticket ${t.ticket_no} is ${t.status}. Reopen first.`); return; } openEditModal(t); }}>
                               <span><i className="fas fa-user-plus me-1" /> {locked ? 'Locked' : (isAssigned ? 'Re-Assign' : 'Assign')}</span>
-                              <span style={{ fontSize: '11px', opacity: 0.9 }}>{locked ? `${t.status} - Reopen` : (t.assigned_to_name || (t.assigned_to ? `ID:${t.assigned_to}` : 'Unassigned'))}</span>
+                              <span style={{ fontSize: '11px', opacity: 0.9 }}>{locked ? `${t.status} - Reopen` : (t.assigned_to_name || (t.assigned_to ? `ID:${t.assigned_to}` : 'Unassigned'))}{!locked && team.length > 0 && <span className="badge bg-info text-dark ms-1" style={{ fontSize: '10px' }} title={`Team: ${team.map((m) => m.name).join(', ')}`}>+{team.length}</span>}</span>
                             </button>
                           );
                         })()}
@@ -1827,6 +1855,17 @@ const SupportTickets = () => {
                       viewingTicket.assigned_to_name ? <span className="ticket-premium-tech">{viewingTicket.assigned_to_name}</span> : viewingTicket.assigned_to ? <span className="badge bg-secondary">ID:{viewingTicket.assigned_to}</span> : <button type="button" className="ticket-premium-assignBtn" onClick={() => { setViewingTicket(null); openEditModal(viewingTicket); }}>Assign</button>
                     )}
                   </div>
+                  {(() => {
+                    const team = resolveTeamNames(viewingTicket.additional_technician_ids, technicians)
+                      .filter((m) => Number(m.id) !== Number(viewingTicket.assigned_to));
+                    if (!team.length) return null;
+                    return (
+                      <div className="ticket-premium-field" title={team.map((m) => m.name).join(', ')}>
+                        <small className="ticket-premium-fLabel"><i className="fas fa-users me-1" aria-hidden="true" />Team Members ({team.length})</small>
+                        <span className="ticket-premium-fValue">{team.map((m) => m.name).join(', ')}</span>
+                      </div>
+                    );
+                  })()}
                   <div className="ticket-premium-field">
                     <small className="ticket-premium-fLabel">Priority</small>
                     {viewEditing ? (
