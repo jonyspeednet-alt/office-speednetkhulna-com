@@ -1174,6 +1174,15 @@ const SupportTickets = () => {
                                   <i className="fas fa-phone-volume" />
                                 </button>
                               )}
+                              {t.status === 'resolved' && (
+                                <button className="btn-table-action" title="Close with report" style={{ color: '#198754' }} onClick={(e) => {
+                                  e.stopPropagation();
+                                  setClosingTicket(t);
+                                  setClosingNote('');
+                                }}>
+                                  <i className="fas fa-check-circle" />
+                                </button>
+                              )}
                             </>
                           ) : null}
                           {!isTerminalStatus(t.status) && (
@@ -2079,7 +2088,12 @@ const SupportTickets = () => {
             </div>
             <div className="ticket-detail-actions ticket-premium-actions">
               {isTerminalStatus(viewingTicket.status) ? (
-                <span className="badge bg-secondary align-self-center">Locked — Solved/Closed</span>
+                <>
+                  <span className="badge bg-secondary align-self-center">Locked — Solved/Closed</span>
+                  {viewingTicket.status === 'resolved' && (
+                    <button className="btn btn-success btn-sm" onClick={() => { const t = viewingTicket; setViewingTicket(null); setClosingTicket(t); setClosingNote(''); }}><i className="fas fa-check-circle me-1" /> Close with report</button>
+                  )}
+                </>
               ) : viewEditing ? (
                 <>
                   <button className="btn btn-secondary btn-sm" onClick={() => setViewEditing(false)}>Cancel</button>
