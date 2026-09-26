@@ -41,7 +41,7 @@ for FILE in $(git diff --cached --name-only); do
   fi
 
   HITS=$(echo "$CONTENT" | grep -En "^[^#]*$SECRET_KEY_PATTERNS=" | \
-    grep -Ev '=\$|=\$\{|=your_|=\<|=\{\{|\"\$|'"'"'\$' | \
+    grep -Ev '=\$|=\$\{|=your_|=\<|=\{\{|\"\$|'"'"'\$|===' | \
     grep -E '=.{4,}' || true)
 
   if [ -n "$HITS" ]; then

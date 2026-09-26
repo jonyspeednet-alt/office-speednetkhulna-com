@@ -26,6 +26,8 @@ const EditEmployee = () => {
     const [departments, setDepartments] = useState([]);
     const [allEmployees, setAllEmployees] = useState([]);
     const [formData, setFormData] = useState({});
+    const [initialSnapshot, setInitialSnapshot] = useState(null);
+    const [saving, setSaving] = useState(false);
     const [preview, setPreview] = useState(null);
     const [activeTab, setActiveTab] = useState('official');
     const [serverUser, setServerUser] = useState(null);
@@ -70,7 +72,30 @@ const EditEmployee = () => {
     const showPasswordField = !isOwnProfile;
 
     // Back-এ গেলে employees list আগের জায়গাতেই থাকবে (scroll + filter preserve)
-    const handleBack = () => {
+    // Unsaved changes trigger a confirm first (dirty-guard).
+    const isDirty = (() => {
+        if (!initialSnapshot) return false;
+        try {
+            const a = { ...formData };
+            const b = { ...initialSnapshot };
+            delete a.password; delete a.confirm_password;
+            delete b.password; delete b.confirm_password;
+            return JSON.stringify(a) !== JSON.stringify(b)
+                || Boolean(formData.password || formData.confirm_password);
+        } catch { return false; }
+    })();
+    const handleBack = async () => {
+        if (isDirty) {
+            const res = await Swal.fire({
+                title: 'সংরক্ষণ না করা পরিবর্তন আছে',
+                text: 'ফিরে গেলে পরিবর্তনগুলো হারিয়ে যাবে।',
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonText: 'ফিরে যান',
+                cancelButtonText: 'থাকুন',
+            });
+            if (!res.isConfirmed) return;
+        }
         try { sessionStorage.setItem('employees-highlight', String(id)); } catch { /* ignore */ }
         const fallback = isPowerUser ? '/employees' : '/profile';
         // state-এ highlightId দিলে Employees page ওই row-তে scroll করে highlight করবে
@@ -102,6 +127,7 @@ const EditEmployee = () => {
             }
             
             setFormData(empData);
+            setInitialSnapshot({ ...empData });
             setDepartments(Array.isArray(deptData) ? deptData : []);
             setPreview(resolveUploadUrl(empData.profile_pic));
 
@@ -141,14 +167,22 @@ const EditEmployee = () => {
     const handleSubmit = async (e) => {
         e.preventDefault();
 
+        // Same mismatch guard as Add (Employees.jsx): password vs confirm_password.
+        if ((formData.password || '') !== (formData.confirm_password || '')) {
+            Swal.fire('ত্রুটি', 'পাসওয়ার্ড এবং নিশ্চিতকরণ পাসওয়ার্ড মিলছে না।', 'error');
+            return;
+        }
+
         const data = new FormData();
         Object.keys(formData).forEach(key => {
+            if (key === 'confirm_password') return; // never send the confirmation
             if (key === 'password' && isOwnProfile) return; // self password via PUT is rejected — use change-password
             if (formData[key] !== null && formData[key] !== undefined) {
                 data.append(key, formData[key]);
             }
         });
 
+        setSaving(true);
         try {
             const updated = await updateEmployee(id, data);
             queryClient.invalidateQueries({ queryKey: ['employees'] });
@@ -177,6 +211,8 @@ const EditEmployee = () => {
                 ? `${resp.field}: ${resp.message}`
                 : (resp.message || 'প্রোফাইল হালনাগাদ করা যায়নি।');
             Swal.fire('ত্রুটি', msg, 'error');
+        } finally {
+            setSaving(false);
         }
     };
 
@@ -443,16 +479,36 @@ const EditEmployee = () => {
                                         অ্যাকাউন্ট সিকিউরিটি
                                     </h4>
                                     {isOwnProfile ? (
-                                        <div className="alert bg-light border-0 rounded-4 p-4 mb-4 d-flex align-items-start gap-3">
-                                            <i className="fas fa-shield-check text-primary mt-1" style={{ fontSize: '1.5rem' }}></i>
-                                            <div>
-                                                <h6 className="fw-bold m-0 mb-1">নিজের পাসওয়ার্ড এখানে বদলানো যায় না</h6>
-                                                <p className="m-0 text-muted small mb-3">নিরাপত্তার জন্য নিজের পাসওয়ার্ড বদলাতে প্রোফাইলের পাসওয়ার্ড সেকশন ব্যবহার করুন।</p>
-                                                <Link to={`/profile/${id}`} className="btn btn-primary btn-sm">
-                                                    <i className="fas fa-lock me-2"></i>পাসওয়ার্ড বদলাতে যান
-                                                </Link>
+                                        <>
+                                            <div className="row g-3 mb-4">
+                                                {[
+                                                    { icon: 'fa-briefcase', label: 'পদবী', value: formData.designation || 'পদবী নেই' },
+                                                    { icon: 'fa-sitemap', label: 'বিভাগ', value: formData.department || 'বিভাগ নেই' },
+                                                    { icon: 'fa-envelope', label: 'ইমেইল', value: formData.email || '—' },
+                                                    { icon: 'fa-phone', label: 'ফোন', value: formData.phone || '—' },
+                                                ].map((c) => (
+                                                    <div className="col-md-6" key={c.label}>
+                                                        <div className="bg-light border-0 rounded-4 p-3 d-flex align-items-center gap-3">
+                                                            <i className={`fas ${c.icon} text-primary`}></i>
+                                                            <div>
+                                                                <div className="small text-muted">{c.label}</div>
+                                                                <div className="fw-bold text-break">{c.value}</div>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                ))}
                                             </div>
-                                        </div>
+                                            <div className="alert bg-light border-0 rounded-4 p-4 mb-4 d-flex align-items-start gap-3">
+                                                <i className="fas fa-shield-check text-primary mt-1" style={{ fontSize: '1.5rem' }}></i>
+                                                <div>
+                                                    <h6 className="fw-bold m-0 mb-1">নিজের পাসওয়ার্ড এখানে বদলানো যায় না</h6>
+                                                    <p className="m-0 text-muted small mb-3">নিরাপত্তার জন্য নিজের পাসওয়ার্ড বদলাতে প্রোফাইলের পাসওয়ার্ড সেকশন ব্যবহার করুন।</p>
+                                                    <Link to={`/profile/${id}#password`} className="btn btn-primary btn-sm">
+                                                        <i className="fas fa-lock me-2"></i>পাসওয়ার্ড বদলাতে যান
+                                                    </Link>
+                                                </div>
+                                            </div>
+                                        </>
                                     ) : (
                                         <>
                                             <div className="alert bg-light border-0 rounded-4 p-4 mb-4 d-flex align-items-start gap-3">
@@ -476,15 +532,41 @@ const EditEmployee = () => {
                                                     <i className="fas fa-lock-keyhole input-icon-premium"></i>
                                                 </div>
                                             </div>
+                                            <div className="col-md-12">
+                                                <label className="form-label-premium">পাসওয়ার্ড নিশ্চিত করুন</label>
+                                                <div className="input-group-premium">
+                                                    <input
+                                                        type="password"
+                                                        name="confirm_password"
+                                                        className="form-control-premium"
+                                                        placeholder="নতুন পাসওয়ার্ড আবার দিন..."
+                                                        minLength={8}
+                                                        onChange={handleInputChange}
+                                                    />
+                                                    <i className="fas fa-lock-keyhole input-icon-premium"></i>
+                                                </div>
+                                            </div>
                                         </>
                                     )}
                                 </div>
                             )}
 
-                            <div className="mt-5 pt-4 border-top text-end">
+                            <div className="mt-5 pt-4 border-top text-end d-flex justify-content-end gap-2">
+                                <button type="button" className="btn-cancel-premium" onClick={handleBack} disabled={saving}>
+                                    <i className="fas fa-times me-2"></i>বাতিল
+                                </button>
                                 {(isOwnProfile || isPowerUser) && (
-                                    <button type="submit" className="btn-save-premium">
-                                        <i className="fas fa-cloud-arrow-up"></i> পরিবর্তন সংরক্ষণ করুন
+                                    <button type="submit" className="btn-save-premium" disabled={saving}>
+                                        {saving ? (
+                                            <>
+                                                <span className="spinner-border spinner-border-sm" role="status"></span>
+                                                সংরক্ষণ হচ্ছে...
+                                            </>
+                                        ) : (
+                                            <>
+                                                <i className="fas fa-cloud-arrow-up"></i> পরিবর্তন সংরক্ষণ করুন
+                                            </>
+                                        )}
                                     </button>
                                 )}
                             </div>

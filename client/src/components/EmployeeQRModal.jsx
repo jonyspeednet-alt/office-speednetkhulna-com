@@ -3,6 +3,7 @@ import { Modal } from 'react-bootstrap';
 import QRCode from 'react-qr-code';
 import html2canvas from 'html2canvas';
 import ImageWithFallback from './ImageWithFallback';
+import { t } from '../i18n';
 
 const escapeHtml = (str) => {
   if (!str) return '';
@@ -99,9 +100,12 @@ const EmployeeQRModal = ({ show, onHide, employee }) => {
             .status-badge { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 600; padding: 3px 10px; border-radius: 20px; }
             .status-active { background: #d1fae5; color: #065f46; }
             .status-inactive { background: #fee2e2; color: #991b1b; }
+            .inactive-watermark { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(-30deg); font-size: 34px; font-weight: 800; letter-spacing: 4px; color: rgba(220, 38, 38, 0.35); border: 3px solid rgba(220, 38, 38, 0.35); border-radius: 8px; padding: 4px 18px; pointer-events: none; white-space: nowrap; z-index: 5; }
+            .void-message { font-size: 12px; font-weight: 700; color: #991b1b; background: #fee2e2; border: 1px solid #fca5a5; border-radius: 8px; padding: 12px 16px; text-align: center; }
             @media print {
-              body { background: white; }
-              .id-card { box-shadow: none; }
+              body { background: white; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+              .id-card { box-shadow: none; border: 1pt solid #999; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+              .inactive-watermark { color: rgba(220, 38, 38, 0.35); border-color: rgba(220, 38, 38, 0.35); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
             }
           </style>
         </head>
@@ -112,7 +116,20 @@ const EmployeeQRModal = ({ show, onHide, employee }) => {
     // cloneNode approach: avoids re-parsing innerHTML — prevents any
     // <img onerror>/<svg onload> embedded in React output from executing.
     const cardClone = printContent.querySelector('.id-card')?.cloneNode(true);
-    if (cardClone) win.document.body.appendChild(cardClone);
+    if (cardClone) {
+      if (!isActive) {
+        // Inactive cards print void: grayscale photo is already inline-styled,
+        // watermark clones along — replace the QR section with a void notice.
+        const qrSec = cardClone.querySelector('.qr-section');
+        if (qrSec) {
+          const voidBox = win.document.createElement('div');
+          voidBox.setAttribute('class', 'void-message');
+          voidBox.textContent = 'Card void \u2014 reissue required';
+          qrSec.replaceChildren(voidBox);
+        }
+      }
+      win.document.body.appendChild(cardClone);
+    }
     win.document.close();
     win.focus();
     setTimeout(() => { win.print(); win.close(); }, 400);
@@ -131,7 +148,8 @@ const EmployeeQRModal = ({ show, onHide, employee }) => {
   const initial = (employee.full_name || 'E').charAt(0).toUpperCase();
 
   return (
-    <Modal show={show} onHide={onHide} centered size="sm">
+    <Modal show={show} onHide={onHide} centered size="sm" dialogClassName="qr-id-modal">
+      <style>{`@media (max-width: 400px) { .qr-id-modal { max-width: 340px; margin-left: auto; margin-right: auto; } }`}</style>
       <Modal.Header closeButton className="border-0 pb-0">
         <Modal.Title style={{ fontSize: 16, fontWeight: 700 }}>
           <i className="fas fa-id-card text-primary me-2"></i>
@@ -148,7 +166,13 @@ const EmployeeQRModal = ({ show, onHide, employee }) => {
             overflow: 'hidden',
             border: '1px solid #e2e8f0',
             fontFamily: "'Segoe UI', Arial, sans-serif",
+            position: 'relative',
           }}>
+            {!isActive && (
+              <div className="inactive-watermark" aria-hidden="true">
+                INACTIVE
+              </div>
+            )}
             {/* Card Header */}
             <div style={{
               background: 'linear-gradient(135deg, #1a56db 0%, #0e3a99 100%)',
@@ -167,7 +191,7 @@ const EmployeeQRModal = ({ show, onHide, employee }) => {
             {/* Card Body */}
             <div style={{ padding: '18px 20px', textAlign: 'center' }}>
               {/* Photo */}
-              <div style={{
+              <div className="photo-wrap" style={{
                 width: 76, height: 76, borderRadius: '50%', overflow: 'hidden',
                 margin: '0 auto 10px', border: '3px solid #1a56db', background: '#dbeafe',
                 display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -180,10 +204,10 @@ const EmployeeQRModal = ({ show, onHide, employee }) => {
                       alt={employee.full_name}
                       width="100%"
                       height="100%"
-                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', ...(isActive ? {} : { filter: 'grayscale(1)' }) }}
                     />
                   )
-                  : <span style={{ fontSize: 26, fontWeight: 700, color: '#1a56db' }}>{initial}</span>
+                  : <span style={{ fontSize: 26, fontWeight: 700, color: '#1a56db', ...(isActive ? {} : { filter: 'grayscale(1)' }) }}>{initial}</span>
                 }
               </div>
 
@@ -237,7 +261,7 @@ const EmployeeQRModal = ({ show, onHide, employee }) => {
               </div>
 
               {/* QR Code */}
-              <div ref={qrRef} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
+              <div ref={qrRef} className="qr-section" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
                 <div style={{ fontSize: 9, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: 1 }}>
                   Scan to Verify
                 </div>
@@ -277,15 +301,15 @@ const EmployeeQRModal = ({ show, onHide, employee }) => {
               className="btn btn-primary btn-sm flex-fill"
               style={{ fontWeight: 600 }}
             >
-              <i className="fas fa-print me-2"></i>Print ID Card
+              <i className="fas fa-print me-2"></i>{t('invoice.print')}
             </button>
             <button
               onClick={handleDownloadCard}
               className="btn btn-outline-primary btn-sm"
               style={{ fontWeight: 600 }}
-              title="Download ID Card as Image"
+              title={t('invoice.downloadPng')}
             >
-              <i className="fas fa-image"></i>
+              <i className="fas fa-image me-1"></i>PNG
             </button>
           </div>
           <div style={{ display: 'flex', gap: 6 }}>
@@ -294,7 +318,7 @@ const EmployeeQRModal = ({ show, onHide, employee }) => {
               className="btn btn-outline-success btn-sm flex-fill"
               style={{ fontWeight: 600 }}
             >
-              <i className="fas fa-download me-2"></i>Download QR Code
+              <i className="fas fa-download me-2"></i>{t('invoice.downloadPng')}
             </button>
             <button
               onClick={onHide}

@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import moment from 'moment';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { getEmployees } from '../services/employeeService';
 import { saveAppointmentLetter, getMyAppointmentLetters, getAppointmentLetterById, updateAppointmentLetter, deleteAppointmentLetter } from '../services/appointmentLetterService';
 import html2canvas from 'html2canvas';
@@ -16,7 +16,27 @@ import { BRANCH_OFFICES, EMPLOYMENT_TYPES } from '../constants/workLocations';
 
 const AppointmentGenerator = () => {
   const location = useLocation();
-  const initialData = location.state || {};
+  const navigate = useNavigate();
+  // Prefill from Profile ("Appointment Letter" action) persists across refresh
+  // via sessionStorage; cleared explicitly with the banner's Clear button.
+  const [prefill, setPrefill] = useState(() => {
+    if (location.state && Object.keys(location.state).length) return location.state;
+    try {
+      const raw = sessionStorage.getItem('appointment-prefill');
+      if (raw) return JSON.parse(raw);
+    } catch { /* ignore */ }
+    return {};
+  });
+  useEffect(() => {
+    if (location.state && Object.keys(location.state).length) setPrefill(location.state);
+  }, [location.state]);
+  useEffect(() => {
+    try {
+      if (prefill && Object.keys(prefill).length) sessionStorage.setItem('appointment-prefill', JSON.stringify(prefill));
+    } catch { /* ignore */ }
+  }, [prefill]);
+  const initialData = prefill || {};
+  const isPrefilled = Boolean(initialData.full_name || initialData.name || initialData.employee_id);
 
   const user = useMemo(() => {
     try {
@@ -101,31 +121,52 @@ const AppointmentGenerator = () => {
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
-  const handleReset = () => {
-    setFormData({
-      refno: '001',
-      year: moment().year().toString(),
-      date: moment().format('DD/MM/YYYY'),
-      name: '',
-      father: '',
-      present: '',
-      perm: '',
-      nid: '',
-      gender: '',
-      letterType: 'probationary',
-      confirmationDate: '',
-      designation: '',
-      dept: '',
-      empid: '',
-      joining: '',
-      reporting: '',
-      location: '',
-      employmentType: '',
-      probation: '3',
-      bond: '1',
-      gross: '12000',
-      signdate: moment().format('DD/MM/YYYY'),
-    });
+  // Native date inputs work with ISO values; formData keeps DD/MM/YYYY shape
+  // so the letter preview and server payload stay unchanged.
+  const toISODate = (d) => {
+    const m = moment(d, 'DD/MM/YYYY', true);
+    return m.isValid() ? m.format('YYYY-MM-DD') : '';
+  };
+  const fromISODate = (iso) => (iso ? moment(iso).format('DD/MM/YYYY') : '');
+  const handleDateChange = (e) => {
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: fromISODate(value) }));
+  };
+
+  const defaultForm = () => ({
+    refno: '001',
+    year: moment().year().toString(),
+    date: moment().format('DD/MM/YYYY'),
+    name: '',
+    father: '',
+    present: '',
+    perm: '',
+    nid: '',
+    gender: '',
+    letterType: 'probationary',
+    confirmationDate: '',
+    designation: '',
+    dept: '',
+    empid: '',
+    joining: '',
+    reporting: '',
+    location: '',
+    employmentType: '',
+    probation: '3',
+    bond: '1',
+    gross: '12000',
+    signdate: moment().format('DD/MM/YYYY'),
+  });
+
+  const handleReset = async () => {
+    if (isPrefilled && !(await confirmAction({ title: 'প্রিফিল করা তথ্য মুছে যাবে। রিসেট করবেন?', danger: true }))) return;
+    setFormData(defaultForm());
+  };
+
+  const handleClearPrefill = () => {
+    try { sessionStorage.removeItem('appointment-prefill'); } catch { /* ignore */ }
+    setPrefill({});
+    setFormData(defaultForm());
   };
 
   const formatNumber = (val) => {
@@ -277,12 +318,41 @@ const AppointmentGenerator = () => {
         }
 
         .admin-sidebar-form label {
-          font-size: 10px;
-          color: #8ab0d8;
+          font-size: 11px;
+          color: #c3d6ef;
           text-transform: uppercase;
           font-weight: 600;
           margin-bottom: 4px;
           display: block;
+        }
+
+        .admin-sidebar-form input[type="date"] {
+          color-scheme: dark;
+        }
+
+        .prefill-banner {
+          background: rgba(52, 152, 219, 0.12);
+          border: 1px solid #2a4a7a;
+          border-radius: 8px;
+          padding: 10px;
+          margin-bottom: 14px;
+          display: flex;
+          align-items: center;
+          gap: 10px;
+        }
+
+        .prefill-avatar {
+          width: 40px;
+          height: 40px;
+          border-radius: 50%;
+          background: #3498db;
+          color: #fff;
+          font-weight: 700;
+          font-size: 16px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          flex-shrink: 0;
         }
 
         .admin-sidebar-form input, .admin-sidebar-form textarea {
@@ -420,6 +490,27 @@ const AppointmentGenerator = () => {
 
       {/* Form Sidebar */}
       <div className="admin-sidebar-form no-print">
+        {isPrefilled && (
+          <div className="prefill-banner">
+            <div className="prefill-avatar">
+              {String(initialData.full_name || initialData.name || 'E').charAt(0).toUpperCase()}
+            </div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="text-white fw-bold" style={{ fontSize: '13px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {initialData.full_name || initialData.name}
+              </div>
+              <div style={{ fontSize: '11px', color: '#c3d6ef' }}>
+                {initialData.employee_id || ''}
+              </div>
+            </div>
+            <button className="btn btn-sm btn-outline-light" onClick={handleClearPrefill} title="প্রিফিল মুছুন">
+              Clear
+            </button>
+            <button className="btn btn-sm btn-outline-light" onClick={() => navigate(-1)} title="প্রোফাইলে ফিরে যান">
+              <i className="fas fa-arrow-left"></i>
+            </button>
+          </div>
+        )}
         <div className="text-center mb-3 py-2" style={{ background: 'linear-gradient(135deg, #1a3a6b 0%, #0d1f3c 100%)', borderRadius: '8px', border: '1px solid #2a4a7a' }}>
           <h5 className="text-white fw-bold m-0" style={{ fontSize: '13px', letterSpacing: '0.5px' }}>
             <i className="fas fa-file-signature text-danger me-2"></i>নিয়োগপত্র জেনারেটর
@@ -463,7 +554,7 @@ const AppointmentGenerator = () => {
               </div>
             </div>
             <label>Issue Date</label>
-            <input type="text" name="date" value={formData.date} onChange={handleChange} placeholder="DD/MM/YYYY" />
+            <input type="date" name="date" value={toISODate(formData.date)} onChange={handleDateChange} />
           </div>
         </div>
 
@@ -479,7 +570,7 @@ const AppointmentGenerator = () => {
             {formData.letterType === 'confirmation' && (
               <>
                 <label>স্থায়ীকরণের তারিখ (Confirmation Date)</label>
-                <input type="text" name="confirmationDate" value={formData.confirmationDate} onChange={handleChange} placeholder="DD/MM/YYYY" />
+                <input type="date" name="confirmationDate" value={toISODate(formData.confirmationDate)} onChange={handleDateChange} />
               </>
             )}
           </div>
@@ -534,7 +625,7 @@ const AppointmentGenerator = () => {
             <label>স্থায়ী ঠিকানা</label>
             <textarea name="perm" value={formData.perm} onChange={handleChange} rows="2" placeholder="স্থায়ী ঠিকানা"></textarea>
             <label>NID Number</label>
-            <input type="text" name="nid" value={formData.nid} onChange={handleChange} placeholder="জাতীয় পরিচয়পত্র নং" />
+            <input type="text" name="nid" value={formData.nid} onChange={handleChange} placeholder="জাতীয় পরিচয়পত্র নং" inputMode="numeric" pattern="[0-9]*" title="শুধু সংখ্যা" />
             <label>লিঙ্গ (Gender)</label>
             <select name="gender" value={formData.gender} onChange={handleChange}>
               <option value="">নির্বাচন করুন</option>
@@ -565,7 +656,7 @@ const AppointmentGenerator = () => {
               </div>
               <div className="col-6">
                 <label>Joining Date</label>
-                <input type="text" name="joining" value={formData.joining} onChange={handleChange} placeholder="DD/MM/YYYY" />
+                <input type="date" name="joining" value={toISODate(formData.joining)} onChange={handleDateChange} />
               </div>
             </div>
             <label>Reporting Manager</label>
@@ -615,7 +706,7 @@ const AppointmentGenerator = () => {
               <input type="number" name="gross" value={formData.gross} onChange={handleChange} />
             </div>
             <label>Employee Sign Date</label>
-            <input type="text" name="signdate" value={formData.signdate} onChange={handleChange} />
+            <input type="date" name="signdate" value={toISODate(formData.signdate)} onChange={handleDateChange} />
           </div>
         </div>
 

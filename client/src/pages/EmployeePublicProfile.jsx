@@ -147,13 +147,15 @@ const EmployeePublicProfile = () => {
             </div>
           </div>
 
-          {/* QR Code */}
-          <div style={styles.qrSection}>
-            <div style={styles.qrLabel}>Scan to verify again</div>
-            <div style={styles.qrBox}>
-              <QRCode value={profileUrl} size={100} level="M" />
+          {/* QR Code — hidden for inactive employees (banner stays) */}
+          {isActive && (
+            <div style={styles.qrSection}>
+              <div style={styles.qrLabel}>Scan to verify again</div>
+              <div style={styles.qrBox}>
+                <QRCode value={profileUrl} size={100} level="M" />
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         {/* Footer */}

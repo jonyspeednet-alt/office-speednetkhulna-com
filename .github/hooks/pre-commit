@@ -20,8 +20,8 @@ if echo "$SCAN_DIFF" | grep -nE "PGPASSWORD=.+psql|-----BEGIN (RSA |OPENSSH |EC 
   FAIL=1
 fi
 # merged from ops/pre-commit-hook.sh: key=value shapes (password|JWT_SECRET|...=) + new keys.
-# Excludes placeholders ($, ${, your_, <, {{) and short values.
-if echo "$SCAN_DIFF" | grep -nE "JWT_SECRET[[:space:]]*=|SESSION_SECRET[[:space:]]*=|API_TOKEN[[:space:]]*=|API_KEY[[:space:]]*=|ROUTER_VAULT_KEY[[:space:]]*=|password_enc|WHATSAPP_WORKER_API_KEY[[:space:]]*=|MAIN_DB_PASSWORD[[:space:]]*=|WHATSAPP_API_KEY[[:space:]]*=|password[[:space:]]*=" | grep -Ev "=\$|=\$\{|=your_|=<|=\{\{" | grep -E "=.{4,}" | grep -v "process\.env\|REDACTED\|placeholder\|example\|change_me\|your_jwt\|your_\|\${" | grep -q .; then
+# Excludes placeholders ($, ${, your_, <, {{), JS strict comparisons (===), and short values.
+if echo "$SCAN_DIFF" | grep -nE "JWT_SECRET[[:space:]]*=|SESSION_SECRET[[:space:]]*=|API_TOKEN[[:space:]]*=|API_KEY[[:space:]]*=|ROUTER_VAULT_KEY[[:space:]]*=|password_enc|WHATSAPP_WORKER_API_KEY[[:space:]]*=|MAIN_DB_PASSWORD[[:space:]]*=|WHATSAPP_API_KEY[[:space:]]*=|password[[:space:]]*=" | grep -Ev "=\$|=\$\{|=your_|=<|=\{\{|===" | grep -E "=.{4,}" | grep -v "process\.env\|REDACTED\|placeholder\|example\|change_me\|your_jwt\|your_\|\${" | grep -q .; then
   echo "BLOCKED: staged diff contains key=value credential shape (JWT_SECRET/SESSION_SECRET/API_TOKEN/API_KEY/ROUTER_VAULT_KEY/password_enc/...). Use env vars / placeholders."
   FAIL=1
 fi
