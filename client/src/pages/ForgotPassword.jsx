@@ -25,7 +25,7 @@ const ForgotPassword = () => {
               marginBottom: "0.5rem",
             }}
           >
-            পাসওয়ার্ড রিসেট
+            Password Reset
           </h5>
           <p
             style={{
@@ -34,7 +34,7 @@ const ForgotPassword = () => {
               marginBottom: "1rem",
             }}
           >
-            পাসওয়ার্ড ভুলে গেলে নিজে নিজে রিসেট করা সম্ভব নয়।
+            You cannot reset it by yourself if you forget it.
           </p>
           <p
             style={{
@@ -43,8 +43,7 @@ const ForgotPassword = () => {
               marginBottom: "0.5rem",
             }}
           >
-            পাসওয়ার্ড পরিবর্তন করতে আপনার <strong>System Administrator</strong>{" "}
-            এর সাথে যোগাযোগ করুন।
+            To change your password, please contact your <strong>System Administrator</strong>.
           </p>
           <div
             style={{
@@ -63,12 +62,12 @@ const ForgotPassword = () => {
 
         <div className="alert alert-info py-2 small rounded-3 text-start mb-3">
           <i className="fas fa-lightbulb me-2 text-warning"></i>
-          <strong>টিপস:</strong> আপনি যদি আপনার পুরনো পাসওয়ার্ড মনে রাখেন,
-          তাহলে Profile পেজ থেকে নিজেই পাসওয়ার্ড পরিবর্তন করতে পারবেন।
+          <strong>Tip:</strong> If you still remember your old password,
+          you can change it yourself from the Profile page.
         </div>
 
         <Link to="/login" className="btn btn-primary w-100 mb-3">
-          <i className="fas fa-arrow-left me-2"></i>Login পেজে ফিরে যান
+          <i className="fas fa-arrow-left me-2"></i>Back to Login page
         </Link>
 
         <p className="mt-2 small text-muted">&copy; 2026 Speed Net Khulna</p>

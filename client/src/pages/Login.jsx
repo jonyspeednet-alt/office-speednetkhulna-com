@@ -57,8 +57,15 @@ const Login = () => {
                 localStorage.removeItem("rememberedPhone");
             }
 
+            const perms = user?.permissions || {};
+            const hasPower =
+              user?.is_super_admin ||
+              user?.all_access ||
+              perms.all_access ||
+              perms['system.all_access'] ||
+              user?.['system.all_access'];
             const role = user?.role?.toLowerCase() ?? "";
-            if (role === ROLES.ADMIN || role === ROLES.SUPER_ADMIN) {
+            if (hasPower || role === ROLES.ADMIN || role === ROLES.SUPER_ADMIN) {
                 navigate(PATHS.ADMIN_DASHBOARD);
             } else {
                 navigate(PATHS.DASHBOARD);

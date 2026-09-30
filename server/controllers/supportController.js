@@ -278,10 +278,18 @@ const getDashboard = async (req, res) => {
 
     // dashboard filter must consider legacy zone column as well, and technician matching must handle typos
     const dashboardWhere = whereClause ? whereClause.replace('WHERE office_name = $1', `WHERE (office_name = $1 OR zone = $1)`) : '';
+    // Field technicians see their own slice only: global counts would
+    // otherwise mislead (list endpoints force assigned_to=self for them).
+    let scopedWhere = dashboardWhere;
+    if (isFieldTechnician(req.user) && req.user?.id) {
+      params.push(Number(req.user.id));
+      const ownClause = `assigned_to = $${params.length}`;
+      scopedWhere = scopedWhere ? `${scopedWhere} AND ${ownClause}` : `WHERE ${ownClause}`;
+    }
     const [counts, overdueRes, responseTimeRes, categories, technicians] = await Promise.all([
-      pool.query(`SELECT status, COUNT(*)::int AS count FROM support_tickets ${dashboardWhere} GROUP BY status`, params),
-      pool.query(`SELECT COUNT(*)::int AS overdue FROM support_tickets ${dashboardWhere ? dashboardWhere + ' AND' : 'WHERE'} due_at < NOW() AND status NOT IN ('closed','resolved','cancelled')`, params),
-      pool.query(`SELECT COALESCE(ROUND(AVG(EXTRACT(EPOCH FROM (first_response_at - created_at))))::int, 0) AS seconds FROM support_tickets ${dashboardWhere ? dashboardWhere + ' AND' : 'WHERE'} first_response_at IS NOT NULL`, params),
+      pool.query(`SELECT status, COUNT(*)::int AS count FROM support_tickets ${scopedWhere} GROUP BY status`, params),
+      pool.query(`SELECT COUNT(*)::int AS overdue FROM support_tickets ${scopedWhere ? scopedWhere + ' AND' : 'WHERE'} due_at < NOW() AND status NOT IN ('closed','resolved','cancelled')`, params),
+      pool.query(`SELECT COALESCE(ROUND(AVG(EXTRACT(EPOCH FROM (first_response_at - created_at))))::int, 0) AS seconds FROM support_tickets ${scopedWhere ? scopedWhere + ' AND' : 'WHERE'} first_response_at IS NOT NULL`, params),
       pool.query(`SELECT id, name, name_bn, default_priority FROM support_categories WHERE is_active=TRUE ORDER BY sort_order, name`),
       pool.query(`SELECT id, full_name, phone, profile_pic FROM users WHERE LOWER(status)='active' AND LOWER(department) LIKE '%network%operation%' AND designation ~* 'tec.*(ician|itian|nician)' ORDER BY full_name`)
     ]);
@@ -294,6 +302,52 @@ const getDashboard = async (req, res) => {
       overdue: overdueRes.rows[0].overdue,
       categories: categories.rows,
       technicians: technicians.rows
+    });
+  } catch (error) { return serverError(res, error); }
+};
+
+// "My assigned work" summary for dashboard/sidebar widgets.
+// Any ticket viewer gets their own slice (assigned_to=self); office users
+// see the same shape for their own assignments.
+const getMySummary = async (req, res) => {
+  try {
+    const uid = Number(req.user?.id);
+    if (!uid) return fail(res, 'Unauthorized', 401);
+    const [countsRes, recentRes, overdueRes, pendingReportsRes] = await Promise.all([
+      pool.query(
+        `SELECT status, COUNT(*)::int AS count FROM support_tickets WHERE assigned_to=$1 GROUP BY status`,
+        [uid]
+      ),
+      pool.query(
+        `SELECT t.id, t.ticket_no, t.subject, t.status, t.priority, t.created_at,
+                COALESCE(c.pppoe_username, t.customer_snapshot->>'pppoe_username') AS customer
+         FROM support_tickets t LEFT JOIN network_customers c ON c.id=t.customer_id
+         WHERE t.assigned_to=$1 AND t.status NOT IN ('closed','resolved','cancelled')
+         ORDER BY t.created_at DESC LIMIT 5`,
+        [uid]
+      ),
+      pool.query(
+        `SELECT COUNT(*)::int AS overdue FROM support_tickets
+         WHERE assigned_to=$1 AND due_at < NOW() AND status NOT IN ('closed','resolved','cancelled')`,
+        [uid]
+      ),
+      pool.query(
+        `SELECT COUNT(*)::int AS pending FROM ticket_work_reports r
+         JOIN support_tickets t ON t.id=r.ticket_id
+         WHERE t.assigned_to=$1 AND r.status='submitted'`,
+        [uid]
+      ),
+    ]);
+    const byStatus = Object.fromEntries(countsRes.rows.map((r) => [r.status, r.count]));
+    const n = (k) => Number(byStatus[k] || 0);
+    return success(res, {
+      open: n('new') + n('assigned') + n('reopened'),
+      inProgress: n('in_progress'),
+      waiting: n('waiting_customer') + n('waiting_vendor') + n('verification_pending'),
+      overdue: Number(overdueRes.rows[0]?.overdue || 0),
+      pendingReports: Number(pendingReportsRes.rows[0]?.pending || 0),
+      total: Object.values(byStatus).reduce((a, c) => a + Number(c || 0), 0),
+      recent: recentRes.rows,
     });
   } catch (error) { return serverError(res, error); }
 };
@@ -443,9 +497,131 @@ const getTicket = async (req, res) => {
       `SELECT c.*, u.full_name AS created_by_name FROM support_ticket_comments c LEFT JOIN users u ON u.id=c.created_by WHERE c.ticket_id=$1 ORDER BY c.created_at ASC`,
       [req.params.id]
     );
+    const reports = await pool.query(
+      `SELECT r.*, au.full_name AS author_name, ru.full_name AS reviewer_name,
+              COALESCE((SELECT json_agg(a.* ORDER BY a.created_at ASC) FROM ticket_attachments a WHERE a.report_id=r.id), '[]'::json) AS photos
+       FROM ticket_work_reports r
+       LEFT JOIN users au ON au.id=r.author_id
+       LEFT JOIN users ru ON ru.id=r.reviewer_id
+       WHERE r.ticket_id=$1 ORDER BY r.created_at ASC, r.id ASC`,
+      [req.params.id]
+    ).catch(() => ({ rows: [] }));
 
-    return success(res, { ticket: ticket.rows[0], events: events.rows, verification: verification.rows[0] || null, attachments: attachments.rows, comments: comments.rows });
+    return success(res, { ticket: ticket.rows[0], events: events.rows, verification: verification.rows[0] || null, attachments: attachments.rows, comments: comments.rows, reports: reports.rows });
   } catch (error) { return serverError(res, error); }
+};
+
+// Structured technician work report (Standard fields: work done, materials,
+// time spent + optional site photo). Append-only: rejected reports stay in
+// history, technician submits a new one. Route-level requireOwnTicket scopes
+// field technicians to their own tickets.
+const REPORT_STATUSES = new Set(['submitted', 'approved', 'rejected']);
+const submitWorkReport = async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const ticketId = parseInt(req.params.id, 10);
+    if (isNaN(ticketId)) return fail(res, 'Invalid ticket ID');
+    const workDone = String(req.body?.work_done || '').trim();
+    const materialsUsed = req.body?.materials_used != null ? String(req.body.materials_used).trim().slice(0, 1000) : null;
+    const timeSpent = req.body?.time_spent_minutes;
+    if (!workDone) return fail(res, 'Work done is required', 400);
+    if (workDone.length > 2000) return fail(res, 'Work done must be <= 2000 chars.', 400);
+    let minutes = null;
+    if (timeSpent !== undefined && timeSpent !== null && timeSpent !== '') {
+      minutes = Number(timeSpent);
+      if (!Number.isFinite(minutes) || minutes < 0 || minutes > 10080) {
+        return fail(res, 'Time spent must be 0–10080 minutes.', 400);
+      }
+      minutes = Math.round(minutes);
+    }
+    const t = await client.query('SELECT id, ticket_no, status FROM support_tickets WHERE id=$1', [ticketId]);
+    if (!t.rowCount) return notFound(res, 'Ticket not found');
+    if (TERMINAL_STATUSES.has(t.rows[0].status)) {
+      return fail(res, `Cannot report on ${t.rows[0].status} ticket. Reopen first.`, 409);
+    }
+    await client.query('BEGIN');
+    const ins = await client.query(
+      `INSERT INTO ticket_work_reports (ticket_id, author_id, work_done, materials_used, time_spent_minutes)
+       VALUES ($1,$2,$3,$4,$5) RETURNING *`,
+      [ticketId, req.user?.id || null, workDone, materialsUsed || null, minutes]
+    );
+    const report = ins.rows[0];
+    if (req.file) {
+      await client.query(
+        `INSERT INTO ticket_attachments (ticket_id, file_name, file_path, file_size, mime_type, uploaded_by, report_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [ticketId, req.file.originalname || req.file.filename, `/uploads/ticket_attachments/${req.file.filename}`,
+         req.file.size || null, req.file.mimetype || null, req.user?.id || null, report.id]
+      );
+    }
+    const summary = `Work report submitted${minutes != null ? ` (${minutes}m)` : ''}${req.file ? ' + photo' : ''}`;
+    await client.query(
+      `INSERT INTO support_ticket_events (ticket_id, event_type, message, metadata, created_by)
+       VALUES ($1,'report',$2,$3,$4)`,
+      [ticketId, `${summary}: ${workDone.slice(0, 80)}`, JSON.stringify({ report_id: report.id }), req.user?.id || null]
+    );
+    await client.query('COMMIT');
+    const enriched = await pool.query(
+      `SELECT r.*, au.full_name AS author_name, ru.full_name AS reviewer_name
+       FROM ticket_work_reports r LEFT JOIN users au ON au.id=r.author_id LEFT JOIN users ru ON ru.id=r.reviewer_id
+       WHERE r.id=$1`,
+      [report.id]
+    );
+    return success(res, enriched.rows[0], 201);
+  } catch (error) {
+    try { await client.query('ROLLBACK'); } catch {}
+    return serverError(res, error);
+  } finally { client.release(); }
+};
+
+// Review a work report: approve or reject with note.
+// Reviewers = anyone holding support.ticket.assign (route-level). A reject
+// requires a review note so the technician knows what to redo.
+const reviewWorkReport = async (req, res) => {
+  const client = await pool.connect();
+  try {
+    const ticketId = parseInt(req.params.id, 10);
+    const reportId = parseInt(req.params.reportId, 10);
+    if (isNaN(ticketId) || isNaN(reportId)) return fail(res, 'Invalid ticket or report ID');
+    const decision = String(req.body?.status || '').trim().toLowerCase();
+    if (!['approved', 'rejected'].includes(decision)) {
+      return fail(res, 'Status must be approved or rejected', 400);
+    }
+    const reviewNote = req.body?.review_note != null ? String(req.body.review_note).trim().slice(0, 1000) : '';
+    if (decision === 'rejected' && !reviewNote) {
+      return fail(res, 'A review note is required when rejecting', 400);
+    }
+    const cur = await client.query(
+      'SELECT * FROM ticket_work_reports WHERE id=$1 AND ticket_id=$2', [reportId, ticketId]
+    );
+    if (!cur.rowCount) return notFound(res, 'Work report not found');
+    if (cur.rows[0].status !== 'submitted') {
+      return fail(res, `Report already ${cur.rows[0].status}`, 409);
+    }
+    await client.query('BEGIN');
+    const upd = await client.query(
+      `UPDATE ticket_work_reports SET status=$1, reviewer_id=$2, review_note=$3, reviewed_at=NOW(), updated_at=NOW()
+       WHERE id=$4 AND ticket_id=$5 RETURNING *`,
+      [decision, req.user?.id || null, reviewNote || null, reportId, ticketId]
+    );
+    await client.query(
+      `INSERT INTO support_ticket_events (ticket_id, event_type, message, metadata, created_by)
+       VALUES ($1,'report_reviewed',$2,$3,$4)`,
+      [ticketId, `Work report ${decision}${reviewNote ? `: ${reviewNote.slice(0, 80)}` : ''}`,
+       JSON.stringify({ report_id: reportId, decision }), req.user?.id || null]
+    );
+    await client.query('COMMIT');
+    const enriched = await pool.query(
+      `SELECT r.*, au.full_name AS author_name, ru.full_name AS reviewer_name
+       FROM ticket_work_reports r LEFT JOIN users au ON au.id=r.author_id LEFT JOIN users ru ON ru.id=r.reviewer_id
+       WHERE r.id=$1`,
+      [reportId]
+    );
+    return success(res, enriched.rows[0]);
+  } catch (error) {
+    try { await client.query('ROLLBACK'); } catch {}
+    return serverError(res, error);
+  } finally { client.release(); }
 };
 
 const updateTicket = async (req, res) => {
@@ -557,7 +733,31 @@ const updateTicket = async (req, res) => {
       }
     }
 
-    // --- Status transition validation ---
+    // Field technicians: view + work report + mark done only.
+// Allowed: status forward to in_progress / waiting_customer / resolved,
+// plus note / resolution_note / send_sms. Blocked: every field edit,
+// re-assign (above), closing (office verifies & closes), and all other
+// status targets (reopen/cancel/vendor/verification are office actions).
+// NOTE: hasNonReportEdits is scoped inside the terminal-guard block above,
+// so the same expression is recomputed here for the non-terminal path.
+const TECH_ALLOWED_STATUSES = new Set(['in_progress', 'waiting_customer', 'resolved']);
+if (isFieldTechnician(req.user)) {
+  const techFieldEdit = !!(priority || (category_id !== undefined && Number(category_id || 0) !== Number(row.category_id || 0)) || (description !== undefined && description !== null && String(description).trim() !== String(row.description || '').trim()) || req.body.office_name || req.body.connection_type || req.body.connection_subtype || (complaint_no !== undefined && String(complaint_no || '').trim() !== String(row.complaint_no || '').trim()) || (subject !== undefined && subject !== null && String(subject).trim() !== '') || wantManualPhone || wantManualAddress);
+  if (techFieldEdit) {
+    await client.query('ROLLBACK');
+    return fail(res, 'Field technicians cannot edit ticket fields. Only status and notes can be updated.', 403);
+  }
+  if (newStatus === 'closed') {
+    await client.query('ROLLBACK');
+    return fail(res, 'Only office staff can close tickets. Mark it resolved instead.', 403);
+  }
+  if (newStatus !== row.status && !TECH_ALLOWED_STATUSES.has(newStatus)) {
+    await client.query('ROLLBACK');
+    return fail(res, `Field technicians cannot move tickets to ${newStatus}.`, 403);
+  }
+}
+
+// --- Status transition validation ---
     if (newStatus !== row.status) {
       const allowed = STATUS_TRANSITIONS[row.status] || [];
       if (!allowed.includes(newStatus)) {
@@ -1195,8 +1395,9 @@ const getAppConfig = async (req, res) => {
 };
 
 module.exports = { 
-  searchCustomers, listTickets, getDashboard, createTicket, getTicket, updateTicket, deleteTicket,
+  searchCustomers, listTickets, getDashboard, getMySummary, createTicket, getTicket, updateTicket, deleteTicket,
   addTicketComment, listTicketComments, listCustomerComments, addTicketAttachment, getTicketAttachment,
+  submitWorkReport, reviewWorkReport,
   saveVerificationCall, registerDeviceToken, unregisterDeviceToken,
   getSmsTemplates, getSmsTemplate, createSmsTemplate, updateSmsTemplate, deleteSmsTemplate, sendSmsPortal, listSmsLogs,
   syncMikrotik, getSyncRuns, getAppConfig 

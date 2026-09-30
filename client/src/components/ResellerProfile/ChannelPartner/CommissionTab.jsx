@@ -2,7 +2,7 @@ import React from "react";
 import { money } from "../../../utils/formatters";
 
 // Helper to render a signed balance badge
-const BalanceBadge = ({ value, zeroLabel = "শূন্য" }) => {
+const BalanceBadge = ({ value, zeroLabel = "Zero" }) => {
   if (value === 0 || value === null || value === undefined) {
     return <span className="text-muted small">{zeroLabel}</span>;
   }
@@ -23,7 +23,7 @@ const BalanceBadge = ({ value, zeroLabel = "শূন্য" }) => {
           border: `1px solid ${isPositive ? "#bbf7d0" : "#fecaca"}`,
         }}
       >
-        {isPositive ? "পার্টনার পাবে" : "কোম্পানি পাবে"}
+        {isPositive ? "Partner will receive" : "Company will receive"}
       </span>
     </span>
   );
@@ -49,22 +49,22 @@ const CommissionBreakdown = ({ summary }) => {
   const realized      = Number(summary.total_realized     || summary.total_collected || 0);
 
   const rows = [
-    { label: "আদায়কৃত বিল (Realized)",   value: realized,     sign: "neutral", bold: false },
-    { label: `× ${profitPct}% কমিশন = Gross`, value: gross,    sign: "neutral", bold: false },
-    deferred > 0 && { label: `(-) বকেয়া বিল (${nonPaying} জন বাকি${partialPaying > 0 ? `, ${partialPaying} আংশিক` : ''})`, value: deferred, sign: "minus", bold: false },
-    productDed > 0 && { label: "(-) প্রোডাক্ট কর্তন",   value: productDed,  sign: "minus", bold: false },
-    advances > 0 && { label: "(-) পার্টনার অ্যাডভান্স", value: advances,    sign: "minus", bold: false },
-    adjustments !== 0 && { label: "(+) সমন্বয় (Adjustment)", value: adjustments, sign: "plus",  bold: false },
-    deductions !== 0 && { label: "(-) কর্তন (Deduction)",   value: deductions, sign: "minus", bold: false },
-    { label: "= নেট কমিশন",             value: net,          sign: "result", bold: true },
+    { label: "Collected Bills (Realized)",   value: realized,     sign: "neutral", bold: false },
+    { label: `× ${profitPct}% Commission = Gross`, value: gross,    sign: "neutral", bold: false },
+    deferred > 0 && { label: `(-) Due Bills (${nonPaying} pending${partialPaying > 0 ? `, ${partialPaying} partial` : ''})`, value: deferred, sign: "minus", bold: false },
+    productDed > 0 && { label: "(-) Product Deduction",   value: productDed,  sign: "minus", bold: false },
+    advances > 0 && { label: "(-) Partner Advance", value: advances,    sign: "minus", bold: false },
+    adjustments !== 0 && { label: "(+) Adjustment", value: adjustments, sign: "plus",  bold: false },
+    deductions !== 0 && { label: "(-) Deduction",   value: deductions, sign: "minus", bold: false },
+    { label: "= Net Commission",             value: net,          sign: "result", bold: true },
     prevBal !== 0 && {
-      label: prevBal > 0 ? "(+) পূর্বের পাওনা (কোম্পানির কাছে)" : "(-) পূর্বের দেনা (পার্টনারের কাছে)",
+      label: prevBal > 0 ? "(+) Previous Dues (with company)" : "(-) Previous Debt (with partner)",
       value: Math.abs(prevBal),
       sign: prevBal > 0 ? "plus" : "minus",
       bold: false,
     },
-    totalPayable !== net && { label: "= মোট পাওনা",        value: totalPayable, sign: "result", bold: true },
-    paid > 0 && { label: "(-) পরিশোধিত",               value: paid,        sign: "minus", bold: false },
+    totalPayable !== net && { label: "= Total Payable",        value: totalPayable, sign: "result", bold: true },
+    paid > 0 && { label: "(-) Paid",               value: paid,        sign: "minus", bold: false },
   ].filter(Boolean);
 
   const closingIsPositive = closing >= 0;
@@ -73,7 +73,7 @@ const CommissionBreakdown = ({ summary }) => {
     <div className="card border-0 bg-light rounded-3 p-3 mb-3">
       <div className="d-flex align-items-center gap-2 mb-2">
         <i className="fas fa-calculator text-primary" />
-        <span className="fw-semibold small text-dark">কমিশন হিসাব বিস্তারিত</span>
+        <span className="fw-semibold small text-dark">Commission Breakdown</span>
         <span className="badge bg-secondary bg-opacity-10 text-secondary border rounded-pill ms-auto px-2 py-1" style={{ fontSize: "0.65rem" }}>
           {summary.month}
         </span>
@@ -109,7 +109,7 @@ const CommissionBreakdown = ({ summary }) => {
       >
         <span className={`fw-bold ${closingIsPositive ? "text-success" : "text-danger"}`}>
           <i className={`fas ${closingIsPositive ? "fa-arrow-circle-up" : "fa-arrow-circle-down"} me-1`} />
-          {closingIsPositive ? "পার্টনারের পাওনা" : "পার্টনারের দেনা"}
+          {closingIsPositive ? "Partner Receivable" : "Partner Payable"}
         </span>
         <span className={`fs-6 fw-bold ${closingIsPositive ? "text-success" : "text-danger"}`}>
           {money(Math.abs(closing))}
@@ -145,7 +145,7 @@ const CommissionTab = ({
 
       <div className="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
         <div className="d-flex gap-2 align-items-center">
-          <h6 className="fw-bold m-0">কমিশন ইতিহাস</h6>
+          <h6 className="fw-bold m-0">Commission History</h6>
         </div>
         <div className="rp-toolbar-actions">
           <button
@@ -154,7 +154,7 @@ const CommissionTab = ({
             onClick={onGenerateCommission}
           >
             <i className="fas fa-sync-alt me-1" />
-            <span>পুনরায় হিসাব করুন</span>
+            <span>Recalculate</span>
           </button>
         </div>
       </div>
@@ -162,12 +162,12 @@ const CommissionTab = ({
         <table className="table table-hover align-middle mb-0 table-sm">
           <thead className="table-light">
             <tr>
-              <th>মাস</th>
-              <th>ইউজার</th>
-              <th>কালেকশন</th>
+              <th>Month</th>
+              <th>Users</th>
+              <th>Collection</th>
               <th>%</th>
               <th>Gross</th>
-              <th>বকেয়া বিল</th>
+              <th>Due Bills</th>
               <th>Product</th>
               <th>Adj</th>
               <th>Ded</th>
@@ -183,7 +183,7 @@ const CommissionTab = ({
               <tr>
                 <td colSpan="14" className="text-center text-muted py-4">
                   <i className="fas fa-inbox d-block mb-1" />
-                  কোনো কমিশন ইতিহাস নেই
+                  No commission history
                 </td>
               </tr>
             ) : (
@@ -269,7 +269,7 @@ const CommissionTab = ({
                       <BalanceBadge value={bal} />
                       {prevBal !== 0 && (
                         <div style={{ fontSize: "0.7rem" }} className={prevBal > 0 ? "text-success" : "text-danger"}>
-                          {prevBal > 0 ? "↑" : "↓"} আগের: {money(Math.abs(prevBal))}
+                          {prevBal > 0 ? "↑" : "↓"} Prev: {money(Math.abs(prevBal))}
                         </div>
                       )}
                     </td>
@@ -287,7 +287,7 @@ const CommissionTab = ({
                             <button
                               className="btn btn-white btn-sm border"
                               onClick={() => onAdjustment(h)}
-                              title="সমন্বয়"
+                              title="Adjustment"
                             >
                               <i className="fas fa-sliders-h text-info" />
                             </button>
@@ -313,7 +313,7 @@ const CommissionTab = ({
                               <button
                                 className="btn btn-white btn-sm border"
                                 onClick={() => onCommissionPayment(h)}
-                                title="এই মাসের কমিশন পেমেন্ট দিন"
+                                title="Pay commission for this month"
                               >
                                 <i className="fas fa-money-bill text-success" />
                               </button>
@@ -340,7 +340,7 @@ const CommissionTab = ({
         {cpHistory.length === 0 ? (
           <div className="text-center text-muted py-4">
             <i className="fas fa-inbox d-block mb-2" style={{ fontSize: '1.5rem' }} />
-            কোনো কমিশন ইতিহাস নেই
+            No commission history
           </div>
         ) : (
           cpHistory.map((h) => {
@@ -358,23 +358,23 @@ const CommissionTab = ({
                   <div className="btn-group shadow-sm rounded-pill overflow-hidden" style={{ fontSize: '0.75rem' }}>
                     {h.status === 'draft' && (
                       <>
-                        <button className="btn btn-white btn-sm border py-0" onClick={() => onAdjustment(h)} title="সমন্বয়"><i className="fas fa-sliders-h text-info" /></button>
+                        <button className="btn btn-white btn-sm border py-0" onClick={() => onAdjustment(h)} title="Adjustment"><i className="fas fa-sliders-h text-info" /></button>
                         <button className="btn btn-white btn-sm border py-0" onClick={() => onFinalize(h.id)} title="Finalize"><i className="fas fa-check text-success" /></button>
                       </>
                     )}
                     {h.status === 'finalized' && (
                       <>
                         <button className="btn btn-white btn-sm border py-0" onClick={() => onUnfinalize(h.id)} title="Unfinalize"><i className="fas fa-undo text-warning" /></button>
-                        {bal > 0 && <button className="btn btn-white btn-sm border py-0" onClick={() => onCommissionPayment(h)} title="পেমেন্ট"><i className="fas fa-money-bill text-success" /></button>}
+                        {bal > 0 && <button className="btn btn-white btn-sm border py-0" onClick={() => onCommissionPayment(h)} title="Payment"><i className="fas fa-money-bill text-success" /></button>}
                         <button className="btn btn-white btn-sm border py-0" onClick={() => onDownloadReport(h)} title="Report"><i className="fas fa-file-pdf text-danger" /></button>
                       </>
                     )}
                   </div>
                 </div>
                 <div className="rp-kv">
-                  <div><span className="label">কালেকশন</span><div className="fw-bold">{money(h.total_collection)}</div></div>
+                  <div><span className="label">Collection</span><div className="fw-bold">{money(h.total_collection)}</div></div>
                   <div><span className="label">Gross</span><div>{money(h.gross_commission)}</div></div>
-                  <div><span className="label">বকেয়া</span><div className={Number(h.deferred_amount || 0) > 0 ? 'text-danger fw-bold' : 'text-muted'}>{Number(h.deferred_amount || 0) > 0 ? `- ${money(h.deferred_amount)}` : '-'}</div></div>
+                  <div><span className="label">Due</span><div className={Number(h.deferred_amount || 0) > 0 ? 'text-danger fw-bold' : 'text-muted'}>{Number(h.deferred_amount || 0) > 0 ? `- ${money(h.deferred_amount)}` : '-'}</div></div>
                   <div><span className="label">Net</span><div className="fw-bold text-dark">{money(h.net_commission)}</div></div>
                   <div><span className="label">Paid</span><div className="text-success fw-bold">{money(h.paid_amount)}</div></div>
                   <div><span className="label">Balance</span><div><BalanceBadge value={bal} /></div></div>

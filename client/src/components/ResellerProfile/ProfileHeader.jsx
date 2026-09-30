@@ -7,7 +7,7 @@ const ProfileHeader = ({ reseller, can, isChannel, onPaymentClick, onDiscountCli
     return (
         <div className="d-flex flex-column flex-sm-row justify-content-between align-items-stretch align-items-sm-center mb-3 rp-profile-header">
             <div className="d-flex align-items-center gap-2 rp-title-block min-w-0">
-                <button type="button" onClick={() => navigate(-1)} className="btn btn-light rounded-circle shadow-sm flex-shrink-0" aria-label="রিসেলার তালিকায় ফিরুন">
+                <button type="button" onClick={() => navigate(-1)} className="btn btn-light rounded-circle shadow-sm flex-shrink-0" aria-label="Back to reseller list">
                     <i className="fas fa-arrow-left" />
                 </button>
                 <div className="min-w-0">
@@ -22,14 +22,14 @@ const ProfileHeader = ({ reseller, can, isChannel, onPaymentClick, onDiscountCli
                 {isChannel && can.can_view_financials && onCommissionPayClick && (
                     <button type="button" className="btn btn-sm btn-success rounded-pill px-3 shadow-sm" onClick={onCommissionPayClick}>
                         <i className="fas fa-money-bill me-1 d-none d-sm-inline" />
-                        <span>কমিশন পেমেন্ট</span>
+                        <span>Commission Payment</span>
                     </button>
                 )}
 
                 {!isChannel && can.can_add_payment && (
                     <button type="button" className="btn btn-sm btn-warning text-dark rounded-pill px-3 shadow-sm" onClick={onPaymentClick}>
                         <i className="fas fa-hand-holding-usd me-1 d-none d-sm-inline" />
-                        <span>পেমেন্ট</span>
+                        <span>Payment</span>
                     </button>
                 )}
                 {!isChannel && can.can_add_discount && (
@@ -41,7 +41,7 @@ const ProfileHeader = ({ reseller, can, isChannel, onPaymentClick, onDiscountCli
                 {((!isChannel && can.can_view_invoice) || (isChannel && can.can_view_financials)) && (
                     <Link to={`/invoice?resellerId=${reseller.id}`} className="btn btn-sm btn-primary rounded-pill px-3 shadow-sm">
                         <i className="fas fa-file-invoice me-1 d-none d-sm-inline" />
-                        <span>ইনভয়েস</span>
+                        <span>Invoice</span>
                     </Link>
                 )}
             </div>

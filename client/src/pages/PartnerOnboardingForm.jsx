@@ -785,7 +785,7 @@ const PartnerOnboardingForm = () => {
                       </select>
                     </>
                   )}
-                  <label>Advance Payment Amount (যদি প্রযোজ্য)</label>
+                  <label>Advance Payment Amount (if applicable)</label>
                   <input name="macAdvancePaymentAmount" value={formData.macAdvancePaymentAmount} onChange={handleChange} placeholder="Advance Payment Amount" />
                   <label>Security Cheque Received</label>
                   <div className="chk-row">
@@ -804,7 +804,7 @@ const PartnerOnboardingForm = () => {
                   <input name="macAccountHolder" value={formData.macAccountHolder} onChange={handleChange} placeholder="Account Holder" />
                   <label>Cheque Amount (if applicable)</label>
                   <input name="macChequeAmount" value={formData.macChequeAmount} onChange={handleChange} placeholder="Cheque Amount" />
-                  <div style={{ fontSize: '10px', color: '#8ab0d8', fontStyle: 'italic', margin: '4px 0 6px' }}>Note: Security/Blank Cheque গ্রহণ করা হলে এর উদ্দেশ্য ও ব্যবহারের শর্ত পৃথক লিখিত Authorization/Agreement Clause-এ উল্লেখ থাকতে হবে।</div>
+                  <div style={{ fontSize: '10px', color: '#8ab0d8', fontStyle: 'italic', margin: '4px 0 6px' }}>Note: If a security/blank cheque is received, its purpose and terms of use must be stated in a separate written authorization/agreement clause.</div>
                   <label>Cheque Verification Status</label>
                   <div className="chk-row">
                     <input type="radio" name="macChequeVerification" value="verified" checked={formData.macChequeVerification === 'verified'} onChange={handleChange} />
@@ -830,7 +830,7 @@ const PartnerOnboardingForm = () => {
                     <input type="radio" name="macSecurityCheque" value="yes" checked={formData.macSecurityCheque === 'yes'} onChange={handleChange} />
                     <span>Yes</span>
                     <input type="radio" name="macSecurityCheque" value="pending" checked={formData.macSecurityCheque === 'pending'} onChange={handleChange} />
-                    <span>Pending (Security Cheque গ্রহণ না হওয়া পর্যন্ত Onboarding/Service Activation সম্পন্ন হবে না)</span>
+                    <span>Pending (onboarding/service activation will not complete until the security cheque is received)</span>
                   </div>
                   <label>Cheque No.</label>
                   <input name="macChequeNo" value={formData.macChequeNo} onChange={handleChange} />
@@ -907,7 +907,7 @@ const PartnerOnboardingForm = () => {
                     <input name="distNttnCostSharingOther" value={formData.distNttnCostSharingOther} onChange={handleChange} placeholder="Other: __________" />
                   )}
                   <input name="distInstallDate" value={formData.distInstallDate} onChange={handleChange} placeholder="Installation / Activation Date" />
-                  <label style={{ color: '#22d3ee', marginTop: '6px' }}>৪.৩ Mandatory Payment Security</label>
+                  <label style={{ color: '#22d3ee', marginTop: '6px' }}>4.3 Mandatory Payment Security</label>
                   <label>Advance Payment Amount</label>
                   <input name="distAdvancePaymentAmount" value={formData.distAdvancePaymentAmount} onChange={handleChange} placeholder="Advance Payment Amount" />
                   <label>Security Cheque Received</label>
@@ -917,7 +917,7 @@ const PartnerOnboardingForm = () => {
                     <input type="radio" name="distSecurityCheque" value="pending" checked={formData.distSecurityCheque === 'pending'} onChange={handleChange} />
                     <span>Pending</span>
                   </div>
-                  <div style={{ fontSize: '10px', color: '#8ab0d8', marginBottom: '6px' }}>Distribution partner-এর ক্ষেত্রে Security Cheque গ্রহণ বাধ্যতামূলক। (Pending হলে Activation হবে না)</div>
+                  <div style={{ fontSize: '10px', color: '#8ab0d8', marginBottom: '6px' }}>Security cheque receipt is mandatory for distribution partners. (No activation while pending.)</div>
                   <label>Cheque No.</label>
                   <input name="distChequeNo" value={formData.distChequeNo} onChange={handleChange} placeholder="Cheque No." />
                   <label>Bank Name</label>
@@ -1044,21 +1044,21 @@ const PartnerOnboardingForm = () => {
               <div className="sec-body">
                 <div className="chk-row">
                   <input type="checkbox" name="agreementSpeedNet" checked={formData.agreementSpeedNet} onChange={handleChange} />
-                  <span>Speed Net-এর সাথে চুক্তিপত্র (Done / Not Done)</span>
+                  <span>Agreement with Speed Net (Done / Not Done)</span>
                 </div>
                 {!isChannel && (
                 <div className="chk-row">
                   <input type="checkbox" name="agreementPartner" checked={formData.agreementPartner} onChange={handleChange} />
-                  <span>পার্টনার অফিস/বাড়িওয়ালার সাথে চুক্তিপত্র (Done / Not Done)</span>
+                  <span>Agreement with partner office/landlord (Done / Not Done)</span>
                 </div>
                 )}
-                <label>মন্তব্য / Comment</label>
-                <input name="agreementComment" value={formData.agreementComment} onChange={handleChange} placeholder="মন্তব্য" />
+                <label>Comment</label>
+                <input name="agreementComment" value={formData.agreementComment} onChange={handleChange} placeholder="Comment" />
                 <label>Agreement Duration (Years)</label>
                 <input name="agreementDuration" value={formData.agreementDuration} onChange={handleChange} />
-                <label>চুক্তি শুরুর তারিখ</label>
+                <label>Agreement Start Date</label>
                 <input name="agreementStartDate" value={formData.agreementStartDate} onChange={handleChange} placeholder="DD/MM/YYYY" />
-                <label>চুক্তি Expiry তারিখ</label>
+                <label>Agreement Expiry Date</label>
                 <input name="agreementExpiryDate" value={formData.agreementExpiryDate} onChange={handleChange} placeholder="DD/MM/YYYY" />
               </div>
             </div>

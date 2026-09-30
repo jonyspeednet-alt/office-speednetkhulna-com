@@ -135,14 +135,14 @@ export const useResellerProfile = (profileId) => {
         effective_date: `${paymentDate}T${new Date().toTimeString().slice(0, 8)}`,
         idempotency_key: idempotencyKey,
       });
-      toast.success("পেমেন্ট সফলভাবে সেভ হয়েছে!");
+      toast.success("Payment saved successfully!");
       setShowPay(false);
       setPaymentAmount("");
       setPaymentMethod("Cash");
       setPaymentNote("");
       await load();
     } catch (err) {
-      toast.error(err?.response?.data?.message || "পেমেন্ট সেভ হয়নি");
+      toast.error(err?.response?.data?.message || "Failed to save payment");
     } finally {
       setPaymentSaving(false);
       submittingRef.current = false;
@@ -163,13 +163,13 @@ export const useResellerProfile = (profileId) => {
         idempotency_key: idempotencyKey,
       };
       await addDiscount(profileId, payload);
-      toast.success("ডিসকাউন্ট সফলভাবে সেভ হয়েছে!");
+      toast.success("Discount saved successfully!");
       setShowDiscount(false);
       setDiscountAmount("");
       setDiscountNote("");
       await load();
     } catch (err) {
-      toast.error(err?.response?.data?.message || "ডিসকাউন্ট সেভ হয়নি");
+      toast.error(err?.response?.data?.message || "Failed to save discount");
     } finally {
       setDiscountSaving(false);
       submittingRef.current = false;
@@ -192,13 +192,13 @@ export const useResellerProfile = (profileId) => {
         effective_date: `${productChargeDate}T${new Date().toTimeString().slice(0, 8)}`,
         idempotency_key: idempotencyKey,
       });
-      toast.success("প্রোডাক্ট চার্জ সফলভাবে যুক্ত হয়েছে!");
+      toast.success("Product charge added successfully!");
       setShowProductCharge(false);
       setProductChargeAmount("");
       setProductChargeNote("");
       await load();
     } catch (err) {
-      toast.error(err?.response?.data?.message || "প্রোডাক্ট চার্জ যোগ করতে সমস্যা হয়েছে");
+      toast.error(err?.response?.data?.message || "Failed to add product charge");
     } finally {
       setProductChargeSaving(false);
       submittingRef.current = false;
@@ -228,12 +228,12 @@ export const useResellerProfile = (profileId) => {
       }
 
       await updateReseller(profileId, payload);
-      toast.success("প্রোফাইল সফলভাবে আপডেট হয়েছে!");
+      toast.success("Profile updated successfully!");
       setShowEdit(false);
       await load();
     } catch (err) {
       console.error("Update failed:", err);
-      toast.error(err?.response?.data?.message || "আপডেট করতে সমস্যা হয়েছে");
+      toast.error(err?.response?.data?.message || "Failed to update");
     } finally {
       setSaving(false);
     }
@@ -268,11 +268,11 @@ export const useResellerProfile = (profileId) => {
         result?.new_projected_bill !== null
       ) {
         toast.success(
-          `রেট পরিবর্তন সফল! নতুন Projected Bill: ${Number(result.new_projected_bill).toLocaleString("en-BD", { minimumFractionDigits: 2 })} Tk`,
+          `Rate changed successfully! New Projected Bill: ${Number(result.new_projected_bill).toLocaleString("en-BD", { minimumFractionDigits: 2 })} Tk`,
         );
       }
     } catch (err) {
-      toast.error(err?.response?.data?.message || "রেট পরিবর্তন সেভ হয়নি");
+      toast.error(err?.response?.data?.message || "Failed to save rate change");
     } finally {
       setRateChangeSaving(false);
     }

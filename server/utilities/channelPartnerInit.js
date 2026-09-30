@@ -46,6 +46,11 @@ const initChannelPartnerTables = async () => {
     `);
 
     await runQuery(`
+      ALTER TABLE resellers
+        ADD COLUMN IF NOT EXISTS maxim_suffix VARCHAR(60) DEFAULT ''
+    `);
+
+    await runQuery(`
       CREATE TABLE IF NOT EXISTS channel_partner_users (
         id SERIAL PRIMARY KEY,
         reseller_id INT NOT NULL,
@@ -359,6 +364,84 @@ const initChannelPartnerTables = async () => {
     `);
     await runQuery(
       "CREATE INDEX IF NOT EXISTS idx_cpmc_reseller_month ON channel_partner_manual_product_charges (reseller_id, month)",
+    );
+
+    // ── Maxim billing snapshots (month-partitioned by snapshot_month) ──
+    // resellers.maxim_suffix (e.g. '@speednetmasum') maps a channel partner
+    // to Maxim usernames. Negative balance = due (customer owes ISP).
+    await runQuery(`
+      CREATE TABLE IF NOT EXISTS maxim_customer_snapshots (
+        snapshot_month DATE NOT NULL,
+        username TEXT NOT NULL,
+        cust_id VARCHAR(50) DEFAULT '',
+        reseller_suffix VARCHAR(60) DEFAULT '',
+        reseller_id INT NULL,
+        name TEXT DEFAULT '',
+        package_name VARCHAR(120) DEFAULT '',
+        balance NUMERIC(12,2) DEFAULT 0,
+        exp_date DATE NULL,
+        last_logout TIMESTAMP NULL,
+        mobile VARCHAR(30) DEFAULT '',
+        status VARCHAR(30) DEFAULT '',
+        pop_name VARCHAR(120) DEFAULT '',
+        bill_cycle VARCHAR(40) DEFAULT '',
+        raw JSONB NOT NULL DEFAULT '{}'::jsonb,
+        fetched_at TIMESTAMPTZ DEFAULT NOW(),
+        PRIMARY KEY (snapshot_month, username)
+      )
+    `);
+    await runQuery(
+      "CREATE INDEX IF NOT EXISTS idx_maxim_cust_month_suffix ON maxim_customer_snapshots (snapshot_month, reseller_suffix)",
+    );
+    await runQuery(
+      "CREATE INDEX IF NOT EXISTS idx_maxim_cust_reseller ON maxim_customer_snapshots (reseller_id, snapshot_month)",
+    );
+
+    await runQuery(`
+      CREATE TABLE IF NOT EXISTS maxim_payment_snapshots (
+        id BIGSERIAL PRIMARY KEY,
+        snapshot_month DATE NOT NULL,
+        username TEXT NOT NULL,
+        cust_id VARCHAR(50) DEFAULT '',
+        reseller_suffix VARCHAR(60) DEFAULT '',
+        reseller_id INT NULL,
+        pay_date DATE NOT NULL,
+        rcv_amount NUMERIC(12,2) NOT NULL DEFAULT 0,
+        total_bill NUMERIC(12,2) NOT NULL DEFAULT 0,
+        pay_type VARCHAR(40) DEFAULT '',
+        money_receipt VARCHAR(120) DEFAULT '',
+        remarks TEXT DEFAULT '',
+        received_by VARCHAR(120) DEFAULT '',
+        entry_by VARCHAR(120) DEFAULT '',
+        pop_name VARCHAR(120) DEFAULT '',
+        fetched_at TIMESTAMPTZ DEFAULT NOW(),
+        UNIQUE (snapshot_month, username, pay_date, rcv_amount, money_receipt)
+      )
+    `);
+    await runQuery(
+      "CREATE INDEX IF NOT EXISTS idx_maxim_pay_month_suffix ON maxim_payment_snapshots (snapshot_month, reseller_suffix)",
+    );
+    await runQuery(
+      "CREATE INDEX IF NOT EXISTS idx_maxim_pay_user_month ON maxim_payment_snapshots (username, snapshot_month)",
+    );
+
+    await runQuery(`
+      CREATE TABLE IF NOT EXISTS maxim_sync_logs (
+        id BIGSERIAL PRIMARY KEY,
+        reseller_id INT NULL,
+        reseller_suffix VARCHAR(60) DEFAULT '',
+        snapshot_month DATE NOT NULL,
+        source VARCHAR(20) NOT NULL DEFAULT 'manual',
+        status VARCHAR(20) NOT NULL DEFAULT 'running',
+        rows_customers INT NOT NULL DEFAULT 0,
+        rows_payments INT NOT NULL DEFAULT 0,
+        error TEXT DEFAULT '',
+        started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        finished_at TIMESTAMPTZ NULL
+      )
+    `);
+    await runQuery(
+      "CREATE INDEX IF NOT EXISTS idx_maxim_sync_reseller_month ON maxim_sync_logs (reseller_id, snapshot_month DESC)",
     );
 
     await runQuery(

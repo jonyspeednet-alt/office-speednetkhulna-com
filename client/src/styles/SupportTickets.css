@@ -928,18 +928,11 @@ padding: 4px 8px;
 
 @media (max-width: 767.98px) {
   .ticket-management-table {
-    min-width: 860px;
+    min-width: 760px;
     table-layout: auto;
   }
-  /* Hide low-priority columns on phones: Complaint Number (6), Office (7), Created By (11) */
-  .ticket-management-table thead th:nth-child(6),
-  .ticket-management-table tbody td:nth-child(6),
-  .ticket-management-table thead th:nth-child(7),
-  .ticket-management-table tbody td:nth-child(7),
-  .ticket-management-table thead th:nth-child(11),
-  .ticket-management-table tbody td:nth-child(11) {
-    display: none;
-  }
+  /* Keep the same table structure across devices and use horizontal scroll instead of silently hiding columns,
+     which causes the page to look different from one screen size to another. */
 }
 
 /* Connection type hover submenu */

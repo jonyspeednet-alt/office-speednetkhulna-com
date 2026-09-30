@@ -64,7 +64,7 @@ export const changePassword = async (currentPassword, newPassword) => {
   } catch (error) {
     const responseData = error.response?.data;
     if (responseData && typeof responseData === "object") throw responseData;
-    throw { message: error.message || "পাসওয়ার্ড পরিবর্তন ব্যর্থ হয়েছে" };
+    throw { message: error.message || "Password change failed" };
   }
 };
 

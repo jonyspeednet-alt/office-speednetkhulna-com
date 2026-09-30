@@ -54,6 +54,7 @@ router.use(appVersionGate);
 router.get('/dashboard', requirePermission('support.ticket.view'), controller.getDashboard);
 router.get('/customers/search', requireAnyPermission(['support.ticket.view','support.ticket.create']), controller.searchCustomers);
 router.get('/tickets', requirePermission('support.ticket.view'), controller.listTickets);
+router.get('/tickets/my-summary', requirePermission('support.ticket.view'), controller.getMySummary);
 router.post('/tickets', requirePermission('support.ticket.create'), controller.createTicket);
 router.get('/tickets/:id', requirePermission('support.ticket.view'), requireOwnTicket, controller.getTicket);
 router.get('/tickets/:id/live-status', requirePermission('support.ticket.view'), requireOwnTicket, liveController.getTicketLiveStatus);
@@ -64,6 +65,11 @@ router.post('/tickets/:id/comments', requireAnyPermission(['support.ticket.updat
 router.get('/customers/:customerId/comments', requirePermission('support.ticket.view'), controller.listCustomerComments);
 router.post('/tickets/:id/attachments', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireOwnTicket, handleAttachmentUpload, controller.addTicketAttachment);
 router.get('/tickets/:id/attachments/:file', requirePermission('support.ticket.view'), requireOwnTicket, controller.getTicketAttachment);
+
+// Technician work reports (Standard fields). Submit: update perm + own
+// ticket (requireOwnTicket). Review: assign perm holders (any reviewer).
+router.post('/tickets/:id/reports', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireOwnTicket, handleAttachmentUpload, controller.submitWorkReport);
+router.patch('/tickets/:id/reports/:reportId', requirePermission('support.ticket.assign'), controller.reviewWorkReport);
 
 // Mobile push registration (any authenticated user; techs register from the app)
 router.post('/device-token', controller.registerDeviceToken);

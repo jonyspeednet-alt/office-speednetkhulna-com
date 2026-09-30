@@ -10,14 +10,14 @@ const CommissionPaymentModal = ({
   onClose,
 }) => {
   return (
-    <ModalWrap title="কমিশন পেমেন্ট দিন" onClose={onClose}>
+    <ModalWrap title="Pay Commission" onClose={onClose}>
       <form className="row g-3" onSubmit={onSubmit}>
         <div className="col-12">
           <div className="alert alert-info py-2 small mb-0">
             {commPayForm.commission_month ? (
               <>
-                মাস: <strong>{commPayForm.commission_month}</strong> · বকেয়া
-                কমিশন:{" "}
+                Month: <strong>{commPayForm.commission_month}</strong> · Due
+                Commission:{" "}
                 <strong>
                   {money(
                     commPayForm.closing_balance ||
@@ -27,12 +27,12 @@ const CommissionPaymentModal = ({
                 </strong>
               </>
             ) : (
-              <>কোনো finalized commission month select করা নেই।</>
+              <>No finalized commission month selected.</>
             )}
           </div>
         </div>
         <div className="col-md-4">
-          <label className="form-label fw-bold">পরিমাণ (Tk)</label>
+          <label className="form-label fw-bold">Amount (Tk)</label>
           <input
             type="number"
             step="0.01"
@@ -46,7 +46,7 @@ const CommissionPaymentModal = ({
           />
         </div>
         <div className="col-md-4">
-          <label className="form-label fw-bold">তারিখ</label>
+          <label className="form-label fw-bold">Date</label>
           <input
             type="date"
             className="form-control"
@@ -58,7 +58,7 @@ const CommissionPaymentModal = ({
           />
         </div>
         <div className="col-md-4">
-          <label className="form-label fw-bold">পেমেন্ট মেথড</label>
+          <label className="form-label fw-bold">Payment Method</label>
           <select
             className="form-select"
             value={commPayForm.payment_method}
@@ -75,7 +75,7 @@ const CommissionPaymentModal = ({
           </select>
         </div>
         <div className="col-md-6">
-          <label className="form-label fw-bold">রেফারেন্স নং</label>
+          <label className="form-label fw-bold">Reference No</label>
           <input
             className="form-control"
             value={commPayForm.reference_no}
@@ -85,7 +85,7 @@ const CommissionPaymentModal = ({
           />
         </div>
         <div className="col-md-6">
-          <label className="form-label fw-bold">নোট</label>
+          <label className="form-label fw-bold">Note</label>
           <input
             className="form-control"
             value={commPayForm.note}
@@ -100,10 +100,10 @@ const CommissionPaymentModal = ({
             className="btn btn-light rounded-pill me-2"
             onClick={onClose}
           >
-            বাতিল
+            Cancel
           </button>
           <button className="btn btn-success fw-bold rounded-pill px-4">
-            পেমেন্ট নিশ্চিত করুন
+            Confirm Payment
           </button>
         </div>
       </form>

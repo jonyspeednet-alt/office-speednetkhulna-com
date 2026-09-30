@@ -111,37 +111,37 @@ const NoDuesCertificateGenerator = () => {
       <div className="admin-sidebar-form no-print">
         <div className="text-center mb-3 py-2" style={{ background: 'linear-gradient(135deg, #065f46 0%, #022c22 100%)', borderRadius: '8px', border: '1px solid #059669' }}>
           <h5 className="text-white fw-bold m-0" style={{ fontSize: '13px' }}>
-            <i className="fas fa-file-contract text-success me-2"></i>নো-ডিউস সনদপত্র জেনারেটর
+            <i className="fas fa-file-contract text-success me-2"></i>No-Dues Certificate Generator
           </h5>
         </div>
         <button className="btn btn-success w-100 fw-bold mb-2 shadow-sm" onClick={() => window.print()}>
-          <i className="fas fa-print me-2"></i>প্রিন্ট / PDF সেভ করুন
+          <i className="fas fa-print me-2"></i>Print / Save as PDF
         </button>
         <button className="btn btn-outline-light w-100 fw-bold mb-3 shadow-sm" onClick={handleReset} style={{ fontSize: '12px' }}>
-          <i className="fas fa-undo me-2"></i>রিসেট
+          <i className="fas fa-undo me-2"></i>Reset
         </button>
         <div className="sec">
-          <div className="sec-title">সনদপত্রের তথ্য</div>
+          <div className="sec-title">Certificate Info</div>
           <div className="sec-body">
-            <label>রেফারেন্স নং</label>
+            <label>Reference No</label>
             <input name="refNo" value={formData.refNo} onChange={handleChange} />
-            <label>ইস্যু তারিখ</label>
+            <label>Issue Date</label>
             <input name="issueDate" value={formData.issueDate} onChange={handleChange} />
-            <label>সনদ নং</label>
+            <label>Certificate No</label>
             <input name="certificateNo" value={formData.certificateNo} onChange={handleChange} />
-            <label>সনদের তারিখ</label>
+            <label>Certificate Date</label>
             <input name="certificateDate" value={formData.certificateDate} onChange={handleChange} placeholder="DD/MM/YYYY" />
-            <label>কর্মচারীর নাম</label>
+            <label>Employee Name</label>
             <input name="employeeName" value={formData.employeeName} onChange={handleChange} />
-            <label>পদবী</label>
+            <label>Designation</label>
             <input name="designation" value={formData.designation} onChange={handleChange} />
-            <label>কর্মী আইডি</label>
+            <label>Employee ID</label>
             <input name="employeeId" value={formData.employeeId} onChange={handleChange} placeholder="SN-1004" />
-            <label>ক্লিয়ারেন্সের তারিখ</label>
+            <label>Clearance Date</label>
             <input name="clearanceDate" value={formData.clearanceDate} onChange={handleChange} placeholder="DD/MM/YYYY" />
-            <label>অনুমোদনকারীর নাম</label>
+            <label>Authorizer Name</label>
             <input name="authName" value={formData.authName} onChange={handleChange} />
-            <label>অনুমোদনকারীর পদবী</label>
+            <label>Authorizer Designation</label>
             <input name="authDesignation" value={formData.authDesignation} onChange={handleChange} />
           </div>
         </div>

@@ -54,20 +54,20 @@ const ResellerStatusNoc = () => {
     <div className="container-fluid py-3 reseller-page">
       <div className="d-flex justify-content-between align-items-center mb-4">
         <div>
-          <h2 className="fw-bold m-0"><i className="fas fa-network-wired text-primary me-2" />রিসেলার স্ট্যাটাস (NOC)</h2>
-          <p className="text-muted mt-1 mb-0">রিসেলারদের বর্তমান ব্যান্ডউইথ ও কানেক্টিভিটি স্ট্যাটাস</p>
+          <h2 className="fw-bold m-0"><i className="fas fa-network-wired text-primary me-2" />Reseller Status (NOC)</h2>
+          <p className="text-muted mt-1 mb-0">Current bandwidth & connectivity status of resellers</p>
         </div>
-        <Link to="/dashboard" className="btn btn-outline-primary rounded-pill px-4">ড্যাশবোর্ড</Link>
+        <Link to="/dashboard" className="btn btn-outline-primary rounded-pill px-4">Dashboard</Link>
       </div>
 
       <div className="card border-0 shadow-sm rounded-4">
         <div className="card-header bg-white border-0 py-3">
-          <h5 className="fw-bold m-0"><i className="fas fa-list text-primary me-2" />রিসেলার ব্যান্ডউইথ স্ট্যাটাস</h5>
+          <h5 className="fw-bold m-0"><i className="fas fa-list text-primary me-2" />Reseller Bandwidth Status</h5>
         </div>
 
         <div className="px-3 pt-3 pb-2 d-flex flex-sm-row flex-column gap-3">
           <div className="d-flex gap-2 flex-wrap align-items-center">
-            <span className="text-muted small fw-bold me-1">স্ট্যাটাস:</span>
+            <span className="text-muted small fw-bold me-1">Status:</span>
             <button
               type="button"
               className={`btn btn-sm ${statusView === 'active' ? 'btn-dark' : 'btn-outline-dark'}`}
@@ -106,8 +106,8 @@ const ResellerStatusNoc = () => {
           <table className="table align-middle mb-0">
             <thead style={{ backgroundColor: '#f8f9fa' }}>
               <tr>
-                <th>রিসেলার</th>
-                <th>কন্টাক্ট</th>
+                <th>Reseller</th>
+                <th>Contact</th>
                 <th>IIG</th>
                 <th>BDIX</th>
                 <th>GGC</th>
@@ -115,15 +115,15 @@ const ResellerStatusNoc = () => {
                 <th>CDN</th>
                 <th>Other</th>
                 <th>NTTN</th>
-                <th>লোকেশন</th>
-                <th className="text-end">অ্যাকশন</th>
+                <th>Location</th>
+                <th className="text-end">Action</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan="11" className="text-center py-5 text-muted">লোড হচ্ছে...</td></tr>
+                <tr><td colSpan="11" className="text-center py-5 text-muted">Loading...</td></tr>
               ) : filteredRows.length === 0 ? (
-                <tr><td colSpan="11" className="text-center py-5 text-muted">{statusView === 'inactive' ? 'কোনো inactive reseller পাওয়া যায়নি' : 'এই বিভাগে কোনো রিসেলার নেই'}</td></tr>
+                <tr><td colSpan="11" className="text-center py-5 text-muted">{statusView === 'inactive' ? 'No inactive resellers found' : 'No resellers in this section'}</td></tr>
               ) : filteredRows.map((r) => (
                 <tr key={r.id}>
                   <td>

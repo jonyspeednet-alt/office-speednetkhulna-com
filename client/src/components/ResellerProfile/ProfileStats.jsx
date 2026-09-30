@@ -5,7 +5,7 @@ const formatMonthLabel = (ym) => {
     if (!ym || !/^\d{4}-\d{2}$/.test(String(ym))) return '';
     const [y, m] = String(ym).split('-');
     const d = new Date(Number(y), Number(m) - 1, 1);
-    return d.toLocaleDateString('bn-BD', { month: 'long', year: 'numeric' });
+    return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 };
 
 const StatCard = ({ label, value, sub, valueClass = '', icon }) => (
@@ -28,9 +28,9 @@ const ProfileStats = ({ isChannel, can, stats, reseller, cpCommission, cpLoading
         return (
             <div className="row g-2 g-md-3 mb-3">
                 <StatCard
-                    label="মোট ইউজার"
-                    value={totalUsers.toLocaleString('bn-BD')}
-                    sub={`${activeUsers.toLocaleString('bn-BD')} সক্রিয়`}
+                    label="Total Users"
+                    value={totalUsers.toLocaleString('en-US')}
+                    sub={`${activeUsers.toLocaleString('en-US')} active`}
                     icon="fas fa-users"
                 />
                 <StatCard
@@ -74,15 +74,15 @@ const ProfileStats = ({ isChannel, can, stats, reseller, cpCommission, cpLoading
     const prevIsPositive    = prevBal >= 0;
 
     const balanceLabel = closingIsPositive
-        ? 'পার্টনারের পাওনা'
-        : 'পার্টনারের দেনা';
+        ? 'Partner Receivable'
+        : 'Partner Payable';
     const balanceColor = closingIsPositive ? 'text-success' : 'text-danger';
     const balanceIcon  = closingIsPositive ? 'fas fa-arrow-up text-success' : 'fas fa-arrow-down text-danger';
     const balanceBadgeClass = closingIsPositive
         ? 'bg-success bg-opacity-10 text-success border border-success border-opacity-25'
         : 'bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25';
 
-    const prevLabel = prevIsPositive ? '↑ আগের পাওনা' : '↓ আগের দেনা';
+    const prevLabel = prevIsPositive ? '↑ Prev Receivable' : '↓ Prev Payable';
 
     return (
         <div className="mb-3">
@@ -91,7 +91,7 @@ const ProfileStats = ({ isChannel, can, stats, reseller, cpCommission, cpLoading
                 <div className="mb-2 px-1">
                     <span className="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 rounded-pill px-3 py-2">
                         <i className="far fa-calendar-alt me-1" />
-                        হিসাব মাস: {monthLabel}
+                        Billing Month: {monthLabel}
                     </span>
                 </div>
             )}
@@ -99,22 +99,22 @@ const ProfileStats = ({ isChannel, can, stats, reseller, cpCommission, cpLoading
             {/* Top stat cards */}
             <div className="row g-2 g-md-3">
                 <StatCard
-                    label="মোট ইউজার"
-                    value={totalUsers.toLocaleString('bn-BD')}
-                    sub={`${activeUsers.toLocaleString('bn-BD')} সক্রিয়`}
+                    label="Total Users"
+                    value={totalUsers.toLocaleString('en-US')}
+                    sub={`${activeUsers.toLocaleString('en-US')} active`}
                     icon="fas fa-users"
                 />
                 <StatCard
-                    label="কালেকশন"
+                    label="Collection"
                     value={money(summary.total_collected)}
-                    sub={`${Number(summary.paying_users || 0).toLocaleString('bn-BD')} জন পেমেন্ট`}
+                    sub={`${Number(summary.paying_users || 0).toLocaleString('en-US')} paid`}
                     valueClass="text-primary"
                     icon="fas fa-money-bill-wave"
                 />
                 <StatCard
-                    label={`কমিশন (${profitPct}%)`}
+                    label={`Commission (${profitPct}%)`}
                     value={money(summary.gross_commission)}
-                    sub={`নেট: ${money(summary.net_commission)}`}
+                    sub={`Net: ${money(summary.net_commission)}`}
                     valueClass="text-success"
                     icon="fas fa-percentage"
                 />
@@ -129,7 +129,7 @@ const ProfileStats = ({ isChannel, can, stats, reseller, cpCommission, cpLoading
                         </div>
                         <div className="mt-1 d-flex flex-column gap-1">
                             <small className="text-muted">
-                                পরিশোধিত: {money(summary.paid_to_partner)}
+                                Paid: {money(summary.paid_to_partner)}
                             </small>
                             {prevBal !== 0 && (
                                 <small className={prevIsPositive ? 'text-success' : 'text-danger'}>
@@ -167,7 +167,7 @@ const ProfileStats = ({ isChannel, can, stats, reseller, cpCommission, cpLoading
         return (
             <div className="row g-2 g-md-3 mb-3">
                 <StatCard
-                    label="বর্তমান মোট ডিউ"
+                    label="Current Total Due"
                     value={money(stats.net_due)}
                     valueClass={Number(stats.net_due || 0) > 0 ? 'text-danger' : 'text-success'}
                 />
@@ -186,7 +186,7 @@ const ProfileStats = ({ isChannel, can, stats, reseller, cpCommission, cpLoading
                 </div>
                 <StatCard label="Projected Bill"   value={money(reseller.current_projected_bill)} />
                 <StatCard label="Paid This Month"  value={money(stats.total_paid_current_month)} valueClass="text-success" />
-                <StatCard label="সমন্বয় (এই মাস)" value={money(stats.total_discount_current_month)} valueClass="text-info" />
+                <StatCard label="Adjustment (This Month)" value={money(stats.total_discount_current_month)} valueClass="text-info" />
             </div>
         );
     }

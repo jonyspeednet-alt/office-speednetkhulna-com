@@ -617,7 +617,7 @@ const OfficeWorkTracker = () => {
                   </table>
                 </div>
                 {!kpiData?.kpi_storage_enabled && (
-                  <div className="text-danger small mt-2">KPI storage নেই (DB permission issue), view-only mode চালু আছে।</div>
+                  <div className="text-danger small mt-2">No KPI storage (DB permission issue); view-only mode is on.</div>
                 )}
               </>
             )}

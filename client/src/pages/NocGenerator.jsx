@@ -87,7 +87,7 @@ const NocGenerator = () => {
   if (!canAccess) {
     return (
       <div className="container-fluid p-3">
-        <div className="alert alert-danger mb-0">NOC জেনারেট করতে অনুমতি নেই। (Permission: appointment_letters.generate)</div>
+        <div className="alert alert-danger mb-0">No permission to generate NOC. (Permission: appointment_letters.generate)</div>
       </div>
     );
   }
@@ -132,7 +132,7 @@ const NocGenerator = () => {
       link.href = canvas.toDataURL('image/png');
       link.click();
     } catch (err) {
-      notify.error('ইমেজ সেভ ব্যর্থ: ' + (err?.message || ''));
+      notify.error('Failed to save image: ' + (err?.message || ''));
     }
   };
 
@@ -146,17 +146,17 @@ const NocGenerator = () => {
       };
       if (editingId) {
         await updateAppointmentLetter(editingId, payload);
-        setSaveMsg('আপডেট সফল হয়েছে!');
-        notify.success('আপডেট সফল');
+        setSaveMsg('Update successful!');
+        notify.success('Update successful');
       } else {
         await saveAppointmentLetter(payload);
-        setSaveMsg('সেভ সফল হয়েছে!');
-        notify.success('সেভ সফল');
+        setSaveMsg('Saved successfully!');
+        notify.success('Saved successfully');
       }
       setTimeout(() => setSaveMsg(''), 3000);
     } catch (err) {
-      setSaveMsg('সেভ ব্যর্থ হয়েছে!');
-      notify.error(err?.response?.data?.message || 'সেভ ব্যর্থ');
+      setSaveMsg('Save failed!');
+      notify.error(err?.response?.data?.message || 'Save failed');
       setTimeout(() => setSaveMsg(''), 3000);
     }
   };
@@ -167,7 +167,7 @@ const NocGenerator = () => {
       setSavedLetters((data || []).filter((l) => l.letter_type === 'noc'));
       setShowEditModal(true);
     } catch (err) {
-      notify.error(err?.response?.data?.message || err?.message || 'লেটার লোড ব্যর্থ');
+      notify.error(err?.response?.data?.message || err?.message || 'Failed to load letters');
     }
   };
 
@@ -178,24 +178,24 @@ const NocGenerator = () => {
         setFormData(letter.form_data);
         setEditingId(letter.id);
         setShowEditModal(false);
-        setSaveMsg('লেটার লোড হয়েছে — এডিট মোডে');
-        notify.success('লেটার লোড হয়েছে');
+        setSaveMsg('Letter loaded — edit mode');
+        notify.success('Letter loaded');
         setTimeout(() => setSaveMsg(''), 3000);
       }
     } catch (err) {
-      notify.error(err?.response?.data?.message || err?.message || 'লেটার লোড ব্যর্থ');
+      notify.error(err?.response?.data?.message || err?.message || 'Failed to load letters');
     }
   };
 
   const handleDeleteLetter = async (id) => {
-    if (!(await confirmAction({ title: 'এই লেটারটি ডিলিট করবেন?', danger: true }))) return;
+    if (!(await confirmAction({ title: 'Delete this letter?', danger: true }))) return;
     try {
       await deleteAppointmentLetter(id);
       setSavedLetters(prev => prev.filter(l => l.id !== id));
       if (editingId === id) setEditingId(null);
-      notify.success('ডিলিট সফল');
+      notify.success('Deleted successfully');
     } catch (err) {
-      notify.error(err?.response?.data?.message || err?.message || 'ডিলিট ব্যর্থ');
+      notify.error(err?.response?.data?.message || err?.message || 'Delete failed');
     }
   };
 
@@ -405,15 +405,15 @@ const NocGenerator = () => {
 
         <div className="d-flex gap-2 mb-3">
           <button className="btn btn-primary fw-bold shadow-sm flex-fill" onClick={handleSaveToServer}>
-            <i className="fas fa-save me-1"></i>{editingId ? 'আপডেট' : 'সেভ'}
+            <i className="fas fa-save me-1"></i>{editingId ? 'Update' : 'Save'}
           </button>
           <button className="btn btn-warning fw-bold shadow-sm flex-fill" onClick={loadMyLetters}>
-            <i className="fas fa-edit me-1"></i>এডিট
+            <i className="fas fa-edit me-1"></i>Edit
           </button>
         </div>
         {editingId && (
           <button className="btn btn-outline-light w-100 mb-3 shadow-sm" onClick={handleNewLetter} style={{ fontSize: '12px' }}>
-            <i className="fas fa-plus me-1"></i>নতুন লেটার
+            <i className="fas fa-plus me-1"></i>New Letter
           </button>
         )}
         {saveMsg && <div className="alert alert-info py-1 px-2 mb-2" style={{ fontSize: '12px' }}>{saveMsg}</div>}
@@ -441,11 +441,11 @@ const NocGenerator = () => {
         <div className="sec">
           <div className="sec-title"><i className="fas fa-user me-1"></i> Employee Information</div>
           <div className="sec-body">
-            <label>কর্মী নির্বাচন করুন</label>
+            <label>Select Employee</label>
             <input
               type="text"
               list="emp-list-noc"
-              placeholder="নাম বা ID দিয়ে সার্চ করুন..."
+              placeholder="Search by name or ID..."
               value={selectedEmployeeSearch}
               onChange={(e) => {
                 setSelectedEmployeeSearch(e.target.value);
@@ -469,13 +469,13 @@ const NocGenerator = () => {
                 <option key={emp.id} value={emp.full_name}>{emp.employee_id}</option>
               ))}
             </datalist>
-            <label>কর্মীর নাম (Name)</label>
-            <input type="text" name="name" value={formData.name} onChange={handleChange} placeholder="নাম লিখুন" />
-            <label>লিঙ্গ (Gender)</label>
+            <label>Employee Name</label>
+            <input type="text" name="name" value={formData.name} onChange={handleChange} placeholder="Enter name" />
+            <label>Gender</label>
             <select name="gender" value={formData.gender} onChange={handleChange}>
-              <option value="">জনাব/জনাবা</option>
-              <option value="পুরুষ">পুরুষ (জনাব)</option>
-              <option value="মহিলা">মহিলা (জনাবা)</option>
+              <option value="">Mr./Ms.</option>
+              <option value="পুরুষ">Male (Mr.)</option>
+              <option value="মহিলা">Female (Ms.)</option>
             </select>
             <div className="row g-2">
               <div className="col-6">
@@ -488,32 +488,32 @@ const NocGenerator = () => {
               </div>
             </div>
             <label>Designation</label>
-            <input type="text" name="designation" value={formData.designation} onChange={handleChange} placeholder="পদবী" />
-            <label>পিতা/স্বামীর নাম</label>
-            <input type="text" name="fatherName" value={formData.fatherName} onChange={handleChange} placeholder="পিতা/স্বামীর নাম" />
-            <label>ব্যাংক হিসাব নম্বর</label>
+            <input type="text" name="designation" value={formData.designation} onChange={handleChange} placeholder="Designation" />
+            <label>Father / Husband Name</label>
+            <input type="text" name="fatherName" value={formData.fatherName} onChange={handleChange} placeholder="Father / husband name" />
+            <label>Bank Account Number</label>
             <input type="text" name="accountNumber" value={formData.accountNumber} onChange={handleChange} placeholder="[Account Number]" />
-            <label>হিসাবের ধরন</label>
+            <label>Account Type</label>
             <select name="accountType" value={formData.accountType} onChange={handleChange}>
               <option value="সঞ্চয়">সঞ্চয়</option>
               <option value="কল্যাণ">কল্যাণ</option>
               <option value="ডিপিএস">ডিপিএস</option>
               <option value="অন্যান্য">অন্যান্য</option>
             </select>
-            <label>হিসাব খোলার উদ্দেশ্য</label>
-            <input type="text" name="accountPurpose" value={formData.accountPurpose} onChange={handleChange} placeholder="প্রতিষ্ঠানে কর্মরত থাকাকালীন খোলা হয়েছিল" />
+            <label>Account Opening Purpose</label>
+            <input type="text" name="accountPurpose" value={formData.accountPurpose} onChange={handleChange} placeholder="Opened while employed at the organization" />
           </div>
         </div>
 
         <div className="sec">
           <div className="sec-title"><i className="fas fa-building-columns me-1"></i> Bank Details</div>
           <div className="sec-body">
-            <label>ব্যাংকের নাম</label>
-            <input type="text" name="bankName" value={formData.bankName} onChange={handleChange} placeholder="পূর্বালী ব্যাংক" />
-            <label>শাখার ঠিকানা</label>
-            <input type="text" name="bankBranch" value={formData.bankBranch} onChange={handleChange} placeholder="কেডিএ এভিনিউ রোড, খুলনা-৯১০০" />
+            <label>Bank Name</label>
+            <input type="text" name="bankName" value={formData.bankName} onChange={handleChange} placeholder="Bank name" />
+            <label>Branch Address</label>
+            <input type="text" name="bankBranch" value={formData.bankBranch} onChange={handleChange} placeholder="Branch address" />
             <label>HR Contact</label>
-            <input type="text" name="hrContactNumber" value={formData.hrContactNumber} onChange={handleChange} placeholder="hr@speednetkhulna.com | ফোন: 01700000000" />
+            <input type="text" name="hrContactNumber" value={formData.hrContactNumber} onChange={handleChange} placeholder="hr@speednetkhulna.com | Phone: 01700000000" />
           </div>
         </div>
 
@@ -521,11 +521,11 @@ const NocGenerator = () => {
         <div className="sec">
           <div className="sec-title"><i className="fas fa-pen-nib me-1"></i> Authorized Signatory</div>
           <div className="sec-body">
-            <label>নাম (Name)</label>
-            <input type="text" name="signername" value={formData.signername} onChange={handleChange} placeholder="স্বাক্ষরকারীর নাম" />
-            <label>পদবী (Designation)</label>
-            <input type="text" name="signerdesignation" value={formData.signerdesignation} onChange={handleChange} placeholder="পদবী" />
-            <label>তারিখ (Date)</label>
+            <label>Name</label>
+            <input type="text" name="signername" value={formData.signername} onChange={handleChange} placeholder="Signer name" />
+            <label>Designation</label>
+            <input type="text" name="signerdesignation" value={formData.signerdesignation} onChange={handleChange} placeholder="Designation" />
+            <label>Date</label>
             <input type="text" name="signerdate" value={formData.signerdate} onChange={handleChange} placeholder="DD/MM/YYYY" />
           </div>
         </div>
@@ -539,16 +539,16 @@ const NocGenerator = () => {
         <div className="no-print" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.6)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <div style={{ background: '#fff', borderRadius: '12px', width: '90%', maxWidth: '600px', maxHeight: '80vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
             <div className="d-flex justify-content-between align-items-center p-3" style={{ background: '#0d1f3c', color: '#fff' }}>
-              <h6 className="m-0 fw-bold"><i className="fas fa-edit me-2"></i>আমার সেভ করা NOC</h6>
+              <h6 className="m-0 fw-bold"><i className="fas fa-edit me-2"></i>My Saved NOCs</h6>
               <button className="btn btn-sm btn-outline-light" onClick={() => setShowEditModal(false)}><i className="fas fa-times"></i></button>
             </div>
             <div style={{ overflowY: 'auto', padding: '12px' }}>
               {savedLetters.length === 0 ? (
-                <p className="text-muted text-center py-4">কোনো সেভ করা NOC নেই।</p>
+                <p className="text-muted text-center py-4">No saved NOCs.</p>
               ) : (
                 <table className="table table-hover table-sm mb-0" style={{ fontSize: '12px' }}>
                   <thead>
-                    <tr><th>নাম</th><th>কর্মী আইডি</th><th>তারিখ</th><th>অ্যাকশন</th></tr>
+                    <tr><th>Name</th><th>Employee ID</th><th>Date</th><th>Action</th></tr>
                   </thead>
                   <tbody>
                     {savedLetters.map(letter => (

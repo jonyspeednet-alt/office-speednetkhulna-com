@@ -325,7 +325,7 @@ const EmployeeQRModal = ({ show, onHide, employee }) => {
               className="btn btn-outline-secondary btn-sm"
               style={{ minWidth: 60 }}
             >
-              বন্ধ
+              Close
             </button>
           </div>
         </div>

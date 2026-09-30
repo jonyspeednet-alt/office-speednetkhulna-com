@@ -143,9 +143,9 @@ const ViewPOs = () => {
                   >
                     <td className="px-6 py-4 font-medium text-indigo-600 dark:text-indigo-400">#{po.po_number}</td>
                     <td className="px-6 py-4 text-slate-700 dark:text-slate-300">{po.vendor_name || 'N/A'}</td>
-                    <td className="px-6 py-4 text-slate-600 dark:text-slate-400">{new Date(po.order_date).toLocaleDateString()}</td>
+                    <td className="px-6 py-4 text-slate-600 dark:text-slate-400">{po.order_date ? new Date(po.order_date).toLocaleDateString() : '—'}</td>
                     <td className="px-6 py-4 text-slate-600 dark:text-slate-400">{po.item_count ?? '—'}</td>
-                    <td className="px-6 py-4 font-semibold text-slate-800 dark:text-white">৳{Number(po.total_amount).toLocaleString()}</td>
+                    <td className="px-6 py-4 font-semibold text-slate-800 dark:text-white">৳{Number(po.total_amount || 0).toLocaleString()}</td>
                     <td className="px-6 py-4">
                       <span className={`px-3 py-1 rounded-full text-xs font-medium border capitalize ${getStatusColor(po.status)}`}>
                         {po.status}

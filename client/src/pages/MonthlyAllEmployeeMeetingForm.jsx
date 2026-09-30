@@ -84,40 +84,40 @@ const MonthlyAllEmployeeMeetingForm = () => {
       <div className="admin-sidebar-form no-print">
         <div className="text-center mb-3 py-2" style={{ background: 'linear-gradient(135deg, #1e3a8a 0%, #172554 100%)', borderRadius: '8px', border: '1px solid #3b82f6' }}>
           <h5 className="text-white fw-bold m-0" style={{ fontSize: '13px' }}>
-            <i className="fas fa-users text-primary me-2"></i>মাসিক মিটিং ফর্ম
+            <i className="fas fa-users text-primary me-2"></i>Monthly Meeting Form
           </h5>
         </div>
         <button className="btn btn-primary w-100 fw-bold mb-2 shadow-sm" onClick={() => window.print()}>
-          <i className="fas fa-print me-2"></i>প্রিন্ট / PDF সেভ করুন
+          <i className="fas fa-print me-2"></i>Print / Save as PDF
         </button>
         <button className="btn btn-outline-light w-100 fw-bold mb-3 shadow-sm" onClick={handleReset} style={{ fontSize: '12px' }}>
-          <i className="fas fa-undo me-2"></i>রিসেট
+          <i className="fas fa-undo me-2"></i>Reset
         </button>
         <div className="sec">
-          <div className="sec-title">মিটিং তথ্য</div>
+          <div className="sec-title">Meeting Info</div>
           <div className="sec-body">
-            <label>মিটিংয়ের তারিখ</label>
+            <label>Meeting Date</label>
             <input name="meetingDate" value={formData.meetingDate} onChange={handleChange} />
-            <label>সময়</label>
+            <label>Time</label>
             <input name="meetingTime" value={formData.meetingTime} onChange={handleChange} />
-            <label>স্থান / ভেন্যু</label>
+            <label>Venue</label>
             <input name="venue" value={formData.venue} onChange={handleChange} />
-            <label>সভাপতি / Chairperson</label>
+            <label>Chairperson</label>
             <input name="chairperson" value={formData.chairperson} onChange={handleChange} />
-            <label>১. উদ্বোধন ও আলোচ্যসূচি</label>
-            <textarea name="agenda" value={formData.agenda} onChange={handleChange} rows={4} placeholder="উদ্বোধনী বার্তা, নতুন কর্মীদের পরিচয়..." />
-            <label>২. বিভাগীয় পারফরম্যান্স আপডেট</label>
-            <textarea name="perfSummary" value={formData.perfSummary} onChange={handleChange} rows={4} placeholder="সেলস, NOC, অ্যাকাউন্টস আপডেট..." />
-            <label>৩. সমস্যা ও চ্যালেঞ্জ</label>
+            <label>1. Opening & Agenda</label>
+            <textarea name="agenda" value={formData.agenda} onChange={handleChange} rows={4} placeholder="Opening remarks, introducing new staff..." />
+            <label>2. Department Performance Update</label>
+            <textarea name="perfSummary" value={formData.perfSummary} onChange={handleChange} rows={4} placeholder="Sales, NOC, accounts updates..." />
+            <label>3. Issues & Challenges</label>
             <textarea name="challenges" value={formData.challenges} onChange={handleChange} rows={4} />
-            <label>৪. পরবর্তী মাসের পরিকল্পনা</label>
+            <label>4. Next Month Plan</label>
             <textarea name="nextPlan" value={formData.nextPlan} onChange={handleChange} rows={4} />
-            <label>৫. স্বীকৃতি ও পুরস্কার</label>
+            <label>5. Recognition & Awards</label>
             <textarea name="recognition" value={formData.recognition} onChange={handleChange} rows={3} />
-            <label>৬. প্রশ্নোত্তর ও পরামর্শ</label>
+            <label>6. Q&A and Suggestions</label>
             <textarea name="qna" value={formData.qna} onChange={handleChange} rows={3} />
-            <label>পরবর্তী মিটিং</label>
-            <input name="nextMeeting" value={formData.nextMeeting} onChange={handleChange} placeholder="তারিখ ও সময়" />
+            <label>Next Meeting</label>
+            <input name="nextMeeting" value={formData.nextMeeting} onChange={handleChange} placeholder="Date and time" />
           </div>
         </div>
       </div>

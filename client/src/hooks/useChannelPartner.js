@@ -31,6 +31,10 @@ import {
   saveUserProducts,
   getManualProductCharge,
   saveManualProductCharge,
+  startMaximSync,
+  getMaximSyncStatus,
+  getMaximPrefill,
+  saveMaximSuffix,
 } from "../services/channelPartnerService";
 import { getDhakaDateYmd } from "../utils/formatters";
 
@@ -52,6 +56,10 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
   const [savingUserProducts, setSavingUserProducts] = useState(false);
   const [importingCatalog, setImportingCatalog] = useState(false);
   const [lastImportResult, setLastImportResult] = useState(null);
+  const [maximSyncing, setMaximSyncing] = useState(false);
+  const [maximStatus, setMaximStatus] = useState(null);
+  const [maximPrefillRows, setMaximPrefillRows] = useState([]);
+  const [maximPrefillLoading, setMaximPrefillLoading] = useState(false);
 
   // Modal states
   const [showAddUser, setShowAddUser] = useState(false);
@@ -121,6 +129,32 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
     setCpLoading(false);
   }, [profileId, isChannel, cpMonth]);
 
+  const loadMaximStatus = useCallback(async (monthOverride) => {
+    if (!profileId || !isChannel) return;
+    try {
+      const st = await getMaximSyncStatus(profileId, monthOverride || cpMonth);
+      setMaximStatus(st);
+    } catch {
+      setMaximStatus(null);
+    }
+  }, [profileId, isChannel, cpMonth]);
+
+  const loadMaximPrefill = async (monthOverride) => {
+    if (!profileId || !isChannel) return [];
+    setMaximPrefillLoading(true);
+    try {
+      const res = await getMaximPrefill(profileId, monthOverride || cpMonth);
+      const rows = Array.isArray(res?.rows) ? res.rows : [];
+      setMaximPrefillRows(rows);
+      return rows;
+    } catch (err) {
+      toast.error(err?.response?.data?.message || "Failed to load Maxim prefill");
+      return [];
+    } finally {
+      setMaximPrefillLoading(false);
+    }
+  };
+
   const loadUserPayments = useCallback(async () => {
     if (!profileId) return;
     try {
@@ -135,8 +169,9 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
     if (isChannel) {
       loadChannelData();
       loadUserPayments();
+      loadMaximStatus();
     }
-  }, [isChannel, loadChannelData, loadUserPayments]);
+  }, [isChannel, loadChannelData, loadUserPayments, loadMaximStatus]);
 
   useEffect(() => {
     if (!isChannel) return;
@@ -165,9 +200,9 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
       });
       await loadChannelData();
       await refreshProfile();
-      toast.success("ইউজার যোগ হয়েছে");
+      toast.success("User added");
     } catch (err) {
-      toast.error(err?.response?.data?.message || "ইউজার যোগ করা যায়নি");
+      toast.error(err?.response?.data?.message || "Failed to add user");
     }
   };
 
@@ -178,42 +213,42 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
       setShowEditUser(null);
       await loadChannelData();
       await refreshProfile();
-      toast.success("ইউজার আপডেট হয়েছে");
+      toast.success("User updated");
     } catch (err) {
-      toast.error(err?.response?.data?.message || "ইউজার আপডেট করা যায়নি");
+      toast.error(err?.response?.data?.message || "Failed to update user");
     }
   };
 
   const handleDeleteUser = (userId) => {
     setConfirmAction({
-      message: 'এই ইউজার মুছে ফেলতে চান?',
+      message: 'Delete this user?',
       onConfirm: async () => {
         try {
           await deleteChannelUser(profileId, userId);
           await loadChannelData();
           await refreshProfile();
-          toast.success('ইউজার মুছে ফেলা হয়েছে');
+          toast.success('User deleted');
         } catch (err) {
-          toast.error(err?.response?.data?.message || 'ইউজার মুছতে সমস্যা হয়েছে');
+          toast.error(err?.response?.data?.message || 'Failed to delete user');
         }
       }
     });
   };
 
   const handleInitPayments = async () => {
-    const ok = await confirmAction({ title: 'মাসিক পেমেন্ট ইনিশিয়ালাইজ করবেন? সব user এর জন্য' });
+    const ok = await confirmAction({ title: 'Initialize monthly payments for all users?' });
     if (!ok) return;
     try {
       await initMonthlyPayments(profileId, cpMonth);
       await loadUserPayments();
-      notify.success('Init সফল');
+      notify.success('Init successful');
     } catch (err) {
-      notify.error(err?.response?.data?.message || 'Init ব্যর্থ হয়েছে');
+      notify.error(err?.response?.data?.message || 'Init failed');
     }
   };
 
   const handleRecordPayment = async (userId, amount) => {
-    const ok = await confirmAction({ title: `পেমেন্ট রেকর্ড করবেন? ${amount} টাকা` });
+    const ok = await confirmAction({ title: `Record payment of ${amount} BDT?` });
     if (!ok) return;
     try {
       await recordUserPayment(profileId, {
@@ -224,9 +259,9 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
       });
       await loadUserPayments();
       await loadChannelData();
-      notify.success('পেমেন্ট রেকর্ড হয়েছে');
+      notify.success('Payment recorded');
     } catch (err) {
-      notify.error(err?.response?.data?.message || 'পেমেন্ট রেকর্ড করা যায়নি');
+      notify.error(err?.response?.data?.message || 'Failed to record payment');
     }
   };
 
@@ -234,7 +269,7 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
     const unpaid = cpUserPayments.filter((p) => Number(p.amount_paid) === 0);
     if (unpaid.length === 0) return;
     setConfirmAction({
-      message: `${unpaid.length} জন unpaid ইউজারকে full paid হিসেবে মার্ক করতে চান?`,
+      message: `Mark ${unpaid.length} unpaid user(s) as fully paid?`,
       onConfirm: async () => {
         try {
           await bulkRecordPayments(
@@ -248,9 +283,9 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
           );
           await loadUserPayments();
           await loadChannelData();
-          notify.success(`${unpaid.length} জনের পেমেন্ট সম্পন্ন`);
+          notify.success(`Payments completed for ${unpaid.length} user(s)`);
         } catch (err) {
-          notify.error(err?.response?.data?.message || 'Bulk পেমেন্ট ব্যর্থ হয়েছে');
+          notify.error(err?.response?.data?.message || 'Bulk payment failed');
         }
       }
     });
@@ -260,16 +295,16 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
     try {
       await generateCommission(profileId, cpMonth);
       await loadChannelData();
-      toast.success("কমিশন জেনারেট ও আপডেট সম্পন্ন হয়েছে");
+      toast.success("Commission generated and updated");
     } catch (err) {
-      toast.error(err?.response?.data?.message || "কমিশন জেনারেট করা যায়নি");
+      toast.error(err?.response?.data?.message || "Failed to generate commission");
     }
   };
 
   const handleCommissionPayment = async (e) => {
     e.preventDefault();
     if (!commPayForm.commission_log_id) {
-      toast.error("কমিশন পেমেন্ট করার আগে finalized কমিশন মাস নির্বাচন করুন।");
+      toast.error("Select a finalized commission month before recording commission payment.");
       return;
     }
     try {
@@ -293,37 +328,37 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
         note: "",
       });
       await loadChannelData();
-      toast.success("কমিশন পেমেন্ট রেকর্ড হয়েছে");
+      toast.success("Commission payment recorded");
     } catch (err) {
-      toast.error(err?.response?.data?.message || "কমিশন পেমেন্ট সেভ হয়নি");
+      toast.error(err?.response?.data?.message || "Failed to save commission payment");
     }
   };
 
   const handleAdjustment = async (e) => {
     e.preventDefault();
-    const ok = await confirmAction({ title: 'Commission adjustment করবেন?', danger: true });
+    const ok = await confirmAction({ title: 'Apply commission adjustment?', danger: true });
     if (!ok) return;
     try {
       await adjustCommission(profileId, showAdjust.id, adjForm);
       setShowAdjust(false);
       setAdjForm({ type: "adjustment", amount: "", note: "" });
       await loadChannelData();
-      notify.success('Adjustment সফল');
+      notify.success('Adjustment successful');
     } catch (err) {
-      notify.error(err?.response?.data?.message || 'Adjustment ব্যর্থ হয়েছে');
+      notify.error(err?.response?.data?.message || 'Adjustment failed');
     }
   };
 
   const handleFinalize = (logId) => {
     setConfirmAction({
-      message: 'কমিশন Finalize করতে চান?',
+      message: 'Finalize commission?',
       onConfirm: async () => {
         try {
           await finalizeCommission(profileId, logId);
           await loadChannelData();
-          notify.success('Finalize সফল');
+          notify.success('Finalized successfully');
         } catch (err) {
-          notify.error(err?.response?.data?.message || 'Finalize ব্যর্থ হয়েছে');
+          notify.error(err?.response?.data?.message || 'Finalize failed');
         }
       }
     });
@@ -331,25 +366,71 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
 
   const handleUnfinalize = (logId) => {
     setConfirmAction({
-      message: 'কমিশন Unfinalize করলে আবার পরিবর্তন করা যাবে। নিশ্চিত?',
+      message: 'Unfinalizing commission will allow changes again. Confirm?',
       onConfirm: async () => {
         try {
           await unfinalizeCommission(profileId, logId);
           await loadChannelData();
-          toast.success("কমিশন Unfinalize হয়েছে");
+          toast.success("Commission unfinalized");
         } catch (err) {
-          toast.error(err?.response?.data?.message || "Unfinalize করা যায়নি");
+          toast.error(err?.response?.data?.message || "Failed to unfinalize");
         }
       }
     });
   };
 
-  const handleImport = async (customFile = null) => {
-    setImporting(true);
+  const handleMaximSync = async (suffixOverride) => {
+    if (!profileId) return;
+    setMaximSyncing(true);
+    try {
+      const month = cpMonth;
+      await startMaximSync(profileId, month, suffixOverride || undefined);
+      toast.success("Maxim sync started — you will be notified when it finishes");
+      // Poll status (worker runs in background; full POP fetch can take minutes)
+      for (let i = 0; i < 120; i++) {
+        await new Promise((r) => setTimeout(r, 5000));
+        try {
+          const st = await getMaximSyncStatus(profileId, month);
+          setMaximStatus(st);
+          if (st?.log?.status === "completed") {
+            toast.success(
+              `Maxim sync completed! Payments: ${st.log.rows_payments}, Customers: ${st.log.rows_customers} — fetch from Excel Import → Maxim`,
+            );
+            await loadMaximPrefill(month);
+            break;
+          }
+          if (st?.log?.status === "failed") {
+            toast.error(`Maxim sync failed: ${st.log.error || ""}`.slice(0, 200));
+            break;
+          }
+        } catch {
+          break;
+        }
+      }
+    } catch (err) {
+      toast.error(err?.response?.data?.message || "Failed to start Maxim sync");
+    } finally {
+      setMaximSyncing(false);
+    }
+  };
+
+  const handleSaveMaximSuffix = async (suffix) => {
+    try {
+      const res = await saveMaximSuffix(profileId, suffix);
+      toast.success("Maxim suffix saved");
+      loadMaximStatus();
+      return res;
+    } catch (err) {
+      toast.error(err?.response?.data?.message || "Failed to save suffix");
+      throw err;
+    }
+  };
+
+  const handleImport = async (customFile = null) => {    setImporting(true);
     try {
       const res = await importChannelData(profileId, importMonth, customFile || importFile);
       toast.success(
-        `ইম্পোর্ট সফল! মোট রেকর্ড: ${res.total}, নতুন: ${res.created}, আপডেট: ${res.updated}, স্কিপ: ${res.skipped || 0}`,
+        `Import successful! Total: ${res.total}, New: ${res.created}, Updated: ${res.updated}, Skipped: ${res.skipped || 0}`,
       );
       setShowImport(false);
       setImportFile(null);
@@ -357,7 +438,7 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
       loadUserPayments();
     } catch (err) {
       toast.error(
-        err?.response?.data?.message || "ইম্পোর্ট করতে সমস্যা হয়েছে।",
+        err?.response?.data?.message || "Import failed.",
       );
     } finally {
       setImporting(false);
@@ -371,7 +452,7 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
         (h) => h.status === "finalized" && Number(h.closing_balance || 0) > 0,
       );
     if (!target) {
-      toast.error("পেমেন্টযোগ্য finalized কমিশন পাওয়া যায়নি");
+      toast.error("No payable finalized commission found");
       return;
     }
     setCommPayForm({
@@ -420,7 +501,7 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
 
         let msg = "";
         if (res.type === "partner_total") {
-          msg = `প্রোডাক্ট চার্জ ইম্পোর্ট সফল! মোট: ${res.amount || 0} ৳ (ক্যাটালগ: ${res.catalog_created || 0} নতুন, ${res.catalog_updated || 0} আপডেট)`;
+          msg = `Product charge import successful! Total: ${res.amount || 0} ৳ (Catalog: ${res.catalog_created || 0} new, ${res.catalog_updated || 0} updated)`;
           setLastImportResult({
             created: res.catalog_created || 0,
             updated: res.catalog_updated || 0,
@@ -430,7 +511,7 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
             type: "partner_total",
           });
         } else {
-          msg = `ক্যাটালগ ইম্পোর্ট: ${res.created || 0} নতুন, ${res.updated || 0} আপডেট`;
+          msg = `Catalog import: ${res.created || 0} new, ${res.updated || 0} updated`;
           setLastImportResult({
             created: res.created || 0,
             updated: res.updated || 0,
@@ -442,7 +523,7 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
         toast.success(msg);
         await loadChannelData();
       } catch (err) {
-        const errMsg = err?.response?.data?.message || err?.message || "প্রোডাক্ট ইম্পোর্ট ব্যর্থ";
+        const errMsg = err?.response?.data?.message || err?.message || "Product import failed";
         toast.error(errMsg);
         console.error("[ImportCatalog] Error:", err?.response?.data || err?.message);
         setLastImportResult(null);
@@ -464,7 +545,7 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
       setUserProductsUsage(data?.usage || []);
     } catch (err) {
       toast.error(
-        err?.response?.data?.message || "ইউজার প্রোডাক্ট লোড করা যায়নি",
+        err?.response?.data?.message || "Failed to load user products",
       );
       setShowUserProducts(null);
     } finally {
@@ -484,10 +565,10 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
       await saveUserProducts(profileId, showUserProducts.id, { month, items });
       closeUserProductsModal();
       await loadChannelData();
-      toast.success("প্রোডাক্ট বরাদ্দ সেভ হয়েছে");
+      toast.success("Product assignment saved");
     } catch (err) {
       toast.error(
-        err?.response?.data?.message || "প্রোডাক্ট সেভ করা যায়নি",
+        err?.response?.data?.message || "Failed to save products",
       );
     } finally {
       setSavingUserProducts(false);
@@ -507,14 +588,14 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
 
       if (!matched) {
         toast.error(
-          "এই মাসের নিষ্পত্তি রিপোর্ট পাওয়া যায়নি। আগে Reconciliation initiate/approve করুন।",
+          "Settlement report for this month not found. Initiate/approve reconciliation first.",
         );
         return;
       }
 
       await downloadReconciliationReport(profileId, matched.id);
     } catch (err) {
-      toast.error("রিপোর্ট ডাউনলোড করতে সমস্যা হয়েছে।");
+      toast.error("Failed to download report.");
     }
   };
 
@@ -606,6 +687,14 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
     handleUnfinalize,
     handleImport,
     handleDownloadReport,
+    maximSyncing,
+    maximStatus,
+    maximPrefillRows,
+    maximPrefillLoading,
+    loadMaximStatus,
+    loadMaximPrefill,
+    handleMaximSync,
+    handleSaveMaximSuffix,
     openCommissionPayment,
     handleImportCatalog,
     handleEditUserProducts,

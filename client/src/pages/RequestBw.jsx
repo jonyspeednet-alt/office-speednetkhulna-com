@@ -61,25 +61,25 @@ const RequestBw = () => {
   const submit = async (e) => {
     e.preventDefault();
     if (!selectedId) {
-      notify.error('রিসেলার নির্বাচন করুন।');
+      notify.error('Select a reseller.');
       return;
     }
     const filled = Object.entries(bwData).filter(([, v]) => v.action && Number(v.amount) > 0);
-    if (filled.length === 0) { notify.error('অন্তত একটি ব্যান্ডউইথ পরিবর্তন নির্বাচন করুন'); return; }
+    if (filled.length === 0) { notify.error('Select at least one bandwidth change'); return; }
     const summary = filled.map(([k, v]) => `${k}: ${v.action === 'increase' ? '+' : '-'}${v.amount}M`).join(', ');
-    if (!(await confirmAction({ title: `রিকোয়েস্ট সাবমিট করবেন?`, text: `${selected?.name || ''} — ${summary} (${filled.length}টি)`, danger: false }))) return;
+    if (!(await confirmAction({ title: `Submit request?`, text: `${selected?.name || ''} — ${summary} (${filled.length})`, danger: false }))) return;
     setSubmitting(true);
     try {
       const resp = await submitBandwidthRequest({ reseller_id: selectedId, bw_data: bwData, effective_date: effectiveDate || undefined, admin_note: adminNote });
       const count = Number(resp?.count || 0);
       if (count > 0) {
-        notify.success(`মোট ${count} টি ব্যান্ডউইথ রিকোয়েস্ট সফলভাবে সাবমিট করা হয়েছে।`);
+        notify.success(`Successfully submitted ${count} bandwidth request(s).`);
         resetForm();
       } else {
-        notify.error('কোনো ভ্যালিড রিকোয়েস্ট পাওয়া যায়নি।');
+        notify.error('No valid requests found.');
       }
     } catch (err) {
-      notify.error(err?.response?.data?.message || 'রিকোয়েস্ট সাবমিট করতে সমস্যা হয়েছে।');
+      notify.error(err?.response?.data?.message || 'Failed to submit request.');
     } finally {
       setSubmitting(false);
     }
@@ -95,16 +95,16 @@ const RequestBw = () => {
 
       <div className="d-flex justify-content-between align-items-center mb-4">
         <div>
-          <h3 className="fw-bold mb-0">ব্যান্ডউইথ পরিবর্তনের আবেদন</h3>
-          <p className="text-muted mb-0">{selected ? `${selected.name || ''} (${selected.company_name || ''})` : 'রিসেলার নির্বাচন করুন'}</p>
+          <h3 className="fw-bold mb-0">Bandwidth Change Request</h3>
+          <p className="text-muted mb-0">{selected ? `${selected.name || ''} (${selected.company_name || ''})` : 'Select a reseller'}</p>
         </div>
-        <Link to="/reseller-list" className="btn btn-outline-dark btn-sm"><i className="fas fa-arrow-left me-1" /> তালিকা দেখুন</Link>
+        <Link to="/reseller-list" className="btn btn-outline-dark btn-sm"><i className="fas fa-arrow-left me-1" /> View List</Link>
       </div>
 
       <div className="mb-3">
-        <label className="form-label fw-bold">রিসেলার নির্বাচন</label>
+        <label className="form-label fw-bold">Select Reseller</label>
         <select className="form-select" value={selectedId} onChange={(e) => onResellerChange(e.target.value)}>
-          <option value="">-- রিসেলার সিলেক্ট --</option>
+          <option value="">-- Select reseller --</option>
           {resellers.map((r) => <option key={r.id} value={r.id}>{r.name} ({r.company_name || '-'})</option>)}
         </select>
       </div>
@@ -112,28 +112,28 @@ const RequestBw = () => {
       <div className="row">
         <div className="col-lg-4 mb-4">
           <div className="card border-0 shadow-sm rounded-4 p-4 h-100 current-bw-box">
-            <h5 className="fw-bold text-secondary mb-3">ব্যান্ডউইথ সামারি</h5>
+            <h5 className="fw-bold text-secondary mb-3">Bandwidth Summary</h5>
             <div className="text-center py-4 bg-light rounded-3 mb-3 border border-primary border-opacity-25">
-              <small className="text-muted d-block fw-bold mb-1">মোট ব্যান্ডউইথ পরিমাণ</small>
+              <small className="text-muted d-block fw-bold mb-1">Total Bandwidth</small>
               <h1 className="fw-bold text-primary m-0">{totalBwNoNttn}</h1>
               <span className="badge bg-primary bg-opacity-10 text-primary">Mbps</span>
             </div>
-            <p className="text-muted small text-center mb-0">এই মোট পরিমাণে IIG, BDIX, GGC, FNA, CDN এবং Other অন্তর্ভুক্ত।</p>
+            <p className="text-muted small text-center mb-0">This total includes IIG, BDIX, GGC, FNA, CDN, and Other.</p>
           </div>
         </div>
 
         <div className="col-lg-8">
           <div className="card request-form-card p-4">
-            <h5 className="fw-bold mb-4">রিকোয়েস্ট ডিটেইলস</h5>
+            <h5 className="fw-bold mb-4">Request Details</h5>
             <form onSubmit={submit}>
               <div className="table-responsive mb-3">
                 <table className="table table-bordered align-middle">
                   <thead className="table-light">
                     <tr>
-                      <th>টাইপ</th>
-                      <th>বর্তমান</th>
-                      <th style={{ width: '35%' }}>অ্যাকশন</th>
-                      <th>পরিমাণ (Mbps)</th>
+                      <th>Type</th>
+                      <th>Current</th>
+                      <th style={{ width: '35%' }}>Action</th>
+                      <th>Amount (Mbps)</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -143,9 +143,9 @@ const RequestBw = () => {
                         <td><span className="badge bg-secondary">{selected ? Number(selected[col] || 0) : 0}</span></td>
                         <td>
                           <select className="form-select form-select-sm" value={bwData[name].action} onChange={(e) => setRow(name, 'action', e.target.value)}>
-                            <option value="">-- সিলেক্ট --</option>
-                            <option value="increase">বাড়ানো (Increase)</option>
-                            <option value="decrease">কমানো (Decrease)</option>
+                            <option value="">-- Select --</option>
+                            <option value="increase">Increase</option>
+                            <option value="decrease">Decrease</option>
                           </select>
                         </td>
                         <td>
@@ -158,18 +158,18 @@ const RequestBw = () => {
               </div>
 
               <div className="mb-3">
-                <label className="form-label fw-bold">কার্যকর তারিখ (ঐচ্ছিক)</label>
+                <label className="form-label fw-bold">Effective Date (optional)</label>
                 <input type="date" className="form-control" value={effectiveDate} onChange={(e) => setEffectiveDate(e.target.value)} />
-                <small className="text-muted">নির্ধারণ না করলে আবেদনের তারিখ থেকেই কার্যকর হবে।</small>
+                <small className="text-muted">If not set, it takes effect from the application date.</small>
               </div>
               <div className="mb-4">
-                <label className="form-label fw-bold">অ্যাডমিন নোট (ঐচ্ছিক)</label>
-                <textarea className="form-control" rows={2} placeholder="এই রিকোয়েস্টগুলোর জন্য কোনো বিশেষ নোট থাকলে লিখুন..." value={adminNote} onChange={(e) => setAdminNote(e.target.value)} />
+                <label className="form-label fw-bold">Admin Note (optional)</label>
+                <textarea className="form-control" rows={2} placeholder="Write any special note for these requests..." value={adminNote} onChange={(e) => setAdminNote(e.target.value)} />
               </div>
 
               <div className="text-end">
                 <button type="submit" className="btn btn-primary px-5 shadow" disabled={submitting || !selectedId}>
-                  {submitting ? 'সাবমিট হচ্ছে...' : 'রিকোয়েস্ট সাবমিট করুন'}
+                  {submitting ? 'Submitting...' : 'Submit Request'}
                 </button>
               </div>
             </form>

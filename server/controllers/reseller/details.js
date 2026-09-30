@@ -8,7 +8,7 @@ const {
   normalizedPartnerTypeSql,
   LOG_TYPE_EXPR_SIMPLE
 } = require("./utils");
-const { initialize, joiningDateExpr, detectChannelPartnerColumns, hasChannelPartnerColumns, hasResellerPartnerTypeColumn, hasResellerOtcAppliedMonthColumn } = require("./dbSetup");
+const { initialize, joiningDateExpr, detectChannelPartnerColumns, hasChannelPartnerColumns, hasResellerPartnerTypeColumn, hasResellerOtcAppliedMonthColumn, hasMaximSuffixColumn } = require("./dbSetup");
 const { calculateMonthlyBillBreakdown } = require("./service");
 const { resolvePermission } = require("../../utilities/permissionRegistry");
 
@@ -80,6 +80,7 @@ const getResellerProfileDetails = async (req, res) => {
           0
         )::int AS channel_active_user_count,
         COALESCE(cpps.profit_share_percentage, 0)::numeric AS profit_share_percentage,
+        ${hasMaximSuffixColumn() ? `COALESCE(r.maxim_suffix,'')` : `''`} AS maxim_suffix,
         r.next_pay_date,
         r.created_at,
         ${joiningDateExpr("r")} AS joining_date

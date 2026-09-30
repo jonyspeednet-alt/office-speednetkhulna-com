@@ -5,6 +5,7 @@ import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
 import PrivateRoute from "./components/PrivateRoute";
 import Layout from "./components/Layout";
 import { protectedRouteConfig } from "./routes/routeConfig";
+import { canManagePermissions, currentUserFromStorage, isSuperAdminUser } from "./utils/pageAccess";
 import { t } from "./i18n";
 import { Toaster } from "react-hot-toast";
 
@@ -46,6 +47,7 @@ const FreeInternetIds = lazy(() => import("./pages/FreeInternetIds"));
 const SupportTickets = lazy(() => import("./pages/SupportTickets"));
 const SupportRouters = lazy(() => import("./pages/SupportRouters"));
 const CreatePO = lazy(() => import("./pages/CreatePO"));
+const ViewPOs = lazy(() => import("./pages/ViewPOs"));
 const PartnerReport = lazy(() => import("./pages/PartnerReport"));
 const EmployeePublicProfile = lazy(() => import("./pages/EmployeePublicProfile"));
 const AppointmentGenerator = lazy(() => import("./pages/AppointmentGenerator"));
@@ -65,6 +67,7 @@ const PerformanceImprovementPlanGenerator = lazy(() => import("./pages/Performan
 const PunishmentLetterGenerator = lazy(() => import("./pages/PunishmentLetterGenerator"));
 const PartnerOnboardingForm = lazy(() => import("./pages/PartnerOnboardingForm"));
 const HrDocumentsLandingPage = lazy(() => import("./pages/HrDocumentsLandingPage"));
+const ImplementationApprovalForm = lazy(() => import("./pages/ImplementationApprovalForm"));
 
 const LoadingSpinner = () => (
   <div className="d-flex justify-content-center align-items-center vh-100">
@@ -123,6 +126,7 @@ const routeComponentByKey = {
   SupportTickets,
   SupportRouters,
   CreatePO,
+  ViewPOs,
   PartnerReport,
   AppointmentGenerator,
   NocGenerator,
@@ -141,10 +145,33 @@ const routeComponentByKey = {
   PunishmentLetterGenerator,
   PartnerOnboardingForm,
   HrDocumentsLandingPage,
+  ImplementationApprovalForm,
   UnderConstruction,
 };
 
 function App() {
+  // Route-level permission gate (display only; API enforcement is server-side).
+  // Pages without r.permission render for any authenticated user.
+  const hasRoutePermission = (r) => {
+    if (!r.permission) return true;
+    const u = currentUserFromStorage();
+    if (r.permission === "permissions.manage") {
+      return canManagePermissions(u);
+    }
+    if (isSuperAdminUser(u)) return true;
+    const p = u.permissions || {};
+    return Boolean(
+      u.all_access || p.all_access || p[r.permission] || (r.legacy && p[r.legacy]),
+    );
+  };
+  const RouteDenied = () => (
+    <div className="manage-permissions-page">
+      <div className="alert alert-danger m-4" role="alert">
+        <i className="fas fa-lock me-2" aria-hidden="true" />
+        {t("managePermissions.accessDenied")}
+      </div>
+    </div>
+  );
   return (
     <ErrorBoundary>
       <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
@@ -160,11 +187,18 @@ function App() {
               <Route element={<Layout />}>
                 {protectedRouteConfig.map((r) => {
                   const Component = routeComponentByKey[r.key];
+                  const element = !Component ? (
+                    <UnderConstruction />
+                  ) : !hasRoutePermission(r) ? (
+                    <RouteDenied />
+                  ) : (
+                    <Component />
+                  );
                   return (
                     <Route
                       key={r.path}
                       path={r.path}
-                      element={Component ? <Component /> : <UnderConstruction />}
+                      element={element}
                     />
                   );
                 })}

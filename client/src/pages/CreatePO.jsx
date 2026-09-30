@@ -38,7 +38,7 @@ const CreatePO = () => {
           setVendors(data.vendors || []);
         }
       } catch (err) {
-        toast.error('ভেন্ডর তালিকা লোড করা যায়নি');
+        toast.error('Could not load vendor list');
       }
     };
     loadVendors();
@@ -97,7 +97,7 @@ const CreatePO = () => {
 
   const handleRemoveItem = (index) => {
     if (formData.items.length <= 1) {
-      toast.error('অন্তত একটি আইটেম রাখা আবশ্যক');
+      toast.error('At least one item is required');
       return;
     }
     setFormData((prev) => ({
@@ -109,21 +109,21 @@ const CreatePO = () => {
   const validateForm = () => {
     const errs = {};
     if (!formData.vendor_id) {
-      errs.vendor_id = 'ভেন্ডর নির্বাচন করুন';
+      errs.vendor_id = 'Select a vendor';
     }
     if (!formData.order_date) {
-      errs.order_date = 'অর্ডারের তারিখ প্রদান করুন';
+      errs.order_date = 'Provide the order date';
     }
 
     formData.items.forEach((it, idx) => {
       if (!String(it.item_name || '').trim()) {
-        errs[`item_${idx}_name`] = 'আইটেমের নাম আবশ্যক';
+        errs[`item_${idx}_name`] = 'Item name is required';
       }
       if (!(Number(it.quantity) > 0)) {
-        errs[`item_${idx}_qty`] = 'পরিমাণ ১ বা তার বেশি হতে হবে';
+        errs[`item_${idx}_qty`] = 'Quantity must be 1 or more';
       }
       if (Number(it.unit_price) < 0 || isNaN(Number(it.unit_price))) {
-        errs[`item_${idx}_price`] = 'মূল্য ০ বা তার বেশি হতে হবে';
+        errs[`item_${idx}_price`] = 'Price must be 0 or more';
       }
     });
 
@@ -134,7 +134,7 @@ const CreatePO = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!validateForm()) {
-      toast.error('অনুগ্রহ করে ফর্মে উল্লেখিত ভুলগুলো সংশোধন করুন');
+      toast.error('Please fix the errors highlighted in the form');
       return;
     }
 
@@ -154,7 +154,7 @@ const CreatePO = () => {
       };
 
       await createPurchaseOrder(payload);
-      toast.success('পারচেজ অর্ডার সফলভাবে তৈরি হয়েছে!');
+      toast.success('Purchase order created successfully!');
       // Reset form to default blank slate
       setFormData({
         vendor_id: '',
@@ -166,7 +166,7 @@ const CreatePO = () => {
       setVendorSearch('');
       setErrors({});
     } catch (err) {
-      toast.error(err.response?.data?.message || 'পারচেজ অর্ডার তৈরি ব্যর্থ হয়েছে');
+      toast.error(err.response?.data?.message || 'Failed to create purchase order');
     } finally {
       setLoading(false);
     }

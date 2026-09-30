@@ -13,7 +13,7 @@ const DiscountModal = ({
     onClose
 }) => {
     return (
-        <ModalWrap title="Discount যুক্ত করুন" onClose={onClose}>
+        <ModalWrap title="Add Discount" onClose={onClose}>
             <form className="row g-3" onSubmit={onSubmit}>
                 <div className="col-md-4">
                     <label className="form-label fw-bold">Discount Amount (Tk)</label>
@@ -28,7 +28,7 @@ const DiscountModal = ({
                     />
                 </div>
                 <div className="col-md-4">
-                    <label className="form-label fw-bold">তারিখ</label>
+                    <label className="form-label fw-bold">Date</label>
                     <input
                         type="date"
                         className="form-control"
@@ -38,7 +38,7 @@ const DiscountModal = ({
                     />
                 </div>
                 <div className="col-12">
-                    <label className="form-label fw-bold">কারণ/নোট</label>
+                    <label className="form-label fw-bold">Reason / Note</label>
                     <textarea
                         className="form-control"
                         rows="2"
@@ -48,8 +48,8 @@ const DiscountModal = ({
                     />
                 </div>
                 <div className="col-12 text-end">
-                    <button type="button" className="btn btn-light rounded-pill me-2" onClick={onClose} disabled={saving}>বাতিল</button>
-                    <button className="btn btn-info text-white fw-bold rounded-pill px-4" disabled={saving}>{saving ? "সংরক্ষণ হচ্ছে..." : "Discount সেভ করুন"}</button>
+                    <button type="button" className="btn btn-light rounded-pill me-2" onClick={onClose} disabled={saving}>Cancel</button>
+                    <button className="btn btn-info text-white fw-bold rounded-pill px-4" disabled={saving}>{saving ? "Saving..." : "Save Discount"}</button>
                 </div>
             </form>
         </ModalWrap>

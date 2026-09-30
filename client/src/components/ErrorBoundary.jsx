@@ -50,10 +50,10 @@ class ErrorBoundary extends React.Component {
           >
             <div style={{ fontSize: '4rem', marginBottom: '1rem' }}>⚠️</div>
             <h2 style={{ color: '#dc3545', fontWeight: 700, marginBottom: '0.5rem' }}>
-              কিছু একটা ভুল হয়েছে
+              Something went wrong
             </h2>
             <p style={{ color: '#6c757d', marginBottom: '1.5rem' }}>
-              পেজটি লোড করতে সমস্যা হচ্ছে। পেজ রিলোড করুন অথবা হোম পেজে ফিরে যান।
+              There was a problem loading the page. Reload the page or go back to the home page.
             </p>
             {this.state.error && (
               <details
@@ -67,7 +67,7 @@ class ErrorBoundary extends React.Component {
                   color: '#721c24',
                 }}
               >
-                <summary style={{ cursor: 'pointer', fontWeight: 600 }}>বিস্তারিত দেখুন</summary>
+                <summary style={{ cursor: 'pointer', fontWeight: 600 }}>See details</summary>
                 <pre style={{ marginTop: '0.5rem', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
                   {this.state.error.toString()}
                 </pre>
@@ -87,7 +87,7 @@ class ErrorBoundary extends React.Component {
                   fontSize: '0.95rem',
                 }}
               >
-                🔄 পেজ রিলোড করুন
+                🔄 Reload Page
               </button>
               <button
                 onClick={this.handleGoHome}
@@ -102,7 +102,7 @@ class ErrorBoundary extends React.Component {
                   fontSize: '0.95rem',
                 }}
               >
-                🏠 হোম পেজ
+                🏠 Home
               </button>
             </div>
           </div>

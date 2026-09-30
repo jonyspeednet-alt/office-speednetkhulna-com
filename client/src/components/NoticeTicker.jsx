@@ -1,6 +1,7 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getNotice } from '../services/noticeService';
+import { getLatestMonthlyAward } from '../services/employeeOfTheMonthService';
 import '../styles/NoticeTicker.css';
 
 const NoticeTicker = () => {
@@ -10,20 +11,34 @@ const NoticeTicker = () => {
     staleTime: 1000 * 60 * 5, // 5 minutes
   });
 
-  if (isLoading || error || !data?.notice) return null;
+  const { data: latestAward } = useQuery({
+    queryKey: ['latestEmployeeOfTheMonth'],
+    queryFn: getLatestMonthlyAward,
+    staleTime: 1000 * 60 * 5,
+    retry: false,
+  });
 
-  const notice = data.notice;
+  if ((isLoading && !latestAward) || (error && !latestAward) || (!data?.notice && !latestAward)) return null;
+
+  const notice = data?.notice || '';
+  const awardMonth = latestAward?.award_month
+    ? new Date(`${latestAward.award_month}-01T00:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+    : '';
 
   return (
-    <div className="news-ticker">
+    <div className="news-ticker" style={{ flexWrap: 'wrap', rowGap: 8 }}>
       <div className="ticker-title">
-        <i className="fas fa-bullhorn me-2"></i> সর্বশেষ আপডেট
+        <i className="fas fa-bullhorn me-2"></i> Latest Updates
       </div>
       <div className="ticker-content">
+        {latestAward && (
+          <div role="status" style={{ color: '#075985', marginBottom: notice ? 4 : 0, whiteSpace: 'normal' }}>
+            <i className="fas fa-award me-2" aria-hidden="true"></i>
+            Employee of the Month — {latestAward.employee_name}, {awardMonth}
+          </div>
+        )}
         {/* CSS Animation replaces <marquee> */}
-        <div className="ticker-scroll">
-          {notice}
-        </div>
+        {notice && <div className="ticker-scroll">{notice}</div>}
       </div>
     </div>
   );

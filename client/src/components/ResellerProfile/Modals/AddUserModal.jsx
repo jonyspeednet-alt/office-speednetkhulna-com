@@ -3,10 +3,10 @@ import ModalWrap from '../ModalWrap';
 
 const AddUserModal = ({ newUser, setNewUser, onSubmit, onClose }) => {
     return (
-        <ModalWrap title="নতুন ইউজার যোগ করুন" onClose={onClose}>
+        <ModalWrap title="Add New User" onClose={onClose}>
             <form className="row g-3" onSubmit={onSubmit}>
                 <div className="col-md-6">
-                    <label className="form-label fw-bold">ইউজারের নাম</label>
+                    <label className="form-label fw-bold">User Name</label>
                     <input
                         className="form-control"
                         value={newUser.user_name}
@@ -15,7 +15,7 @@ const AddUserModal = ({ newUser, setNewUser, onSubmit, onClose }) => {
                     />
                 </div>
                 <div className="col-md-6">
-                    <label className="form-label fw-bold">ইউজার আইডি</label>
+                    <label className="form-label fw-bold">User ID</label>
                     <input
                         className="form-control"
                         value={newUser.user_id_code}
@@ -23,7 +23,7 @@ const AddUserModal = ({ newUser, setNewUser, onSubmit, onClose }) => {
                     />
                 </div>
                 <div className="col-md-4">
-                    <label className="form-label fw-bold">ফোন</label>
+                    <label className="form-label fw-bold">Phone</label>
                     <input
                         className="form-control"
                         value={newUser.phone}
@@ -31,7 +31,7 @@ const AddUserModal = ({ newUser, setNewUser, onSubmit, onClose }) => {
                     />
                 </div>
                 <div className="col-md-4">
-                    <label className="form-label fw-bold">প্যাকেজ</label>
+                    <label className="form-label fw-bold">Package</label>
                     <input
                         className="form-control"
                         value={newUser.package_name}
@@ -39,7 +39,7 @@ const AddUserModal = ({ newUser, setNewUser, onSubmit, onClose }) => {
                     />
                 </div>
                 <div className="col-md-4">
-                    <label className="form-label fw-bold">মাসিক রেট (Tk)</label>
+                    <label className="form-label fw-bold">Monthly Rate (Tk)</label>
                     <input
                         type="number"
                         step="0.01"
@@ -50,8 +50,8 @@ const AddUserModal = ({ newUser, setNewUser, onSubmit, onClose }) => {
                     />
                 </div>
                 <div className="col-12 text-end">
-                    <button type="button" className="btn btn-light rounded-pill me-2" onClick={onClose}>বাতিল</button>
-                    <button className="btn btn-primary fw-bold rounded-pill px-4">যোগ করুন</button>
+                    <button type="button" className="btn btn-light rounded-pill me-2" onClick={onClose}>Cancel</button>
+                    <button className="btn btn-primary fw-bold rounded-pill px-4">Add</button>
                 </div>
             </form>
         </ModalWrap>
