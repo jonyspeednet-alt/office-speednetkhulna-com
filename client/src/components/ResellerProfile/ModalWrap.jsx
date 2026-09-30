@@ -22,7 +22,7 @@ const ModalWrap = ({ title, children, onClose, size = "md" }) => {
             <div className={`card shadow rp-modal-panel ${sizeClass}`} onClick={(e) => e.stopPropagation()}>
                 <div className="card-header d-flex justify-content-between align-items-center bg-white">
                     <h6 id="rp-modal-title" className="m-0 fw-bold">{title}</h6>
-                    <button type="button" className="btn btn-sm btn-light rounded-circle flex-shrink-0" onClick={onClose} aria-label="বন্ধ করুন">
+                    <button type="button" className="btn btn-sm btn-light rounded-circle flex-shrink-0" onClick={onClose} aria-label="Close">
                         <i className="fas fa-times" />
                     </button>
                 </div>

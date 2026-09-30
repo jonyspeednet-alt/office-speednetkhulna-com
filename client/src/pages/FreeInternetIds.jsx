@@ -120,7 +120,7 @@ const FreeInternetIds = () => {
     try {
       // S14: client-side guardrails (server re-validates; this is just UX).
       if (file.size > 5 * 1024 * 1024) {
-        setBulkMessage({ type: 'danger', text: 'ফাইলটি অনেক বড় (সর্বোচ্চ ৫ MB)।' });
+        setBulkMessage({ type: 'danger', text: 'File is too large (max 5 MB).' });
         return;
       }
       const XLSX = await loadXlsx();
@@ -130,7 +130,7 @@ const FreeInternetIds = () => {
       const sheet = workbook.Sheets[sheetName];
       const matrix = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
       if (matrix.length > 5000) {
-        setBulkMessage({ type: 'danger', text: 'অনেক বেশি row (সর্বোচ্চ ৫০০০)।' });
+        setBulkMessage({ type: 'danger', text: 'Too many rows (max 5000).' });
         return;
       }
       const headers = Array.isArray(matrix[0]) ? matrix[0] : [];
@@ -177,7 +177,7 @@ const FreeInternetIds = () => {
       <div className="free-ids-header">
         <div>
           <h2>Internet Free ID List</h2>
-          <p>Dropdown থেকে branch select করলে শুধু ওই branch-এর available ID দেখাবে।</p>
+          <p>Select a branch from the dropdown to view only that branch's available IDs.</p>
         </div>
         <div className="free-ids-header-actions">
           <select
@@ -248,7 +248,7 @@ const FreeInternetIds = () => {
             </label>
           </div>
           <small className="text-muted">
-            Template format: first row = branch names, নিচের row গুলোতে প্রতিটি branch column-এর নিচে 4-5 digit IDs দিন।
+            Template format: first row = branch names, enter 4-5 digit IDs under each branch column in the rows below.
           </small>
           {bulkMessage && <div className={`alert alert-${bulkMessage.type} mt-2 mb-0`}>{bulkMessage.text}</div>}
         </div>
@@ -260,10 +260,10 @@ const FreeInternetIds = () => {
         <div className="alert alert-warning">No free ID found right now.</div>
       )}
       {!isLoading && !isError && data.length > 0 && !viewBranchCode && (
-        <div className="alert alert-info">Branch select করুন, তারপর available IDs দেখাবে।</div>
+        <div className="alert alert-info">Select a branch to view available IDs.</div>
       )}
       {!isLoading && !isError && viewBranchCode && filteredBranches.length === 0 && (
-        <div className="alert alert-warning">এই branch-এ কোনো available ID নেই।</div>
+        <div className="alert alert-warning">No available IDs in this branch.</div>
       )}
 
       <div className="branch-grid">

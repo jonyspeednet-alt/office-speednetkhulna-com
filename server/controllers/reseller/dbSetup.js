@@ -10,6 +10,8 @@ let hasResellerOtcAppliedMonthColumn = false;
 let otcAppliedMonthColumnChecked = false;
 let hasChannelPartnerColumns = false;
 let channelPartnerColumnsChecked = false;
+let hasMaximSuffixColumn = false;
+let maximSuffixColumnChecked = false;
 
 const detectJoiningDateColumn = async () => {
   try {
@@ -86,8 +88,25 @@ const detectChannelPartnerColumns = async (force = false) => {
   }
 };
 
-const joiningDateExpr = (alias = "") => {
-  const p = alias ? `${alias}.` : "";
+const detectMaximSuffixColumn = async (force = false) => {
+  if (maximSuffixColumnChecked && !force) return;
+  try {
+    const result = await pool.query(
+      `SELECT 1
+       FROM information_schema.columns
+       WHERE table_schema = 'public' AND table_name = 'resellers' AND column_name = 'maxim_suffix'
+       LIMIT 1`,
+    );
+    hasMaximSuffixColumn = result.rows.length > 0;
+    maximSuffixColumnChecked = true;
+  } catch (err) {
+    hasMaximSuffixColumn = false;
+    maximSuffixColumnChecked = true;
+    console.warn("maxim_suffix schema detect warning:", err.message);
+  }
+};
+
+const joiningDateExpr = (alias = "") => {  const p = alias ? `${alias}.` : "";
   return hasResellerJoiningDateColumn
     ? `COALESCE(${p}joining_date::date, ${p}created_at::date)`
     : `${p}created_at::date`;
@@ -215,6 +234,7 @@ const initialize = async () => {
       if (!partnerTypeColumnChecked) await detectPartnerTypeColumn();
       if (!otcAppliedMonthColumnChecked) await detectOtcAppliedMonthColumn();
       if (!channelPartnerColumnsChecked) await detectChannelPartnerColumns();
+      if (!maximSuffixColumnChecked) await detectMaximSuffixColumn();
 
       try {
         await pool.query(
@@ -264,7 +284,11 @@ const initialize = async () => {
         await pool.query(
           `ALTER TABLE resellers ADD COLUMN IF NOT EXISTS profit_share_percentage NUMERIC(5,2) DEFAULT 0`,
         );
+        await pool.query(
+          `ALTER TABLE resellers ADD COLUMN IF NOT EXISTS maxim_suffix VARCHAR(60) DEFAULT ''`,
+        );
         await detectChannelPartnerColumns(true);
+        await detectMaximSuffixColumn(true);
       } catch (err) {
         console.warn(
           "resellers channel_partner columns init warning:",
@@ -406,10 +430,12 @@ module.exports = {
   detectPartnerTypeColumn,
   detectOtcAppliedMonthColumn,
   detectChannelPartnerColumns,
+  detectMaximSuffixColumn,
   joiningDateExpr,
   initRateChangeLogTable,
   hasResellerJoiningDateColumn: () => hasResellerJoiningDateColumn,
   hasResellerPartnerTypeColumn: () => hasResellerPartnerTypeColumn,
   hasResellerOtcAppliedMonthColumn: () => hasResellerOtcAppliedMonthColumn,
   hasChannelPartnerColumns: () => hasChannelPartnerColumns,
+  hasMaximSuffixColumn: () => hasMaximSuffixColumn,
 };

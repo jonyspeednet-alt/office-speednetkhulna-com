@@ -266,14 +266,14 @@ const PromotionLetterGenerator = () => {
       <div className="admin-sidebar-form no-print">
         <div className="text-center mb-3 py-2" style={{ background: 'linear-gradient(135deg, #78350f 0%, #451a03 100%)', borderRadius: '8px', border: '1px solid #f59e0b' }}>
           <h5 className="text-white fw-bold m-0" style={{ fontSize: '13px' }}>
-            <i className="fas fa-award me-2" style={{ color: '#fbbf24' }}></i>পদোন্নতি পত্র জেনারেটর
+            <i className="fas fa-award me-2" style={{ color: '#fbbf24' }}></i>Promotion Letter Generator
           </h5>
         </div>
         <button className="btn w-100 fw-bold mb-2 shadow-sm" style={{ background: '#f59e0b', color: '#1c1917' }} onClick={() => window.print()}>
-          <i className="fas fa-print me-2"></i>প্রিন্ট / PDF সেভ করুন
+          <i className="fas fa-print me-2"></i>Print / Save as PDF
         </button>
         <button className="btn btn-outline-light w-100 fw-bold mb-3 shadow-sm" onClick={handleReset} style={{ fontSize: '12px' }}>
-          <i className="fas fa-undo me-2"></i>রিসেট
+          <i className="fas fa-undo me-2"></i>Reset
         </button>
         <div className="sec">
           <div className="sec-title">Promotion Letter</div>

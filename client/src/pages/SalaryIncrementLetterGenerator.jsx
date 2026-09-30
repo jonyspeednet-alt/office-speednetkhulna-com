@@ -111,50 +111,50 @@ const SalaryIncrementLetterGenerator = () => {
       <div className="admin-sidebar-form no-print">
         <div className="text-center mb-3 py-2" style={{ background: 'linear-gradient(135deg, #14532d 0%, #052e16 100%)', borderRadius: '8px', border: '1px solid #16a34a' }}>
           <h5 className="text-white fw-bold m-0" style={{ fontSize: '13px' }}>
-            <i className="fas fa-chart-line me-2" style={{ color: '#4ade80' }}></i>বেতন বৃদ্ধি পত্র
+            <i className="fas fa-chart-line me-2" style={{ color: '#4ade80' }}></i>Salary Increment Letter
           </h5>
         </div>
         <button className="btn w-100 fw-bold mb-2 shadow-sm" style={{ background: '#16a34a', color: '#fff' }} onClick={() => window.print()}>
-          <i className="fas fa-print me-2"></i>প্রিন্ট / PDF সেভ করুন
+          <i className="fas fa-print me-2"></i>Print / Save as PDF
         </button>
         <button className="btn btn-outline-light w-100 fw-bold mb-3 shadow-sm" onClick={handleReset} style={{ fontSize: '12px' }}>
-          <i className="fas fa-undo me-2"></i>রিসেট
+          <i className="fas fa-undo me-2"></i>Reset
         </button>
         <div className="sec">
-          <div className="sec-title">কর্মীর তথ্য</div>
+          <div className="sec-title">Employee Info</div>
           <div className="sec-body">
-            <label>রেফারেন্স নং</label>
+            <label>Reference No</label>
             <input name="refNo" value={formData.refNo} onChange={handleChange} />
-            <label>তারিখ</label>
+            <label>Date</label>
             <input name="date" value={formData.date} onChange={handleChange} />
-            <label>কর্মচারীর নাম</label>
+            <label>Employee Name</label>
             <input name="employeeName" value={formData.employeeName} onChange={handleChange} />
-            <label>পদবী</label>
+            <label>Designation</label>
             <input name="designation" value={formData.designation} onChange={handleChange} />
-            <label>বিভাগ</label>
+            <label>Department</label>
             <input name="department" value={formData.department} onChange={handleChange} />
-            <label>কর্মী আইডি</label>
+            <label>Employee ID</label>
             <input name="employeeId" value={formData.employeeId} onChange={handleChange} placeholder="SN-1004" />
-            <label>রিপোর্টিং ম্যানেজার</label>
+            <label>Reporting Manager</label>
             <input name="reportingManager" value={formData.reportingManager} onChange={handleChange} />
-            <label>কার্যকর তারিখ</label>
+            <label>Effective Date</label>
             <input name="effectiveDate" value={formData.effectiveDate} onChange={handleChange} />
           </div>
         </div>
         <div className="sec">
-          <div className="sec-title">বেতন তথ্য</div>
+          <div className="sec-title">Salary Info</div>
           <div className="sec-body">
-            <label>পূর্ববর্তী মূল বেতন</label>
-            <input name="basicSalaryPrev" value={formData.basicSalaryPrev} onChange={handleChange} placeholder="৮,০০০/-" />
-            <label>নতুন মূল বেতন</label>
-            <input name="basicSalaryNew" value={formData.basicSalaryNew} onChange={handleChange} placeholder="১০,০০০/-" />
-            <label>পূর্ববর্তী গ্রস বেতন</label>
-            <input name="grossPrev" value={formData.grossPrev} onChange={handleChange} placeholder="১২,০০০/-" />
-            <label>নতুন গ্রস বেতন</label>
-            <input name="grossNew" value={formData.grossNew} onChange={handleChange} placeholder="১৫,০০০/-" />
-            <label>স্বাক্ষরকারীর নাম</label>
+            <label>Previous Basic Salary</label>
+            <input name="basicSalaryPrev" value={formData.basicSalaryPrev} onChange={handleChange} placeholder="8,000/-" />
+            <label>New Basic Salary</label>
+            <input name="basicSalaryNew" value={formData.basicSalaryNew} onChange={handleChange} placeholder="10,000/-" />
+            <label>Previous Gross Salary</label>
+            <input name="grossPrev" value={formData.grossPrev} onChange={handleChange} placeholder="12,000/-" />
+            <label>New Gross Salary</label>
+            <input name="grossNew" value={formData.grossNew} onChange={handleChange} placeholder="15,000/-" />
+            <label>Signer Name</label>
             <input name="signerName" value={formData.signerName} onChange={handleChange} />
-            <label>স্বাক্ষরকারীর পদবী</label>
+            <label>Signer Designation</label>
             <input name="signerDesignation" value={formData.signerDesignation} onChange={handleChange} />
           </div>
         </div>

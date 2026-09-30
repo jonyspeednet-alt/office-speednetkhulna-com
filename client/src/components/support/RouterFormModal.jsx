@@ -10,21 +10,21 @@ const mapTestErrorBn = (err) => {
   const retryAfter = rawData?.retry_after_seconds ?? err?.response?.data?.retry_after_seconds;
   const retrySuffix = retryAfter ? ` (retry after ~${retryAfter}s)` : '';
   if (code === 'AUTH') {
-    return `username/password ভুল${retrySuffix}`;
+    return `Invalid username/password${retrySuffix}`;
   }
   if (code === 'TIMEOUT') {
-    return `রাউটারে পৌঁছাতে সময় শেষ হয়েছে (timeout দেখুন)${retrySuffix}`;
+    return `Timed out reaching the router (check timeout)${retrySuffix}`;
   }
   if (code === 'UNREACHABLE') {
-    return `রাউটারে পৌঁছানো যাচ্ছে না (IP/port/firewall দেখুন)${retrySuffix}`;
+    return `Cannot reach the router (check IP/port/firewall)${retrySuffix}`;
   }
   if (code === 'UNKNOWN') {
-    return `${rawData?.message || err?.response?.data?.message || 'টেস্ট ব্যর্থ হয়েছে'}${retrySuffix}`;
+    return `${rawData?.message || err?.response?.data?.message || 'Test failed'}${retrySuffix}`;
   }
   const status = err?.response?.status;
   const msg = String(err?.response?.data?.message || rawData?.message || err?.message || '').toLowerCase();
   if (status === 401 || msg.includes('401') || msg.includes('unauthorized') || msg.includes('invalid user') || msg.includes('wrong')) {
-    return `username/password ভুল${retrySuffix}`;
+    return `Invalid username/password${retrySuffix}`;
   }
   if (
     err?.code === 'ECONNABORTED' ||
@@ -35,9 +35,9 @@ const mapTestErrorBn = (err) => {
     msg.includes('network') ||
     status === 503
   ) {
-    return `রাউটারে পৌঁছানো যাচ্ছে না (IP/port/firewall দেখুন)${retrySuffix}`;
+    return `Cannot reach the router (check IP/port/firewall)${retrySuffix}`;
   }
-  return `${err?.response?.data?.message || rawData?.message || 'টেস্ট ব্যর্থ হয়েছে'}${retrySuffix}`;
+  return `${err?.response?.data?.message || rawData?.message || 'Test failed'}${retrySuffix}`;
 };
 
 const RouterFormModal = ({ show, onHide, isEdit, initialData = {}, onSubmit, submitting }) => {
@@ -89,29 +89,29 @@ const RouterFormModal = ({ show, onHide, isEdit, initialData = {}, onSubmit, sub
 
   const isRest = formData.protocol === 'rest';
   const errors = {};
-  if (!String(formData.id || '').trim()) errors.id = 'ID দিন (যেমন: main-router)';
-  if (!String(formData.label || '').trim()) errors.label = 'নাম দিন';
-  if (!String(formData.username || '').trim()) errors.username = 'Username দিন';
-  if (!isEdit && !String(formData.password || '').trim()) errors.password = 'Password দিন';
+  if (!String(formData.id || '').trim()) errors.id = 'Enter ID (e.g. main-router)';
+  if (!String(formData.label || '').trim()) errors.label = 'Enter name';
+  if (!String(formData.username || '').trim()) errors.username = 'Enter username';
+  if (!isEdit && !String(formData.password || '').trim()) errors['password'] = 'Enter password';
   if (isRest) {
     // REST: base_url required (valid URL), host/port hidden + sent empty
     const bu = String(formData.base_url || '').trim();
     if (!bu) {
-      errors.base_url = 'Base URL দিন (যেমন: https://192.168.1.1/rest)';
+      errors.base_url = 'Enter Base URL (e.g. https://192.168.1.1/rest)';
     } else {
       try {
         const u = new URL(bu);
-        if (!['http:', 'https:'].includes(u.protocol)) errors.base_url = 'Base URL http:// বা https:// দিয়ে শুরু হতে হবে';
-        else if (bu.length > 500) errors.base_url = 'Base URL ৫০০ অক্ষরের মধ্যে হতে হবে';
+        if (!['http:', 'https:'].includes(u.protocol)) errors.base_url = 'Base URL must start with http:// or https://';
+        else if (bu.length > 500) errors.base_url = 'Base URL must be within 500 characters';
       } catch {
-        errors.base_url = 'সঠিক Base URL দিন (যেমন: https://192.168.1.1/rest)';
+        errors.base_url = 'Enter a valid Base URL (e.g. https://192.168.1.1/rest)';
       }
     }
   } else {
     // API: host required, base_url hidden + sent empty
-    if (!String(formData.host || '').trim()) errors.host = 'Host/IP দিন';
+    if (!String(formData.host || '').trim()) errors.host = 'Enter Host/IP';
     const portNum = Number(formData.port);
-    if (!portNum || portNum < 1 || portNum > 65535) errors.port = 'সঠিক port দিন (1-65535)';
+    if (!portNum || portNum < 1 || portNum > 65535) errors.port = 'Enter a valid port (1-65535)';
   }
 
   const handleSubmit = (e) => {
@@ -150,7 +150,7 @@ const RouterFormModal = ({ show, onHide, isEdit, initialData = {}, onSubmit, sub
       const res = await testMikrotikRouter(initialData.id);
       setTestResult({
         ok: true,
-        text: `সফল (${res?.records_seen ?? 0} records, ${res?.latency_ms ?? '?'}ms)`,
+        text: `Success (${res?.records_seen ?? 0} records, ${res?.latency_ms ?? '?'}ms)`,
       });
     } catch (err) {
       setTestResult({ ok: false, text: mapTestErrorBn(err) });
@@ -162,7 +162,7 @@ const RouterFormModal = ({ show, onHide, isEdit, initialData = {}, onSubmit, sub
   return (
     <Modal show={show} onHide={onHide} centered size="lg" scrollable>
       <Modal.Header closeButton className="border-0 px-3 px-md-4 pt-4">
-        <Modal.Title className="fw-bold">{isEdit ? 'রাউটার আপডেট' : 'নতুন রাউটার'}</Modal.Title>
+        <Modal.Title className="fw-bold">{isEdit ? 'Update Router' : 'New Router'}</Modal.Title>
       </Modal.Header>
       <Modal.Body className="px-3 px-md-4">
         <form onSubmit={handleSubmit}>
@@ -177,10 +177,10 @@ const RouterFormModal = ({ show, onHide, isEdit, initialData = {}, onSubmit, sub
               placeholder="main-router"
             />
             {submitted && errors.id && <div className="invalid-feedback">{errors.id}</div>}
-            {isEdit && <div className="form-text">ID বদলালে customer ও sync history নতুন ID-তে চলে যাবে।</div>}
+            {isEdit && <div className="form-text">Changing the ID will move customers and sync history to the new ID.</div>}
           </div>
           <div className="mb-3">
-            <label htmlFor="rm-label" className="form-label small fw-bold text-muted ui-required">নাম (Label)</label>
+            <label htmlFor="rm-label" className="form-label small fw-bold text-muted ui-required">Name (Label)</label>
             <input
               id="rm-label"
               type="text"
@@ -215,7 +215,7 @@ const RouterFormModal = ({ show, onHide, isEdit, initialData = {}, onSubmit, sub
                 onChange={(e) => { setPortEdited(true); setFormData({ ...formData, port: e.target.value }); }}
               />
               {submitted && errors.port && <div className="invalid-feedback">{errors.port}</div>}
-              {isRest && <div className="form-text">REST-এ port লাগে না (base_url ব্যবহার হয়)।</div>}
+              {isRest && <div className="form-text">REST needs no port (base_url is used).</div>}
             </div>
           </div>
           {!isRest && (
@@ -275,7 +275,7 @@ const RouterFormModal = ({ show, onHide, isEdit, initialData = {}, onSubmit, sub
                 </button>
               </div>
               {submitted && errors.password && <div className="invalid-feedback d-block">{errors.password}</div>}
-              {isEdit && <div className="form-text">খালি রাখলে password অপরিবর্তিত থাকবে।</div>}
+              {isEdit && <div className="form-text">Leave empty to keep the password unchanged.</div>}
             </div>
           </div>
           <div className="form-check form-switch mb-3">
@@ -295,13 +295,13 @@ const RouterFormModal = ({ show, onHide, isEdit, initialData = {}, onSubmit, sub
               className="rounded-pill"
               type="button"
               disabled={!isEdit || testing}
-              title={!isEdit ? 'Test শুধু edit-mode-এ (save করা রাউটারে) করা যাবে' : 'Test Connection'}
+              title={!isEdit ? 'Test is only available in edit mode (on a saved router)' : 'Test Connection'}
               onClick={handleTest}
             >
               {testing && <span className="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>}
               <i className="fas fa-plug me-2"></i>Test Connection
             </Button>
-            {!isEdit && <span className="text-muted small">Test শুধু edit-mode-এ করা যাবে — আগে save করুন।</span>}
+            {!isEdit && <span className="text-muted small">Test is only available in edit mode — save first.</span>}
           </div>
           {testResult && (
             <div className={`alert ${testResult.ok ? 'alert-success' : 'alert-danger'} py-2 small`} role="alert">
@@ -310,10 +310,10 @@ const RouterFormModal = ({ show, onHide, isEdit, initialData = {}, onSubmit, sub
           )}
 
           <div className="text-end pb-2">
-            <Button variant="light" className="rounded-pill me-2" onClick={onHide}>বন্ধ করুন</Button>
+            <Button variant="light" className="rounded-pill me-2" onClick={onHide}>Close</Button>
             <Button type="submit" variant="primary" className="rounded-pill px-4" disabled={submitting}>
               {submitting && <span className="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>}
-              {isEdit ? 'আপডেট' : 'সেভ'}
+              {isEdit ? 'Update' : 'Save'}
             </Button>
           </div>
         </form>

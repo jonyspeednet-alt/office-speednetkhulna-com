@@ -110,64 +110,64 @@ const DeviceHandoverForm = () => {
       <div className="admin-sidebar-form no-print">
         <div className="text-center mb-3 py-2" style={{ background: 'linear-gradient(135deg, #164e63 0%, #083344 100%)', borderRadius: '8px', border: '1px solid #0891b2' }}>
           <h5 className="text-white fw-bold m-0" style={{ fontSize: '13px' }}>
-            <i className="fas fa-tablet-alt me-2" style={{ color: '#22d3ee' }}></i>ডিভাইস হস্তান্তর ফর্ম
+            <i className="fas fa-tablet-alt me-2" style={{ color: '#22d3ee' }}></i>Device Handover Form
           </h5>
         </div>
         <button className="btn w-100 fw-bold mb-2 shadow-sm" style={{ background: '#0891b2', color: '#fff' }} onClick={() => window.print()}>
-          <i className="fas fa-print me-2"></i>প্রিন্ট / PDF সেভ করুন
+          <i className="fas fa-print me-2"></i>Print / Save as PDF
         </button>
         <button className="btn btn-outline-light w-100 fw-bold mb-3 shadow-sm" onClick={handleReset} style={{ fontSize: '12px' }}>
-          <i className="fas fa-undo me-2"></i>রিসেট
+          <i className="fas fa-undo me-2"></i>Reset
         </button>
         <div className="sec">
-          <div className="sec-title">কর্মীর তথ্য</div>
+          <div className="sec-title">Employee Info</div>
           <div className="sec-body">
-            <label>কর্মচারীর নাম</label>
+            <label>Employee Name</label>
             <input name="employeeName" value={formData.employeeName} onChange={handleChange} />
-            <label>কর্মী আইডি</label>
+            <label>Employee ID</label>
             <input name="employeeId" value={formData.employeeId} onChange={handleChange} placeholder="SN-1004" />
-            <label>পদবী</label>
+            <label>Designation</label>
             <input name="designation" value={formData.designation} onChange={handleChange} />
-            <label>তারিখ</label>
+            <label>Date</label>
             <input name="date" value={formData.date} onChange={handleChange} />
           </div>
         </div>
         <div className="sec">
-          <div className="sec-title">ডিভাইসের তথ্য</div>
+          <div className="sec-title">Device Info</div>
           <div className="sec-body">
-            <label>ডিভাইসের ধরন</label>
+            <label>Device Type</label>
             <select name="deviceType" value={formData.deviceType} onChange={handleChange}>
-              <option value="mobile">মোবাইল ফোন</option>
-              <option value="laptop">ল্যাপটপ / কম্পিউটার</option>
-              <option value="router">রাউটার / নেটওয়ার্ক ডিভাইস</option>
-              <option value="tablet">ট্যাবলেট</option>
+              <option value="mobile">Mobile Phone</option>
+              <option value="laptop">Laptop / Computer</option>
+              <option value="router">Router / Network Device</option>
+              <option value="tablet">Tablet</option>
             </select>
-            <label>মডেল</label>
+            <label>Model</label>
             <input name="model" value={formData.model} onChange={handleChange} placeholder="e.g. Samsung Galaxy A54" />
-            <label>সিরিয়াল / IMEI নম্বর</label>
+            <label>Serial / IMEI Number</label>
             <input name="serialNumber" value={formData.serialNumber} onChange={handleChange} />
-            <label>ডিভাইসের অবস্থা</label>
+            <label>Device Condition</label>
             <select name="condition" value={formData.condition} onChange={handleChange}>
               <option value="ভালো (Good)">ভালো (Good)</option>
               <option value="গড় (Average)">গড় (Average)</option>
               <option value="মেরামত প্রয়োজন">মেরামত প্রয়োজন</option>
             </select>
-            <label>এক্সেসরিজ</label>
+            <label>Accessories</label>
             {accessoryList.map((item) => (
               <div key={item.key} style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px', fontSize: '12px', color: '#e0e8f5' }}>
                 <input type="checkbox" name={`accessory_${item.key}`} checked={Boolean(formData.accessories[item.key])} onChange={handleChange} style={{ width: '14px', height: '14px', margin: 0 }} />
                 <span>{item.label}</span>
               </div>
             ))}
-            <input name="accessory_others" value={formData.accessories.others} onChange={handleChange} placeholder="অন্যান্য এক্সেসরিজ" />
+            <input name="accessory_others" value={formData.accessories.others} onChange={handleChange} placeholder="Other accessories" />
           </div>
         </div>
         <div className="sec">
-          <div className="sec-title">অনুমোদনকারী</div>
+          <div className="sec-title">Authorizer</div>
           <div className="sec-body">
-            <label>অনুমোদনকারীর নাম</label>
+            <label>Authorizer Name</label>
             <input name="signerName" value={formData.signerName} onChange={handleChange} />
-            <label>পদবী</label>
+            <label>Designation</label>
             <input name="signerDesignation" value={formData.signerDesignation} onChange={handleChange} />
           </div>
         </div>

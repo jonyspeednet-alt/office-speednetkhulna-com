@@ -109,45 +109,45 @@ const DepartmentChangeGenerator = () => {
       <div className="admin-sidebar-form no-print">
         <div className="text-center mb-3 py-2" style={{ background: 'linear-gradient(135deg, #312e81 0%, #1e1b4b 100%)', borderRadius: '8px', border: '1px solid #6366f1' }}>
           <h5 className="text-white fw-bold m-0" style={{ fontSize: '13px' }}>
-            <i className="fas fa-exchange-alt me-2" style={{ color: '#a5b4fc' }}></i>বিভাগ পরিবর্তন পত্র
+            <i className="fas fa-exchange-alt me-2" style={{ color: '#a5b4fc' }}></i>Department Change Letter
           </h5>
         </div>
         <button className="btn w-100 fw-bold mb-2 shadow-sm" style={{ background: '#6366f1', color: '#fff' }} onClick={() => window.print()}>
-          <i className="fas fa-print me-2"></i>প্রিন্ট / PDF সেভ করুন
+          <i className="fas fa-print me-2"></i>Print / Save as PDF
         </button>
         <button className="btn btn-outline-light w-100 fw-bold mb-3 shadow-sm" onClick={handleReset} style={{ fontSize: '12px' }}>
-          <i className="fas fa-undo me-2"></i>রিসেট
+          <i className="fas fa-undo me-2"></i>Reset
         </button>
         <div className="sec">
-          <div className="sec-title">পত্রের তথ্য</div>
+          <div className="sec-title">Letter Info</div>
           <div className="sec-body">
-            <label>রেফারেন্স নং</label>
+            <label>Reference No</label>
             <input name="refNo" value={formData.refNo} onChange={handleChange} />
-            <label>তারিখ</label>
+            <label>Date</label>
             <input name="date" value={formData.date} onChange={handleChange} />
-            <label>কর্মচারীর নাম</label>
+            <label>Employee Name</label>
             <input name="employeeName" value={formData.employeeName} onChange={handleChange} />
-            <label>কর্মী আইডি</label>
+            <label>Employee ID</label>
             <input name="employeeId" value={formData.employeeId} onChange={handleChange} placeholder="SN-1004" />
-            <label>বর্তমান পদবী</label>
+            <label>Current Designation</label>
             <input name="currentDesignation" value={formData.currentDesignation} onChange={handleChange} />
-            <label>বর্তমান বিভাগ</label>
+            <label>Current Department</label>
             <input name="currentDepartment" value={formData.currentDepartment} onChange={handleChange} />
-            <label>নতুন বিভাগ</label>
+            <label>New Department</label>
             <input name="newDepartment" value={formData.newDepartment} onChange={handleChange} />
-            <label>নতুন পদবী</label>
+            <label>New Designation</label>
             <input name="newDesignation" value={formData.newDesignation} onChange={handleChange} />
-            <label>কার্যকর তারিখ</label>
+            <label>Effective Date</label>
             <input name="effectiveDate" value={formData.effectiveDate} onChange={handleChange} placeholder="DD/MM/YYYY" />
-            <label>নতুন বিভাগীয় ম্যানেজার পদবী</label>
+            <label>New Department Manager Title</label>
             <input name="reportingManagerTitle" value={formData.reportingManagerTitle} onChange={handleChange} />
-            <label>হ্যান্ডওভার শেষের তারিখ</label>
+            <label>Handover Completion Date</label>
             <input name="handoverDate" value={formData.handoverDate} onChange={handleChange} placeholder="DD/MM/YYYY" />
-            <label>বেতন নীতি</label>
+            <label>Salary Policy</label>
             <textarea name="salaryPolicy" value={formData.salaryPolicy} onChange={handleChange} rows={3} />
-            <label>স্বাক্ষরকারীর নাম</label>
+            <label>Signer Name</label>
             <input name="signerName" value={formData.signerName} onChange={handleChange} />
-            <label>স্বাক্ষরকারীর পদবী</label>
+            <label>Signer Designation</label>
             <input name="signerDesignation" value={formData.signerDesignation} onChange={handleChange} />
           </div>
         </div>

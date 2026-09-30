@@ -18,6 +18,7 @@ router.use('/admin/menus', require('./menuRoutes'));
 
 // ── People ──────────────────────────────────────────────────
 router.use('/employees', require('./employeeRoutes'));
+router.use('/employee-of-the-month', require('./employeeOfTheMonthRoutes'));
 router.use('/profile', require('./profileRoutes'));
 router.use('/roles', require('./roleRoutes'));
 router.use('/permissions', require('./permissionRoutes'));

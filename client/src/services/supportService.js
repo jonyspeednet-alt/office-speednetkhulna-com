@@ -47,5 +47,10 @@ export const sendSmsPortal = async (data) => unwrap(await apiClient.post('/api/s
 export const getTicketLiveStatus = async (ticketId) =>
   unwrap(await apiClient.get(`/api/support/tickets/${ticketId}/live-status`, { timeout: 12000 }));
 export const getTicket = async (id) => unwrap(await apiClient.get(`/api/support/tickets/${id}`));
+export const getMyTicketSummary = async () => unwrap(await apiClient.get('/api/support/tickets/my-summary'));
+export const submitWorkReport = async (id, formData) =>
+  unwrap(await apiClient.post(`/api/support/tickets/${id}/reports`, formData));
+export const reviewWorkReport = async (id, reportId, data) =>
+  unwrap(await apiClient.patch(`/api/support/tickets/${id}/reports/${reportId}`, data));
 export const getSmsLogs = async (params = {}) => unwrap(await apiClient.get('/api/support/sms-logs', { params }));
 

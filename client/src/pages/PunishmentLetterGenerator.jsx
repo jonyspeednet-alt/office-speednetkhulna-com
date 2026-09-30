@@ -90,33 +90,33 @@ const PunishmentLetterGenerator = () => {
       <div className="admin-sidebar-form no-print">
         <div className="text-center mb-3 py-2" style={{ background: 'linear-gradient(135deg, #7f1d1d 0%, #450a0a 100%)', borderRadius: '8px', border: '1px solid #dc2626' }}>
           <h5 className="text-white fw-bold m-0" style={{ fontSize: '13px' }}>
-            <i className="fas fa-gavel text-danger me-2"></i>শৃঙ্খলামূলক নোটিশ জেনারেটর
+            <i className="fas fa-gavel text-danger me-2"></i>Disciplinary Notice Generator
           </h5>
         </div>
         <button className="btn btn-danger w-100 fw-bold mb-2 shadow-sm" onClick={() => window.print()}>
-          <i className="fas fa-print me-2"></i>প্রিন্ট / PDF সেভ করুন
+          <i className="fas fa-print me-2"></i>Print / Save as PDF
         </button>
         <button className="btn btn-outline-light w-100 fw-bold mb-3 shadow-sm" onClick={handleReset} style={{ fontSize: '12px' }}>
-          <i className="fas fa-undo me-2"></i>রিসেট
+          <i className="fas fa-undo me-2"></i>Reset
         </button>
         <div className="sec">
-          <div className="sec-title">পত্রের তথ্য</div>
+          <div className="sec-title">Letter Info</div>
           <div className="sec-body">
-            <label>রেফারেন্স নং</label>
+            <label>Reference No</label>
             <input name="refNo" value={formData.refNo} onChange={handleChange} />
-            <label>তারিখ</label>
+            <label>Date</label>
             <input name="issueDate" value={formData.issueDate} onChange={handleChange} />
-            <label>কর্মচারীর নাম</label>
+            <label>Employee Name</label>
             <input name="employeeName" value={formData.employeeName} onChange={handleChange} />
-            <label>পদবী</label>
+            <label>Designation</label>
             <input name="designation" value={formData.designation} onChange={handleChange} />
-            <label>ঘটনার বিবরণ / Incident Details</label>
-            <textarea name="incidentSummary" value={formData.incidentSummary} onChange={handleChange} rows={5} placeholder="বিস্তারিত বর্ণনা করুন..." />
-            <label>শাস্তির ধরন / Punishment Type</label>
+            <label>Incident Details</label>
+            <textarea name="incidentSummary" value={formData.incidentSummary} onChange={handleChange} rows={5} placeholder="Describe the incident in detail..." />
+            <label>Punishment Type</label>
             <textarea name="punishmentType" value={formData.punishmentType} onChange={handleChange} rows={4} />
-            <label>স্বাক্ষরকারীর নাম</label>
+            <label>Signer Name</label>
             <input name="signerName" value={formData.signerName} onChange={handleChange} />
-            <label>স্বাক্ষরকারীর পদবী</label>
+            <label>Signer Designation</label>
             <input name="signerDesignation" value={formData.signerDesignation} onChange={handleChange} />
           </div>
         </div>

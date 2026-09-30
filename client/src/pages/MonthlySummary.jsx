@@ -10,7 +10,7 @@ const money = (value) => Number(value || 0).toLocaleString('en-US', {
   maximumFractionDigits: 2
 });
 
-const moneyTk = (value) => `${money(value)} টাকা`;
+const moneyTk = (value) => `${money(value)} Tk`;
 const PARTNER_TABS = {
   distribution_partner: 'Distribution Partner',
   channel_partner: 'Channel Partner',
@@ -79,7 +79,7 @@ const MonthlySummary = () => {
     } catch (err) {
       setRows([]);
       setTotals({ projected: 0, paid: 0, discount: 0, due: 0 });
-      setError(err?.response?.data?.message || err?.message || 'ডাটা লোড করতে সমস্যা হয়েছে');
+      setError(err?.response?.data?.message || err?.message || 'Failed to load data');
     } finally {
       setLoading(false);
     }
@@ -137,9 +137,9 @@ const MonthlySummary = () => {
           ? { ...item, next_pay_date: value || null }
           : item
       )));
-      notify.success('তারিখ আপডেট সফল হয়েছে');
+      notify.success('Date updated successfully');
     } catch {
-      notify.error('তারিখ আপডেট করতে সমস্যা হয়েছে');
+      notify.error('Failed to update date');
     }
   };
 
@@ -178,7 +178,7 @@ const MonthlySummary = () => {
       link.click();
     } catch (err) {
       console.error('[MonthlySummary] snapshot failed', err);
-      notify.error('Snapshot নিতে সমস্যা হয়েছে');
+      notify.error('Failed to capture snapshot');
     } finally {
       setSnapshotLoading(false);
     }
@@ -191,11 +191,11 @@ const MonthlySummary = () => {
           <div className="header-brand">
             <h3 className="summary-title">
               <i className="fas fa-chart-line title-icon" />
-              মাসিক বিলিং সামারি
+              Monthly Billing Summary
             </h3>
             <p className="summary-subtitle">
               <span className="partner-badge">{PARTNER_TABS[activePartnerType]}</span>
-              বিল, বকেয়া ও সমন্বয় রিপোর্ট
+              Bills, dues & adjustment report
             </p>
           </div>
 
@@ -216,7 +216,7 @@ const MonthlySummary = () => {
               <div className="month-display">
                 <i className="far fa-calendar-alt me-2 text-primary" />
                 <span className="month-text">
-                  {new Date(month + '-01').toLocaleString('bn-BD', { month: 'long', year: 'numeric' })}
+                  {new Date(month + '-01').toLocaleString('en-GB', { month: 'long', year: 'numeric' })}
                 </span>
                 <input
                   type="month"
@@ -244,7 +244,7 @@ const MonthlySummary = () => {
               <input
                 type="text"
                 className="form-control"
-                placeholder="রিসেলার খুঁজুন..."
+                placeholder="Search resellers..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -300,18 +300,18 @@ const MonthlySummary = () => {
 
         <div className="summary-table-wrap" ref={tableWrapRef}>
           {error && <div className="alert alert-danger py-2 mb-2">{error}</div>}
-          {loading && <div className="summary-loading">ডাটা লোড হচ্ছে...</div>}
+          {loading && <div className="summary-loading">Loading data...</div>}
 
           <div className="table-responsive">
             <table className="table table-hover summary-table mb-0" id="summaryTable">
               <thead>
                 <tr>
-                  <th className="text-start">রিসেলার</th>
+                  <th className="text-start">Reseller</th>
                   <th className="text-end">Projected Bill</th>
                   <th className="text-end">Previous Due</th>
                   <th className="text-end">Total Bill (Due)</th>
                   <th className="text-end text-success">Total Paid</th>
-                  <th className="text-end text-info">সমন্বয় (Discount)</th>
+                  <th className="text-end text-info">Adjustment (Discount)</th>
                   <th className="text-end text-danger">New Due</th>
                   <th className="text-center summary-next-pay-col">Next Pay Date</th>
                 </tr>
@@ -367,7 +367,7 @@ const MonthlySummary = () => {
 
               <tfoot>
                 <tr className="fw-bold">
-                  <td className="text-end">সর্বমোট (Total):</td>
+                  <td className="text-end">Total:</td>
                   <td className="text-end">{money(totals.projected)}</td>
                   <td className="text-end">-</td>
                   <td className="text-end">-</td>

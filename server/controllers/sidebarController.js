@@ -56,7 +56,7 @@ const getSidebarData = async (req, res) => {
       return res.json({
         role: role_name || 'Super Admin',
         menuData: {
-          'HR & Leave': [
+          'Leave Management': [
             { id: 1003, menu_name: 'Apply Leave', link: '/apply-leave', icon: 'fa-paper-plane', children: [] },
             { id: 1004, menu_name: 'Manage Leaves', link: '/manage-leaves', icon: 'fa-calendar-check', children: [] },
             { id: 1005, menu_name: 'Entitlements', link: '/manage-entitlements', icon: 'fa-layer-group', children: [] },
@@ -99,19 +99,27 @@ const getSidebarData = async (req, res) => {
 
       if (isSuperAdmin || (permissions && permissions['all_access'])) return true;
       if (ALWAYS_VISIBLE_LINKS.has(normalizedLink)) return true;
-      // MikroTik Routers is a standalone module with its own permission,
-      // separate from Support Tickets. Allow either router-manage or
-      // mikrotik-sync (mirrors SupportRouters.jsx canView).
+      // MikroTik Routers is strictly gated: only roles explicitly granted
+      // router-manage (or super admin / all_access via resolvePermission)
+      // see it. mikrotik-sync alone only permits the sync API, never the
+      // routers UI — e.g. Noc Executive must not see /support/routers.
       if (normalizedLink === '/support/routers') {
-        return resolvePermission(req.user, 'support.router.manage')
-          || resolvePermission(req.user, 'support.mikrotik.sync');
+        return resolvePermission(req.user, 'support.router.manage');
       }
       if (!menu.permission_column) return true;
-      return permissions && permissions[menu.permission_column];
+      return resolvePermission(req.user, menu.permission_column);
     });
 
+    // HR Documents hub is NOT public: only users with at least one HR-doc
+    // permission (or all_access / super admin) get the landing menu.
+    // Everyone else (e.g. Noc Executive) no longer sees /hr-documents.
+    const canAccessHrDocuments = isSuperAdmin
+      || resolvePermission(req.user, 'appointment_letters.generate')
+      || resolvePermission(req.user, 'termination_letters.generate')
+      || resolvePermission(req.user, 'employees.create_edit')
+      || resolvePermission(req.user, 'users.manage');
     const hasHrDocumentsLandingMenu = visibleMenus.some((m) => normalizeMenuLink(m.link) === HR_DOCUMENTS_LANDING_PATH);
-    if (!hasHrDocumentsLandingMenu) {
+    if (canAccessHrDocuments && !hasHrDocumentsLandingMenu) {
       visibleMenus.unshift({
         id: 99999,
         menu_name: 'HR Documents',
@@ -198,6 +206,10 @@ const getSidebarData = async (req, res) => {
       });
     }
 
+    // Re-apply DB sort_order after unshift/push injections above so the
+    // final nesting follows sort_order (injected entries keep their values).
+    visibleMenus.sort((a, b) => (a.sort_order ?? 9999) - (b.sort_order ?? 9999));
+
     // 4. Structure Data
     const groupedMenus = {};
     const subMenusMap = {};
@@ -233,6 +245,35 @@ const getSidebarData = async (req, res) => {
         groupedMenus[category].push({
           ...menu,
           children
+        });
+      }
+    });
+
+    // Orphan children: a child can survive the RBAC filter while its parent
+    // is filtered out. Keep such children reachable under a synthetic
+    // top-level 'General' parent grouped by the child's own category, so the
+    // response shape {role, menuData:{category:[items]}} is unchanged for
+    // normal cases (no orphans => no synthetic entries).
+    const visibleIds = new Set(visibleMenus.map((m) => String(m.id)));
+    Object.entries(subMenusMap).forEach(([parentId, orphanChildren]) => {
+      if (!visibleIds.has(String(parentId))) {
+        const byCategory = {};
+        orphanChildren.forEach((child) => {
+          const cat = child.category || 'General';
+          if (!byCategory[cat]) byCategory[cat] = [];
+          byCategory[cat].push(child);
+        });
+        Object.entries(byCategory).forEach(([cat, items]) => {
+          if (!groupedMenus[cat]) {
+            groupedMenus[cat] = [];
+          }
+          groupedMenus[cat].push({
+            id: `orphan-${parentId}`,
+            menu_name: 'General',
+            category: cat,
+            link: null,
+            children: items,
+          });
         });
       }
     });

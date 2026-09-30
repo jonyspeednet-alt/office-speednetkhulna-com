@@ -6,6 +6,7 @@ import Swal from 'sweetalert2';
 import ImageWithFallback from '../components/ImageWithFallback';
 import EmployeeQRModal from '../components/EmployeeQRModal';
 import { getEmployees, getDepartments, getNextEmployeeId, addEmployee, toggleEmployeeStatus } from '../services/employeeService';
+import { getRoles } from '../services/roleService';
 import { getSidebarMenus } from '../services/sidebarService';
 import apiClient from '../config/axiosConfig';
 import { t } from '../i18n';
@@ -82,9 +83,48 @@ const Employees = () => {
     serverUser.all_access || serverPerms.all_access ||
     serverPerms[key] || serverUser[key]
   );
-  const allAccess = hasServerPerm('all_access');
+  const allAccess = hasServerPerm('all_access') || hasServerPerm('system.all_access');
+  const canAssignAdmin = allAccess;
+  // Dynamic role list (roles table) — so custom roles created in
+  // Manage Permissions (e.g. "Noc Executive") also appear in Add/Edit forms.
+  // Legacy free-text roles (Manager/HR) keep working even with role_id=NULL.
+  const [availableRoles, setAvailableRoles] = useState([]);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const list = await getRoles();
+        if (!cancelled && Array.isArray(list)) setAvailableRoles(list);
+      } catch { /* non-blocking: fallback options below */ }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+  const roleOptions = useMemo(() => {
+    const isPrivileged = (n) => ['admin', 'super admin', 'superadmin'].includes(String(n || '').trim().toLowerCase());
+    const names = availableRoles.length > 0
+      ? availableRoles.map((r) => r.name).filter(Boolean)
+      : ['Staff', 'HR', 'Manager'];
+    // Ensure legacy options exist even if roles table lacks them.
+    ['Staff', 'HR', 'Manager'].forEach((legacy) => {
+      if (!names.some((n) => String(n).toLowerCase() === legacy.toLowerCase())) names.push(legacy);
+    });
+    if (!names.some((n) => String(n).toLowerCase() === 'admin') && canAssignAdmin) names.push('Admin');
+    return names.filter((n) => !isPrivileged(n) || canAssignAdmin);
+  }, [availableRoles, canAssignAdmin]);
+  const roleLabel = (name) => {
+    const k = String(name || '').trim().toLowerCase();
+    if (k === 'staff') return t('employees.staff');
+    if (k === 'hr') return t('employees.roleHr');
+    if (k === 'admin') return t('employees.roleAdmin');
+    if (k === 'manager') return t('employees.roleManager');
+    return name;
+  };
   const canManageUsers = hasServerPerm('users.manage') || hasServerPerm('p_manage_users')
     || hasServerPerm('employees.create_edit') || hasServerPerm('p_employee_create_edit');
+  // Add + Active/Inactive toggle are users.manage-only on the server
+  // (addEmployee/toggleEmployeeStatus both 403 otherwise) — the button
+  // must not show for employees.create_edit-only holders.
+  const canFullManageUsers = hasServerPerm('users.manage') || hasServerPerm('p_manage_users') || allAccess;
   const canEditAnyProfile = hasServerPerm('users.edit.any') || hasServerPerm('p_edit_any_profile') || canManageUsers;
   const sidebarLinks = useMemo(() => {
     try { return Object.values(sidebarData?.menuData || {}).flat().map((m) => String(m?.link || '')); }
@@ -466,7 +506,7 @@ const Employees = () => {
   }, [loading, employees.length]);
 
   const openAddModal = async () => {
-    if (!canManageUsers) { Swal.fire({ title: t('employees.unauthorizedTitle'), text: t('employees.unauthorizedAdd'), icon: 'warning', customClass: { popup: 'emp-swal' }, buttonsStyling: false }); return; }
+    if (!canFullManageUsers) { Swal.fire({ title: t('employees.unauthorizedTitle'), text: t('employees.unauthorizedAdd'), icon: 'warning', customClass: { popup: 'emp-swal' }, buttonsStyling: false }); return; }
     setFormData(getBlankFormData());
     setErrors({});
     if (photoPreview) { try { URL.revokeObjectURL(photoPreview); } catch { /* ignore */ } }
@@ -603,7 +643,7 @@ const Employees = () => {
               <strong style={{ color: '#ef4444' }}>{(loading || statsLoading) ? '···' : stats.inactive}</strong>
             </button>
           </div>
-          {canManageUsers && (
+          {canFullManageUsers && (
             <button className="emp-add-btn" onClick={openAddModal}>
               <i className="fas fa-user-plus"></i>{t('employees.addEmployee')}
             </button>
@@ -723,7 +763,7 @@ const Employees = () => {
                           <i className="fas fa-rotate"></i>{t('employees.reset')}
                         </button>
                       )}
-                      {canManageUsers && (
+                      {canFullManageUsers && (
                         <button type="button" className="emp-btn primary" onClick={openAddModal}>
                           <i className="fas fa-user-plus"></i>{t('employees.addEmployee')}
                         </button>
@@ -736,7 +776,7 @@ const Employees = () => {
                 const isActive = String(user.status || 'Active').toLowerCase() === 'active';
                 const isSelf = Number(user.id) === Number(loggedInUserId);
                 const canEditRow = isSelf || canEditAnyProfile;
-                const canToggleRow = canManageUsers && !isSelf;
+                const canToggleRow = canFullManageUsers && !isSelf;
                 const isToggling = togglingId === Number(user.id);
                 const isHighlighted = highlightId && String(user.id) === String(highlightId);
                 const gotoWithScroll = saveRowNav(user.id);
@@ -934,10 +974,12 @@ const Employees = () => {
               <div className="col-md-4">
                 <label className="emp-form-label">{t('employees.role')}</label>
                 <select name="role" className="emp-form-input" value={formData.role || 'Staff'} onChange={handleInputChange}>
-                  <option value="Staff">{t('employees.staff')}</option>
-                  {allAccess && (<option value="Admin">{t('employees.roleAdmin')}</option>)}
-                  <option value="HR">{t('employees.roleHr')}</option>
-                  <option value="Manager">{t('employees.roleManager')}</option>
+                  {roleOptions.map((rName) => (
+                    <option key={rName} value={rName}>{roleLabel(rName)}</option>
+                  ))}
+                  {formData.role && !roleOptions.some((n) => String(n).toLowerCase() === String(formData.role).toLowerCase()) && (
+                    <option value={formData.role}>{formData.role}</option>
+                  )}
                 </select>
               </div>
               <div className="col-md-4">
@@ -1005,10 +1047,10 @@ const Employees = () => {
                 <label className="emp-form-label">{t('employees.employmentType')}</label>
                 <select name="employment_type" className="emp-form-input" value={formData.employment_type || ''} onChange={handleInputChange}>
                   <option value="">{t('employees.select')}</option>
-                  <option value="পূর্ণকালীন (Full-Time, Permanent)">পূর্ণকালীন (Full-Time, Permanent)</option>
-                  <option value="আংশিককালীন (Part-Time)">আংশিককালীন (Part-Time)</option>
-                  <option value="চুক্তিভিত্তিক (Contract)">চুক্তিভিত্তিক (Contract)</option>
-                  <option value="ইন্টার্ন (Intern)">ইন্টার্ন (Intern)</option>
+                  <option value="পূর্ণকালীন (Full-Time, Permanent)">Full-Time (Permanent)</option>
+                  <option value="আংশিককালীন (Part-Time)">Part-Time</option>
+                  <option value="চুক্তিভিত্তিক (Contract)">Contract</option>
+                  <option value="ইন্টার্ন (Intern)">Intern</option>
                 </select>
               </div>
               <div className="col-md-6">

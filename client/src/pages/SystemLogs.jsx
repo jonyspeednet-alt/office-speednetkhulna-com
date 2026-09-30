@@ -42,6 +42,20 @@ const isSuperAdminRole = (role) => {
   return r === 'super admin' || r === 'superadmin';
 };
 
+const hasLogAccess = (u) => {
+  if (!u) return false;
+  const p = u.permissions || {};
+  return (
+    isSuperAdminRole(u.role) ||
+    u.is_super_admin ||
+    u.all_access ||
+    p.all_access ||
+    p['system.all_access'] ||
+    p['audit.system_logs.view'] ||
+    p['p_system_logs']
+  );
+};
+
 const SystemLogs = () => {
   const user = useMemo(() => {
     try {
@@ -63,7 +77,7 @@ const SystemLogs = () => {
   });
   const [page, setPage] = useState(1);
 
-  const enabled = isSuperAdminRole(user?.role);
+  const enabled = hasLogAccess(user);
   const queryParams = useMemo(() => {
     const out = {};
     Object.entries(filters).forEach(([k, v]) => {

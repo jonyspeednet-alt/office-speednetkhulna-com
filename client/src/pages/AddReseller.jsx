@@ -431,9 +431,9 @@ const AddReseller = () => {
     return (
       <div className="container-fluid py-5 text-center">
         <div className="spinner-border text-primary" role="status"><span className="visually-hidden">Loading...</span></div>
-        <p className="mt-3 text-muted">Partner Onboarding Form এ নিয়ে যাওয়া হচ্ছে...</p>
-        <Link to="/partner-onboarding-form" className="btn btn-primary btn-sm mt-2">এখনই যান</Link>
-        <div className="mt-3"><Link to="/add-reseller?legacy=1" className="text-muted" style={{ fontSize: '12px' }}>পুরোনো ফর্ম দেখুন (legacy)</Link></div>
+        <p className="mt-3 text-muted">Redirecting to the Partner Onboarding Form...</p>
+        <Link to="/partner-onboarding-form" className="btn btn-primary btn-sm mt-2">Go now</Link>
+        <div className="mt-3"><Link to="/add-reseller?legacy=1" className="text-muted" style={{ fontSize: '12px' }}>View old form (legacy)</Link></div>
       </div>
     );
   }
@@ -651,7 +651,7 @@ const AddReseller = () => {
                     <div className="col-12">
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
                         <span style={{ fontSize: '0.79rem', fontWeight: 600, color: '#374151' }}>
-                          {form.partners.length > 1 ? `পার্টনার ${idx + 1}` : 'Partner Name'}
+                          {form.partners.length > 1 ? `Partner ${idx + 1}` : 'Partner Name'}
                         </span>
                         {idx === 0 && (
                           <span style={{ color: '#ef4444', fontSize: '0.79rem' }}>*</span>
@@ -668,7 +668,7 @@ const AddReseller = () => {
                               cursor: 'pointer', fontSize: '0.78rem', padding: '0 4px',
                               marginLeft: 'auto',
                             }}
-                            title="সরিয়ে দিন"
+                            title="Remove"
                           >
                             <i className="fas fa-trash-alt" />
                           </button>
@@ -681,7 +681,7 @@ const AddReseller = () => {
                           required={idx === 0}
                           className="form-control"
                           style={{ borderColor: '#e5e7eb', fontSize: '0.9rem' }}
-                          placeholder="পার্টনারের নাম"
+                          placeholder="Partner name"
                           value={p.partner_name}
                           onChange={(e) => {
                             const updated = [...form.partners];
@@ -696,7 +696,7 @@ const AddReseller = () => {
                         <input
                           className="form-control"
                           style={{ borderColor: '#e5e7eb', fontSize: '0.9rem' }}
-                          placeholder="কন্টাক্ট নম্বর"
+                          placeholder="Contact number"
                           value={p.contact_no}
                           onChange={(e) => {
                             const updated = [...form.partners];
@@ -722,7 +722,7 @@ const AddReseller = () => {
                         }}
                         onMouseEnter={(e) => { e.currentTarget.style.borderColor = '#2563eb'; e.currentTarget.style.color = '#2563eb'; e.currentTarget.style.background = '#eff6ff'; }}
                         onMouseLeave={(e) => { e.currentTarget.style.borderColor = '#d1d5db'; e.currentTarget.style.color = '#6b7280'; e.currentTarget.style.background = '#f9fafb'; }}
-                        title="আরেকজন পার্টনার যোগ করুন"
+                        title="Add another partner"
                       >
                         <i className="fas fa-plus" />
                       </button>
@@ -820,7 +820,7 @@ const AddReseller = () => {
                 {/* Channel Partner only: joining user count */}
                 {isChannelPartner && (
                   <div className="col-md-4">
-                    <FieldLabel>যোগদানকারী User সংখ্যা</FieldLabel>
+                    <FieldLabel>Joining User Count</FieldLabel>
                     <InputWithIcon iconClass="fas fa-users">
                       <input
                         type="number"
@@ -844,7 +844,7 @@ const AddReseller = () => {
                         color: "#9ca3af",
                       }}
                     >
-                      যোগ দেওয়ার সময় কতজন user নিয়ে আসছে
+                      How many users they are bringing when joining
                     </div>
                   </div>
                 )}
@@ -877,7 +877,7 @@ const AddReseller = () => {
                         color: "#9ca3af",
                       }}
                     >
-                      পার্টনারের কমিশন রেট (যেমন: ২০%)
+                      Partner commission rate (e.g. 20%)
                     </div>
                   </div>
                 )}

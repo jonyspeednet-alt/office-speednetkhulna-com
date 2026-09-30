@@ -4,6 +4,8 @@ import api, { resolveImage } from '../services/api.js';
 import { fmt, fmtDate, statusBn } from '../utils/format.js';
 import Modal from '../components/Modal.jsx';
 import CommissionDashboard from './CommissionDashboard.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
+import { normalizePartnerType } from '../components/Layout.jsx';
 
 const BW_ROWS = [
   { key: 'iig_bw', rate: 'rate_iig', label: 'IIG', icon: 'fa-globe-americas', color: 'text-primary' },
@@ -27,6 +29,8 @@ export default function Dashboard() {
   const [modal, setModal] = useState(null); // {type}
   const [modalData, setModalData] = useState(null);
   const [modalLoading, setModalLoading] = useState(false);
+  const auth = useAuth();
+  const authReseller = auth?.reseller;
 
   useEffect(() => {
     api
@@ -62,9 +66,24 @@ export default function Dashboard() {
       </div>
     );
 
-  const r = data.reseller;
-  if (r.partner_type === 'channel_partner' || r.partner_type === 'mac_partner') {
-    return <CommissionDashboard reseller={r} />;
+  // Prefer the session reseller (same source as Layout/App guards); fall back
+  // to the dashboard payload when the session isn't loaded yet.
+  const r = authReseller || data.reseller;
+  const sessionType = normalizePartnerType(authReseller?.partner_type);
+  const apiType = normalizePartnerType(data.reseller?.partner_type);
+  const typeMismatch = Boolean(authReseller) && sessionType !== apiType;
+  const mismatchBanner = typeMismatch && (
+    <div className="alert alert-warning py-1 px-2 small mb-3">
+      অ্যাকাউন্টের ধরন মিলছে না: সেশন ({String(authReseller?.partner_type)}) বনাম ড্যাশবোর্ড ({String(data.reseller?.partner_type)})। সেশনের তথ্য অনুযায়ী দেখানো হচ্ছে।
+    </div>
+  );
+  if (['channel_partner', 'mac_partner'].includes(normalizePartnerType(r.partner_type))) {
+    return (
+      <>
+        {mismatchBanner}
+        <CommissionDashboard reseller={r} />
+      </>
+    );
   }
   const s = data.stats;
   const totalBw =
@@ -74,6 +93,7 @@ export default function Dashboard() {
 
   return (
     <>
+      {mismatchBanner}
       {/* Header */}
       <div className="d-flex justify-content-between align-items-center mb-4">
         <div className="d-flex align-items-center gap-3">

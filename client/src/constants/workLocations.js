@@ -11,12 +11,12 @@ export const WORK_LOCATIONS = [
   { value: 'Boyra Office', label: 'Boyra Office' },
 ];
 
-// Employment types
+// Employment types (values are stored in DB — keep values unchanged, labels are display-only)
 export const EMPLOYMENT_TYPES = [
-  { value: 'পূর্ণকালীন (Full-Time, Permanent)', label: 'পূর্ণকালীন (Full-Time, Permanent)' },
-  { value: 'আংশিককালীন (Part-Time)', label: 'আংশিককালীন (Part-Time)' },
-  { value: 'চুক্তিভিত্তিক (Contract)', label: 'চুক্তিভিত্তিক (Contract)' },
-  { value: 'ইন্টার্ন (Intern)', label: 'ইন্টার্ন (Intern)' },
+  { value: 'পূর্ণকালীন (Full-Time, Permanent)', label: 'Full-Time, Permanent' },
+  { value: 'আংশিককালীন (Part-Time)', label: 'Part-Time' },
+  { value: 'চুক্তিভিত্তিক (Contract)', label: 'Contract' },
+  { value: 'ইন্টার্ন (Intern)', label: 'Intern' },
 ];
 
 // Legacy alias (used by AppointmentGenerator)

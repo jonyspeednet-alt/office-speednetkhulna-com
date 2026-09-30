@@ -13,16 +13,16 @@ const EditProfileModal = ({ editForm, setEditForm, saving, onSubmit, onClose }) 
     };
 
     return (
-        <ModalWrap title="প্রোফাইল এডিট করুন" onClose={onClose}>
+        <ModalWrap title="Edit Profile" onClose={onClose}>
             <form className="row g-3" onSubmit={onSubmit}>
-                <h6 className="text-primary fw-bold mb-1 border-bottom pb-2">সাধারণ তথ্য</h6>
+                <h6 className="text-primary fw-bold mb-1 border-bottom pb-2">General Info</h6>
 
                 {/* Multi-partner editor */}
                 {(editForm.partners || []).map((p, idx) => (
                     <React.Fragment key={idx}>
                         <div className="col-md-4">
                             <label className="form-label fw-semibold">
-                                {idx === 0 ? 'পার্টনার নাম' : `পার্টনার ${idx + 1} নাম`}
+                                {idx === 0 ? 'Partner Name' : `Partner ${idx + 1} Name`}
                             </label>
                             <input
                                 className="form-control"
@@ -36,7 +36,7 @@ const EditProfileModal = ({ editForm, setEditForm, saving, onSubmit, onClose }) 
                             />
                         </div>
                         <div className="col-md-3">
-                            <label className="form-label fw-semibold">কন্টাক্ট নম্বর</label>
+                            <label className="form-label fw-semibold">Contact No</label>
                             <div className="d-flex gap-1">
                                 <input
                                     className="form-control"
@@ -56,7 +56,7 @@ const EditProfileModal = ({ editForm, setEditForm, saving, onSubmit, onClose }) 
                                             const updated = (editForm.partners || []).filter((_, i) => i !== idx);
                                             setEditForm({ ...editForm, partners: updated });
                                         }}
-                                        title="সরিয়ে দিন"
+                                        title="Remove"
                                     >
                                         <i className="fas fa-trash-alt" />
                                     </button>
@@ -73,7 +73,7 @@ const EditProfileModal = ({ editForm, setEditForm, saving, onSubmit, onClose }) 
                                         const updated = [...(editForm.partners || []), { partner_name: '', contact_no: '' }];
                                         setEditForm({ ...editForm, partners: updated });
                                     }}
-                                    title="আরেকজন পার্টনার যোগ করুন"
+                                    title="Add another partner"
                                 >
                                     <i className="fas fa-plus" />
                                 </button>
@@ -83,7 +83,7 @@ const EditProfileModal = ({ editForm, setEditForm, saving, onSubmit, onClose }) 
                 ))}
 
                 <div className="col-md-4">
-                    <label className="form-label fw-semibold">কোম্পানির নাম</label>
+                    <label className="form-label fw-semibold">Company Name</label>
                     <input
                         className="form-control"
                         value={editForm.company_name}
@@ -111,7 +111,7 @@ const EditProfileModal = ({ editForm, setEditForm, saving, onSubmit, onClose }) 
                     </select>
                 </div>
                 <div className="col-md-4">
-                    <label className="form-label fw-semibold">POP লোকেশন</label>
+                    <label className="form-label fw-semibold">POP Location</label>
                     <input
                         className="form-control"
                         value={editForm.pop_location}
@@ -119,7 +119,7 @@ const EditProfileModal = ({ editForm, setEditForm, saving, onSubmit, onClose }) 
                     />
                 </div>
                 <div className="col-md-4">
-                    <label className="form-label fw-semibold">সিকিউরিটি ডিপোজিট</label>
+                    <label className="form-label fw-semibold">Security Deposit</label>
                     <input
                         type="number"
                         className="form-control"
@@ -163,7 +163,7 @@ const EditProfileModal = ({ editForm, setEditForm, saving, onSubmit, onClose }) 
                     />
                 </div>
                 <div className="col-md-6">
-                    <label className="form-label fw-semibold">রিসেলার স্ট্যাটাস</label>
+                    <label className="form-label fw-semibold">Reseller Status</label>
                     <select
                         className="form-select"
                         value={editForm.status}
@@ -175,19 +175,19 @@ const EditProfileModal = ({ editForm, setEditForm, saving, onSubmit, onClose }) 
                     </select>
                 </div>
                 <div className="col-md-6">
-                    <label className="form-label fw-semibold text-danger">নতুন পাসওয়ার্ড (ঐচ্ছিক)</label>
+                    <label className="form-label fw-semibold text-danger">New Password (optional)</label>
                     <input
                         type="password"
                         className="form-control"
                         value={editForm.password || ''}
                         onChange={(e) => setEditForm({ ...editForm, password: e.target.value })}
-                        placeholder="ফাঁকা রাখলে অপরিবর্তিত থাকবে"
+                        placeholder="Leave empty to keep unchanged"
                     />
                 </div>
 
                 {editForm.partner_type === 'channel_partner' ? (
                     <>
-                        <h6 className="text-primary fw-bold mt-2 mb-1 border-bottom pb-2">ইউজার ও কমিশন তথ্য</h6>
+                        <h6 className="text-primary fw-bold mt-2 mb-1 border-bottom pb-2">User & Commission Info</h6>
                         <div className="col-md-4">
                             <label className="form-label fw-semibold">Total Users</label>
                             <input
@@ -213,11 +213,11 @@ const EditProfileModal = ({ editForm, setEditForm, saving, onSubmit, onClose }) 
                     </>
                 ) : (
                     <>
-                        <h6 className="text-primary fw-bold mt-2 mb-1 border-bottom pb-2">ব্যান্ডউইথ বরাদ্দ (Mbps)</h6>
+                        <h6 className="text-primary fw-bold mt-2 mb-1 border-bottom pb-2">Bandwidth Allocation (Mbps)</h6>
                         <div className="col-12">
                             <div className="alert alert-info border-0 py-2 small mb-2">
                                 <i className="fas fa-info-circle me-1" />
-                                <strong>রেট পরিবর্তন করতে</strong> এই ফর্ম বন্ধ করে Bandwidth ট্যাবে <strong>"ব্যান্ডউইথ রেট পরিবর্তন"</strong> বাটন ব্যবহার করুন — সেখানে কার্যকর তারিখ ও log সহ পরিবর্তন করা যাবে।
+                                <strong>To change rates</strong> close this form and use the <strong>"Change Bandwidth Rate"</strong> button on the Bandwidth tab — rates can be changed there with an effective date and log.
                             </div>
                         </div>
 
@@ -246,7 +246,7 @@ const EditProfileModal = ({ editForm, setEditForm, saving, onSubmit, onClose }) 
                                     />
                                 </div>
                                 <div className="col-md-3">
-                                    <label className="form-label text-uppercase text-muted">{k === 'bcdn' ? 'Other' : k} Rate (Tk) <small className="text-warning">→ আলাদা বাটন</small></label>
+                                    <label className="form-label text-uppercase text-muted">{k === 'bcdn' ? 'Other' : k} Rate (Tk) <small className="text-warning">→ separate button</small></label>
                                     <input
                                         type="number"
                                         className="form-control form-control-sm bg-light text-muted"
@@ -350,9 +350,9 @@ const EditProfileModal = ({ editForm, setEditForm, saving, onSubmit, onClose }) 
                 )}
 
                 <div className="col-12 text-end">
-                    <button type="button" className="btn btn-light me-2" onClick={onClose}>বন্ধ করুন</button>
+                    <button type="button" className="btn btn-light me-2" onClick={onClose}>Close</button>
                     <button className="btn btn-primary" disabled={saving}>
-                        {saving ? 'সেভ হচ্ছে...' : 'আপডেট করুন'}
+                        {saving ? 'Saving...' : 'Update'}
                     </button>
                 </div>
             </form>

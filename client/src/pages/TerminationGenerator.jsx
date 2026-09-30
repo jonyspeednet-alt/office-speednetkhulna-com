@@ -75,7 +75,7 @@ const TerminationGenerator = () => {
   if (!canAccess) {
     return (
       <div className="container-fluid p-3">
-        <div className="alert alert-danger mb-0">Termination Letter generate করার অনুমতি নেই। (Permission: termination_letters.generate)</div>
+        <div className="alert alert-danger mb-0">No permission to generate Termination Letter. (Permission: termination_letters.generate)</div>
       </div>
     );
   }
@@ -118,7 +118,7 @@ const TerminationGenerator = () => {
       link.href = canvas.toDataURL('image/png');
       link.click();
     } catch (err) {
-      notify.error('ইমেজ সেভ ব্যর্থ: ' + (err?.message || ''));
+      notify.error('Failed to save image: ' + (err?.message || ''));
     }
   };
 
@@ -131,17 +131,17 @@ const TerminationGenerator = () => {
       };
       if (editingId) {
         await updateTerminationLetter(editingId, payload);
-        setSaveMsg('আপডেট সফল হয়েছে!');
-        notify.success('আপডেট সফল');
+        setSaveMsg('Update successful!');
+        notify.success('Update successful');
       } else {
         await saveTerminationLetter(payload);
-        setSaveMsg('সেভ সফল হয়েছে!');
-        notify.success('সেভ সফল');
+        setSaveMsg('Saved successfully!');
+        notify.success('Saved successfully');
       }
       setTimeout(() => setSaveMsg(''), 3000);
     } catch (err) {
-      setSaveMsg('সেভ ব্যর্থ হয়েছে!');
-      notify.error(err?.response?.data?.message || 'সেভ ব্যর্থ');
+      setSaveMsg('Save failed!');
+      notify.error(err?.response?.data?.message || 'Save failed');
       setTimeout(() => setSaveMsg(''), 3000);
     }
   };
@@ -152,7 +152,7 @@ const TerminationGenerator = () => {
       setSavedLetters(data);
       setShowEditModal(true);
     } catch (err) {
-      notify.error(err?.response?.data?.message || err?.message || 'লেটার লোড ব্যর্থ');
+      notify.error(err?.response?.data?.message || err?.message || 'Failed to load letters');
     }
   };
 
@@ -163,24 +163,24 @@ const TerminationGenerator = () => {
         setFormData(letter.form_data);
         setEditingId(letter.id);
         setShowEditModal(false);
-        setSaveMsg('লেটার লোড হয়েছে — এডিট মোডে');
-        notify.success('লেটার লোড হয়েছে');
+        setSaveMsg('Letter loaded — edit mode');
+        notify.success('Letter loaded');
         setTimeout(() => setSaveMsg(''), 3000);
       }
     } catch (err) {
-      notify.error(err?.response?.data?.message || err?.message || 'লেটার লোড ব্যর্থ');
+      notify.error(err?.response?.data?.message || err?.message || 'Failed to load letters');
     }
   };
 
   const handleDeleteLetter = async (id) => {
-    if (!(await confirmAction({ title: 'এই লেটারটি ডিলিট করবেন?', danger: true }))) return;
+    if (!(await confirmAction({ title: 'Delete this letter?', danger: true }))) return;
     try {
       await deleteTerminationLetter(id);
       setSavedLetters(prev => prev.filter(l => l.id !== id));
       if (editingId === id) setEditingId(null);
-      notify.success('ডিলিট সফল');
+      notify.success('Deleted successfully');
     } catch (err) {
-      notify.error(err?.response?.data?.message || err?.message || 'ডিলিট ব্যর্থ');
+      notify.error(err?.response?.data?.message || err?.message || 'Delete failed');
     }
   };
 
@@ -358,13 +358,13 @@ const TerminationGenerator = () => {
       <div className="admin-sidebar-form no-print">
         <div className="text-center mb-3 py-2" style={{ background: 'linear-gradient(135deg, #1a3a6b 0%, #0d1f3c 100%)', borderRadius: '8px', border: '1px solid #2a4a7a' }}>
           <h5 className="text-white fw-bold m-0" style={{ fontSize: '13px', letterSpacing: '0.5px' }}>
-            <i className="fas fa-file-signature text-danger me-2"></i>চাকরি অবসান পত্র জেনারেটর
+            <i className="fas fa-file-signature text-danger me-2"></i>Termination Letter Generator
           </h5>
           <small className="text-white-50" style={{ fontSize: '9px' }}>Termination Letter Generator</small>
         </div>
 
         <button className="btn btn-danger w-100 fw-bold mb-2 shadow-sm" onClick={() => window.print()}>
-          <i className="fas fa-print me-2"></i>প্রিন্ট / Save as PDF
+          <i className="fas fa-print me-2"></i>Print / Save as PDF
         </button>
         <button className="btn btn-success w-100 fw-bold mb-2 shadow-sm" onClick={handleSave}>
           <i className="fas fa-download me-2"></i>Save as Image
@@ -372,15 +372,15 @@ const TerminationGenerator = () => {
 
         <div className="d-flex gap-2 mb-2">
           <button className="btn btn-primary fw-bold shadow-sm flex-fill" onClick={handleSaveToServer}>
-            <i className="fas fa-save me-1"></i>{editingId ? 'আপডেট' : 'সেভ'}
+            <i className="fas fa-save me-1"></i>{editingId ? 'Update' : 'Save'}
           </button>
           <button className="btn btn-warning fw-bold shadow-sm flex-fill" onClick={loadMyLetters}>
-            <i className="fas fa-edit me-1"></i>এডিট
+            <i className="fas fa-edit me-1"></i>Edit
           </button>
         </div>
         {editingId && (
           <button className="btn btn-outline-light w-100 mb-2 shadow-sm" onClick={handleNewLetter} style={{ fontSize: '12px' }}>
-            <i className="fas fa-plus me-1"></i>নতুন লেটার
+            <i className="fas fa-plus me-1"></i>New Letter
           </button>
         )}
         {saveMsg && <div className="alert alert-info py-1 px-2 mb-2" style={{ fontSize: '12px' }}>{saveMsg}</div>}
@@ -399,7 +399,7 @@ const TerminationGenerator = () => {
                 <input type="text" name="year" value={formData.year} onChange={handleChange} placeholder="2026" />
               </div>
             </div>
-            <label>Issue Date (ইস্যু তারিখ)</label>
+            <label>Issue Date</label>
             <input type="text" name="issueDate" value={formData.issueDate} onChange={handleChange} placeholder="DD/MM/YYYY" />
           </div>
         </div>
@@ -408,11 +408,11 @@ const TerminationGenerator = () => {
         <div className="sec">
           <div className="sec-title"><i className="fas fa-user me-1"></i> Employee Information</div>
           <div className="sec-body">
-            <label>কর্মী নির্বাচন করুন</label>
+            <label>Select Employee</label>
             <input
               type="text"
               list="emp-list-termination"
-              placeholder="নাম বা ID দিয়ে সার্চ করুন..."
+              placeholder="Search by name or ID..."
               value={selectedEmployeeSearch}
               onChange={(e) => {
                 setSelectedEmployeeSearch(e.target.value);
@@ -440,15 +440,15 @@ const TerminationGenerator = () => {
                 <option key={emp.id} value={emp.full_name}>{emp.employee_id}</option>
               ))}
             </datalist>
-            <label>কর্মীর নাম (Employee Name)</label>
-            <input type="text" name="name" value={formData.name} onChange={handleChange} placeholder="নাম লিখুন" />
-            <label>কর্মী আইডি (Employee ID)</label>
+            <label>Employee Name</label>
+            <input type="text" name="name" value={formData.name} onChange={handleChange} placeholder="Enter name" />
+            <label>Employee ID</label>
             <input type="text" name="empid" value={formData.empid} onChange={handleChange} placeholder="SN-2024-001" />
-            <label>লিঙ্গ (Gender)</label>
+            <label>Gender</label>
             <select name="gender" value={formData.gender} onChange={handleChange}>
-              <option value="">নির্বাচন করুন</option>
-              <option value="পুরুষ">পুরুষ (জনাব)</option>
-              <option value="মহিলা">মহিলা (জনাবা)</option>
+              <option value="">Select</option>
+              <option value="পুরুষ">Male (Mr.)</option>
+              <option value="মহিলা">Female (Ms.)</option>
             </select>
           </div>
         </div>
@@ -459,39 +459,39 @@ const TerminationGenerator = () => {
           <div className="sec-body">
             <div className="row g-2">
               <div className="col-6">
-                <label>Designation (পদবী)</label>
-                <input type="text" name="designation" value={formData.designation} onChange={handleChange} placeholder="পদবী" />
+                <label>Designation</label>
+                <input type="text" name="designation" value={formData.designation} onChange={handleChange} placeholder="Designation" />
               </div>
               <div className="col-6">
-                <label>Department (বিভাগ)</label>
-                <input type="text" name="dept" value={formData.dept} onChange={handleChange} placeholder="বিভাগ" />
+                <label>Department</label>
+                <input type="text" name="dept" value={formData.dept} onChange={handleChange} placeholder="Department" />
               </div>
             </div>
-            <label>যোগদানের তারিখ (Joining Date)</label>
+            <label>Joining Date</label>
             <input type="text" name="joining" value={formData.joining} onChange={handleChange} placeholder="DD/MM/YYYY" />
-            <label>সর্বশেষ কর্মদিন (Last Working Date)</label>
+            <label>Last Working Date</label>
             <input type="text" name="lastWorkingDate" value={formData.lastWorkingDate} onChange={handleChange} placeholder="DD/MM/YYYY" />
-            <label>রিপোর্টিং কর্মকর্তা (Reporting Manager)</label>
+            <label>Reporting Manager</label>
             <select name="reporting" value={formData.reporting} onChange={handleChange}>
-              <option value="">{'ম্যানেজার নির্বাচন করুন'}</option>
+              <option value="">{'Select manager'}</option>
               {employees.map((emp) => (
                 <option key={emp.id} value={emp.full_name}>
                   {emp.full_name} ({emp.employee_id}) — {emp.designation}
                 </option>
               ))}
             </select>
-            <label>কর্মস্থল (Work Location)</label>
+            <label>Work Location</label>
             <select name="location" value={formData.location} onChange={handleChange}>
-              <option value="">{'কাজের স্থান নির্বাচন করুন'}</option>
+              <option value="">{'Select work location'}</option>
               {BRANCH_OFFICES.map((branch) => (
                 <option key={branch.value} value={branch.value}>
                   {branch.label}
                 </option>
               ))}
             </select>
-            <label>নিয়োগের ধরন (Employment Type)</label>
+            <label>Employment Type</label>
             <select name="employmentType" value={formData.employmentType} onChange={handleChange}>
-              <option value="">{'নিয়োগের ধরন নির্বাচন করুন'}</option>
+              <option value="">{'Select employment type'}</option>
               {EMPLOYMENT_TYPES.map((et) => (
                 <option key={et.value} value={et.value}>{et.label}</option>
               ))}
@@ -503,22 +503,22 @@ const TerminationGenerator = () => {
         <div className="sec">
           <div className="sec-title"><i className="fas fa-exclamation-triangle me-1"></i> Termination Details</div>
           <div className="sec-body">
-            <label>অবসানের কারণ (Termination Reason)</label>
+            <label>Termination Reason</label>
             <select name="terminationReason" value={formData.terminationReason} onChange={handleChange}>
               <option value="প্রশাসনিক / পরিচালনাগত কারণ">প্রশাসনিক / পরিচালনাগত কারণ</option>
               <option value="কর্মক্ষমতার অভাব">কর্মক্ষমতার অভাব</option>
               <option value="শৃঙ্খলাভঙ্গ / অসদাচরণ">শৃঙ্খলাভঙ্গ / অসদাচরণ</option>
               <option value="অন্যান্য">অন্যান্য</option>
             </select>
-            <label>নোটিশ পিরিয়ড (দিন)</label>
+            <label>Notice Period (days)</label>
             <input type="number" name="noticePeriodDays" value={formData.noticePeriodDays} onChange={handleChange} min="0" />
-            <label>নোটিশের ধরন</label>
+            <label>Notice Type</label>
             <select name="noticeType" value={formData.noticeType} onChange={handleChange}>
               <option value="নোটিশ পিরিয়ড">নোটিশ পিরিয়ড (With Notice)</option>
               <option value="নোটিশের পরিবর্তে বেতন">নোটিশের পরিবর্তে বেতন (In Lieu of Notice)</option>
             </select>
-            <label>HR যোগাযোগ (HR Contact)</label>
-            <input type="text" name="hrContact" value={formData.hrContact} onChange={handleChange} placeholder="HR ফোন নম্বর" />
+            <label>HR Contact</label>
+            <input type="text" name="hrContact" value={formData.hrContact} onChange={handleChange} placeholder="HR phone number" />
           </div>
         </div>
 
@@ -532,16 +532,16 @@ const TerminationGenerator = () => {
         <div className="no-print" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.6)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <div style={{ background: '#fff', borderRadius: '12px', width: '90%', maxWidth: '600px', maxHeight: '80vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
             <div className="d-flex justify-content-between align-items-center p-3" style={{ background: '#0d1f3c', color: '#fff' }}>
-              <h6 className="m-0 fw-bold"><i className="fas fa-edit me-2"></i>আমার সেভ করা অবসান পত্র</h6>
+              <h6 className="m-0 fw-bold"><i className="fas fa-edit me-2"></i>My Saved Termination Letters</h6>
               <button className="btn btn-sm btn-outline-light" onClick={() => setShowEditModal(false)}><i className="fas fa-times"></i></button>
             </div>
             <div style={{ overflowY: 'auto', padding: '12px' }}>
               {savedLetters.length === 0 ? (
-                <p className="text-muted text-center py-4">কোনো সেভ করা লেটার নেই।</p>
+                <p className="text-muted text-center py-4">No saved letters.</p>
               ) : (
                 <table className="table table-hover table-sm mb-0" style={{ fontSize: '12px' }}>
                   <thead>
-                    <tr><th>নাম</th><th>আইডি</th><th>তারিখ</th><th>অ্যাকশন</th></tr>
+                    <tr><th>Name</th><th>ID</th><th>Date</th><th>Action</th></tr>
                   </thead>
                   <tbody>
                     {savedLetters.map(letter => (

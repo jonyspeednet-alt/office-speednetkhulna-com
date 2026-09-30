@@ -85,6 +85,17 @@ router.post(
   controller.importChannelData,
 );
 
+// Maxim billing sync (no Maestro API — AJAX/form scraping worker)
+const maximSync = require("../controllers/maximSyncController");
+router.post("/:resellerId/maxim-sync", canFinancials, maximSync.syncNow);
+router.get(
+  "/:resellerId/maxim-sync/status",
+  canFinancials,
+  maximSync.syncStatus,
+);
+router.get("/:resellerId/maxim-prefill", canFinancials, maximSync.prefill);
+router.put("/:resellerId/maxim-suffix", canFinancials, maximSync.setSuffix);
+
 // User-product usage bulk import (user-wise, per month)
 router.post(
   "/:resellerId/products/import-usage",

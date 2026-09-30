@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { getEmployeeById, updateEmployee, getDepartments, getEmployees } from '../services/employeeService';
+import { getRoles } from '../services/roleService';
 import apiClient from '../config/axiosConfig';
 import ImageWithFallback from './ImageWithFallback';
 import Swal from 'sweetalert2';
@@ -31,6 +32,9 @@ const EditEmployee = () => {
     const [preview, setPreview] = useState(null);
     const [activeTab, setActiveTab] = useState('official');
     const [serverUser, setServerUser] = useState(null);
+    // Dynamic role list (roles table) — custom roles from Manage Permissions
+    // (e.g. "Noc Executive") must also appear here, not just Staff/HR/Admin.
+    const [availableRoles, setAvailableRoles] = useState([]);
 
     // Server is the source of truth for permissions (/api/auth/me). Never gate on raw role strings.
     useEffect(() => {
@@ -62,6 +66,23 @@ const EditEmployee = () => {
     );
     const isPowerUser = hasServerPerm('users.manage') || hasServerPerm('p_manage_users')
         || hasServerPerm('employees.create_edit') || hasServerPerm('p_employee_create_edit');
+    const canAssignAdmin = hasServerPerm('all_access') || hasServerPerm('system.all_access');
+    const roleOptions = React.useMemo(() => {
+        const isPrivileged = (n) => ['admin', 'super admin', 'superadmin'].includes(String(n || '').trim().toLowerCase());
+        const names = availableRoles.length > 0
+            ? availableRoles.map((r) => r.name).filter(Boolean)
+            : ['Staff', 'HR', 'Admin'];
+        ['Staff', 'HR', 'Manager'].forEach((legacy) => {
+            if (!names.some((n) => String(n).toLowerCase() === legacy.toLowerCase())) names.push(legacy);
+        });
+        if (!names.some((n) => String(n).toLowerCase() === 'admin') && canAssignAdmin) names.push('Admin');
+        const filtered = names.filter((n) => !isPrivileged(n) || canAssignAdmin);
+        // Current value (e.g. legacy custom text) must stay selectable.
+        if (formData?.role && !filtered.some((n) => String(n).toLowerCase() === String(formData.role).toLowerCase())) {
+            filtered.push(formData.role);
+        }
+        return filtered;
+    }, [availableRoles, canAssignAdmin, formData?.role]);
     const isOwnProfile = currentUserId ? Number(id) === currentUserId : false;
     // Self (non-power) users only get the Security section
     useEffect(() => {
@@ -87,12 +108,12 @@ const EditEmployee = () => {
     const handleBack = async () => {
         if (isDirty) {
             const res = await Swal.fire({
-                title: 'সংরক্ষণ না করা পরিবর্তন আছে',
-                text: 'ফিরে গেলে পরিবর্তনগুলো হারিয়ে যাবে।',
+                title: 'Unsaved Changes',
+                text: 'Going back will discard your changes.',
                 icon: 'warning',
                 showCancelButton: true,
-                confirmButtonText: 'ফিরে যান',
-                cancelButtonText: 'থাকুন',
+                confirmButtonText: 'Go Back',
+                cancelButtonText: 'Stay',
             });
             if (!res.isConfirmed) return;
         }
@@ -117,18 +138,22 @@ const EditEmployee = () => {
     useEffect(() => {
         const fetchData = async () => {
             try {
-            const [empData, deptData] = await Promise.all([
+            const [empData, deptData, rolesData] = await Promise.all([
                 getEmployeeById(id),
-                getDepartments()
+                getDepartments(),
+                getRoles().catch(() => [])
             ]);
             
             if (empData.joining_date) {
                 empData.joining_date = moment(empData.joining_date).format('YYYY-MM-DD');
             }
-            
+            // Prefer the joined role name (role_id source of truth) so a
+            // Manage-Permissions assign shows correctly even on diverged rows.
+            if (empData.role_id && empData.role_name) empData.role = empData.role_name;
             setFormData(empData);
             setInitialSnapshot({ ...empData });
             setDepartments(Array.isArray(deptData) ? deptData : []);
+            if (Array.isArray(rolesData)) setAvailableRoles(rolesData);
             setPreview(resolveUploadUrl(empData.profile_pic));
 
             try {
@@ -138,8 +163,8 @@ const EditEmployee = () => {
             } catch (error) {
                 const unauthorized = Number(error?.response?.status) === 403;
                 Swal.fire(
-                    unauthorized ? 'অননুমোদিত' : 'ত্রুটি',
-                    unauthorized ? 'আপনি শুধু নিজের প্রোফাইল সম্পাদনা করতে পারবেন।' : 'কর্মীর তথ্য লোড করা যায়নি',
+                    unauthorized ? 'Unauthorized' : 'Error',
+                    unauthorized ? 'You can only edit your own profile.' : 'Failed to load employee details',
                     unauthorized ? 'warning' : 'error'
                 );
                 try { sessionStorage.setItem('employees-highlight', String(id)); } catch { /* ignore */ }
@@ -169,7 +194,7 @@ const EditEmployee = () => {
 
         // Same mismatch guard as Add (Employees.jsx): password vs confirm_password.
         if ((formData.password || '') !== (formData.confirm_password || '')) {
-            Swal.fire('ত্রুটি', 'পাসওয়ার্ড এবং নিশ্চিতকরণ পাসওয়ার্ড মিলছে না।', 'error');
+            Swal.fire('Error', 'Password and confirmation do not match.', 'error');
             return;
         }
 
@@ -194,11 +219,13 @@ const EditEmployee = () => {
                     const fresh = { ...cached, ...(updated?.user || updated || {}) };
                     delete fresh.password;
                     localStorage.setItem('user', JSON.stringify(fresh));
+                    // Re-mount sidebar so avatar/name/role refresh instantly
+                    window.dispatchEvent(new Event('auth-change'));
                 } catch { /* ignore */ }
             }
             await Swal.fire({
-                title: 'সফল হয়েছে!',
-                text: 'প্রোফাইল তথ্য আপডেট করা হয়েছে।',
+                title: 'Success!',
+                text: 'Profile information updated.',
                 icon: 'success',
                 timer: 2000,
                 showConfirmButton: false
@@ -209,8 +236,8 @@ const EditEmployee = () => {
             const resp = error.response?.data || {};
             const msg = resp.field && resp.message
                 ? `${resp.field}: ${resp.message}`
-                : (resp.message || 'প্রোফাইল হালনাগাদ করা যায়নি।');
-            Swal.fire('ত্রুটি', msg, 'error');
+                : (resp.message || 'Failed to update profile.');
+            Swal.fire('Error', msg, 'error');
         } finally {
             setSaving(false);
         }
@@ -232,9 +259,9 @@ const EditEmployee = () => {
                             src={preview} 
                             fallbackName={formData.full_name}
                             className="profile-pic-modern" 
-                            alt="প্রোফাইল"
+                            alt="Profile"
                         />
-                        <label className="upload-overlay" title="ছবি পরিবর্তন করুন">
+                        <label className="upload-overlay" title="Change photo">
                             <i className="fas fa-camera"></i>
                             <input type="file" name="profile_pic" className="d-none" accept="image/*" onChange={handleFileChange} />
                         </label>
@@ -243,19 +270,19 @@ const EditEmployee = () => {
                         <div className="mb-2">
                             <span className={`badge rounded-pill px-3 py-2 ${formData.status?.toLowerCase() === 'active' ? 'bg-success' : 'bg-danger'}`}>
                                 <i className={`fas fa-${formData.status?.toLowerCase() === 'active' ? 'check-circle' : 'times-circle'} me-1`}></i>
-                                {formData.status || 'সক্রিয়'}
+                                {formData.status || 'Active'}
                             </span>
                         </div>
                         <h1 className="fw-800 m-0 text-white" style={{ fontSize: '2.5rem', letterSpacing: '-1px' }}>{formData.full_name}</h1>
                         <div className="d-flex gap-3 mt-2 opacity-75">
-                            <span><i className="fas fa-briefcase me-1"></i> {formData.designation || 'পদবী নেই'}</span>
-                            <span><i className="fas fa-sitemap me-1"></i> {formData.department || 'বিভাগ নেই'}</span>
+                            <span><i className="fas fa-briefcase me-1"></i> {formData.designation || 'No designation'}</span>
+                            <span><i className="fas fa-sitemap me-1"></i> {formData.department || 'No department'}</span>
                         </div>
                     </div>
                 </div>
                 <div className="mt-4 mt-lg-0">
                     <button type="button" onClick={handleBack} className="btn-back-premium" style={{ border: 'none', cursor: 'pointer' }}>
-                        <i className="fas fa-arrow-left me-2"></i> ফিরে যান
+                        <i className="fas fa-arrow-left me-2"></i> Go Back
                     </button>
                 </div>
             </div>
@@ -271,14 +298,14 @@ const EditEmployee = () => {
                                     className={`nav-link-premium ${activeTab === 'official' ? 'active' : ''}`}
                                     onClick={() => setActiveTab('official')}
                                 >
-                                    <i className="fas fa-building-columns"></i> অফিসিয়াল তথ্য
+                                    <i className="fas fa-building-columns"></i> Official Info
                                 </button>
                                 <button
                                     type="button"
                                     className={`nav-link-premium ${activeTab === 'personal' ? 'active' : ''}`}
                                     onClick={() => setActiveTab('personal')}
                                 >
-                                    <i className="fas fa-user-gear"></i> ব্যক্তিগত তথ্য
+                                    <i className="fas fa-user-gear"></i> Personal Info
                                 </button>
                             </>
                         )}
@@ -287,7 +314,7 @@ const EditEmployee = () => {
                             className={`nav-link-premium ${activeTab === 'security' ? 'active' : ''}`}
                             onClick={() => setActiveTab('security')}
                         >
-                            <i className="fas fa-shield-halved"></i> সিকিউরিটি
+                            <i className="fas fa-shield-halved"></i> Security
                         </button>
                     </div>
                 </div>
@@ -300,73 +327,75 @@ const EditEmployee = () => {
                                 <div className="tab-pane">
                                     <h4 className="fw-bold mb-4 d-flex align-items-center gap-2">
                                         <div style={{ width: '4px', height: '24px', background: 'var(--emp-primary)', borderRadius: '2px' }}></div>
-                                        অফিসিয়াল তথ্য সংশোধন
+                                        Edit Official Information
                                     </h4>
                                     <div className="row">
                                         <div className="col-md-6">
-                                            <label className="form-label-premium">কর্মী আইডি (ID Card Number)</label>
+                                            <label className="form-label-premium">Employee ID (ID Card Number)</label>
                                             <div className="input-group-premium">
-                                                <input type="text" name="employee_id" className="form-control-premium" value={formData.employee_id || ''} onChange={handleInputChange} disabled={!isPowerUser} placeholder="যেমন: SNKHL-AD-CEO-M-0715-0001" />
+                                                <input type="text" name="employee_id" className="form-control-premium" value={formData.employee_id || ''} onChange={handleInputChange} disabled={!isPowerUser} placeholder="e.g. SNKHL-AD-CEO-M-0715-0001" />
                                                 <i className="fas fa-id-badge input-icon-premium"></i>
                                             </div>
                                         </div>
                                         <div className="col-md-6">
-                                            <label className="form-label-premium">পুরো নাম</label>
+                                            <label className="form-label-premium">Full Name</label>
                                             <div className="input-group-premium">
                                                 <input type="text" name="full_name" className="form-control-premium" value={formData.full_name || ''} onChange={handleInputChange} disabled={!isPowerUser} />
                                                 <i className="fas fa-user input-icon-premium"></i>
                                             </div>
                                         </div>
                                         <div className="col-md-6">
-                                            <label className="form-label-premium">পদবী</label>
+                                            <label className="form-label-premium">Designation</label>
                                             <div className="input-group-premium">
                                                 <input type="text" name="designation" className="form-control-premium" value={formData.designation || ''} onChange={handleInputChange} disabled={!isPowerUser} />
                                                 <i className="fas fa-id-badge input-icon-premium"></i>
                                             </div>
                                         </div>
                                         <div className="col-md-6">
-                                            <label className="form-label-premium">ডিপার্টমেন্ট</label>
+                                            <label className="form-label-premium">Department</label>
                                             <div className="input-group-premium">
                                                 <select name="department" className="form-control-premium" value={formData.department || ''} onChange={handleInputChange} disabled={!isPowerUser}>
-                                                    <option value="">নির্বাচন করুন</option>
+                                                    <option value="">Select</option>
                                                     {departments.map(d => <option key={d.id} value={d.dept_name}>{d.dept_name}</option>)}
                                                 </select>
                                                 <i className="fas fa-sitemap input-icon-premium"></i>
                                             </div>
                                         </div>
                                         <div className="col-md-6">
-                                            <label className="form-label-premium">রোল (Role)</label>
+                                            <label className="form-label-premium">Role</label>
                                             <div className="input-group-premium">
                                                 <select name="role" className="form-control-premium" value={formData.role || ''} onChange={handleInputChange} disabled={!isPowerUser}>
-                                                    <option value="Staff">স্টাফ</option>
-                                                    <option value="HR">এইচআর</option>
-                                                    <option value="Admin">অ্যাডমিন</option>
+                                                    {roleOptions.map((rName) => {
+                                                        const k = String(rName).trim().toLowerCase();
+                                                        const label = k === 'staff' ? 'Staff' : k === 'hr' ? 'HR' : k === 'admin' ? 'Admin' : k === 'manager' ? 'Manager' : rName;
+                                                        return <option key={rName} value={rName}>{label}</option>;
+                                                    })}
                                                 </select>
                                                 <i className="fas fa-user-shield input-icon-premium"></i>
                                             </div>
                                         </div>
                                         <div className="col-md-6">
-                                            <label className="form-label-premium">স্ট্যাটাস</label>
+                                            <label className="form-label-premium">Status</label>
                                             <div className="input-group-premium">
                                                 <select name="status" className="form-control-premium" value={formData.status || 'Active'} onChange={handleInputChange} disabled={!isPowerUser}>
-                                                    <option value="Active">সক্রিয়</option>
-                                                    <option value="Inactive">নিষ্ক্রিয়</option>
+                                                    <option value="Active">Active</option>
+                                                    <option value="Inactive">Inactive</option>
                                                 </select>
                                                 <i className="fas fa-circle-check input-icon-premium"></i>
                                             </div>
                                         </div>
                                         <div className="col-md-6">
-                                            <label className="form-label-premium">যোগদানের তারিখ</label>
+                                            <label className="form-label-premium">Joining Date</label>
                                             <div className="input-group-premium">
                                                 <input type="date" name="joining_date" className="form-control-premium" value={formData.joining_date || ''} onChange={handleInputChange} disabled={!isPowerUser} />
                                                 <i className="fas fa-calendar-days input-icon-premium"></i>
                                             </div>
                                         </div>
                                         <div className="col-md-6">
-                                            <label className="form-label-premium">রিপোর্টিং ম্যানেজার</label>
+                                            <label className="form-label-premium">Reporting Manager</label>
                                             <div className="input-group-premium">
                                                 <select name="reporting_manager" className="form-control-premium" value={formData.reporting_manager || ''} onChange={handleInputChange} disabled={!isPowerUser}>
-                                                    <option value="">নির্বাচন করুন</option>
+                                                    <option value="">Select</option>
                                                     {allEmployees.filter(e => String(e.status || 'Active').toLowerCase() === 'active' && Number(e.id) !== Number(id)).map(emp => (
                                                         <option key={emp.id} value={emp.full_name}>{emp.full_name} ({emp.designation || '—'})</option>
                                                     ))}
@@ -375,10 +404,10 @@ const EditEmployee = () => {
                                             </div>
                                         </div>
                                         <div className="col-md-6">
-                                            <label className="form-label-premium">কর্মস্থল</label>
+                                            <label className="form-label-premium">Work Location</label>
                                             <div className="input-group-premium">
                                                 <select name="work_location" className="form-control-premium" value={formData.work_location || ''} onChange={handleInputChange} disabled={!isPowerUser}>
-                                                    <option value="">নির্বাচন করুন</option>
+                                                    <option value="">Select</option>
                                                     <option value="Khulna Head Office">Khulna Head Office</option>
                                                     <option value="Sonadanga Office">Sonadanga Office</option>
                                                     <option value="Gollamari Office">Gollamari Office</option>
@@ -388,14 +417,14 @@ const EditEmployee = () => {
                                             </div>
                                         </div>
                                         <div className="col-md-6">
-                                            <label className="form-label-premium">নিয়োগের ধরন</label>
+                                            <label className="form-label-premium">Employment Type</label>
                                             <div className="input-group-premium">
                                                 <select name="employment_type" className="form-control-premium" value={formData.employment_type || ''} onChange={handleInputChange} disabled={!isPowerUser}>
-                                                    <option value="">নির্বাচন করুন</option>
-                                                    <option value="পূর্ণকালীন (Full-Time, Permanent)">পূর্ণকালীন (Full-Time, Permanent)</option>
-                                                    <option value="আংশিককালীন (Part-Time)">আংশিককালীন (Part-Time)</option>
-                                                    <option value="চুক্তিভিত্তিক (Contract)">চুক্তিভিত্তিক (Contract)</option>
-                                                    <option value="ইন্টার্ন (Intern)">ইন্টার্ন (Intern)</option>
+                                                    <option value="">Select</option>
+                                                    <option value="পূর্ণকালীন (Full-Time, Permanent)">Full-Time (Permanent)</option>
+                                                    <option value="আংশিককালীন (Part-Time)">Part-Time</option>
+                                                    <option value="চুক্তিভিত্তিক (Contract)">Contract</option>
+                                                    <option value="ইন্টার্ন (Intern)">Intern</option>
                                                 </select>
                                                 <i className="fas fa-briefcase input-icon-premium"></i>
                                             </div>
@@ -408,62 +437,62 @@ const EditEmployee = () => {
                                 <div className="tab-pane">
                                     <h4 className="fw-bold mb-4 d-flex align-items-center gap-2">
                                         <div style={{ width: '4px', height: '24px', background: 'var(--emp-primary)', borderRadius: '2px' }}></div>
-                                        ব্যক্তিগত ও যোগাযোগ তথ্য
+                                        Personal & Contact Information
                                     </h4>
                                     <div className="row">
                                         <div className="col-md-6">
-                                            <label className="form-label-premium">ইমেইল</label>
+                                            <label className="form-label-premium">Email</label>
                                             <div className="input-group-premium">
                                                 <input type="email" name="email" className="form-control-premium" value={formData.email || ''} onChange={handleInputChange} disabled={!isPowerUser} />
                                                 <i className="fas fa-envelope input-icon-premium"></i>
                                             </div>
                                         </div>
                                         <div className="col-md-6">
-                                            <label className="form-label-premium">ফোন নম্বর</label>
+                                            <label className="form-label-premium">Phone Number</label>
                                             <div className="input-group-premium">
                                                 <input type="text" name="phone" className="form-control-premium" value={formData.phone || ''} onChange={handleInputChange} disabled={!isPowerUser} />
                                                 <i className="fas fa-phone input-icon-premium"></i>
                                             </div>
                                         </div>
                                         <div className="col-md-6">
-                                            <label className="form-label-premium">জরুরি ফোন</label>
+                                            <label className="form-label-premium">Emergency Phone</label>
                                             <div className="input-group-premium">
                                                 <input type="text" name="emergency_phone" className="form-control-premium" value={formData.emergency_phone || ''} onChange={handleInputChange} disabled={!isPowerUser} />
                                                 <i className="fas fa-phone-volume input-icon-premium"></i>
                                             </div>
                                         </div>
                                         <div className="col-md-6">
-                                            <label className="form-label-premium">রক্তের গ্রুপ</label>
+                                            <label className="form-label-premium">Blood Group</label>
                                             <div className="input-group-premium">
                                                 <select name="blood_group" className="form-control-premium" value={formData.blood_group || ''} onChange={handleInputChange} disabled={!isPowerUser}>
-                                                    <option value="">নির্বাচন করুন</option>
+                                                    <option value="">Select</option>
                                                     {['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'].map(bg => <option key={bg} value={bg}>{bg}</option>)}
                                                 </select>
                                                 <i className="fas fa-droplet input-icon-premium"></i>
                                             </div>
                                         </div>
                                         <div className="col-md-6">
-                                            <label className="form-label-premium">পিতা/স্বামীর নাম</label>
+                                            <label className="form-label-premium">Father/Husband Name</label>
                                             <div className="input-group-premium">
                                                 <input type="text" name="father_name" className="form-control-premium" value={formData.father_name || ''} onChange={handleInputChange} disabled={!isPowerUser} />
                                                 <i className="fas fa-people-roof input-icon-premium"></i>
                                             </div>
                                         </div>
                                         <div className="col-md-6">
-                                            <label className="form-label-premium">NID নম্বর</label>
+                                            <label className="form-label-premium">NID Number</label>
                                             <div className="input-group-premium">
                                                 <input type="text" name="nid_number" className="form-control-premium" value={formData.nid_number || ''} onChange={handleInputChange} disabled={!isPowerUser} />
                                                 <i className="fas fa-address-card input-icon-premium"></i>
                                             </div>
                                         </div>
                                         <div className="col-md-6">
-                                            <label className="form-label-premium">বর্তমান ঠিকানা</label>
+                                            <label className="form-label-premium">Present Address</label>
                                             <div className="input-group-premium">
                                                 <textarea name="present_address" className="form-control-premium" rows="3" style={{ paddingLeft: '16px' }} value={formData.present_address || ''} onChange={handleInputChange} disabled={!isPowerUser}></textarea>
                                             </div>
                                         </div>
                                         <div className="col-md-6">
-                                            <label className="form-label-premium">স্থায়ী ঠিকানা</label>
+                                            <label className="form-label-premium">Permanent Address</label>
                                             <div className="input-group-premium">
                                                 <textarea name="permanent_address" className="form-control-premium" rows="3" style={{ paddingLeft: '16px' }} value={formData.permanent_address || ''} onChange={handleInputChange} disabled={!isPowerUser}></textarea>
                                             </div>
@@ -476,16 +505,16 @@ const EditEmployee = () => {
                                 <div className="tab-pane">
                                     <h4 className="fw-bold mb-4 d-flex align-items-center gap-2 text-danger">
                                         <div style={{ width: '4px', height: '24px', background: '#ee5d50', borderRadius: '2px' }}></div>
-                                        অ্যাকাউন্ট সিকিউরিটি
+                                        Account Security
                                     </h4>
                                     {isOwnProfile ? (
                                         <>
                                             <div className="row g-3 mb-4">
                                                 {[
-                                                    { icon: 'fa-briefcase', label: 'পদবী', value: formData.designation || 'পদবী নেই' },
-                                                    { icon: 'fa-sitemap', label: 'বিভাগ', value: formData.department || 'বিভাগ নেই' },
-                                                    { icon: 'fa-envelope', label: 'ইমেইল', value: formData.email || '—' },
-                                                    { icon: 'fa-phone', label: 'ফোন', value: formData.phone || '—' },
+                                                    { icon: 'fa-briefcase', label: 'Designation', value: formData.designation || 'No designation' },
+                                                    { icon: 'fa-sitemap', label: 'Department', value: formData.department || 'No department' },
+                                                    { icon: 'fa-envelope', label: 'Email', value: formData.email || '—' },
+                                                    { icon: 'fa-phone', label: 'Phone', value: formData.phone || '—' },
                                                 ].map((c) => (
                                                     <div className="col-md-6" key={c.label}>
                                                         <div className="bg-light border-0 rounded-4 p-3 d-flex align-items-center gap-3">
@@ -501,10 +530,10 @@ const EditEmployee = () => {
                                             <div className="alert bg-light border-0 rounded-4 p-4 mb-4 d-flex align-items-start gap-3">
                                                 <i className="fas fa-shield-check text-primary mt-1" style={{ fontSize: '1.5rem' }}></i>
                                                 <div>
-                                                    <h6 className="fw-bold m-0 mb-1">নিজের পাসওয়ার্ড এখানে বদলানো যায় না</h6>
-                                                    <p className="m-0 text-muted small mb-3">নিরাপত্তার জন্য নিজের পাসওয়ার্ড বদলাতে প্রোফাইলের পাসওয়ার্ড সেকশন ব্যবহার করুন।</p>
+                                                    <h6 className="fw-bold m-0 mb-1">You cannot change your own password here</h6>
+                                                    <p className="m-0 text-muted small mb-3">For security, use the password section on your profile to change your own password.</p>
                                                     <Link to={`/profile/${id}#password`} className="btn btn-primary btn-sm">
-                                                        <i className="fas fa-lock me-2"></i>পাসওয়ার্ড বদলাতে যান
+                                                        <i className="fas fa-lock me-2"></i>Go to Change Password
                                                     </Link>
                                                 </div>
                                             </div>
@@ -514,18 +543,18 @@ const EditEmployee = () => {
                                             <div className="alert bg-light border-0 rounded-4 p-4 mb-4 d-flex align-items-start gap-3">
                                                 <i className="fas fa-shield-check text-primary mt-1" style={{ fontSize: '1.5rem' }}></i>
                                                 <div>
-                                                    <h6 className="fw-bold m-0 mb-1">নিরাপত্তা পরামর্শ</h6>
-                                                    <p className="m-0 text-muted small">কমপক্ষে ৮ অক্ষরের একটি শক্তিশালী পাসওয়ার্ড ব্যবহার করুন।</p>
+                                                    <h6 className="fw-bold m-0 mb-1">Security Advice</h6>
+                                                    <p className="m-0 text-muted small">Use a strong password with at least 8 characters.</p>
                                                 </div>
                                             </div>
                                             <div className="col-md-12">
-                                                <label className="form-label-premium">নতুন পাসওয়ার্ড</label>
+                                                <label className="form-label-premium">New Password</label>
                                                 <div className="input-group-premium">
                                                     <input
                                                         type="password"
                                                         name="password"
                                                         className="form-control-premium"
-                                                        placeholder="পরিবর্তন না করতে চাইলে খালি রাখুন..."
+                                                        placeholder="Leave empty to keep unchanged..."
                                                         minLength={8}
                                                         onChange={handleInputChange}
                                                     />
@@ -533,13 +562,13 @@ const EditEmployee = () => {
                                                 </div>
                                             </div>
                                             <div className="col-md-12">
-                                                <label className="form-label-premium">পাসওয়ার্ড নিশ্চিত করুন</label>
+                                                <label className="form-label-premium">Confirm Password</label>
                                                 <div className="input-group-premium">
                                                     <input
                                                         type="password"
                                                         name="confirm_password"
                                                         className="form-control-premium"
-                                                        placeholder="নতুন পাসওয়ার্ড আবার দিন..."
+                                                        placeholder="Enter new password again..."
                                                         minLength={8}
                                                         onChange={handleInputChange}
                                                     />
@@ -553,18 +582,18 @@ const EditEmployee = () => {
 
                             <div className="mt-5 pt-4 border-top text-end d-flex justify-content-end gap-2">
                                 <button type="button" className="btn-cancel-premium" onClick={handleBack} disabled={saving}>
-                                    <i className="fas fa-times me-2"></i>বাতিল
+                                    <i className="fas fa-times me-2"></i>Cancel
                                 </button>
                                 {(isOwnProfile || isPowerUser) && (
                                     <button type="submit" className="btn-save-premium" disabled={saving}>
                                         {saving ? (
                                             <>
                                                 <span className="spinner-border spinner-border-sm" role="status"></span>
-                                                সংরক্ষণ হচ্ছে...
+                                                Saving...
                                             </>
                                         ) : (
                                             <>
-                                                <i className="fas fa-cloud-arrow-up"></i> পরিবর্তন সংরক্ষণ করুন
+                                                <i className="fas fa-cloud-arrow-up"></i> Save Changes
                                             </>
                                         )}
                                     </button>

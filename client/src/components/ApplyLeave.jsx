@@ -22,7 +22,7 @@ const ApplyLeave = () => {
         const result = await getLeaveFormData();
         setData(result);
       } catch (error) {
-        Swal.fire('ত্রুটি', 'ফর্ম ডেটা লোড করা যায়নি', 'error');
+        Swal.fire('Error', 'Failed to load form data', 'error');
       } finally {
         setLoading(false);
       }
@@ -37,7 +37,7 @@ const ApplyLeave = () => {
     const end = new Date(endStr);
     const offDay = data.weeklyOff;
 
-    if (end < start) return { days: 0, error: 'তারিখের পরিসর সঠিক নয়' };
+    if (end < start) return { days: 0, error: 'Invalid date range' };
 
     let days = 0;
     let hasOffDay = false;
@@ -89,11 +89,11 @@ const ApplyLeave = () => {
     for (const item of items) {
       const { days, hasOffDay } = calculateDays(item.start_date, item.end_date);
       if (item.leave_type_id !== '3' && days === 0 && hasOffDay) {
-        Swal.fire('ত্রুটি', `নির্বাচিত তারিখ আপনার সাপ্তাহিক ছুটির দিন (${data.weeklyOff}).`, 'error');
+        Swal.fire('Error', `Selected dates fall on your weekly day off (${data.weeklyOff}).`, 'error');
         return;
       }
       if (new Date(item.end_date) < new Date(item.start_date)) {
-        Swal.fire('ত্রুটি', 'শেষের তারিখ শুরুর তারিখের আগে হতে পারবে না।', 'error');
+        Swal.fire('Error', 'End date cannot be before start date.', 'error');
         return;
       }
     }
@@ -103,13 +103,13 @@ const ApplyLeave = () => {
       await submitLeaveRequest({ reason, items });
       await Swal.fire({
         icon: 'success',
-        title: 'সফল',
-        text: 'ছুটির আবেদন সফলভাবে জমা হয়েছে।',
+        title: 'Success',
+        text: 'Leave application submitted successfully.',
         confirmButtonColor: '#1d4ed8'
       });
       navigate('/my-leaves');
     } catch (error) {
-      Swal.fire('ত্রুটি', error.message, 'error');
+      Swal.fire('Error', error.message, 'error');
     } finally {
       setSubmitting(false);
     }
@@ -119,12 +119,12 @@ const ApplyLeave = () => {
     if (!data) return [];
     return [
       {
-        title: `চলতি বছর (${data.years.current})`,
+        title: `Current year (${data.years.current})`,
         quota: data.quotaThisYear,
         entitlements: data.entitlements[data.years.current] || {}
       },
       {
-        title: `পরবর্তী বছর (${data.years.next})`,
+        title: `Next year (${data.years.next})`,
         quota: data.quotaNextYear,
         entitlements: data.entitlements[data.years.next] || {}
       }
@@ -132,10 +132,10 @@ const ApplyLeave = () => {
   }, [data]);
 
   const quotaTypes = [
-    { key: 'Holiday', label: 'সাধারণ ছুটি', color: '#155eef', defaultLimit: 12 },
-    { key: 'Festival', label: 'উৎসব ছুটি', color: '#0f9d58', defaultLimit: 8 },
-    { key: 'Half Day', label: 'অর্ধদিবস', color: '#f59f00', defaultLimit: 0 },
-    { key: 'Unpaid', label: 'বেতনবিহীন', color: '#dc3545', defaultLimit: 0 }
+    { key: 'Holiday', label: 'General Leave', color: '#155eef', defaultLimit: 12 },
+    { key: 'Festival', label: 'Festival Leave', color: '#0f9d58', defaultLimit: 8 },
+    { key: 'Half Day', label: 'Half Day', color: '#f59f00', defaultLimit: 0 },
+    { key: 'Unpaid', label: 'Unpaid', color: '#dc3545', defaultLimit: 0 }
   ];
 
   if (loading) {
@@ -152,26 +152,26 @@ const ApplyLeave = () => {
           <div>
             <span className="al-chip">
               <i className="fas fa-paper-plane"></i>
-              ছুটির আবেদন
+              Leave Application
             </span>
-            <h1>ছুটির আবেদন করুন</h1>
-            <p>এক বা একাধিক লাইনে আবেদন করুন, সাথে রিয়েল-টাইম দিন যাচাই।</p>
+            <h1>Apply for Leave</h1>
+            <p>Apply in one or more lines, with real-time day validation.</p>
           </div>
           <div className="al-hero-stats">
             <article>
-              <span>সাপ্তাহিক ছুটি</span>
+              <span>Weekly Day Off</span>
               <strong>{data.weeklyOff}</strong>
             </article>
             <article>
-              <span>মাসিক ছুটির সীমা</span>
+              <span>Monthly Leave Limit</span>
               <strong>{data.holidayCap.cap}</strong>
             </article>
             <article>
-              <span>ব্যবহৃত</span>
+              <span>Used</span>
               <strong>{data.holidayCap.used}</strong>
             </article>
             <article>
-              <span>অবশিষ্ট</span>
+              <span>Remaining</span>
               <strong>{data.holidayCap.remain}</strong>
             </article>
           </div>
@@ -180,7 +180,7 @@ const ApplyLeave = () => {
         <section className="al-topbar">
           <Link to="/my-leaves" className="al-link-btn">
             <i className="fas fa-list"></i>
-            আমার ছুটির তালিকা
+            My Leave List
           </Link>
         </section>
 
@@ -195,25 +195,25 @@ const ApplyLeave = () => {
                   return (
                     <article key={item.id} className="al-item-card">
                       <header>
-                        <h3>ছুটির লাইন #{index + 1}</h3>
+                        <h3>Leave Line #{index + 1}</h3>
                         {items.length > 1 && (
                           <button type="button" className="line-remove" onClick={() => removeItem(item.id)}>
                             <i className="fas fa-trash"></i>
-                            বাদ দিন
+                            Remove
                           </button>
                         )}
                       </header>
 
                       <div className="row g-3">
                         <div className="col-12">
-                          <label className="al-label">ছুটির ধরন</label>
+                          <label className="al-label">Leave Type</label>
                           <select
                             className="al-input"
                             value={item.leave_type_id}
                             onChange={(e) => handleItemChange(item.id, 'leave_type_id', e.target.value)}
                             required
                           >
-                            <option value="">ছুটির ধরন নির্বাচন করুন</option>
+                            <option value="">Select leave type</option>
                             {data.leaveTypes.map((type) => (
                               <option key={type.id} value={type.id}>
                                 {type.name}
@@ -225,7 +225,7 @@ const ApplyLeave = () => {
                         {isHalfDay && (
                           <div className="col-12">
                             <div className="al-halfday-box">
-                              <label className="al-label mb-2">অর্ধদিবস সময়</label>
+                              <label className="al-label mb-2">Half-Day Period</label>
                               <div className="d-flex flex-wrap gap-3">
                                 <label className="al-radio">
                                   <input
@@ -234,7 +234,7 @@ const ApplyLeave = () => {
                                     checked={item.half_day_period === 'Morning'}
                                     onChange={() => handleItemChange(item.id, 'half_day_period', 'Morning')}
                                   />
-                                  <span>সকাল</span>
+                                  <span>Morning</span>
                                 </label>
                                 <label className="al-radio">
                                   <input
@@ -243,7 +243,7 @@ const ApplyLeave = () => {
                                     checked={item.half_day_period === 'Evening'}
                                     onChange={() => handleItemChange(item.id, 'half_day_period', 'Evening')}
                                   />
-                                  <span>বিকাল</span>
+                                  <span>Afternoon</span>
                                 </label>
                               </div>
                             </div>
@@ -251,7 +251,7 @@ const ApplyLeave = () => {
                         )}
 
                         <div className="col-md-6">
-                          <label className="al-label">শুরুর তারিখ</label>
+                          <label className="al-label">Start Date</label>
                           <input
                             type="date"
                             className="al-input"
@@ -261,7 +261,7 @@ const ApplyLeave = () => {
                           />
                         </div>
                         <div className="col-md-6">
-                          <label className="al-label">শেষের তারিখ {isHalfDay && '(স্বয়ংক্রিয়)'}</label>
+                          <label className="al-label">End Date {isHalfDay && '(Auto)'}</label>
                           <input
                             type="date"
                             className="al-input"
@@ -278,10 +278,10 @@ const ApplyLeave = () => {
                               {error
                                 ? error
                                 : isHalfDay
-                                  ? `অর্ধদিবস (${item.half_day_period === 'Morning' ? 'সকাল' : 'বিকাল'})`
+                                  ? `Half day (${item.half_day_period === 'Morning' ? 'Morning' : 'Afternoon'})`
                                   : days === 0 && hasOffDay
-                                    ? `নির্বাচিত তারিখ সাপ্তাহিক ছুটি (${data.weeklyOff})`
-                                    : `কার্যদিবস: ${days}`}
+                                    ? `Selected dates fall on weekly day off (${data.weeklyOff})`
+                                    : `Working days: ${days}`}
                             </div>
                           </div>
                         )}
@@ -292,23 +292,23 @@ const ApplyLeave = () => {
 
                 <button type="button" onClick={addItem} className="al-add-line">
                   <i className="fas fa-plus-circle"></i>
-                  আরও একটি লাইন যোগ করুন
+                  Add Another Line
                 </button>
 
                 <div className="mt-3">
-                  <label className="al-label">কারণ</label>
+                  <label className="al-label">Reason</label>
                   <textarea
                     className="al-input"
                     rows="4"
                     value={reason}
                     onChange={(e) => setReason(e.target.value)}
-                    placeholder="ছুটির কারণ লিখুন"
+                    placeholder="Write the reason for leave"
                     required
                   ></textarea>
                 </div>
 
                 <button type="submit" className="al-submit" disabled={submitting}>
-                  {submitting ? 'জমা হচ্ছে...' : 'ছুটির আবেদন জমা দিন'}
+                  {submitting ? 'Submitting...' : 'Submit Leave Application'}
                 </button>
               </form>
             </section>
@@ -330,11 +330,11 @@ const ApplyLeave = () => {
                         <div>
                           <strong>{type.label}</strong>
                           <span>
-                            ব্যবহৃত: {used}
+                            Used: {used}
                             {typeof limit === 'number' ? ` / ${limit}` : ''}
                           </span>
                         </div>
-                        <b>{remaining !== null ? `অবশিষ্ট: ${remaining}` : '-'}</b>
+                        <b>{remaining !== null ? `Remaining: ${remaining}` : '-'}</b>
                       </article>
                     );
                   })}

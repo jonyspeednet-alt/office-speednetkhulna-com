@@ -237,7 +237,7 @@ const addEmployee = async (req, res) => {
     const serverGeneratedId = !rawEmployeeId;
     const profile_pic = req.files?.profile_pic ? req.files.profile_pic[0].filename : 'default.png';
     const nid_pic = req.files?.nid_pic ? req.files.nid_pic[0].filename : null;
-    const can_take_action = (employeeRole === 'Admin' || employeeRole === 'HR') ? 1 : 0;
+    const can_take_action = ['admin', 'super admin', 'superadmin', 'hr'].includes(String(employeeRole || '').trim().toLowerCase()) ? 1 : 0;
     const j_date = (joining_date !== undefined && joining_date !== '') ? joining_date : new Date().toISOString().split('T')[0];
     const userStatus = status || 'Active';
     if (!password) return res.status(400).json({ message: 'Password is required', field: 'password' });
@@ -248,10 +248,12 @@ const addEmployee = async (req, res) => {
     }
     // Unknown role name → 400, never a silent role_id=NULL.
     // Legacy free-text roles (Manager/HR predate the roles table) keep role_id=NULL as today.
-    const roleNameToAssign = employeeRole || 'Staff';
-    const roleIdRes = await pool.query('SELECT id FROM roles WHERE LOWER(name) = LOWER($1) LIMIT 1', [roleNameToAssign]);
+    // Trimmed before lookup so " Staff " resolves instead of 400.
+    const roleNameToAssign = String(employeeRole || 'Staff').trim() || 'Staff';
+    const roleIdRes = await pool.query('SELECT id, name FROM roles WHERE LOWER(name) = LOWER($1) LIMIT 1', [roleNameToAssign]);
     let role_id = roleIdRes.rows[0]?.id || null;
-    if (!roleIdRes.rows[0] && !['manager', 'hr'].includes(String(roleNameToAssign).trim().toLowerCase())) {
+    const canonicalRoleName = roleIdRes.rows[0]?.name || roleNameToAssign;
+    if (!roleIdRes.rows[0] && !['manager', 'hr'].includes(roleNameToAssign.toLowerCase())) {
       return res.status(400).json({ message: 'Unknown role', field: 'role' });
     }
     // S2: always store bcrypt hash, never plaintext
@@ -267,7 +269,7 @@ const addEmployee = async (req, res) => {
       return res.status(409).json({ message: 'This email is already in use', field: 'email' });
     }
     const query = 'INSERT INTO users (employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, joining_date, password, role, role_id, department, can_take_action, profile_pic, status, reporting_manager, work_location, employment_type) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23) RETURNING id, employee_id';
-    const values = [employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, j_date, pass, roleNameToAssign, role_id, department, can_take_action, profile_pic, userStatus, reporting_manager || null, work_location || null, employment_type || null];
+    const values = [employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, j_date, pass, canonicalRoleName, role_id, department, can_take_action, profile_pic, userStatus, reporting_manager || null, work_location || null, employment_type || null];
     // If the ID was server-generated and the INSERT races on employee_id,
     // regenerate and retry up to 3 times before surfacing a 409.
     let result;
@@ -304,9 +306,12 @@ const getEmployeeById = async (req, res) => {
     const targetUserId = parseInt(id, 10);
     if (Number.isNaN(targetUserId)) return res.status(400).json({ message: 'Invalid employee ID' });
     if (targetUserId !== currentUserId && !canEditAnyProfile(req.user)) return res.status(403).json({ message: 'Unauthorized' });
-    const result = await pool.query('SELECT id, employee_id, full_name, father_name, designation, email, role, department, status, phone, blood_group, profile_pic, present_address, permanent_address, nid_number, joining_date, reporting_manager, work_location, employment_type, token_version FROM users WHERE id = $1', [id]);
+    const result = await pool.query('SELECT u.id, u.employee_id, u.full_name, u.father_name, u.designation, u.email, u.role, u.role_id, r.name AS role_name, u.department, u.status, u.phone, u.blood_group, u.profile_pic, u.present_address, u.permanent_address, u.nid_number, u.joining_date, u.reporting_manager, u.work_location, u.employment_type, u.token_version FROM users u LEFT JOIN roles r ON u.role_id = r.id WHERE u.id = $1', [id]);
     if (result.rows.length === 0) return res.status(404).json({ message: 'User not found' });
     const user = result.rows[0];
+    // Single source of truth for display: prefer the joined role name when
+    // role_id is set, so Manage-Permissions assigns never look stale here.
+    if (user.role_id && user.role_name) user.role = user.role_name;
     delete user.password;
     // S1: token_version is session-security internals — never expose.
     // Non-managers viewing someone else get a reduced column set.
@@ -434,17 +439,28 @@ const updateEmployee = async (req, res) => {
     }
     let query, values;
     if (isManager) {
-      const can_take_action = ['admin', 'super admin'].includes(String(role || 'Staff').toLowerCase()) ? 1 : 0;
+      const roleText = String(role || 'Staff').trim() || 'Staff';
+      role = roleText;
+      const can_take_action = ['admin', 'super admin', 'superadmin', 'hr'].includes(roleText.toLowerCase()) ? 1 : 0;
       const updatedStatus = status || 'Active';
       // Unknown explicitly-assigned role name → 400, never a silent role_id=NULL.
       // Untouched roles keep the current role_id (no lookup needed).
+      // Unchanged role text (e.g. phone-only edit on a diverged row) also
+      // keeps the current role_id so a Manage-Permissions assign is never
+      // silently reverted. Trimmed before lookup so " Staff " resolves.
       // Legacy free-text roles (Manager/HR predate the roles table) keep role_id=NULL as today.
       let role_id;
       if (req.body.role !== undefined) {
-        const roleIdRes = await pool.query('SELECT id FROM roles WHERE LOWER(name) = LOWER($1) LIMIT 1', [role || 'Staff']);
-        role_id = roleIdRes.rows[0]?.id || null;
-        if (!roleIdRes.rows[0] && !['manager', 'hr'].includes(String(role || '').trim().toLowerCase())) {
-          return res.status(400).json({ message: 'Unknown role', field: 'role' });
+        const sameAsCurrent = roleText.toLowerCase() === String(currentUserData.role || '').trim().toLowerCase();
+        if (sameAsCurrent && currentUserData.role_id) {
+          role_id = currentUserData.role_id;
+        } else {
+          const roleIdRes = await pool.query('SELECT id, name FROM roles WHERE LOWER(name) = LOWER($1) LIMIT 1', [roleText]);
+          role_id = roleIdRes.rows[0]?.id || null;
+          if (roleIdRes.rows[0]) role = roleIdRes.rows[0].name;
+          if (!roleIdRes.rows[0] && !['manager', 'hr'].includes(roleText.toLowerCase())) {
+            return res.status(400).json({ message: 'Unknown role', field: 'role' });
+          }
         }
       } else {
         role_id = currentUserData.role_id || null;

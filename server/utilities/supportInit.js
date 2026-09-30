@@ -200,6 +200,22 @@ const initSupportTables = async () => {
       )`,
       `CREATE INDEX IF NOT EXISTS idx_device_tokens_user ON device_tokens (user_id)`,
       `CREATE INDEX IF NOT EXISTS idx_ticket_attachments_ticket ON ticket_attachments (ticket_id, created_at ASC)`,
+      `CREATE TABLE IF NOT EXISTS ticket_work_reports (
+        id BIGSERIAL PRIMARY KEY,
+        ticket_id BIGINT NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
+        author_id INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
+        work_done TEXT NOT NULL,
+        materials_used TEXT NULL,
+        time_spent_minutes INTEGER NULL CHECK (time_spent_minutes IS NULL OR time_spent_minutes >= 0),
+        status VARCHAR(20) NOT NULL DEFAULT 'submitted' CHECK (status IN ('submitted','approved','rejected')),
+        reviewer_id INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
+        review_note TEXT NULL,
+        reviewed_at TIMESTAMPTZ NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_ticket_work_reports_ticket ON ticket_work_reports (ticket_id, created_at ASC)`,
+      `ALTER TABLE ticket_attachments ADD COLUMN IF NOT EXISTS report_id BIGINT NULL REFERENCES ticket_work_reports(id) ON DELETE SET NULL`,
       `CREATE INDEX IF NOT EXISTS idx_support_ticket_comments_ticket ON support_ticket_comments (ticket_id, created_at ASC)`,
       `CREATE INDEX IF NOT EXISTS idx_support_ticket_comments_customer ON support_ticket_comments (customer_id, created_at DESC)`,
       `INSERT INTO support_categories (name, name_bn, default_priority, sort_order) VALUES
@@ -225,13 +241,113 @@ const initSupportTables = async () => {
       `UPDATE support_categories SET is_active=false WHERE name IN ('internet_down','slow_speed','router_onu','billing','relocation','other')`
     ];
     for (const statement of statements) await pool.query(statement);
+    await ensureCoreRoles();
     await ensureTechnicianRole();
+    await backfillRoleLinks();
     initialized = true;
     console.log('[Support] tables ready');
   } catch (error) {
     console.error('[Support] schema initialization failed:', error.message);
   } finally {
     initializing = false;
+  }
+};
+
+// Core role seed: Staff/HR/Manager/Admin rows must exist so employee
+// create/update (which resolves role_id by name) never 400s "Unknown role"
+// on a fresh DB. Insert-only — never overwrites admin customizations.
+// role_id-linked users get ONLY their role's permissions (no legacy
+// defaults), so seeds preserve legacy behavior:
+// - Staff/Manager: self-service base (same as legacy defaults).
+// - HR: staff base + p_office_work (legacy HR had the office-work
+//   performance name-bypass in officeWorkController; the real perm keeps
+//   it working after linking). can_take_action for HR is unified in
+//   employeeController (add + update both grant).
+// - Admin: all_access + every menu permission (same as legacy admin
+//   defaults). Grant extra powers via Manage Permissions afterwards.
+const ensureCoreRoles = async () => {
+  try {
+    await pool.query(
+      `CREATE UNIQUE INDEX IF NOT EXISTS uq_roles_lower_name ON roles (LOWER(name))`
+    ).catch(() => {});
+    const staffBase = { p_apply_leave: true, p_my_leaves: true };
+    const hrPerms = { ...staffBase, p_office_work: true };
+    const full = { all_access: true };
+    try {
+      const { ALL_MENU_PERMISSIONS } = require('./permissionRegistry');
+      for (const key of ALL_MENU_PERMISSIONS) full[key] = true;
+    } catch (_) { /* registry unavailable: all_access flag alone */ }
+    const seeds = [
+      ['Staff', staffBase],
+      ['HR', hrPerms],
+      ['Manager', staffBase],
+      ['Admin', full],
+    ];
+    for (const [name, perms] of seeds) {
+      const existing = await pool.query(
+        `SELECT id FROM roles WHERE LOWER(name) = LOWER($1) LIMIT 1`, [name]
+      );
+      let roleId = existing.rows[0]?.id;
+      if (!roleId) {
+        const created = await pool.query(
+          `INSERT INTO roles (name, permissions) VALUES ($1, $2)
+           ON CONFLICT DO NOTHING RETURNING id`,
+          [name, JSON.stringify(perms)]
+        ).catch(() => ({ rows: [] }));
+        roleId = created.rows[0]?.id;
+        if (!roleId) {
+          const again = await pool.query(
+            `SELECT id FROM roles WHERE LOWER(name) = LOWER($1) LIMIT 1`, [name]
+          );
+          roleId = again.rows[0]?.id;
+        }
+        if (roleId) console.log(`[Roles] ${name} role created`);
+      }
+      if (!roleId) continue;
+      await pool.query(
+        `INSERT INTO role_permissions (role_id, permission_id)
+         SELECT $1, p.id FROM jsonb_each($2::jsonb) AS kv(key, value)
+         JOIN permissions p ON p.legacy_key = kv.key
+         WHERE kv.value IN ('true'::jsonb, '1'::jsonb, '"1"'::jsonb)
+         AND NOT EXISTS (SELECT 1 FROM role_permissions rp WHERE rp.role_id = $1 AND rp.permission_id = p.id)`,
+        [roleId, JSON.stringify(perms)]
+      ).catch(() => {});
+    }
+  } catch (error) {
+    console.error('[Roles] core role seed skipped:', error.message);
+  }
+};
+
+// One-time healing: link legacy text-only users (role_id IS NULL) to their
+// roles-table row when the trimmed name matches, and canonicalize stale
+// role text on already-linked rows. Decided fate of the legacy exception:
+// - Privileged names (admin / super admin) are EXCLUDED and stay legacy
+//   NULL — their all_access comes from hardcoded defaults, and linking
+//   them would risk a privilege loss if the permissions catalog ever
+//   lacks the all_access entry. Zero behavior change for them.
+// - Everything else (Staff/HR/Manager/custom like Noc Executive) links to
+//   the lowest-id row of that name. HR keeps its office-work access via
+//   the seeded p_office_work perm; Manager/Staff behavior is identical.
+// Idempotent — already-linked rows are untouched.
+const backfillRoleLinks = async () => {
+  try {
+    const linked = await pool.query(
+      `UPDATE users u SET role_id = m.id, role = m.name
+       FROM (SELECT DISTINCT ON (LOWER(name)) LOWER(name) AS k, id, name
+             FROM roles ORDER BY LOWER(name), id) m
+       WHERE u.role_id IS NULL
+         AND LOWER(TRIM(u.role)) = m.k
+         AND LOWER(TRIM(u.role)) NOT IN ('admin', 'super admin', 'superadmin')`
+    ).catch(() => ({ rowCount: 0 }));
+    const canon = await pool.query(
+      `UPDATE users u SET role = r.name
+       FROM roles r WHERE u.role_id = r.id AND u.role IS DISTINCT FROM r.name`
+    ).catch(() => ({ rowCount: 0 }));
+    const n1 = Number(linked?.rowCount || 0);
+    const n2 = Number(canon?.rowCount || 0);
+    if (n1 || n2) console.log(`[Roles] backfill: linked ${n1}, canonicalized ${n2}`);
+  } catch (error) {
+    console.error('[Roles] backfill skipped:', error.message);
   }
 };
 

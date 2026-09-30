@@ -98,36 +98,36 @@ const EmployeeIssueSuggestionForm = () => {
       <div className="admin-sidebar-form no-print">
         <div className="text-center mb-3 py-2" style={{ background: 'linear-gradient(135deg, #4c1d95 0%, #2e1065 100%)', borderRadius: '8px', border: '1px solid #8b5cf6' }}>
           <h5 className="text-white fw-bold m-0" style={{ fontSize: '13px' }}>
-            <i className="fas fa-comment-dots me-2" style={{ color: '#a78bfa' }}></i>সমস্যা ও পরামর্শ ফর্ম
+            <i className="fas fa-comment-dots me-2" style={{ color: '#a78bfa' }}></i>Issue & Suggestion Form
           </h5>
         </div>
         <button className="btn w-100 fw-bold mb-2 shadow-sm" style={{ background: '#7c3aed', color: '#fff' }} onClick={() => window.print()}>
-          <i className="fas fa-print me-2"></i>প্রিন্ট / PDF সেভ করুন
+          <i className="fas fa-print me-2"></i>Print / Save as PDF
         </button>
         <button className="btn btn-outline-light w-100 fw-bold mb-3 shadow-sm" onClick={handleReset} style={{ fontSize: '12px' }}>
-          <i className="fas fa-undo me-2"></i>রিসেট
+          <i className="fas fa-undo me-2"></i>Reset
         </button>
         <div className="sec">
-          <div className="sec-title">ফর্মের তথ্য</div>
+          <div className="sec-title">Form Info</div>
           <div className="sec-body">
-            <label>তারিখ</label>
+            <label>Date</label>
             <input name="date" value={formData.date} onChange={handleChange} />
-            <label>বিভাগ / Department</label>
+            <label>Department</label>
             <input name="department" value={formData.department} onChange={handleChange} />
-            <label>নাম (অপশনাল)</label>
+            <label>Name (Optional)</label>
             <input name="employeeName" value={formData.employeeName} onChange={handleChange} />
-            <label>পদবী</label>
+            <label>Designation</label>
             <input name="designation" value={formData.designation} onChange={handleChange} />
-            <label>বিষয়ের ধরন (Category)</label>
+            <label>Category</label>
             {categoryOptions.map((item) => (
               <div key={item.key} style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px', fontSize: '12px', color: '#e0e8f5' }}>
                 <input type="checkbox" name={`category_${item.key}`} checked={formData.categories[item.key]} onChange={handleChange} style={{ width: '14px', height: '14px', margin: 0 }} />
                 <span>{item.icon} {item.label}</span>
               </div>
             ))}
-            <label>সমস্যার বিবরণ</label>
+            <label>Issue Description</label>
             <textarea name="issueDescription" value={formData.issueDescription} onChange={handleChange} rows={5} />
-            <label>প্রস্তাবিত সমাধান</label>
+            <label>Proposed Solution</label>
             <textarea name="suggestion" value={formData.suggestion} onChange={handleChange} rows={5} />
           </div>
         </div>

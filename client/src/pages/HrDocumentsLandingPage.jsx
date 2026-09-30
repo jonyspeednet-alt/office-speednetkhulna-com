@@ -6,7 +6,7 @@ const hrDocumentsList = [
   {
     id: 'appointment',
     title: 'Appointment Letter',
-    titleBn: 'নিয়োগপত্র জেনারেটর',
+    titleBn: 'Appointment letter generator',
     path: '/appointment-generator',
     icon: 'fa-file-signature',
     category: 'recruitment',
@@ -19,7 +19,7 @@ const hrDocumentsList = [
   {
     id: 'experience',
     title: 'Experience Certificate',
-    titleBn: 'অভিজ্ঞতা সনদপত্র',
+    titleBn: 'Experience certificate',
     path: '/experience-certificate-generator',
     icon: 'fa-certificate',
     category: 'recruitment',
@@ -32,7 +32,7 @@ const hrDocumentsList = [
   {
     id: 'no-dues',
     title: 'No Dues Certificate',
-    titleBn: 'অনাপত্তি ও নো-ডিউস সনদ',
+    titleBn: 'No-dues clearance certificate',
     path: '/no-dues-certificate-generator',
     icon: 'fa-file-contract',
     category: 'recruitment',
@@ -47,7 +47,7 @@ const hrDocumentsList = [
   {
     id: 'promotion',
     title: 'Promotion Letter',
-    titleBn: 'পদোন্নতি চিঠি জেনারেটর',
+    titleBn: 'Promotion letter generator',
     path: '/promotion-letter-generator',
     icon: 'fa-user-tie',
     category: 'career',
@@ -60,7 +60,7 @@ const hrDocumentsList = [
   {
     id: 'salary-increment',
     title: 'Salary Increment Letter',
-    titleBn: 'বেতন বৃদ্ধি অনুমোদন পত্র',
+    titleBn: 'Salary increment approval letter',
     path: '/salary-increment-letter-generator',
     icon: 'fa-money-check-dollar',
     category: 'career',
@@ -73,7 +73,7 @@ const hrDocumentsList = [
   {
     id: 'department-change',
     title: 'Department Change Letter',
-    titleBn: 'বিভাগ পরিবর্তন অনুমোদন পত্র',
+    titleBn: 'Department change approval letter',
     path: '/department-change-generator',
     icon: 'fa-people-arrows',
     category: 'career',
@@ -86,7 +86,7 @@ const hrDocumentsList = [
   {
     id: 'pip',
     title: 'Performance Improvement Plan (PIP)',
-    titleBn: 'পারফরম্যান্স ইমপ্রুভমেন্ট প্ল্যান',
+    titleBn: 'Performance improvement plan',
     path: '/performance-improvement-plan-generator',
     icon: 'fa-chart-line',
     category: 'career',
@@ -101,7 +101,7 @@ const hrDocumentsList = [
   {
     id: 'eotm',
     title: 'Employee of the Month',
-    titleBn: 'মাসের সেরা কর্মী সনদ',
+    titleBn: 'Employee of the month certificate',
     path: '/employee-of-the-month-generator',
     icon: 'fa-award',
     category: 'recognition',
@@ -114,7 +114,7 @@ const hrDocumentsList = [
   {
     id: 'eoty',
     title: 'Employee of the Year',
-    titleBn: 'বছরের সেরা কর্মী অ্যাওয়ার্ড',
+    titleBn: 'Employee of the year award',
     path: '/employee-of-the-year-generator',
     icon: 'fa-crown',
     category: 'recognition',
@@ -129,7 +129,7 @@ const hrDocumentsList = [
   {
     id: 'noc',
     title: 'NOC Certificate',
-    titleBn: 'অনাপত্তি সনদপত্র (NOC)',
+    titleBn: 'No objection certificate (NOC)',
     path: '/noc-generator',
     icon: 'fa-file-circle-check',
     category: 'exit',
@@ -142,7 +142,7 @@ const hrDocumentsList = [
   {
     id: 'termination',
     title: 'Termination Letter',
-    titleBn: 'চাকরি অব্যাহতি পত্র',
+    titleBn: 'Termination / separation letter',
     path: '/termination-generator',
     icon: 'fa-file-circle-xmark',
     category: 'exit',
@@ -155,7 +155,7 @@ const hrDocumentsList = [
   {
     id: 'punishment',
     title: 'Disciplinary / Warning Letter',
-    titleBn: 'কারণ দর্শানো / সতর্কীকরণ পত্র',
+    titleBn: 'Show-cause / warning letter',
     path: '/punishment-letter-generator',
     icon: 'fa-triangle-exclamation',
     category: 'exit',
@@ -170,7 +170,7 @@ const hrDocumentsList = [
   {
     id: 'device-handover',
     title: 'Device Handover Form',
-    titleBn: 'ডিভাইস হ্যান্ডওভার ফর্ম',
+    titleBn: 'Device handover form',
     path: '/device-handover-form',
     icon: 'fa-laptop-code',
     category: 'operations',
@@ -183,7 +183,7 @@ const hrDocumentsList = [
   {
     id: 'issue-suggestion',
     title: 'Employee Issue & Suggestion',
-    titleBn: 'অভিযোগ ও পরামর্শ ফর্ম',
+    titleBn: 'Feedback & suggestion form',
     path: '/employee-issue-suggestion-form',
     icon: 'fa-clipboard-question',
     category: 'operations',
@@ -196,7 +196,7 @@ const hrDocumentsList = [
   {
     id: 'monthly-meeting',
     title: 'Monthly All-Employee Meeting Notice',
-    titleBn: 'মাসিক সাধারণ সভা নোটিশ',
+    titleBn: 'Monthly meeting notice',
     path: '/monthly-all-employee-meeting-form',
     icon: 'fa-user-group',
     category: 'operations',
@@ -209,7 +209,7 @@ const hrDocumentsList = [
   {
     id: 'partner-onboarding',
     title: 'Partner Onboarding Form',
-    titleBn: 'পার্টনার অনবোর্ডিং ফর্ম',
+    titleBn: 'Partner onboarding form',
     path: '/partner-onboarding-form',
     icon: 'fa-handshake',
     category: 'operations',
@@ -222,7 +222,7 @@ const hrDocumentsList = [
   {
     id: 'leave-approval',
     title: 'Leave Approval Letter / Management',
-    titleBn: 'ছুটি অনুমোদন কেন্দ্র',
+    titleBn: 'Leave approval center',
     path: '/manage-leaves',
     icon: 'fa-calendar-check',
     category: 'operations',
@@ -231,6 +231,19 @@ const hrDocumentsList = [
     badgeColor: '#d1fae5',
     badgeTextColor: '#065f46',
     description: 'Manage employee leave applications and print official leave approval letters.',
+  },
+  {
+    id: 'implementation-approval',
+    title: 'Implementation Approval Form',
+    titleBn: 'Implementation approval & responsibility assignment',
+    path: '/implementation-approval-form',
+    icon: 'fa-list-check',
+    category: 'operations',
+    categoryLabel: 'Operations & Forms',
+    gradient: 'linear-gradient(135deg, #0f766e, #115e59)',
+    badgeColor: '#ccfbf1',
+    badgeTextColor: '#115e59',
+    description: 'Record implementation details, assign responsibility, collect management consent, and track completion status.',
   },
 ];
 
@@ -312,7 +325,7 @@ const HrDocumentsLandingPage = () => {
                   HR & Operational Document Hub
                 </h1>
                 <p style={{ margin: '4px 0 0', color: '#94a3b8', fontSize: '14px' }}>
-                  স্পিড নেট খুলনার সমস্ত অফিশিয়াল HR ডকুমেন্ট, নিয়োগপত্র, নোটিশ ও প্রশংসাপত্র এক জায়গা থেকে তৈরি করুন।
+                  Create all official Speed Net Khulna HR documents, appointment letters, notices, and certificates from one place.
                 </p>
               </div>
               <div style={{ marginLeft: 'auto' }}>
@@ -350,7 +363,7 @@ const HrDocumentsLandingPage = () => {
                 ></i>
                 <input
                   type="text"
-                  placeholder="খুঁজুন (যেমন: Appointment, NOC, Termination, Increment...)"
+                  placeholder="Search (e.g. Appointment, NOC, Termination, Increment...)"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   style={{
@@ -470,10 +483,10 @@ const HrDocumentsLandingPage = () => {
               <i className="fa-solid fa-folder-open"></i>
             </div>
             <h3 style={{ margin: '0 0 6px', color: '#1e293b', fontSize: '18px', fontWeight: 700 }}>
-              কোনো ডকুমেন্ট পাওয়া যায়নি
+              No documents found
             </h3>
             <p style={{ margin: 0, color: '#64748b', fontSize: '14px' }}>
-              "{searchQuery}" এর সাথে মিলে এমন কোনো ডকুমেন্ট পাওয়া যায়নি। সার্চ পরিবর্তন করুন।
+              "{searchQuery}" — no documents match. Try a different search.
             </p>
           </div>
         ) : (
@@ -580,7 +593,7 @@ const HrDocumentsLandingPage = () => {
                     color: '#2563eb',
                   }}
                 >
-                  <span>তৈরি করুন</span>
+                  <span>Create</span>
                   <div
                     style={{
                       width: '28px',
@@ -636,7 +649,7 @@ const HrDocumentsLandingPage = () => {
                 HR Document Management Policy
               </h4>
               <p style={{ margin: '2px 0 0', fontSize: '12px', color: '#64748b' }}>
-                সমস্ত ডকুমেন্ট স্পিড নেট খুলনার অফিসিয়াল প্যাড ও অথরাইজড সিল সংবলিত প্রিন্ট বা পিডিএফে সেভ করা যায়।
+                All documents can be printed on Speed Net Khulna official letterhead with authorized seal, or saved as PDF.
               </p>
             </div>
           </div>

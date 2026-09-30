@@ -71,6 +71,18 @@ goto tunnel_done
 echo  [1/4] DB tunnel already running on :5433
 :tunnel_done
 
+:: -- 1c. Preflight: Node.js / npm check -----------------
+set "NO_NODE="
+where node >nul 2>&1
+if errorlevel 1 set "NO_NODE=1"
+if defined NO_NODE (
+    echo  [ERROR] Node.js not found in PATH.
+    echo          Install LTS: winget install OpenJS.NodeJS.LTS -e
+    echo          Then close this window, open a NEW cmd, and re-run run-local.bat
+    echo  [SKIP] Backend + Frontend cannot start without Node.
+    goto backend_done
+)
+
 :: -- 1b. Auto-install server deps if missing --------------
 if not exist "server\node_modules\express" (
     echo  [FIX] Server dependencies missing - running npm install...
@@ -105,6 +117,7 @@ echo  [2/4] Backend already running on :5000
 :backend_done
 
 :: -- 3. Frontend (port 5173) ---------------------------
+if defined NO_NODE goto frontend_done
 netstat -ano | findstr ":5173 " | findstr "LISTENING" >nul 2>&1
 if not errorlevel 1 goto frontend_already
 

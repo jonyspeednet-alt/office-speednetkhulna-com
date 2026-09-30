@@ -169,6 +169,13 @@ const ResellerProfile = () => {
     handleUnfinalize,
     handleImport,
     handleDownloadReport,
+    maximSyncing,
+    maximStatus,
+    maximPrefillRows,
+    maximPrefillLoading,
+    loadMaximPrefill,
+    handleMaximSync,
+    handleSaveMaximSuffix,
     openCommissionPayment,
     cpProductSummary,
     cpProductCatalog,
@@ -218,7 +225,7 @@ const ResellerProfile = () => {
     return (
       <div className="container-fluid py-4 reseller-page rp-loading-page">
         <div className="spinner-border text-primary" role="status" aria-hidden="true" />
-        <span>প্রোফাইল লোড হচ্ছে...</span>
+        <span>Loading profile...</span>
       </div>
     );
   }
@@ -277,7 +284,7 @@ const ResellerProfile = () => {
                         className={`nav-link btn-sm py-1 px-3 ${activeTab === "profile" ? "active" : ""}`}
                         onClick={() => switchTab("profile")}
                       >
-                        প্রোফাইল
+                        Profile
                       </button>
                     </li>
                     <li className="nav-item">
@@ -296,7 +303,7 @@ const ResellerProfile = () => {
                       className={`nav-link btn-sm py-1 px-3 ${activeTab === "cp_profile" ? "active" : ""}`}
                       onClick={() => switchTab("cp_profile")}
                     >
-                      প্রোফাইল
+                      Profile
                     </button>
                   </li>
                 )}
@@ -316,7 +323,7 @@ const ResellerProfile = () => {
                       className={`nav-link btn-sm py-1 px-3 ${activeTab === "cp_users" ? "active" : ""}`}
                       onClick={() => switchTab("cp_users")}
                     >
-                      ইউজার
+                      Users
                     </button>
                   </li>
                 )}
@@ -326,7 +333,7 @@ const ResellerProfile = () => {
                       className={`nav-link btn-sm py-1 px-3 ${activeTab === "cp_collection" ? "active" : ""}`}
                       onClick={() => switchTab("cp_collection")}
                     >
-                      কালেকশন
+                      Collection
                     </button>
                   </li>
                 )}
@@ -336,7 +343,7 @@ const ResellerProfile = () => {
                       className={`nav-link btn-sm py-1 px-3 ${activeTab === "cp_products" ? "active" : ""}`}
                       onClick={() => switchTab("cp_products")}
                     >
-                      প্রোডাক্ট
+                      Products
                     </button>
                   </li>
                 )}
@@ -346,7 +353,7 @@ const ResellerProfile = () => {
                       className={`nav-link btn-sm py-1 px-3 ${activeTab === "cp_commission" ? "active" : ""}`}
                       onClick={() => switchTab("cp_commission")}
                     >
-                      কমিশন
+                      Commission
                     </button>
                   </li>
                 )}
@@ -356,7 +363,7 @@ const ResellerProfile = () => {
                       className={`nav-link btn-sm py-1 px-3 ${activeTab === "cp_statement" ? "active" : ""}`}
                       onClick={() => switchTab("cp_statement")}
                     >
-                      স্টেটমেন্ট
+                      Statement
                     </button>
                   </li>
                 )}
@@ -397,7 +404,7 @@ const ResellerProfile = () => {
                         type="month"
                         value={cpMonth}
                         onChange={(e) => setCpMonth(e.target.value)}
-                        aria-label="মাস নির্বাচন করুন"
+                        aria-label="Select month"
                       />
                     </div>
                   </div>
@@ -466,6 +473,9 @@ const ResellerProfile = () => {
                   }}
                   onEditUser={(user) => setShowEditUser(user)}
                   onDeleteUser={handleDeleteUser}
+                  onMaximSync={handleMaximSync}
+                  maximSyncing={maximSyncing}
+                  maximStatus={maximStatus}
                 />
               )}
 
@@ -478,6 +488,11 @@ const ResellerProfile = () => {
                   onRecordPayment={handleRecordPayment}
                   onBulkFullPaid={handleBulkFullPaid}
                   onImportClick={() => setShowImport(true)}
+                  onMaximSync={handleMaximSync}
+                  maximSyncing={maximSyncing}
+                  maximStatus={maximStatus}
+                  maximSuffix={data?.reseller?.maxim_suffix || ""}
+                  onSaveMaximSuffix={handleSaveMaximSuffix}
                 />
               )}
 
@@ -660,6 +675,9 @@ const ResellerProfile = () => {
           importing={importing}
           onImport={handleImport}
           onClose={() => setShowImport(false)}
+          maximRows={maximPrefillRows}
+          maximLoading={maximPrefillLoading}
+          onFetchMaxim={() => loadMaximPrefill(importMonth)}
         />
       )}
 

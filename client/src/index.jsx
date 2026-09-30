@@ -22,7 +22,7 @@ const queryClient = new QueryClient({
 });
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
-initLocale('bn');
+initLocale('en');
 root.render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>

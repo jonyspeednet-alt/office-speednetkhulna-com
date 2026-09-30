@@ -15,7 +15,7 @@
   --dash-warn: var(--warn);
   --dash-danger: var(--danger);
   --dash-radius: var(--r-xl);
-  /* keep in sync with Sidebar.css :root */
+  /* Canonical width tokens live in Sidebar.css :root; values here are fallbacks only — keep in sync */
   --side-width: 265px;
   --side-collapsed-width: 72px;
 }
@@ -44,6 +44,8 @@ body {
   width: calc(100% - var(--side-width, 265px));
   min-height: 100vh;
   padding: 0;
+  background: var(--dash-bg);
+  transition: margin-left 0.3s cubic-bezier(0.4, 0, 0.2, 1), width 0.3s cubic-bezier(0.4, 0, 0.2, 1), background 0.2s ease;
 }
 
 .sidebar.collapsed+.main-content.admin-dashboard-page,

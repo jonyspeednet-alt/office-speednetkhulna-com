@@ -57,13 +57,13 @@ const ApprovalLetter = () => {
       link.click();
     } catch (error) {
       console.error("Image generation failed:", error);
-      notify.error("ইমেজ ডাউনলোড করতে সমস্যা হয়েছে।");
+      notify.error("Failed to download image.");
     } finally {
       setDownloading(false);
     }
   };
 
-  if (loading) return <div className="text-center py-5">লোড হচ্ছে...</div>;
+  if (loading) return <div className="text-center py-5">Loading...</div>;
   if (!data) return <div className="text-center py-5 text-danger">Approval letter not found.</div>;
 
   const { info, leaves, joining_info } = data;
@@ -73,11 +73,11 @@ const ApprovalLetter = () => {
     <div className="approval-letter-wrapper" style={{ background: '#f0f0f0', minHeight: '100vh', padding: '20px 0' }}>
       <div className="action-bar no-print" style={{ position: 'fixed', top: '20px', right: '20px', display: 'flex', gap: '10px', zIndex: 1000 }}>
         <button className="btn btn-primary rounded-pill px-4 shadow" onClick={() => window.print()}>
-          <i className="fas fa-print me-2"></i> প্রিন্ট / PDF
+          <i className="fas fa-print me-2"></i> Print / PDF
         </button>
         <button className="btn btn-success rounded-pill px-4 shadow" onClick={downloadAsImage} disabled={downloading}>
           <i className={downloading ? "fas fa-spinner fa-spin me-2" : "fas fa-image me-2"}></i>
-          {downloading ? 'প্রসেসিং...' : 'PNG ডাউনলোড'}
+          {downloading ? 'Processing...' : 'Download PNG'}
         </button>
       </div>
 

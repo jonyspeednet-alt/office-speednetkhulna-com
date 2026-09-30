@@ -2,11 +2,11 @@ const express = require('express');
 const router = express.Router();
 const menuController = require('../controllers/menuController');
 const authMiddleware = require('../middleware/auth');
-const { requireRole } = require('../middleware/checkPermission');
+const { requirePermission } = require('../middleware/checkPermission');
 
-router.get('/', authMiddleware, requireRole('super admin'), menuController.getMenus);
-router.post('/', authMiddleware, requireRole('super admin'), menuController.saveMenu);
-router.post('/order', authMiddleware, requireRole('super admin'), menuController.updateMenuOrder);
-router.delete('/:id', authMiddleware, requireRole('super admin'), menuController.deleteMenu);
+router.get('/', authMiddleware, requirePermission('menus.manage'), menuController.getMenus);
+router.post('/', authMiddleware, requirePermission('menus.manage'), menuController.saveMenu);
+router.post('/order', authMiddleware, requirePermission('menus.manage'), menuController.updateMenuOrder);
+router.delete('/:id', authMiddleware, requirePermission('menus.manage'), menuController.deleteMenu);
 
 module.exports = router;

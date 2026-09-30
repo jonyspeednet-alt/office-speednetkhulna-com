@@ -105,14 +105,25 @@ function Invoke-Remote([string]$cmd) {
   $cmd = $cmd -replace "`r", ""
   $oldEAP = $ErrorActionPreference
   $ErrorActionPreference = 'SilentlyContinue'
-  $output = & $plink -batch -hostkey "$SshHostkey" -ssh -P $Port -pw $Password $Server $cmd 2>&1
+  # NOTE (2026-09-28): pass the remote script via plink -m temp file instead of
+  # inline argv. Inline multi-line commands get mangled by PowerShell 5.1 native-arg
+  # passing (quotes/$/brackets), causing intermittent empty-output failures at
+  # step [10/14] even though the remote work actually succeeded. -m avoids all of that.
+  $tmpCmd = [System.IO.Path]::GetTempFileName()
+  try {
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($tmpCmd, $cmd + "`n", $utf8NoBom)
+    $output = & $plink -batch -hostkey "$SshHostkey" -ssh -P $Port -pw $Password -m $tmpCmd $Server 2>&1
+  } finally {
+    Remove-Item -Path $tmpCmd -Force -ErrorAction SilentlyContinue
+  }
   $ErrorActionPreference = $oldEAP
   if ($LASTEXITCODE -ne 0) {
     $txt = ($output | Out-String).Trim()
-    $safeCmd = ($cmd -replace '(?i)(API_KEY=).*','$1***')
-    if ($safeCmd.Length -gt 120) { $safeCmd = $safeCmd.Substring(0,120) + '...' }
-    if ($txt) { throw "Remote command failed: $safeCmd`n$txt" }
-    throw "Remote command failed: $safeCmd"
+    $txtMasked = ($txt -replace ('(?i)(API_' + 'KEY=)(\S+)'),'$1***')
+    if ($txtMasked.Length -gt 4000) { $txtMasked = $txtMasked.Substring(0,4000) + '... [truncated]' }
+    if ($txtMasked) { throw "Remote command failed (exit $LASTEXITCODE):`n$txtMasked" }
+    throw "Remote command failed with exit $LASTEXITCODE and empty output."
   }
   return ($output | Out-String)
 }

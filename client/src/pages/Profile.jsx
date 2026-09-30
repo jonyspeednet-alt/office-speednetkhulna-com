@@ -94,11 +94,11 @@ const Profile = () => {
   if (!profileData) {
     const kind = loadError?.kind || 'notfound';
     const card = kind === 'forbidden'
-      ? { code: '403', title: 'অ্যাক্সেস নিষিদ্ধ', text: loadError?.message || 'এই প্রোফাইল দেখার অনুমতি নেই।' }
+      ? { code: '403', title: 'Access Forbidden', text: loadError?.message || 'You do not have permission to view this profile.' }
       : kind === 'network'
-        ? { code: '!', title: 'নেটওয়ার্ক সমস্যা', text: 'সার্ভারের সাথে সংযোগ করা যায়নি। ইন্টারনেট যাচাই করে আবার চেষ্টা করুন।' }
+        ? { code: '!', title: 'Network Error', text: 'Could not connect to the server. Check your internet and try again.' }
         : kind === 'server'
-          ? { code: '500', title: 'সার্ভার ত্রুটি', text: loadError?.message || 'প্রোফাইল লোড করা যায়নি। পরে আবার চেষ্টা করুন।' }
+          ? { code: '500', title: 'Server Error', text: loadError?.message || 'Could not load profile. Please try again later.' }
           : { code: '404', title: t("profile.notFound"), text: t("profile.notFoundText") };
     return (
       <div className="d-flex flex-column justify-content-center align-items-center h-100 py-5 text-center">
@@ -214,17 +214,17 @@ const Profile = () => {
       return;
     }
     if (pwForm.newPass.length < 8) {
-      setPwError("নতুন পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে");
+      setPwError("New password must be at least 8 characters");
       return;
     }
 
     setPwLoading(true);
     try {
       await changePassword(pwForm.current, pwForm.newPass);
-      setPwSuccess("পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে ✓");
+      setPwSuccess("Password changed successfully ✓");
       setPwForm({ current: "", newPass: "", confirm: "" });
     } catch (err) {
-      setPwError(err.message || "পাসওয়ার্ড পরিবর্তন ব্যর্থ হয়েছে");
+      setPwError(err.message || "Failed to change password");
     } finally {
       setPwLoading(false);
     }
@@ -339,7 +339,7 @@ const Profile = () => {
                     <button
                       className="btn btn-primary-glass"
                       disabled
-                      title="আপনার এই প্রোফাইল সম্পাদনার অনুমতি নেই"
+                      title="You do not have permission to edit this profile"
                       style={{ opacity: 0.55, cursor: "not-allowed" }}
                     >
                       <i className="fas fa-lock me-2"></i>
@@ -375,7 +375,7 @@ const Profile = () => {
                     <button
                       className="btn btn-primary-glass btn-ghost"
                       disabled
-                      title="নিয়োগপত্র তৈরি করার অনুমতি নেই"
+                      title="You do not have permission to create appointment letters"
                       style={{ opacity: 0.55, cursor: "not-allowed" }}
                     >
                       <i className="fas fa-lock me-2"></i>
@@ -426,7 +426,7 @@ const Profile = () => {
               className={`nav-link ${activeTab === "security" ? "active" : ""}`}
               onClick={() => setActiveTab("security")}
             >
-              <i className="fas fa-lock me-2"></i>পাসওয়ার্ড
+              <i className="fas fa-lock me-2"></i>Password
             </button>
           )}
         </div>
@@ -583,14 +583,14 @@ const Profile = () => {
               <div className="restricted-section mb-4">
                 <div className="restricted-eyebrow">
                   <i className="fas fa-lock me-2"></i>
-                  Restricted • সীমাবদ্ধ তথ্য
+                  Restricted • Confidential Info
                 </div>
                 <div className="row g-4">
                   <div className="col-lg-6">
                     <div className="widget-card glass-card p-4 h-100">
                       <h5 className="section-title mb-4">
                         <i className="fas fa-id-card me-2"></i>
-                        পরিচয় (Identity)
+                        Identity
                       </h5>
                       <div className="address-card p-3 rounded-4 bg-light mb-3">
                         <div className="text-primary fw-bold mb-1">
@@ -615,7 +615,7 @@ const Profile = () => {
                             type="button"
                             className="btn btn-sm btn-outline-secondary ms-1"
                             onClick={() => setNidRevealed((v) => !v)}
-                            title={nidRevealed ? "মাস্ক করুন" : "দেখুন"}
+                            title={nidRevealed ? "Mask" : "View"}
                           >
                             <i className={`fas fa-eye${nidRevealed ? "-slash" : ""}`}></i>
                           </button>
@@ -658,7 +658,7 @@ const Profile = () => {
                             onClick={() => navigate(`/edit-employee/${user.id}`)}
                           >
                             <i className="fas fa-upload me-2"></i>
-                            NID আপলোড করুন
+                            Upload NID
                           </button>
                         </div>
                       ) : (
@@ -728,7 +728,7 @@ const Profile = () => {
             ) : (
               <div className="restricted-section restricted-locked mb-4 text-center py-4">
                 <i className="fas fa-lock fa-2x mb-2 text-muted"></i>
-                <p className="text-muted mb-0">সীমাবদ্ধ তথ্য দেখার অনুমতি নেই।</p>
+                <p className="text-muted mb-0">You do not have permission to view restricted information.</p>
               </div>
             )}
           </div>
@@ -845,7 +845,7 @@ const Profile = () => {
               <div className="col-lg-5 col-md-7">
                 <div id="password" className="widget-card glass-card p-4">
                   <h5 className="section-title mb-4">
-                    <i className="fas fa-lock me-2"></i>পাসওয়ার্ড পরিবর্তন
+                    <i className="fas fa-lock me-2"></i>Change Password
                   </h5>
 
                   {pwError && (
@@ -864,13 +864,13 @@ const Profile = () => {
                   <form onSubmit={handlePasswordChange}>
                     <div className="mb-3">
                       <label className="form-label small fw-bold">
-                        বর্তমান পাসওয়ার্ড
+                        Current Password
                       </label>
                       <div className="position-relative">
                         <input
                           type={pwShow.current ? "text" : "password"}
                           className="form-control pe-5"
-                          placeholder="বর্তমান পাসওয়ার্ড দিন"
+                          placeholder="Enter current password"
                           value={pwForm.current}
                           onChange={(e) =>
                             setPwForm({ ...pwForm, current: e.target.value })
@@ -881,7 +881,7 @@ const Profile = () => {
                           type="button"
                           className="btn btn-sm position-absolute top-50 end-0 translate-middle-y me-1 text-muted border-0"
                           onClick={() => setPwShow((s) => ({ ...s, current: !s.current }))}
-                          title={pwShow.current ? "লুকান" : "দেখুন"}
+                          title={pwShow.current ? "Hide" : "Show"}
                           tabIndex={-1}
                         >
                           <i className={`fas fa-eye${pwShow.current ? "-slash" : ""}`}></i>
@@ -890,13 +890,13 @@ const Profile = () => {
                     </div>
                     <div className="mb-3">
                       <label className="form-label small fw-bold">
-                        নতুন পাসওয়ার্ড
+                        New Password
                       </label>
                       <div className="position-relative">
                         <input
                           type={pwShow.newPass ? "text" : "password"}
                           className="form-control pe-5"
-                          placeholder="নতুন পাসওয়ার্ড দিন (কমপক্ষে ৮ অক্ষর)"
+                          placeholder="Enter new password (min. 8 characters)"
                           value={pwForm.newPass}
                           onChange={(e) =>
                             setPwForm({ ...pwForm, newPass: e.target.value })
@@ -908,7 +908,7 @@ const Profile = () => {
                           type="button"
                           className="btn btn-sm position-absolute top-50 end-0 translate-middle-y me-1 text-muted border-0"
                           onClick={() => setPwShow((s) => ({ ...s, newPass: !s.newPass }))}
-                          title={pwShow.newPass ? "লুকান" : "দেখুন"}
+                          title={pwShow.newPass ? "Hide" : "Show"}
                           tabIndex={-1}
                         >
                           <i className={`fas fa-eye${pwShow.newPass ? "-slash" : ""}`}></i>
@@ -933,15 +933,15 @@ const Profile = () => {
                           <ul className="list-unstyled small mt-2 mb-0">
                             <li className={pwChecks.len8 ? "text-success" : "text-muted"}>
                               <i className={`fas fa-${pwChecks.len8 ? "check" : "times"} me-1`}></i>
-                              কমপক্ষে ৮ অক্ষর
+                              At least 8 characters
                             </li>
                             <li className={pwChecks.number ? "text-success" : "text-muted"}>
                               <i className={`fas fa-${pwChecks.number ? "check" : "times"} me-1`}></i>
-                              অন্তত একটি সংখ্যা
+                              At least one number
                             </li>
                             <li className={pwChecks.mixed ? "text-success" : "text-muted"}>
                               <i className={`fas fa-${pwChecks.mixed ? "check" : "times"} me-1`}></i>
-                              বড় ও ছোট হাতের অক্ষর (Aa)
+                              Upper & lowercase letters (Aa)
                             </li>
                           </ul>
                         </>
@@ -949,13 +949,13 @@ const Profile = () => {
                     </div>
                     <div className="mb-4">
                       <label className="form-label small fw-bold">
-                        পাসওয়ার্ড নিশ্চিত করুন
+                        Confirm Password
                       </label>
                       <div className="position-relative">
                         <input
                           type={pwShow.confirm ? "text" : "password"}
                           className="form-control pe-5"
-                          placeholder="নতুন পাসওয়ার্ড আবার দিন"
+                          placeholder="Re-enter new password"
                           value={pwForm.confirm}
                           onChange={(e) =>
                             setPwForm({ ...pwForm, confirm: e.target.value })
@@ -966,7 +966,7 @@ const Profile = () => {
                           type="button"
                           className="btn btn-sm position-absolute top-50 end-0 translate-middle-y me-1 text-muted border-0"
                           onClick={() => setPwShow((s) => ({ ...s, confirm: !s.confirm }))}
-                          title={pwShow.confirm ? "লুকান" : "দেখুন"}
+                          title={pwShow.confirm ? "Hide" : "Show"}
                           tabIndex={-1}
                         >
                           <i className={`fas fa-eye${pwShow.confirm ? "-slash" : ""}`}></i>
@@ -984,12 +984,11 @@ const Profile = () => {
                             className="spinner-border spinner-border-sm me-2"
                             role="status"
                           ></span>
-                          পরিবর্তন হচ্ছে...
+                          Updating...
                         </>
                       ) : (
                         <>
-                          <i className="fas fa-save me-2"></i>পাসওয়ার্ড
-                          পরিবর্তন করুন
+                          <i className="fas fa-save me-2"></i>Change Password
                         </>
                       )}
                     </button>

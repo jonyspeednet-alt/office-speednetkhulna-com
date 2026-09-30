@@ -6,6 +6,34 @@ import { confirmAction } from '../utils/confirm';
 import { t } from '../i18n';
 import '../styles/ManageMenus.css';
 
+// Known permission-key catalog — mirrors `permissionGroups` in
+// ManagePermissions.jsx plus legacy/dot-notation keys. Used to block saves
+// with typo'd permission_column values.
+const KNOWN_PERMISSION_KEYS = new Set([
+  // user_management
+  'p_manage_users', 'p_edit_any_profile', 'p_employees', 'p_employee_create_edit',
+  // leave_management
+  'p_manage_leaves', 'p_leave_submission', 'p_my_leaves', 'p_approvals', 'p_entitlements', 'p_apply_leave',
+  // reseller_management
+  'p_reseller_list', 'p_reseller_profile', 'p_request_bw', 'p_requests_admin',
+  'p_tech_task', 'p_billing_logs', 'p_add_discount', 'p_monthly_summary',
+  'p_generate_bill', 'p_invoice', 'p_view_static_invoice', 'p_add_reseller', 'p_noc_view',
+  // support
+  'p_support_view', 'p_support_create', 'p_support_update', 'p_support_assign',
+  'p_support_mikrotik_sync', 'p_support_router_manage',
+  // hr_documents
+  'p_appointment_letter', 'p_termination_letter',
+  // assets / officeWork
+  'p_assets_view', 'p_assets_manage', 'p_office_work',
+  // system
+  'p_manage_permissions', 'p_manage_menus', 'p_reports', 'p_notices', 'p_calendar',
+  'p_phone_directory', 'p_system_logs',
+  // procurement / work_tracker / asset
+  'p_manage_procurement', 'p_office_work_tracker', 'p_work_tracker_admin', 'p_asset_management',
+  // legacy / dot-notation keys accepted by ManagePermissions guards
+  'permissions.manage', 'all_access',
+]);
+
 const ManageMenus = () => {
   const [menus, setMenus] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -19,6 +47,7 @@ const ManageMenus = () => {
     id: '', menu_name: '', link: '', icon: '', permission_column: '', category: '', sort_order: 0, parent_id: '', is_visible: true
   });
   const [searchTerm, setSearchTerm] = useState('');
+  const [permError, setPermError] = useState('');
 
   useEffect(() => {
     fetchMenus();
@@ -49,14 +78,27 @@ const ManageMenus = () => {
   };
 
   const handleSortEnd = useCallback(async () => {
+    // Backend orders menus GLOBALLY by sort_order, so per-parent 1..n indexes
+    // collide across groups. Offset each parent group by groupIndex * stride to
+    // keep sort_order globally unique. Drag-drop UX is unchanged.
+    const GROUP_STRIDE = 1000;
+    const groupIndexByParent = new Map([['root', 0]]);
     const items = [];
     document.querySelectorAll('.menu-item').forEach((el) => {
       const id = el.getAttribute('data-id');
       const parent = el.parentElement.closest('.menu-item');
       const parentId = parent ? parent.getAttribute('data-id') : null;
+      const parentKey = parentId || 'root';
+      if (!groupIndexByParent.has(parentKey)) {
+        groupIndexByParent.set(parentKey, groupIndexByParent.size);
+      }
       const index = Array.from(el.parentElement.children).indexOf(el) + 1;
       if (id) {
-        items.push({ id: parseInt(id, 10), parent_id: parentId ? parseInt(parentId, 10) : null, sort_order: index });
+        items.push({
+          id: parseInt(id, 10),
+          parent_id: parentId ? parseInt(parentId, 10) : null,
+          sort_order: groupIndexByParent.get(parentKey) * GROUP_STRIDE + index,
+        });
       }
     });
 
@@ -133,6 +175,18 @@ const ManageMenus = () => {
 
   const handleModalSubmit = async (e) => {
     e.preventDefault();
+    // Validate permission_column against the known key catalog (mirrors
+    // permissionGroups in ManagePermissions.jsx + legacy keys + keys already
+    // stored in the DB). Blocks typo'd keys instead of silently saving them.
+    const permKey = String(formData.permission_column || '').trim();
+    const knownInDb = menus.some((m) => m.permission_column === permKey);
+    if (permKey && !KNOWN_PERMISSION_KEYS.has(permKey) && !knownInDb) {
+      setPermError(
+        `Unknown permission key "${permKey}". Use a key from the Manage Permissions catalog (or register it there first). Save blocked.`
+      );
+      return;
+    }
+    setPermError('');
     try {
       const payload = {
         ...formData,
@@ -152,6 +206,7 @@ const ManageMenus = () => {
   };
 
   const openModal = useCallback((menu = null) => {
+    setPermError('');
     if (menu) {
       setIsEdit(true);
       setFormData({
@@ -288,7 +343,7 @@ const ManageMenus = () => {
   }, [menus]);
 
   const SUGGESTED_CATEGORIES = [
-    'HR & Leave',
+    'Leave Management',
     'HR Documents',
     'Employees',
     'Work & Assets',
@@ -376,9 +431,12 @@ const ManageMenus = () => {
                   type="text"
                   className="form-control bg-light border-0"
                   value={formData.permission_column}
-                  onChange={(e) => setFormData({ ...formData, permission_column: e.target.value })}
+                  onChange={(e) => { setFormData({ ...formData, permission_column: e.target.value }); setPermError(''); }}
                   required
                 />
+                {permError && (
+                  <small className="text-danger mt-1 d-block" role="alert">{permError}</small>
+                )}
               </div>
               <div className="col-md-8">
                 <label className="form-label">{t('manageMenus.navUrl')}</label>

@@ -8,13 +8,13 @@ const getStatementMeta = (type) => {
         case 'payment':
             return { label: 'Payment', badgeClass: 'bg-primary', credit: false };
         case 'deduction':
-            return { label: 'কর্তন', badgeClass: 'bg-danger', credit: false };
+            return { label: 'Deduction', badgeClass: 'bg-danger', credit: false };
         case 'product_charge':
-            return { label: 'প্রোডাক্ট', badgeClass: 'bg-warning', credit: false };
+            return { label: 'Product', badgeClass: 'bg-warning', credit: false };
         case 'advance':
-            return { label: 'অগ্রিম', badgeClass: 'bg-secondary', credit: false };
+            return { label: 'Advance', badgeClass: 'bg-secondary', credit: false };
         case 'adjustment':
-            return { label: 'সমন্বয়', badgeClass: 'bg-info', credit: true };
+            return { label: 'Adjustment', badgeClass: 'bg-info', credit: true };
         default:
             return { label: type || '—', badgeClass: 'bg-light', credit: true };
     }
@@ -31,9 +31,9 @@ const formatStatementAmount = (type) => {
 const CPStatementTab = ({ cpStatement }) => {
     return (
         <section className="p-2 p-sm-3">
-            <h6 className="fw-bold mb-3">স্টেটমেন্ট</h6>
+            <h6 className="fw-bold mb-3">Statement</h6>
             {cpStatement.length === 0 ? (
-                <section className="text-center text-muted py-4">কোনো স্টেটমেন্ট এন্ট্রি নেই</section>
+                <section className="text-center text-muted py-4">No statement entries</section>
             ) : (
                 <section className="rp-mobile-list d-md-none mb-3">
                     {cpStatement.map((s, i) => {
@@ -45,7 +45,7 @@ const CPStatementTab = ({ cpStatement }) => {
                                     <section>
                                         <section className="fw-bold small">{s.description}</section>
                                         <small className="text-muted">
-                                            {s.date ? new Date(s.date).toLocaleDateString('bn-BD', { day: 'numeric', month: 'short', year: 'numeric' }) : '-'}
+                                            {s.date ? new Date(s.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '-'}
                                         </small>
                                     </section>
                                     <span className={`badge ${meta.badgeClass} bg-opacity-10 text-dark border`}>
@@ -64,15 +64,15 @@ const CPStatementTab = ({ cpStatement }) => {
                 <table className="table table-hover align-middle mb-0 table-sm">
                     <thead className="table-light">
                         <tr>
-                            <th>তারিখ</th>
-                            <th>বিবরণ</th>
-                            <th>টাইপ</th>
-                            <th>পরিমাণ</th>
+                            <th>Date</th>
+                            <th>Description</th>
+                            <th>Type</th>
+                            <th>Amount</th>
                         </tr>
                     </thead>
                     <tbody>
                         {cpStatement.length === 0 ? (
-                            <tr><td colSpan="4" className="text-center text-muted py-4">কোনো স্টেটমেন্ট এন্ট্রি নেই</td></tr>
+                            <tr><td colSpan="4" className="text-center text-muted py-4">No statement entries</td></tr>
                         ) : cpStatement.map((s, i) => {
                             const meta = getStatementMeta(s.type);
                             const { prefix, amountClass } = formatStatementAmount(s.type);

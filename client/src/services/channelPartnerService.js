@@ -86,6 +86,28 @@ export const getCommissionPayments = async (resellerId) =>
 export const getChannelStatement = async (resellerId) =>
   (await apiClient.get(`${base}/${resellerId}/statement`)).data;
 
+// Maxim sync (no Maestro API — snapshots via worker)
+export const startMaximSync = async (resellerId, month, suffix) =>
+  (await apiClient.post(`${base}/${resellerId}/maxim-sync`, { month, suffix }))
+    .data;
+
+export const getMaximSyncStatus = async (resellerId, month) =>
+  (
+    await apiClient.get(`${base}/${resellerId}/maxim-sync/status`, {
+      params: month ? { month } : {},
+    })
+  ).data;
+
+export const getMaximPrefill = async (resellerId, month) =>
+  (
+    await apiClient.get(`${base}/${resellerId}/maxim-prefill`, {
+      params: { month },
+    })
+  ).data;
+
+export const saveMaximSuffix = async (resellerId, suffix) =>
+  (await apiClient.put(`${base}/${resellerId}/maxim-suffix`, { suffix })).data;
+
 // Excel Import
 export const importChannelData = async (resellerId, month, file) => {
   const formData = new FormData();

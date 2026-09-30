@@ -10,7 +10,7 @@ import '../styles/PartnerReport.css';
 ChartJS.register(CategoryScale, LinearScale, BarElement, LineElement, PointElement, ArcElement, Tooltip, Legend, Filler);
 
 const PARTNER_TYPES = {
-  all: { label: 'সব', icon: 'fa-globe' },
+  all: { label: 'All', icon: 'fa-globe' },
   distribution_partner: { label: 'Distribution', icon: 'fa-network-wired' },
   channel_partner: { label: 'Channel', icon: 'fa-handshake' },
   mac_partner: { label: 'MAC', icon: 'fa-desktop' },
@@ -56,7 +56,7 @@ const PartnerReport = () => {
         setReportData(report);
         setTrendData(trends);
       } catch (err) {
-        const msg = err?.response?.data?.message || err?.message || 'ডাটা লোড করতে সমস্যা হয়েছে';
+        const msg = err?.response?.data?.message || err?.message || 'Failed to load data';
         console.error('Failed to load partner report:', err);
         setError(msg);
       } finally {
@@ -260,16 +260,16 @@ const PartnerReport = () => {
             <div className="pr-title-icon"><i className="fas fa-chart-pie" /></div>
             <div>
               <h2>Partner Analytics Dashboard</h2>
-              <p>ব্যান্ডউইথ, বিলিং ও কালেকশন রিপোর্ট</p>
+              <p>Bandwidth, billing & collection report</p>
             </div>
           </div>
         </div>
         <div className="pr-empty" style={{ background: '#fff', borderRadius: 14, padding: '60px 20px', marginTop: 24 }}>
           <i className="fas fa-exclamation-triangle" style={{ color: '#f59e0b' }} />
-          <h4 style={{ color: '#1e293b', marginTop: 12 }}>ডাটা লোড করতে সমস্যা</h4>
+          <h4 style={{ color: '#1e293b', marginTop: 12 }}>Failed to load data</h4>
           <p style={{ color: '#64748b', marginTop: 8 }}>{error}</p>
           <button className="pr-btn pr-btn-primary" style={{ marginTop: 16 }} onClick={() => window.location.reload()}>
-            <i className="fas fa-refresh me-1" /> পুনরায় চেষ্টা করুন
+            <i className="fas fa-refresh me-1" /> Try again
           </button>
         </div>
       </div>
@@ -293,7 +293,7 @@ const PartnerReport = () => {
             <div className="pr-title-icon"><i className="fas fa-chart-pie" /></div>
             <div>
               <h2>Partner Analytics Dashboard</h2>
-              <p>ব্যান্ডউইথ, বিলিং ও কালেকশন রিপোর্ট — সকল partner-এর সার্বিক দৃশ্য</p>
+              <p>Bandwidth, billing & collection report — overview of all partners</p>
             </div>
           </div>
           <div className="pr-header-actions">
@@ -314,7 +314,7 @@ const PartnerReport = () => {
           <input
             type="text"
             className="pr-search-input"
-            placeholder="Partner খুঁজুন..."
+            placeholder="Search partners..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -333,7 +333,7 @@ const PartnerReport = () => {
             <div className="pr-stat-card violet">
               <div className="pr-stat-icon violet"><i className="fas fa-users" /></div>
               <div className="pr-stat-value">{summary.total_partners}</div>
-              <div className="pr-stat-label">মোট Active Partners</div>
+              <div className="pr-stat-label">Total Active Partners</div>
               <div className="pr-stat-sub">
                 {summary.partner_type_counts.distribution_partner || 0} Dist / {summary.partner_type_counts.channel_partner || 0} Channel / {summary.partner_type_counts.mac_partner || 0} MAC
               </div>
@@ -341,19 +341,19 @@ const PartnerReport = () => {
             <div className="pr-stat-card blue">
               <div className="pr-stat-icon blue"><i className="fas fa-network-wired" /></div>
               <div className="pr-stat-value">{money(summary.bandwidth?.total)} <span style={{ fontSize: '0.7rem', color: '#94a3b8' }}>Mbps</span></div>
-              <div className="pr-stat-label">মোট Bandwidth Allocated</div>
+              <div className="pr-stat-label">Total Bandwidth Allocated</div>
               <div className="pr-stat-sub">NTTN: {money(summary.bandwidth?.nttn)} Mbps</div>
             </div>
             <div className="pr-stat-card green">
               <div className="pr-stat-icon green"><i className="fas fa-coins" /></div>
               <div className="pr-stat-value">৳{money(summary.total_projected)}</div>
-              <div className="pr-stat-label">মাসিক Revenue (Projected)</div>
+              <div className="pr-stat-label">Monthly Revenue (Projected)</div>
               <div className="pr-stat-sub">Product charges included</div>
             </div>
             <div className="pr-stat-card cyan">
               <div className="pr-stat-icon cyan"><i className="fas fa-hand-holding-dollar" /></div>
               <div className="pr-stat-value">৳{money(summary.total_paid)}</div>
-              <div className="pr-stat-label">মোট Collection</div>
+              <div className="pr-stat-label">Total Collection</div>
               <div className="pr-stat-sub">
                 {summary.collection_rate}% collection rate
                 <div className="pr-collection-bar">
@@ -364,7 +364,7 @@ const PartnerReport = () => {
             <div className="pr-stat-card red">
               <div className="pr-stat-icon red"><i className="fas fa-triangle-exclamation" /></div>
               <div className="pr-stat-value">৳{money(summary.total_due)}</div>
-              <div className="pr-stat-label">মোট Outstanding Due</div>
+              <div className="pr-stat-label">Total Outstanding Due</div>
               <div className="pr-stat-sub">Discount: ৳{money(summary.total_discount)}</div>
             </div>
           </div>
@@ -431,7 +431,7 @@ const PartnerReport = () => {
               </thead>
               <tbody>
                 {filteredPartners.length === 0 ? (
-                  <tr><td colSpan="6" style={{ textAlign: 'center', padding: '40px', color: '#94a3b8' }}>কোনো partner পাওয়া যায়নি</td></tr>
+                  <tr><td colSpan="6" style={{ textAlign: 'center', padding: '40px', color: '#94a3b8' }}>No partners found</td></tr>
                 ) : filteredPartners.map((p) => (
                   <tr key={p.id} onClick={() => loadPartnerDetail(p.id)} style={{ cursor: 'pointer' }}>
                     <td>
