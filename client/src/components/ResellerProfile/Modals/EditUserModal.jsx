@@ -5,10 +5,10 @@ const EditUserModal = ({ showEditUser, setShowEditUser, onSubmit, onClose }) => 
     if (!showEditUser) return null;
 
     return (
-        <ModalWrap title="ইউজার সম্পাদনা" onClose={onClose}>
+        <ModalWrap title="Edit User" onClose={onClose}>
             <form className="row g-3" onSubmit={onSubmit}>
                 <div className="col-md-6">
-                    <label className="form-label fw-bold">ইউজারের নাম</label>
+                    <label className="form-label fw-bold">User Name</label>
                     <input
                         className="form-control"
                         value={showEditUser.user_name || ''}
@@ -17,7 +17,7 @@ const EditUserModal = ({ showEditUser, setShowEditUser, onSubmit, onClose }) => 
                     />
                 </div>
                 <div className="col-md-6">
-                    <label className="form-label fw-bold">ইউজার আইডি</label>
+                    <label className="form-label fw-bold">User ID</label>
                     <input
                         className="form-control"
                         value={showEditUser.user_id_code || ''}
@@ -25,7 +25,7 @@ const EditUserModal = ({ showEditUser, setShowEditUser, onSubmit, onClose }) => 
                     />
                 </div>
                 <div className="col-md-4">
-                    <label className="form-label fw-bold">ফোন</label>
+                    <label className="form-label fw-bold">Phone</label>
                     <input
                         className="form-control"
                         value={showEditUser.phone || ''}
@@ -33,7 +33,7 @@ const EditUserModal = ({ showEditUser, setShowEditUser, onSubmit, onClose }) => 
                     />
                 </div>
                 <div className="col-md-4">
-                    <label className="form-label fw-bold">প্যাকেজ</label>
+                    <label className="form-label fw-bold">Package</label>
                     <input
                         className="form-control"
                         value={showEditUser.package_name || ''}
@@ -41,7 +41,7 @@ const EditUserModal = ({ showEditUser, setShowEditUser, onSubmit, onClose }) => 
                     />
                 </div>
                 <div className="col-md-4">
-                    <label className="form-label fw-bold">মাসিক রেট (Tk)</label>
+                    <label className="form-label fw-bold">Monthly Rate (Tk)</label>
                     <input
                         type="number"
                         step="0.01"
@@ -52,7 +52,7 @@ const EditUserModal = ({ showEditUser, setShowEditUser, onSubmit, onClose }) => 
                     />
                 </div>
                 <div className="col-md-6">
-                    <label className="form-label fw-bold">স্ট্যাটাস</label>
+                    <label className="form-label fw-bold">Status</label>
                     <select
                         className="form-select"
                         value={showEditUser.status || 'active'}
@@ -63,8 +63,8 @@ const EditUserModal = ({ showEditUser, setShowEditUser, onSubmit, onClose }) => 
                     </select>
                 </div>
                 <div className="col-12 text-end">
-                    <button type="button" className="btn btn-light rounded-pill me-2" onClick={onClose}>বাতিল</button>
-                    <button className="btn btn-primary fw-bold rounded-pill px-4">আপডেট করুন</button>
+                    <button type="button" className="btn btn-light rounded-pill me-2" onClick={onClose}>Cancel</button>
+                    <button className="btn btn-primary fw-bold rounded-pill px-4">Update</button>
                 </div>
             </form>
         </ModalWrap>

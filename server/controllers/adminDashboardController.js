@@ -23,8 +23,8 @@ const getAdminDashboardData = async (req, res) => {
     // 1. Stats Queries
     const pendingQuery = "SELECT COUNT(*) as count FROM leave_requests WHERE status = 'Pending'";
     const onLeaveQuery = "SELECT COUNT(*) as count FROM leave_requests WHERE status = 'Approved' AND $1::date BETWEEN start_date AND end_date";
-    const totalStaffQuery = "SELECT COUNT(*) as count FROM users WHERE role = 'Staff'";
-    const offDayQuery = "SELECT COUNT(*) as count FROM users WHERE role = 'Staff' AND weekly_off = $1";
+    const totalStaffQuery = "SELECT COUNT(*) as count FROM users";
+    const offDayQuery = "SELECT COUNT(*) as count FROM users WHERE weekly_off = $1";
 
     // 2. On Leave List Query
     const onLeaveListQuery = `

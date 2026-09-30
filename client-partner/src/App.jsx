@@ -1,6 +1,6 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from './context/AuthContext.jsx';
-import Layout from './components/Layout.jsx';
+import Layout, { normalizePartnerType } from './components/Layout.jsx';
 import Login from './pages/Login.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import RequestNew from './pages/RequestNew.jsx';
@@ -27,7 +27,7 @@ function Protected({ children }) {
 
 function DistributionOnly({ children }) {
   const { reseller } = useAuth();
-  if (['channel_partner', 'mac_partner'].includes(reseller?.partner_type)) {
+  if (['channel_partner', 'mac_partner'].includes(normalizePartnerType(reseller?.partner_type))) {
     return <Navigate to="/" replace />;
   }
   return children;

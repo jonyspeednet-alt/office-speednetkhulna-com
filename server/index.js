@@ -95,6 +95,8 @@ if (String(PORT) === '5000' || String(PORT) === '5002') {
   startAuditLogCleanupCron();
   const { startMikrotikSupportSyncCron } = require('./cron/mikrotikSupportSyncCron');
   startMikrotikSupportSyncCron();
+  const { startMaximSyncCron } = require('./cron/maximSyncCron');
+  startMaximSyncCron();
 } else {
   console.log(`Cron jobs skipped on this instance (PORT=${PORT})`);
 }

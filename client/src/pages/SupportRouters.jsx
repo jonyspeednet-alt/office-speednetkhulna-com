@@ -11,6 +11,7 @@ import {
   syncMikrotikCustomers,
 } from '../services/supportService';
 import RouterFormModal from '../components/support/RouterFormModal';
+import '../styles/SupportRouters.css';
 import { Modal } from 'react-bootstrap';
 import { confirmAction } from '../utils/confirm';
 import { notify } from '../utils/notify';
@@ -26,21 +27,21 @@ const mapTestErrorBn = (err) => {
   const retryAfter = rawData?.retry_after_seconds ?? err?.response?.data?.retry_after_seconds;
   const retrySuffix = retryAfter ? ` (retry after ~${retryAfter}s)` : '';
   if (code === 'AUTH') {
-    return `username/password ভুল${retrySuffix}`;
+    return `username/password incorrect${retrySuffix}`;
   }
   if (code === 'TIMEOUT') {
-    return `রাউটারে পৌঁছাতে সময় শেষ হয়েছে (timeout দেখুন)${retrySuffix}`;
+    return `Router timed out (see timeout)${retrySuffix}`;
   }
   if (code === 'UNREACHABLE') {
-    return `রাউটারে পৌঁছানো যাচ্ছে না (IP/port/firewall দেখুন)${retrySuffix}`;
+    return `Router unreachable (check IP/port/firewall)${retrySuffix}`;
   }
   if (code === 'UNKNOWN') {
-    return `${rawData?.message || err?.response?.data?.message || 'টেস্ট ব্যর্থ হয়েছে'}${retrySuffix}`;
+    return `${rawData?.message || err?.response?.data?.message || 'Test failed'}${retrySuffix}`;
   }
   const status = err?.response?.status;
   const msg = String(err?.response?.data?.message || rawData?.message || err?.message || '').toLowerCase();
   if (status === 401 || msg.includes('401') || msg.includes('unauthorized') || msg.includes('invalid user') || msg.includes('wrong')) {
-    return `username/password ভুল${retrySuffix}`;
+    return `username/password incorrect${retrySuffix}`;
   }
   if (
     err?.code === 'ECONNABORTED' ||
@@ -51,9 +52,9 @@ const mapTestErrorBn = (err) => {
     msg.includes('network') ||
     status === 503
   ) {
-    return `রাউটারে পৌঁছানো যাচ্ছে না (IP/port/firewall দেখুন)${retrySuffix}`;
+    return `Router unreachable (check IP/port/firewall)${retrySuffix}`;
   }
-  return `${err?.response?.data?.message || rawData?.message || 'টেস্ট ব্যর্থ হয়েছে'}${retrySuffix}`;
+  return `${err?.response?.data?.message || rawData?.message || 'Test failed'}${retrySuffix}`;
 };
 
 const SupportRouters = () => {
@@ -80,12 +81,10 @@ const SupportRouters = () => {
     hasPermission('support.router.manage') || hasPermission('p_support_router_manage');
   const canSync =
     canManage || hasPermission('support.mikrotik.sync') || hasPermission('p_support_mikrotik_sync');
-  const canView =
-    canManage ||
-    canSync ||
-    hasPermission('p_support_view') ||
-    hasPermission('support.view') ||
-    hasPermission('p_support_mikrotik_sync');
+  // Routers UI is manage-only (mirrors sidebar gate): sync or ticket-view
+  // alone never opens /support/routers. hasPermission already covers
+  // super-admin + all_access, so canManage is the full check.
+  const canView = canManage;
 
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState(search);
@@ -170,10 +169,10 @@ const SupportRouters = () => {
       editId ? updateMikrotikRouter(editId, payload) : createMikrotikRouter(payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['mikrotikRouters'] });
-      notify.success(isEdit ? 'রাউটার আপডেট হয়েছে' : 'রাউটার যোগ হয়েছে');
+      notify.success(isEdit ? 'Router updated' : 'Router added');
       setShowModal(false);
     },
-    onError: (e) => notify.error(e?.response?.data?.message || 'সেভ ব্যর্থ হয়েছে'),
+    onError: (e) => notify.error(e?.response?.data?.message || 'Save failed'),
   });
 
   const deleteMutation = useMutation({
@@ -181,9 +180,9 @@ const SupportRouters = () => {
     onSuccess: (res, vars) => {
       queryClient.invalidateQueries({ queryKey: ['mikrotikRouters'] });
       const isHard = Boolean(res?.hard ?? res?.data?.hard ?? vars?.hard);
-      notify.success(isHard ? 'রাউটার permanently deleted' : 'রাউটার deactivated (can be reactivated)');
+      notify.success(isHard ? 'Router permanently deleted' : 'Router deactivated (can be reactivated)');
     },
-    onError: (e) => notify.error(e?.response?.data?.message || 'ডিলিট ব্যর্থ হয়েছে'),
+    onError: (e) => notify.error(e?.response?.data?.message || 'Delete failed'),
   });
 
   const markSet = (setter, id, on) => {
@@ -199,7 +198,7 @@ const SupportRouters = () => {
     markSet(setTestingIds, router.id, true);
     try {
       const res = await testMikrotikRouter(router.id);
-      notify.success(`সফল (${res?.records_seen ?? 0} records, ${res?.latency_ms ?? '?'}ms)`);
+      notify.success(`Success (${res?.records_seen ?? 0} records, ${res?.latency_ms ?? '?'}ms)`);
     } catch (e) {
       notify.error(mapTestErrorBn(e));
     } finally {
@@ -211,11 +210,11 @@ const SupportRouters = () => {
     markSet(setSyncingIds, router.id, true);
     try {
       const res = await syncMikrotikRouter(router.id);
-      notify.success(`সিঙ্ক হয়েছে (${res?.synced ?? 0})`);
+      notify.success(`Synced (${res?.synced ?? 0})`);
       queryClient.invalidateQueries({ queryKey: ['mikrotikRouters'] });
       queryClient.invalidateQueries({ queryKey: ['mikrotikSyncRuns'] });
     } catch (e) {
-      notify.error(e?.response?.data?.message || 'সিঙ্ক ব্যর্থ হয়েছে');
+      notify.error(e?.response?.data?.message || 'Sync failed');
     } finally {
       markSet(setSyncingIds, router.id, false);
     }
@@ -241,7 +240,7 @@ const SupportRouters = () => {
         const failedLabels = failed.map((f) => f?.router_id || f?.routerId || f?.id || f?.label || JSON.stringify(f)).join(', ');
         notify.error(`Sync All: ${synced.length} synced, ${failed.length} failed${failedLabels ? ` — failed: ${failedLabels}` : ''}`);
       } else {
-        notify.error(e?.response?.data?.message || errData?.message || 'Sync All ব্যর্থ হয়েছে');
+        notify.error(e?.response?.data?.message || errData?.message || 'Sync All failed');
       }
     } finally {
       setSyncingAll(false);
@@ -326,7 +325,7 @@ const SupportRouters = () => {
   if (!canView) {
     return (
       <div className="container-fluid p-3 p-md-4">
-        <div className="alert alert-danger">অ্যাক্সেস নেই (MikroTik routers দেখার অনুমতি লাগবে)।</div>
+        <div className="alert alert-danger">No access (permission to view MikroTik routers is required).</div>
       </div>
     );
   }
@@ -339,7 +338,7 @@ const SupportRouters = () => {
       <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-3">
         <div>
           <h3 className="fw-bold mb-1">MikroTik Routers</h3>
-          <p className="text-muted small mb-0">রাউটার যোগ, টেস্ট ও সিঙ্ক করুন</p>
+          <p className="text-muted small mb-0">Add, test & sync routers</p>
         </div>
         <div className="d-flex flex-wrap gap-2 align-items-center d-print-none">
           <form onSubmit={(e) => e.preventDefault()} className="d-flex" style={{ flex: '1 1 200px', minWidth: 0 }}>
@@ -399,7 +398,7 @@ const SupportRouters = () => {
                   <td colSpan="7">
                     <div className="ui-empty">
                       <i className="fas fa-network-wired ui-empty-icon"></i>
-                      <span className="ui-empty-title">কোনো রাউটার পাওয়া যায়নি</span>
+                      <span className="ui-empty-title">No routers found</span>
                     </div>
                   </td>
                 </tr>
@@ -439,30 +438,32 @@ const SupportRouters = () => {
                         {canSync && (
                           <>
                             <button
-                              className="btn btn-sm btn-info bg-opacity-10 text-info border-0"
+                              className="router-icon-btn test"
                               onClick={() => handleTest(router)}
                               disabled={busy}
                               title="Test"
+                              aria-label={`Test connection to ${router.label || router.id}`}
                             >
-                              {testing ? <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> : <i className="fas fa-plug"></i>}
+                              {testing ? <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> : <i className="fas fa-plug" aria-hidden="true"></i>}
                             </button>
                             <button
-                              className="btn btn-sm btn-success bg-opacity-10 text-success border-0"
+                              className="router-icon-btn sync"
                               onClick={() => handleSyncOne(router)}
                               disabled={busy}
                               title="Sync"
+                              aria-label={`Sync ${router.label || router.id}`}
                             >
-                              {syncing ? <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> : <i className="fas fa-sync"></i>}
+                              {syncing ? <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> : <i className="fas fa-sync" aria-hidden="true"></i>}
                             </button>
                           </>
                         )}
                         {canManage && (
                           <>
-                            <button className="btn btn-sm btn-warning bg-opacity-10 text-warning border-0" onClick={() => openEditModal(router)} disabled={busy} title="Edit">
-                              <i className="fas fa-edit"></i>
+                            <button className="router-icon-btn edit" onClick={() => openEditModal(router)} disabled={busy} title="Edit" aria-label={`Edit ${router.label || router.id}`}>
+                              <i className="fas fa-edit" aria-hidden="true"></i>
                             </button>
-                            <button className="btn btn-sm btn-danger bg-opacity-10 text-danger border-0" onClick={() => handleDelete(router)} disabled={busy} title="Delete">
-                              <i className="fas fa-trash"></i>
+                            <button className="router-icon-btn del" onClick={() => handleDelete(router)} disabled={busy} title="Delete" aria-label={`Delete ${router.label || router.id}`}>
+                              <i className="fas fa-trash" aria-hidden="true"></i>
                             </button>
                           </>
                         )}
@@ -544,7 +545,7 @@ const SupportRouters = () => {
                   <tr>
                     <td colSpan="7">
                       <div className="ui-empty">
-                        <span className="ui-empty-title">কোনো sync history পাওয়া যায়নি</span>
+                        <span className="ui-empty-title">No sync history found</span>
                       </div>
                     </td>
                   </tr>

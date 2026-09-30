@@ -107,7 +107,7 @@ const AppointmentGenerator = () => {
   if (!canAccess) {
     return (
       <div className="container-fluid p-3">
-        <div className="alert alert-danger mb-0">Appointment Letter generate করার অনুমতি নেই। (Permission: appointment_letters.generate)</div>
+        <div className="alert alert-danger mb-0">No permission to generate Appointment Letter. (Permission: appointment_letters.generate)</div>
       </div>
     );
   }
@@ -159,7 +159,7 @@ const AppointmentGenerator = () => {
   });
 
   const handleReset = async () => {
-    if (isPrefilled && !(await confirmAction({ title: 'প্রিফিল করা তথ্য মুছে যাবে। রিসেট করবেন?', danger: true }))) return;
+    if (isPrefilled && !(await confirmAction({ title: 'Prefilled data will be cleared. Reset the form?', danger: true }))) return;
     setFormData(defaultForm());
   };
 
@@ -185,7 +185,7 @@ const AppointmentGenerator = () => {
       link.href = canvas.toDataURL('image/png');
       link.click();
     } catch (err) {
-      notify.error('ইমেজ সেভ ব্যর্থ: ' + (err?.message || ''));
+      notify.error('Failed to save image: ' + (err?.message || ''));
     }
   };
 
@@ -199,17 +199,17 @@ const AppointmentGenerator = () => {
       };
       if (editingId) {
         await updateAppointmentLetter(editingId, payload);
-        setSaveMsg('আপডেট সফল হয়েছে!');
-        notify.success('আপডেট সফল');
+        setSaveMsg('Update successful!');
+        notify.success('Update successful');
       } else {
         await saveAppointmentLetter(payload);
-        setSaveMsg('সেভ সফল হয়েছে!');
-        notify.success('সেভ সফল');
+        setSaveMsg('Saved successfully!');
+        notify.success('Saved successfully');
       }
       setTimeout(() => setSaveMsg(''), 3000);
     } catch (err) {
-      setSaveMsg('সেভ ব্যর্থ হয়েছে!');
-      notify.error(err?.response?.data?.message || 'সেভ ব্যর্থ');
+      setSaveMsg('Save failed!');
+      notify.error(err?.response?.data?.message || 'Save failed');
       setTimeout(() => setSaveMsg(''), 3000);
     }
   };
@@ -220,7 +220,7 @@ const AppointmentGenerator = () => {
       setSavedLetters(data);
       setShowEditModal(true);
     } catch (err) {
-      notify.error(err?.response?.data?.message || err?.message || 'লেটার লোড ব্যর্থ');
+      notify.error(err?.response?.data?.message || err?.message || 'Failed to load letter');
     }
   };
 
@@ -231,24 +231,24 @@ const AppointmentGenerator = () => {
         setFormData(letter.form_data);
         setEditingId(letter.id);
         setShowEditModal(false);
-        setSaveMsg('লেটার লোড হয়েছে — এডিট মোডে');
-        notify.success('লেটার লোড হয়েছে');
+        setSaveMsg('Letter loaded — edit mode');
+        notify.success('Letter loaded');
         setTimeout(() => setSaveMsg(''), 3000);
       }
     } catch (err) {
-      notify.error(err?.response?.data?.message || err?.message || 'লেটার লোড ব্যর্থ');
+      notify.error(err?.response?.data?.message || err?.message || 'Failed to load letter');
     }
   };
 
   const handleDeleteLetter = async (id) => {
-    if (!(await confirmAction({ title: 'এই লেটারটি ডিলিট করবেন?', danger: true }))) return;
+    if (!(await confirmAction({ title: 'Delete this letter?', danger: true }))) return;
     try {
       await deleteAppointmentLetter(id);
       setSavedLetters(prev => prev.filter(l => l.id !== id));
       if (editingId === id) setEditingId(null);
-      notify.success('ডিলিট সফল');
+      notify.success('Deleted successfully');
     } catch (err) {
-      notify.error(err?.response?.data?.message || err?.message || 'ডিলিট ব্যর্থ');
+      notify.error(err?.response?.data?.message || err?.message || 'Delete failed');
     }
   };
 
@@ -503,22 +503,22 @@ const AppointmentGenerator = () => {
                 {initialData.employee_id || ''}
               </div>
             </div>
-            <button className="btn btn-sm btn-outline-light" onClick={handleClearPrefill} title="প্রিফিল মুছুন">
+            <button className="btn btn-sm btn-outline-light" onClick={handleClearPrefill} title="Clear prefill">
               Clear
             </button>
-            <button className="btn btn-sm btn-outline-light" onClick={() => navigate(-1)} title="প্রোফাইলে ফিরে যান">
+            <button className="btn btn-sm btn-outline-light" onClick={() => navigate(-1)} title="Back to profile">
               <i className="fas fa-arrow-left"></i>
             </button>
           </div>
         )}
         <div className="text-center mb-3 py-2" style={{ background: 'linear-gradient(135deg, #1a3a6b 0%, #0d1f3c 100%)', borderRadius: '8px', border: '1px solid #2a4a7a' }}>
           <h5 className="text-white fw-bold m-0" style={{ fontSize: '13px', letterSpacing: '0.5px' }}>
-            <i className="fas fa-file-signature text-danger me-2"></i>নিয়োগপত্র জেনারেটর
+            <i className="fas fa-file-signature text-danger me-2"></i>Appointment Letter Generator
           </h5>
         </div>
 
         <button className="btn btn-danger w-100 fw-bold mb-3 shadow-sm" onClick={() => window.print()}>
-          <i className="fas fa-print me-2"></i>প্রিন্ট
+          <i className="fas fa-print me-2"></i>Print
         </button>
         <button className="btn btn-success w-100 fw-bold mb-3 shadow-sm" onClick={handleSave}>
           <i className="fas fa-download me-2"></i>Save as Image
@@ -526,15 +526,15 @@ const AppointmentGenerator = () => {
 
         <div className="d-flex gap-2 mb-3">
           <button className="btn btn-primary fw-bold shadow-sm flex-fill" onClick={handleSaveToServer}>
-            <i className="fas fa-save me-1"></i>{editingId ? 'আপডেট' : 'সেভ'}
+            <i className="fas fa-save me-1"></i>{editingId ? 'Update' : 'Save'}
           </button>
           <button className="btn btn-warning fw-bold shadow-sm flex-fill" onClick={loadMyLetters}>
-            <i className="fas fa-edit me-1"></i>এডিট
+            <i className="fas fa-edit me-1"></i>Edit
           </button>
         </div>
         {editingId && (
           <button className="btn btn-outline-light w-100 mb-3 shadow-sm" onClick={handleNewLetter} style={{ fontSize: '12px' }}>
-            <i className="fas fa-plus me-1"></i>নতুন লেটার
+            <i className="fas fa-plus me-1"></i>New Letter
           </button>
         )}
         {saveMsg && <div className="alert alert-info py-1 px-2 mb-2" style={{ fontSize: '12px' }}>{saveMsg}</div>}
@@ -562,14 +562,14 @@ const AppointmentGenerator = () => {
         <div className="sec">
           <div className="sec-title"><i className="fas fa-file-alt me-1"></i> Letter Type</div>
           <div className="sec-body">
-            <label>পত্রের ধরন (Letter Type)</label>
+            <label>Letter Type</label>
             <select name="letterType" value={formData.letterType} onChange={handleChange}>
-              <option value="probationary">পরীক্ষামূলক নিয়োগপত্র (Probationary)</option>
-              <option value="confirmation">স্থায়ীকরণ পত্র (Confirmation)</option>
+              <option value="probationary">Probationary Appointment Letter</option>
+              <option value="confirmation">Confirmation Letter</option>
             </select>
             {formData.letterType === 'confirmation' && (
               <>
-                <label>স্থায়ীকরণের তারিখ (Confirmation Date)</label>
+                <label>Confirmation Date</label>
                 <input type="date" name="confirmationDate" value={toISODate(formData.confirmationDate)} onChange={handleDateChange} />
               </>
             )}
@@ -580,11 +580,11 @@ const AppointmentGenerator = () => {
         <div className="sec">
           <div className="sec-title"><i className="fas fa-user me-1"></i> Employee Information</div>
           <div className="sec-body">
-            <label>কর্মী নির্বাচন করুন</label>
+            <label>Select Employee</label>
             <input
               type="text"
               list="emp-list-appointment"
-              placeholder="নাম বা ID দিয়ে সার্চ করুন..."
+              placeholder="Search by name or ID..."
               value={selectedEmployeeSearch}
               onChange={(e) => {
                 setSelectedEmployeeSearch(e.target.value);
@@ -616,21 +616,21 @@ const AppointmentGenerator = () => {
                 <option key={emp.id} value={emp.full_name}>{emp.employee_id}</option>
               ))}
             </datalist>
-            <label>কর্মীর নাম (Name)</label>
-            <input type="text" name="name" value={formData.name} onChange={handleChange} placeholder="নাম লিখুন" />
-            <label>পিতা/স্বামীর নাম</label>
-            <input type="text" name="father" value={formData.father} onChange={handleChange} placeholder="পিতা/স্বামীর নাম" />
-            <label>বর্তমান ঠিকানা</label>
-            <textarea name="present" value={formData.present} onChange={handleChange} rows="2" placeholder="বর্তমান ঠিকানা"></textarea>
-            <label>স্থায়ী ঠিকানা</label>
-            <textarea name="perm" value={formData.perm} onChange={handleChange} rows="2" placeholder="স্থায়ী ঠিকানা"></textarea>
+            <label>Employee Name</label>
+            <input type="text" name="name" value={formData.name} onChange={handleChange} placeholder="Enter name" />
+            <label>Father / Husband Name</label>
+            <input type="text" name="father" value={formData.father} onChange={handleChange} placeholder="Father / husband name" />
+            <label>Present Address</label>
+            <textarea name="present" value={formData.present} onChange={handleChange} rows="2" placeholder="Present address"></textarea>
+            <label>Permanent Address</label>
+            <textarea name="perm" value={formData.perm} onChange={handleChange} rows="2" placeholder="Permanent address"></textarea>
             <label>NID Number</label>
-            <input type="text" name="nid" value={formData.nid} onChange={handleChange} placeholder="জাতীয় পরিচয়পত্র নং" inputMode="numeric" pattern="[0-9]*" title="শুধু সংখ্যা" />
-            <label>লিঙ্গ (Gender)</label>
+            <input type="text" name="nid" value={formData.nid} onChange={handleChange} placeholder="National ID number" inputMode="numeric" pattern="[0-9]*" title="Numbers only" />
+            <label>Gender</label>
             <select name="gender" value={formData.gender} onChange={handleChange}>
-              <option value="">নির্বাচন করুন</option>
-              <option value="পুরুষ">পুরুষ (জনাব)</option>
-              <option value="মহিলা">মহিলা (জনাবা)</option>
+              <option value="">Select</option>
+              <option value="পুরুষ">Male (Mr.)</option>
+              <option value="মহিলা">Female (Ms.)</option>
             </select>
           </div>
         </div>
@@ -642,11 +642,11 @@ const AppointmentGenerator = () => {
             <div className="row g-2">
               <div className="col-6">
                 <label>Designation</label>
-                <input type="text" name="designation" value={formData.designation} onChange={handleChange} placeholder="পদবী" />
+                <input type="text" name="designation" value={formData.designation} onChange={handleChange} placeholder="Designation" />
               </div>
               <div className="col-6">
                 <label>Department</label>
-                <input type="text" name="dept" value={formData.dept} onChange={handleChange} placeholder="বিভাগ" />
+                <input type="text" name="dept" value={formData.dept} onChange={handleChange} placeholder="Department" />
               </div>
             </div>
             <div className="row g-2">
@@ -661,7 +661,7 @@ const AppointmentGenerator = () => {
             </div>
             <label>Reporting Manager</label>
             <select name="reporting" value={formData.reporting} onChange={handleChange}>
-              <option value="">{'ম্যানেজার নির্বাচন করুন'}</option>
+              <option value="">{'Select manager'}</option>
               {employees.map((emp) => (
                 <option key={emp.id} value={emp.full_name}>
                   {emp.full_name} ({emp.employee_id}) — {emp.designation}
@@ -670,16 +670,16 @@ const AppointmentGenerator = () => {
             </select>
             <label>Work Location</label>
             <select name="location" value={formData.location} onChange={handleChange}>
-              <option value="">{'কাজের স্থান নির্বাচন করুন'}</option>
+              <option value="">{'Select work location'}</option>
               {BRANCH_OFFICES.map((branch) => (
                 <option key={branch.value} value={branch.value}>
                   {branch.label}
                 </option>
               ))}
             </select>
-            <label>নিয়োগের ধরন (Employment Type)</label>
+            <label>Employment Type</label>
             <select name="employmentType" value={formData.employmentType} onChange={handleChange}>
-              <option value="">{'নিয়োগের ধরন নির্বাচন করুন'}</option>
+              <option value="">{'Select employment type'}</option>
               {EMPLOYMENT_TYPES.map((et) => (
                 <option key={et.value} value={et.value}>{et.label}</option>
               ))}
@@ -719,23 +719,23 @@ const AppointmentGenerator = () => {
         <div className="no-print" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.6)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <div style={{ background: '#fff', borderRadius: '12px', width: '90%', maxWidth: '600px', maxHeight: '80vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
             <div className="d-flex justify-content-between align-items-center p-3" style={{ background: '#0d1f3c', color: '#fff' }}>
-              <h6 className="m-0 fw-bold"><i className="fas fa-edit me-2"></i>আমার সেভ করা লেটার</h6>
+              <h6 className="m-0 fw-bold"><i className="fas fa-edit me-2"></i>My Saved Letters</h6>
               <button className="btn btn-sm btn-outline-light" onClick={() => setShowEditModal(false)}><i className="fas fa-times"></i></button>
             </div>
             <div style={{ overflowY: 'auto', padding: '12px' }}>
               {savedLetters.length === 0 ? (
-                <p className="text-muted text-center py-4">কোনো সেভ করা লেটার নেই।</p>
+                <p className="text-muted text-center py-4">No saved letters.</p>
               ) : (
                 <table className="table table-hover table-sm mb-0" style={{ fontSize: '12px' }}>
                   <thead>
-                    <tr><th>নাম</th><th>পজিশন</th><th>ধরন</th><th>তারিখ</th><th>অ্যাকশন</th></tr>
+                    <tr><th>Name</th><th>Position</th><th>Type</th><th>Date</th><th>Action</th></tr>
                   </thead>
                   <tbody>
                     {savedLetters.map(letter => (
                       <tr key={letter.id} style={{ cursor: 'pointer' }} onClick={() => handleLoadLetter(letter.id)}>
                         <td>{letter.employee_name || '-'}</td>
                         <td>{letter.employee_id || '-'}</td>
-                        <td>{letter.letter_type === 'confirmation' ? 'স্থায়ীকরণ' : 'পরীক্ষামূলক'}</td>
+                        <td>{letter.letter_type === 'confirmation' ? 'Confirmation' : 'Probationary'}</td>
                         <td>{letter.updated_at ? new Date(letter.updated_at).toLocaleDateString('bn-BD') : '-'}</td>
                         <td>
                           <button className="btn btn-sm btn-outline-primary me-1 py-0" onClick={(e) => { e.stopPropagation(); handleLoadLetter(letter.id); }}><i className="fas fa-edit"></i></button>

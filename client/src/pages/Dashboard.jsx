@@ -14,9 +14,16 @@ const Dashboard = () => {
     }
 
     const user = JSON.parse(userString);
+    const perms = user?.permissions || {};
+    const hasPower =
+      user?.is_super_admin ||
+      user?.all_access ||
+      perms.all_access ||
+      perms['system.all_access'] ||
+      user?.['system.all_access'];
     const role = user.role ? user.role.toLowerCase() : '';
 
-    if (role === 'admin' || role === 'super admin') {
+    if (hasPower || role === 'admin' || role === 'super admin') {
       navigate('/admin-dashboard', { replace: true });
     } else {
       navigate('/user-dashboard', { replace: true });

@@ -4,22 +4,22 @@ import ModalWrap from '../ModalWrap';
 
 const BillHistoryModal = ({ billHistory, onClose }) => {
     return (
-        <ModalWrap title="বিগত ৫ মাসের বিলিং ও বকেয়া হিসাব" onClose={onClose}>
+        <ModalWrap title="Last 5 Months Billing & Due History" onClose={onClose}>
             <div className="table-responsive">
                 <table className="table table-bordered table-hover align-middle" style={{ fontSize: 13 }}>
                     <thead className="table-light">
                         <tr>
-                            <th>মাস</th>
-                            <th className="text-end">সাবেক বকেয়া</th>
-                            <th className="text-end">বিল (+)</th>
-                            <th className="text-end">জমা (-)</th>
-                            <th className="text-end">মাস শেষে বকেয়া</th>
-                            <th className="text-center">অ্যাকশন</th>
+                            <th>Month</th>
+                            <th className="text-end">Previous Due</th>
+                            <th className="text-end">Bill (+)</th>
+                            <th className="text-end">Paid (-)</th>
+                            <th className="text-end">Month-End Due</th>
+                            <th className="text-center">Action</th>
                         </tr>
                     </thead>
                     <tbody>
                         {billHistory.length === 0 ? (
-                            <tr><td colSpan="6" className="text-center text-muted">কোনো বিল পাওয়া যায়নি।</td></tr>
+                            <tr><td colSpan="6" className="text-center text-muted">No bills found.</td></tr>
                         ) : billHistory.map((b) => (
                             <tr key={b.id}>
                                 <td>

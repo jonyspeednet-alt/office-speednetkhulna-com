@@ -17,7 +17,7 @@ export const getAdminDashboardData = async () => {
 
   } catch (error) {
     // এরর হ্যান্ডলিং আরও ডিটেইল করা হয়েছে যাতে ডিবাগ করতে সুবিধা হয়
-    const errorMessage = error.response?.data?.message || error.message || 'ড্যাশবোর্ড ডেটা লোড করতে সমস্যা হচ্ছে';
+    const errorMessage = error.response?.data?.message || error.message || 'Failed to load dashboard data';
     
     console.error('❌ Dashboard Fetch Error:', {
       status: error.response?.status,

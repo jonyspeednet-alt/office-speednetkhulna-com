@@ -8,6 +8,15 @@ import BrandLogo from './BrandLogo';
 import { t } from '../i18n';
 import '../styles/Sidebar.css';
 
+const resolveUploadUrl = (pic) => {
+  if (!pic || pic === 'default.png') return null;
+  if (/^https?:\/\//i.test(pic)) return pic;
+  if (String(pic).startsWith('/api/')) return pic;
+  const base = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+  const path = String(pic).startsWith('/') ? pic : `/uploads/${pic}`;
+  return `${base}${path}`;
+};
+
 const Sidebar = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(() => {
@@ -33,7 +42,7 @@ const Sidebar = () => {
     } catch {
       // ignore
     }
-    return { __default: true };
+    return { __default: false };
   });
   const [showSearch, setShowSearch] = useState(false);
   const [notificationCount, setNotificationCount] = useState(0);
@@ -53,12 +62,28 @@ const Sidebar = () => {
           id: parsedUser.id,
           name: parsedUser.full_name || t('sidebar.defaultUser'),
           role: parsedUser.role || t('sidebar.defaultRole'),
+          role_id: parsedUser.role_id ?? null,
+          profile_pic: parsedUser.profile_pic || parsedUser.profile_image || parsedUser.photo_path || null,
+          permissions: parsedUser.permissions || {},
+          all_access: parsedUser.all_access || parsedUser?.permissions?.all_access || false,
+          is_super_admin: parsedUser.is_super_admin || false,
         };
       } catch (e) {
         console.error('Error parsing user data', e);
       }
     }
     return { id: null, name: t('sidebar.defaultUser'), role: t('sidebar.defaultRole') };
+  })();
+  // Permission-based power check (custom roles like "Noc Executive" with
+  // all_access must pass, not just literal "super admin" names).
+  const hasPerm = (key) => Boolean(
+    user?.is_super_admin || user?.all_access ||
+    user?.permissions?.all_access || user?.permissions?.['system.all_access'] ||
+    user?.permissions?.[key]
+  );
+  const isPowerRole = (() => {
+    const r = String(user?.role || '').trim().toLowerCase();
+    return r === 'super admin' || r === 'superadmin' || hasPerm('audit.system_logs.view');
   })();
   const userKey = `${user?.id ?? 'default'}:${(user?.role || 'staff').toLowerCase()}`;
 
@@ -119,8 +144,11 @@ const Sidebar = () => {
 
     const canViewRequests = (() => {
       if (!sidebarData?.menuData) return false;
-      return Object.values(sidebarData.menuData).flat().some(m =>
-        m?.link && (m.link.includes('/requests-admin') || m.link.includes('/request-bw'))
+      return Object.values(sidebarData.menuData).some((menus) =>
+        (Array.isArray(menus) ? menus : []).some((m) => {
+          const links = [m?.link, ...((Array.isArray(m?.children) ? m.children : []).map((c) => c?.link))];
+          return links.some((link) => typeof link === 'string' && (link.includes('/requests-admin') || link.includes('/request-bw')));
+        })
       );
     })();
     if (!canViewRequests) return undefined;
@@ -140,7 +168,7 @@ const Sidebar = () => {
           const diff = count - previousCount;
           setPendingToast({
             count,
-            message: `${diff}টি নতুন pending request এসেছে`
+            message: `${diff} new pending request(s) received`
           });
           if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
           toastTimerRef.current = setTimeout(() => {
@@ -166,7 +194,7 @@ const Sidebar = () => {
     if (!path) return false;
     const currentPath = location.pathname;
     const targetPath = getCleanLink(path);
-    return currentPath === targetPath || (targetPath !== '/' && currentPath.startsWith(targetPath));
+    return currentPath === targetPath || (targetPath !== '/' && currentPath.startsWith(`${targetPath}/`));
   };
 
   const getCleanLink = (link) => {
@@ -189,14 +217,11 @@ const Sidebar = () => {
   const dedupeMenus = (menus = []) => {
     const seen = new Set();
     const out = [];
-    const currentRole = String(userRole || user?.role || '').trim().toLowerCase();
-    const isSuperAdmin = currentRole === 'super admin' || currentRole === 'superadmin';
-
     for (const menu of menus) {
       if (!menu) continue;
 
       const normalizedLink = getCleanLink(menu.link || '').toLowerCase();
-      if (normalizedLink === '/system-logs' && !isSuperAdmin) continue;
+      if (normalizedLink === '/system-logs' && !isPowerRole) continue;
       if (normalizedLink === '/dashboard' || normalizedLink === '/profile' || normalizedLink === '/logout') continue;
 
       const dedupeKey = `${String(menu.menu_name || '').trim().toLowerCase()}|${normalizedLink}`;
@@ -226,8 +251,8 @@ const Sidebar = () => {
       normalized[category] = dedupeMenus(rawMenuData[category]);
     });
 
-    const currentRole = String(userRole || user?.role || '').trim().toLowerCase();
-    const isSuperAdmin = currentRole === 'super admin' || currentRole === 'superadmin';
+    const canSeeAssets = isPowerRole || hasPerm('assets.view') || hasPerm('assets.manage');
+    const canSeePO = isPowerRole || hasPerm('procurement.manage') || hasPerm('p_manage_procurement');
     const assetMenuPresent = Object.values(normalized).some((menus) =>
       Array.isArray(menus) && menus.some((menu) => getCleanLink(menu.link) === '/asset-management')
     );
@@ -235,10 +260,20 @@ const Sidebar = () => {
       Array.isArray(menus) && menus.some((menu) => getCleanLink(menu.link) === '/create-po')
     );
 
-    if (isSuperAdmin && !assetMenuPresent) {
+    const providedLinks = new Set();
+    Object.values(normalized).forEach((menus) => {
+      (Array.isArray(menus) ? menus : []).forEach((menu) => {
+        providedLinks.add(getCleanLink(menu?.link || '').toLowerCase());
+        (Array.isArray(menu?.children) ? menu.children : []).forEach((child) => {
+          providedLinks.add(getCleanLink(child?.link || '').toLowerCase());
+        });
+      });
+    });
+
+    if (canSeeAssets && !assetMenuPresent && !providedLinks.has('/asset-management')) {
       if (!normalized['Work & Assets']) normalized['Work & Assets'] = [];
       normalized['Work & Assets'].push({
-        id: 1013,
+        id: 9013,
         menu_name: 'Asset Management',
         link: '/asset-management',
         icon: 'fa-boxes-stacked',
@@ -247,12 +282,13 @@ const Sidebar = () => {
         sort_order: 41,
         children: [],
       });
+      normalized['Work & Assets'].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
     }
 
-    if (isSuperAdmin && !poMenuPresent) {
+    if (canSeePO && !poMenuPresent && !providedLinks.has('/create-po')) {
       if (!normalized['Work & Assets']) normalized['Work & Assets'] = [];
       normalized['Work & Assets'].push({
-        id: 1014,
+        id: 9014,
         menu_name: 'Purchase Order',
         link: '/create-po',
         icon: 'fa-file-invoice-dollar',
@@ -261,10 +297,49 @@ const Sidebar = () => {
         sort_order: 42,
         children: [],
       });
+      normalized['Work & Assets'].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+    }
+
+    // Support-first sidebar for support staff (e.g. Noc Executive):
+    // Support Tickets + NOC status move to a pinned top section.
+    // Power roles keep the default order.
+    const isSupportStaff =
+      !isPowerRole &&
+      (hasPerm('support.ticket.view') ||
+        hasPerm('p_support_view') ||
+        hasPerm('reseller.status_noc.view') ||
+        hasPerm('p_noc_view'));
+    if (isSupportStaff) {
+      const PIN_LINKS = new Set(['/support', '/reseller-status-noc']);
+      const pinned = [];
+      const rest = {};
+      Object.entries(normalized).forEach(([cat, menus]) => {
+        const keep = [];
+        (Array.isArray(menus) ? menus : []).forEach((m) => {
+          if (m && PIN_LINKS.has(getCleanLink(m.link || '').toLowerCase())) pinned.push(m);
+          else keep.push(m);
+        });
+        if (keep.length) rest[cat] = keep;
+      });
+      if (pinned.length) {
+        const rank = (m) => (getCleanLink(m.link || '').toLowerCase() === '/support' ? 0 : 1);
+        pinned.sort((a, b) => rank(a) - rank(b));
+        // Personal work queue shortcut (deep-links My Tickets tab).
+        if (hasPerm('support.ticket.view') || hasPerm('p_support_view')) {
+          pinned.unshift({
+            id: 'my-tickets',
+            menu_name: 'My Tickets',
+            link: '/support?tab=my',
+            icon: 'fa-user-check',
+            children: [],
+          });
+        }
+        return { Support: pinned, ...rest };
+      }
     }
 
     return normalized;
-  }, [rawMenuData, user?.role, userRole]);
+  }, [rawMenuData, user?.role, userRole, isPowerRole]);
 
   const toggleSidebar = () => setIsOpen(!isOpen);
 
@@ -281,7 +356,14 @@ const Sidebar = () => {
   };
 
   const toggleSubMenu = (id) => {
-    setOpenSubMenus((prev) => ({ ...prev, [id]: !prev[id] }));
+    setOpenSubMenus((prev) => {
+      const next = {};
+      Object.keys(prev).forEach((key) => {
+        next[key] = false;
+      });
+      next[id] = !(prev[id] !== undefined ? prev[id] : true);
+      return next;
+    });
   };
 
   const toggleCategoryCollapse = (category) => {
@@ -294,6 +376,12 @@ const Sidebar = () => {
   };
 
   const toggleSearch = () => {
+    if (isCollapsed) {
+      setIsCollapsed(false);
+      setShowSearch(true);
+      setTimeout(() => searchRef.current?.focus(), 100);
+      return;
+    }
     setShowSearch(!showSearch);
     if (!showSearch) {
       setTimeout(() => searchRef.current?.focus(), 100);
@@ -302,11 +390,13 @@ const Sidebar = () => {
 
   const filterMenus = (menus, query) => {
     if (!query) return menus;
+    const q = query.toLowerCase();
     const filtered = {};
     Object.keys(menus).forEach((category) => {
       const categoryMenus = menus[category].filter((menu) =>
-        menu.menu_name.toLowerCase().includes(query.toLowerCase()) ||
-        (menu.children && menu.children.some((child) => child.menu_name.toLowerCase().includes(query.toLowerCase())))
+        (menu.menu_name || '').toLowerCase().includes(q) ||
+        (category || '').toLowerCase().includes(q) ||
+        (menu.children && menu.children.some((child) => (child.menu_name || '').toLowerCase().includes(q)))
       );
       if (categoryMenus.length > 0) {
         filtered[category] = categoryMenus;
@@ -317,10 +407,45 @@ const Sidebar = () => {
 
   const filteredMenuData = filterMenus(menuData, searchQuery);
 
+  useEffect(() => {
+    const ids = [];
+    Object.values(menuData || {}).forEach((menus) => {
+      (Array.isArray(menus) ? menus : []).forEach((menu) => {
+        if (menu?.children?.length && menu.children.some((child) => isActive(child?.link))) {
+          ids.push(menu.id);
+        }
+      });
+    });
+    if (!ids.length) return;
+    setOpenSubMenus((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      ids.forEach((id) => {
+        if (next[id] !== true) {
+          next[id] = true;
+          changed = true;
+        }
+      });
+      return changed ? next : prev;
+    });
+  }, [location.pathname, menuData]);
+
+  useEffect(() => {
+    setIsOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    const handleEscape = (e) => {
+      if (e.key === 'Escape') setIsOpen(false);
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, []);
+
   const renderSideLink = (item, isSub = false) => {
     const hasChildren = item.children && item.children.length > 0;
     const isChildActive = hasChildren && item.children.some((child) => isActive(child.link));
-    const isMenuOpen = openSubMenus[item.id] || isChildActive;
+    const isMenuOpen = openSubMenus[item.id] !== undefined ? openSubMenus[item.id] : isChildActive;
 
     if (hasChildren) {
       return (
@@ -330,11 +455,14 @@ const Sidebar = () => {
             className={`side-link d-flex justify-content-between align-items-center ${isChildActive ? 'active' : ''} ${isCollapsed ? 'collapsed-link' : ''}`}
             onClick={(e) => { e.preventDefault(); toggleSubMenu(item.id); }}
             title={isCollapsed ? item.menu_name : undefined}
+            aria-label={item.menu_name}
+            aria-expanded={!isCollapsed ? isMenuOpen : undefined}
           >
             <span>
-              <i className={`fa-solid ${item.icon}`}></i>
+              <i className={`fa-solid ${item.icon || 'fa-circle'}`} aria-hidden="true"></i>
               {!isCollapsed && <span>{item.menu_name}</span>}
             </span>
+            {isCollapsed && <span className="side-tip" aria-hidden="true">{item.menu_name}</span>}
             {!isCollapsed && (
               <i className={`fa-solid fa-chevron-${isMenuOpen ? 'up' : 'down'}`} style={{ fontSize: '10px', opacity: 0.5 }}></i>
             )}
@@ -342,16 +470,32 @@ const Sidebar = () => {
           {!isCollapsed && (
             <div
               className={`collapse-wrapper ${isMenuOpen ? 'show' : ''}`}
-              style={{ maxHeight: isMenuOpen ? '500px' : '0', overflow: 'hidden', transition: 'max-height 0.4s ease-in-out' }}
+              ref={(el) => {
+                // Measure real submenu height — fixed caps clip long submenus.
+                if (!el || !isMenuOpen) return;
+                const h = el.scrollHeight;
+                if (h > 0 && el.style.maxHeight !== `${h}px`) el.style.maxHeight = `${h}px`;
+              }}
+              style={{ maxHeight: isMenuOpen ? undefined : '0', overflow: 'hidden', transition: 'max-height 0.4s ease-in-out' }}
             >
               <div className="sub-menu-container">
                 {item.children.map((child) => (
                   <Link key={child.id} to={getCleanLink(child.link)} className={`side-link sub-link ${isActive(child.link) ? 'active' : ''}`}>
-                    <i className={`fa-solid ${child.icon}`} style={{ fontSize: '10px' }}></i>
+                    <i className={`fa-solid ${child.icon || 'fa-circle'}`} style={{ fontSize: '10px' }}></i>
                     {child.menu_name}
                   </Link>
                 ))}
               </div>
+            </div>
+          )}
+          {isCollapsed && isMenuOpen && (
+            <div className="collapsed-flyout">
+              {item.children.map((child) => (
+                <Link key={child.id} to={getCleanLink(child.link)} className={`side-link sub-link ${isActive(child.link) ? 'active' : ''}`}>
+                  <i className={`fa-solid ${child.icon || 'fa-circle'}`} style={{ fontSize: '10px' }}></i>
+                  {child.menu_name}
+                </Link>
+              ))}
             </div>
           )}
         </React.Fragment>
@@ -364,8 +508,11 @@ const Sidebar = () => {
         to={getCleanLink(item.link)}
         className={`side-link ${isActive(item.link) ? 'active' : ''} ${isCollapsed ? 'collapsed-link' : ''} ${isSub ? 'sub-link' : ''}`}
         title={isCollapsed ? item.menu_name : undefined}
+        aria-label={item.menu_name}
+        aria-current={isActive(item.link) ? 'page' : undefined}
       >
-        <i className={`fa-solid ${item.icon}`}></i>
+        <i className={`fa-solid ${item.icon || 'fa-circle'}`} aria-hidden="true"></i>
+        {isCollapsed && !isSub && <span className="side-tip" aria-hidden="true">{item.menu_name}</span>}
         {!isCollapsed && (
           <>
             <span>{item.menu_name}</span>
@@ -392,27 +539,27 @@ const Sidebar = () => {
         </Link>
       )}
 
-      <button className="mobile-toggle" onClick={toggleSidebar}>
-        <i className="fa-solid fa-bars"></i>
+      <button className="mobile-toggle" onClick={toggleSidebar} aria-label="Toggle navigation menu" aria-expanded={isOpen} aria-controls="sidebar">
+        <i className="fa-solid fa-bars" aria-hidden="true"></i>
       </button>
 
       <div className={`sidebar-overlay ${isOpen ? 'active' : ''}`} onClick={toggleSidebar}></div>
 
       <div className={`sidebar ${isOpen ? 'active' : ''} ${isCollapsed ? 'collapsed' : ''} ${isDarkMode ? 'dark-mode' : ''}`} id="sidebar">
-        <button className="collapse-toggle" onClick={toggleCollapse} title={isCollapsed ? t('sidebar.expand') : t('sidebar.collapse')}>
-          <i className={`fa-solid fa-chevron-${isCollapsed ? 'right' : 'left'}`}></i>
+        <button className="collapse-toggle" onClick={toggleCollapse} title={isCollapsed ? t('sidebar.expand') : t('sidebar.collapse')} aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!isCollapsed} aria-controls="sidebar">
+          <i className={`fa-solid fa-chevron-${isCollapsed ? 'right' : 'left'}`} aria-hidden="true"></i>
         </button>
 
         <div className="sidebar-brand">
           <BrandLogo className="brand-logo" alt="Speed Net" />
-          {!isCollapsed && <div className="role-badge">{userRole || 'Speed Net'} {t('sidebar.portal')}</div>}
+          {!isCollapsed && <div className="role-badge" title={userRole || 'Speed Net'}>{userRole || 'Speed Net'} {t('sidebar.portal')}</div>}
         </div>
 
         {!isCollapsed && (
           <div className="user-profile-section">
             <div className="user-avatar-container">
               <ImageWithFallback
-                src={null}
+                src={resolveUploadUrl(user.profile_pic)}
                 fallbackName={user.name}
                 className="user-avatar"
                 alt={user.name}
@@ -430,23 +577,25 @@ const Sidebar = () => {
 
         <div className={`search-container ${isCollapsed ? 'collapsed' : ''}`}>
           {isCollapsed ? (
-            <button className="quick-action-btn" onClick={toggleSearch} title={t('sidebar.search')}>
-              <i className="fa-solid fa-magnifying-glass"></i>
+            <button className="quick-action-btn" onClick={toggleSearch} title={t('sidebar.search')} aria-label="Search menu">
+              <i className="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+              <span className="side-tip" aria-hidden="true">{t('sidebar.search')}</span>
             </button>
           ) : (
             <div className="search-input-wrapper">
-              <i className="fa-solid fa-magnifying-glass search-icon"></i>
+              <i className="fa-solid fa-magnifying-glass search-icon" aria-hidden="true"></i>
               <input
                 ref={searchRef}
                 type="text"
                 className="search-input"
+                aria-label="Search menu"
                 placeholder={t('sidebar.searchPlaceholder')}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
               {searchQuery && (
-                <button className="search-clear-btn" onClick={() => setSearchQuery('')}>
-                  <i className="fa-solid fa-times"></i>
+                <button className="search-clear-btn" onClick={() => setSearchQuery('')} aria-label="Clear search">
+                  <i className="fa-solid fa-times" aria-hidden="true"></i>
                 </button>
               )}
             </div>
@@ -462,9 +611,10 @@ const Sidebar = () => {
             </div>
           )}
 
-          <Link to="/dashboard" className={`side-link ${isActive('dashboard') ? 'active' : ''} ${isCollapsed ? 'collapsed-link' : ''}`} title={t('sidebar.dashboard')}>
-            <i className="fa-solid fa-chart-pie"></i>
+          <Link to="/dashboard" className={`side-link ${isActive('dashboard') ? 'active' : ''} ${isCollapsed ? 'collapsed-link' : ''}`} title={t('sidebar.dashboard')} aria-label={t('sidebar.dashboard')} aria-current={isActive('dashboard') ? 'page' : undefined}>
+            <i className="fa-solid fa-chart-pie" aria-hidden="true"></i>
             {!isCollapsed && <span>{t('sidebar.dashboard')}</span>}
+            {isCollapsed && <span className="side-tip" aria-hidden="true">{t('sidebar.dashboard')}</span>}
           </Link>
 
           {Object.keys((isCollapsed ? menuData : filteredMenuData) || {}).map((category) => {
@@ -486,8 +636,15 @@ const Sidebar = () => {
                 )}
                 <div
                   className="category-collapse-wrapper"
+                  ref={(el) => {
+                    // Measure real content height instead of guessing (rows + open submenus vary).
+                    // Inline ref re-attaches every render, so this re-measures after toggles/search.
+                    if (!el || isCategoryCollapsed) return;
+                    const h = el.scrollHeight;
+                    if (h > 0 && el.style.maxHeight !== `${h}px`) el.style.maxHeight = `${h}px`;
+                  }}
                   style={{
-                    maxHeight: isCategoryCollapsed ? '0px' : `${categoryMenus.length * 42 + 10}px`,
+                    maxHeight: isCategoryCollapsed ? '0px' : undefined,
                     overflow: 'hidden',
                     transition: 'max-height 0.3s ease-in-out',
                   }}
@@ -499,34 +656,36 @@ const Sidebar = () => {
           })}
 
           {!isCollapsed && <div className="nav-label">{t('sidebar.account')}</div>}
-          <Link to="/profile" className={`side-link ${isActive('profile') ? 'active' : ''} ${isCollapsed ? 'collapsed-link' : ''}`} title={isCollapsed ? t('sidebar.profile') : undefined}>
-            <i className="fa-solid fa-user-astronaut"></i>
+          <Link to="/profile" className={`side-link ${isActive('profile') ? 'active' : ''} ${isCollapsed ? 'collapsed-link' : ''}`} title={isCollapsed ? t('sidebar.profile') : undefined} aria-label={t('sidebar.profile')} aria-current={isActive('profile') ? 'page' : undefined}>
+            <i className="fa-solid fa-user-astronaut" aria-hidden="true"></i>
             {!isCollapsed && <span>{t('sidebar.profile')}</span>}
+            {isCollapsed && <span className="side-tip" aria-hidden="true">{t('sidebar.profile')}</span>}
           </Link>
-          <Link to="/logout" className={`side-link text-danger ${isCollapsed ? 'collapsed-link' : ''}`} title={isCollapsed ? t('sidebar.logout') : undefined}>
-            <i className="fa-solid fa-power-off"></i>
+          <Link to="/logout" className={`side-link text-danger ${isCollapsed ? 'collapsed-link' : ''}`} title={isCollapsed ? t('sidebar.logout') : undefined} aria-label={t('sidebar.logout')}>
+            <i className="fa-solid fa-power-off" aria-hidden="true"></i>
             {!isCollapsed && <span>{t('sidebar.logout')}</span>}
+            {isCollapsed && <span className="side-tip" aria-hidden="true">{t('sidebar.logout')}</span>}
           </Link>
         </div>
 
         <div className="quick-actions">
-          <button className="quick-action-btn" title={t('sidebar.notifications')}>
-            <i className="fa-solid fa-bell"></i>
+          <button className="quick-action-btn" title={t('sidebar.notifications')} aria-label={t('sidebar.notifications')}>
+            <i className="fa-solid fa-bell" aria-hidden="true"></i>
             {notificationCount > 0 && <span className="notification-badge">{notificationCount}</span>}
           </button>
-          <button className="quick-action-btn" title={t('sidebar.themeToggle')} onClick={toggleTheme}>
-            <i className={`fa-solid fa-${isDarkMode ? 'sun' : 'moon'}`}></i>
+          <button className="quick-action-btn" title={t('sidebar.themeToggle')} aria-label={t('sidebar.themeToggle')} onClick={toggleTheme} aria-pressed={isDarkMode}>
+            <i className={`fa-solid fa-${isDarkMode ? 'sun' : 'moon'}`} aria-hidden="true"></i>
           </button>
           {!isCollapsed && (
-            <button className="quick-action-btn" title={t('sidebar.settings')}>
-              <i className="fa-solid fa-cog"></i>
+            <button className="quick-action-btn" title={t('sidebar.settings')} aria-label={t('sidebar.settings')}>
+              <i className="fa-solid fa-cog" aria-hidden="true"></i>
             </button>
           )}
         </div>
 
         {!isCollapsed && (
           <div className="sidebar-footer">
-            <p className="footer-text">� 2024 Speed Net Khulna</p>
+            <p className="footer-text">© 2026 Speed Net Khulna</p>
           </div>
         )}
       </div>

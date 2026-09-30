@@ -71,29 +71,29 @@ const ProductsTab = ({
         <section className="col-12 col-md-4">
           <section className="card p-3 border-0 bg-primary bg-opacity-10 position-relative">
             <div className="d-flex justify-content-between align-items-center mb-1">
-              <small className="text-muted text-uppercase">মোট প্রোডাক্ট কাটা</small>
+              <small className="text-muted text-uppercase">Total Product Deduction</small>
               <button
                 className="btn btn-sm btn-link text-primary p-0 text-decoration-none shadow-none"
                 onClick={() => setShowManualProductCharge(true)}
               >
                 <i className="fa-solid fa-pen-to-square me-1" />
-                এডিট
+                Edit
               </button>
             </div>
             <h4 className="fw-bold text-primary m-0 d-flex align-items-center gap-2">
               {money(cpProductSummary?.total_product_deduction)}
               {isOverridden && (
                 <span className="badge bg-warning text-dark border fw-normal" style={{ fontSize: '0.65rem' }}>
-                  ম্যানুয়াল ওভাররাইড
+                  Manual Override
                 </span>
               )}
             </h4>
-            <small className="text-muted mt-1">পার্টনার কমিশন থেকে বিয়োগ হবে</small>
+            <small className="text-muted mt-1">Will be deducted from partner commission</small>
           </section>
         </section>
         <section className="col-12 col-md-8">
           <section className="card p-3 h-100">
-            <small className="text-muted d-block mb-2">শীর্ষ প্রোডাক্ট (এই মাস)</small>
+            <small className="text-muted d-block mb-2">Top Products (this month)</small>
             {(cpProductSummary?.by_product || []).length === 0 ? (
               manualProductChargeForm?.note && manualProductChargeForm.note.startsWith("Excel Import:") ? (
                 <section className="d-flex flex-wrap gap-2">
@@ -107,7 +107,7 @@ const ProductsTab = ({
                     ))}
                 </section>
               ) : (
-                <span className="text-muted small">এখনো কোনো প্রোডাক্ট বরাদ্দ নেই</span>
+                <span className="text-muted small">No products assigned yet</span>
               )
             ) : (
               <section className="d-flex flex-wrap gap-2">
@@ -131,7 +131,7 @@ const ProductsTab = ({
           <input
             type="search"
             className="form-control form-control-sm"
-            placeholder="ইউজার খুঁজুন..."
+            placeholder="Search users..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             style={{ maxWidth: 220 }}
@@ -172,7 +172,7 @@ const ProductsTab = ({
                 <span className="text-success fw-bold" title={selectedFile.name}>
                   {selectedFile.name.length > 15 ? selectedFile.name.slice(0, 12) + '...' : selectedFile.name}
                 </span>
-              ) : 'ফাইল বেছে নিন'}
+              ) : 'Choose file'}
             </label>
             <button
               type="button"
@@ -192,8 +192,8 @@ const ProductsTab = ({
             >
               <i className="fas fa-file-excel me-1" />
               {importingCatalog ? (
-                <><span className="spinner-border spinner-border-sm me-1" role="status" />ইম্পোর্ট...</>
-              ) : selectedFile ? 'ইম্পোর্ট করুন' : 'Catalog ইম্পোর্ট'}
+                <><span className="spinner-border spinner-border-sm me-1" role="status" />Importing...</>
+              ) : selectedFile ? 'Import' : 'Import Catalog'}
             </button>
           </div>
         </section>
@@ -203,18 +203,18 @@ const ProductsTab = ({
         {Array.isArray(cpProductCatalog) && cpProductCatalog.length > 0 ? (
           <span className="badge bg-secondary bg-opacity-10 text-secondary border fw-normal">
             <i className="fas fa-box me-1" />
-            ক্যাটালগ: {cpProductCatalog.length} টি প্রোডাক্ট
+            Catalog: {cpProductCatalog.length} products
           </span>
         ) : (
           <span className="badge bg-warning bg-opacity-10 text-warning border fw-normal">
             <i className="fas fa-exclamation-triangle me-1" />
-            ক্যাটালগে কোনো প্রোডাক্ট নেই
+            No products in catalog
           </span>
         )}
         {importingCatalog && (
           <small className="text-muted">
             <span className="spinner-border spinner-border-sm me-1" role="status" />
-            ইম্পোর্ট হচ্ছে...
+            Importing...
           </small>
         )}
       </section>
@@ -224,13 +224,13 @@ const ProductsTab = ({
           <span>
             <i className="fas fa-check-circle me-1" />
             {lastImportResult.type === "partner_total" ? (
-              `প্রোডাক্ট চার্জ ইম্পোর্ট সফল! মোট প্রোডাক্ট কাটা: ${money(lastImportResult.amount)} ৳ (ক্যাটালগ: ${lastImportResult.created}টি নতুন, ${lastImportResult.updated}টি আপডেট)`
+              `Product charge imported! Total product deduction: ${money(lastImportResult.amount)} ৳ (Catalog: ${lastImportResult.created} new, ${lastImportResult.updated} updated)`
             ) : (
               <>
-                ক্যাটালগ ইম্পোর্ট সফল! {lastImportResult.created}টি নতুন, {lastImportResult.updated}টি আপডেট
-                {lastImportResult.skipped > 0 && `, ${lastImportResult.skipped}টি skipped`}
+                Catalog import successful! {lastImportResult.created} new, {lastImportResult.updated} updated
+                {lastImportResult.skipped > 0 && `, ${lastImportResult.skipped} skipped`}
                 {lastImportResult.created > 0 && (
-                  <span className="ms-3">— এখন ইউজারের "<strong>প্রোডাক্ট</strong>" বাটনে ক্লিক করে বরাদ্দ করুন</span>
+                  <span className="ms-3">— now click the "<strong>Product</strong>" button on a user to assign</span>
                 )}
               </>
             )}
@@ -248,10 +248,10 @@ const ProductsTab = ({
         <table className="table table-hover table-sm align-middle mb-0">
           <thead className="table-light">
             <tr>
-              <th>ইউজার</th>
-              <th>আইডি</th>
-              <th className="d-none d-md-table-cell">প্রোডাক্ট সংখ্যা</th>
-              <th>মোট চার্জ</th>
+              <th>User</th>
+              <th>ID</th>
+              <th className="d-none d-md-table-cell">Products</th>
+              <th>Total Charge</th>
               <th></th>
             </tr>
           </thead>
@@ -259,7 +259,7 @@ const ProductsTab = ({
             {filteredUsers.length === 0 ? (
               <tr>
                 <td colSpan="5" className="text-center text-muted py-4">
-                  কোনো ইউজার নেই
+                  No users
                 </td>
               </tr>
             ) : (
@@ -274,7 +274,7 @@ const ProductsTab = ({
                       </span>
                     </td>
                     <td className="d-none d-md-table-cell">
-                      {Number(t?.product_count || 0).toLocaleString("bn-BD")}
+                      {Number(t?.product_count || 0).toLocaleString("en-US")}
                     </td>
                     <td className="fw-bold text-danger">
                       {money(t?.total_amount || 0)}
@@ -286,7 +286,7 @@ const ProductsTab = ({
                         onClick={() => onEditUserProducts(u)}
                       >
                         <i className="fas fa-box me-1" />
-                        প্রোডাক্ট
+                        Product
                       </button>
                     </td>
                   </tr>
@@ -298,21 +298,21 @@ const ProductsTab = ({
       </section>
       {/* Manual Product Charge Modal */}
       {showManualProductCharge && (
-        <ModalWrap title="ম্যানুয়াল প্রোডাক্ট চার্জ" onClose={() => setShowManualProductCharge(false)} size="sm">
+        <ModalWrap title="Manual Product Charge" onClose={() => setShowManualProductCharge(false)} size="sm">
           <form onSubmit={handleSaveManualProductCharge}>
             <div className="mb-3">
-              <label className="form-label text-muted small fw-medium">মোট প্রোডাক্ট চার্জ (টাকা)</label>
-              <input type="number" step="0.01" className="form-control shadow-none" placeholder="যেমন: 2500" value={manualProductChargeForm.amount} onChange={(e) => setManualProductChargeForm({ ...manualProductChargeForm, amount: e.target.value })} />
-              <small className="text-muted d-block mt-1">{isOverridden ? 'ফাঁকা রাখলে পুনরায় অটো-ক্যালকুলেট সিস্টেমে ফিরে যাবে।' : 'কোনো অ্যামাউন্ট দিলে ইউজার প্রোডাক্টের মোট হিসাব ওভাররাইড হবে।'}</small>
+              <label className="form-label text-muted small fw-medium">Total Product Charge (Tk)</label>
+              <input type="number" step="0.01" className="form-control shadow-none" placeholder="e.g. 2500" value={manualProductChargeForm.amount} onChange={(e) => setManualProductChargeForm({ ...manualProductChargeForm, amount: e.target.value })} />
+              <small className="text-muted d-block mt-1">{isOverridden ? 'Leave empty to return to auto-calculation.' : 'Entering an amount will override the total from user products.'}</small>
             </div>
             <div className="mb-3">
-              <label className="form-label text-muted small fw-medium">মন্তব্য (ঐচ্ছিক)</label>
-              <input type="text" className="form-control shadow-none" placeholder="যেমন: অতিরিক্ত ক্যাবল চার্জ..." value={manualProductChargeForm.note} onChange={(e) => setManualProductChargeForm({ ...manualProductChargeForm, note: e.target.value })} />
+              <label className="form-label text-muted small fw-medium">Note (optional)</label>
+              <input type="text" className="form-control shadow-none" placeholder="e.g. extra cable charge..." value={manualProductChargeForm.note} onChange={(e) => setManualProductChargeForm({ ...manualProductChargeForm, note: e.target.value })} />
             </div>
             <div className="d-flex justify-content-end gap-2">
-              <button type="button" className="btn btn-light border rounded-pill px-4" onClick={() => setShowManualProductCharge(false)} disabled={manualProductChargeLoading}>বাতিল করুন</button>
+              <button type="button" className="btn btn-light border rounded-pill px-4" onClick={() => setShowManualProductCharge(false)} disabled={manualProductChargeLoading}>Cancel</button>
               <button type="submit" className="btn btn-primary rounded-pill px-4 fw-bold" disabled={manualProductChargeLoading}>
-                {manualProductChargeLoading ? <><span className="spinner-border spinner-border-sm me-1" />সেভ হচ্ছে...</> : 'সংরক্ষণ করুন'}
+                {manualProductChargeLoading ? <><span className="spinner-border spinner-border-sm me-1" />Saving...</> : 'Save'}
               </button>
             </div>
           </form>

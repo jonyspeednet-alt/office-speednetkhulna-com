@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { 
   createSupportTicket, getSupportDashboard, getSupportTickets, searchSupportCustomers, 
@@ -169,6 +170,20 @@ const SupportTickets = () => {
   });
 
   const FILTER_KEY = 'supportFilters_v1';
+  // Page-level capability flags (display only; server enforces every action).
+  // Field technicians (update without assign) get a working subset: view own
+  // tickets, update status/notes/photos, submit work reports. Admin controls
+  // (create, re-assign, delete, verify, SMS, sync) are hidden, not 403-toast.
+  const pageUser = (() => { try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; } })();
+  const pagePerms = pageUser.permissions || {};
+  const pageIsPower = Boolean(pageUser.is_super_admin || pageUser.all_access || pagePerms.all_access || pagePerms['system.all_access']);
+  const hasTx = (...keys) => pageIsPower || keys.some((k) => pagePerms[k] || pageUser[k]);
+  const canAssignTx = hasTx('support.ticket.assign', 'p_support_assign');
+  const canCreateTx = hasTx('support.ticket.create', 'p_support_create');
+  const canSyncTx = hasTx('support.mikrotik.sync', 'p_support_mikrotik_sync');
+  // Field techs (update without assign): view + status-forward + notes +
+  // reports only. Server rejects field edits/close/reassign for them —
+  // hide those controls instead of 403-toasting.
   const loadFilters = () => {
     try { const s = JSON.parse(localStorage.getItem(FILTER_KEY) || 'null'); return s || {}; } catch { return {}; }
   };
@@ -176,6 +191,25 @@ const SupportTickets = () => {
   // Selected Tab Filter: 'all', 'pending', 'processing', 'solved', 'my', 'history', 'sms'
   const _initTab = initFilters.activeTab || 'all';
   const [activeTab, setActiveTab] = useState(_initTab === 'sms' ? 'all' : _initTab);
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  // Deep links (dashboard widget / sidebar): /support?tab=my&ticket=<id>.
+  // Applied once on mount; params are then cleared so back/refresh is clean.
+  useEffect(() => {
+    const tab = searchParams.get('tab');
+    const ticket = searchParams.get('ticket');
+    let changed = false;
+    if (tab && ['all', 'pending', 'processing', 'solved', 'my', 'history'].includes(tab)) {
+      setActiveTab(tab);
+      changed = true;
+    }
+    if (ticket && /^\d+$/.test(ticket)) {
+      setViewingTicket({ id: Number(ticket) });
+      changed = true;
+    }
+    if (changed) setSearchParams({}, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Filter Bar State (matching screenshot inputs) — persisted
   const [selectedCategory, setSelectedCategory] = useState(initFilters.selectedCategory || '');
@@ -256,6 +290,60 @@ const SupportTickets = () => {
   };
   const [commentTab, setCommentTab] = useState('ticket');
   const [newComment, setNewComment] = useState('');
+
+  // Work reports (Phase 1): technician submit + reviewer approve/reject.
+  const [reportForm, setReportForm] = useState({ work: '', materials: '', minutes: '', photo: null });
+  const [reportBusy, setReportBusy] = useState(false);
+  const [reviewingId, setReviewingId] = useState(null);
+  const [reviewNote, setReviewNote] = useState('');
+
+  const refreshReports = async (ticketId) => {
+    try {
+      const full = await supportService.getTicket(ticketId);
+      const t = full?.ticket || full?.data || full;
+      if (t && typeof t === 'object' && t.reports) {
+        setViewingTicket((prev) => (prev && prev.id === ticketId ? { ...prev, reports: t.reports } : prev));
+      }
+      qc.invalidateQueries({ queryKey: ['ticketComments', ticketId] });
+    } catch { /* timeline refresh is best-effort */ }
+  };
+
+  const submitReport = async () => {
+    if (!viewingTicket?.id || reportBusy) return;
+    if (!reportForm.work.trim()) { notify.error('Please describe the work done.'); return; }
+    setReportBusy(true);
+    try {
+      const fd = new FormData();
+      fd.append('work_done', reportForm.work.trim());
+      if (reportForm.materials.trim()) fd.append('materials_used', reportForm.materials.trim());
+      if (reportForm.minutes !== '') fd.append('time_spent_minutes', reportForm.minutes);
+      if (reportForm.photo) fd.append('photo', reportForm.photo);
+      await supportService.submitWorkReport(viewingTicket.id, fd);
+      notify.success('Work report submitted.');
+      setReportForm({ work: '', materials: '', minutes: '', photo: null });
+      await refreshReports(viewingTicket.id);
+    } catch (e) {
+      notify.error(e?.response?.data?.message || 'Failed to submit work report.');
+    } finally {
+      setReportBusy(false);
+    }
+  };
+
+  const reviewReport = async (reportId, decision) => {
+    if (!viewingTicket?.id || reviewingId) return;
+    if (decision === 'rejected' && !reviewNote.trim()) { notify.error('A review note is required when rejecting.'); return; }
+    setReviewingId(reportId);
+    try {
+      await supportService.reviewWorkReport(viewingTicket.id, reportId, { status: decision, review_note: reviewNote.trim() });
+      notify.success(`Work report ${decision}.`);
+      setReviewNote('');
+      await refreshReports(viewingTicket.id);
+    } catch (e) {
+      notify.error(e?.response?.data?.message || 'Failed to review work report.');
+    } finally {
+      setReviewingId(null);
+    }
+  };
   const [isInternal, setIsInternal] = useState(false);
   const [timelineFilter, setTimelineFilter] = useState('all');
   const [closingTicket, setClosingTicket] = useState(null);
@@ -949,21 +1037,27 @@ const SupportTickets = () => {
             <i className="fas fa-user-check text-indigo" /> My Tickets 
             <span className="pill-badge indigo">{myTicketsCount}</span>
           </button>
+          {canCreateTx && (
           <button 
             className={`pill-btn ${activeTab === 'sms' ? 'active' : ''}`}
             onClick={() => setActiveTab('sms')}
           >
             <i className="fas fa-comment-sms text-info" /> SMS Portal
           </button>
+          )}
         </div>
 
         <div className="d-flex flex-wrap gap-2">
+        {canCreateTx && (
         <button className="btn-open-new-ticket" onClick={() => setShowNewTicketModal(true)}>
           <i className="fas fa-plus" /> Open New Ticket
         </button>
+        )}
+        {canSyncTx && (
         <button className="pill-btn" onClick={() => syncAllMut.mutate()} disabled={syncAllMut.isPending} title="Sync All MikroTik">
           <i className="fas fa-sync text-success" /> {syncAllMut.isPending ? 'Syncing...' : 'Sync All'}
         </button>
+        )}
         </div>
       </div>
 
@@ -1393,10 +1487,17 @@ const SupportTickets = () => {
                             );
                           }
                           return (
+                            canAssignTx ? (
                             <button className="btn-reassign-tag" title={isAssigned ? `Re-Assign technician${team.length ? ` (Team: ${team.map((m) => m.name).join(', ')})` : ''}` : 'Assign technician'} onClick={(e) => { e.stopPropagation(); openEditModal(t); }}>
                               <span><i className="fas fa-user-plus me-1" /> {isAssigned ? 'Re-Assign' : 'Assign'}</span>
                               <span style={{ fontSize: '11px', opacity: 0.9 }}>{t.assigned_to_name || (t.assigned_to ? `ID:${t.assigned_to}` : 'Unassigned')}{team.length > 0 && <span className="badge bg-info text-dark ms-1" style={{ fontSize: '10px' }} title={`Team: ${team.map((m) => m.name).join(', ')}`}>+{team.length}</span>}</span>
                             </button>
+                            ) : (
+                            <span className="btn-reassign-tag" style={{ cursor: 'default' }} title={isAssigned ? `Assigned: ${t.assigned_to_name || `ID:${t.assigned_to}`}${team.length ? ` (Team: ${team.map((m) => m.name).join(', ')})` : ''}` : 'Unassigned'}>
+                              <span><i className="fas fa-user me-1" /> {isAssigned ? 'Assigned' : 'Unassigned'}</span>
+                              <span style={{ fontSize: '11px', opacity: 0.9 }}>{t.assigned_to_name || (t.assigned_to ? `ID:${t.assigned_to}` : '—')}{team.length > 0 && <span className="badge bg-info text-dark ms-1" style={{ fontSize: '10px' }} title={`Team: ${team.map((m) => m.name).join(', ')}`}>+{team.length}</span>}</span>
+                            </span>
+                            )
                           );
                         })()}
                       </td>
@@ -1404,12 +1505,12 @@ const SupportTickets = () => {
                         <div className="table-actions-group">
                           {isTerminalStatus(t.status) ? (
                             <>
-                              {['closed','resolved'].includes(t.status) && (
+                              {['closed','resolved'].includes(t.status) && canAssignTx && (
                                 <button className="btn-table-action" title="Verification call" aria-label={`Verification call for ticket ${t.ticket_no || t.id}`} onClick={(e) => { e.stopPropagation(); setVerifyingTicket(t); }}>
                                   <i className="fas fa-phone-volume" aria-hidden="true" />
                                 </button>
                               )}
-                              {t.status === 'resolved' && (
+                              {t.status === 'resolved' && canAssignTx && (
                                 <button className="btn-table-action text-success" title="Close with report" aria-label={`Close ticket ${t.ticket_no || t.id} with report`} onClick={(e) => {
                                   e.stopPropagation();
                                   setClosingTicket(t);
@@ -1431,6 +1532,7 @@ const SupportTickets = () => {
                               <i className="fas fa-check-circle" aria-hidden="true" />
                             </button>
                           )}
+                          {canAssignTx && (
                           <button className={`btn-table-action ${isTerminalStatus(t.status) ? 'text-muted' : 'text-danger'}`} title={isTerminalStatus(t.status) ? 'Solved ticket cannot be deleted' : 'Delete ticket'} aria-label={`Delete ticket ${t.ticket_no || t.id}`} disabled={isTerminalStatus(t.status)} style={{ cursor: isTerminalStatus(t.status) ? 'not-allowed' : 'pointer' }} onClick={(e) => {
                             e.stopPropagation();
                             if (isTerminalStatus(t.status)) { notify.error(`Solved/Closed ticket cannot be deleted. Reopen first.`); return; }
@@ -1440,6 +1542,7 @@ const SupportTickets = () => {
                           }}>
                             <i className="fas fa-trash" aria-hidden="true" />
                           </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -2263,6 +2366,119 @@ const SupportTickets = () => {
                   </div>
                 );
               })()}
+              {/* Work Reports — technician submit + reviewer approve/reject */}
+              <div className="ticket-premium-card ticket-premium-reports">
+                <small className="ticket-premium-label">
+                  WORK REPORTS ({(viewingTicket.reports || []).length})
+                  {(viewingTicket.reports || []).some((r) => r.status === 'submitted') && (
+                    <span className="badge bg-warning text-dark ms-2">pending review</span>
+                  )}
+                </small>
+                <div className="d-flex flex-column gap-2 mt-2">
+                  {(viewingTicket.reports || []).map((r) => (
+                    <div key={r.id} className="border rounded p-2">
+                      <div className="d-flex justify-content-between align-items-center flex-wrap gap-1">
+                        <strong className="small">{r.author_name || `ID:${r.author_id}`}</strong>
+                        <span className={`badge ${r.status === 'approved' ? 'bg-success' : r.status === 'rejected' ? 'bg-danger' : 'bg-warning text-dark'}`}>
+                          {r.status}
+                        </span>
+                      </div>
+                      <div className="small mt-1" style={{ whiteSpace: 'pre-wrap' }}>{r.work_done}</div>
+                      {r.materials_used && <div className="small text-muted mt-1"><strong>Materials:</strong> {r.materials_used}</div>}
+                      {r.time_spent_minutes != null && <div className="small text-muted"><strong>Time:</strong> {r.time_spent_minutes}m</div>}
+                      {Array.isArray(r.photos) && r.photos.length > 0 && (
+                        <div className="d-flex flex-wrap gap-2 mt-2">
+                          {r.photos.map((a) => (
+                            <a key={a.id} href={resolveAttachmentUrl(a)} target="_blank" rel="noreferrer" title={a.file_name || 'Report photo'}>
+                              <img src={resolveAttachmentUrl(a)} alt={a.file_name || 'Report photo'} loading="lazy" className="ticket-premium-thumb" />
+                            </a>
+                          ))}
+                        </div>
+                      )}
+                      {r.review_note && <div className="small mt-1"><strong>Review:</strong> {r.review_note} <span className="text-muted">— {r.reviewer_name || ''}</span></div>}
+                      {canAssignTx && r.status === 'submitted' && (
+                        <div className="mt-2">
+                          {reviewingId === r.id ? (
+                            <div className="d-flex flex-column gap-2">
+                              <input
+                                className="form-control form-control-sm"
+                                placeholder="Review note (required to reject)..."
+                                value={reviewNote}
+                                onChange={(e) => setReviewNote(e.target.value)}
+                              />
+                              <div className="d-flex gap-2">
+                                <button className="btn btn-success btn-sm" disabled={reviewingId !== null} onClick={() => reviewReport(r.id, 'approved')}>
+                                  <i className="fas fa-check me-1" /> Approve
+                                </button>
+                                <button className="btn btn-danger btn-sm" disabled={!reviewNote.trim()} onClick={() => reviewReport(r.id, 'rejected')}>
+                                  <i className="fas fa-times me-1" /> Reject
+                                </button>
+                                <button className="btn btn-light border btn-sm" onClick={() => { setReviewingId(null); setReviewNote(''); }}>Cancel</button>
+                              </div>
+                            </div>
+                          ) : (
+                            <button className="btn btn-outline-primary btn-sm" onClick={() => { setReviewingId(r.id); setReviewNote(''); }}>
+                              <i className="fas fa-clipboard-check me-1" /> Review
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      <div className="text-muted mt-1" style={{ fontSize: '11px' }}>{r.created_at ? fmt(r.created_at) : ''}</div>
+                    </div>
+                  ))}
+                </div>
+                {!isTerminalStatus(viewingTicket.status) ? (
+                  <div className="border rounded p-2 mt-2" style={{ background: 'var(--surface-muted)' }}>
+                    <strong className="small">Submit work report</strong>
+                    <textarea
+                      className="form-control form-control-sm mt-2"
+                      rows="2"
+                      placeholder="What work was done? (required)"
+                      value={reportForm.work}
+                      maxLength={2000}
+                      onChange={(e) => setReportForm((p) => ({ ...p, work: e.target.value }))}
+                    />
+                    <div className="row g-2 mt-1">
+                      <div className="col-md-7">
+                        <input
+                          className="form-control form-control-sm"
+                          placeholder="Materials used (optional)"
+                          value={reportForm.materials}
+                          maxLength={1000}
+                          onChange={(e) => setReportForm((p) => ({ ...p, materials: e.target.value }))}
+                        />
+                      </div>
+                      <div className="col-md-5">
+                        <input
+                          type="number"
+                          min="0"
+                          max="10080"
+                          className="form-control form-control-sm"
+                          placeholder="Time (minutes)"
+                          value={reportForm.minutes}
+                          onChange={(e) => setReportForm((p) => ({ ...p, minutes: e.target.value }))}
+                        />
+                      </div>
+                    </div>
+                    <div className="d-flex flex-wrap gap-2 mt-2 align-items-center">
+                      <label className="btn btn-light border btn-sm mb-0" style={{ cursor: 'pointer' }}>
+                        <i className="fas fa-camera me-1" /> {reportForm.photo ? reportForm.photo.name : 'Add photo'}
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,image/gif"
+                          className="d-none"
+                          onChange={(e) => setReportForm((p) => ({ ...p, photo: e.target.files?.[0] || null }))}
+                        />
+                      </label>
+                      <button className="btn btn-primary btn-sm" disabled={reportBusy || !reportForm.work.trim()} onClick={submitReport}>
+                        {reportBusy ? 'Submitting...' : 'Submit report'}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <small className="text-muted d-block mt-2">Reopen the ticket to submit a new report.</small>
+                )}
+              </div>
               {/* Remarks & Activity */}
               <div ref={activityRef} id="ticket-activity" className="ticket-premium-card ticket-premium-activity">
                 <div className="ticket-premium-activityTitle">Remarks &amp; Activity</div>
@@ -2474,10 +2690,10 @@ const SupportTickets = () => {
               {isTerminalStatus(viewingTicket.status) ? (
                 <>
                   <span className="badge bg-secondary align-self-center">Locked — Solved/Closed</span>
-                  {viewingTicket.status === 'resolved' && (
+                  {viewingTicket.status === 'resolved' && canAssignTx && (
                     <button className="btn btn-success btn-sm" onClick={() => { const t = viewingTicket; setViewingTicket(null); setClosingTicket(t); setClosingNote(''); setClosingSendSms(true); }}><i className="fas fa-check-circle me-1" /> Close with report</button>
                   )}
-                  {['closed','resolved'].includes(viewingTicket.status) && (
+                  {['closed','resolved'].includes(viewingTicket.status) && canAssignTx && (
                     <button className="btn btn-outline-success btn-sm" onClick={() => { const t = viewingTicket; setViewingTicket(null); setVerifyingTicket(t); }}><i className="fas fa-phone-volume me-1" /> Verify</button>
                   )}
                 </>
@@ -2488,8 +2704,12 @@ const SupportTickets = () => {
                 </>
               ) : (
                 <>
+                  {canAssignTx && (
                   <button className="btn btn-primary btn-sm" onClick={() => { setViewingTicket(null); openEditModal(viewingTicket); }}><i className="fas fa-user-plus me-1" /> Assign</button>
+                  )}
+                  {canAssignTx && (
                   <button className="btn btn-outline-secondary btn-sm" onClick={() => startViewEdit(viewingTicket)}><i className="fas fa-pen me-1" /> Edit</button>
+                  )}
                 </>
               )}
               <button className="btn btn-light border btn-sm" onClick={() => window.print()}><i className="fas fa-print me-1" /> Print</button>
@@ -2504,7 +2724,7 @@ const SupportTickets = () => {
         <div className="support-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setClosingTicket(null); }}>
           <div className="support-modal p-4" style={{ width: 'min(480px, 95%)' }} role="dialog" aria-modal="true" aria-labelledby="closing-modal-title">
             <button className="modal-close-btn" aria-label="Close dialog" onClick={() => setClosingTicket(null)}>×</button>
-            <h5 id="closing-modal-title" className="fw-bold mb-2"><i className="fas fa-check-circle text-success me-2" />Close Ticket — Report</h5>
+            <h5 id="closing-modal-title" className="fw-bold mb-2"><i className="fas fa-check-circle text-success me-2" />{canAssignTx ? 'Close Ticket — Report' : 'Mark Resolved — Report'}</h5>
             <p className="small text-muted">Ticket: {closingTicket.ticket_no} · {closingTicket.pppoe_username}</p>
             <label className="form-label fw-bold small text-dark">
               Closing report / resolution comment <span className="text-danger">* (Required)</span>
@@ -2536,11 +2756,12 @@ const SupportTickets = () => {
                     notify.error('Closing report / comment is required to solve the ticket.');
                     return;
                   }
-                  updateMut.mutate({ id: closingTicket.id, data: { status: 'closed', resolution_note: closingNote.trim(), send_sms: closingSendSms } });
+                  // Field technicians mark resolved (office verifies & closes).
+                  updateMut.mutate({ id: closingTicket.id, data: { status: canAssignTx ? 'closed' : 'resolved', resolution_note: closingNote.trim(), send_sms: closingSendSms } });
                   setClosingTicket(null);
                 }}
               >
-                {updateMut.isPending ? 'Closing...' : 'Close as Solved'}
+                {updateMut.isPending ? (canAssignTx ? 'Closing...' : 'Resolving...') : (canAssignTx ? 'Close as Solved' : 'Mark Resolved')}
               </button>
             </div>
           </div>

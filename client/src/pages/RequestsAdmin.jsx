@@ -11,9 +11,9 @@ const filterMeta = {
   approved: { title: 'Approved Stream', subtitle: 'Already cleared by management', icon: 'fa-circle-check' }
 };
 const emptyMessageByStatus = {
-  pending: 'বর্তমানে কোনো পেন্ডিং রিকোয়েস্ট নেই।',
-  rejected: 'বর্তমানে কোনো rejected রিকোয়েস্ট নেই।',
-  approved: 'বর্তমানে কোনো approved রিকোয়েস্ট নেই।'
+  pending: 'No pending requests right now.',
+  rejected: 'No rejected requests right now.',
+  approved: 'No approved requests right now.'
 };
 
 const prettyType = (value) => {
@@ -44,7 +44,7 @@ const RequestsAdmin = () => {
       const data = await getBandwidthRequests(statusFilter);
       setRows(Array.isArray(data) ? data : []);
     } catch (err) {
-      notify.error(err?.response?.data?.message || err?.message || 'Bandwidth requests লোড ব্যর্থ');
+      notify.error(err?.response?.data?.message || err?.message || 'Failed to load bandwidth requests');
     }
   };
 
@@ -77,16 +77,16 @@ const RequestsAdmin = () => {
   }, [rows, groups]);
 
   const singleAction = async (id, status) => {
-    const titleMap = { approved: 'এই রিকোয়েস্ট Approve করবেন?', rejected: 'এই রিকোয়েস্ট Reject করবেন?', pending: 'এই রিকোয়েস্ট আবার Pending করবেন?' };
-    const title = titleMap[status] || 'নিশ্চিত করুন';
+    const titleMap = { approved: 'Approve this request?', rejected: 'Reject this request?', pending: 'Move this request back to pending?' };
+    const title = titleMap[status] || 'Please confirm';
     if (!(await confirmAction({ title, danger: status === 'rejected' }))) return;
     setBusyKey(`${id}-${status}`);
     try {
       await reviewBandwidthRequest(id, status);
-      notify.success(status === 'approved' ? 'Approve সফল' : status === 'rejected' ? 'Reject সফল' : 'Pending করা হয়েছে');
+      notify.success(status === 'approved' ? 'Approved successfully' : status === 'rejected' ? 'Rejected successfully' : 'Moved to pending');
       await load();
     } catch (err) {
-      notify.error(err?.response?.data?.message || err?.message || 'Action ব্যর্থ');
+      notify.error(err?.response?.data?.message || err?.message || 'Action failed');
     } finally {
       setBusyKey('');
     }
@@ -94,20 +94,20 @@ const RequestsAdmin = () => {
 
   const batchAction = async (resellerId, status) => {
     const confirmText = status === 'approved'
-      ? 'আপনি কি নিশ্চিত যে এই রিসেলারের সব রিকোয়েস্ট অ্যাপ্রুভ করবেন?'
+      ? 'Are you sure you want to approve all requests for this reseller?'
       : status === 'rejected'
-        ? 'আপনি কি নিশ্চিত যে এই রিসেলারের সব রিকোয়েস্ট রিজেক্ট করবেন?'
-        : 'আপনি কি নিশ্চিত যে এই rejected রিকোয়েস্টগুলো আবার pending এ ফেরত আনবেন?';
+        ? 'Are you sure you want to reject all requests for this reseller?'
+        : 'Are you sure you want to move these rejected requests back to pending?';
     if (!(await confirmAction({ title: confirmText, danger: status === 'rejected' }))) return;
     const list = rows.filter((r) => String(r.reseller_id) === String(resellerId));
     if (!list.length) return;
     setBusyKey(`batch-${resellerId}-${status}`);
     try {
       for (const item of list) await reviewBandwidthRequest(item.id, status);
-      notify.success(`${list.length}টি রিকোয়েস্ট ${status === 'approved' ? 'Approve' : status === 'rejected' ? 'Reject' : 'Pending'} সফল`);
+      notify.success(`${list.length} request(s) ${status === 'approved' ? 'approved' : status === 'rejected' ? 'rejected' : 'moved to pending'} successfully`);
       await load();
     } catch (err) {
-      notify.error(err?.response?.data?.message || err?.message || 'Batch action ব্যর্থ');
+      notify.error(err?.response?.data?.message || err?.message || 'Batch action failed');
     } finally {
       setBusyKey('');
     }
@@ -169,7 +169,7 @@ const RequestsAdmin = () => {
                 <span className="ra-filter-count">{statusFilter === key ? rows.length : ''}</span>
               </button>
             ))}
-            <div className="ra-side-panel"><h4>Review Tip</h4><p>Rejected lane-এ `Undo Reject` দিয়ে request আবার pending queue-এ ফেরানো যাবে। Pending lane-এ reseller-wise batch approve বা reject করা যাবে.</p></div>
+            <div className="ra-side-panel"><h4>Review Tip</h4><p>In the Rejected lane, use `Undo Reject` to move a request back to the pending queue. In the Pending lane, you can batch approve or reject reseller-wise.</p></div>
           </aside>
 
           <section className="ra-board">

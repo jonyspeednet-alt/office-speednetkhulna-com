@@ -33,17 +33,17 @@ const RateChangeModal = ({ reseller, rateChangeForm, setRateChangeForm, rateChan
     const diff = newTotal - oldTotal;
 
     return (
-        <ModalWrap title="ব্যান্ডউইথ রেট পরিবর্তন করুন" onClose={onClose}>
+        <ModalWrap title="Change Bandwidth Rate" onClose={onClose}>
             <form className="row g-3" onSubmit={onSubmit}>
                 {/* Effective Date & Note */}
                 <div className="col-12">
                     <div className="alert alert-warning border-0 py-2 small mb-0">
                         <i className="fas fa-info-circle me-1" />
-                        এই তারিখ থেকে নতুন রেট কার্যকর হবে। বর্তমান মাসের projected bill পুনরায় হিসাব হবে।
+                        The new rate will take effect from this date. The current month's projected bill will be recalculated.
                     </div>
                 </div>
                 <div className="col-md-5">
-                    <label className="form-label fw-bold">কার্যকর তারিখ <span className="text-danger">*</span></label>
+                    <label className="form-label fw-bold">Effective Date <span className="text-danger">*</span></label>
                     <input
                         type="date"
                         className="form-control"
@@ -51,14 +51,14 @@ const RateChangeModal = ({ reseller, rateChangeForm, setRateChangeForm, rateChan
                         onChange={(e) => setRateChangeForm({ ...rateChangeForm, effective_date: e.target.value })}
                         required
                     />
-                    <div className="form-text">আজকের তারিখ দিলে এখন থেকেই কার্যকর হবে।</div>
+                    <div className="form-text">Entering today's date applies it immediately.</div>
                 </div>
                 <div className="col-md-7">
-                    <label className="form-label fw-bold">কারণ / নোট</label>
+                    <label className="form-label fw-bold">Reason / Note</label>
                     <input
                         type="text"
                         className="form-control"
-                        placeholder="যেমন: নতুন চুক্তি অনুযায়ী রেট পরিবর্তন"
+                        placeholder="e.g. rate change per new agreement"
                         value={rateChangeForm.note}
                         onChange={(e) => setRateChangeForm({ ...rateChangeForm, note: e.target.value })}
                     />
@@ -67,7 +67,7 @@ const RateChangeModal = ({ reseller, rateChangeForm, setRateChangeForm, rateChan
                 {/* Rate Fields */}
                 <div className="col-12">
                     <h6 className="fw-bold text-primary border-bottom pb-2 mb-3">
-                        <i className="fas fa-tags me-1" />নতুন রেট (Tk/Month)
+                        <i className="fas fa-tags me-1" />New Rate (Tk/Month)
                     </h6>
                     <div className="row g-2">
                         {bwTypes.map(({ key, label, icon, color }) => {
@@ -126,7 +126,7 @@ const RateChangeModal = ({ reseller, rateChangeForm, setRateChangeForm, rateChan
                                     </div>
                                 </div>
                                 <div className="text-end ms-3">
-                                    <div className="small text-muted">মাসিক বিল পরিবর্তন</div>
+                                    <div className="small text-muted">Monthly Bill Change</div>
                                     <div className={`fw-bold fs-6 ${diff > 0 ? 'text-danger' : 'text-success'}`}>
                                         {diff > 0 ? '+' : ''}{diff.toLocaleString('en-BD', { minimumFractionDigits: 2 })} Tk
                                     </div>
@@ -138,12 +138,12 @@ const RateChangeModal = ({ reseller, rateChangeForm, setRateChangeForm, rateChan
                 )}
 
                 <div className="col-12 text-end border-top pt-3">
-                    <button type="button" className="btn btn-light rounded-pill me-2" onClick={onClose}>বাতিল</button>
+                    <button type="button" className="btn btn-light rounded-pill me-2" onClick={onClose}>Cancel</button>
                     <button className="btn btn-warning fw-bold rounded-pill px-4" disabled={rateChangeSaving}>
                         {rateChangeSaving ? (
-                            <><span className="spinner-border spinner-border-sm me-1" />সেভ হচ্ছে...</>
+                            <><span className="spinner-border spinner-border-sm me-1" />Saving...</>
                         ) : (
-                            <><i className="fas fa-save me-1" />রেট পরিবর্তন সেভ করুন</>
+                            <><i className="fas fa-save me-1" />Save Rate Change</>
                         )}
                     </button>
                 </div>

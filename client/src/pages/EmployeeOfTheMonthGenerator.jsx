@@ -1,7 +1,14 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import moment from 'moment';
+import html2canvas from 'html2canvas';
 import BrandLogo from '../components/BrandLogo';
 import { getEmployees } from '../services/employeeService';
+import { deleteMonthlyAward, getMonthlyAwards, saveMonthlyAward } from '../services/employeeOfTheMonthService';
+
+const formatAwardMonth = (value) => {
+  const parsed = moment(value, 'YYYY-MM', true);
+  return parsed.isValid() ? parsed.format('MMMM, YYYY').toUpperCase() : '';
+};
 
 const EmployeeOfTheMonthGenerator = () => {
   const user = useMemo(() => {
@@ -14,11 +21,20 @@ const EmployeeOfTheMonthGenerator = () => {
 
   // Template Mode: 'certificate' (Landscape) | 'photo_frame' (Portrait)
   const [templateMode, setTemplateMode] = useState('photo_frame');
+  const [awardMonth, setAwardMonth] = useState(() => moment().format('YYYY-MM'));
+  const [monthlyAwards, setMonthlyAwards] = useState([]);
+  const [awardsLoading, setAwardsLoading] = useState(false);
+  const [savingAward, setSavingAward] = useState(false);
+  const [deletingAwardMonth, setDeletingAwardMonth] = useState('');
+  const [editingAwardMonth, setEditingAwardMonth] = useState('');
+  const [awardMessage, setAwardMessage] = useState('');
 
   // State for Landscape Certificate
   const [certData, setCertData] = useState({
+    refNo: `SNKHL/HR/EOM/${moment().format('YYYYMM')}/01`,
+    issueDate: moment().format('DD/MM/YYYY'),
     headerPrefix: 'FOR EMPLOYEE OF THE MONTH',
-    monthYear: 'APRIL, 2026',
+    monthYear: moment().format('MMMM, YYYY').toUpperCase(),
     awardLead: 'This certificate is awarded to',
     employeeName: 'SK Mehadi Hasan Jony',
     appreciationLine1: 'We strongly appreciate your outstanding participation & achievement',
@@ -26,7 +42,7 @@ const EmployeeOfTheMonthGenerator = () => {
     orgName: 'Speed Net',
     yearBanner: 'During The Year 2026',
     signerTitle: 'SIGNATURE',
-    signerDesignation: 'Dirictor',
+    signerDesignation: 'Director',
     signerOrg: 'Speed Net Khulna',
     frameColor: '#476778',
   });
@@ -45,6 +61,12 @@ const EmployeeOfTheMonthGenerator = () => {
   });
 
   const [zoomLevel, setZoomLevel] = useState(1);
+  const certificateRef = useRef(null);
+
+  useEffect(() => {
+    document.body.classList.add('certificate-generator-active');
+    return () => document.body.classList.remove('certificate-generator-active');
+  }, []);
 
   // ---- DB Employee Select ----
   const [employees, setEmployees] = useState([]);
@@ -66,6 +88,22 @@ const EmployeeOfTheMonthGenerator = () => {
       })
       .finally(() => {
         if (alive) setEmpLoading(false);
+      });
+    return () => { alive = false; };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    setAwardsLoading(true);
+    getMonthlyAwards()
+      .then((records) => {
+        if (alive) setMonthlyAwards(Array.isArray(records) ? records : []);
+      })
+      .catch(() => {
+        if (alive) setAwardMessage('Could not load saved monthly winner records.');
+      })
+      .finally(() => {
+        if (alive) setAwardsLoading(false);
       });
     return () => { alive = false; };
   }, []);
@@ -126,8 +164,111 @@ const EmployeeOfTheMonthGenerator = () => {
 
   const handleCertChange = (e) => {
     const { name, value } = e.target;
+    if (name === 'employeeName') setSelectedEmpId(null);
     setCertData((prev) => ({ ...prev, [name]: value }));
   };
+
+  const handleAwardMonthChange = (e) => {
+    const value = e.target.value;
+    setAwardMonth(value);
+    setCertData((prev) => ({
+      ...prev,
+      monthYear: formatAwardMonth(value),
+      refNo: `SNKHL/HR/EOM/${value.replace('-', '')}/01`,
+    }));
+  };
+
+  const updateAwardMonthPart = (part, value) => {
+    const [, year = moment().format('YYYY'), month = moment().format('MM')] = awardMonth.match(/^(\d{4})-(\d{2})$/) || [];
+    handleAwardMonthChange({ target: { value: part === 'year' ? `${value}-${month}` : `${year}-${value}` } });
+  };
+
+  const handleLoadAward = (record) => {
+    const month = String(record.award_month || '').slice(0, 7);
+    const savedCertificate = record.certificate_data && typeof record.certificate_data === 'object'
+      ? record.certificate_data
+      : {};
+    setAwardMonth(month);
+    setCertData((prev) => ({
+      ...prev,
+      ...savedCertificate,
+      monthYear: formatAwardMonth(month),
+      employeeName: record.employee_name || savedCertificate.employeeName || '',
+    }));
+    setSelectedEmpId(record.employee_id ? Number(record.employee_id) : null);
+    setTemplateMode('certificate');
+    setEditingAwardMonth('');
+    setAwardMessage(`Loaded ${formatAwardMonth(month)} — ${record.employee_name}.`);
+  };
+
+  const handleEditAward = (record) => {
+    handleLoadAward(record);
+    setEditingAwardMonth(String(record.award_month || '').slice(0, 7));
+    setAwardMessage(`Editing ${formatAwardMonth(record.award_month)} — ${record.employee_name}.`);
+  };
+
+  const handleSaveAward = async () => {
+    const employeeName = String(certData.employeeName || '').trim();
+    const monthLabel = formatAwardMonth(awardMonth);
+    if (!monthLabel) {
+      setAwardMessage('Choose a valid month and year first.');
+      return;
+    }
+    if (!employeeName) {
+      setAwardMessage('Enter or select the employee name first.');
+      return;
+    }
+    const existing = monthlyAwards.find((record) => record.award_month === awardMonth);
+    if (existing && editingAwardMonth !== awardMonth && !window.confirm(`${monthLabel} already has a saved winner (${existing.employee_name}). Replace that record with ${employeeName}?`)) {
+      return;
+    }
+
+    setSavingAward(true);
+    setAwardMessage('');
+    try {
+      const saved = await saveMonthlyAward(awardMonth, {
+        employee_id: selectedEmpId,
+        employee_name: employeeName,
+        certificate_data: { ...certData, employeeName, monthYear: monthLabel },
+      });
+      setMonthlyAwards((current) => [saved, ...current.filter((record) => record.award_month !== saved.award_month)]
+        .sort((a, b) => b.award_month.localeCompare(a.award_month)));
+      setEditingAwardMonth('');
+      setAwardMessage(`${editingAwardMonth ? 'Updated' : 'Saved'} ${monthLabel} — ${employeeName}.`);
+    } catch (error) {
+      setAwardMessage(error.response?.data?.message || 'Could not save the monthly winner.');
+    } finally {
+      setSavingAward(false);
+    }
+  };
+
+  const handleDeleteAward = async (record) => {
+    const month = String(record.award_month || '').slice(0, 7);
+    const monthLabel = formatAwardMonth(month);
+    if (!window.confirm(`Delete ${monthLabel} winner record for ${record.employee_name}? This cannot be undone.`)) return;
+    setDeletingAwardMonth(month);
+    setAwardMessage('');
+    try {
+      await deleteMonthlyAward(month);
+      setMonthlyAwards((current) => current.filter((item) => item.award_month !== month));
+      if (editingAwardMonth === month) setEditingAwardMonth('');
+      setAwardMessage(`Deleted ${monthLabel} winner record.`);
+    } catch (error) {
+      setAwardMessage(error.response?.data?.message || 'Could not delete the monthly winner.');
+    } finally {
+      setDeletingAwardMonth('');
+    }
+  };
+
+  const awardYear = awardMonth.slice(0, 4);
+  const awardMonthNumber = awardMonth.slice(5, 7);
+  const awardYears = useMemo(() => {
+    const currentYear = moment().year();
+    const years = new Set(Array.from({ length: 11 }, (_, index) => String(currentYear - 5 + index)));
+    monthlyAwards.forEach((record) => years.add(String(record.award_month || '').slice(0, 4)));
+    years.add(awardYear);
+    return [...years].filter((year) => /^\d{4}$/.test(year)).sort((a, b) => Number(b) - Number(a));
+  }, [monthlyAwards, awardYear]);
 
   const handlePhotoChange = (e) => {
     const { name, value } = e.target;
@@ -145,11 +286,27 @@ const EmployeeOfTheMonthGenerator = () => {
     }
   };
 
+  const downloadCertificatePng = async () => {
+    if (!certificateRef.current) return;
+    const canvas = await html2canvas(certificateRef.current, {
+      scale: 2,
+      useCORS: true,
+      backgroundColor: null,
+      logging: false,
+    });
+    const link = document.createElement('a');
+    link.download = `employee-of-the-month-${certData.employeeName || 'certificate'}.png`;
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+  };
+
   const handleReset = () => {
     if (templateMode === 'certificate') {
       setCertData({
+        refNo: `SNKHL/HR/EOM/${moment().format('YYYYMM')}/01`,
+        issueDate: moment().format('DD/MM/YYYY'),
         headerPrefix: 'FOR EMPLOYEE OF THE MONTH',
-        monthYear: 'APRIL, 2026',
+        monthYear: moment().format('MMMM, YYYY').toUpperCase(),
         awardLead: 'This certificate is awarded to',
         employeeName: 'SK Mehadi Hasan Jony',
         appreciationLine1: 'We strongly appreciate your outstanding participation & achievement',
@@ -157,10 +314,12 @@ const EmployeeOfTheMonthGenerator = () => {
         orgName: 'Speed Net',
         yearBanner: 'During The Year 2026',
         signerTitle: 'SIGNATURE',
-        signerDesignation: 'Dirictor',
+        signerDesignation: 'Director',
         signerOrg: 'Speed Net Khulna',
         frameColor: '#476778',
       });
+      setAwardMonth(moment().format('YYYY-MM'));
+      setAwardMessage('');
     } else {
       setPhotoData({
         year: '2026',
@@ -262,6 +421,11 @@ const EmployeeOfTheMonthGenerator = () => {
           justify-content: flex-start;
         }
 
+        body.certificate-generator-active .mobile-toggle,
+        body.certificate-generator-active .sidebar-overlay {
+          display: none !important;
+        }
+
         .preview-toolbar {
           width: 800px;
           max-width: 100%;
@@ -314,6 +478,7 @@ const EmployeeOfTheMonthGenerator = () => {
           left: 0;
           width: 100%;
           height: 100%;
+          opacity: 0.4;
           pointer-events: none;
           z-index: 1;
         }
@@ -356,6 +521,37 @@ const EmployeeOfTheMonthGenerator = () => {
           margin-top: 10px;
           margin-bottom: 5px;
           text-transform: uppercase;
+        }
+
+        .certificate-meta-row {
+          position: absolute;
+          top: 22px;
+          left: 42px;
+          right: 42px;
+          display: flex;
+          justify-content: space-between;
+          color: #64748b;
+          font: 9.5px 'Montserrat', sans-serif;
+          letter-spacing: 0.45px;
+          text-transform: uppercase;
+          z-index: 3;
+          pointer-events: none;
+        }
+
+        .certificate-meta-row span {
+          background: rgba(255, 255, 255, 0.78);
+          border: 1px solid rgba(148, 163, 184, 0.35);
+          border-radius: 3px;
+          padding: 3px 7px;
+          box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08);
+        }
+
+        .certificate-meta-row { display: none !important; }
+        .certificate-meta-external {
+          margin-left: 10px;
+          color: #94a3b8;
+          font-size: 10px;
+          letter-spacing: 0.2px;
         }
 
         .cert-awarded-to {
@@ -585,11 +781,12 @@ const EmployeeOfTheMonthGenerator = () => {
         /* Center Photo Frame - Prominent & Enlarged */
         .photo-frame-container {
           position: relative;
-          width: 340px;
-          height: 390px;
+          width: 380px;
+          height: 430px;
           background: #15803d; /* Outer forest green frame */
           padding: 22px;
           box-sizing: border-box;
+          flex-shrink: 0;
           box-shadow: 0 20px 40px rgba(6, 78, 59, 0.4);
           display: flex;
           align-items: center;
@@ -750,44 +947,102 @@ const EmployeeOfTheMonthGenerator = () => {
         }
 
         @media print {
+          /* Print only the selected artwork, independent of the app shell. */
+          html, body, #root {
+            width: 100% !important;
+            min-width: 0 !important;
+            height: auto !important;
+            min-height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            overflow: visible !important;
+          }
           body {
             background: white !important;
-            padding: 0 !important;
-            margin: 0 !important;
           }
-          .admin-sidebar-form, .preview-toolbar, .no-print {
+          .admin-sidebar-form, .preview-toolbar, .no-print,
+          .mobile-toggle, .sidebar-overlay, #sidebar, .app-sidebar,
+          .sidebar, nav, header, button {
             display: none !important;
           }
+          .certificate-generator-wrapper {
+            display: block !important;
+            width: 100% !important;
+            min-height: 0 !important;
+            background: white !important;
+          }
+          .admin-wrapper {
+            display: block !important;
+            width: 100% !important;
+            min-height: 0 !important;
+          }
+          .main-content.admin-dashboard-page {
+            display: block !important;
+            width: 100% !important;
+            min-width: 0 !important;
+            min-height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+          }
           .preview-pane {
+            width: 100% !important;
             padding: 0 !important;
             background: transparent !important;
             display: block !important;
             overflow: visible !important;
           }
           .cert-outer-wrapper {
+            width: 100% !important;
             transform: none !important;
+          }
+          .cert-outer-wrapper.is-certificate {
+            display: flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            width: 297mm !important;
+            height: 210mm !important;
           }
           .certificate-page {
             box-shadow: none !important;
             border: none !important;
-            width: 100vw !important;
-            height: 100vh !important;
-            max-width: none !important;
-            padding: 16mm !important;
+            width: 8in !important;
+            height: 6in !important;
+            max-width: 8in !important;
+            padding: 28px !important;
             margin: 0 !important;
+            overflow: visible !important;
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
+          }
+          .certificate-page .certificate-inner,
+          .certificate-page .cert-content {
+            height: 100% !important;
+            min-height: 0 !important;
+          }
+          .certificate-page .footer-col-left,
+          .certificate-page .footer-col-right {
+            position: relative !important;
+            top: -7mm !important;
           }
           .photo-poster-page {
             box-shadow: none !important;
             border: none !important;
-            width: 100vw !important;
-            height: 100vh !important;
-            max-width: none !important;
-            padding: 12mm !important;
+            width: 210mm !important;
+            height: 297mm !important;
+            max-width: 210mm !important;
+            padding: 24px 28px 20px !important;
             margin: 0 !important;
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
+          }
+          .photo-poster-page .photo-poster-content,
+          .photo-poster-page .photo-poster-bg {
+            height: 100% !important;
+          }
+          .photo-poster-page .photo-frame-container {
+            width: 125mm !important;
+            height: 145mm !important;
+            flex-shrink: 0 !important;
           }
           @page {
             size: ${templateMode === 'certificate' ? 'A4 landscape' : 'A4 portrait'};
@@ -815,29 +1070,32 @@ const EmployeeOfTheMonthGenerator = () => {
             className={`btn btn-sm ${templateMode === 'photo_frame' ? 'btn-success fw-bold' : 'btn-outline-secondary text-light'}`}
             onClick={() => setTemplateMode('photo_frame')}
           >
-            <i className="fas fa-image me-1"></i>ফটো ফ্রেম পোস্টার
+            <i className="fas fa-image me-1"></i>Photo Frame Poster
           </button>
           <button
             type="button"
             className={`btn btn-sm ${templateMode === 'certificate' ? 'btn-info fw-bold text-dark' : 'btn-outline-secondary text-light'}`}
             onClick={() => setTemplateMode('certificate')}
           >
-            <i className="fas fa-certificate me-1"></i>সনদপত্র (Landscape)
+            <i className="fas fa-certificate me-1"></i>Certificate (Landscape)
           </button>
         </div>
 
         <button className="btn btn-warning w-100 fw-bold mb-2 text-dark shadow-sm" onClick={() => window.print()}>
-          <i className="fas fa-print me-2"></i>প্রিন্ট / Save as PDF
+          <i className="fas fa-print me-2"></i>Print / Save as PDF
+        </button>
+        <button className="btn btn-info w-100 fw-bold mb-2 text-dark shadow-sm" onClick={downloadCertificatePng}>
+          <i className="fas fa-image me-2"></i>Download PNG
         </button>
         <button className="btn btn-outline-secondary w-100 fw-bold mb-3 shadow-sm text-light" onClick={handleReset} style={{ fontSize: '12px' }}>
-          <i className="fas fa-undo me-2"></i>রিসেট ডিফল্ট (Reset)
+          <i className="fas fa-undo me-2"></i>Reset to Default
         </button>
 
         {/* DB Employee Selector — available for both templates */}
         <div className="sec sec-db">
-          <div className="sec-title"><i className="fas fa-database me-1"></i> DB থেকে কর্মী নির্বাচন (Select from DB)</div>
+          <div className="sec-title"><i className="fas fa-database me-1"></i> Select Employee from DB</div>
           <div className="sec-body">
-            <label>কর্মী সার্চ — নাম / ID / পদবী / বিভাগ</label>
+            <label>Search employee — name / ID / designation / department</label>
             <div ref={empSearchWrapRef} style={{ position: 'relative' }}>
               <div style={{ position: 'relative' }}>
                 <input
@@ -845,7 +1103,7 @@ const EmployeeOfTheMonthGenerator = () => {
                   value={empSearch}
                   onChange={(e) => { setEmpSearch(e.target.value); setShowEmpDropdown(true); }}
                   onFocus={() => setShowEmpDropdown(true)}
-                  placeholder={empLoading ? 'লোড হচ্ছে...' : 'টাইপ করুন: যেমন Jony, SNKHL...'}
+                  placeholder={empLoading ? 'Loading...' : 'Type e.g. Jony, SNKHL...'}
                   style={{ paddingRight: '30px' }}
                 />
                 <i className="fas fa-search" style={{ position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)', color: '#64748b', fontSize: '11px' }}></i>
@@ -853,9 +1111,9 @@ const EmployeeOfTheMonthGenerator = () => {
               {showEmpDropdown && (
                 <div className="emp-db-dropdown">
                   {empLoading ? (
-                    <div style={{ padding: '14px', textAlign: 'center', color: '#94a3b8', fontSize: '12px' }}><i className="fas fa-spinner fa-spin me-2"></i>লোড হচ্ছে...</div>
+                    <div style={{ padding: '14px', textAlign: 'center', color: '#94a3b8', fontSize: '12px' }}><i className="fas fa-spinner fa-spin me-2"></i>Loading...</div>
                   ) : filteredEmployees.length === 0 ? (
-                    <div style={{ padding: '14px', textAlign: 'center', color: '#94a3b8', fontSize: '12px' }}>কোনো কর্মী পাওয়া যায়নি</div>
+                    <div style={{ padding: '14px', textAlign: 'center', color: '#94a3b8', fontSize: '12px' }}>No employees found</div>
                   ) : (
                     filteredEmployees.map((emp) => (
                       <div key={emp.id} className="emp-db-item" onClick={() => handleSelectEmployee(emp)}>
@@ -877,7 +1135,7 @@ const EmployeeOfTheMonthGenerator = () => {
               )}
             </div>
             <div style={{ fontSize: '10px', color: '#64748b', marginTop: '4px' }}>
-              {empLoading ? '...' : `${employees.length} জন কর্মী • ${filteredEmployees.length} দেখানো হচ্ছে`}
+              {empLoading ? '...' : `${employees.length} employees • showing ${filteredEmployees.length}`}
             </div>
             {selectedEmployee && (
               <div className="emp-selected-chip">
@@ -902,7 +1160,7 @@ const EmployeeOfTheMonthGenerator = () => {
             )}
             {selectedEmployee && (
               <div style={{ fontSize: '10px', color: '#6ee7b7', marginTop: '6px', lineHeight: 1.4 }}>
-                <i className="fas fa-check-circle me-1"></i>নাম, পদবী, বিভাগ ও ছবি স্বয়ংক্রিয়ভাবে পূরণ হয়েছে — প্রয়োজনে নিচে এডিট করতে পারবেন।
+                <i className="fas fa-check-circle me-1"></i>Name, designation, department and photo auto-filled — edit below if needed.
               </div>
             )}
           </div>
@@ -912,46 +1170,46 @@ const EmployeeOfTheMonthGenerator = () => {
         {templateMode === 'photo_frame' && (
           <>
             <div className="sec">
-              <div className="sec-title">পোস্টার ও সময়কাল (Poster Info)</div>
+              <div className="sec-title">Poster Info</div>
               <div className="sec-body">
-                <label>হেডার টাইটেল (Title)</label>
+                <label>Header Title</label>
                 <input name="title" value={photoData.title} onChange={handlePhotoChange} placeholder="Employee of The Month" />
 
-                <label>বছর (Year)</label>
+                <label>Year</label>
                 <input name="year" value={photoData.year} onChange={handlePhotoChange} placeholder="2026" />
 
-                <label>মাসের নাম (Month)</label>
+                <label>Month Name</label>
                 <input name="month" value={photoData.month} onChange={handlePhotoChange} placeholder="June" />
               </div>
             </div>
 
             <div className="sec">
-              <div className="sec-title">কর্মীর ছবি (Employee Photo)</div>
+              <div className="sec-title">Employee Photo</div>
               <div className="sec-body">
-                <label>ছবি আপলোড করুন (Upload Photo)</label>
+                <label>Upload Photo</label>
                 <input type="file" accept="image/*" onChange={handlePhotoUpload} style={{ padding: '4px' }} />
 
-                <label>অথবা ছবির লিঙ্ক (Photo Image URL)</label>
+                <label>Or Photo Image URL</label>
                 <input name="photoUrl" value={photoData.photoUrl} onChange={handlePhotoChange} placeholder="https://... or data:image" />
               </div>
             </div>
 
             <div className="sec">
-              <div className="sec-title">কর্মীর তথ্য (Employee Details)</div>
+              <div className="sec-title">Employee Details</div>
               <div className="sec-body">
-                <label>কর্মচারীর নাম (Employee Name)</label>
+                <label>Employee Name</label>
                 <input name="employeeName" value={photoData.employeeName} onChange={handlePhotoChange} placeholder="Abu Bakkar Siddik" />
 
-                <label>পদবী (Designation)</label>
+                <label>Designation</label>
                 <input name="designation" value={photoData.designation} onChange={handlePhotoChange} placeholder="Finance Manager" />
 
-                <label>বিভাগ (Department)</label>
+                <label>Department</label>
                 <input name="department" value={photoData.department} onChange={handlePhotoChange} placeholder="Finance" />
 
-                <label>ফাংশন / দায়িত্ব (Function)</label>
+                <label>Function</label>
                 <input name="functionName" value={photoData.functionName} onChange={handlePhotoChange} placeholder="Accounts & Revenue" />
 
-                <label>ধন্যবাদ বার্তা (Appreciation Line)</label>
+                <label>Appreciation Line</label>
                 <input name="thankYouText" value={photoData.thankYouText} onChange={handlePhotoChange} placeholder="Thank You For Your Hard Work" />
               </div>
             </div>
@@ -962,54 +1220,141 @@ const EmployeeOfTheMonthGenerator = () => {
         {templateMode === 'certificate' && (
           <>
             <div className="sec">
-              <div className="sec-title">সনদপত্রের মূল তথ্য (Certificate Info)</div>
+              <div className="sec-title">Certificate Info</div>
               <div className="sec-body">
-                <label>হেডার টাইটেল (Header Prefix)</label>
+                <label>Header Title (Header Prefix)</label>
+                <label>Reference No.</label>
+                <input name="refNo" value={certData.refNo} onChange={handleCertChange} />
+                <label>Issue Date</label>
+                <input name="issueDate" value={certData.issueDate} onChange={handleCertChange} />
+                <label>Header Prefix</label>
                 <input name="headerPrefix" value={certData.headerPrefix} onChange={handleCertChange} />
 
-                <label>মাসের নাম ও বছর (Month & Year)</label>
-                <input name="monthYear" value={certData.monthYear} onChange={handleCertChange} placeholder="APRIL, 2026" />
+                <label>Award Month &amp; Year</label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 10 }}>
+                  <select
+                    aria-label="Award month"
+                    value={awardMonthNumber}
+                    disabled={Boolean(editingAwardMonth)}
+                    onChange={(event) => updateAwardMonthPart('month', event.target.value)}
+                    style={{ width: '100%', background: '#0b1523', border: '1px solid #233e63', borderRadius: 5, color: '#fff', padding: '7px 8px', fontSize: 12 }}
+                  >
+                    {moment.months().map((month, index) => <option key={month} value={String(index + 1).padStart(2, '0')}>{month}</option>)}
+                  </select>
+                  <select
+                    aria-label="Award year"
+                    value={awardYear}
+                    disabled={Boolean(editingAwardMonth)}
+                    onChange={(event) => updateAwardMonthPart('year', event.target.value)}
+                    style={{ width: '100%', background: '#0b1523', border: '1px solid #233e63', borderRadius: 5, color: '#fff', padding: '7px 8px', fontSize: 12 }}
+                  >
+                    {awardYears.map((year) => <option key={year} value={year}>{year}</option>)}
+                  </select>
+                </div>
+                {editingAwardMonth && <small style={{ color: '#94a3b8', display: 'block', margin: '-5px 0 9px' }}>Cancel edit to choose a different month.</small>}
 
-                <label>কর্মচারীর নাম (Employee Name)</label>
+                <label>Employee Name</label>
                 <input name="employeeName" value={certData.employeeName} onChange={handleCertChange} placeholder="SK Mehadi Hasan Jony" />
 
-                <label>প্রদান বার্তা (Award Intro)</label>
+                <label>Award Intro</label>
                 <input name="awardLead" value={certData.awardLead} onChange={handleCertChange} />
               </div>
             </div>
 
             <div className="sec">
-              <div className="sec-title">প্রশংসা বার্তা (Citation / Body)</div>
+              <div className="sec-title">Citation / Body</div>
               <div className="sec-body">
-                <label>লাইন ১ (Appreciation Line 1)</label>
+                <label>Appreciation Line 1</label>
                 <input name="appreciationLine1" value={certData.appreciationLine1} onChange={handleCertChange} />
 
-                <label>লাইন ২ (Connecting word)</label>
+                <label>Connecting Word (Line 2)</label>
                 <input name="appreciationLine2" value={certData.appreciationLine2} onChange={handleCertChange} />
 
-                <label>কোম্পানির নাম (Company Name)</label>
+                <label>Company Name</label>
                 <input name="orgName" value={certData.orgName} onChange={handleCertChange} />
 
-                <label>বছর ব্যানার (Year Banner)</label>
+                <label>Year Banner</label>
                 <input name="yearBanner" value={certData.yearBanner} onChange={handleCertChange} />
               </div>
             </div>
 
             <div className="sec">
-              <div className="sec-title">স্বাক্ষরকারী (Signer Details)</div>
+              <div className="sec-title">Signer Details</div>
               <div className="sec-body">
-                <label>স্বাক্ষর টাইটেল (Signature Label)</label>
+                <label>Signature Label</label>
                 <input name="signerTitle" value={certData.signerTitle} onChange={handleCertChange} />
 
-                <label>পদবী (Designation)</label>
-                <input name="signerDesignation" value={certData.signerDesignation} onChange={handleCertChange} placeholder="Dirictor" />
+                <label>Designation</label>
+                <input name="signerDesignation" value={certData.signerDesignation} onChange={handleCertChange} placeholder="Director" />
 
-                <label>প্রতিষ্ঠান (Organization)</label>
+                <label>Organization</label>
                 <input name="signerOrg" value={certData.signerOrg} onChange={handleCertChange} placeholder="Speed Net Khulna" />
               </div>
             </div>
           </>
         )}
+
+        <div className="sec">
+          <div className="sec-title"><i className="fas fa-calendar-check me-1"></i>Monthly Winner Records</div>
+          <div className="sec-body">
+            {templateMode === 'certificate' ? (
+              <>
+                <p style={{ color: '#cbd5e1', fontSize: '11px', lineHeight: 1.45, margin: '0 0 9px' }}>
+                  Save the selected month, winner, and certificate details. Existing months require confirmation before replacement.
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-success w-100 fw-bold mb-2"
+                  onClick={handleSaveAward}
+                  disabled={savingAward || awardsLoading || !certData.employeeName.trim()}
+                >
+                  <i className={`fas ${savingAward ? 'fa-spinner fa-spin' : 'fa-floppy-disk'} me-2`}></i>
+                  {savingAward ? 'Saving...' : `${editingAwardMonth ? 'Update' : 'Save'} ${formatAwardMonth(awardMonth) || 'Monthly'} Winner`}
+                </button>
+                {editingAwardMonth && (
+                  <button
+                    type="button"
+                    className="btn btn-outline-light w-100 mb-2"
+                    onClick={() => { setEditingAwardMonth(''); setAwardMessage('Edit cancelled.'); }}
+                    disabled={savingAward}
+                  >Cancel Edit</button>
+                )}
+              </>
+            ) : (
+              <p style={{ color: '#cbd5e1', fontSize: '11px', lineHeight: 1.45, margin: '0 0 9px' }}>
+                Choose Certificate (Landscape) to save a winner. You can load previous months from this list in either view.
+              </p>
+            )}
+            {awardMessage && <div role="status" style={{ color: ['Saved', 'Updated', 'Deleted', 'Loaded', 'Editing', 'Edit cancelled'].some((prefix) => awardMessage.startsWith(prefix)) ? '#86efac' : '#fca5a5', fontSize: '11px', marginBottom: 8 }}>{awardMessage}</div>}
+            {awardsLoading ? (
+              <div style={{ color: '#94a3b8', fontSize: '11px' }}><i className="fas fa-spinner fa-spin me-1"></i>Loading records...</div>
+            ) : monthlyAwards.length ? (
+              <div style={{ maxHeight: 260, overflowY: 'auto', display: 'grid', gap: 6 }}>
+                {monthlyAwards.map((record) => (
+                  <div key={record.award_month} style={{ padding: 8, border: '1px solid #2a4a7a', borderRadius: 5, background: '#0b1523', color: '#e2e8f0' }}>
+                    <div style={{ minWidth: 0, marginBottom: 7 }}>
+                      <strong style={{ display: 'block', fontSize: 11 }}>{formatAwardMonth(record.award_month)}</strong>
+                      <span style={{ display: 'block', color: '#94a3b8', fontSize: 10, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{record.employee_name}</span>
+                    </div>
+                    <div style={{ display: 'flex', gap: 5 }}>
+                      <button type="button" className="btn btn-sm btn-outline-info" onClick={() => handleLoadAward(record)} title="View certificate">
+                        <i className="fas fa-eye me-1"></i>View
+                      </button>
+                      <button type="button" className="btn btn-sm btn-outline-warning" onClick={() => handleEditAward(record)} disabled={Boolean(deletingAwardMonth)} title="Edit winner">
+                        <i className="fas fa-pen me-1"></i>Edit
+                      </button>
+                      <button type="button" className="btn btn-sm btn-outline-danger" onClick={() => handleDeleteAward(record)} disabled={Boolean(deletingAwardMonth)} title="Delete winner">
+                        <i className={`fas ${deletingAwardMonth === String(record.award_month).slice(0, 7) ? 'fa-spinner fa-spin' : 'fa-trash'} me-1`}></i>Delete
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div style={{ color: '#94a3b8', fontSize: 11 }}>No monthly winners saved yet.</div>
+            )}
+          </div>
+        </div>
       </div>
 
       {/* Preview Pane */}
@@ -1017,19 +1362,24 @@ const EmployeeOfTheMonthGenerator = () => {
         <div className="preview-toolbar no-print">
           <div className="d-flex align-items-center gap-2">
             <span className={`badge ${templateMode === 'photo_frame' ? 'bg-success' : 'bg-primary'}`}>
-              {templateMode === 'photo_frame' ? 'A4 Portrait (Photo Frame)' : 'A4 Landscape (Certificate)'}
+              {templateMode === 'photo_frame' ? 'A4 Portrait (Photo Frame)' : 'A4 Landscape · 8 × 6 in Certificate'}
             </span>
             <span>100% Matching Template Preview</span>
+            {templateMode === 'certificate' && (
+              <span className="certificate-meta-external">
+                Ref: {certData.refNo} · Date: {certData.issueDate}
+              </span>
+            )}
           </div>
           <div className="d-flex align-items-center gap-2">
-            <span>জুম:</span>
+            <span>Zoom:</span>
             <button className={`btn btn-sm ${zoomLevel === 0.85 ? 'btn-info' : 'btn-outline-secondary'}`} onClick={() => setZoomLevel(0.85)}>85%</button>
             <button className={`btn btn-sm ${zoomLevel === 1 ? 'btn-info' : 'btn-outline-secondary'}`} onClick={() => setZoomLevel(1)}>100%</button>
             <button className={`btn btn-sm ${zoomLevel === 1.15 ? 'btn-info' : 'btn-outline-secondary'}`} onClick={() => setZoomLevel(1.15)}>115%</button>
           </div>
         </div>
 
-        <div className="cert-outer-wrapper" style={{ transform: `scale(${zoomLevel})` }}>
+        <div className={`cert-outer-wrapper ${templateMode === 'certificate' ? 'is-certificate' : 'is-photo-frame'}`} style={{ transform: `scale(${zoomLevel})` }}>
           {/* ========================================================================= */}
           {/* TEMPLATE 1: PHOTO FRAME POSTER (PORTRAIT)                                 */}
           {/* ========================================================================= */}
@@ -1180,9 +1530,9 @@ const EmployeeOfTheMonthGenerator = () => {
                   <div className="poster-recipient-name">{photoData.employeeName || 'Abu Bakkar Siddik'}</div>
 
                   <div className="poster-details-list">
-                    <div>Designation: {photoData.designation || 'Finance Manager'}</div>
-                    <div>Department: {photoData.department || 'Finance'}</div>
-                    <div>Function: {photoData.functionName || 'Accounts & Revenue'}</div>
+                    {photoData.designation && <div>Designation: {photoData.designation}</div>}
+                    {photoData.department && <div>Department: {photoData.department}</div>}
+                    {photoData.functionName && <div>Function: {photoData.functionName}</div>}
                   </div>
                 </div>
               </div>
@@ -1193,7 +1543,7 @@ const EmployeeOfTheMonthGenerator = () => {
           {/* TEMPLATE 2: AWARD CERTIFICATE (LANDSCAPE)                                  */}
           {/* ========================================================================= */}
           {templateMode === 'certificate' && (
-            <div className="certificate-page">
+            <div ref={certificateRef} className="certificate-page">
               <div className="certificate-inner">
                 {/* SVG Polygonal Crystal Artwork matching PDF */}
                 <svg className="poly-canvas" viewBox="0 0 1000 700" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
@@ -1340,6 +1690,10 @@ const EmployeeOfTheMonthGenerator = () => {
                       <line x1="4" y1="50" x2="96" y2="50" stroke="#ffffff" strokeWidth="0.8" opacity="0.7" />
                     </svg>
 
+                    <div className="certificate-meta-row">
+                      <span>Ref: {certData.refNo}</span>
+                      <span>Date: {certData.issueDate}</span>
+                    </div>
                     <h1 className="title-certificate">Certificate</h1>
 
                     <div className="cert-subtitle">
@@ -1374,7 +1728,7 @@ const EmployeeOfTheMonthGenerator = () => {
                   </div>
 
                   <div className="cert-footer-row">
-                    <div className="footer-col-left">
+                    <div className="footer-col-left" style={{ position: 'relative' }}>
                       <svg width="125" height="65" viewBox="0 0 140 75" fill="none" xmlns="http://www.w3.org/2000/svg">
                         <defs>
                           <linearGradient id="thankGrad" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -1390,13 +1744,11 @@ const EmployeeOfTheMonthGenerator = () => {
                         <circle cx="110" cy="52" r="2" fill="#7dd3fc" />
                         <circle cx="124" cy="48" r="1.5" fill="#38bdf8" />
 
-                        <text x="68" y="34" textAnchor="middle" fontFamily="'Great Vibes', 'Alex Brush', cursive" fontSize="40" fontWeight="600" fill="url(#thankGrad)" letterSpacing="0.5">
-                          thank
-                        </text>
-                        <text x="68" y="62" textAnchor="middle" fontFamily="'Great Vibes', 'Alex Brush', cursive" fontSize="36" fontWeight="600" fill="url(#thankGrad)" letterSpacing="0.5">
-                          you
-                        </text>
                       </svg>
+                      <div style={{ position: 'absolute', left: '8px', top: '1px', width: '102px', textAlign: 'center', fontFamily: "'Great Vibes', 'Alex Brush', cursive", fontSize: '32px', fontWeight: 600, lineHeight: 0.95, letterSpacing: '0.4px', color: '#0284c7', transform: 'rotate(-7deg)', textShadow: '1px 2px 2px rgba(2, 132, 199, 0.2)', WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}>
+                        <div style={{ whiteSpace: 'nowrap' }}>thank</div>
+                        <div style={{ whiteSpace: 'nowrap', marginLeft: '7px' }}>you</div>
+                      </div>
                     </div>
 
                     <div className="footer-col-center">

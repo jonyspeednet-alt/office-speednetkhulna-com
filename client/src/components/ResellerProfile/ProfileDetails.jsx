@@ -24,13 +24,13 @@ const ProfileDetails = ({ reseller, partners = [], can, onEditClick }) => {
                         <i className="fas fa-id-card text-white" />
                     </div>
                     <div>
-                        <h6 className="fw-bold m-0">প্রোফাইল বিস্তারিত</h6>
+                        <h6 className="fw-bold m-0">Profile Details</h6>
                         <span className="text-muted small">Basic information and settings</span>
                     </div>
                 </div>
                 {can.can_edit_profile && (
                     <button type="button" className="btn btn-sm btn-outline-primary rounded-pill px-3" onClick={onEditClick}>
-                        <i className="fas fa-edit me-1" /> সম্পাদনা
+                        <i className="fas fa-edit me-1" /> Edit
                     </button>
                 )}
             </div>
@@ -39,15 +39,15 @@ const ProfileDetails = ({ reseller, partners = [], can, onEditClick }) => {
             {hasMultiplePartners && (
                 <div className="card border-0 bg-light rounded-3 p-3 mb-3">
                     <h6 className="fw-bold small text-muted text-uppercase mb-2">
-                        <i className="fas fa-users me-1" /> পার্টনারদের তালিকা
+                        <i className="fas fa-users me-1" /> Partner List
                     </h6>
                     <div className="table-responsive">
                         <table className="table table-sm mb-0" style={{ fontSize: '0.85rem' }}>
                             <thead>
                                 <tr className="text-muted" style={{ borderBottom: '1px solid #e5e7eb' }}>
                                     <th style={{ fontWeight: 600, padding: '6px 8px' }}>#</th>
-                                    <th style={{ fontWeight: 600, padding: '6px 8px' }}>নাম</th>
-                                    <th style={{ fontWeight: 600, padding: '6px 8px' }}>কন্টাক্ট নম্বর</th>
+                                    <th style={{ fontWeight: 600, padding: '6px 8px' }}>Name</th>
+                                    <th style={{ fontWeight: 600, padding: '6px 8px' }}>Contact No</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -75,14 +75,14 @@ const ProfileDetails = ({ reseller, partners = [], can, onEditClick }) => {
                 <div className="col-12 col-md-6">
                     <div className="card border-0 bg-light rounded-3 p-3 h-100">
                         <h6 className="fw-bold small text-muted text-uppercase mb-2">
-                            <i className="fas fa-building me-1" /> সাধারণ তথ্য
+                            <i className="fas fa-building me-1" /> General Info
                         </h6>
                         <div className="rp-details-grid">
-                            <DetailRow label="কোম্পানি">{reseller.company_name || '-'}</DetailRow>
-                            <DetailRow label="ফোন">{reseller.phone || '-'}</DetailRow>
-                            <DetailRow label="ইউজার আইডি">{reseller.reseller_code || '-'}</DetailRow>
+                            <DetailRow label="Company">{reseller.company_name || '-'}</DetailRow>
+                            <DetailRow label="Phone">{reseller.phone || '-'}</DetailRow>
+                            <DetailRow label="User ID">{reseller.reseller_code || '-'}</DetailRow>
                             <DetailRow label="Partner Type">{partnerTypeLabel(reseller.partner_type)}</DetailRow>
-                            <DetailRow label="স্ট্যাটাস">
+                            <DetailRow label="Status">
                                 <span className={`badge rounded-pill ${reseller.status === 'active' ? 'bg-success-subtle text-success-emphasis border border-success-subtle' : 'bg-danger-subtle text-danger-emphasis border border-danger-subtle'}`}>
                                     {reseller.status}
                                 </span>
@@ -93,20 +93,20 @@ const ProfileDetails = ({ reseller, partners = [], can, onEditClick }) => {
                 <div className="col-12 col-md-6">
                     <div className="card border-0 bg-light rounded-3 p-3 h-100">
                         <h6 className="fw-bold small text-muted text-uppercase mb-2">
-                            <i className="fas fa-map-marker-alt me-1" /> ঠিকানা ও সংযোগ
+                            <i className="fas fa-map-marker-alt me-1" /> Address & Connection
                         </h6>
                         <div className="rp-details-grid">
                             {!isChannel && (
-                                <DetailRow label="সংযোগ">
+                                <DetailRow label="Connection">
                                     {reseller.nttn_type || '-'}
                                     {reseller.connection_type ? `, ${reseller.connection_type}` : ''}
                                 </DetailRow>
                             )}
                             {isChannel && (
                                 <>
-                                    <DetailRow label="মোট ইউজার">{Number(reseller.channel_user_count || 0).toLocaleString('bn-BD')}</DetailRow>
-                                    <DetailRow label="সক্রিয় ইউজার">
-                                        {Number((reseller.channel_active_user_count ?? reseller.channel_user_count) || 0).toLocaleString('bn-BD')}
+                                    <DetailRow label="Total Users">{Number(reseller.channel_user_count || 0).toLocaleString('en-US')}</DetailRow>
+                                    <DetailRow label="Active Users">
+                                        {Number((reseller.channel_active_user_count ?? reseller.channel_user_count) || 0).toLocaleString('en-US')}
                                     </DetailRow>
                                 </>
                             )}
@@ -114,22 +114,22 @@ const ProfileDetails = ({ reseller, partners = [], can, onEditClick }) => {
                                 <DetailRow label="NTTN Link">
                                     {reseller.nttn_link ? (
                                         <a href={reseller.nttn_link} target="_blank" rel="noreferrer" className="text-decoration-none small">
-                                            লিংক
+                                            Link
                                         </a>
                                     ) : '-'}
                                 </DetailRow>
                             )}
                             <DetailRow label="Joining Date">{fmtDate(reseller.joining_date)}</DetailRow>
-                            <DetailRow label="লোকেশন">{reseller.pop_location || '-'}</DetailRow>
+                            <DetailRow label="Location">{reseller.pop_location || '-'}</DetailRow>
                             {(reseller.latitude && reseller.longitude) && (
-                                <DetailRow label="ম্যাপ">
+                                <DetailRow label="Map">
                                     <a
                                         href={`https://www.google.com/maps?q=${reseller.latitude},${reseller.longitude}`}
                                         target="_blank"
                                         rel="noreferrer"
                                         className="btn btn-xs btn-outline-primary py-0 px-2 rounded-pill"
                                     >
-                                        দেখুন
+                                        View
                                     </a>
                                 </DetailRow>
                             )}
@@ -148,11 +148,11 @@ const ProfileDetails = ({ reseller, partners = [], can, onEditClick }) => {
             {(Number(reseller.security_deposit || 0) > 0 || (can.can_view_financials && Number(reseller.otc_charge || 0) > 0)) && (
                 <div className="card border-0 bg-light rounded-3 p-3 mt-3">
                     <h6 className="fw-bold small text-muted text-uppercase mb-2">
-                        <i className="fas fa-coins me-1" /> আর্থিক তথ্য
+                        <i className="fas fa-coins me-1" /> Financial Info
                     </h6>
                     <div className="rp-details-grid rp-details-2col">
                         {Number(reseller.security_deposit || 0) > 0 && (
-                            <DetailRow label="সিকিউরিটি ডিপোজিট">{money(reseller.security_deposit)}</DetailRow>
+                            <DetailRow label="Security Deposit">{money(reseller.security_deposit)}</DetailRow>
                         )}
                         {can.can_view_financials && Number(reseller.otc_charge || 0) > 0 && (
                             <DetailRow label="OTC Charge">{money(reseller.otc_charge)}</DetailRow>

@@ -18,10 +18,22 @@ const commissionLinks = [
 
 const LOGO = 'https://speednetkhulna.com/assets/img/logo-b.png';
 
+// Mirrors server/middleware/partnerAuth.js normalizePartnerType so the portal
+// treats legacy 'channel'/'chanel'/'mac' variants the same as the backend.
+export function normalizePartnerType(value) {
+  const type = String(value || 'distribution_partner')
+    .trim()
+    .toLowerCase()
+    .replace(/[ -]+/g, '_');
+  if (['channel_partner', 'channel', 'chanel_partner', 'chanel'].includes(type)) return 'channel_partner';
+  if (['mac_partner', 'mac'].includes(type)) return 'mac_partner';
+  return 'distribution_partner';
+}
+
 export default function Layout() {
   const [open, setOpen] = useState(false);
   const { logout, reseller } = useAuth();
-  const isCommissionPartner = ['channel_partner', 'mac_partner'].includes(reseller?.partner_type);
+  const isCommissionPartner = ['channel_partner', 'mac_partner'].includes(normalizePartnerType(reseller?.partner_type));
   const visibleLinks = isCommissionPartner ? commissionLinks : distributionLinks;
   const navigate = useNavigate();
 
@@ -32,11 +44,12 @@ export default function Layout() {
 
   return (
     <>
-      <div className={`sidebar${open ? ' active' : ''}`} id="sidebar">
+      <div className={`sidebar${open ? ' active' : ''}`} id="sidebar" aria-label="পার্টনার সাইডবার">
         <div className="brand-logo">
           <img src={LOGO} alt="Speed Net" style={{ height: 40 }} />
         </div>
-        <ul className="nav flex-column flex-grow-1">
+        <p className="sidebar-group-label">মেনু</p>
+        <ul className="nav flex-column flex-grow-1 sidebar-nav" aria-label="পার্টনার নেভিগেশন">
           {visibleLinks.map((l) => (
             <li className="nav-item" key={l.to}>
               <NavLink
@@ -50,7 +63,7 @@ export default function Layout() {
             </li>
           ))}
         </ul>
-        <div className="nav-link-p text-danger" onClick={handleLogout}>
+        <div className="nav-link-p text-danger sidebar-logout" onClick={handleLogout} role="button" tabIndex={0} aria-label="লগআউট">
           <i className="fas fa-sign-out-alt" /> লগআউট
         </div>
       </div>
@@ -61,6 +74,8 @@ export default function Layout() {
         <i
           className="fas fa-bars mobile-toggle mb-3"
           onClick={() => setOpen((v) => !v)}
+          aria-label="মেনু খুলুন"
+          aria-expanded={open}
         />
         <Outlet />
       </div>

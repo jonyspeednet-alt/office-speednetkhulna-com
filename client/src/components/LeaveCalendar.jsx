@@ -28,16 +28,16 @@ const LeaveCalendar = () => {
       title: event.title,
       html: `
         <div class="text-start">
-          <strong>কর্মচারী:</strong> ${props.employee_name}<br>
-          <strong>ছুটির ধরণ:</strong> ${props.leave_type_name}<br>
-          <strong>শুরু:</strong> ${moment(event.start).format('DD MMMM, YYYY')}<br>
-          <strong>শেষ:</strong> ${moment(props.original_end_date).format('DD MMMM, YYYY')}<br>
-          <strong>কারণ:</strong> ${props.reason || 'N/A'}<br>
-          <strong>অবস্থা:</strong> ${props.status}
+          <strong>Employee:</strong> ${props.employee_name}<br>
+          <strong>Leave Type:</strong> ${props.leave_type_name}<br>
+          <strong>Start:</strong> ${moment(event.start).format('DD MMMM, YYYY')}<br>
+          <strong>End:</strong> ${moment(props.original_end_date).format('DD MMMM, YYYY')}<br>
+          <strong>Reason:</strong> ${props.reason || 'N/A'}<br>
+          <strong>Status:</strong> ${props.status}
         </div>
       `,
       icon: 'info',
-      confirmButtonText: 'বন্ধ করুন',
+      confirmButtonText: 'Close',
       confirmButtonColor: '#4318ff'
     });
   };
@@ -45,8 +45,8 @@ const LeaveCalendar = () => {
   return (
     <div className="container-fluid p-4">
       <div className="mb-4">
-        <h3 className="fw-bold text-dark mb-1">ছুটির ক্যালেন্ডার</h3>
-        <p className="text-muted small">অনুমোদিত ছুটির একটি ভিজ্যুয়াল ওভারভিউ</p>
+        <h3 className="fw-bold text-dark mb-1">Leave Calendar</h3>
+        <p className="text-muted small">A visual overview of approved leaves</p>
       </div>
 
       <div className="card border-0 shadow-sm rounded-4 p-4 bg-white">

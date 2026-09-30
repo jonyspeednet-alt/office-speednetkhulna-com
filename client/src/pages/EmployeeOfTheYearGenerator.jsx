@@ -88,37 +88,37 @@ const EmployeeOfTheYearGenerator = () => {
       <div className="admin-sidebar-form no-print">
         <div className="text-center mb-3 py-2" style={{ background: 'linear-gradient(135deg, #713f12 0%, #451a03 100%)', borderRadius: '8px', border: '1px solid #92400e' }}>
           <h5 className="text-white fw-bold m-0" style={{ fontSize: '13px' }}>
-            <i className="fas fa-crown text-warning me-2"></i>বছরের সেরা কর্মী সনদ
+            <i className="fas fa-crown text-warning me-2"></i>Employee of the Year Certificate
           </h5>
         </div>
         <button className="btn btn-warning w-100 fw-bold mb-2 text-dark shadow-sm" onClick={() => window.print()}>
-          <i className="fas fa-print me-2"></i>প্রিন্ট / PDF সেভ
+          <i className="fas fa-print me-2"></i>Print / Save as PDF
         </button>
         <button className="btn btn-outline-light w-100 fw-bold mb-3 shadow-sm" onClick={handleReset} style={{ fontSize: '12px' }}>
-          <i className="fas fa-undo me-2"></i>রিসেট
+          <i className="fas fa-undo me-2"></i>Reset
         </button>
         <div className="sec">
-          <div className="sec-title">সনদপত্রের তথ্য</div>
+          <div className="sec-title">Certificate Info</div>
           <div className="sec-body">
-            <label>রেফারেন্স নং</label>
+            <label>Reference No</label>
             <input name="refNo" value={formData.refNo} onChange={handleChange} />
-            <label>তারিখ</label>
+            <label>Date</label>
             <input name="date" value={formData.date} onChange={handleChange} />
-            <label>বছর (Year)</label>
+            <label>Year</label>
             <input name="year" value={formData.year} onChange={handleChange} />
-            <label>কর্মী আইডি</label>
+            <label>Employee ID</label>
             <input name="employeeId" value={formData.employeeId} onChange={handleChange} placeholder="SN-1004" />
-            <label>কর্মচারীর নাম</label>
+            <label>Employee Name</label>
             <input name="employeeName" value={formData.employeeName} onChange={handleChange} />
-            <label>পদবী</label>
+            <label>Designation</label>
             <input name="designation" value={formData.designation} onChange={handleChange} />
-            <label>বিভাগ</label>
+            <label>Department</label>
             <input name="department" value={formData.department} onChange={handleChange} />
-            <label>অর্জনসমূহ (Achievements)</label>
+            <label>Achievements</label>
             <textarea name="achievements" value={formData.achievements} onChange={handleChange} rows={4} />
-            <label>স্বাক্ষরকারীর নাম</label>
+            <label>Signer Name</label>
             <input name="signerName" value={formData.signerName} onChange={handleChange} />
-            <label>স্বাক্ষরকারীর পদবী</label>
+            <label>Signer Designation</label>
             <input name="signerDesignation" value={formData.signerDesignation} onChange={handleChange} />
           </div>
         </div>

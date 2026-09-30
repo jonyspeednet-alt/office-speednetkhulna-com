@@ -100,7 +100,7 @@ const BandwidthTab = ({ reseller, can, rateChangeLogs, onRateChangeClick }) => {
                         className="btn btn-sm btn-outline-warning rounded-pill px-3"
                         onClick={onRateChangeClick}
                     >
-                        <i className="fas fa-tags me-1" />ব্যান্ডউইথ রেট পরিবর্তন
+                        <i className="fas fa-tags me-1" />Change Bandwidth Rate
                     </button>
                 )}
             </div>
@@ -130,16 +130,16 @@ const BandwidthTab = ({ reseller, can, rateChangeLogs, onRateChangeClick }) => {
             {can.can_view_financials && rateChangeLogs.length > 0 && (
                 <div className="mt-3">
                     <h6 className="fw-bold small text-muted text-uppercase mb-2">
-                        <i className="fas fa-history me-1" />রেট পরিবর্তনের ইতিহাস
+                        <i className="fas fa-history me-1" />Rate Change History
                     </h6>
                     <div className="table-responsive" style={{ maxHeight: 220 }}>
                         <table className="table table-sm table-hover align-middle mb-0" style={{ fontSize: 12 }}>
                             <thead className="table-light">
                                 <tr>
-                                    <th>কার্যকর তারিখ</th>
+                                    <th>Effective Date</th>
                                     <th>IIG</th><th>BDIX</th><th>GGC</th><th>FNA</th><th>CDN</th><th>Other</th><th>NTTN</th>
-                                    <th>পরিবর্তনকারী</th>
-                                    <th>নোট</th>
+                                    <th>Changed By</th>
+                                    <th>Note</th>
                                 </tr>
                             </thead>
                             <tbody>

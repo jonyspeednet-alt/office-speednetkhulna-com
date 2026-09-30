@@ -11,10 +11,14 @@ const ImportModal = ({
   importing,
   onImport,
   onClose,
+  maximRows,
+  maximLoading,
+  onFetchMaxim,
 }) => {
   const [parsedRows, setParsedRows] = useState([]);
   const [showOnlyDuplicates, setShowOnlyDuplicates] = useState(false);
   const [parseError, setParseError] = useState("");
+  const [maximLoaded, setMaximLoaded] = useState(false);
 
   const getRowName = (row) => {
     const keys = ["Customer Name", "Customer", "User Name", "customer_name", "user_name"];
@@ -42,7 +46,7 @@ const ImportModal = ({
     // (Server re-validates everything in xlsxGuard.js; this is just UX.)
     if (importFile.size > 5 * 1024 * 1024) {
       setParsedRows([]);
-      setParseError("ফাইলটি অনেক বড় (সর্বোচ্চ ৫ MB)।");
+      setParseError("File too large (max 5 MB).");
       return;
     }
     const reader = new FileReader();
@@ -55,12 +59,12 @@ const ImportModal = ({
         const data = XLSX.utils.sheet_to_json(ws);
 
         if (data.length === 0) {
-          setParseError("ফাইলটিতে কোনো ডাটা পাওয়া যায়নি।");
+          setParseError("No data found in the file.");
           return;
         }
         if (data.length > 5000) {
           setParsedRows([]);
-          setParseError("অনেক বেশি row (সর্বোচ্চ ৫০০০)। ফাইল ছোট করে আবার দিন।");
+          setParseError("Too many rows (max 5000). Please shrink the file and retry.");
           return;
         }
         // Rebuild rows with a null prototype so hostile keys
@@ -105,16 +109,42 @@ const ImportModal = ({
         setParseError("");
       } catch (err) {
         console.error("Excel parse error:", err);
-        setParseError("Excel ফাইলটি পড়া যায়নি। দয়া করে সঠিক ফাইল আপলোড করুন।");
+        setParseError("Could not read the Excel file. Please upload a valid file.");
       }
     };
     reader.readAsBinaryString(importFile);
   }, [importFile]);
 
+  // Maxim prefill (no file needed): snapshot rows -> same preview shape.
+  useEffect(() => {
+    if (!maximLoaded || !Array.isArray(maximRows)) return;
+    const rows = maximRows.map((r, idx) => ({
+      id: `maxim-${idx}`,
+      name: r.name || "",
+      receiveAmount: Number(r.receiveAmount) || 0,
+      notPaidAmount: Number(r.notPaidAmount) || 0,
+      isDuplicate: false,
+      checked: true,
+      source: "maxim",
+      rawRow: r.rawRow || {
+        "Customer Name": r.name || "",
+        "Receive Amount": Number(r.receiveAmount) || 0,
+        "Not Paid": Number(r.notPaidAmount) || 0,
+      },
+    }));
+    setParsedRows(rows);
+    setParseError(rows.length ? "" : "No Maxim snapshot for this month — run Maxim Sync first.");
+  }, [maximLoaded, maximRows]);
+
+  const handleFetchMaxim = async () => {
+    if (onFetchMaxim) await onFetchMaxim();
+    setMaximLoaded(true);
+  };
+
   const handleStartImport = () => {
     const checkedRows = parsedRows.filter((r) => r.checked);
     if (checkedRows.length === 0) {
-      notify.error("দয়া করে অন্তত একটি রেকর্ড সিলেক্ট করুন।");
+      notify.error("Please select at least one record.");
       return;
     }
 
@@ -139,7 +169,7 @@ const ImportModal = ({
 
   return (
     <ModalWrap
-      title="Excel ডাটা ইম্পোর্ট করুন"
+      title="Import Excel Data"
       onClose={() => {
         if (!importing) onClose();
       }}
@@ -150,11 +180,11 @@ const ImportModal = ({
           <div className="d-flex justify-content-between align-items-center mb-1">
             <span>
               <i className="fas fa-info-circle me-2" />
-              Excel ফাইলে <strong>&quot;Customer Name&quot;</strong>,{" "}
-              <strong>&quot;Receive Amount&quot;</strong> এবং optional{" "}
-              <strong>&quot;Not Paid&quot;</strong> কলাম থাকবে।{" "}
-              <strong>&quot;Not Paid&quot;</strong> দিলে সেটি next month due
-              হিসেবে carry হবে।
+              The Excel file must have <strong>&quot;Customer Name&quot;</strong>,{" "}
+              <strong>&quot;Receive Amount&quot;</strong> and optional{" "}
+              <strong>&quot;Not Paid&quot;</strong> columns.{" "}
+              If <strong>&quot;Not Paid&quot;</strong> is given, it will carry
+              forward as next month due.
             </span>
             <button
               className="btn btn-sm btn-success rounded-pill px-3 ms-2 flex-shrink-0"
@@ -167,13 +197,24 @@ const ImportModal = ({
               <i className="fas fa-download me-1" />
               Sample Excel
             </button>
+            {onFetchMaxim && (
+              <button
+                className="btn btn-sm btn-dark rounded-pill px-3 ms-2 flex-shrink-0"
+                onClick={handleFetchMaxim}
+                disabled={!!maximLoading}
+                title="Prefill Receive/Not Paid from Maxim snapshot (no file needed)"
+              >
+                <i className={`fas ${maximLoading ? "fa-spinner fa-spin" : "fa-cloud-download-alt"} me-1`} />
+                {maximLoading ? "Fetching…" : "Fetch from Maxim"}
+              </button>
+            )}
           </div>
         </div>
 
         <div className="row">
           <div className={parsedRows.length > 0 ? "col-md-4" : "col-12"}>
             <div className="mb-3">
-              <label className="form-label small fw-bold">মাস নির্বাচন করুন</label>
+              <label className="form-label small fw-bold">Select Month</label>
               <input
                 type="month"
                 className="form-control form-control-sm"
@@ -184,7 +225,7 @@ const ImportModal = ({
             </div>
             <div className="mb-3">
               <label className="form-label small fw-bold">
-                Excel ফাইল আপলোড করুন (.xlsx, .xls)
+                Upload Excel file (.xlsx, .xls)
               </label>
               <input
                 type="file"
@@ -200,7 +241,7 @@ const ImportModal = ({
             <div className="col-md-8">
               <div className="d-flex justify-content-between align-items-center mb-2">
                 <span className="small fw-bold">
-                  ফাইল প্রিভিউ (মোট রেকর্ড: {parsedRows.length} টি)
+                  File Preview (Total: {parsedRows.length})
                 </span>
                 {duplicatesCount > 0 && (
                   <div className="form-check form-switch mb-0">
@@ -213,7 +254,7 @@ const ImportModal = ({
                       onChange={(e) => setShowOnlyDuplicates(e.target.checked)}
                     />
                     <label className="form-check-label small fw-semibold text-danger" htmlFor="showOnlyDupSwitch">
-                      শুধু ডুপ্লিকেট দেখান ({duplicatesCount} টি)
+                      Show duplicates only ({duplicatesCount})
                     </label>
                   </div>
                 )}
@@ -225,7 +266,7 @@ const ImportModal = ({
                 <div className="alert alert-warning py-1 px-2 mb-2 small d-flex align-items-center" style={{ fontSize: "0.78rem" }}>
                   <i className="fas fa-exclamation-triangle me-2 text-danger" />
                   <span>
-                    <strong>সতর্কতা:</strong> ফাইলে ডুপ্লিকেট কাস্টমার পাওয়া গেছে (লাল হাইলাইট করা)। যে রো-গুলো সিস্টেমে আপলোড করতে চান, সেগুলো চেক মার্ক করুন।
+                    <strong>Warning:</strong> duplicate customers found in the file (highlighted red). Check the rows you want to upload.
                   </span>
                 </div>
               )}
@@ -258,10 +299,10 @@ const ImportModal = ({
                           }}
                         />
                       </th>
-                      <th>কাস্টমার নাম</th>
-                      <th className="text-end">পরিশোধিত (Receive)</th>
-                      <th className="text-end">বকেয়া (Not Paid)</th>
-                      <th style={{ width: "95px" }} className="text-center">স্ট্যাটাস</th>
+                      <th>Customer Name</th>
+                      <th className="text-end">Paid (Receive)</th>
+                      <th className="text-end">Due (Not Paid)</th>
+                      <th style={{ width: "95px" }} className="text-center">Status</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -286,7 +327,7 @@ const ImportModal = ({
                           />
                         </td>
                         <td className={row.isDuplicate ? "text-danger fw-semibold" : ""}>
-                          {row.name || <em className="text-muted">নামহীন</em>}
+                          {row.name || <em className="text-muted">Unnamed</em>}
                         </td>
                         <td className="text-end font-monospace">
                           {row.receiveAmount !== "" ? `${row.receiveAmount} ৳` : "-"}
@@ -297,11 +338,11 @@ const ImportModal = ({
                         <td className="text-center">
                           {row.isDuplicate ? (
                             <span className="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill py-0.5 px-2" style={{ fontSize: "0.68rem" }}>
-                              ডুপ্লিকেট
+                              Duplicate
                             </span>
                           ) : (
                             <span className="badge bg-success-subtle text-success border border-success-subtle rounded-pill py-0.5 px-2" style={{ fontSize: "0.68rem" }}>
-                              সঠিক
+                              OK
                             </span>
                           )}
                         </td>
@@ -320,7 +361,7 @@ const ImportModal = ({
             onClick={onClose}
             disabled={importing}
           >
-            বাতিল
+            Cancel
           </button>
           <button
             className="btn btn-sm btn-primary rounded-pill px-4"
@@ -330,12 +371,12 @@ const ImportModal = ({
             {importing ? (
               <>
                 <span className="spinner-border spinner-border-sm me-2" />
-                প্রসেস হচ্ছে...
+                Processing...
               </>
             ) : (
               <>
                 <i className="fas fa-upload me-1" />
-                ইম্পোর্ট শুরু করুন
+                Start Import
               </>
             )}
           </button>

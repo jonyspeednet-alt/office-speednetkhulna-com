@@ -157,14 +157,14 @@ const TasksEngineer = () => {
   const applyAll = async (resellerId) => {
     const techNote = (notes[resellerId] || '').trim();
     if (!techNote) {
-      notify.error('টেকনিক্যাল নোট লিখুন।');
+      notify.error('Please write a technical note.');
       return;
     }
 
     const list = tasks.filter((t) => Number(t.reseller_id) === Number(resellerId));
     if (!list.length) return;
 
-    if (!(await confirmAction({ title: 'টাস্কগুলো Apply করবেন?', text: 'আপনি কি নিশ্চিত যে এই রিসেলার-এর সব টাস্ক সম্পন্ন হয়েছে?' }))) return;
+    if (!(await confirmAction({ title: 'Apply these tasks?', text: 'Are you sure all tasks for this reseller are complete?' }))) return;
 
     setBusy(`all-${resellerId}`);
     try {
@@ -172,9 +172,9 @@ const TasksEngineer = () => {
         await applyBandwidthRequest(t.id, { note: techNote });
       }
       await load();
-      notify.success('টাস্কগুলো সফলভাবে Apply করা হয়েছে');
+      notify.success('Tasks applied successfully');
     } catch (e) {
-      const msg = e?.response?.data?.message || e.message || 'কাজটি সম্পন্ন করা সম্ভব হয়নি';
+      const msg = e?.response?.data?.message || e.message || 'Could not complete the work';
       notify.error(msg);
     } finally {
       setBusy('');
@@ -185,10 +185,10 @@ const TasksEngineer = () => {
     <div className="container-fluid py-4 reseller-page" style={{ backgroundColor: '#f4f7fe', minHeight: '100vh' }}>
       <div className="d-flex justify-content-between align-items-center mb-4">
         <div>
-          <h2 className="fw-bold m-0"><i className="fas fa-tools text-primary me-2" />ইঞ্জিনিয়ারিং টাস্ক লিস্ট</h2>
-          <p className="text-muted mt-1 mb-0">ম্যানেজমেন্ট থেকে অনুমোদিত কাজগুলো এখানে সম্পন্ন করুন</p>
+          <h2 className="fw-bold m-0"><i className="fas fa-tools text-primary me-2" />Engineering Task List</h2>
+          <p className="text-muted mt-1 mb-0">Complete management-approved work here</p>
         </div>
-        <Link to="/dashboard" className="btn btn-outline-primary rounded-pill px-4">ড্যাশবোর্ড</Link>
+        <Link to="/dashboard" className="btn btn-outline-primary rounded-pill px-4">Dashboard</Link>
       </div>
 
       <style>{TAB_STYLE}</style>
@@ -216,11 +216,11 @@ const TasksEngineer = () => {
           </div>
         )}
         {loading ? (
-          <div className="col-12"><div className="card border-0 shadow-sm rounded-4 p-4">লোড হচ্ছে...</div></div>
+          <div className="col-12"><div className="card border-0 shadow-sm rounded-4 p-4">Loading...</div></div>
         ) : filteredGroupedTasks.length === 0 ? (
           <div className="col-12 text-center py-5">
             <i className="fas fa-check-circle fa-4x text-success opacity-25 mb-3" />
-            <h4 className="text-muted">এই বিভাগে কোনো পেন্ডিং টাস্ক নেই।</h4>
+            <h4 className="text-muted">No pending tasks in this section.</h4>
           </div>
         ) : (
           filteredGroupedTasks.map(([rid, group]) => (
@@ -236,9 +236,9 @@ const TasksEngineer = () => {
                   <table className="table table-sm table-bordered align-middle mb-0">
                     <thead className="table-light">
                       <tr>
-                        <th>টাইপ</th>
-                        <th>অ্যাকশন</th>
-                        <th>পরিমাণ</th>
+                        <th>Type</th>
+                        <th>Action</th>
+                        <th>Quantity</th>
                         <th>Effective Date</th>
                       </tr>
                     </thead>
@@ -270,11 +270,11 @@ const TasksEngineer = () => {
                 </div>
 
                 <div className="mb-3">
-                  <label className="form-label small fw-bold">টেকনিক্যাল নোট (সকল টাস্কের জন্য)</label>
+                  <label className="form-label small fw-bold">Technical Note (for all tasks)</label>
                   <textarea
                     className="form-control form-control-sm"
                     rows={2}
-                    placeholder="যেমন: VLAN কনফিগারেশন আপডেট করা হয়েছে..."
+                    placeholder="e.g. VLAN configuration has been updated..."
                     value={notes[rid] || ''}
                     onChange={(e) => setNotes((p) => ({ ...p, [rid]: e.target.value }))}
                     required
@@ -287,7 +287,7 @@ const TasksEngineer = () => {
                   disabled={busy === `all-${rid}`}
                   onClick={() => applyAll(rid)}
                 >
-                  {busy === `all-${rid}` ? 'প্রসেসিং...' : <>Complete All Tasks <i className="fas fa-check-double ms-1" /></>}
+                  {busy === `all-${rid}` ? 'Processing...' : <>Complete All Tasks <i className="fas fa-check-double ms-1" /></>}
                 </button>
               </div>
             </div>
@@ -297,15 +297,15 @@ const TasksEngineer = () => {
 
       <div className="card border-0 shadow-sm rounded-4 mt-4">
         <div className="card-header bg-white border-0 py-3 d-flex align-items-center justify-content-between">
-          <h5 className="fw-bold m-0"><i className="fas fa-list text-primary me-2" />রিসেলার ব্যান্ডউইথ স্ট্যাটাস <span className="badge bg-primary bg-opacity-10 text-primary ms-2">{PARTNER_TABS[activeTab].label}</span></h5>
-          <small className="text-muted">মোট {filteredResellers.length} টি</small>
+          <h5 className="fw-bold m-0"><i className="fas fa-list text-primary me-2" />Reseller Bandwidth Status <span className="badge bg-primary bg-opacity-10 text-primary ms-2">{PARTNER_TABS[activeTab].label}</span></h5>
+          <small className="text-muted">Total: {filteredResellers.length}</small>
         </div>
         <div className="table-responsive">
           <table className="table align-middle mb-0">
             <thead>
               <tr>
-                <th className="text-uppercase small text-muted">রিসেলার</th>
-                <th className="text-uppercase small text-muted">কন্টাক্ট</th>
+                <th className="text-uppercase small text-muted">Reseller</th>
+                <th className="text-uppercase small text-muted">Contact</th>
                 {activeTab === 'distribution_partner' ? (
                   <>
                     <th className="text-uppercase small text-muted">IIG</th>
@@ -321,8 +321,8 @@ const TasksEngineer = () => {
                 ) : (
                   <th className="text-uppercase small text-muted">Type</th>
                 )}
-                <th className="text-uppercase small text-muted">লোকেশন</th>
-                <th className="text-uppercase small text-muted">অ্যাকশন</th>
+                <th className="text-uppercase small text-muted">Location</th>
+                <th className="text-uppercase small text-muted">Action</th>
               </tr>
             </thead>
             <tbody>
@@ -352,7 +352,7 @@ const TasksEngineer = () => {
                   )}
                   <td><small className="text-muted"><i className="fas fa-map-marker-alt me-1" /> {res.pop_location || '-'}</small></td>
                   <td>
-                    <Link to={`/reseller-profile/${res.id}`} className="btn btn-sm rounded-pill px-3" style={{ background: '#eef2ff', color: '#4318ff' }} title="প্রোফাইল দেখুন">
+                    <Link to={`/reseller-profile/${res.id}`} className="btn btn-sm rounded-pill px-3" style={{ background: '#eef2ff', color: '#4318ff' }} title="View profile">
                       <i className="fas fa-eye" />
                     </Link>
                   </td>

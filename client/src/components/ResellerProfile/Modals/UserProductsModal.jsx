@@ -57,17 +57,17 @@ const UserProductsModal = ({
 
   return (
     <ModalWrap
-      title={`প্রোডাক্ট — ${user?.user_name || ""} (${month})`}
+      title={`Products — ${user?.user_name || ""} (${month})`}
       onClose={onClose}
     >
       <form onSubmit={handleSubmit} className="d-flex flex-column" style={{ maxHeight: "80vh" }}>
         <section className="alert alert-info py-2 small mb-2">
-          মোট প্রোডাক্ট চার্জ: <strong>{money(lineTotal)}</strong> — এই টাকা
-          পার্টনারের মাসিক কমিশন থেকে কাটা হবে।
+          Total Product Charge: <strong>{money(lineTotal)}</strong> — this amount
+          will be deducted from the partner's monthly commission.
         </section>
         {!hasCatalog ? (
           <section className="alert alert-warning py-2 small mb-0">
-            কোনো প্রোডাক্ট ক্যাটালগ নেই। প্রথমে প্রোডাক্ট ট্যাবে Excel ইম্পোর্ট করুন।
+            No product catalog. First import Excel from the Products tab.
           </section>
         ) : (
           <>
@@ -75,7 +75,7 @@ const UserProductsModal = ({
               <input
                 type="search"
                 className="form-control form-control-sm"
-                placeholder="প্রোডাক্ট খুঁজুন..."
+                placeholder="Search products..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -84,17 +84,17 @@ const UserProductsModal = ({
               <table className="table table-sm align-middle mb-0">
                 <thead className="table-light" style={{ position: "sticky", top: 0, zIndex: 1 }}>
                   <tr>
-                    <th>প্রোডাক্ট</th>
-                    <th>দাম</th>
-                    <th style={{ width: 100 }}>পরিমাণ</th>
-                    <th>মোট</th>
+                    <th>Product</th>
+                    <th>Price</th>
+                    <th style={{ width: 100 }}>Qty</th>
+                    <th>Total</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredCatalog.length === 0 ? (
                     <tr>
                       <td colSpan="4" className="text-center text-muted py-3">
-                        {isFiltered ? "কোনো প্রোডাক্ট মেলেনি" : "কোনো প্রোডাক্ট নেই"}
+                        {isFiltered ? "No matching products" : "No products"}
                       </td>
                     </tr>
                   ) : (
@@ -136,7 +136,7 @@ const UserProductsModal = ({
         )}
         <section className="d-flex align-items-center justify-content-between mt-3 pt-3 border-top bg-white py-2">
           <span className="fw-bold">
-            সর্বমোট: <span className="text-primary">{money(lineTotal)}</span>
+            Total: <span className="text-primary">{money(lineTotal)}</span>
           </span>
           <section>
             <button
@@ -144,14 +144,14 @@ const UserProductsModal = ({
               className="btn btn-light border rounded-pill me-2"
               onClick={onClose}
             >
-              বাতিল
+              Cancel
             </button>
             <button
               type="submit"
               className="btn btn-primary rounded-pill px-4"
               disabled={saving || !hasCatalog}
             >
-              {saving ? "সেভ হচ্ছে..." : "সেভ করুন"}
+              {saving ? "Saving..." : "Save"}
             </button>
           </section>
         </section>

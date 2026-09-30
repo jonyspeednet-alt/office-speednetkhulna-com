@@ -21,10 +21,14 @@ const Layout = () => {
   const [sidebarKey, setSidebarKey] = useState(getSidebarIdentity);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try {
-      return localStorage.getItem('sidebarCollapsed') === 'true';
+      const stored = localStorage.getItem('sidebarCollapsed');
+      if (stored === 'true') return true;
+      if (stored === 'false') return false;
+      if (typeof window !== 'undefined' && window.innerWidth < 1100) return true;
     } catch {
       return false;
     }
+    return false;
   });
 
   useEffect(() => {

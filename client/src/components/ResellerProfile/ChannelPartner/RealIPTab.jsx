@@ -23,7 +23,7 @@ const RealIPTab = ({ reseller, can }) => {
                     <i className="fas fa-network-wired text-white" />
                 </div>
                 <div>
-                    <h6 className="fw-bold m-0">Real IP প্রোফাইল বিস্তারিত</h6>
+                    <h6 className="fw-bold m-0">Real IP Profile Details</h6>
                     <span className="text-muted small">Real IP configuration and billing info</span>
                 </div>
             </div>
@@ -31,7 +31,7 @@ const RealIPTab = ({ reseller, can }) => {
             {realIpCount === 0 ? (
                 <div className="text-center text-muted py-5">
                     <i className="fas fa-network-wired d-block mb-2" style={{ fontSize: '2rem', opacity: 0.3 }} />
-                    <p className="mb-0">কোনো Real IP কনফিগার করা হয়নি</p>
+                    <p className="mb-0">No Real IP configured</p>
                 </div>
             ) : (
                 <>
@@ -40,7 +40,7 @@ const RealIPTab = ({ reseller, can }) => {
                         <div className="col-4">
                             <div className="card border-0 shadow-sm text-center p-2 rounded-3" style={{ background: 'linear-gradient(135deg, #eef2ff 0%, #e0e7ff 100%)' }}>
                                 <div className="text-muted small">Quantity</div>
-                                <div className="fw-bold text-primary fs-5">{realIpCount.toLocaleString('bn-BD')}</div>
+                                <div className="fw-bold text-primary fs-5">{realIpCount.toLocaleString('en-US')}</div>
                             </div>
                         </div>
                         <div className="col-4">
@@ -60,9 +60,9 @@ const RealIPTab = ({ reseller, can }) => {
                     {/* Detail table */}
                     <div className="card border-0 bg-light rounded-3 p-3">
                         <div className="rp-details-grid rp-details-2col">
-                            <DetailRow label="Real IP Quantity">{realIpCount.toLocaleString('bn-BD')}</DetailRow>
-                            <DetailRow label="Unit Price (মাসিক)">{can.can_view_financials ? money(realIpPrice) : '-'}</DetailRow>
-                            <DetailRow label="মাসিক মোট">{can.can_view_financials ? money(realIpMonthly) : '-'}</DetailRow>
+                            <DetailRow label="Real IP Quantity">{realIpCount.toLocaleString('en-US')}</DetailRow>
+                            <DetailRow label="Unit Price (Monthly)">{can.can_view_financials ? money(realIpPrice) : '-'}</DetailRow>
+                            <DetailRow label="Monthly Total">{can.can_view_financials ? money(realIpMonthly) : '-'}</DetailRow>
                         </div>
                     </div>
                 </>

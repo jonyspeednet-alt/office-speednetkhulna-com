@@ -15,10 +15,10 @@ const PaymentModal = ({
     onClose
 }) => {
     return (
-        <ModalWrap title="পেমেন্ট যোগ করুন" onClose={onClose}>
+        <ModalWrap title="Add Payment" onClose={onClose}>
             <form className="row g-3" onSubmit={onSubmit}>
                 <div className="col-md-4">
-                    <label className="form-label fw-bold">পরিমাণ (Tk)</label>
+                    <label className="form-label fw-bold">Amount (Tk)</label>
                     <input
                         type="number"
                         step="0.01"
@@ -30,7 +30,7 @@ const PaymentModal = ({
                     />
                 </div>
                 <div className="col-md-4">
-                    <label className="form-label fw-bold">তারিখ</label>
+                    <label className="form-label fw-bold">Date</label>
                     <input
                         type="date"
                         className="form-control"
@@ -40,7 +40,7 @@ const PaymentModal = ({
                     />
                 </div>
                 <div className="col-md-4">
-                    <label className="form-label fw-bold">পেমেন্ট মেথড</label>
+                    <label className="form-label fw-bold">Payment Method</label>
                     <select className="form-select" value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>
                         <option>Cash</option>
                         <option>Bank</option>
@@ -51,7 +51,7 @@ const PaymentModal = ({
                     </select>
                 </div>
                 <div className="col-12">
-                    <label className="form-label fw-bold">নোট</label>
+                    <label className="form-label fw-bold">Note</label>
                     <textarea
                         className="form-control"
                         rows="2"
@@ -60,8 +60,8 @@ const PaymentModal = ({
                     />
                 </div>
                 <div className="col-12 text-end">
-                    <button type="button" className="btn btn-light rounded-pill me-2" onClick={onClose} disabled={saving}>বন্ধ করুন</button>
-                    <button className="btn btn-warning fw-bold rounded-pill px-4" disabled={saving}>{saving ? "সংরক্ষণ হচ্ছে..." : "পেমেন্ট নিশ্চিত করুন"}</button>
+                    <button type="button" className="btn btn-light rounded-pill me-2" onClick={onClose} disabled={saving}>Close</button>
+                    <button className="btn btn-warning fw-bold rounded-pill px-4" disabled={saving}>{saving ? "Saving..." : "Confirm Payment"}</button>
                 </div>
             </form>
         </ModalWrap>

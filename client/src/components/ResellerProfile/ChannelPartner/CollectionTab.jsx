@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { money } from "../../../utils/formatters";
 
 const CollectionTab = ({
@@ -9,7 +9,18 @@ const CollectionTab = ({
   onRecordPayment,
   onBulkFullPaid,
   onImportClick,
+  onMaximSync,
+  maximSyncing,
+  maximStatus,
+  maximSuffix,
+  onSaveMaximSuffix,
 }) => {
+  const [editingSuffix, setEditingSuffix] = useState(false);
+  const [suffixDraft, setSuffixDraft] = useState(maximSuffix || "");
+  const lastLog = maximStatus?.log || null;
+  const lastSyncText = lastLog
+    ? `${lastLog.status === "completed" ? "Success" : lastLog.status} · ${lastLog.rows_payments || 0} payments / ${lastLog.rows_customers || 0} customers`
+    : "Not synced yet";
   const getPending = (p) =>
     Number(p.deferred_amount ?? Math.max(0, Number(p.amount_due || 0) - Number(p.amount_paid || 0)));
   const totalCollection = cpUserPayments.reduce(
@@ -38,10 +49,10 @@ const CollectionTab = ({
                 <div className="rp-gradient-icon">
                   <i className="fas fa-users" />
                 </div>
-                <span className="small opacity-75">মোট ইউজার</span>
+                <span className="small opacity-75">Total Users</span>
               </div>
-              <h4 className="fw-bold mb-0">{cpUserPayments.length} জন</h4>
-              <div className="small opacity-75 mt-1">সক্রিয় ইউজার</div>
+              <h4 className="fw-bold mb-0">{cpUserPayments.length} users</h4>
+              <div className="small opacity-75 mt-1">Active users</div>
             </div>
           </div>
         </div>
@@ -54,7 +65,7 @@ const CollectionTab = ({
                 <div className="rp-gradient-icon">
                   <i className="fas fa-money-bill-wave" />
                 </div>
-                <span className="small opacity-75">মোট কালেকশন</span>
+                <span className="small opacity-75">Total Collection</span>
               </div>
               <h4 className="fw-bold mb-0">{money(totalCollection)}</h4>
               <div
@@ -80,11 +91,11 @@ const CollectionTab = ({
                 <div className="rp-gradient-icon">
                   <i className="fas fa-hand-holding-usd" />
                 </div>
-                <span className="small opacity-75">বকেয়া বিল</span>
+                <span className="small opacity-75">Due Bills</span>
               </div>
               <h4 className="fw-bold mb-0">{money(totalPending)}</h4>
               <div className="small opacity-75 mt-1">
-                {pendingUsers} জনের বাকি আছে{partialUsers > 0 ? ` (${partialUsers} আংশিক)` : ''}
+                {pendingUsers} pending{partialUsers > 0 ? ` (${partialUsers} partial)` : ''}
               </div>
             </div>
           </div>
@@ -98,17 +109,73 @@ const CollectionTab = ({
                 <div className="rp-gradient-icon">
                   <i className="fas fa-chart-line" />
                 </div>
-                <span className="small opacity-75">কালেকশন হার</span>
+                <span className="small opacity-75">Collection Rate</span>
               </div>
               <h4 className="fw-bold mb-0">{collectionRate}%</h4>
-              <div className="small opacity-75 mt-1">পারফরম্যান্স</div>
+              <div className="small opacity-75 mt-1">Performance</div>
             </div>
           </div>
         </div>
       </div>
 
+      <div className="d-flex align-items-center gap-2 mb-2 small">
+        <span className="text-muted">Maxim suffix:</span>
+        {editingSuffix ? (
+          <>
+            <input
+              type="text"
+              className="form-control form-control-sm"
+              style={{ maxWidth: 220 }}
+              placeholder="@speednetmasum"
+              value={suffixDraft}
+              onChange={(e) => setSuffixDraft(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn btn-sm btn-success"
+              onClick={async () => {
+                await onSaveMaximSuffix(suffixDraft.trim());
+                setEditingSuffix(false);
+              }}
+            >
+              Save
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-secondary"
+              onClick={() => { setEditingSuffix(false); setSuffixDraft(maximSuffix || ""); }}
+            >
+              Cancel
+            </button>
+          </>
+        ) : (
+          <>
+            <span className="badge bg-light text-dark border">{maximSuffix || "Not set"}</span>
+            <button
+              type="button"
+              className="btn btn-sm btn-link p-0"
+              onClick={() => { setSuffixDraft(maximSuffix || ""); setEditingSuffix(true); }}
+            >
+              {maximSuffix ? "Change" : "Set"}
+            </button>
+          </>
+        )}
+      </div>
+
       <div className="rp-toolbar mb-3">
         <div className="rp-toolbar-actions flex-grow-1 justify-content-md-end justify-content-start">
+          <button
+            className="btn btn-sm btn-outline-dark rounded-pill px-3 shadow-sm"
+            onClick={() => onMaximSync && onMaximSync()}
+            disabled={!!maximSyncing}
+            title="Fetch this month's payments + customer snapshot from Maxim"
+          >
+            <i className={`fas ${maximSyncing ? "fa-spinner fa-spin" : "fa-cloud-download-alt"} me-1`} />
+            {maximSyncing ? "Syncing…" : "Maxim Sync"}
+          </button>
+          <span className="badge bg-light text-dark border align-self-center" title="Last Maxim sync">
+            <i className="fas fa-history me-1" />{lastSyncText}
+          </span>
           <button
             className="btn btn-sm btn-outline-success rounded-pill px-3 shadow-sm"
             onClick={() =>
@@ -129,14 +196,14 @@ const CollectionTab = ({
             className="btn btn-sm btn-primary rounded-pill px-3 shadow-sm"
             onClick={onInitPayments}
           >
-            <i className="fas fa-sync me-1" /> ইনিশিয়ালাইজ
+            <i className="fas fa-sync me-1" /> Initialize
           </button>
         </div>
       </div>
 
       <div className="rp-mobile-list d-md-none mb-3">
         {cpUserPayments.length === 0 ? (
-          <div className="text-center text-muted py-4 small"><i className="fas fa-inbox d-block mb-2" style={{ fontSize: '1.5rem' }} />ইনিশিয়ালাইজ করুন বা Excel ইম্পোর্ট করুন</div>
+          <div className="text-center text-muted py-4 small"><i className="fas fa-inbox d-block mb-2" style={{ fontSize: '1.5rem' }} />Initialize or import Excel</div>
         ) : (
           cpUserPayments.map((p) => {
             const pending = getPending(p);
@@ -152,8 +219,8 @@ const CollectionTab = ({
                   </span>
                 </div>
                 <div className="rp-kv mt-2">
-                  <div><span className="label">বিল</span><br />{money(p.amount_due)}</div>
-                  <div><span className="label">বাকি</span><br /><span className={pending > 0 ? 'text-danger fw-bold' : 'text-success'}>{money(pending)}</span></div>
+                  <div><span className="label">Bill</span><br />{money(p.amount_due)}</div>
+                  <div><span className="label">Due</span><br /><span className={pending > 0 ? 'text-danger fw-bold' : 'text-success'}>{money(pending)}</span></div>
                 </div>
                 <div className="d-flex gap-2 align-items-center mt-2">
                   <input
@@ -184,13 +251,13 @@ const CollectionTab = ({
         <table className="table table-hover align-middle mb-0 table-sm">
           <thead className="table-light">
             <tr>
-              <th>ইউজার</th>
-              <th>আইডি</th>
-              <th>প্যাকেজ</th>
-              <th>মোট বিল</th>
+              <th>User</th>
+              <th>ID</th>
+              <th>Package</th>
+              <th>Total Bill</th>
               <th>Receive Amount</th>
               <th>Not Paid</th>
-              <th>স্ট্যাটাস</th>
+              <th>Status</th>
               <th></th>
             </tr>
           </thead>
@@ -199,8 +266,7 @@ const CollectionTab = ({
               <tr>
                 <td colSpan="8" className="text-center text-muted py-4">
                   <i className="fas fa-inbox d-block mb-1" />
-                  এই মাসের জন্য কোনো রেকর্ড নেই। &quot;ইনিশিয়ালাইজ&quot; বাটনে
-                  ক্লিক করুন।
+                  No records for this month. Click &quot;Initialize&quot;.
                 </td>
               </tr>
             ) : (
@@ -270,7 +336,7 @@ const CollectionTab = ({
         <div className="mt-3 text-center text-md-end">
           <button type="button" className="btn btn-sm btn-success w-100 w-md-auto" onClick={onBulkFullPaid}>
             <i className="fas fa-check-double me-1" />
-            সবাই Full Paid
+            Mark All Full Paid
           </button>
         </div>
       )}

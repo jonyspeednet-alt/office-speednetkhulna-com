@@ -94,9 +94,19 @@ const saveRole = async (req, res) => {
 const deleteRole = async (req, res) => {
   const { id } = req.params;
   try {
-    // Check if role is assigned to any user
+    // Check if role is assigned to any user (via role_id)
     const userCheck = await pool.query('SELECT 1 FROM users WHERE role_id = $1 LIMIT 1', [id]);
     if (userCheck.rowCount > 0) {
+      return res.status(400).json({ message: 'Cannot delete role assigned to users' });
+    }
+    // Also block when legacy text-only users (role_id IS NULL) still carry
+    // this role's name — otherwise the semantic link is orphaned silently.
+    const legacyCheck = await pool.query(
+      `SELECT 1 FROM users u WHERE u.role_id IS NULL
+       AND LOWER(TRIM(u.role)) = LOWER(TRIM((SELECT name FROM roles WHERE id = $1))) LIMIT 1`,
+      [id]
+    );
+    if (legacyCheck.rowCount > 0) {
       return res.status(400).json({ message: 'Cannot delete role assigned to users' });
     }
     
@@ -113,6 +123,9 @@ const deleteRole = async (req, res) => {
 
 // Assign role to user
 // FIX: Added rowCount check + input validation
+// Sync fix: users.role TEXT is kept in sync with roles.name so the
+// Employees list / Edit form (which read the text column) never disagree
+// with Manage Permissions (which reads role_id).
 const assignRoleToUser = async (req, res) => {
   const { user_id, role_id } = req.body;
 
@@ -121,24 +134,31 @@ const assignRoleToUser = async (req, res) => {
   }
 
   try {
+    let roleName = null;
     if (role_id) {
-      const roleCheck = await pool.query('SELECT 1 FROM roles WHERE id = $1', [role_id]);
+      const roleCheck = await pool.query('SELECT id, name FROM roles WHERE id = $1', [role_id]);
       if (roleCheck.rowCount === 0) {
         return res.status(404).json({ message: 'Role not found' });
       }
+      roleName = roleCheck.rows[0].name;
     }
 
-    const result = await pool.query(
-      'UPDATE users SET role_id = $1 WHERE id = $2',
-      [role_id || null, user_id]
-    );
+    const result = roleName
+      ? await pool.query(
+        'UPDATE users SET role_id = $1, role = $2 WHERE id = $3',
+        [role_id, roleName, user_id]
+      )
+      : await pool.query(
+        'UPDATE users SET role_id = NULL, role = $1 WHERE id = $2',
+        ['Staff', user_id]
+      );
 
     // FIX: If user not found, return 404 instead of silent success
     if (result.rowCount === 0) {
       return res.status(404).json({ message: 'User not found' });
     }
 
-    res.json({ message: 'Role assigned successfully' });
+    res.json({ message: 'Role assigned successfully', role: roleName || 'Staff', role_id: role_id || null });
   } catch (error) {
     console.error('Assign Role Error:', error);
     res.status(500).json({ message: 'Database Error' });

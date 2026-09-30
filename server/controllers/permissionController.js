@@ -4,8 +4,14 @@ const { resolvePermission, LEGACY_TO_CANONICAL } = require('../utilities/permiss
 const toTitle = (value) =>
   String(value || '')
     .replace(/^p_/, '')
+    .replace(/\./g, ' ')
     .replace(/_/g, ' ')
     .replace(/\b\w/g, (ch) => ch.toUpperCase());
+
+const isPermissionKey = (key) => {
+  const s = String(key || '');
+  return s.startsWith('p_') || s.includes('.');
+};
 
 /**
  * Update User Permission
@@ -25,8 +31,8 @@ const updatePermission = async (req, res) => {
     }
 
     // 2. Dynamic Validation
-    // Check if key starts with 'p_' and contains only alphanumeric/underscores
-    if (typeof column === 'string' && column.startsWith('p_') && /^[a-zA-Z0-9_]+$/.test(column)) {
+    // Accept legacy keys (p_*) and canonical dotted keys (e.g. assets.view).
+    if (typeof column === 'string' && /^[a-zA-Z0-9_.]+$/.test(column) && (column.startsWith('p_') || column.includes('.'))) {
 
       if (parseInt(value) === 1) {
         // Grant Permission (Insert)
@@ -87,7 +93,7 @@ const getManagePermissionsData = async (req, res) => {
     const menuPermQuery = `
       SELECT permission_column, MAX(menu_name) AS menu_name
       FROM sidebar_menus
-      WHERE permission_column LIKE 'p_%'
+      WHERE permission_column IS NOT NULL AND permission_column <> ''
       GROUP BY permission_column
     `;
     const menuPermResult = await pool.query(menuPermQuery);
@@ -102,7 +108,7 @@ const getManagePermissionsData = async (req, res) => {
     const overrideKeysQuery = `
       SELECT DISTINCT permission_key
       FROM user_permissions
-      WHERE permission_key LIKE 'p_%'
+      WHERE permission_key IS NOT NULL AND permission_key <> ''
     `;
     const overrideKeysResult = await pool.query(overrideKeysQuery);
 
@@ -110,7 +116,13 @@ const getManagePermissionsData = async (req, res) => {
 
     // Registry-defined legacy permission keys (source-of-truth for app checks).
     Object.keys(LEGACY_TO_CANONICAL || {}).forEach((key) => {
-      if (String(key).startsWith('p_')) {
+      if (isPermissionKey(key)) {
+        permissionMap.set(key, toTitle(key));
+      }
+    });
+    // Registry-defined canonical keys (e.g. assets.view) so they show in the UI.
+    Object.values(LEGACY_TO_CANONICAL || {}).forEach((key) => {
+      if (isPermissionKey(key) && !permissionMap.has(key)) {
         permissionMap.set(key, toTitle(key));
       }
     });
@@ -125,7 +137,7 @@ const getManagePermissionsData = async (req, res) => {
     rolePermsResult.rows.forEach((row) => {
       const perms = row?.permissions && typeof row.permissions === 'object' ? row.permissions : {};
       Object.keys(perms).forEach((key) => {
-        if (String(key).startsWith('p_')) {
+        if (isPermissionKey(key)) {
           if (!permissionMap.has(key)) permissionMap.set(key, toTitle(key));
         }
       });
@@ -134,7 +146,7 @@ const getManagePermissionsData = async (req, res) => {
     // User override keys.
     overrideKeysResult.rows.forEach((row) => {
       const key = row?.permission_key;
-      if (key && String(key).startsWith('p_') && !permissionMap.has(key)) {
+      if (key && isPermissionKey(key) && !permissionMap.has(key)) {
         permissionMap.set(key, toTitle(key));
       }
     });
@@ -143,9 +155,9 @@ const getManagePermissionsData = async (req, res) => {
       .map(([permission_column, menu_name]) => ({ permission_column, menu_name }))
       .sort((a, b) => a.permission_column.localeCompare(b.permission_column));
 
-    // 3. Fetch Users (Include role_id)
+    // 3. Fetch Users (Include role_id; phone/email for search)
     const userQuery = `
-      SELECT id, employee_id, full_name, role, role_id 
+      SELECT id, employee_id, full_name, role, role_id, phone, email
       FROM users 
       WHERE role NOT ILIKE 'super admin' AND id != $1
       ORDER BY full_name ASC

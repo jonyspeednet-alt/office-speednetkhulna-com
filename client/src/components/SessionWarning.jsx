@@ -87,7 +87,7 @@ const SessionWarning = () => {
           animation: 'fadeIn 0.3s ease',
         }}
       >
-        ✅ Session সফলভাবে নবায়ন হয়েছে!
+        ✅ Session renewed successfully!
       </div>
     );
   }
@@ -114,11 +114,11 @@ const SessionWarning = () => {
         <span style={{ fontSize: '1.5rem' }}>⏰</span>
         <div>
           <div style={{ fontWeight: 700, color: '#343a40', fontSize: '0.95rem', marginBottom: '0.25rem' }}>
-            Session শেষ হতে চলেছে
+            Session Expiring Soon
           </div>
           <div style={{ color: '#6c757d', fontSize: '0.82rem' }}>
-            আপনার session আর প্রায় <strong style={{ color: '#fd7e14' }}>{minutesLeft} মিনিট</strong> বাকি।
-            Session বাড়িয়ে নিন, না হলে logout হয়ে যাবেন।
+            Your session has about <strong style={{ color: '#fd7e14' }}>{minutesLeft} minutes</strong> left.
+            Extend your session, otherwise you will be logged out.
           </div>
         </div>
       </div>
@@ -139,7 +139,7 @@ const SessionWarning = () => {
             opacity: renewing ? 0.7 : 1,
           }}
         >
-          {renewing ? '⏳ নবায়ন হচ্ছে...' : '🔄 Session বাড়ান'}
+          {renewing ? '⏳ Renewing...' : '🔄 Extend Session'}
         </button>
         <button
           onClick={handleLogout}
