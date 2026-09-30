@@ -603,3 +603,44 @@ async function runMaximSync({ resellerId, suffix, monthYm, source = "manual", lo
 }
 
 module.exports = { runMaximSync, MaximExpiredError };
+
+// ─── CLI (one-off verify runs) ────────────────────────────────────
+// Usage:
+//   node server/utilities/maximSync.js --resellerId 29 --suffix @speednetmasum --monthYm 2026-09 [--source verify]
+// Always closes the DB pool and exits (0 = ok, 1 = failed, 2 = bad args),
+// so a finished run can never orphan on the pg keepalive timer.
+// Do NOT use bare `node -e "...runMaximSync..."` anymore.
+if (require.main === module) {
+  (async () => {
+    const get = (name) => {
+      const i = process.argv.indexOf(`--${name}`);
+      return i >= 0 ? process.argv[i + 1] : undefined;
+    };
+    const resellerId = Number(get("resellerId"));
+    const suffix = get("suffix");
+    const monthYm = get("monthYm");
+    const source = get("source") || "cli";
+    if (!Number.isFinite(resellerId) || !suffix || !monthYm) {
+      console.error(
+        "Usage: node server/utilities/maximSync.js --resellerId <id> --suffix <@suffix> --monthYm <YYYY-MM> [--source verify]",
+      );
+      process.exit(2);
+    }
+    let code = 0;
+    try {
+      require("./envLoader").loadEnv();
+      const r = await runMaximSync({ resellerId, suffix, monthYm, source });
+      console.log("RESULT:", JSON.stringify(r));
+    } catch (e) {
+      console.error("FAILED:", (e && e.message) || e);
+      code = 1;
+    } finally {
+      try {
+        await pool.end();
+      } catch (_) {
+        // pool already closed / never connected — exit anyway
+      }
+      process.exit(code);
+    }
+  })();
+}
