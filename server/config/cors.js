@@ -11,11 +11,18 @@ const isSaneOrigin = (v) => {
         const u = new URL(s);
         if (!['http:', 'https:'].includes(u.protocol)) return false;
         if (u.username || u.password) return false;
-        if (u.hostname !== 'localhost' && u.hostname !== '127.0.0.1' && !u.hostname.endsWith('.speednetkhulna.com')) {
+        const h = u.hostname;
+        const isLocal = h === 'localhost' || h === '127.0.0.1' || h === '::1';
+        const isFirstParty = h.endsWith('.speednetkhulna.com');
+        // IP literals (v4/v6): the portal is served over bare-IP HTTP until
+        // the TLS cutover, so IPs must stay allowed. DNS names outside our
+        // domain stay rejected (phishing-origin protection).
+        const isIp = /^(\d{1,3}\.){3}\d{1,3}$/.test(h) || h.includes(':');
+        if (!isLocal && !isFirstParty && !isIp) {
             console.error(`[CORS] rejecting non-first-party origin from env: ${s}`);
             return false;
         }
-        if (process.env.NODE_ENV === 'production' && u.protocol !== 'https:' && u.hostname !== 'localhost' && u.hostname !== '127.0.0.1') {
+        if (process.env.NODE_ENV === 'production' && u.protocol !== 'https:' && !isLocal && !isIp) {
             console.error(`[CORS] rejecting non-https origin in production: ${s}`);
             return false;
         }
