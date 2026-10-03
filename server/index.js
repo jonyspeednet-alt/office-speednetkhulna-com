@@ -93,6 +93,8 @@ if (String(PORT) === '5000' || String(PORT) === '5002') {
 
   const { startAuditLogCleanupCron } = require('./cron/auditLogCleanupCron');
   startAuditLogCleanupCron();
+  const { startErrorLogCleanupCron } = require('./cron/errorLogCleanupCron');
+  startErrorLogCleanupCron();
   const { startMikrotikSupportSyncCron } = require('./cron/mikrotikSupportSyncCron');
   startMikrotikSupportSyncCron();
   const { startMaximSyncCron } = require('./cron/maximSyncCron');
@@ -224,13 +226,14 @@ app.use((req, res, next) => {
 });
 
 // ── Unified Error Handlers ────────────────────────────────
-const { fail } = require('./utilities/apiResponse');
+const { fail, serverError } = require('./utilities/apiResponse');
 app.use((req, res) => fail(res, `Not Found: ${req.path}`, 404));
 app.use((err, req, res, next) => {
     console.error('Server Error:', err);
     res.locals.auditError = err.message || 'Unhandled server error';
     logAppError('request', err, { routePath: req.originalUrl, httpMethod: req.method, userId: req.user?.id });
-    fail(res, err.message || 'Internal Server Error', err.status || 500);
+    // Generic in prod — never leak err.message/stack to the client
+    serverError(res, err);
 });
 
 // ── Process Error Handling ─────────────────────────────────

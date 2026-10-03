@@ -45,7 +45,9 @@ const getUserProfile = async (req, res) => {
     }
 
     const user = userResult.rows[0];
+    // Never expose secrets/hashes/session state, even to managers.
     delete user.password; // Security: remove password hash
+    delete user.token_version; // Security: session-invalidaton counter, not profile data
 
     // Mask employee_id if viewer doesn't have permission.
     // Visible (blurred or clear) to: own profile, users with 'users.edit.any' OR 'p_employees' permission.
@@ -54,6 +56,15 @@ const getUserProfile = async (req, res) => {
       resolvePermission(req.user, 'p_employees');
     if (!canSeeId) {
       user.employee_id = null;
+    }
+    // S1/S17 (mirror maskEmployeeRow): never expose NID / addresses of OTHER
+    // users to non-managers — nid_pic filename alone enables /uploads access.
+    const viewerIsManager = resolvePermission(req.user, 'users.manage');
+    if (!isOwnProfile && !viewerIsManager) {
+      user.nid_number = null;
+      user.nid_pic = null;
+      user.present_address = null;
+      user.permanent_address = null;
     }
 
     // 2. Filter Parameters for Leaves
