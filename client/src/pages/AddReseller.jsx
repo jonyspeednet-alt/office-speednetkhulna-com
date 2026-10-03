@@ -400,7 +400,7 @@ const AddReseller = () => {
     setSaving(true);
     setErrorMsg("");
     try {
-      await createReseller({
+      const res = await createReseller({
         ...form,
         name: form.reseller_name,
         reseller_code: form.user_id,
@@ -412,7 +412,9 @@ const AddReseller = () => {
           normalizePartnerType(form.partner_type) || "distribution_partner",
         status: "active",
       });
-      setSavedPartnerName(form.reseller_name);
+      setSavedPartnerName(
+        form.reseller_name + (res?.tempPassword ? ` — TEMP PASSWORD (copy now, shown once): ${res.tempPassword}` : "")
+      );
       setSaved(true);
       handleReset();
       setTimeout(() => { setSaved(false); setSavedPartnerName(""); }, 6000);

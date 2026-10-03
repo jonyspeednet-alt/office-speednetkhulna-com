@@ -102,8 +102,7 @@ async function checkReconciliationModifiable(req, res, next) {
         console.error('Error checking reconciliation modifiable:', error);
         return res.status(500).json({
             success: false,
-            error: 'Internal server error',
-            message: error.message
+            error: 'Internal server error'
         });
     }
 }

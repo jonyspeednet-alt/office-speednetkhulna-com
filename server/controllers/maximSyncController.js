@@ -86,7 +86,7 @@ const syncNow = async (req, res) => {
     res.json({ message: "Maxim sync started", logId, status: "running" });
   } catch (error) {
     console.error("maximSync.syncNow:", error);
-    res.status(500).json({ message: "Failed to start Maxim sync: " + error.message });
+    res.status(500).json({ message: "Failed to start Maxim sync" });
   }
 };
 

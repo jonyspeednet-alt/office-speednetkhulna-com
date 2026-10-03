@@ -25,6 +25,7 @@ const publicReseller = (r) => ({
   status: r.status,
   partner_type: normalizePartnerType(r.partner_type),
   profile_image: r.profile_image || null,
+  must_change_password: r.must_change_password === true || r.must_change_password === 1 || r.must_change_password === '1',
 });
 
 const login = async (req, res) => {
@@ -47,6 +48,7 @@ const login = async (req, res) => {
     const reseller = result.rows[0];
     // Generic message — must not reveal whether the username exists (S7)
     if (!reseller) {
+      res.locals.auditAction = "PARTNER_LOGIN_FAILED_USER_NOT_FOUND";
       return res.status(401).json({ message: "ইউজারনেম বা পাসওয়ার্ড ভুল!" });
     }
 
@@ -77,21 +79,41 @@ const login = async (req, res) => {
     }
 
     if (!isMatch) {
+      res.locals.auditAction = "PARTNER_LOGIN_FAILED_INVALID_PASSWORD";
       return res.status(401).json({ message: "ইউজারনেম বা পাসওয়ার্ড ভুল!" });
     }
 
     if (String(reseller.status || "").toLowerCase() !== "active") {
+      res.locals.auditAction = "PARTNER_LOGIN_FAILED_DEACTIVATED";
       return res
         .status(403)
         .json({ message: "আপনার অ্যাকাউন্টটি বর্তমানে নিষ্ক্রিয় আছে।" });
     }
 
+    // Forced-change: randomly-generated passwords + legacy phone-as-password
+    // rows must be changed on next login (heuristic compare, best-effort).
+    let mustChange = reseller.must_change_password === true
+      || reseller.must_change_password === 1
+      || reseller.must_change_password === '1';
+    if (!mustChange && BCRYPT_RE.test(stored)) {
+      try {
+        for (const guess of [reseller.contact_no, reseller.user_id]) {
+          if (guess && await bcrypt.compare(String(guess).trim(), stored)) { mustChange = true; break; }
+        }
+      } catch (_) {}
+    } else if (!mustChange && stored !== "" && !BCRYPT_RE.test(stored)) {
+      // Legacy plaintext row: guessable until the reseller changes it.
+      mustChange = true;
+    }
+
     const token = signPartnerToken(reseller);
     res.cookie(PARTNER_COOKIE, token, partnerCookieOptions(req));
-    res.json({ message: "Login successful", reseller: publicReseller(reseller) });
+    res.locals.auditAction = "PARTNER_LOGIN_SUCCESS";
+    res.locals.auditUserId = reseller.id;
+    res.json({ message: "Login successful", reseller: { ...publicReseller(reseller), must_change_password: mustChange } });
   } catch (error) {
     console.error("partner login error:", error);
-    res.status(500).json({ message: "Server Error", error: error.message });
+    res.status(500).json({ message: "Server Error. Please try again later." });
   }
 };
 

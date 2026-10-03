@@ -42,14 +42,16 @@ export default function Settings() {
       setPwAlert({ type: 'danger', msg: 'নতুন পাসওয়ার্ড এবং কনফার্ম পাসওয়ার্ড মিলছে না।' });
       return;
     }
-    if (pw.new_password.length < 6) {
-      setPwAlert({ type: 'warning', msg: 'পাসওয়ার্ড অন্তত ৬ অক্ষরের হতে হবে।' });
+    if (pw.new_password.length < 8) {
+      setPwAlert({ type: 'warning', msg: 'পাসওয়ার্ড অন্তত ৮ অক্ষরের হতে হবে।' });
       return;
     }
     setPwBusy(true);
     try {
       const { data } = await api.post('/settings/password', pw);
       setPw({ current_password: '', new_password: '', confirm_password: '' });
+      // Forced-change fulfilled — unlock the rest of the portal.
+      setReseller((r) => (r ? { ...r, must_change_password: false } : r));
       setPwAlert({ type: 'success', msg: data.message });
     } catch (err) {
       setPwAlert({ type: 'danger', msg: err?.response?.data?.message || 'পরিবর্তন ব্যর্থ হয়েছে।' });
@@ -64,6 +66,12 @@ export default function Settings() {
         <h4 className="fw-bold m-0">প্রোফাইল সেটিংস</h4>
         <p className="text-muted small m-0 mt-1">আপনার অ্যাকাউন্টের নিরাপত্তা ও পাসওয়ার্ড পরিবর্তন করুন</p>
       </div>
+
+      {reseller?.must_change_password && (
+        <div className="alert alert-warning shadow-sm fw-bold">
+          নিরাপত্তার জন্য প্রথম লগইনে পাসওয়ার্ড বদলানো বাধ্যতামূলক — নিচে নতুন পাসওয়ার্ড (অন্তত ৮ অক্ষর) দিন।
+        </div>
+      )}
 
       <div className="row">
         <div className="col-lg-6">
@@ -109,11 +117,11 @@ export default function Settings() {
               </div>
               <div className="mb-3">
                 <label className="form-label fw-bold">নতুন পাসওয়ার্ড</label>
-                <input type="password" className="form-control" minLength="6" value={pw.new_password} onChange={(e) => setPw({ ...pw, new_password: e.target.value })} required />
+                <input type="password" className="form-control" minLength="8" value={pw.new_password} onChange={(e) => setPw({ ...pw, new_password: e.target.value })} required />
               </div>
               <div className="mb-4">
                 <label className="form-label fw-bold">নতুন পাসওয়ার্ড নিশ্চিত করুন</label>
-                <input type="password" className="form-control" minLength="6" value={pw.confirm_password} onChange={(e) => setPw({ ...pw, confirm_password: e.target.value })} required />
+                <input type="password" className="form-control" minLength="8" value={pw.confirm_password} onChange={(e) => setPw({ ...pw, confirm_password: e.target.value })} required />
               </div>
               <button type="submit" className="btn btn-primary w-100 py-2 rounded-pill fw-bold" disabled={pwBusy}>
                 {pwBusy ? <span className="spinner-border spinner-border-sm" /> : 'পরিবর্তন নিশ্চিত করুন'}

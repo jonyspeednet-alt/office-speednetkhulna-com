@@ -451,7 +451,7 @@ const getStatus = async () => {
         state: 'worker_error',
         headless: true,
         hasQr: false,
-        error: error.message,
+        error: mapStatusError({ state: 'worker_error', error: error.message }),
         account: null,
         mode: 'worker',
         workerBaseUrl,
@@ -467,7 +467,6 @@ const getStatus = async () => {
     state: latestStatus,
     headless: currentHeadlessMode,
     hasQr: Boolean(latestQr),
-    error: latestError,
     account: latestAccount,
     executablePath: String(process.env.PUPPETEER_EXECUTABLE_PATH || '').trim() || null,
     browserExecutable: resolveBrowserExecutable(),
@@ -475,6 +474,8 @@ const getStatus = async () => {
   };
   return {
     ...localStatus,
+    // Mapped message only — raw latestError may contain paths/ECONNREFUSED detail.
+    error: mapStatusError({ ...localStatus, error: latestError }),
     displayError: mapStatusError(localStatus)
   };
 };
@@ -488,7 +489,7 @@ const getLatestQr = async () => {
       qr: state.qr || null,
       state: state.state || 'disconnected',
       connected: Boolean(state.connected),
-      error: state.error || null,
+      error: state.error ? mapStatusError({ state: state.state, error: state.error }) : null,
       mode: 'worker_pull',
       workerBaseUrl
     };
@@ -503,7 +504,7 @@ const getLatestQr = async () => {
         qr: null,
         state: 'worker_error',
         connected: false,
-        error: error.message,
+        error: mapStatusError({ state: 'worker_error', error: error.message }),
         mode: 'worker',
         workerBaseUrl
       };

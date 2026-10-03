@@ -1449,7 +1449,7 @@ const importChannelData = async (req, res) => {
     console.error("channelPartner.importChannelData:", error);
     res
       .status(500)
-      .json({ message: "Failed to import data: " + error.message });
+      .json({ message: "Failed to import data" });
   }
 };
 
@@ -1688,7 +1688,7 @@ const importPartnerAdvances = async (req, res) => {
     console.error("channelPartner.importPartnerAdvances:", error);
     res
       .status(500)
-      .json({ message: "Failed to import partner advances: " + error.message });
+      .json({ message: "Failed to import partner advances" });
   }
 };
 
@@ -1915,7 +1915,6 @@ const initiateReconciliation = async (req, res) => {
     res.status(500).json({
       success: false,
       error: "Failed to initiate reconciliation",
-      message: error.message,
     });
   }
 };
@@ -2043,7 +2042,6 @@ const approveReconciliation = async (req, res) => {
     res.status(500).json({
       success: false,
       error: "Failed to approve reconciliation",
-      message: error.message,
     });
   }
 };
@@ -2119,7 +2117,6 @@ const rejectReconciliation = async (req, res) => {
     res.status(500).json({
       success: false,
       error: "Failed to reject reconciliation",
-      message: error.message,
     });
   }
 };
@@ -2166,7 +2163,6 @@ const getReconciliations = async (req, res) => {
     res.status(500).json({
       success: false,
       error: "Failed to load reconciliations",
-      message: error.message,
     });
   }
 };
@@ -2216,7 +2212,6 @@ const getReconciliationDetails = async (req, res) => {
     res.status(500).json({
       success: false,
       error: "Failed to load reconciliation details",
-      message: error.message,
     });
   }
 };
@@ -2273,7 +2268,6 @@ const downloadReconciliationReport = async (req, res) => {
     res.status(500).json({
       success: false,
       error: "Failed to generate report",
-      message: error.message,
     });
   }
 };

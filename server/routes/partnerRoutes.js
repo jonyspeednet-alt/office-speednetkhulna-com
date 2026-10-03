@@ -19,16 +19,55 @@ const commission = require("../controllers/partner/commissionController");
 
 // ── Auth ────────────────────────────────────────────────────
 // S7: partner login had no rate limit while accepting phone numbers as usernames.
-// 5 attempts per 15 min per IP (same policy as office /api/auth/login).
+// Two-dimensional (mirrors office /api/auth/login): per-account 5/15min so one
+// reseller's typos never lock the whole market, plus a coarse per-IP guard.
 const rateLimit = require("express-rate-limit");
-const partnerLoginLimiter = rateLimit({
+const { ipKeyGenerator } = require("express-rate-limit");
+const normalizePartnerUsername = (raw) => {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  if (s.includes("@")) return `email:${s.toLowerCase()}`;
+  let p = s.replace(/[\s\-+()]/g, "");
+  if (p.startsWith("8801")) p = "0" + p.slice(3);
+  else if (p.startsWith("880")) p = "0" + p.slice(3);
+  return `phone:${p}`;
+};
+const partnerAccountLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 5,
+  limit: 5,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { message: "অনেকবার চেষ্টা করা হয়েছে। ১৫ মিনিট পর আবার চেষ্টা করুন।" },
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => {
+    const id = normalizePartnerUsername(req.body?.username);
+    if (id) return `partner-acct:${id}`;
+    return `partner-acct-ip:${ipKeyGenerator(req.ip)}`;
+  },
+  handler: (req, res) =>
+    res.status(429).json({ message: "অনেকবার চেষ্টা করা হয়েছে। ১৫ মিনিট পর আবার চেষ্টা করুন।" }),
 });
-router.post("/login", partnerLoginLimiter, auth.login);
+const partnerIpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => ipKeyGenerator(req.ip),
+  handler: (req, res) =>
+    res.status(429).json({ message: "অনেকবার চেষ্টা করা হয়েছে। ১৫ মিনিট পর আবার চেষ্টা করুন।" }),
+});
+// Per-reseller abuse guard for settings/request writes.
+const partnerAbuseLimiter = (prefix, limit, windowMs = 15 * 60 * 1000) => rateLimit({
+  windowMs,
+  limit,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) =>
+    req.reseller?.id ? `${prefix}:${req.reseller.id}` : `${prefix}-ip:${ipKeyGenerator(req.ip)}`,
+  handler: (req, res) =>
+    res.status(429).json({ message: "অনেকবার চেষ্টা করা হয়েছে। ১৫ মিনিট পর আবার চেষ্টা করুন।" }),
+});
+router.post("/login", partnerIpLimiter, partnerAccountLimiter, auth.login);
 router.post("/logout", auth.logout);
 router.get("/me", requirePartner, auth.me);
 
@@ -47,7 +86,7 @@ router.get("/commission-payments", requirePartner, requireCommissionPartner, com
 
 // ── Bandwidth requests ──────────────────────────────────────
 router.get("/requests", requirePartner, requireDistributionPartner, requests.listRequests);
-router.post("/requests", requirePartner, requireDistributionPartner, requests.createRequest);
+router.post("/requests", requirePartner, requireDistributionPartner, partnerAbuseLimiter("partner-req", 20), requests.createRequest);
 router.put("/requests/:id", requirePartner, requireDistributionPartner, requests.updateRequest);
 
 // ── Payments & invoices ─────────────────────────────────────
@@ -55,10 +94,11 @@ router.get("/payments", requirePartner, requireDistributionPartner, invoice.list
 router.get("/invoice/:billId", requirePartner, requireDistributionPartner, invoice.getInvoice);
 
 // ── Settings ────────────────────────────────────────────────
-router.post("/settings/password", requirePartner, settings.changePassword);
+router.post("/settings/password", requirePartner, partnerAbuseLimiter("partner-pw", 5), settings.changePassword);
 router.post(
   "/settings/profile-image",
   requirePartner,
+  partnerAbuseLimiter("partner-avatar", 20),
   upload.single("profile_image"),
   settings.uploadProfileImage,
 );
