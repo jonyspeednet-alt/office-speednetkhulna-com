@@ -112,6 +112,8 @@ router.post(
   requireAnyPermission(["p_manage_users"]),
   async (req, res) => {
     try {
+      res.locals.auditAction = "LOGIN_LOCK_CLEARED";
+      res.locals.auditUserName = req.user?.full_name || null;
       const out = { reset: [] };
       const identifier = normalizeLoginIdentifier(req.body?.identifier);
       if (identifier) {

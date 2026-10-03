@@ -18,6 +18,12 @@ TAR_FILE="$BACKUP_DIR/office_files_${TIMESTAMP}.tar.gz"
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
 fail() { log "FATAL: $*"; exit 1; }
 
+# Rotate the shared cron log (no logrotate on box): keep last 5000 lines
+if [ -f "$APP_ROOT/backups/backup.log" ] && [ "$(wc -l < "$APP_ROOT/backups/backup.log" 2>/dev/null || echo 0)" -gt 5000 ]; then
+  tail -n 2000 "$APP_ROOT/backups/backup.log" > "$APP_ROOT/backups/backup.log.tmp" 2>/dev/null \
+    && mv "$APP_ROOT/backups/backup.log.tmp" "$APP_ROOT/backups/backup.log" 2>/dev/null || true
+fi
+
 mkdir -p "$BACKUP_DIR" || fail "Cannot create $BACKUP_DIR"
 
 # ── Build include list (only paths that exist) ───────────

@@ -6,16 +6,19 @@ const { getYearlyQuota, calcHolidayMonthCap, getCleanDays } = require('../utilit
  * Replaces: submit_leave.php
  */
 const submitLeave = async (req, res) => {
+  // Validate BEFORE checking out a pool client — every early return below
+  // a connect() would otherwise leak the client permanently (pool drain).
+  const { reason, items } = req.body; // Expecting items as an array of objects
+
+  if (!items || items.length === 0) {
+    return res.status(400).json({ message: 'At least one leave line is required.' });
+  }
+
   const client = await pool.connect();
-  
+
   try {
     // 1. Basic Data Collection
     const userId = req.user.id; // From auth middleware
-    const { reason, items } = req.body; // Expecting items as an array of objects
-
-    if (!items || items.length === 0) {
-      return res.status(400).json({ message: 'At least one leave line is required.' });
-    }
 
     await client.query('BEGIN'); // Start Transaction
 

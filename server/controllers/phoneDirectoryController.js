@@ -149,13 +149,19 @@ const exportPhones = async (req, res) => {
     let csv = headers.join(',') + '\n';
     
     result.rows.forEach(row => {
+      // OWASP CSV injection: neutralize leading =,+,-,@,tab,CR
+      const safe = (v) => {
+        let s = String(v ?? '');
+        if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+        return `"${s.replace(/"/g, '""')}"`;
+      };
       const values = [
-        `"${row.desk_name || ''}"`,
-        `"${row.assign_name || ''}"`,
-        `"${row.extension || ''}"`,
-        `"${row.phone_number || ''}"`,
-        `"${row.device_model || ''}"`,
-        `"${row.ip_address || ''}"`
+        safe(row.desk_name),
+        safe(row.assign_name),
+        safe(row.extension),
+        safe(row.phone_number),
+        safe(row.device_model),
+        safe(row.ip_address)
       ];
       csv += values.join(',') + '\n';
     });

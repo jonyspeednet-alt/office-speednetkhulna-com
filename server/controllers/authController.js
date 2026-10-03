@@ -110,8 +110,14 @@ const login = async (req, res) => {
       if (isMatch && !dbPassword.startsWith("$2")) {
         try {
           const hashed = await bcrypt.hash(inputPassword, 10);
-          pool.query("UPDATE users SET password = $1 WHERE id = $2", [hashed, user.id])
-            .catch(e => console.error("Auto-upgrade bcrypt hash failed:", e.message));
+          // Guessable phone/ID-as-password must be changed, not just hashed
+          const guessIds = [String(user.phone || "").trim(), normalizedPhone, String(user.employee_id || "").trim()].filter(Boolean);
+          const guessable = guessIds.includes(inputPassword.trim());
+          await pool.query(
+            "UPDATE users SET password = $1, must_change_password = CASE WHEN $3 THEN TRUE ELSE must_change_password END WHERE id = $2",
+            [hashed, user.id, guessable]
+          ).catch(e => console.error("Auto-upgrade bcrypt hash failed:", e.message));
+          if (guessable) user.must_change_password = true;
         } catch (_) {}
       }
     }
@@ -274,7 +280,7 @@ const changePassword = async (req, res) => {
 
     // Hash new password with bcrypt and save + increment token_version to invalidate old tokens
     const hashedNew = await bcrypt.hash(inputNew, 10);
-    await pool.query("UPDATE users SET password = $1, token_version = COALESCE(token_version, 0) + 1 WHERE id = $2", [
+    await pool.query("UPDATE users SET password = $1, must_change_password = FALSE, token_version = COALESCE(token_version, 0) + 1 WHERE id = $2", [
       hashedNew,
       userId,
     ]);

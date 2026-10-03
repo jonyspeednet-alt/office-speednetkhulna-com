@@ -31,10 +31,22 @@ const addBillingLog = async (req, res) => {
         const finalNote = String(note || description || req.body.change_desc || "").trim();
         const finalLogType = String(log_type || type || "payment").toLowerCase();
 
+        // Bucket hygiene: unknown types vanish from every summary bucket
+        const BILLING_LOG_TYPES = ['payment', 'discount', 'adjustment', 'product', 'charge'];
+        if (!BILLING_LOG_TYPES.includes(finalLogType)) {
+          return res.status(400).json({ message: "log_type must be payment, discount, adjustment, product, or charge" });
+        }
+
         const finalEffectiveDate = effective_date || new Date();
 
         if (!finalResellerId || finalAmount <= 0) {
             return res.status(400).json({ message: "Invalid reseller_id or amount" });
+        }
+
+        // Date hygiene: no unparseable or absurd dates into the ledger
+        const effDate = new Date(finalEffectiveDate);
+        if (isNaN(effDate.getTime()) || effDate < new Date('2000-01-01') || effDate > new Date(Date.now() + 366 * 24 * 60 * 60 * 1000)) {
+            return res.status(400).json({ message: "Invalid effective_date" });
         }
 
         // Idempotency check: if idempotency_key is provided and already exists, return existing record
@@ -60,7 +72,7 @@ const addBillingLog = async (req, res) => {
                 `INSERT INTO billing_logs (reseller_id, transaction_amount, change_desc, effective_date, created_at, log_type, idempotency_key)
                  VALUES ($1, $2, $3, $4, NOW(), $5, $6)
                  RETURNING *`,
-                [finalResellerId, finalAmount, finalNote, finalEffectiveDate, finalLogType, idempotency_key || null]
+                [finalResellerId, finalAmount, finalNote, effDate, finalLogType, idempotency_key || null]
             );
 
             // 2. Insert into reseller_financial_audit_logs

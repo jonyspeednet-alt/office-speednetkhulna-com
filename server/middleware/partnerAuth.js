@@ -97,6 +97,19 @@ const requirePartner = async (req, res, next) => {
       res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
       return res.status(401).json({ message: "Session expired. Please login again." });
     }
+    // Forced-change gate: temp/guessable passwords are read+settings only
+    // until replaced (frontend already redirects flagged users to /settings).
+    const partnerMustChange = reseller.must_change_password === true
+      || reseller.must_change_password === 1
+      || reseller.must_change_password === '1';
+    if (partnerMustChange) {
+      const p = String(req.path || '');
+      const ok = p.endsWith('/settings/password') || p.endsWith('/logout') || p.endsWith('/me');
+      if (!ok) {
+        res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+        return res.status(403).json({ message: "Please change your temporary password first.", must_change_password: true });
+      }
+    }
 
     req.reseller = reseller;
     next();

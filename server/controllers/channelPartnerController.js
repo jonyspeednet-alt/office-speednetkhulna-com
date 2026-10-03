@@ -1696,11 +1696,14 @@ const importPartnerAdvances = async (req, res) => {
         const notes = row["Notes"] || row["notes"] || "";
 
         if (!userName || advanceAmount <= 0) continue;
+        // Advance-type allowlist: free text previously persisted as-is
+        if (!['direct_payment', 'self_paid', 'manual_adjustment'].includes(String(advanceType).trim())) continue;
 
-        // Find user by name
+        // Find user by name (exact match — escape wildcards so a crafted
+        // XLSX cell like "%" can't attribute advances to the wrong user)
         const userResult = await client.query(
-          `SELECT id FROM channel_partner_users WHERE reseller_id = $1 AND user_name ILIKE $2`,
-          [resellerId, userName],
+          `SELECT id FROM channel_partner_users WHERE reseller_id = $1 AND user_name ILIKE $2 ESCAPE '\\'`,
+          [resellerId, String(userName).replace(/([%_\\])/g, '\\$1')],
         );
 
         if (userResult.rows.length === 0) {
