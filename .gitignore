@@ -170,6 +170,8 @@ USER.md
 .zenflow/
 .cursor/
 .claude/
+.ai/
+scratch/
 
 # speednetkhulna.com — track all source, ignore runtime artifacts
 speednetkhulna.com/error_log

@@ -123,12 +123,16 @@ const listUsers = async (req, res) => {
     await initChannelPartnerTables();
     const { resellerId } = req.params;
     const { status, search } = req.query;
+    const limit = Math.min(500, Math.max(1, parseInt(req.query.limit, 10) || 200));
 
     let sql = `SELECT * FROM channel_partner_users WHERE reseller_id = $1`;
     const params = [resellerId];
     let idx = 2;
 
     if (status) {
+      if (!['active', 'inactive'].includes(String(status))) {
+        return res.status(400).json({ message: "status must be 'active' or 'inactive'" });
+      }
       sql += ` AND status = $${idx}`;
       params.push(status);
       idx++;
@@ -139,7 +143,8 @@ const listUsers = async (req, res) => {
       idx++;
     }
 
-    sql += ` ORDER BY user_name ASC`;
+    sql += ` ORDER BY user_name ASC LIMIT $${idx}`;
+    params.push(limit);
     const result = await pool.query(sql, params);
     res.json(result.rows);
   } catch (error) {
@@ -203,6 +208,11 @@ const updateUser = async (req, res) => {
       monthly_rate,
       status,
     } = req.body;
+
+    // Status allowlist — arbitrary strings previously persisted as-is
+    if (status !== undefined && status !== null && !['active', 'inactive'].includes(String(status))) {
+      return res.status(400).json({ message: "status must be 'active' or 'inactive'" });
+    }
 
     const result = await pool.query(
       `UPDATE channel_partner_users
@@ -1099,6 +1109,25 @@ const recordCommissionPayment = async (req, res) => {
       return res.status(400).json({ message: "amount must be positive" });
     }
 
+    // Scope the log to this reseller (cross-reseller write guard) + lock check
+    const logCheck = await pool.query(
+      `SELECT month FROM channel_commission_logs WHERE id = $1 AND reseller_id = $2 LIMIT 1`,
+      [commission_log_id, resellerId],
+    );
+    if (!logCheck.rows.length) {
+      return res.status(403).json({ message: "Commission log does not belong to this reseller" });
+    }
+    const logMonth = String(logCheck.rows[0].month || '').slice(0, 7);
+    if (/^\d{4}-\d{2}$/.test(logMonth)) {
+      const locked = await pool.query(
+        `SELECT 1 FROM billing_reconciliation_logs WHERE reseller_id = $1 AND reconciliation_month = ($2 || '-01')::date AND reconciliation_status = 'approved' LIMIT 1`,
+        [resellerId, logMonth],
+      );
+      if (locked.rows.length) {
+        return res.status(403).json({ message: "Month is locked by approved reconciliation" });
+      }
+    }
+
     const result = await pool.query(
       `INSERT INTO channel_commission_payments
         (reseller_id, commission_log_id, amount, payment_method, payment_date, reference_no, note, recorded_by)
@@ -1120,8 +1149,8 @@ const recordCommissionPayment = async (req, res) => {
       const totalPaidResult = await pool.query(
         `SELECT COALESCE(SUM(amount), 0)::numeric AS total
          FROM channel_commission_payments
-         WHERE commission_log_id = $1`,
-        [commission_log_id],
+         WHERE commission_log_id = $1 AND reseller_id = $2`,
+        [commission_log_id, resellerId],
       );
       const totalPaid = Number(totalPaidResult.rows[0]?.total || 0);
 
@@ -1135,8 +1164,8 @@ const recordCommissionPayment = async (req, res) => {
                ELSE 'pending'
              END,
              updated_at = NOW()
-         WHERE id = $2`,
-        [totalPaid, commission_log_id],
+         WHERE id = $2 AND reseller_id = $3`,
+        [totalPaid, commission_log_id, resellerId],
       );
     }
 

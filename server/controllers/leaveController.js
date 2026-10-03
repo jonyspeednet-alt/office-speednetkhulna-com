@@ -323,6 +323,14 @@ const updateLeaveEndDate = async (req, res) => {
     const startDate = new Date(leave.start_date);
     const weeklyOff = leave.weekly_off || 'Friday';
 
+    // Self-edit block + status gate (mirrors updateLeaveStatus)
+    if (Number(leave.user_id) === Number(adminId)) {
+      return res.status(403).json({ message: 'You cannot modify your own leave request.' });
+    }
+    if (String(leave.status || '') !== 'Approved') {
+      return res.status(400).json({ message: 'Only Approved leaves can be shortened.' });
+    }
+
     // Validate: new end_date must be >= start_date
     if (parsedEnd < startDate) {
       return res.status(400).json({ message: 'End date cannot be before start date.' });
@@ -343,10 +351,10 @@ const updateLeaveEndDate = async (req, res) => {
       return res.status(400).json({ message: 'No working days in the selected range.' });
     }
 
-    // Update the leave request
+    // Update the leave request (reason capped to prevent remark bloat)
     const updateResult = await pool.query(
       `UPDATE leave_requests SET end_date = $1, admin_remark = CASE WHEN $2::text IS NOT NULL THEN COALESCE(admin_remark, '') || ' | Short return: ' || $2::text ELSE COALESCE(admin_remark, '') || ' | Short return' END WHERE id = $3 RETURNING *`,
-      [end_date, reason || null, leaveId]
+      [end_date, reason ? String(reason).slice(0, 500) : null, leaveId]
     );
 
     if (updateResult.rowCount > 0) {

@@ -60,6 +60,8 @@ const saveRole = async (req, res) => {
         return res.status(404).json({ message: 'Role not found' });
       }
       await syncRolePermissions(client, id, permissions);
+      // Permission set changed — force re-login for everyone holding this role
+      await client.query('UPDATE users SET token_version = COALESCE(token_version, 0) + 1 WHERE role_id = $1', [id]);
       await client.query('COMMIT');
       res.json({ message: 'Role updated successfully', role: result.rows[0] });
     } else {
@@ -145,11 +147,11 @@ const assignRoleToUser = async (req, res) => {
 
     const result = roleName
       ? await pool.query(
-        'UPDATE users SET role_id = $1, role = $2 WHERE id = $3',
+        'UPDATE users SET role_id = $1, role = $2, token_version = COALESCE(token_version, 0) + 1 WHERE id = $3',
         [role_id, roleName, user_id]
       )
       : await pool.query(
-        'UPDATE users SET role_id = NULL, role = $1 WHERE id = $2',
+        'UPDATE users SET role_id = NULL, role = $1, token_version = COALESCE(token_version, 0) + 1 WHERE id = $2',
         ['Staff', user_id]
       );
 

@@ -1,4 +1,10 @@
 const pool = require('./db');
+let sanitizeValue = null;
+try {
+  // Reuse the strong recursive redactor (substring fallback, depth cap).
+  // Local require to avoid any circular-import risk at boot.
+  sanitizeValue = require('./auditLogger').sanitizeValue || null;
+} catch (_) { sanitizeValue = null; }
 
 const round2 = (value) => {
   const n = Number(value);
@@ -16,6 +22,12 @@ const safeJson = (value) => {
 
 const sanitizePayload = (obj) => {
   if (!obj || typeof obj !== 'object') return {};
+  if (typeof sanitizeValue === 'function') {
+    try {
+      const out = sanitizeValue(obj);
+      return out && typeof out === 'object' ? out : {};
+    } catch (_) {}
+  }
   const clone = { ...obj };
   const sensitive = ['password', 'token', 'authorization', 'cookie', 'secret'];
   for (const key of Object.keys(clone)) {

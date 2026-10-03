@@ -111,7 +111,83 @@ module.exports = {
     checkReconciliationLock,
     checkReconciliationModifiable,
     checkCommissionMonthLock,
+    checkCurrentMonthLock,
+    checkAdvanceOwnershipAndLock,
+    checkOldReconScope,
 };
+
+/**
+ * Advances use the server-side current month (no month in body) — inject it
+ * so checkReconciliationLock actually guards instead of always next()ing.
+ */
+function checkCurrentMonthLock(req, res, next) {
+    try {
+        if (!req.body || typeof req.body !== 'object') req.body = {};
+        if (!req.body.month) req.body.month = new Date().toISOString().slice(0, 7);
+    } catch (_) {}
+    return checkReconciliationLock(req, res, next);
+}
+
+/**
+ * apply/dispute/reverse take only advanceId — verify it belongs to
+ * :resellerId AND its month is not approved. Fail closed.
+ */
+async function checkAdvanceOwnershipAndLock(req, res, next) {
+    try {
+        const { resellerId, advanceId } = req.params;
+        const r = await db.query(
+          `SELECT reseller_id, advance_month FROM channel_partner_advances WHERE id=$1 LIMIT 1`,
+          [advanceId]
+        );
+        if (!r.rows.length) {
+            return res.status(404).json({ success: false, error: 'Advance not found' });
+        }
+        if (Number(r.rows[0].reseller_id) !== Number(resellerId)) {
+            return res.status(403).json({ success: false, error: 'Not allowed', message: 'Advance does not belong to this reseller.' });
+        }
+        const m = String(r.rows[0].advance_month || '').slice(0, 7);
+        if (/^\d{4}-\d{2}$/.test(m)) {
+            const locked = await db.query(
+              `SELECT 1 FROM billing_reconciliation_logs WHERE reseller_id=$1 AND reconciliation_month=($2||'-01')::date AND reconciliation_status='approved' LIMIT 1`,
+              [resellerId, m]
+            );
+            if (locked.rows.length) {
+                return res.status(403).json({ success: false, error: 'Month is locked', message: 'Cannot modify advance for approved reconciliation.' });
+            }
+        }
+        return next();
+    } catch (error) {
+        console.error('Error checking advance lock:', error);
+        return res.status(500).json({ success: false, error: 'Lock check failed', message: 'Could not verify lock. Please retry.' });
+    }
+}
+
+/**
+ * Legacy reconciliation-old endpoints take only :reconciliationLogId —
+ * scope to :resellerId and (for approve) require pending/draft.
+ */
+async function checkOldReconScope(req, res, next) {
+    try {
+        const { resellerId, reconciliationLogId } = req.params;
+        const r = await db.query(
+          `SELECT id, reseller_id, reconciliation_status FROM billing_reconciliation_logs WHERE id=$1 LIMIT 1`,
+          [reconciliationLogId]
+        );
+        if (!r.rows.length) {
+            return res.status(404).json({ success: false, error: 'Reconciliation not found' });
+        }
+        if (Number(r.rows[0].reseller_id) !== Number(resellerId)) {
+            return res.status(403).json({ success: false, error: 'Not allowed', message: 'Reconciliation does not belong to this reseller.' });
+        }
+        if (req.method !== 'GET' && !['pending', 'draft'].includes(String(r.rows[0].reconciliation_status))) {
+            return res.status(403).json({ success: false, error: 'Reconciliation cannot be modified', message: `Reconciliation is already ${r.rows[0].reconciliation_status}` });
+        }
+        return next();
+    } catch (error) {
+        console.error('Error checking reconciliation scope:', error);
+        return res.status(500).json({ success: false, error: 'Lock check failed', message: 'Could not verify reconciliation. Please retry.' });
+    }
+}
 
 /**
  * Commission guard: block generate/adjust/finalize/unfinalize when the
@@ -124,12 +200,18 @@ async function checkCommissionMonthLock(req, res, next) {
     try {
         const { resellerId, logId } = req.params;
         let raw = String(req.body?.month || req.query?.month || '').trim().slice(0, 10);
-        if (!raw && logId) {
+        // commission-payments carries the log id in the body, not params
+        const bodyLogId = req.body?.commission_log_id;
+        if (!raw && (logId || bodyLogId)) {
             const lr = await db.query(
               `SELECT month FROM channel_commission_logs WHERE id=$1 AND reseller_id=$2 LIMIT 1`,
-              [logId, resellerId]
+              [logId || bodyLogId, resellerId]
             );
             if (lr.rows.length) raw = String(lr.rows[0].month || '').slice(0, 7);
+            else if (bodyLogId) {
+                // log id does not belong to this reseller — fail closed
+                return res.status(403).json({ success: false, error: 'Not allowed', message: 'Commission log does not belong to this reseller.' });
+            }
         }
         if (!raw) return next();
         const monthDate = /^\d{4}-\d{2}$/.test(raw) ? `${raw}-01` : raw;

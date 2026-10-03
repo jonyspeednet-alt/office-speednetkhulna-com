@@ -9,6 +9,7 @@ const {
 const { upload } = require("../middleware/uploadMiddleware");
 const { checkReconciliationLock } = require("../middleware/reconciliationLock");
 const { checkCommissionMonthLock } = require("../middleware/reconciliationLock");
+const { checkCurrentMonthLock, checkAdvanceOwnershipAndLock, checkOldReconScope } = require("../middleware/reconciliationLock");
 const pool = require("../utilities/db");
 
 const router = express.Router();
@@ -88,7 +89,8 @@ router.post(
 
 // Maxim billing sync (no Maestro API — AJAX/form scraping worker)
 const maximSync = require("../controllers/maximSyncController");
-router.post("/:resellerId/maxim-sync", canFinancials, maximSync.syncNow);
+const { maximSyncLimiter, reconHeavyLimiter } = require("../middleware/heavyLimiter");
+router.post("/:resellerId/maxim-sync", maximSyncLimiter, canFinancials, maximSync.syncNow);
 router.get(
   "/:resellerId/maxim-sync/status",
   canFinancials,
@@ -184,6 +186,7 @@ router.get(
 // Commission payments (to partner)
 router.post(
   "/:resellerId/commission-payments",
+  checkCommissionMonthLock,
   canFinancials,
   controller.recordCommissionPayment,
 );
@@ -206,7 +209,7 @@ const PartnerAdvanceManager = require("../utilities/partnerAdvanceManager");
 // Partner Advances
 router.post(
   "/:resellerId/advances",
-  checkReconciliationLock,
+  checkCurrentMonthLock,
   canFinancials,
   async (req, res) => {
     try {
@@ -240,14 +243,14 @@ router.post(
       });
     } catch (error) {
       console.error("[PartnerAdvances] Error:", error.message);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: 'Server Error. Please try again later.' });
     }
   },
 );
 
 router.post(
   "/:resellerId/advances/bulk",
-  checkReconciliationLock,
+  checkCurrentMonthLock,
   canFinancials,
   async (req, res) => {
     try {
@@ -274,7 +277,7 @@ router.post(
       });
     } catch (error) {
       console.error("[PartnerAdvances] Bulk error:", error.message);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: 'Server Error. Please try again later.' });
     }
   },
 );
@@ -294,12 +297,13 @@ router.get("/:resellerId/advances/pending", canFinancials, async (req, res) => {
     });
   } catch (error) {
     console.error("[PartnerAdvances] Error getting pending:", error.message);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: 'Server Error. Please try again later.' });
   }
 });
 
 router.patch(
   "/:resellerId/advances/:advanceId/apply",
+  checkAdvanceOwnershipAndLock,
   canFinancials,
   async (req, res) => {
     try {
@@ -316,13 +320,14 @@ router.patch(
       });
     } catch (error) {
       console.error("[PartnerAdvances] Error applying:", error.message);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: 'Server Error. Please try again later.' });
     }
   },
 );
 
 router.patch(
   "/:resellerId/advances/:advanceId/dispute",
+  checkAdvanceOwnershipAndLock,
   canFinancials,
   async (req, res) => {
     try {
@@ -346,13 +351,14 @@ router.patch(
       });
     } catch (error) {
       console.error("[PartnerAdvances] Error disputing:", error.message);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: 'Server Error. Please try again later.' });
     }
   },
 );
 
 router.patch(
   "/:resellerId/advances/:advanceId/reverse",
+  checkAdvanceOwnershipAndLock,
   canFinancials,
   async (req, res) => {
     try {
@@ -376,7 +382,7 @@ router.patch(
       });
     } catch (error) {
       console.error("[PartnerAdvances] Error reversing:", error.message);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: 'Server Error. Please try again later.' });
     }
   },
 );
@@ -446,7 +452,7 @@ router.get("/:resellerId/advances/history", canFinancials, async (req, res) => {
     });
   } catch (error) {
     console.error("[PartnerAdvances] Error getting history:", error.message);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: 'Server Error. Please try again later.' });
   }
 });
 
@@ -479,13 +485,14 @@ router.post(
       });
     } catch (error) {
       console.error("[Reconciliation] Error initiating:", error.message);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: 'Server Error. Please try again later.' });
     }
   },
 );
 
 router.get(
   "/:resellerId/reconciliation-old/:reconciliationLogId",
+  checkOldReconScope,
   canFinancials,
   async (req, res) => {
     try {
@@ -500,13 +507,14 @@ router.get(
       });
     } catch (error) {
       console.error("[Reconciliation] Error getting status:", error.message);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: 'Server Error. Please try again later.' });
     }
   },
 );
 
 router.patch(
   "/:resellerId/reconciliation-old/:reconciliationLogId/approve",
+  checkOldReconScope,
   canFinancials,
   async (req, res) => {
     try {
@@ -523,7 +531,7 @@ router.patch(
       });
     } catch (error) {
       console.error("[Reconciliation] Error approving:", error.message);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: 'Server Error. Please try again later.' });
     }
   },
 );
@@ -547,7 +555,7 @@ router.get(
       });
     } catch (error) {
       console.error("[Reconciliation] Error getting report:", error.message);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: 'Server Error. Please try again later.' });
     }
   },
 );
@@ -584,7 +592,7 @@ router.get(
       }
     } catch (error) {
       console.error("[Settlement] Error getting statement:", error.message);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: 'Server Error. Please try again later.' });
     }
   },
 );
@@ -596,6 +604,7 @@ router.get(
 // Reconciliation endpoints
 router.post(
   "/:resellerId/reconciliation/initiate",
+  reconHeavyLimiter,
   canFinancials,
   controller.initiateReconciliation,
 );

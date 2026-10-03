@@ -37,7 +37,7 @@ const reconnectWhatsApp = async (req, res) => {
     });
   } catch (error) {
     console.error('[WhatsApp] Reconnect failed:', error);
-    res.status(500).json({ message: error.message || 'Failed to reconnect WhatsApp' });
+    res.status(500).json({ message: 'WhatsApp operation failed. Please try again later.' });
   }
 };
 
@@ -47,7 +47,7 @@ const stopWhatsApp = async (req, res) => {
     res.json({ message: 'WhatsApp client stopped', status: await getStatus() });
   } catch (error) {
     console.error('[WhatsApp] Stop failed:', error);
-    res.status(500).json({ message: error.message || 'Failed to stop WhatsApp client' });
+    res.status(500).json({ message: 'WhatsApp operation failed. Please try again later.' });
   }
 };
 
@@ -60,7 +60,7 @@ const startWhatsApp = async (req, res) => {
     });
   } catch (error) {
     console.error('[WhatsApp] Start failed:', error);
-    res.status(500).json({ message: error.message || 'Failed to start WhatsApp client' });
+    res.status(500).json({ message: 'WhatsApp operation failed. Please try again later.' });
   }
 };
 
@@ -74,7 +74,7 @@ const sendWhatsAppTest = async (req, res) => {
     });
   } catch (error) {
     console.error('[WhatsApp] Test send failed:', error);
-    res.status(500).json({ message: error.message || 'Failed to send WhatsApp test message' });
+    res.status(500).json({ message: 'WhatsApp operation failed. Please try again later.' });
   }
 };
 
@@ -88,7 +88,7 @@ const sendWhatsAppTestImage = async (req, res) => {
     });
   } catch (error) {
     console.error('[WhatsApp] Test image send failed:', error);
-    res.status(500).json({ message: error.message || 'Failed to send WhatsApp test image' });
+    res.status(500).json({ message: 'WhatsApp operation failed. Please try again later.' });
   }
 };
 

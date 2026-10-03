@@ -693,6 +693,12 @@ const updateStatus = async (req, res) => {
     if (!existing.rows.length) return res.status(404).json({ message: 'Not found' });
     const row = existing.rows[0];
     if (String(row.status).toLowerCase() === 'converted') return res.status(400).json({ message: 'Already converted' });
+    // Self-approval block: the submitter cannot verify/approve their own
+    // onboarding (mirrors leave self-approve block). Super Admin exempt.
+    const isSuper = String(req.user?.role || '').toLowerCase().includes('super admin');
+    if (!isSuper && Number(row.submitted_by) === Number(req.user?.id) && ['verified', 'approved'].includes(target)) {
+      return res.status(403).json({ message: 'You cannot approve your own submission.' });
+    }
     // Permission: only with approve/manage can move beyond submitted
     const canApprove = req.user?.permissions?.all_access || req.user?.all_access || String(req.user?.role||'').toLowerCase().includes('super admin') || String(req.user?.role||'').toLowerCase()==='admin';
     if (['verified','approved','rejected'].includes(target) && !canApprove) {

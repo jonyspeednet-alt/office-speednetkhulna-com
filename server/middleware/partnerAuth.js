@@ -115,8 +115,38 @@ const requirePartner = async (req, res, next) => {
   }
 };
 
-const requireDistributionPartner = (req, res, next) => {
-  if (normalizePartnerType(req.reseller?.partner_type) !== "distribution_partner") {
+/**
+ * Loose guard for logout only: attaches req.reseller even when the token is
+ * expired (ignoreExpiration), and always calls next() so logout never 401s.
+ * Without this the token_version bump in logout never fires (dead code).
+ */
+const requirePartnerLoose = async (req, res, next) => {
+  try {
+    const authHeader = req.headers.authorization || "";
+    const bearer = authHeader.startsWith("Bearer ")
+      ? authHeader.split(" ")[1]
+      : null;
+    const token = bearer || (req.cookies && req.cookies[PARTNER_COOKIE]);
+    if (token) {
+      const secret = getAuthSecret();
+      if (secret) {
+        const decoded = jwt.verify(token, secret, { algorithms: ['HS256'], ignoreExpiration: true });
+        if (decoded?.type === "partner" && decoded?.reseller_id) {
+          const result = await pool.query(
+            `SELECT * FROM resellers WHERE id = $1`,
+            [decoded.reseller_id],
+          );
+          if (result.rows[0]) req.reseller = result.rows[0];
+        }
+      }
+    }
+  } catch (_) {
+    // logout must succeed regardless — best-effort attach only
+  }
+  return next();
+};
+
+const requireDistributionPartner = (req, res, next) => {  if (normalizePartnerType(req.reseller?.partner_type) !== "distribution_partner") {
     return res.status(403).json({ message: "এই সুবিধাটি ডিস্ট্রিবিউশন পার্টনারদের জন্য।" });
   }
   next();
@@ -131,6 +161,7 @@ const requireCommissionPartner = (req, res, next) => {
 
 module.exports = {
   requirePartner,
+  requirePartnerLoose,
   signPartnerToken,
   partnerCookieOptions,
   PARTNER_COOKIE,

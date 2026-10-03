@@ -39,6 +39,18 @@ const getLeaveSummaryReport = async (req, res) => {
     // 2. Parse Query Parameters
     const { employee_id, start_date, end_date } = req.query;
 
+    // Range clamp: unbounded ranges x per-row day loops = CPU burn
+    if (start_date && end_date) {
+      const s = new Date(start_date);
+      const e = new Date(end_date);
+      if (isNaN(s.getTime()) || isNaN(e.getTime())) {
+        return res.status(400).json({ message: 'Invalid date range.' });
+      }
+      if ((e - s) / (24 * 60 * 60 * 1000) > 366) {
+        return res.status(400).json({ message: 'Date range must be within 366 days.' });
+      }
+    }
+
     // 3. Fetch Metadata (Employees & Leave Types)
     const empQuery = 'SELECT id, full_name, employee_id FROM users ORDER BY full_name ASC';
     const typeQuery = 'SELECT id, name FROM leave_types ORDER BY id ASC';
