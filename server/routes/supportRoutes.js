@@ -87,6 +87,8 @@ router.patch('/sms-templates/:id', requirePermission('support.ticket.update'), c
 router.delete('/sms-templates/:id', requirePermission('support.ticket.update'), controller.deleteSmsTemplate);
 router.post('/send-sms', requirePermission('support.ticket.create'), controller.sendSmsPortal);
 router.get('/sms-logs', requirePermission('support.ticket.view'), controller.listSmsLogs);
+router.get('/whatsapp/sessions', requireAnyPermission(['support.ticket.view', 'leave.manage']), controller.getWhatsAppSessions);
+router.post('/whatsapp/reconnect', requireAnyPermission(['support.ticket.create', 'support.ticket.update', 'leave.manage']), controller.reconnectWhatsAppSession);
 
 router.post('/mikrotik/sync', requirePermission('support.mikrotik.sync'), controller.syncMikrotik);
 router.get('/mikrotik/sync-runs', requirePermission('support.mikrotik.sync'), controller.getSyncRuns);

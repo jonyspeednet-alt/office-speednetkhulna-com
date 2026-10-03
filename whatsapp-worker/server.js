@@ -17,13 +17,21 @@ if (fs.existsSync(modeEnvPath)) {
 
 const {
   ensureClient,
+  ensureSessionClient,
   reconnectClient,
+  reconnectSession,
   closeClient,
+  closeSession,
   getStatus,
+  getSessionStatus,
+  getSessionsStatus,
+  getSessionQr,
   getLatestQr,
+  startSessionMonitor,
   sendApprovalNotification,
   sendTestMessage,
-  sendTestImageMessage
+  sendTestImageMessage,
+  sendTextMessage
 } = require('./whatsappService');
 
 const app = express();
@@ -49,12 +57,11 @@ const keysEqual = (incoming) => {
 };
 const mainPortalBaseUrl = String(process.env.MAIN_PORTAL_BASE_URL || 'https://office.speednetkhulna.com').trim().replace(/\/+$/, '');
 const workerName = String(process.env.WHATSAPP_WORKER_NAME || 'office_whatsapp_worker').trim();
-let pollBusy = false;
 let stateBusy = false;
 
-const launchClientInBackground = (options = {}) => {
-  ensureClient(options).catch((error) => {
-    console.error('[Worker] Background start failed:', error.message);
+const launchClientInBackground = (session = 'leave', options = {}) => {
+  ensureSessionClient(session, options).catch((error) => {
+    console.error(`[Worker] Background start failed (${session}):`, error.message);
   });
 };
 
@@ -148,6 +155,17 @@ const pushWorkerState = async () => {
       qr: qr?.qr || null,
       state: qr?.state || status.state
     }, portalHeaders());
+    // Per-session states (leave + support) for the maintenance dashboard.
+    const all = getSessionsStatus();
+    for (const name of Object.keys(all.sessions || {})) {
+      const s = all.sessions[name];
+      await requestJson('POST', portalUrl('/api/internal/whatsapp-worker/state'), {
+        ...s,
+        session: name,
+        hasQr: Boolean(s.hasQr),
+        qr: s.qr || null,
+      }, portalHeaders());
+    }
   } catch (error) {
     console.error('[Worker] State sync failed:', error.message);
   } finally {
@@ -161,11 +179,15 @@ const processJob = async (job) => {
   const payload = job.payload || {};
 
   if (jobType === 'start') {
-    launchClientInBackground({ headless: payload.headless !== false });
+    launchClientInBackground(payload.session || 'leave', { headless: payload.headless !== false });
+    return;
+  }
+  if (jobType === 'ensure_session') {
+    await ensureSessionClient(payload.session || 'support', { headless: payload.headless !== false });
     return;
   }
   if (jobType === 'reconnect') {
-    reconnectClient({ headless: payload.headless !== false }).catch((error) => {
+    await reconnectSession(payload.session || 'leave', { headless: payload.headless !== false }).catch((error) => {
       console.error('[Worker] Background reconnect failed:', error.message);
     });
     return;
@@ -186,34 +208,49 @@ const processJob = async (job) => {
     await sendTestImageMessage(payload);
     return;
   }
+  if (jobType === 'send_text') {
+    await sendTextMessage(payload);
+    return;
+  }
 
   throw new Error(`Unknown worker job type: ${jobType}`);
 };
 
-const pollNextJob = async () => {
-  if (pollBusy || !mainPortalBaseUrl || !apiKey) return;
-  pollBusy = true;
+const pollQueue = async (queue) => {
+  const response = await requestJson('GET', portalUrl(`/api/internal/whatsapp-worker/jobs/next?worker=${encodeURIComponent(workerName)}&queue=${encodeURIComponent(queue)}`), null, portalHeaders());
+  const job = response?.job || null;
+  if (!job) return;
   try {
-    const response = await requestJson('GET', portalUrl(`/api/internal/whatsapp-worker/jobs/next?worker=${encodeURIComponent(workerName)}`), null, portalHeaders());
-    const job = response?.job || null;
-    if (!job) return;
-
-    try {
-      await processJob(job);
-      await requestJson('POST', portalUrl(`/api/internal/whatsapp-worker/jobs/${job.id}/complete`), {}, portalHeaders());
-    } catch (error) {
-      await requestJson('POST', portalUrl(`/api/internal/whatsapp-worker/jobs/${job.id}/fail`), {
-        error: error.message || 'Worker job failed',
-        retry: false
-      }, portalHeaders());
-      console.error('[Worker] Job processing failed:', error.message);
-    }
+    await processJob(job);
+    await requestJson('POST', portalUrl(`/api/internal/whatsapp-worker/jobs/${job.id}/complete`), {}, portalHeaders());
   } catch (error) {
-    console.error('[Worker] Job poll failed:', error.message);
+    await requestJson('POST', portalUrl(`/api/internal/whatsapp-worker/jobs/${job.id}/fail`), {
+      error: error.message || 'Worker job failed',
+      retry: false
+    }, portalHeaders());
+    console.error('[Worker] Job processing failed:', error.message);
+  }
+};
+
+const pollBusyByQueue = {};
+
+const pollQueueGuarded = async (queue) => {
+  if (pollBusyByQueue[queue]) return;
+  pollBusyByQueue[queue] = true;
+  try {
+    await pollQueue(queue);
+  } catch (error) {
+    console.error(`[Worker] Job poll failed (${queue}):`, error.message);
   } finally {
-    pollBusy = false;
+    pollBusyByQueue[queue] = false;
     await pushWorkerState();
   }
+};
+
+const pollNextJob = async () => {
+  if (!mainPortalBaseUrl || !apiKey) return;
+  // Support lane stays responsive even while a slow leave job is processing.
+  await Promise.allSettled([pollQueueGuarded('support'), pollQueueGuarded('leave')]);
 };
 
 const requireApiKey = (req, res, next) => {
@@ -239,14 +276,24 @@ app.get('/health', (req, res) => {
 
 app.get('/api/whatsapp/status', requireApiKey, async (req, res) => {
   try {
+    if (req.query.session) return res.json(getSessionStatus(String(req.query.session)));
     res.json(getStatus());
   } catch (error) {
     res.status(500).json({ message: error.message || 'Failed to load status' });
   }
 });
 
+app.get('/api/whatsapp/sessions', requireApiKey, async (req, res) => {
+  try {
+    res.json(getSessionsStatus());
+  } catch (error) {
+    res.status(500).json({ message: error.message || 'Failed to load sessions' });
+  }
+});
+
 app.get('/api/whatsapp/qr', requireApiKey, async (req, res) => {
   try {
+    if (req.query.session) return res.json(getSessionQr(String(req.query.session)));
     res.json(getLatestQr());
   } catch (error) {
     res.status(500).json({ message: error.message || 'Failed to load QR' });
@@ -255,8 +302,9 @@ app.get('/api/whatsapp/qr', requireApiKey, async (req, res) => {
 
 app.post('/api/whatsapp/start', requireApiKey, async (req, res) => {
   try {
-    await ensureClient({ headless: req.body?.headless !== false });
-    res.json({ message: 'WhatsApp connect started', status: getStatus() });
+    const session = String(req.body?.session || req.query?.session || 'leave');
+    await ensureSessionClient(session, { headless: req.body?.headless !== false });
+    res.json({ message: 'WhatsApp connect started', status: getSessionStatus(session) });
   } catch (error) {
     res.status(500).json({ message: error.message || 'Failed to start WhatsApp client' });
   }
@@ -264,8 +312,9 @@ app.post('/api/whatsapp/start', requireApiKey, async (req, res) => {
 
 app.post('/api/whatsapp/reconnect', requireApiKey, async (req, res) => {
   try {
-    await reconnectClient({ headless: req.body?.headless !== false });
-    res.json({ message: 'WhatsApp reconnect started', status: getStatus() });
+    const session = String(req.body?.session || req.query?.session || 'leave');
+    await reconnectSession(session, { headless: req.body?.headless !== false });
+    res.json({ message: 'WhatsApp reconnect started', status: getSessionStatus(session) });
   } catch (error) {
     res.status(500).json({ message: error.message || 'Failed to reconnect WhatsApp' });
   }
@@ -273,8 +322,9 @@ app.post('/api/whatsapp/reconnect', requireApiKey, async (req, res) => {
 
 app.post('/api/whatsapp/stop', requireApiKey, async (req, res) => {
   try {
-    await closeClient();
-    res.json({ message: 'WhatsApp client stopped', status: getStatus() });
+    const session = String(req.body?.session || req.query?.session || 'leave');
+    await closeSession(session);
+    res.json({ message: 'WhatsApp client stopped', status: getSessionStatus(session) });
   } catch (error) {
     res.status(500).json({ message: error.message || 'Failed to stop WhatsApp client' });
   }
@@ -321,8 +371,9 @@ app.use((req, res) => {
 
 app.listen(PORT, HOST, async () => {
   console.log(`[Worker] WhatsApp worker listening on http://${HOST}:${PORT}`);
+  startSessionMonitor({ intervalMs: 60000, maxAutoAttempts: 5 });
   if (String(process.env.WHATSAPP_GROUP_NOTIFICATIONS_ENABLED || 'false').toLowerCase() === 'true') {
-    launchClientInBackground({ headless: true });
+    launchClientInBackground('leave', { headless: true });
   }
   await pushWorkerState();
   setInterval(() => {

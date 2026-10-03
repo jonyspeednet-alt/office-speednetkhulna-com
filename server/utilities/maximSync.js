@@ -21,6 +21,9 @@
  */
 const pool = require("./db");
 const { initChannelPartnerTables } = require("./channelPartnerInit");
+// Lazy-required inside runMaximSync (after snapshots) to avoid module load-order issues.
+const getAutoImporter = () =>
+  require("../controllers/channelPartnerController").autoImportMaximSnapshots;
 
 const MAXIM_BASE = (
   process.env.MAXIM_BASE_URL || "https://s8.maxim-billing.com"
@@ -587,7 +590,15 @@ async function runMaximSync({ resellerId, suffix, monthYm, source = "manual", lo
         [logId, nCust, nPay],
       );
     }
-    return { customers: nCust, payments: nPay, combos: popCount };
+    // Auto-import: fill blank Receive rows from snapshots (manual edits kept).
+    let autoImport = { filled: 0, created: 0, skipped: 0 };
+    try {
+      autoImport = await getAutoImporter()(resellerId, monthYm);
+    } catch (ie) {
+      console.warn("[MaximSync] auto-import failed:", ie.message);
+      autoImport = { error: ie.message };
+    }
+    return { customers: nCust, payments: nPay, combos: popCount, autoImport };
   } catch (err) {
     if (logId) {
       await pool.query(

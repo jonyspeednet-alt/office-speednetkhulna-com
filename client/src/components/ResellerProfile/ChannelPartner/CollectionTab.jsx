@@ -14,6 +14,8 @@ const CollectionTab = ({
   maximStatus,
   maximSuffix,
   onSaveMaximSuffix,
+  maximHealth,
+  maximHealthLoading,
 }) => {
   const [editingSuffix, setEditingSuffix] = useState(false);
   const [suffixDraft, setSuffixDraft] = useState(maximSuffix || "");
@@ -160,6 +162,55 @@ const CollectionTab = ({
             </button>
           </>
         )}
+      </div>
+
+      <div className="card border-0 shadow-sm rounded-4 mb-3">
+        <div className="card-body p-3">
+          <div className="d-flex justify-content-between align-items-center mb-2">
+            <span className="fw-bold small">
+              <i className="fas fa-heartbeat me-1 text-danger" /> Maxim মিল (প্রতি মাস)
+            </span>
+            {maximHealthLoading && (
+              <span className="spinner-border spinner-border-sm text-secondary" />
+            )}
+          </div>
+          {!maximHealth || maximHealth.length === 0 ? (
+            <div className="text-muted small">এখনো কোনো মাসের তথ্য নেই — Maxim Sync চালান।</div>
+          ) : (
+            <div className="table-responsive">
+              <table className="table table-sm align-middle mb-0">
+                <thead className="table-light">
+                  <tr>
+                    <th>মাস</th>
+                    <th className="text-end">Portal paid</th>
+                    <th className="text-end">Maxim cash</th>
+                    <th className="text-end">বাকি (portal)</th>
+                    <th className="text-center">মিল</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {maximHealth.map((h) => (
+                    <tr key={h.month}>
+                      <td className="fw-bold">{h.month}</td>
+                      <td className="text-end">{money(h.portal?.paid ?? 0)}</td>
+                      <td className="text-end">{money(h.maxim?.cash ?? 0)}</td>
+                      <td className="text-end">{money(h.portal?.pending ?? 0)}</td>
+                      <td className="text-center">
+                        {h.match === null ? (
+                          <span className="badge bg-light text-dark border" title="একপাশে তথ্য নেই">—</span>
+                        ) : h.match ? (
+                          <span className="badge bg-success bg-opacity-10 text-dark border">✓ মিলেছে</span>
+                        ) : (
+                          <span className="badge bg-warning bg-opacity-10 text-dark border" title={`পার্থক্য ${money(Math.abs(Number(h.portal?.paid ?? 0) - Number(h.maxim?.cash ?? 0)))}`}>⚠ অমিল</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
       </div>
 
       <div className="rp-toolbar mb-3">

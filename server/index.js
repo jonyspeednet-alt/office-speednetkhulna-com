@@ -97,6 +97,9 @@ if (String(PORT) === '5000' || String(PORT) === '5002') {
   startMikrotikSupportSyncCron();
   const { startMaximSyncCron } = require('./cron/maximSyncCron');
   startMaximSyncCron();
+
+  const { startWhatsAppJobCleanupCron } = require('./cron/whatsappJobCleanupCron');
+  startWhatsAppJobCleanupCron();
 } else {
   console.log(`Cron jobs skipped on this instance (PORT=${PORT})`);
 }

@@ -63,6 +63,33 @@ const initWhatsAppWorkerTables = async () => {
       await pool.query(sql);
     }
 
+    // Multi-session routing (leave vs support sender numbers): jobs carry
+    // a queue name; each session's work is claimed separately.
+    await pool.query(`ALTER TABLE whatsapp_worker_jobs ADD COLUMN IF NOT EXISTS queue VARCHAR(20) NOT NULL DEFAULT 'leave'`);
+    await pool.query(`CREATE INDEX IF NOT EXISTS idx_whatsapp_worker_jobs_queue_status ON whatsapp_worker_jobs (queue, status)`);
+
+    // Per-session login state (pushed by the worker; id=1 legacy row stays
+    // the leave/default session for old readers).
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS whatsapp_worker_sessions (
+        session VARCHAR(20) PRIMARY KEY,
+        connected BOOLEAN NOT NULL DEFAULT FALSE,
+        ready BOOLEAN NOT NULL DEFAULT FALSE,
+        state VARCHAR(40) NOT NULL DEFAULT 'disconnected',
+        headless BOOLEAN NOT NULL DEFAULT TRUE,
+        has_qr BOOLEAN NOT NULL DEFAULT FALSE,
+        qr TEXT NULL,
+        error TEXT NULL,
+        account_name TEXT NULL,
+        account_number TEXT NULL,
+        account_platform TEXT NULL,
+        started BOOLEAN NOT NULL DEFAULT FALSE,
+        reconnect_attempts INTEGER NOT NULL DEFAULT 0,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+
     initDone = true;
     console.log('[WhatsAppWorkerQueue] tables ready');
   } catch (error) {
@@ -70,22 +97,26 @@ const initWhatsAppWorkerTables = async () => {
   }
 };
 
-const enqueueJob = async (jobType, payload = {}) => {
+const VALID_QUEUES = new Set(['leave', 'support']);
+const normalizeQueue = (q) => (VALID_QUEUES.has(String(q || '').trim()) ? String(q).trim() : 'leave');
+
+const enqueueJob = async (jobType, payload = {}, queue = 'leave') => {
   const result = await pool.query(
-    `INSERT INTO whatsapp_worker_jobs (job_type, payload, status, created_at, updated_at)
-     VALUES ($1, $2::jsonb, 'pending', NOW(), NOW())
+    `INSERT INTO whatsapp_worker_jobs (job_type, payload, queue, status, created_at, updated_at)
+     VALUES ($1, $2::jsonb, $3, 'pending', NOW(), NOW())
      RETURNING *`,
-    [jobType, JSON.stringify(payload || {})]
+    [jobType, JSON.stringify(payload || {}), normalizeQueue(queue)]
   );
   return result.rows[0];
 };
 
-const claimNextJob = async (workerName = 'worker') => {
+const claimNextJob = async (workerName = 'worker', queue = null) => {
+  const q = queue ? normalizeQueue(queue) : null;
   const result = await pool.query(
     `WITH next_job AS (
        SELECT id
        FROM whatsapp_worker_jobs
-       WHERE status = 'pending'
+       WHERE status = 'pending'${q ? ` AND queue = '${q}'` : ''}
        ORDER BY created_at ASC
        LIMIT 1
        FOR UPDATE SKIP LOCKED
@@ -151,8 +182,82 @@ const reclaimStaleJobs = async (staleMinutes = 10) => {
   return result.rows.map((r) => r.id);
 };
 
-const updateWorkerState = async (state = {}) => {
+// --- Per-session login state (multi-number maintenance dashboard) ---
+const VALID_SESSIONS = new Set(['leave', 'support']);
+const normalizeSession = (s) => (VALID_SESSIONS.has(String(s || '').trim()) ? String(s).trim() : 'leave');
+
+const updateSessionState = async (session, state = {}) => {
   const account = state.account || {};
+  const result = await pool.query(
+    `INSERT INTO whatsapp_worker_sessions (
+       session, connected, ready, state, headless, has_qr, qr, error,
+       account_name, account_number, account_platform, started,
+       reconnect_attempts, updated_at, last_seen_at
+     ) VALUES (
+       $1, $2, $3, $4, $5, $6, $7, $8,
+       $9, $10, $11, $12,
+       $13, NOW(), NOW()
+     )
+     ON CONFLICT (session) DO UPDATE SET
+       connected = EXCLUDED.connected,
+       ready = EXCLUDED.ready,
+       state = EXCLUDED.state,
+       headless = EXCLUDED.headless,
+       has_qr = EXCLUDED.has_qr,
+       qr = EXCLUDED.qr,
+       error = EXCLUDED.error,
+       account_name = EXCLUDED.account_name,
+       account_number = EXCLUDED.account_number,
+       account_platform = EXCLUDED.account_platform,
+       started = EXCLUDED.started,
+       reconnect_attempts = EXCLUDED.reconnect_attempts,
+       updated_at = NOW(),
+       last_seen_at = NOW()
+     RETURNING *`,
+    [
+      normalizeSession(session),
+      Boolean(state.connected),
+      Boolean(state.ready),
+      String(state.state || 'disconnected'),
+      state.headless !== false,
+      Boolean(state.hasQr),
+      state.qr || null,
+      state.error || null,
+      account.name || null,
+      account.number || null,
+      account.platform || null,
+      Boolean(state.started),
+      Number(state.reconnectAttempts || 0),
+    ]
+  );
+  return result.rows[0] || null;
+};
+
+const getSessionState = async (session) => {
+  const result = await pool.query('SELECT * FROM whatsapp_worker_sessions WHERE session = $1', [normalizeSession(session)]);
+  const row = result.rows[0];
+  if (!row) return { session: normalizeSession(session), connected: false, ready: false, state: 'never_started', hasQr: false, qr: null, error: null, account: null, started: false, reconnectAttempts: 0, updatedAt: null, lastSeenAt: null };
+  const lastSeenAt = row.last_seen_at ? new Date(row.last_seen_at) : null;
+  const isStale = !lastSeenAt || (Date.now() - lastSeenAt.getTime()) > WORKER_STALE_THRESHOLD_MS;
+  return {
+    session: row.session,
+    connected: isStale ? false : Boolean(row.connected),
+    ready: isStale ? false : Boolean(row.ready),
+    state: isStale ? 'stale' : (row.state || 'disconnected'),
+    headless: Boolean(row.headless),
+    hasQr: isStale ? false : Boolean(row.has_qr),
+    qr: isStale ? null : (row.qr || null),
+    error: isStale ? 'Worker has not reported in recently.' : (row.error || null),
+    account: (!isStale && (row.account_name || row.account_number)) ? { name: row.account_name || 'Office sender', number: row.account_number || '' } : null,
+    started: Boolean(row.started),
+    reconnectAttempts: Number(row.reconnect_attempts || 0),
+    stale: isStale,
+    updatedAt: row.updated_at || null,
+    lastSeenAt: row.last_seen_at || null,
+  };
+};
+
+const updateWorkerState = async (state = {}) => {  const account = state.account || {};
   const result = await pool.query(
     `INSERT INTO whatsapp_worker_state (
        id, connected, ready, state, headless, has_qr, qr, error,
@@ -308,5 +413,9 @@ module.exports = {
   MAX_JOB_ATTEMPTS,
   updateWorkerState,
   getWorkerState,
-  getWorkerDiagnostics
+  getWorkerDiagnostics,
+  normalizeQueue,
+  normalizeSession,
+  updateSessionState,
+  getSessionState
 };

@@ -4,7 +4,8 @@ const {
   markJobCompleted,
   markJobFailed,
   reclaimStaleJobs,
-  updateWorkerState
+  updateWorkerState,
+  updateSessionState
 } = require('../utilities/whatsappWorkerQueue');
 
 const requireWorkerApiKey = (req, res, next) => {
@@ -37,7 +38,7 @@ const getNextWorkerJob = async (req, res) => {
     } catch (reclaimErr) {
       console.warn('[WhatsAppWorker] reclaim failed:', reclaimErr.message);
     }
-    const job = await claimNextJob(workerName);
+    const job = await claimNextJob(workerName, req.query.queue || req.body?.queue || null);
     return res.json({ job });
   } catch (error) {
     console.error('[WhatsAppWorker] next job failed:', error);
@@ -67,6 +68,10 @@ const failWorkerJob = async (req, res) => {
 
 const syncWorkerState = async (req, res) => {
   try {
+    if (req.body?.session) {
+      const state = await updateSessionState(req.body.session, req.body || {});
+      return res.json({ success: true, state });
+    }
     const state = await updateWorkerState(req.body || {});
     return res.json({ success: true, state });
   } catch (error) {
