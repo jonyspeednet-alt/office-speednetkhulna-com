@@ -26,6 +26,9 @@ const Login = () => {
     const [rememberMe, setRememberMe] = useState(false);
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(false);
+    // 429 lockout countdown — prevents hammering (which would extend the window)
+    const [lockSeconds, setLockSeconds] = useState(0);
+    const [lockScope, setLockScope] = useState(""); // 'account' | 'ip' | ''
     const navigate = useNavigate();
     const queryClient = useQueryClient();
 
@@ -40,9 +43,24 @@ const Login = () => {
         }
     }, []);
 
+    // Countdown timer for 429 lockout
+    useEffect(() => {
+        if (lockSeconds <= 0) return;
+        const tId = setInterval(() => setLockSeconds((s) => (s > 0 ? s - 1 : 0)), 1000);
+        return () => clearInterval(tId);
+    }, [lockSeconds > 0]);
+
+    const fmtLock = (s) => {
+        const m = Math.floor(s / 60);
+        const r = s % 60;
+        return `${m}:${String(r).padStart(2, "0")}`;
+    };
+
     const handleSubmit = async (e) => {
         e.preventDefault();
+        if (lockSeconds > 0) return; // still locked — don't extend the window
         setError("");
+        setLockScope("");
         setLoading(true);
 
         try {
@@ -71,8 +89,22 @@ const Login = () => {
                 navigate(PATHS.DASHBOARD);
             }
         } catch (err) {
-            setError(err.message || t("login.invalidCreds"));
+            if (err?.status === 429) {
+                const secs =
+                    Number(err.retryAfter) > 0 ? Number(err.retryAfter) : 15 * 60;
+                setLockSeconds(secs);
+                setLockScope(err.scope || "");
+                const who =
+                    err.scope === "ip"
+                        ? "Too many attempts from this network. Others on the same WiFi are also paused — please wait."
+                        : "Too many attempts for this phone/email. Other users can still log in.";
+                setError(`${err.message || t("login.invalidCreds")} ${who}`);
+            } else {
+                setError(err.message || t("login.invalidCreds"));
+            }
         } finally {
+            // Never keep plaintext password in component memory
+            setPassword("");
             setLoading(false);
         }
     };
@@ -154,9 +186,13 @@ const Login = () => {
                             <button
                                 type="submit"
                                 className="btn btn-primary w-100"
-                                disabled={loading}
+                                disabled={loading || lockSeconds > 0}
                             >
-                                {loading ? t("login.loggingIn") : t("login.loginNow")}
+                                {loading
+                                    ? t("login.loggingIn")
+                                    : lockSeconds > 0
+                                      ? `Try again in ${fmtLock(lockSeconds)}`
+                                      : t("login.loginNow")}
                             </button>
                         </form>
                         <p className="mt-4 small text-muted text-center">&copy; 2026 Speed Net Khulna</p>

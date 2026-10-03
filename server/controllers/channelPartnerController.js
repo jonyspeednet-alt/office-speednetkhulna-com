@@ -2,6 +2,9 @@ const XLSX = require("xlsx");
 const { openFirstSheet, sanitizeRows } = require("../utilities/xlsxGuard");
 const pool = require("../utilities/db");
 
+// Escape LIKE wildcards so search input can't inject %/_ patterns
+const escapeLike = (s) => String(s).replace(/([%_\\])/g, '\\$1');
+
 const { initChannelPartnerTables } = require("../utilities/channelPartnerInit");
 const {
   roundAmount: roundAmountHelper,
@@ -131,8 +134,8 @@ const listUsers = async (req, res) => {
       idx++;
     }
     if (search) {
-      sql += ` AND (user_name ILIKE $${idx} OR user_id_code ILIKE $${idx} OR phone ILIKE $${idx})`;
-      params.push(`%${search}%`);
+      sql += ` AND (user_name ILIKE $${idx} ESCAPE '\\' OR user_id_code ILIKE $${idx} ESCAPE '\\' OR phone ILIKE $${idx} ESCAPE '\\')`;
+      params.push(`%${escapeLike(search)}%`);
       idx++;
     }
 

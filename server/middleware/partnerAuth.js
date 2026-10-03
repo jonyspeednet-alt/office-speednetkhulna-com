@@ -73,7 +73,7 @@ const requirePartner = async (req, res, next) => {
         .json({ message: "Server configuration error: JWT secret missing" });
     }
 
-    const decoded = jwt.verify(token, secret);
+    const decoded = jwt.verify(token, secret, { algorithms: ['HS256'] });
     if (decoded?.type !== "partner" || !decoded?.reseller_id) {
       res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
       return res.status(401).json({ message: "Invalid partner session" });

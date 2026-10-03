@@ -148,8 +148,11 @@ const renderApprovalHtml = (payload) => {
   };
 
   const logoDataUri = fileToDataUri(path.resolve(__dirname, '../../client/public/logo-b.png'));
-  const sealDataUri = info?.digital_seal
-    ? fileToDataUri(path.resolve(__dirname, '../../uploads/seals', info.digital_seal))
+  // Seal filename comes from DB — basename + whitelist so ../../ can't escape seals/
+  const sealRaw = String(info?.digital_seal || '');
+  const sealName = path.basename(sealRaw);
+  const sealDataUri = sealRaw && /^[\w-]+\.(png|jpe?g|webp)$/i.test(sealName)
+    ? fileToDataUri(path.resolve(__dirname, '../../uploads/seals', sealName))
     : '';
 
   const rows = leaves.map((lv, idx) => `
@@ -282,7 +285,7 @@ const renderPublicApprovalLetter = async (req, res) => {
       return res.status(403).send('Approval letter link is invalid.');
     }
 
-    const decoded = jwt.verify(token, authSecret);
+    const decoded = jwt.verify(token, authSecret, { algorithms: ['HS256'] });
     if (decoded?.purpose !== 'approval-letter-public' || Number(decoded?.approval_letter_id) !== requestId) {
       return res.status(403).send('Approval letter link is invalid.');
     }

@@ -4,6 +4,11 @@ const { getDhakaMonthYm, parseBillDetailsSnapshot, parseYMD, LOG_TYPE_EXPR } = r
 const { initialize, joiningDateExpr, hasResellerOtcAppliedMonthColumn } = require("./dbSetup");
 const { calculateMonthlyBillBreakdown } = require("./service");
 
+// Escape for HTML email bodies — reseller names are user-controlled (stored-XSS guard)
+const escapeHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+}[c]));
+
 const getInvoice = async (req, res) => {
     try {
         await initialize();
@@ -406,7 +411,7 @@ const sendInvoiceEmailByReseller = async (req, res) => {
 
         const html = `
       <div style="font-family:'Hind Siliguri','Noto Sans Bengali',Arial,sans-serif;line-height:1.5;color:#1f2937">
-        <h2 style="margin:0 0 12px">Invoice Link - ${resellerName}</h2>
+        <h2 style="margin:0 0 12px">Invoice Link - ${escapeHtml(resellerName)}</h2>
         <p style="margin:0 0 8px">Billing Month: <strong>${monthParam}</strong></p>
         <p style="margin:0 0 8px"><a href="${dynamicLink}">Open Invoice</a></p>
         ${staticLink ? `<p style="margin:0 0 8px"><a href="${staticLink}">Open Final Static Invoice</a></p>` : ""}
@@ -481,7 +486,7 @@ const sendInvoiceEmailByBillId = async (req, res) => {
         const attachmentName = `invoice_bill_${billId}_${monthYm}.${snapshot?.ext || "png"}`;
         const html = `
       <div style="font-family:'Hind Siliguri','Noto Sans Bengali',Arial,sans-serif;line-height:1.5;color:#1f2937">
-        <h2 style="margin:0 0 12px">Final Static Invoice - ${resellerName}</h2>
+        <h2 style="margin:0 0 12px">Final Static Invoice - ${escapeHtml(resellerName)}</h2>
         <p style="margin:0 0 8px">Billing Month: <strong>${monthYm}</strong></p>
         <p style="margin:0 0 8px"><a href="${staticLink}">Open Final Static Invoice</a></p>
         <p style="margin:0 0 8px"><a href="${dynamicLink}">Open Invoice Page</a></p>

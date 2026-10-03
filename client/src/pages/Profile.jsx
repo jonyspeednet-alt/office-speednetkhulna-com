@@ -1018,7 +1018,7 @@ const Profile = () => {
             <div className="modal-body text-center p-4">
               {user.nid_pic && (
                 <img
-                  src={`/uploads/${user.nid_pic}`}
+                  src={`/uploads/${encodeURIComponent(String(user.nid_pic).split("/").pop())}`}
                   className="img-fluid rounded-4 shadow"
                   alt="NID Full"
                 />

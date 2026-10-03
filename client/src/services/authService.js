@@ -38,14 +38,22 @@ export const loginUser = async (phone, password) => {
     return response.data;
   } catch (error) {
     console.error("Login API Error:", error);
+    const status = error.response?.status;
     const responseData = error.response?.data;
+    const headers = error.response?.headers || {};
+    // Surface rate-limit metadata so Login.jsx can show countdown + scope
+    const retryAfter =
+      Number(headers["retry-after"] || headers["ratelimit-reset"] || 0) || 0;
+    const scope =
+      (responseData && typeof responseData === "object" && responseData.scope) ||
+      undefined;
     if (typeof responseData === "string") {
-      throw { message: responseData };
+      throw { message: responseData, status, retryAfter, scope };
     }
     if (responseData && typeof responseData === "object") {
-      throw responseData;
+      throw { ...responseData, status, retryAfter };
     }
-    throw { message: error.message || "Login failed" };
+    throw { message: error.message || "Login failed", status, retryAfter };
   }
 };
 

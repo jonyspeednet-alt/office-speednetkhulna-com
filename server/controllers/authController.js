@@ -199,11 +199,8 @@ const login = async (req, res) => {
     res.locals.auditAction = "LOGIN_FAILED_SERVER_ERROR";
     res.locals.auditError = error.message;
     console.error("Login Error:", error);
-    res.status(500).json({
-      message: "Server Error",
-      error: error.message,
-      detail: error.detail || "No additional details available",
-    });
+    // Generic message — never leak DB/schema details to the client (M2)
+    res.status(500).json({ message: "Server Error. Please try again later." });
   }
 };
 
@@ -224,6 +221,11 @@ const changePassword = async (req, res) => {
       return res
         .status(400)
         .json({ message: "নতুন পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে" });
+    }
+    if (String(new_password) === String(current_password)) {
+      return res
+        .status(400)
+        .json({ message: "নতুন পাসওয়ার্ড বর্তমান পাসওয়ার্ড থেকে আলাদা হতে হবে" });
     }
 
     // Fetch current password from DB
