@@ -22,11 +22,15 @@ const storage = multer.diskStorage({
     cb(null, Date.now() + '-' + Math.round(Math.random() * 1E9) + '-' + safe);
   }
 });
+const ALLOWED_ONBOARDING_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+const ALLOWED_ONBOARDING_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif']);
 const upload = multer({
   storage,
   limits: { fileSize: 2 * 1024 * 1024 },
   fileFilter: (req, file, cb) => {
-    if (!file.mimetype || !file.mimetype.startsWith('image/')) return cb(new Error('Only image files allowed'), false);
+    const mime = String(file.mimetype || '').toLowerCase();
+    const ext = String(file.originalname || '').toLowerCase().slice(String(file.originalname || '').lastIndexOf('.'));
+    if (!ALLOWED_ONBOARDING_MIME.has(mime) || !ALLOWED_ONBOARDING_EXT.has(ext)) return cb(new Error('Only JPG/PNG/WebP/GIF images allowed'), false);
     cb(null, true);
   }
 });
@@ -427,7 +431,7 @@ const createOnboarding = async (req, res) => {
     // cleanup file on error
     if (req.file) try { fs.unlinkSync(req.file.path); } catch(e){}
     if (err.code === '23505') return res.status(409).json({ message: 'Ref number already exists, please retry' });
-    res.status(500).json({ message: 'Failed to create onboarding', detail: err.message });
+    res.status(500).json({ message: 'Failed to create onboarding' });
   } finally {
     client.release();
   }

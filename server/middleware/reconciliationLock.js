@@ -109,5 +109,43 @@ async function checkReconciliationModifiable(req, res, next) {
 
 module.exports = {
     checkReconciliationLock,
-    checkReconciliationModifiable
+    checkReconciliationModifiable,
+    checkCommissionMonthLock,
 };
+
+/**
+ * Commission guard: block generate/adjust/finalize/unfinalize when the
+ * target month already has an APPROVED billing reconciliation.
+ * - generate: month from body (YYYY-MM)
+ * - adjust/finalize/unfinalize: month resolved from channel_commission_logs.logId
+ * Fail-closed on DB error.
+ */
+async function checkCommissionMonthLock(req, res, next) {
+    try {
+        const { resellerId, logId } = req.params;
+        let raw = String(req.body?.month || req.query?.month || '').trim().slice(0, 10);
+        if (!raw && logId) {
+            const lr = await db.query(
+              `SELECT month FROM channel_commission_logs WHERE id=$1 AND reseller_id=$2 LIMIT 1`,
+              [logId, resellerId]
+            );
+            if (lr.rows.length) raw = String(lr.rows[0].month || '').slice(0, 7);
+        }
+        if (!raw) return next();
+        const monthDate = /^\d{4}-\d{2}$/.test(raw) ? `${raw}-01` : raw;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(monthDate) || Number.isNaN(Date.parse(monthDate))) {
+            return res.status(400).json({ success: false, error: 'Invalid month', message: 'Month must be YYYY-MM.' });
+        }
+        const locked = await db.query(
+          `SELECT id FROM billing_reconciliation_logs WHERE reseller_id=$1 AND reconciliation_month=$2::date AND reconciliation_status='approved' LIMIT 1`,
+          [resellerId, monthDate]
+        );
+        if (locked.rows.length) {
+            return res.status(403).json({ success: false, error: 'Month is locked', message: 'Cannot modify commission for approved reconciliation.' });
+        }
+        return next();
+    } catch (error) {
+        console.error('Error checking commission lock:', error);
+        return res.status(500).json({ success: false, error: 'Lock check failed', message: 'Could not verify reconciliation lock. Please retry.' });
+    }
+}

@@ -43,6 +43,11 @@ const updateLeaveStatus = async (req, res) => {
 
     const { user_id, applied_at, group_id } = infoResult.rows[0];
 
+    // Self-approve block: a manager cannot approve/reject their own leave
+    if (Number(user_id) === Number(adminId) && newStatus !== 'Pending') {
+      return res.status(403).json({ message: 'You cannot approve your own leave request.' });
+    }
+
     // 5. Update Query Logic
     let updateQuery;
     let queryParams;

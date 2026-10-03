@@ -2,6 +2,7 @@
 # office_files_backup.sh — Daily non-DB data backup (uploads + WhatsApp session + secrets)
 # Runs via cron. Uploads an encrypted tar.gz to Mega (mega-crypt:).
 set -euo pipefail
+umask 077
 
 # ── Config ───────────────────────────────────────────────
 APP_ROOT="/home/officemgt/office_app"
@@ -40,6 +41,7 @@ log "=== FILES_BACKUP START (items: ${INCLUDES[*]}) ==="
 
 # ── Tar.gz (relative to APP_ROOT) ────────────────────────
 if (cd "$APP_ROOT" && tar czf "$TAR_FILE" "${INCLUDES[@]}" 2>&1); then
+  chmod 600 "$TAR_FILE"
   TAR_SIZE=$(du -sh "$TAR_FILE" | cut -f1)
   log "Local tar OK: $TAR_FILE ($TAR_SIZE)"
 else

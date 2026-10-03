@@ -121,7 +121,15 @@ const me = async (req, res) => {
   res.json({ reseller: publicReseller(req.reseller) });
 };
 
-const logout = (req, res) => {
+const logout = async (req, res) => {
+  // Invalidate all outstanding partner tokens
+  if (req.reseller?.id) {
+    try {
+      await pool.query('UPDATE resellers SET token_version = COALESCE(token_version, 0) + 1 WHERE id = $1', [req.reseller.id]);
+    } catch (err) {
+      console.error("partner logout version bump failed:", err.message);
+    }
+  }
   const opts = partnerCookieOptions(req);
   delete opts.maxAge;
   res.clearCookie(PARTNER_COOKIE, opts);
