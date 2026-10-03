@@ -298,6 +298,23 @@ const refreshToken = async (req, res) => {
       return res.status(500).json({ message: "Server configuration error" });
     }
 
+    // Re-read token_version from DB — never mint from a stale cached claim.
+    // Closes the ~60s hot-cache window after password-change/logout.
+    let freshVersion = req.user.token_version || 0;
+    try {
+      const vr = await pool.query('SELECT token_version, status FROM users WHERE id=$1 LIMIT 1', [userId]);
+      if (!vr.rows.length) return res.status(401).json({ message: "Invalid session" });
+      if (String(vr.rows[0].status || '').trim().toLowerCase() !== 'active') {
+        return res.status(401).json({ message: "Invalid login credentials" });
+      }
+      freshVersion = vr.rows[0].token_version || 0;
+      if (Number(req.user.token_version || 0) !== Number(freshVersion)) {
+        return res.status(401).json({ message: "Session expired. Please login again." });
+      }
+    } catch (_) {
+      return res.status(503).json({ message: "Service unavailable. Please retry." });
+    }
+
     const effectiveRole = req.user.role || req.user.role_name || "Staff";
     const token = jwt.sign(
       {
@@ -305,7 +322,7 @@ const refreshToken = async (req, res) => {
         role: effectiveRole,
         emp_id: req.user.employee_id,
         full_name: req.user.full_name,
-        token_version: req.user.token_version || 0,
+        token_version: freshVersion,
       },
       authSecret,
       { expiresIn: "7d" },

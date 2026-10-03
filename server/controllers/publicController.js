@@ -43,8 +43,8 @@ const getPublicEmployeeProfile = async (req, res) => {
     const normalizedId = employee_id.toUpperCase();
     const cacheKey = `emp:${normalizedId}`;
 
-    // Browser cache: allow CDN/proxy caching since data is public
-    res.setHeader('Cache-Control', 'public, max-age=120, s-maxage=300');
+    // Browser cache: PII must not sit in shared caches
+    res.setHeader('Cache-Control', 'private, max-age=60');
 
     // Check cache
     const cached = profileCache.get(cacheKey);
@@ -57,8 +57,8 @@ const getPublicEmployeeProfile = async (req, res) => {
     ensureIndex();
 
     const result = await pool.query(
-      `SELECT employee_id, full_name, father_name, designation, department, blood_group,
-              profile_pic, status, joining_date
+      `SELECT employee_id, full_name, designation, department,
+              profile_pic, status
        FROM users WHERE employee_id = $1`,
       [normalizedId]
     );

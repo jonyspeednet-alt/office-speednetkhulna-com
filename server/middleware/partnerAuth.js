@@ -43,6 +43,7 @@ const signPartnerToken = (reseller) => {
       reseller_id: reseller.id,
       reseller_name: reseller.reseller_name,
       type: "partner",
+      token_version: reseller.token_version || 0,
     },
     secret,
     { expiresIn: TOKEN_EXPIRY },
@@ -90,6 +91,11 @@ const requirePartner = async (req, res, next) => {
     }
     if (String(reseller.status || "").toLowerCase() !== "active") {
       return res.status(403).json({ message: "Account is inactive" });
+    }
+    // Session invalidation: password-change/logout bumps token_version
+    if (Number(decoded.token_version || 0) !== Number(reseller.token_version || 0)) {
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+      return res.status(401).json({ message: "Session expired. Please login again." });
     }
 
     req.reseller = reseller;

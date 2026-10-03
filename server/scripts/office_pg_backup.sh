@@ -2,6 +2,7 @@
 # office_pg_backup.sh — Daily PostgreSQL backup (local + encrypted Google Drive)
 # Runs via cron. Reads DB creds from secrets/.env.production.
 set -euo pipefail
+umask 077
 
 # ── Config ───────────────────────────────────────────────
 APP_ROOT="/home/officemgt/office_app"
@@ -37,6 +38,7 @@ log "=== PG_BACKUP START (db=$db_name user=$db_user host=$db_host:$db_port) ==="
 # ── pg_dump (custom format, max compression) ──────────────
 if pg_dump -h "$db_host" -p "$db_port" -U "$db_user" -d "$db_name" \
     -Fc -Z9 -f "$DUMP_FILE" 2>&1; then
+  chmod 600 "$DUMP_FILE"
   DUMP_SIZE=$(du -sh "$DUMP_FILE" | cut -f1)
   log "Local dump OK: $DUMP_FILE ($DUMP_SIZE)"
 else
