@@ -66,13 +66,15 @@ const login = async (req, res) => {
     }
 
     // Deactivated accounts cannot log in, even with a correct password.
+    // Generic message — a distinct 403 would confirm the identifier + its
+    // status to anyone guessing (limited oracle, M6).
     if (String(user.status || "").trim().toLowerCase() !== "active") {
       res.locals.auditAction = "LOGIN_FAILED_DEACTIVATED";
       res.locals.auditError = "Account deactivated";
       console.log(`Login Failed: Account deactivated for '${rawIdentifier}'`);
       return res
-        .status(403)
-        .json({ message: "Account deactivated. Contact admin." });
+        .status(401)
+        .json({ message: "Invalid login credentials" });
     }
 
     // 2. Verify Password
