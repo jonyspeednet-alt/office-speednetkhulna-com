@@ -144,13 +144,15 @@ const deleteMenu = async (req, res) => {
 
 // Update Order (Batch Update)
 const updateMenuOrder = async (req, res) => {
+  // Validate BEFORE checking out a pool client (leak = pool drain)
+  const items = req.body; // Expecting array of { id, parent_id, sort_order }
+
+  if (!Array.isArray(items)) {
+    return res.status(400).json({ message: 'Invalid data format' });
+  }
+
   const client = await pool.connect();
   try {
-    const items = req.body; // Expecting array of { id, parent_id, sort_order }
-    
-    if (!Array.isArray(items)) {
-      return res.status(400).json({ message: 'Invalid data format' });
-    }
 
     await client.query('BEGIN');
     const updateQuery = 'UPDATE sidebar_menus SET parent_id = $1, sort_order = $2 WHERE id = $3';

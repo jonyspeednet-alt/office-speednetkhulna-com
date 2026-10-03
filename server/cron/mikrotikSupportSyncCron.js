@@ -11,6 +11,13 @@ const startMikrotikSupportSyncCron = () => {
       return;
     }
     running = true;
+    // Reap crashed runs (orphaned 'running' rows) + 30-day retention.
+    // The 10-min tick inserts ≥1 row/router — unbounded without this.
+    await pool.query(
+      `UPDATE mikrotik_sync_runs SET status = 'failed', error_message = 'stale running reaped', completed_at = NOW()
+        WHERE status = 'running' AND started_at < NOW() - INTERVAL '2 hours'`,
+    ).catch(() => ({}));
+    await pool.query(`DELETE FROM mikrotik_sync_runs WHERE started_at < NOW() - INTERVAL '30 days'`).catch(() => ({}));
     // Advisory locks are session-scoped: lock AND unlock must use the SAME
     // connection, otherwise unlock silently fails and all future ticks skip.
     let lockClient = null;

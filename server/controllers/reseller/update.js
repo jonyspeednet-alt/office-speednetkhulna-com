@@ -145,19 +145,40 @@ const updateReseller = async (req, res) => {
     }
 
     const newPasswordRaw = String(password || "").trim();
-    let newHashedPassword = null;
-    if (newPasswordRaw) {
+    let newHashedPassword = null;    if (newPasswordRaw) {
       // S18: never accept a pre-computed hash as the new password — always hash.
       // A hash-looking input is rejected so a leaked DB hash can't be replayed.
       if (/^\$2[aby]\$/.test(newPasswordRaw)) {
         return res.status(400).json({ message: "Invalid password value" });
       }
+      // Admin resets must meet the same bar as self-service: 8+ chars and
+      // never the phone number or reseller code (cheapest takeover).
+      if (newPasswordRaw.length < 8) {
+        return res.status(400).json({ message: "Password must be at least 8 characters" });
+      }
+      const resetIds = [String(phone || "").trim(), String(reseller_code || "").trim()].filter(Boolean);
+      if (resetIds.includes(newPasswordRaw)) {
+        return res.status(400).json({ message: "Phone number or reseller code cannot be used as password" });
+      }
       newHashedPassword = await bcrypt.hash(newPasswordRaw, 10);
     }
 
+    // Enum + sign guards: free-text status breaks active-filtered billing,
+    // negative bw/rates/deposits mint partner credit out of thin air.
+    const RESELLER_STATUSES = ['active', 'inactive', 'suspended'];
+    if (status !== undefined && status !== null && String(status).trim() !== '' && !RESELLER_STATUSES.includes(String(status).trim().toLowerCase())) {
+      return res.status(400).json({ message: "status must be active, inactive, or suspended" });
+    }
+    const NON_NEG_FIELDS = ['iig_bw','bdix_bw','ggc_bw','fna_bw','cdn_bw','bcdn_bw','nttn_capacity','rate_iig','rate_bdix','rate_ggc','rate_fna','rate_cdn','rate_bcdn','rate_nttn','security_deposit','otc_charge','real_ip_price'];
+    for (const f of NON_NEG_FIELDS) {
+      const raw = req.body[f];
+      if (raw !== undefined && raw !== null && String(raw).trim() !== '' && Number(String(raw).replace(/[^0-9.\-]/g, '')) < 0) {
+        return res.status(400).json({ message: `${f} cannot be negative` });
+      }
+    }
+
     const updateValuesBase = [
-      name || null,
-      company_name || null,
+      name || null,      company_name || null,
       phone || null,
       pop_location || ip_address || null,
       latitude || null,
@@ -230,6 +251,7 @@ const updateReseller = async (req, res) => {
           real_ip_count = COALESCE($29, real_ip_count),
           real_ip_price = COALESCE($30, real_ip_price),
           password = COALESCE($31, password),
+          must_change_password = CASE WHEN $31 IS NOT NULL THEN TRUE ELSE must_change_password END,
           token_version = CASE WHEN $31 IS NOT NULL THEN COALESCE(token_version, 0) + 1 ELSE token_version END,
           joining_date = COALESCE($32::date, joining_date),
           last_activity_date = NOW()
@@ -278,6 +300,7 @@ const updateReseller = async (req, res) => {
           real_ip_count = COALESCE($29, real_ip_count),
           real_ip_price = COALESCE($30, real_ip_price),
           password = COALESCE($31, password),
+          must_change_password = CASE WHEN $31 IS NOT NULL THEN TRUE ELSE must_change_password END,
           token_version = CASE WHEN $31 IS NOT NULL THEN COALESCE(token_version, 0) + 1 ELSE token_version END,
           last_activity_date = NOW()
         WHERE id = $32

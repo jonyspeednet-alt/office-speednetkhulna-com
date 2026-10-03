@@ -719,6 +719,10 @@ const createVendor = async (req, res) => {
   }
 };
 
+const ASSET_STATUSES = ['in_stock','in_use','assigned','active','repair','maintenance','warranty_claim','broken','replaced','retired','disposed','lost'];
+const ASSET_CONDITIONS = ['new','good','fair','poor','damaged'];
+const ISSUE_STATUSES = ['open','in_progress','resolved'];
+
 const listAssets = async (req, res) => {
   try {
     await ensureAssetSchema();
@@ -727,6 +731,8 @@ const listAssets = async (req, res) => {
     const search = normalizeText(req.query.search);
     const officeId = parseNum(req.query.office_id, 0);
     const status = normalizeText(req.query.status);
+    // Bounded list: full-table read otherwise
+    const listLimit = Math.min(500, Math.max(1, parseInt(req.query.limit, 10) || 200));
     const params = [];
     const where = [];
 
@@ -745,6 +751,9 @@ const listAssets = async (req, res) => {
       where.push(`a.office_id = $${params.length}`);
     }
     if (status) {
+      if (!ASSET_STATUSES.includes(status)) {
+        return res.status(400).json({ message: 'Invalid status filter' });
+      }
       params.push(status);
       where.push(`a.status = $${params.length}`);
     }
@@ -771,8 +780,9 @@ const listAssets = async (req, res) => {
          WHERE ac.asset_id = a.id AND ac.status = 'active'
        ) component_stats ON TRUE
        ${whereSql}
-       ORDER BY a.id DESC`,
-      params
+       ORDER BY a.id DESC
+       LIMIT $${params.length + 1}`,
+      [...params, listLimit]
     );
 
     res.json(result.rows);
@@ -791,6 +801,17 @@ const createAsset = async (req, res) => {
     const assetTag = normalizeText(req.body?.asset_tag);
     const assetName = normalizeText(req.body?.asset_name);
     if (!assetTag || !assetName) return res.status(400).json({ message: 'asset_tag and asset_name are required' });
+
+    // Enum + sign guards (junk statuses fragment dashboards/lifecycle)
+    if (req.body?.status && !ASSET_STATUSES.includes(normalizeText(req.body.status))) {
+      return res.status(400).json({ message: 'Invalid asset status' });
+    }
+    if (req.body?.condition && !ASSET_CONDITIONS.includes(normalizeText(req.body.condition))) {
+      return res.status(400).json({ message: 'Invalid asset condition' });
+    }
+    if (req.body?.purchase_price != null && Number(String(req.body.purchase_price).replace(/[^0-9.\-]/g, '')) < 0) {
+      return res.status(400).json({ message: 'purchase_price cannot be negative' });
+    }
 
     const payload = {
       asset_tag: assetTag,
@@ -882,6 +903,17 @@ const updateAsset = async (req, res) => {
     );
     if (!existing.rows.length) return res.status(404).json({ message: 'Asset not found' });
     const current = existing.rows[0];
+
+    // Same enum/sign guards as create
+    if (req.body?.status && !ASSET_STATUSES.includes(normalizeText(req.body.status))) {
+      return res.status(400).json({ message: 'Invalid asset status' });
+    }
+    if (req.body?.condition && !ASSET_CONDITIONS.includes(normalizeText(req.body.condition))) {
+      return res.status(400).json({ message: 'Invalid asset condition' });
+    }
+    if (req.body?.purchase_price != null && Number(String(req.body.purchase_price).replace(/[^0-9.\-]/g, '')) < 0) {
+      return res.status(400).json({ message: 'purchase_price cannot be negative' });
+    }
 
     const result = await pool.query(
       `UPDATE assets SET
@@ -1628,6 +1660,14 @@ const updateIssueStatus = async (req, res) => {
 
     const issueId = parseNum(req.params.id, 0);
     if (!issueId) return res.status(400).json({ message: 'Invalid issue id' });
+
+    // Issue + asset status allowlists (free text previously persisted as-is)
+    if (req.body?.status && !ISSUE_STATUSES.includes(normalizeText(req.body.status))) {
+      return res.status(400).json({ message: 'Invalid issue status' });
+    }
+    if (req.body?.asset_status && !ASSET_STATUSES.includes(normalizeText(req.body.asset_status))) {
+      return res.status(400).json({ message: 'Invalid asset status' });
+    }
 
     const result = await pool.query(
       `UPDATE asset_issues

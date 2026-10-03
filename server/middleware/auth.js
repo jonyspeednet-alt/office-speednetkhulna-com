@@ -33,6 +33,20 @@ const AUTH_HOT_CACHE_TTL_MS = Math.max(
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// Forced-change gate: temp/guessable passwords must be replaced before any
+// write. Reads stay open (dashboard/profile navigation), and the password,
+// logout, refresh, and identity endpoints stay reachable.
+const PASSWORD_EXEMPT_RE = /\/auth\/(change-password|logout|refresh|me)$/;
+const passwordChangeRequired = (req, res) => {
+  if (!req.user || req.user.must_change_password !== true) return false;
+  const m = String(req.method || 'GET').toUpperCase();
+  if (m === 'GET' || m === 'HEAD' || m === 'OPTIONS') return false;
+  if (PASSWORD_EXEMPT_RE.test(String(req.originalUrl || req.url || ''))) return false;
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+  res.status(403).json({ message: "Please change your temporary password first.", must_change_password: true });
+  return true;
+};
+
 const queryWithRetry = async (sql, params, maxRetries = 1) => {
   let attempt = 0;
   while (true) {
@@ -192,6 +206,7 @@ const authMiddleware = async (req, res, next) => {
       hotEntry.user.token_version === decoded.token_version
     ) {
       req.user = hotEntry.user;
+      if (passwordChangeRequired(req, res)) return;
       return next();
     }
 
@@ -256,6 +271,7 @@ const authMiddleware = async (req, res, next) => {
         `[Auth] User: ${req.user.full_name} (${req.user.id}), Role: ${effectiveRole}`,
       );
     }
+    if (passwordChangeRequired(req, res)) return;
     next();
   } catch (error) {
     console.error("Auth Middleware Error:", error);

@@ -21,6 +21,12 @@ function startMaximSyncCron() {
       const monthYm = previousMonthYm(getDhakaMonthYm());
       console.log(`Syncing Maxim snapshots for month: ${monthYm}`);
       try {
+        // Reap crashed runs + retain 90 days (see syncNow for the why)
+        await db.query(
+          `UPDATE maxim_sync_logs SET status = 'failed', error = 'stale running reaped', finished_at = NOW()
+            WHERE status = 'running' AND started_at < NOW() - INTERVAL '2 hours'`,
+        ).catch(() => ({}));
+        await db.query(`DELETE FROM maxim_sync_logs WHERE started_at < NOW() - INTERVAL '90 days'`).catch(() => ({}));
         const partners = await db.query(
           `SELECT id, COALESCE(maxim_suffix,'') AS suffix
            FROM resellers

@@ -44,6 +44,19 @@ function applyMiddleware(app) {
     app.use(bodyParser.urlencoded({ extended: true, limit: '2mb' }));
     app.use(bodyParser.json({ limit: '2mb' }));
 
+    // NID gate: files prefixed nid- (employee NID scans) require a login
+    // session. Everything else stays public (profile photos, directory).
+    // Lazy require avoids any middleware/auth load-order coupling.
+    app.use('/uploads', (req, res, next) => {
+        try {
+            const base = String(req.path || '').split('/').pop();
+            if (base && base.startsWith('nid-')) {
+                return require('./auth')(req, res, next);
+            }
+        } catch (_) { /* fall through to static */ }
+        return next();
+    });
+
     // Static uploads (S12): never let an uploaded file execute as same-origin
     // script — nosniff always, attachment for non-image content.
     app.use('/uploads', express.static(path.join(__dirname, '../../uploads'), {

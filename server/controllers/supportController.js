@@ -702,7 +702,9 @@ const updateTicket = async (req, res) => {
         if (chk.rowCount) assignedUserId = Number(raw);
         else assignFailed = true;
       } else {
-        const found = await client.query(`SELECT id FROM users WHERE TRIM(full_name) ILIKE TRIM($1) AND LOWER(status)='active' ORDER BY id ASC LIMIT 1`, [raw]);
+        // Exact-match technician resolve: escape LIKE wildcards so %/_ in
+        // the name can't act as patterns (wildcard assignee hijack).
+        const found = await client.query(`SELECT id FROM users WHERE TRIM(full_name) ILIKE TRIM($1) ESCAPE '\\' AND LOWER(status)='active' ORDER BY id ASC LIMIT 1`, [raw.replace(/([%_\\])/g, '\\$1')]);
         if (found.rowCount) assignedUserId = found.rows[0].id;
         else assignFailed = true;
       }
@@ -1222,10 +1224,12 @@ const createSmsTemplate = async (req, res) => {
   try {
     const v = validateSmsTemplate(req.body);
     if (v.error) return fail(res, v.error, 400);
+    // 'System' type is reserved for seed rows — creators cannot mint
+    // undeletable System rows. template_type from body is ignored.
     const { template_type = 'Custom' } = req.body || {};
 
     const result = await pool.query(`INSERT INTO sms_templates (template_name, template_type, message_body, created_by)
-      VALUES ($1, $2, $3, $4) RETURNING *`, [v.values.template_name, String(template_type).trim() || 'Custom', v.values.message_body, req.user?.id || null]);
+      VALUES ($1, $2, $3, $4) RETURNING *`, [v.values.template_name, 'Custom', v.values.message_body, req.user?.id || null]);
     return success(res, result.rows[0], 201);
   } catch (error) { return serverError(res, error); }
 };
@@ -1252,7 +1256,11 @@ const updateSmsTemplate = async (req, res) => {
     const { template_type = 'Custom' } = req.body || {};
     const existing = await pool.query('SELECT id, template_name, template_type FROM sms_templates WHERE id=$1', [id]);
     if (!existing.rowCount) return notFound(res, 'Template not found');
-    // System rows: message_body only (name/type locked so the guard in deleteSmsTemplate can't be bypassed)
+    // Custom rows stay Custom: promoting to System would make them
+    // undeletable (deleteSmsTemplate refuses System rows).
+    if (existing.rows[0].template_type !== 'System' && String(template_type).trim() === 'System') {
+      return fail(res, 'template_type System is reserved.', 400);
+    }
     if (existing.rows[0].template_type === 'System') {
       if (v.values.template_name !== existing.rows[0].template_name) return fail(res, 'System template name cannot be changed.', 400);
       if (String(template_type).trim() && String(template_type).trim() !== 'System') return fail(res, 'System template type cannot be changed.', 400);
@@ -1496,7 +1504,7 @@ const syncMikrotik = async (req, res) => {
       return success(res, result);
     }
     return success(res, result);
-  } catch (error) { return fail(res, error.message, 503); }
+  } catch (error) { console.error('[MikroTik] sync failed:', error); return fail(res, 'MikroTik sync failed. Please try again later.', 503); }
 };
 const getSyncRuns = async (req, res) => {
   try {

@@ -25,13 +25,12 @@ const commission = require("../controllers/partner/commissionController");
 const rateLimit = require("express-rate-limit");
 const { ipKeyGenerator } = require("express-rate-limit");
 const normalizePartnerUsername = (raw) => {
+  // Exact-trimmed only — NO case/phone transforms. The DB lookup is an exact
+  // match, so the bucket must be too: transformed keys let attackers fill a
+  // victim's bucket (or collide distinct identities) without the exact form.
   const s = String(raw || "").trim();
   if (!s) return "";
-  if (s.includes("@")) return `email:${s.toLowerCase()}`;
-  let p = s.replace(/[\s\-+()]/g, "");
-  if (p.startsWith("8801")) p = "0" + p.slice(3);
-  else if (p.startsWith("880")) p = "0" + p.slice(3);
-  return `phone:${p}`;
+  return `raw:${s}`;
 };
 const partnerAccountLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,

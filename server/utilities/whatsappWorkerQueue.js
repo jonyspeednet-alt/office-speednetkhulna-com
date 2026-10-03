@@ -136,13 +136,15 @@ const claimNextJob = async (workerName = 'worker', queue = null) => {
 };
 
 const markJobCompleted = async (jobId) => {
+  // Ownership-lite: only a job currently 'processing' can complete.
+  // Prevents key-holders from flipping finished jobs or requeue-gaming.
   await pool.query(
     `UPDATE whatsapp_worker_jobs
      SET status = 'completed',
          completed_at = NOW(),
          updated_at = NOW(),
          last_error = NULL
-     WHERE id = $1`,
+     WHERE id = $1 AND status = 'processing'`,
     [jobId]
   );
 };
@@ -160,7 +162,7 @@ const markJobFailed = async (jobId, errorMessage, retry = false) => {
          END,
          last_error = $3,
          updated_at = NOW()
-     WHERE id = $1`,
+     WHERE id = $1 AND status = 'processing'`,
     [jobId, retry ? 'pending' : 'failed', String(errorMessage || 'Unknown worker error').slice(0, 2000)]
   );
 };

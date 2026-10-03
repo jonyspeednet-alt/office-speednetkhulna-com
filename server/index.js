@@ -93,12 +93,49 @@ initSupportTables();
   } catch (err) {
     console.warn('[DB] must_change_password migration skipped:', err.message);
   }
+  // Same flag for employee legacy phone-as-password auto-upgrades
+  try {
+    await db.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE");
+    console.log('[DB] users.must_change_password verified');
+  } catch (err) {
+    console.warn('[DB] users.must_change_password migration skipped:', err.message);
+  }
   // Partner session invalidation counter (mirrors users.token_version)
   try {
     await db.query("ALTER TABLE resellers ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0");
     console.log('[DB] resellers.token_version verified');
   } catch (err) {
     console.warn('[DB] resellers.token_version migration skipped:', err.message);
+  }
+  // NID privacy: existing scans lack the nid- prefix the /uploads gate keys
+  // on. Rename once (best-effort, idempotent — skips missing/done files).
+  try {
+    const r = await db.query("SELECT id, nid_pic FROM users WHERE nid_pic IS NOT NULL AND nid_pic NOT LIKE 'nid-%'");
+    if (r.rows.length) {
+      const path = require('path');
+      const fs = require('fs');
+      const dir = path.join(__dirname, '../uploads');
+      let moved = 0;
+      for (const row of r.rows) {
+        try {
+          const base = path.basename(String(row.nid_pic || ''));
+          if (!base || base.startsWith('nid-')) continue;
+          const from = path.join(dir, base);
+          const to = path.join(dir, 'nid-' + base);
+          if (fs.existsSync(from) && !fs.existsSync(to)) {
+            fs.renameSync(from, to);
+            await db.query('UPDATE users SET nid_pic = $1 WHERE id = $2', ['nid-' + base, row.id]);
+            moved++;
+          } else if (fs.existsSync(to)) {
+            await db.query('UPDATE users SET nid_pic = $1 WHERE id = $2', ['nid-' + base, row.id]);
+            moved++;
+          }
+        } catch (_) {}
+      }
+      if (moved) console.log(`[DB] nid- prefix migration: ${moved} file(s) gated`);
+    }
+  } catch (err) {
+    console.warn('[DB] nid- prefix migration skipped:', err.message);
   }
 })();
 
