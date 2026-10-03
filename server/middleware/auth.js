@@ -19,6 +19,10 @@ const AUTH_CACHE_TTL_MS = Math.max(
 );
 const AUTH_CACHE_MAX_SIZE = 1000; // max cached users to prevent memory leak
 const authUserCache = new Map();
+// Degraded-mode bound: JWT-claim fallback is only trusted briefly after the
+// last successful DB auth. A revoked token must not work for a whole outage.
+const DEGRADED_MAX_MS = 120 * 1000;
+let lastDbAuthSuccessAt = Date.now();
 // P1: hot-path freshness window for the cache-first shortcut below. Short on
 // purpose — permission/role/status changes propagate within this window.
 // Degraded-mode fallback still uses the longer AUTH_CACHE_TTL_MS.
@@ -243,6 +247,7 @@ const authMiddleware = async (req, res, next) => {
     // 4. Attach to request
     req.user = buildUserFromDb(userData, permissions, isSuperAdmin);
     cacheAuthUser(req.user.id, req.user);
+    lastDbAuthSuccessAt = Date.now();
     // P1/S31: no per-request user+permission dump to stdout (PII + disk I/O
     // on every /api call). Debug log only when the request log flag is on
     // (non-production by default, opt-in via REQUEST_LOG_ENABLED in prod).
@@ -298,6 +303,13 @@ const authMiddleware = async (req, res, next) => {
         .toLowerCase()
         .includes("connection terminated");
     if (transientDbError) {
+      // Bound the degraded window — beyond 120s without a successful DB
+      // auth, fail closed instead of trusting JWT claims indefinitely.
+      if (Date.now() - lastDbAuthSuccessAt > DEGRADED_MAX_MS) {
+        return res
+          .status(503)
+          .json({ message: 'Authentication unavailable. Please retry.' });
+      }
       const degradedWriteBlocked = (req) => {
         const m = String(req.method || 'GET').toUpperCase();
         if (m === 'GET' || m === 'HEAD' || m === 'OPTIONS') return false;

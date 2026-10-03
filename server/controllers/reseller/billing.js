@@ -99,7 +99,7 @@ const addBillingLog = async (req, res) => {
         }
     } catch (error) {
         console.error("Error in addBillingLog:", error);
-        res.status(500).json({ message: error.message || "Internal Server Error" });
+        res.status(500).json({ message: 'Server Error. Please try again later.' });
     }
 };
 
@@ -557,7 +557,7 @@ const getMonthlySummary = async (req, res) => {
         });
     } catch (error) {
         console.error("getMonthlySummary error:", error);
-        res.status(500).json({ message: error.message || "Internal Server Error" });
+        res.status(500).json({ message: 'Server Error. Please try again later.' });
     }
 };
 
@@ -577,7 +577,7 @@ const updateMonthlySummaryPayDate = async (req, res) => {
         res.json({ success: true, message: "Pay date updated" });
     } catch (error) {
         console.error("updateMonthlySummaryPayDate error:", error);
-        res.status(500).json({ message: error.message || "Internal Server Error" });
+        res.status(500).json({ message: 'Server Error. Please try again later.' });
     }
 };
 

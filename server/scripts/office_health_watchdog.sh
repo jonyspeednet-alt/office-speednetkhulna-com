@@ -24,7 +24,14 @@ export PM2_HOME="${PM2_HOME:-/home/officemgt/.pm2}"
 export PATH="/home/officemgt/.nvm/versions/node/v24.13.1/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 
 if ! mkdir "$LOCK_DIR" 2>/dev/null; then
-  exit 0
+  # Stale-lock guard: a crash between mkdir and trap-rmdir leaves the dir
+  # behind and would silence the watchdog forever. Reclaim after 5 min.
+  if [[ -n "$(find "$LOCK_DIR" -maxdepth 0 -mmin +5 2>/dev/null)" ]]; then
+    rmdir "$LOCK_DIR" 2>/dev/null || rm -rf "$LOCK_DIR" 2>/dev/null || true
+    mkdir "$LOCK_DIR" 2>/dev/null || exit 0
+  else
+    exit 0
+  fi
 fi
 trap 'rmdir "$LOCK_DIR" >/dev/null 2>&1 || true' EXIT
 
@@ -41,8 +48,14 @@ active_fail_streak=0
 standby_fail_streak=0
 pm2_ping_fail_streak=0
 if [[ -f "$STATE_FILE" ]]; then
-  # shellcheck disable=SC1090
-  source "$STATE_FILE" || true
+  # Validated parse only — never source: a writer with log access could
+  # inject $() command substitution = RCE as the cron user next tick.
+  while IFS='=' read -r k v; do
+    case "$k" in
+      active_fail_streak|standby_fail_streak|pm2_ping_fail_streak)
+        [[ "$v" =~ ^[0-9]+$ ]] && printf -v "$k" '%s' "$v" ;;
+    esac
+  done < "$STATE_FILE"
 fi
 
 persist_state() {
@@ -59,7 +72,8 @@ send_alert() {
   local now
   now="$(date +%s)"
   local last=0
-  [[ -f "$ALERT_STATE_FILE" ]] && last="$(cat "$ALERT_STATE_FILE" 2>/dev/null || echo 0)"
+  [[ -f "$ALERT_STATE_FILE" ]] && last="$(cat "$ALERT_STATE_FILE" 2>/dev/null | tr -cd '0-9')"
+  [[ "$last" =~ ^[0-9]+$ ]] || last=0
   if [[ "$((now-last))" -lt 120 ]]; then
     return 0
   fi

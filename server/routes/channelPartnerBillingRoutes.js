@@ -68,7 +68,7 @@ router.post(
       });
     } catch (error) {
       console.error('[PartnerAdvances] Error:', error.message);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: 'Server Error. Please try again later.' });
     }
   }
 );
@@ -106,7 +106,7 @@ router.post(
       });
     } catch (error) {
       console.error('[PartnerAdvances] Bulk error:', error.message);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: 'Server Error. Please try again later.' });
     }
   }
 );
@@ -133,7 +133,7 @@ router.get(
       });
     } catch (error) {
       console.error('[PartnerAdvances] Error getting pending:', error.message);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: 'Server Error. Please try again later.' });
     }
   }
 );
@@ -161,7 +161,7 @@ router.patch(
       });
     } catch (error) {
       console.error('[PartnerAdvances] Error applying:', error.message);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: 'Server Error. Please try again later.' });
     }
   }
 );
@@ -196,7 +196,7 @@ router.patch(
       });
     } catch (error) {
       console.error('[PartnerAdvances] Error disputing:', error.message);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: 'Server Error. Please try again later.' });
     }
   }
 );
@@ -231,7 +231,7 @@ router.patch(
       });
     } catch (error) {
       console.error('[PartnerAdvances] Error reversing:', error.message);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: 'Server Error. Please try again later.' });
     }
   }
 );
@@ -273,7 +273,7 @@ router.post(
       });
     } catch (error) {
       console.error('[Reconciliation] Error initiating:', error.message);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: 'Server Error. Please try again later.' });
     }
   }
 );
@@ -298,7 +298,7 @@ router.get(
       });
     } catch (error) {
       console.error('[Reconciliation] Error getting status:', error.message);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: 'Server Error. Please try again later.' });
     }
   }
 );
@@ -326,7 +326,7 @@ router.patch(
       });
     } catch (error) {
       console.error('[Reconciliation] Error approving:', error.message);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: 'Server Error. Please try again later.' });
     }
   }
 );
@@ -355,7 +355,7 @@ router.get(
       });
     } catch (error) {
       console.error('[Reconciliation] Error getting report:', error.message);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: 'Server Error. Please try again later.' });
     }
   }
 );
@@ -399,7 +399,7 @@ router.get(
       }
     } catch (error) {
       console.error('[Settlement] Error getting statement:', error.message);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: 'Server Error. Please try again later.' });
     }
   }
 );

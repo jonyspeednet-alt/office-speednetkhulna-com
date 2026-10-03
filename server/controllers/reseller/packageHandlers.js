@@ -6,7 +6,7 @@ const getPackagesByReseller = async (req, res) => {
         const result = await pool.query("SELECT * FROM packages WHERE reseller_id = $1 ORDER BY id", [resellerId]);
         res.json(result.rows);
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        res.status(500).json({ message: 'Server Error. Please try again later.' });
     }
 };
 
@@ -19,7 +19,7 @@ const createPackage = async (req, res) => {
         );
         res.status(201).json(result.rows[0]);
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        res.status(500).json({ message: 'Server Error. Please try again later.' });
     }
 };
 
@@ -36,7 +36,7 @@ const updatePackage = async (req, res) => {
         }
         res.json(result.rows[0]);
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        res.status(500).json({ message: 'Server Error. Please try again later.' });
     }
 };
 
@@ -49,7 +49,7 @@ const deletePackage = async (req, res) => {
         }
         res.status(204).send();
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        res.status(500).json({ message: 'Server Error. Please try again later.' });
     }
 };
 
