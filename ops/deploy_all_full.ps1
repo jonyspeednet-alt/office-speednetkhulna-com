@@ -742,7 +742,7 @@ if ($shouldRunNpmInstall) {
 set -e
 export PATH="${remoteNodeBin}:`$PATH"
 cd $RemoteRoot/server
-PUPPETEER_SKIP_DOWNLOAD=1 npm install --omit=dev --no-audit --no-fund > "$RemoteRoot/logs/npm-install.log" 2>&1
+PUPPETEER_SKIP_DOWNLOAD=1 npm ci --omit=dev --no-audit --no-fund > "$RemoteRoot/logs/npm-install.log" 2>&1
 STATUS=`$?
 tail -n 40 "$RemoteRoot/logs/npm-install.log" || true
 exit `$STATUS
@@ -751,7 +751,7 @@ exit `$STATUS
 set -e
 export PATH="${remoteNodeBin}:`$PATH"
 cd $RemoteRoot/whatsapp-worker
-PUPPETEER_SKIP_DOWNLOAD=1 npm install --omit=dev --no-audit --no-fund > "$RemoteRoot/logs/whatsapp-npm-install.log" 2>&1
+PUPPETEER_SKIP_DOWNLOAD=1 npm ci --omit=dev --no-audit --no-fund > "$RemoteRoot/logs/whatsapp-npm-install.log" 2>&1
 STATUS=`$?
 tail -n 40 "$RemoteRoot/logs/whatsapp-npm-install.log" || true
 exit `$STATUS

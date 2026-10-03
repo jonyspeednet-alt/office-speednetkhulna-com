@@ -190,7 +190,7 @@ ssh_cmd "cd '$REMOTE_ROOT' && tar --warning=no-unknown-keyword -xzf '$REMOTE_TMP
 
 if [[ "$SKIP_NPM_INSTALL" -eq 0 ]]; then
   log "[8/10] Installing backend dependencies"
-  ssh_cmd "cd '$REMOTE_ROOT/server' && npm install --omit=dev --no-audit --no-fund"
+  ssh_cmd "cd '$REMOTE_ROOT/server' && PUPPETEER_SKIP_DOWNLOAD=1 npm ci --omit=dev --no-audit --no-fund"
 else
   log "[8/10] Skipped npm install"
 fi
