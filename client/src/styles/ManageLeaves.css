@@ -4,46 +4,37 @@
 }
 
 .mlv-hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 420px;
+  display: flex;
+  align-items: center;
   gap: 1rem;
-  padding: 1.5rem;
-  border-radius: 22px;
+  padding: 0.8rem 1.1rem;
+  border-radius: 16px;
   background: linear-gradient(125deg, #0a3d77, #1756d9 55%, #23a6d5);
   color: #f6f8ff;
-  box-shadow: 0 18px 40px rgba(10, 61, 119, 0.28);
+  box-shadow: 0 10px 24px rgba(10, 61, 119, 0.22);
 }
 
 .mlv-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.3rem 0.75rem;
-  border-radius: 999px;
-  font-size: 0.78rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  background: rgba(255, 255, 255, 0.18);
+  display: none;
 }
 
 .mlv-hero h1 {
-  margin: 0.85rem 0 0.4rem;
-  font-size: clamp(1.5rem, 3vw, 2.1rem);
+  margin: 0;
+  font-size: 1.25rem;
   font-weight: 800;
+  white-space: nowrap;
 }
 
 .mlv-hero p {
-  margin: 0;
-  color: rgba(246, 248, 255, 0.88);
+  display: none;
 }
 
 .mlv-meta {
-  margin-top: 0.95rem;
+  margin: 0;
   display: flex;
   flex-wrap: wrap;
-  gap: 1rem;
-  font-size: 0.9rem;
+  gap: 0.5rem 1rem;
+  font-size: 0.8rem;
 }
 
 .mlv-meta span {
@@ -54,25 +45,29 @@
 
 .mlv-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.75rem;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+  margin-left: auto;
+  flex-shrink: 0;
 }
 
 .mlv-kpi {
-  border-radius: 16px;
-  padding: 0.95rem 1rem;
+  border-radius: 10px;
+  padding: 0.35rem 0.8rem;
   background: rgba(255, 255, 255, 0.13);
   border: 1px solid rgba(255, 255, 255, 0.24);
+  min-width: 86px;
+  text-align: center;
 }
 
 .mlv-kpi span {
   display: block;
-  font-size: 0.82rem;
+  font-size: 0.7rem;
   opacity: 0.9;
 }
 
 .mlv-kpi strong {
-  font-size: 1.55rem;
+  font-size: 1.15rem;
   line-height: 1.2;
 }
 
@@ -95,6 +90,66 @@
   padding: 1rem;
   box-shadow: 0 10px 26px rgba(19, 48, 85, 0.06);
 }
+
+/* Leave WhatsApp sender number (login maintenance) — compact single row */
+.mlv-wa-card {
+  background: #fff;
+  border-radius: 14px;
+  border: 1px solid #e4eaf5;
+  padding: 0.55rem 0.9rem;
+  margin-bottom: 0.8rem;
+  box-shadow: 0 6px 18px rgba(19, 48, 85, 0.05);
+}
+.mlv-wa-card.mlv-wa-compact {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mlv-wa-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+.mlv-wa-title { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
+.mlv-wa-title strong { font-size: 13px; }
+.mlv-wa-state { font-size: 11.5px; font-weight: 700; }
+.mlv-wa-card .mlv-wa-btn { margin-left: auto; padding: 0.3rem 0.8rem; font-size: 12px; flex-shrink: 0; }
+.mlv-wa-card .mlv-wa-btn + .mlv-wa-btn { margin-left: 0; }
+
+/* Leave WhatsApp QR modal */
+.mlv-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1040;
+  padding: 16px;
+}
+.mlv-modal {
+  position: relative;
+  background: #fff;
+  border-radius: 16px;
+  padding: 24px;
+  width: min(440px, 100%);
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.3);
+  text-align: center;
+}
+.mlv-modal h3 { font-size: 18px; font-weight: 800; margin: 0 0 2px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.mlv-modal-sub { font-size: 12px; color: #64748b; margin: 0 0 12px; }
+.mlv-modal-status { display: flex; align-items: center; justify-content: center; gap: 8px; margin-bottom: 8px; font-size: 14px; }
+.mlv-modal-account { font-size: 13px; margin-bottom: 12px; }
+.mlv-modal-qr { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-bottom: 16px; }
+.mlv-modal-actions { display: flex; justify-content: center; gap: 10px; }
+.mlv-modal-close {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  border: 0;
+  background: none;
+  font-size: 24px;
+  color: #94a3b8;
+  cursor: pointer;
+  line-height: 1;
+}
+.mlv-modal-close:hover { color: #1e293b; }
 
 .mlv-filter-form {
   display: grid;
@@ -444,11 +499,13 @@
 
 @media (max-width: 1199px) {
   .mlv-hero {
-    grid-template-columns: minmax(0, 1fr);
+    flex-wrap: wrap;
   }
 
   .mlv-kpi-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin-left: 0;
+    width: 100%;
   }
 }
 

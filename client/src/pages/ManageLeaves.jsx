@@ -3,7 +3,9 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import moment from 'moment';
 import Swal from 'sweetalert2';
 import ImageWithFallback from '../components/ImageWithFallback';
+import QRCode from 'react-qr-code';
 import { getLeaveRequests, updateLeaveStatus, updateLeaveEndDate } from '../services/leaveService';
+import { getWhatsAppSessions, reconnectWhatsAppSession } from '../services/supportService';
 import { t } from '../i18n';
 import '../styles/AdminDashboard.css';
 import '../styles/ManageLeaves.css';
@@ -33,6 +35,7 @@ const ManageLeaves = () => {
   const [earlyReturn, setEarlyReturn] = useState(null); // { leaveId, groupId, startDate, currentEndDate }
   const [returnDate, setReturnDate] = useState('');
   const [returnReason, setReturnReason] = useState('');
+  const [showWaModal, setShowWaModal] = useState(false);
 
   useEffect(() => {
     if (earlyReturn) {
@@ -63,6 +66,25 @@ const ManageLeaves = () => {
       }),
     placeholderData: (prev) => prev,
   });
+
+  // Leave WhatsApp sender number (login maintenance): status + QR + reconnect.
+  const waLeaveQ = useQuery({
+    queryKey: ['waLeaveSession'],
+    queryFn: getWhatsAppSessions,
+    refetchInterval: 30000,
+    retry: false,
+  });
+  const waLeaveMut = useMutation({
+    mutationFn: () => reconnectWhatsAppSession('leave'),
+    onSuccess: (res) => {
+      Swal.fire({ title: 'WhatsApp', text: res?.message || 'Connect queued — QR will appear shortly.', icon: 'success', timer: 2000, showConfirmButton: false });
+      setTimeout(() => waLeaveQ.refetch(), 4000);
+    },
+    onError: (err) => {
+      Swal.fire({ title: 'WhatsApp', text: err?.response?.data?.message || err.message || 'Reconnect failed.', icon: 'error' });
+    },
+  });
+  const waLeave = waLeaveQ.data?.sessions?.leave || {};
   const requests = data?.items || [];
   const pagination = data?.pagination || { page: 1, total_pages: 1, total_items: requests.length };
 
@@ -259,6 +281,66 @@ const ManageLeaves = () => {
           </article>
         </div>
       </section>
+
+      <section className="mlv-wa-card mlv-wa-compact">
+        <span className="mlv-wa-dot" style={{ background: waLeave.connected ? '#16a34a' : (waLeave.hasQr ? '#f59e0b' : '#dc2626') }} />
+        <div className="mlv-wa-title">
+          <strong>Leave WhatsApp</strong>
+          <span className="mlv-wa-state" style={{ color: waLeave.connected ? '#16a34a' : (waLeave.hasQr ? '#b45309' : '#dc2626') }}>
+            {waLeaveQ.isLoading ? 'Loading...' : waLeave.connected ? (waLeave.account?.number || 'Connected') : (waLeave.state === 'qr' || waLeave.hasQr ? 'Scan QR' : (waLeave.state || 'Disconnected'))}
+          </span>
+        </div>
+        {!waLeave.connected && waLeave.hasQr && waLeave.qr && !waLeaveQ.isError && (
+          <QRCode value={waLeave.qr} size={72} level="M" aria-label="Leave WhatsApp QR" />
+        )}
+        {!waLeaveQ.isError && (
+          <button type="button" className="mlv-btn secondary mlv-wa-btn" disabled={waLeaveMut.isPending} onClick={() => waLeaveMut.mutate()}>
+            <i className="fas fa-sync"></i>
+            {waLeave.connected ? 'Reconnect' : 'Connect'}
+          </button>
+        )}
+        <button type="button" className="mlv-btn secondary mlv-wa-btn" onClick={() => setShowWaModal(true)} title="Open QR details">
+          <i className="fas fa-expand"></i>
+        </button>
+      </section>
+
+      {showWaModal && (
+        <div className="mlv-modal-backdrop" onClick={(e) => { if (e.target === e.currentTarget) setShowWaModal(false); }}>
+          <div className="mlv-modal" role="dialog" aria-modal="true" aria-label="Leave WhatsApp connection">
+            <button type="button" className="mlv-modal-close" aria-label="Close dialog" onClick={() => setShowWaModal(false)}>×</button>
+            <h3><i className="fab fa-whatsapp" style={{ color: '#16a34a' }}></i> Leave WhatsApp Number</h3>
+            <p className="mlv-modal-sub">HR leave approval sender</p>
+            <div className="mlv-modal-status">
+              <span className="mlv-wa-dot" style={{ background: waLeave.connected ? '#16a34a' : (waLeave.hasQr ? '#f59e0b' : '#dc2626') }} />
+              <strong style={{ color: waLeave.connected ? '#16a34a' : (waLeave.hasQr ? '#b45309' : '#dc2626') }}>
+                {waLeave.connected ? 'Connected' : (waLeave.state === 'qr' || waLeave.hasQr ? 'Scan QR to connect' : (waLeave.state || 'Disconnected'))}
+              </strong>
+            </div>
+            <div className="mlv-modal-account">
+              {waLeave.account?.number
+                ? <span>Number: <strong>{waLeave.account.number}</strong>{waLeave.account?.name ? ` (${waLeave.account.name})` : ''}</span>
+                : <span className="text-muted">Number will appear after login</span>}
+              {waLeave.lastSeenAt && <span className="text-muted"> • last seen {new Date(waLeave.lastSeenAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</span>}
+            </div>
+            {waLeave.error && <div className="small text-danger mb-2">{waLeave.error}</div>}
+            {!waLeave.connected && waLeave.hasQr && waLeave.qr ? (
+              <div className="mlv-modal-qr">
+                <QRCode value={waLeave.qr} size={220} level="M" aria-label="Leave WhatsApp QR" />
+                <small className="text-muted">Scan with the office WhatsApp account</small>
+              </div>
+            ) : !waLeave.connected ? (
+              <div className="small text-muted mb-3">Press Connect to generate a fresh QR.</div>
+            ) : null}
+            <div className="mlv-modal-actions">
+              <button type="button" className="mlv-btn secondary" onClick={() => setShowWaModal(false)}>Close</button>
+              <button type="button" className="mlv-btn primary" disabled={waLeaveMut.isPending} onClick={() => waLeaveMut.mutate()}>
+                <i className="fas fa-sync"></i>
+                {waLeave.connected ? 'Reconnect' : 'Connect'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <section className="mlv-toolbar">
         <form onSubmit={(e) => e.preventDefault()} className="mlv-filter-form">

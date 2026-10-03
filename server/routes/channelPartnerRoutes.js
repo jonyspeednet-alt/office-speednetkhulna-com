@@ -94,6 +94,7 @@ router.get(
   maximSync.syncStatus,
 );
 router.get("/:resellerId/maxim-prefill", canFinancials, maximSync.prefill);
+router.get("/:resellerId/maxim-health", canFinancials, maximSync.health);
 router.put("/:resellerId/maxim-suffix", canFinancials, maximSync.setSuffix);
 
 // User-product usage bulk import (user-wise, per month)

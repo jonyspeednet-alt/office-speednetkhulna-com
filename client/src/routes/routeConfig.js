@@ -37,6 +37,7 @@ export const protectedRouteConfig = [
   { path: '/internet-registration/free-ids', key: 'FreeInternetIds' },
   { path: '/internet-registration', key: 'InternetRegistration' },
   { path: '/support', key: 'SupportTickets' },
+  { path: '/support/history/:filter', key: 'SupportHistory' },
   { path: '/support/routers', key: 'SupportRouters' },
   { path: '/employee-of-the-month-generator', key: 'EmployeeOfTheMonthGenerator' },
   { path: '/employee-of-the-year-generator', key: 'EmployeeOfTheYearGenerator' },

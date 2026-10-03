@@ -45,6 +45,7 @@ const AssetManagementV2 = lazy(() => import("./pages/AssetManagementV2"));
 const InternetRegistration = lazy(() => import("./pages/InternetRegistration"));
 const FreeInternetIds = lazy(() => import("./pages/FreeInternetIds"));
 const SupportTickets = lazy(() => import("./pages/SupportTickets"));
+const SupportHistory = lazy(() => import("./pages/SupportHistory"));
 const SupportRouters = lazy(() => import("./pages/SupportRouters"));
 const CreatePO = lazy(() => import("./pages/CreatePO"));
 const ViewPOs = lazy(() => import("./pages/ViewPOs"));
@@ -124,6 +125,7 @@ const routeComponentByKey = {
   InternetRegistration,
   FreeInternetIds,
   SupportTickets,
+  SupportHistory,
   SupportRouters,
   CreatePO,
   ViewPOs,

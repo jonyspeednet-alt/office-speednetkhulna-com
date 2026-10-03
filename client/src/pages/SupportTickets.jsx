@@ -9,6 +9,7 @@ import {
 import * as supportService from '../services/supportService';
 import { notify } from '../utils/notify';
 import { toast } from 'react-hot-toast';
+import QRCode from 'react-qr-code';
 import { BRANCHES } from '../constants/branches';
 import '../styles/SupportTickets.css';
 
@@ -189,27 +190,43 @@ const SupportTickets = () => {
   };
   const initFilters = loadFilters();
   // Selected Tab Filter: 'all', 'pending', 'processing', 'solved', 'my', 'history', 'sms'
-  const _initTab = initFilters.activeTab || 'all';
-  const [activeTab, setActiveTab] = useState(_initTab === 'sms' ? 'all' : _initTab);
+  // Each tab has its own URL: /support?tab=pending etc. (bookmarkable + back button works)
   const [searchParams, setSearchParams] = useSearchParams();
+  const VALID_TABS = ['all', 'pending', 'processing', 'solved', 'my', 'history', 'sms'];
+  const _urlTab = searchParams.get('tab');
+  const _initTab = VALID_TABS.includes(_urlTab) ? _urlTab : (initFilters.activeTab || 'all');
+  const [activeTab, setActiveTab] = useState(_initTab);
 
   // Deep links (dashboard widget / sidebar): /support?tab=my&ticket=<id>.
-  // Applied once on mount; params are then cleared so back/refresh is clean.
+  // ?ticket= is consumed once (modal opens), ?tab= stays in URL as the page address.
   useEffect(() => {
-    const tab = searchParams.get('tab');
-    const ticket = searchParams.get('ticket');
-    let changed = false;
-    if (tab && ['all', 'pending', 'processing', 'solved', 'my', 'history'].includes(tab)) {
-      setActiveTab(tab);
-      changed = true;
-    }
+    const ticket = new URLSearchParams(window.location.search).get('ticket');
     if (ticket && /^\d+$/.test(ticket)) {
       setViewingTicket({ id: Number(ticket) });
-      changed = true;
+      const next = new URLSearchParams(searchParams.toString());
+      next.delete('ticket');
+      setSearchParams(next, { replace: true });
     }
-    if (changed) setSearchParams({}, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Browser back/forward: URL -> state (missing ?tab= means 'all')
+  useEffect(() => {
+    const t = searchParams.get('tab') || 'all';
+    if (VALID_TABS.includes(t) && t !== activeTab) setActiveTab(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
+
+  // State -> URL: restored tab (e.g. from last session) becomes the page address
+  useEffect(() => {
+    const cur = searchParams.get('tab') || 'all';
+    if (cur !== activeTab) {
+      const next = new URLSearchParams(searchParams.toString());
+      next.set('tab', activeTab);
+      setSearchParams(next, { replace: false });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
 
   // Filter Bar State (matching screenshot inputs) — persisted
   const [selectedCategory, setSelectedCategory] = useState(initFilters.selectedCategory || '');
@@ -224,15 +241,17 @@ const SupportTickets = () => {
   const [complaintNo, setComplaintNo] = useState(initFilters.complaintNo || '');
   const [searchQuery, setSearchQuery] = useState(initFilters.searchQuery || '');
   const [closeDate, setCloseDate] = useState(initFilters.closeDate || '');
+  // Compact filter panel: collapsed by default to keep tickets visible —
+  // auto-expands only when persisted filters are active.
+  const hasInitFilterValues = ['selectedCategory', 'selectedZone', 'selectedAssignee', 'selectedCreator', 'selectedStatus', 'selectedPriority', 'searchQuery', 'complaintNo', 'fromDate', 'toDate', 'closeDate'].some((k) => String(initFilters[k] || '').trim() !== '');
+  const [filtersOpen, setFiltersOpen] = useState(hasInitFilterValues);
+  const activeFilterCount = [selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, searchQuery, complaintNo, fromDate, toDate, closeDate].filter((v) => String(v || '').trim() !== '').length;
   useEffect(() => {
-    const tabToPersist = activeTab === 'sms' ? 'all' : activeTab;
-    const data = { selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, searchByOption, fromDate, toDate, complaintNo, searchQuery, closeDate, activeTab: tabToPersist };
+    const data = { selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, searchByOption, fromDate, toDate, complaintNo, searchQuery, closeDate, activeTab };
     localStorage.setItem(FILTER_KEY, JSON.stringify(data));
   }, [selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, searchByOption, fromDate, toDate, complaintNo, searchQuery, closeDate, activeTab]);
 
-  // Bulk action & Pagination
-  const [bulkAction, setBulkAction] = useState('');
-  const [selectedTickets, setSelectedTickets] = useState([]);
+  // Pagination
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
@@ -256,7 +275,7 @@ const SupportTickets = () => {
   const [connSubOpen, setConnSubOpen] = useState(false);
   const [form, setForm] = useState({
     category_id: '', description: '', priority: 'medium', 
-    source: 'phone', connection_type: 'Fiber', connection_subtype: '', office_name: '', send_sms: true,
+    source: 'phone', connection_type: 'Fiber', connection_subtype: '', office_name: '', send_sms: true, send_whatsapp: true,
     complaint_no: '', technician_ids: []
   });
 
@@ -349,6 +368,7 @@ const SupportTickets = () => {
   const [closingTicket, setClosingTicket] = useState(null);
   const [closingNote, setClosingNote] = useState('');
   const [closingSendSms, setClosingSendSms] = useState(true);
+  const [closingSendWhatsapp, setClosingSendWhatsapp] = useState(true);
   const timelineRef = React.useRef(null);
   const detailsRef = React.useRef(null);
   const activityRef = React.useRef(null);
@@ -370,7 +390,7 @@ const SupportTickets = () => {
     return () => { window.removeEventListener('keydown', onKey); clearTimeout(t); };
   }, [viewingTicket]);
   const [editForm, setEditForm] = useState({
-    status: '', assigned_to: '', priority: '', category_id: '', description: '', note: '', send_sms: true
+    status: '', assigned_to: '', priority: '', category_id: '', description: '', note: '', send_sms: true, send_whatsapp: true
   });
   const [reassignError, setReassignError] = useState('');
   const [reassignPickerOpen, setReassignPickerOpen] = useState(false);
@@ -383,6 +403,23 @@ const SupportTickets = () => {
   });
 
   // SMS Portal & Template Creator State
+  // Auto SMS formats sent by the system on ticket events — editable below.
+  // Keys must stay exact; {placeholders} are filled automatically.
+  const SYSTEM_SMS_FORMATS = [
+    { key: 'ticket_created_customer', label: 'Ticket Created → Customer', when: 'Sent to customer when a new ticket is opened', vars: '{ticket_no}', fallback: 'Your support ticket {ticket_no} created. SpeedNet will contact you soon.' },
+    { key: 'ticket_assigned_technician', label: 'Ticket Assigned → Technician', when: 'Sent to technician on assign / re-assign', vars: '{ticket_no} {priority} {pppoe} {phone} {olt} {address} {subject} {description} {zone}', fallback: 'SpeedNet New Ticket {ticket_no} [{priority}]\nPPPoE:{pppoe} Mob:{phone}\nOLT:{olt}\nAddr:{address}\nIssue:{subject}\nNote:{description}\nPlz call customer & update portal.' },
+    { key: 'ticket_status_customer', label: 'Status Changed → Customer', when: 'Sent to customer on solve / close / status change', vars: '{ticket_no} {status}', fallback: 'Your support ticket {ticket_no} is now {status}. SpeedNet - Thank you.' },
+  ];
+  const startEditSystemFormat = (meta) => {
+    const row = (smsTemplates.data || []).find((t) => t.template_name === meta.key);
+    if (row) {
+      setEditingTemplate(row);
+      setNewTemplate({ template_name: row.template_name, template_type: row.template_type, message_body: row.message_body });
+    } else {
+      setNewTemplate({ template_name: meta.key, template_type: 'System', message_body: meta.fallback });
+      setShowCreateTemplateModal(true);
+    }
+  };
   const [smsRecipient, setSmsRecipient] = useState('');
   const [smsSelectedTemplate, setSmsSelectedTemplate] = useState('');
   const [smsBody, setSmsBody] = useState('');
@@ -461,6 +498,8 @@ const SupportTickets = () => {
     return {
       status: isHistory ? (statusFilter || undefined) : statusFilter,
       isHistory: isHistory ? true : undefined,
+      // All tab: solved-before-today leaves the list at midnight (Dhaka)
+      hideOldSolved: activeTab === 'all' ? true : undefined,
       category_id: selectedCategory,
       office: selectedZone,
       assignee: assigneeFilter,
@@ -481,13 +520,28 @@ const SupportTickets = () => {
 
   // reset to page 1 only when filters (not pagination) change
   const filterKey = JSON.stringify(filterParams);
-  useEffect(() => { setCurrentPage(1); setSelectedTickets([]); }, [filterKey]);
-  useEffect(() => { setSelectedTickets([]); }, [pageSize]);
+  useEffect(() => { setCurrentPage(1); }, [filterKey]);
 
   const tickets = useQuery({
     queryKey: ['supportTickets', queryParams],
     queryFn: () => getSupportTickets(queryParams),
     keepPreviousData: true
+  });
+
+  // My Tickets card: real server count with the SAME definition as the My tab
+  // (assigned_to = me OR created_by = me) — not a current-page hint.
+  const myUid = (() => {
+    try {
+      const u = JSON.parse(localStorage.getItem('user') || 'null');
+      const id = String(u?.id || u?.userId || u?.user_id || '').trim();
+      return /^\d+$/.test(id) ? id : '';
+    } catch { return ''; }
+  })();
+  const myCountQ = useQuery({
+    queryKey: ['myTicketsCount', myUid],
+    queryFn: () => getSupportTickets({ myUserId: myUid, page: 1, limit: 10 }),
+    enabled: !!myUid,
+    staleTime: 30000
   });
 
   const smsTemplates = useQuery({
@@ -496,6 +550,25 @@ const SupportTickets = () => {
     enabled: activeTab === 'sms'
   });
 
+  // WhatsApp sender numbers (login maintenance): leave + support sessions.
+  // Polled while the SMS tab is open; worker pushes live state to the DB.
+  const waSessionsQ = useQuery({
+    queryKey: ['waSessions'],
+    queryFn: () => supportService.getWhatsAppSessions(),
+    enabled: activeTab === 'sms',
+    refetchInterval: 30000,
+  });
+  const waReconnectMut = useMutation({
+    mutationFn: (session) => supportService.reconnectWhatsAppSession(session),
+    onSuccess: (res) => {
+      notify.success(res?.message || 'Connect queued — QR will appear shortly.');
+      setTimeout(() => waSessionsQ.refetch(), 4000);
+    },
+    onError: (e) => notify.error(e?.response?.data?.message || 'Reconnect failed.'),
+  });
+  const WA_SESSION_META = [
+    { key: 'support', title: 'Support Number', desc: 'Ticket auto-notifications sender' },
+  ];
   // SMS history (recipient, body snippet, status, time; paginated if backend provides).
   const smsLogsQ = useQuery({
     queryKey: ['smsLogs'],
@@ -541,7 +614,7 @@ const SupportTickets = () => {
       setSelectedCustomer(null); setLookup(''); setMatches([]);
       setActiveIndex(-1); setSearching(false);
       setConnMenuOpen(false); setConnSubOpen(false);
-      setForm({ category_id: '', description: '', priority: 'medium', source: 'phone', connection_type: 'Fiber', connection_subtype: '', office_name: '', send_sms: true, complaint_no: '' });
+      setForm({ category_id: '', description: '', priority: 'medium', source: 'phone', connection_type: 'Fiber', connection_subtype: '', office_name: '', send_sms: true, send_whatsapp: true, complaint_no: '' });
       qc.invalidateQueries({ queryKey: ['supportTickets'] });
       qc.invalidateQueries({ queryKey: ['supportDashboard'] });
     },
@@ -682,27 +755,22 @@ const SupportTickets = () => {
   const rawTicketsList = isPaginated ? ticketsPayload.rows : (Array.isArray(ticketsPayload) ? ticketsPayload : []);
   const serverTotal = isPaginated ? Number(ticketsPayload.total || 0) : rawTicketsList.length;
   const counts = dashboard.data?.counts || {};
-  const totalTickets = Number(dashboard.data?.totalTickets) || serverTotal || 0;
+  // Old solved (solved before today) no longer belongs to Total/All.
+  const oldSolved = Number(dashboard.data?.oldSolved || 0);
+  const totalTickets = Math.max(0, (Number(dashboard.data?.totalTickets) || serverTotal || 0) - oldSolved);
   const pendingTickets = (Number(counts.new || 0) + Number(counts.waiting_customer || 0) + Number(counts.reopened || 0)) || rawTicketsList.filter(t => ['new','waiting_customer','reopened'].includes(t.status)).length;
   const processingTickets = (Number(counts.in_progress || 0) + Number(counts.assigned || 0) + Number(counts.verification_pending || 0) + Number(counts.waiting_vendor || 0)) || rawTicketsList.filter(t => ['in_progress','assigned','verification_pending','waiting_vendor'].includes(t.status)).length;
   const solvedTickets = (Number(counts.closed || 0) + Number(counts.resolved || 0)) || rawTicketsList.filter(t => ['closed','resolved'].includes(t.status)).length;
   const overdueTickets = Number(dashboard.data?.overdue ?? dashboard.data?.counts?.overdue ?? 0) || 0;
 
-  // My-tab badge uses server total when on My tab (not current-page count).
-  const myTicketsCount = activeTab === 'my'
-    ? serverTotal
-    : (() => {
-    try {
-      const userStr = localStorage.getItem('user') || '';
-      const user = userStr ? JSON.parse(userStr) : null;
-      const uid = user?.id || user?.userId || user?.user_id;
-      if (uid) {
-        // dashboard has no per-user count; count current page as hint, server should filter if activeTab==='my'
-        const c = rawTicketsList.filter(t => String(t.assigned_to) === String(uid)).length;
-        return isPaginated ? c + (serverTotal > rawTicketsList.length ? '+' : '') : c;
-      }
-    } catch {}
-    return 0;
+  // My Tickets card uses the server count (same assigned-OR-created definition
+  // as the My tab), so the number matches before and after clicking the card.
+  const myTicketsCount = (() => {
+    const d = myCountQ.data;
+    const t = d && typeof d === 'object' && !Array.isArray(d) ? d.total : (Array.isArray(d) ? d.length : undefined);
+    const n = Number(t);
+    if (Number.isFinite(n)) return n;
+    return activeTab === 'my' ? serverTotal : 0;
   })();
 
   const formatResponseTime = (seconds) => {
@@ -712,7 +780,6 @@ const SupportTickets = () => {
     const minutes = Math.floor((total % 3600) / 60);
     return hours ? `${hours}h ${minutes}m` : `${minutes}m`;
   };
-
 
   const handleResetFilters = () => {
     localStorage.removeItem(FILTER_KEY);
@@ -730,7 +797,6 @@ const SupportTickets = () => {
     setSearchQuery('');
     setCloseDate('');
     setCurrentPage(1);
-    setSelectedTickets([]);
   };
 
   const pickCustomer = (c) => {
@@ -779,7 +845,7 @@ const SupportTickets = () => {
       manual_address: t.address || '',
       additional_technician_ids: t.additional_technician_ids || [],
       note: '',
-      send_sms: true
+      send_sms: true, send_whatsapp: true
     });
   };
 
@@ -851,48 +917,6 @@ const SupportTickets = () => {
     // Don't send category_id when '' (prevents accidental NULL-clear).
     if (_payload.category_id === '') delete _payload.category_id;
     updateMut.mutate({ id: editingTicket.id, data: _payload });
-  };
-
-  const exportToExcel = () => {
-    // use server-paginated shape: rawTicketsList is current page, but export should warn if not full
-    const dataList = rawTicketsList || [];
-    if (!dataList.length) return notify.warning('No data to export.');
-    if (isPaginated && serverTotal > dataList.length) {
-      notify.warning(`Exporting current page only (${dataList.length}/${serverTotal}). Use filters to narrow or contact admin for full export.`);
-    }
-
-    let csvContent = "Ticket No,ID / Account,Customer Name,Mobile,Complaint Number,Office,Problem,Priority,Complaint Time,Created By,Status,Assign To\n";
-    const esc = (v) => {
-      let s = String(v ?? '').replace(/"/g, '""');
-      // CSV-injection guard: prefix =, +, -, @ with a single quote
-      if (/^[=+\-@]/.test(s)) s = `'${s}`;
-      return /[",\n]/.test(s) ? `"${s}"` : s;
-    };
-    dataList.forEach(row => {
-      const tNo = row.ticket_no || '';
-      const user = row.pppoe_username || '';
-      const name = row.pppoe_username || 'Customer';
-      const phone = row.phone || '';
-      const compNo = row.complaint_no || tNo;
-      const zone = row.office_name || row.zone || 'Corporate Office';
-      const prob = row.category_name || row.subject || '';
-      const prio = row.priority || 'Normal';
-      const time = fmt(row.created_at);
-      const creator = row.created_by_name || 'admin';
-      const stat = row.status;
-      const assign = row.assigned_to_name || row.assigned_to || 'Unassigned';
-      csvContent += [tNo,user,name,phone,compNo,zone,prob,prio,time,creator,stat,assign].map(esc).join(',') + '\n';
-    });
-
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const encodedUri = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `Support_Tickets_${new Date().toISOString().split('T')[0]}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(encodedUri), 1000);
   };
 
   // server-side pagination: current page is already server-filtered
@@ -985,8 +1009,8 @@ const SupportTickets = () => {
   }, [ticketCommentsQ.data, customerCommentsQ.data, viewingTicket]);
 
   return (
-    <div className="support-page p-4">
-      {/* 1. Header Section */}
+    <div className="support-page px-3 py-2">
+      {/* 1. Header Section + Actions (same row to save vertical space) */}
       <div className="support-header-section">
         <div>
           <h2 className="support-main-title">
@@ -994,77 +1018,35 @@ const SupportTickets = () => {
           </h2>
           <p className="support-sub-title">Manage, assign and resolve customer support tickets</p>
         </div>
-        <div className="support-breadcrumbs">
-          <span>Dashboard</span> / <span className="text-dark fw-bold">Support & Ticketing</span>
+        <div className="d-flex flex-column align-items-end gap-2">
+          <div className="d-flex flex-wrap gap-2 justify-content-end">
+            {canCreateTx && (
+            <button className={`pill-btn ${activeTab === 'sms' ? 'active' : ''}`} onClick={() => setActiveTab(activeTab === 'sms' ? 'all' : 'sms')}>
+              <i className="fas fa-comment-sms text-info" /> SMS Portal
+            </button>
+            )}
+            {canCreateTx && (
+            <button className="btn-open-new-ticket" onClick={() => setShowNewTicketModal(true)}>
+              <i className="fas fa-plus" /> Open New Ticket
+            </button>
+            )}
+            {canSyncTx && (
+            <button className="pill-btn" onClick={() => syncAllMut.mutate()} disabled={syncAllMut.isPending} title="Sync All MikroTik">
+              <i className="fas fa-sync text-success" /> {syncAllMut.isPending ? 'Syncing...' : 'Sync All'}
+            </button>
+            )}
+          </div>
+          <div className="support-breadcrumbs">
+            <span>Dashboard</span> / <span className="text-dark fw-bold">Support & Ticketing</span>
+          </div>
         </div>
       </div>
 
-      {/* 2. Top Filter Nav Pills & Action Button */}
-      <div className="support-nav-pills-row">
-        <div className="nav-pills-group">
-          <button 
-            className={`pill-btn ${activeTab === 'all' ? 'active' : ''}`}
-            onClick={() => setActiveTab('all')}
-          >
-            <i className="fas fa-layer-group text-primary" /> All Tickets 
-            <span className="pill-badge blue">{totalTickets}</span>
-          </button>
-          <button 
-            className={`pill-btn ${activeTab === 'pending' ? 'active' : ''}`}
-            onClick={() => setActiveTab('pending')}
-          >
-            <i className="fas fa-hourglass-half text-warning" /> Pending 
-            <span className="pill-badge red">{pendingTickets}</span>
-          </button>
-          <button 
-            className={`pill-btn ${activeTab === 'processing' ? 'active' : ''}`}
-            onClick={() => setActiveTab('processing')}
-          >
-            <i className="fas fa-cog text-orange" /> Processing 
-            <span className="pill-badge orange">{processingTickets}</span>
-          </button>
-          <button 
-            className={`pill-btn ${activeTab === 'solved' ? 'active' : ''}`}
-            onClick={() => setActiveTab('solved')}
-          >
-            <i className="fas fa-check-circle text-success" /> Solved 
-            <span className="pill-badge green">{solvedTickets}</span>
-          </button>
-          <button 
-            className={`pill-btn ${activeTab === 'my' ? 'active' : ''}`}
-            onClick={() => setActiveTab('my')}
-          >
-            <i className="fas fa-user-check text-indigo" /> My Tickets 
-            <span className="pill-badge indigo">{myTicketsCount}</span>
-          </button>
-          {canCreateTx && (
-          <button 
-            className={`pill-btn ${activeTab === 'sms' ? 'active' : ''}`}
-            onClick={() => setActiveTab('sms')}
-          >
-            <i className="fas fa-comment-sms text-info" /> SMS Portal
-          </button>
-          )}
-        </div>
-
-        <div className="d-flex flex-wrap gap-2">
-        {canCreateTx && (
-        <button className="btn-open-new-ticket" onClick={() => setShowNewTicketModal(true)}>
-          <i className="fas fa-plus" /> Open New Ticket
-        </button>
-        )}
-        {canSyncTx && (
-        <button className="pill-btn" onClick={() => syncAllMut.mutate()} disabled={syncAllMut.isPending} title="Sync All MikroTik">
-          <i className="fas fa-sync text-success" /> {syncAllMut.isPending ? 'Syncing...' : 'Sync All'}
-        </button>
-        )}
-        </div>
-      </div>
-
-      {/* 3. Stats Cards Grid (5 clean cards) */}
-      <div className="row g-3 mb-4">
+      {/* 2. Stats Cards (click filters same page — Solved opens history in a NEW tab) */}
+      <div className="row g-2 mb-2">
         <div className="col-12 col-sm-6 col-md-4 col-xl">
-          <div className="support-stat-card">
+          <button type="button" onClick={() => setActiveTab('all')}
+            className={`support-stat-card clickable w-100 text-start ${activeTab === 'all' ? 'active' : ''}`}>
             <div className="stat-icon-wrapper blue">
               <i className="fas fa-file-lines" />
             </div>
@@ -1073,11 +1055,12 @@ const SupportTickets = () => {
               <span className="stat-val">{totalTickets}</span>
               <span className="stat-subtext">All tickets</span>
             </div>
-          </div>
+          </button>
         </div>
 
         <div className="col-12 col-sm-6 col-md-4 col-xl">
-          <div className="support-stat-card">
+          <button type="button" onClick={() => setActiveTab('pending')}
+            className={`support-stat-card clickable w-100 text-start ${activeTab === 'pending' ? 'active' : ''}`}>
             <div className="stat-icon-wrapper orange">
               <i className="fas fa-hourglass-start" />
             </div>
@@ -1086,11 +1069,12 @@ const SupportTickets = () => {
               <span className="stat-val">{pendingTickets}</span>
               <span className="stat-subtext">Awaiting Response</span>
             </div>
-          </div>
+          </button>
         </div>
 
         <div className="col-12 col-sm-6 col-md-4 col-xl">
-          <div className="support-stat-card">
+          <button type="button" onClick={() => setActiveTab('processing')}
+            className={`support-stat-card clickable w-100 text-start ${activeTab === 'processing' ? 'active' : ''}`}>
             <div className="stat-icon-wrapper amber">
               <i className="fas fa-gear" />
             </div>
@@ -1099,20 +1083,35 @@ const SupportTickets = () => {
               <span className="stat-val">{processingTickets}</span>
               <span className="stat-subtext">In Progress</span>
             </div>
-          </div>
+          </button>
         </div>
 
         <div className="col-12 col-sm-6 col-md-4 col-xl">
-          <div className="support-stat-card">
+          <a href="/support/history/solved" target="_blank" rel="noopener" title="Open Solved Tickets history in a new tab"
+            className={`support-stat-card clickable w-100 text-start ${activeTab === 'solved' ? 'active' : ''}`}>
             <div className="stat-icon-wrapper green">
               <i className="fas fa-circle-check" />
             </div>
             <div className="stat-info">
-              <span className="stat-label">Solved Tickets</span>
+              <span className="stat-label">Solved Tickets <i className="fas fa-arrow-up-right-from-square newtab-hint" /></span>
               <span className="stat-val">{solvedTickets}</span>
               <span className="stat-subtext">Closed + resolved</span>
             </div>
-          </div>
+          </a>
+        </div>
+
+        <div className="col-12 col-sm-6 col-md-4 col-xl">
+          <button type="button" onClick={() => setActiveTab('my')}
+            className={`support-stat-card clickable w-100 text-start ${activeTab === 'my' ? 'active' : ''}`}>
+            <div className="stat-icon-wrapper indigo">
+              <i className="fas fa-user-check" />
+            </div>
+            <div className="stat-info">
+              <span className="stat-label">My Tickets</span>
+              <span className="stat-val">{myTicketsCount}</span>
+              <span className="stat-subtext">Assigned to me</span>
+            </div>
+          </button>
         </div>
 
         <div className="col-12 col-sm-6 col-md-4 col-xl">
@@ -1128,19 +1127,19 @@ const SupportTickets = () => {
           </div>
         </div>
       </div>
-      {/* 4. Comprehensive Search & Filter Control Panel */}
+
+      {/* 4. Compact Search Bar + Collapsible Filters */}
       <div className="support-filters-panel">
-        {/* Top Header: Unified Search Bar + Reset Filters */}
-        <div className="filter-header-bar mb-3 pb-3 border-bottom d-flex flex-wrap align-items-center justify-content-between gap-3">
+        {/* Top Header: Unified Search Bar + Filters Toggle + Reset */}
+        <div className={`filter-header-bar d-flex flex-wrap align-items-center justify-content-between gap-3 ${filtersOpen ? 'mb-3 pb-3 border-bottom' : ''}`}>
           <div className="filter-search-combo flex-grow-1" style={{ maxWidth: '720px' }}>
-            <div className="input-group">
-              <span className="input-group-text bg-white border-end-0 text-muted ps-3">
+            <div className="st-searchbar" role="search">
+              <span className="st-searchbar-icon" aria-hidden="true">
                 <i className="fas fa-search" />
               </span>
               <select
                 id="flt-searchby"
-                className="form-select border-start-0 border-end-0 filter-searchby-select"
-                style={{ maxWidth: '160px', backgroundColor: '#f8fafc', fontWeight: 600, fontSize: '13px' }}
+                className="st-searchbar-select"
                 value={searchByOption}
                 onChange={(e) => setSearchByOption(e.target.value)}
                 aria-label="Search field category"
@@ -1152,7 +1151,7 @@ const SupportTickets = () => {
               </select>
               <input
                 type="text"
-                className="form-control filter-search-input"
+                className="st-searchbar-input"
                 placeholder="Search ticket by username, customer, phone..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -1161,9 +1160,10 @@ const SupportTickets = () => {
                     qc.invalidateQueries({ queryKey: ['supportTickets'] });
                   }
                 }}
+                aria-label="Search tickets"
               />
               <button
-                className="btn btn-primary px-3 fw-semibold d-inline-flex align-items-center gap-1"
+                className="st-searchbar-btn"
                 type="button"
                 onClick={() => qc.invalidateQueries({ queryKey: ['supportTickets'] })}
               >
@@ -1173,6 +1173,15 @@ const SupportTickets = () => {
           </div>
 
           <div className="d-flex align-items-center gap-2">
+            <button
+              className="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-2 px-3 py-2 fw-semibold rounded-3"
+              onClick={() => setFiltersOpen((o) => !o)}
+              aria-expanded={filtersOpen}
+              title={filtersOpen ? 'Hide filter options' : 'Show filter options'}
+            >
+              <i className={`fas ${filtersOpen ? 'fa-chevron-up' : 'fa-sliders'}`} />
+              <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
+            </button>
             <button
               className="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-2 px-3 py-2 fw-semibold rounded-3"
               onClick={handleResetFilters}
@@ -1184,8 +1193,9 @@ const SupportTickets = () => {
           </div>
         </div>
 
-        {/* Structured Filter Controls Grid (4 equal columns on desktop) */}
-        <div className="row g-3">
+        {/* Structured Filter Controls Grid (collapsible — 4 equal columns on desktop) */}
+        {filtersOpen && (
+        <div className="row g-2">
           {/* Col 1: Category */}
           <div className="col-12 col-sm-6 col-lg-3">
             <label className="filter-group-label" htmlFor="flt-category">
@@ -1289,65 +1299,16 @@ const SupportTickets = () => {
             )}
           </div>
         </div>
+        )}
       </div>
 
-      {/* 5. Main Tickets Table with Bulk Actions & Export */}
+      {/* 5. Main Tickets Table */}
       {activeTab !== 'sms' ? (
         <div className="support-table-card">
-          <div className="bulk-export-bar">
-            <div className="d-flex align-items-center gap-2" style={{ flexWrap: 'wrap' }}>
-              <label htmlFor="bulk-action" className="small fw-bold m-0">Bulk Action:</label>
-              <select id="bulk-action" className="form-select form-select-sm" style={{ width: '150px', maxWidth: '100%' }} value={bulkAction} onChange={(e) => setBulkAction(e.target.value)}>
-                <option value="">Select Action</option>
-                <option value="solve">Mark as Solved</option>
-                <option value="close">Close Tickets</option>
-              </select>
-              <button className="btn btn-sm btn-primary" disabled={selectedTickets.length === 0 || !bulkAction} onClick={async () => {
-                if (selectedTickets.length === 0) return notify.error('Select at least one ticket.');
-                if (!bulkAction) return notify.error('Select a bulk action.');
-                if (bulkAction === 'close' || bulkAction === 'solve') {
-                  const byId = new Map(paginatedList.map((t) => [t.id, t]));
-                  const terminalSkipped = selectedTickets.filter((id) => isTerminalStatus(byId.get(id)?.status)).length;
-                  const targets = selectedTickets.filter((id) => !isTerminalStatus(byId.get(id)?.status));
-                  if (!targets.length) { notify.warning(`Nothing to close — ${terminalSkipped} selected ticket(s) already terminal (skipped).`); return; }
-                  if (!window.confirm(`Close ${targets.length} ticket(s) as Solved?${terminalSkipped ? ` (${terminalSkipped} terminal skipped)` : ''}`)) return;
-                  let ok=0, fail=0; const errs=[];
-                  for (const id of targets) {
-                    try { await updateSupportTicket(id, { status: 'closed' }); ok++; } catch(e){ fail++; errs.push(e?.response?.data?.message || e.message); }
-                  }
-                  const summary = `Bulk close: ${ok} ok, ${fail} failed, ${terminalSkipped} skipped.`;
-                  if (ok && !fail) notify.success(summary);
-                  else if (ok || terminalSkipped) notify.warning(`${summary}${errs[0] ? ` First error: ${errs[0]}` : ''}`);
-                  else notify.error(`${summary}${errs[0] ? ` First error: ${errs[0]}` : ''}`);
-                  setSelectedTickets([]);
-                  qc.invalidateQueries({ queryKey: ['supportTickets'] });
-                  qc.invalidateQueries({ queryKey: ['supportDashboard'] });
-                }
-              }}>Apply</button>
-            </div>
-            <button className="btn-export ms-2" title="Exports current page only" onClick={exportToExcel}>
-              <i className="fas fa-download" /> Export
-            </button>
-          </div>
-
           <div className="table-responsive">
             <table className="ticket-management-table">
               <thead>
                 <tr>
-                  <th style={{ width: '40px' }}>
-                    <input 
-                      type="checkbox" 
-                      title="Select current page"
-                      aria-label="Select all on page"
-                      onChange={(e) => {
-                        const pageIds = paginatedList.map(t => t.id);
-                        setSelectedTickets((prev) => e.target.checked
-                          ? [...new Set([...prev, ...pageIds])]
-                          : prev.filter((id) => !pageIds.includes(id)));
-                      }}
-                      checked={paginatedList.length > 0 && paginatedList.every((t) => selectedTickets.includes(t.id))}
-                    />
-                  </th>
                   <th>Ticket</th>
                   <th>Complaint No.</th>
                   <th>Customer Info</th>
@@ -1362,27 +1323,19 @@ const SupportTickets = () => {
               </thead>
               <tbody>
                 {tickets.isLoading ? (
-                  <tr><td colSpan={11} className="text-center py-5">Loading tickets...</td></tr>
+                  <tr><td colSpan={10} className="text-center py-5">Loading tickets...</td></tr>
                 ) : tickets.isError ? (
-                  <tr><td colSpan={11} className="text-center py-5">
+                  <tr><td colSpan={10} className="text-center py-5">
                     <div className="text-danger fw-bold mb-1">Failed to load tickets</div>
                     <div className="text-muted small mb-2">{tickets.error?.response?.data?.message || tickets.error?.message || 'Unknown error.'}</div>
                     <button className="btn btn-sm btn-outline-secondary" onClick={handleResetFilters}>Clear filters</button>{' '}
                     <button className="btn btn-sm btn-outline-primary" onClick={() => tickets.refetch()}>Retry</button>
                   </td></tr>
                 ) : paginatedList.length === 0 ? (
-                  <tr><td colSpan={11} className="text-center py-5 text-muted">No support tickets found matching current filters.</td></tr>
+                  <tr><td colSpan={10} className="text-center py-5 text-muted">No support tickets found matching current filters.</td></tr>
                 ) : (
                   paginatedList.map((t) => (
                     <tr key={t.id} onClick={() => setViewingTicket(t)} style={{ cursor: 'pointer' }} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setViewingTicket(t); } }} aria-label={`View ticket ${t.ticket_no || t.id}`}>
-                      <td onClick={(e) => e.stopPropagation()}>
-                        <input 
-                          type="checkbox" 
-                          checked={selectedTickets.includes(t.id)}
-                          aria-label={`Select ticket ${t.ticket_no || t.id}`}
-                          onChange={() => setSelectedTickets(prev => prev.includes(t.id) ? prev.filter(x => x !== t.id) : [...prev, t.id])}
-                        />
-                      </td>
                       {/* 1. Ticket No */}
                       <td>
                         <span className="fw-bold text-primary">{t.ticket_no || '—'}</span>
@@ -1562,12 +1515,12 @@ const SupportTickets = () => {
                 <option value={20}>20</option>
                 <option value={50}>50</option>
               </select>
-              <div className="btn-group btn-group-sm" role="group" aria-label="Ticket pagination">
-                <button className="btn btn-light border" aria-label="First page" disabled={currentPage === 1} onClick={() => setCurrentPage(1)}>First</button>
-                <button className="btn btn-light border" aria-label="Previous page" disabled={currentPage === 1} onClick={() => setCurrentPage(p => p - 1)}>Previous</button>
-                <span className="btn btn-primary" aria-current="page">{currentPage} / {totalPages}</span>
-                <button className="btn btn-light border" aria-label="Next page" disabled={currentPage >= totalPages} onClick={() => setCurrentPage(p => p + 1)}>Next</button>
-                <button className="btn btn-light border" aria-label="Last page" disabled={currentPage >= totalPages} onClick={() => setCurrentPage(totalPages)}>Last</button>
+              <div className="ticket-pager" role="group" aria-label="Ticket pagination">
+                <button className="btn btn-light border btn-sm" aria-label="First page" disabled={currentPage === 1} onClick={() => setCurrentPage(1)}>First</button>
+                <button className="btn btn-light border btn-sm" aria-label="Previous page" disabled={currentPage === 1} onClick={() => setCurrentPage(p => p - 1)}>Previous</button>
+                <span className="ticket-pager-indicator" aria-current="page">{currentPage} / {totalPages}</span>
+                <button className="btn btn-light border btn-sm" aria-label="Next page" disabled={currentPage >= totalPages} onClick={() => setCurrentPage(p => p + 1)}>Next</button>
+                <button className="btn btn-light border btn-sm" aria-label="Last page" disabled={currentPage >= totalPages} onClick={() => setCurrentPage(totalPages)}>Last</button>
               </div>
             </div>
           </div>
@@ -1575,6 +1528,85 @@ const SupportTickets = () => {
       ) : (
         /* SMS Portal Section */
         <div className="row g-4">
+          <div className="col-12">
+            <div className="support-table-card p-3">
+              <h5 className="fw-bold mb-1"><i className="fab fa-whatsapp text-success me-2" /> WhatsApp Number</h5>
+              <p className="small text-muted mb-3">Support sender login status, QR scan and reconnect. Auto-refreshed every 30s.</p>
+              {waSessionsQ.isLoading ? (
+                <div className="small text-muted">Loading WhatsApp status...</div>
+              ) : waSessionsQ.isError ? (
+                <div className="small text-danger">Status unavailable: {waSessionsQ.error?.response?.data?.message || waSessionsQ.error?.message || 'Unknown error.'}</div>
+              ) : (
+                <div className="row g-2">
+                  {WA_SESSION_META.map((meta) => {
+                    const s = waSessionsQ.data?.sessions?.[meta.key] || {};
+                    const live = !!s.connected;
+                    const dot = live ? '#16a34a' : (s.hasQr ? '#f59e0b' : '#dc2626');
+                    const stateLabel = live ? 'Connected' : (s.state === 'qr' || s.hasQr ? 'Scan QR to connect' : (s.state || 'Disconnected'));
+                    return (
+                      <div key={meta.key} className="col-12 col-lg-6">
+                        <div className="border rounded p-3 h-100 bg-light">
+                          <div className="d-flex align-items-center gap-2 mb-1">
+                            <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: dot, display: 'inline-block' }} />
+                            <strong style={{ fontSize: '13px' }}>{meta.title}</strong>
+                            <span className="small text-muted">• {meta.desc}</span>
+                            <span className="ms-auto small fw-bold" style={{ color: dot }}>{stateLabel}</span>
+                          </div>
+                          <div className="small mb-2">
+                            {s.account?.number
+                              ? <span>Number: <strong>{s.account.number}</strong>{s.account?.name ? ` (${s.account.name})` : ''}</span>
+                              : <span className="text-muted">Number will appear after login</span>}
+                            {s.lastSeenAt && <span className="text-muted"> • seen {new Date(s.lastSeenAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</span>}
+                          </div>
+                          {s.error && <div className="small text-danger mb-2">{s.error}</div>}
+                          <div className="d-flex align-items-center gap-3 flex-wrap">
+                            {!live && s.hasQr && s.qr && (
+                              <QRCode value={s.qr} size={140} level="M" aria-label={`${meta.title} WhatsApp QR`} />
+                            )}
+                            <button
+                              className="btn btn-sm btn-outline-success"
+                              disabled={waReconnectMut.isPending}
+                              onClick={() => waReconnectMut.mutate(meta.key)}
+                              title={live ? 'Restart this WhatsApp session' : 'Start session and get a fresh QR'}
+                            >
+                              <i className="fas fa-sync me-1" /> {live ? 'Reconnect' : 'Connect'}
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+          <div className="col-12">
+            <div className="support-table-card p-3">
+              <h5 className="fw-bold mb-1"><i className="fas fa-robot text-success me-2" /> Auto SMS Formats</h5>
+              <p className="small text-muted mb-3">Ticket events (create / assign / status change) send these texts automatically by <strong>SMS + WhatsApp</strong>. Edit the wording here — <code>{'{ticket_no} {subject} {status}'}</code> fill in by themselves.</p>
+              <div className="row g-2">
+                {SYSTEM_SMS_FORMATS.map((meta) => {
+                  const row = (smsTemplates.data || []).find((t) => t.template_name === meta.key);
+                  return (
+                    <div key={meta.key} className="col-12 col-lg-4">
+                      <div className="border rounded p-3 h-100 bg-light">
+                        <div className="d-flex align-items-center justify-content-between gap-2 mb-1">
+                          <strong style={{ fontSize: '13px' }}>{meta.label}</strong>
+                          <span className={`badge ${row ? 'bg-success' : 'bg-secondary'}`}>{row ? 'Custom' : 'Default'}</span>
+                        </div>
+                        <div className="small text-muted mb-2">{meta.when}</div>
+                        <div className="small bg-white border rounded p-2 mb-2" style={{ whiteSpace: 'pre-wrap', minHeight: '52px' }}>{row ? row.message_body : meta.fallback}</div>
+                        <div className="small text-muted mb-2">Variables: <code>{meta.vars}</code></div>
+                        <button className="btn btn-sm btn-outline-primary" onClick={() => startEditSystemFormat(meta)}>
+                          <i className="fas fa-edit me-1" /> {row ? 'Edit Format' : 'Customize'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
           <div className="col-lg-5">
             <div className="support-table-card p-4">
               <h5 className="fw-bold mb-3"><i className="fas fa-paper-plane text-primary me-2" /> Individual SMS Portal</h5>
@@ -1617,7 +1649,7 @@ const SupportTickets = () => {
               </div>
 
               <div className="table-responsive">
-                <table className="ticket-management-table">
+                <table className="ticket-management-table sms-table">
                   <thead>
                     <tr>
                       <th>Template Name</th>
@@ -1627,7 +1659,7 @@ const SupportTickets = () => {
                     </tr>
                   </thead>
                   <tbody>
-                    {(smsTemplates.data || []).map(tmpl => (
+                    {(smsTemplates.data || []).filter((tmpl) => tmpl.template_type !== 'System').map(tmpl => (
                       <tr key={tmpl.id} style={{ cursor: 'pointer' }} onClick={() => setViewingTemplate(tmpl)} title="Click to view" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setViewingTemplate(tmpl); } }} aria-label={`View template ${tmpl.template_name}`}>
                         <td><strong>{tmpl.template_name}</strong></td>
                         <td><span className="badge bg-info">{tmpl.template_type}</span></td>
@@ -1663,7 +1695,7 @@ const SupportTickets = () => {
                 return (
                   <>
                     <div className="table-responsive">
-                      <table className="ticket-management-table">
+                      <table className="ticket-management-table sms-table">
                         <thead>
                           <tr>
                             <th>Recipient</th>
@@ -1899,7 +1931,11 @@ const SupportTickets = () => {
                 <div className="col-12 col-sm-6 d-flex align-items-end">
                   <div className="form-check support-sms-check mb-1">
                     <input className="form-check-input" type="checkbox" id="sendSmsModal" checked={form.send_sms} onChange={(e) => setForm({ ...form, send_sms: e.target.checked })} />
-                    <label className="form-check-label fw-bold small" htmlFor="sendSmsModal">Send SMS to Client?</label>
+                    <label className="form-check-label fw-bold small" htmlFor="sendSmsModal">SMS to Client?</label>
+                  </div>
+                  <div className="form-check support-sms-check mb-1 ms-3">
+                    <input className="form-check-input" type="checkbox" id="sendWaModal" checked={form.send_whatsapp} onChange={(e) => setForm({ ...form, send_whatsapp: e.target.checked })} />
+                    <label className="form-check-label fw-bold small" htmlFor="sendWaModal">WhatsApp to Client?</label>
                   </div>
                 </div>
               </div>
@@ -1993,6 +2029,11 @@ const SupportTickets = () => {
                 <span className="reassign-sms-icon"><i className="fas fa-comment-dots" /></span>
                 <span><strong>SMS notification</strong><small>{editingTicket.assigned_to || editingTicket.assigned_to_name ? 'Notify technician when this ticket is reassigned' : 'Notify technician when assigned'}</small></span>
                 <input type="checkbox" id="reassignSms" checked={editForm.send_sms} onChange={(e) => setEditForm({ ...editForm, send_sms: e.target.checked })} />
+              </label>
+              <label className="reassign-sms-option" htmlFor="reassignWa">
+                <span className="reassign-sms-icon"><i className="fab fa-whatsapp" /></span>
+                <span><strong>WhatsApp notification</strong><small>{editingTicket.assigned_to || editingTicket.assigned_to_name ? 'Notify technician when this ticket is reassigned' : 'Notify technician when assigned'}</small></span>
+                <input type="checkbox" id="reassignWa" checked={editForm.send_whatsapp} onChange={(e) => setEditForm({ ...editForm, send_whatsapp: e.target.checked })} />
               </label>
             </div>
 
@@ -2742,9 +2783,13 @@ const SupportTickets = () => {
                 * Resolution report is required before closing this ticket.
               </small>
             )}
-            <div className="form-check mb-3">
+            <div className="form-check mb-2">
               <input className="form-check-input" type="checkbox" id="closeSmsCheck" checked={closingSendSms} onChange={(e) => setClosingSendSms(e.target.checked)} />
               <label className="form-check-label small" htmlFor="closeSmsCheck">Notify customer by SMS</label>
+            </div>
+            <div className="form-check mb-3">
+              <input className="form-check-input" type="checkbox" id="closeWaCheck" checked={closingSendWhatsapp} onChange={(e) => setClosingSendWhatsapp(e.target.checked)} />
+              <label className="form-check-label small" htmlFor="closeWaCheck">Notify customer by WhatsApp</label>
             </div>
             <div className="d-flex justify-content-end gap-2">
               <button className="btn btn-light border btn-sm" onClick={() => setClosingTicket(null)}>Cancel</button>
@@ -2757,7 +2802,7 @@ const SupportTickets = () => {
                     return;
                   }
                   // Field technicians mark resolved (office verifies & closes).
-                  updateMut.mutate({ id: closingTicket.id, data: { status: canAssignTx ? 'closed' : 'resolved', resolution_note: closingNote.trim(), send_sms: closingSendSms } });
+                  updateMut.mutate({ id: closingTicket.id, data: { status: canAssignTx ? 'closed' : 'resolved', resolution_note: closingNote.trim(), send_sms: closingSendSms, send_whatsapp: closingSendWhatsapp } });
                   setClosingTicket(null);
                 }}
               >
@@ -2842,7 +2887,7 @@ const SupportTickets = () => {
             <h5 id="sms-template-modal-title" className="fw-bold mb-3">Add SMS Template</h5>
 
             <label className="form-label fw-bold small">TEMPLATE NAME</label>
-            <input className="form-control mb-3" value={newTemplate.template_name} onChange={(e) => setNewTemplate({ ...newTemplate, template_name: e.target.value })} placeholder="e.g. bKash Payment" />
+            <input className="form-control mb-3" value={newTemplate.template_name} disabled={newTemplate.template_type === 'System'} title={newTemplate.template_type === 'System' ? 'System format key cannot be renamed' : ''} onChange={(e) => setNewTemplate({ ...newTemplate, template_name: e.target.value })} placeholder="e.g. bKash Payment" />
 
             <label className="form-label fw-bold small">TYPE</label>
             <select className="form-select mb-3" value={newTemplate.template_type} onChange={(e) => setNewTemplate({ ...newTemplate, template_type: e.target.value })}>
@@ -2850,6 +2895,7 @@ const SupportTickets = () => {
               <option value="Reminder">Reminder</option>
               <option value="Payment">Payment</option>
               <option value="Support">Support</option>
+              <option value="System">System (auto SMS)</option>
             </select>
 
             <label className="form-label fw-bold small">MESSAGE BODY</label>
@@ -2885,14 +2931,18 @@ const SupportTickets = () => {
           <div className="support-modal p-4" style={{ width: 'min(480px, 95%)' }} role="dialog" aria-modal="true" aria-labelledby="edit-template-modal-title">
             <button className="modal-close-btn" aria-label="Close dialog" onClick={() => { setEditingTemplate(null); setNewTemplate({ template_name: '', template_type: 'Custom', message_body: '' }); }}>×</button>
             <h5 id="edit-template-modal-title" className="fw-bold mb-3"><i className="fas fa-edit me-2" />Edit SMS Template</h5>
+            {editingTemplate.template_type === 'System' && (
+              <div className="alert alert-info py-2 small">System auto-SMS format — only the message text can change (name is locked).</div>
+            )}
             <label className="form-label fw-bold small">TEMPLATE NAME</label>
-            <input className="form-control mb-3" value={newTemplate.template_name} onChange={(e) => setNewTemplate({ ...newTemplate, template_name: e.target.value })} />
+            <input className="form-control mb-3" value={newTemplate.template_name} disabled={editingTemplate.template_type === 'System'} onChange={(e) => setNewTemplate({ ...newTemplate, template_name: e.target.value })} />
             <label className="form-label fw-bold small">TYPE</label>
-            <select className="form-select mb-3" value={newTemplate.template_type} onChange={(e) => setNewTemplate({ ...newTemplate, template_type: e.target.value })}>
+            <select className="form-select mb-3" value={newTemplate.template_type} disabled={editingTemplate.template_type === 'System'} onChange={(e) => setNewTemplate({ ...newTemplate, template_type: e.target.value })}>
               <option value="Custom">Custom</option>
               <option value="Reminder">Reminder</option>
               <option value="Payment">Payment</option>
               <option value="Support">Support</option>
+              <option value="System">System (auto SMS)</option>
             </select>
             <label className="form-label fw-bold small">MESSAGE BODY</label>
             <textarea className="form-control mb-3" rows="5" value={newTemplate.message_body} onChange={(e) => setNewTemplate({ ...newTemplate, message_body: e.target.value })} />

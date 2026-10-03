@@ -24,6 +24,37 @@ let latestQr = null;
 let latestStatus = 'disconnected';
 let latestError = null;
 let latestAccount = null;
+
+// --- Multi-session support (leave + support numbers, one worker) ---
+// Each session keeps its own WhatsApp client, QR, status and reconnect
+// budget. Legacy single-session exports below delegate to 'leave'.
+const SESSION_DEFS = {
+  leave: { clientId: 'office_leave_approvals', label: 'Leave' },
+  support: { clientId: 'office_support', label: 'Support' },
+};
+const sessions = {};
+const getSession = (name) => {
+  const key = SESSION_DEFS[name] ? name : 'leave';
+  if (!sessions[key]) {
+    sessions[key] = {
+      name: key,
+      clientId: SESSION_DEFS[key].clientId,
+      clientInstance: null,
+      initPromise: null,
+      ready: false,
+      headless: true,
+      qr: null,
+      status: 'disconnected',
+      error: null,
+      account: null,
+      started: false,
+      lastCheckAt: null,
+      reconnectAttempts: 0,
+    };
+  }
+  return sessions[key];
+};
+const sessionDirFor = (rec) => path.join(authPath, `session-${rec.clientId}`);
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const tempScreenshotDir = path.join(os.tmpdir(), 'speednet-approval-letters');
 const authPath = path.resolve(__dirname, '.wwebjs_auth');
@@ -95,18 +126,19 @@ const resolveBrowserExecutable = () => {
   return null;
 };
 
-const cleanupStaleSessionLocks = () => {
+const cleanupStaleSessionLocks = (rec) => {
+  const dir = rec ? sessionDirFor(rec) : sessionDir;
   const candidates = [
-    path.join(sessionDir, 'lockfile'),
-    path.join(sessionDir, 'SingletonLock'),
-    path.join(sessionDir, 'SingletonCookie'),
-    path.join(sessionDir, 'SingletonSocket'),
-    path.join(sessionDir, 'Default', 'LOCK'),
-    path.join(sessionDir, 'Default', 'LOCK.old'),
-    path.join(sessionDir, 'Default', 'SingletonLock'),
-    path.join(sessionDir, 'Default', 'SingletonCookie'),
-    path.join(sessionDir, 'Default', 'SingletonSocket'),
-    path.join(sessionDir, 'Default', 'DevToolsActivePort')
+    path.join(dir, 'lockfile'),
+    path.join(dir, 'SingletonLock'),
+    path.join(dir, 'SingletonCookie'),
+    path.join(dir, 'SingletonSocket'),
+    path.join(dir, 'Default', 'LOCK'),
+    path.join(dir, 'Default', 'LOCK.old'),
+    path.join(dir, 'Default', 'SingletonLock'),
+    path.join(dir, 'Default', 'SingletonCookie'),
+    path.join(dir, 'Default', 'SingletonSocket'),
+    path.join(dir, 'Default', 'DevToolsActivePort')
   ];
 
   for (const filePath of candidates) {
@@ -120,20 +152,22 @@ const cleanupStaleSessionLocks = () => {
   }
 };
 
-const ensureClient = async (options = {}) => {
+const ensureSessionClient = async (sessionName = 'leave', options = {}) => {
+  const rec = getSession(sessionName);
   if (!isEnabled()) return null;
-  if (clientInstance) return clientInstance;
+  if (rec.clientInstance) return rec.clientInstance;
   const requestedHeadless = options.headless !== false;
-  if (initPromise && currentHeadlessMode === requestedHeadless) return initPromise;
+  if (rec.initPromise && rec.headless === requestedHeadless) return rec.initPromise;
 
-  latestStatus = 'connecting';
-  latestError = null;
-  latestQr = null;
+  rec.status = 'connecting';
+  rec.error = null;
+  rec.qr = null;
+  rec.started = true;
   applyBrowserLibraryPath();
-  cleanupStaleSessionLocks();
+  cleanupStaleSessionLocks(rec);
 
-  initPromise = new Promise((resolve, reject) => {
-    currentHeadlessMode = requestedHeadless;
+  rec.initPromise = new Promise((resolve, reject) => {
+    rec.headless = requestedHeadless;
     const executablePath = resolveBrowserExecutable();
     const puppeteerOptions = {
       headless: requestedHeadless ? true : false,
@@ -151,100 +185,211 @@ const ensureClient = async (options = {}) => {
     }
 
     const client = new Client({
-      authStrategy: new LocalAuth({ clientId: 'office_leave_approvals', dataPath: authPath }),
+      authStrategy: new LocalAuth({ clientId: rec.clientId, dataPath: authPath }),
       puppeteer: puppeteerOptions
     });
 
     client.on('qr', (qr) => {
-      latestStatus = 'qr';
-      latestQr = qr;
-      console.log('[Worker] Scan this QR to connect the approval notification bot:');
+      rec.status = 'qr';
+      rec.qr = qr;
+      console.log(`[Worker:${rec.name}] Scan this QR to connect the sender:`);
       qrcode.generate(qr, { small: true });
     });
 
     client.on('ready', () => {
-      ready = true;
-      latestStatus = 'ready';
-      latestQr = null;
-      latestError = null;
-      latestAccount = {
+      rec.ready = true;
+      rec.status = 'ready';
+      rec.qr = null;
+      rec.error = null;
+      rec.reconnectAttempts = 0;
+      rec.account = {
         name: client.info?.pushname || client.info?.name || client.info?.wid?.user || null,
         number: client.info?.wid?.user || null,
         platform: client.info?.platform || null
       };
-      console.log('[Worker] Client is ready.');
-      clientInstance = client;
+      console.log(`[Worker:${rec.name}] Client is ready.`);
+      rec.clientInstance = client;
       resolve(client);
     });
 
     client.on('auth_failure', (msg) => {
-      ready = false;
-      latestStatus = 'auth_failure';
-      latestError = String(msg || 'Authentication failed');
-      console.error('[Worker] Authentication failed:', msg);
+      rec.ready = false;
+      rec.status = 'auth_failure';
+      rec.error = String(msg || 'Authentication failed');
+      console.error(`[Worker:${rec.name}] Authentication failed:`, msg);
     });
 
     client.on('disconnected', (reason) => {
-      ready = false;
-      latestStatus = 'disconnected';
-      latestError = String(reason || 'Disconnected');
-      latestQr = null;
-      latestAccount = null;
-      console.warn('[Worker] Client disconnected:', reason);
-      clientInstance = null;
-      initPromise = null;
+      rec.ready = false;
+      rec.status = 'disconnected';
+      rec.error = String(reason || 'Disconnected');
+      rec.qr = null;
+      rec.account = null;
+      console.warn(`[Worker:${rec.name}] Client disconnected:`, reason);
+      rec.clientInstance = null;
+      rec.initPromise = null;
     });
 
     client.initialize().catch((error) => {
-      console.error('[Worker] Initialization error:', error);
-      initPromise = null;
+      console.error(`[Worker:${rec.name}] Initialization error:`, error);
+      rec.initPromise = null;
       reject(error);
     });
   });
 
-  return initPromise;
+  return rec.initPromise;
 };
 
-const getStatus = () => ({
+// Legacy single-session API (leave session) — kept for compatibility.
+const ensureClient = async (options = {}) => ensureSessionClient('leave', options);
+
+const sessionSnapshot = (rec) => ({
+  session: rec.name,
+  label: SESSION_DEFS[rec.name].label,
   enabled: isEnabled(),
-  connected: Boolean(clientInstance) && ready,
-  ready,
-  state: latestStatus,
-  headless: currentHeadlessMode,
-  hasQr: Boolean(latestQr),
-  error: latestError,
-  account: latestAccount,
-  executablePath: String(process.env.PUPPETEER_EXECUTABLE_PATH || '').trim() || null,
-  browserExecutable: resolveBrowserExecutable(),
-  dataPath: path.resolve(__dirname, '.wwebjs_auth')
+  connected: Boolean(rec.clientInstance) && rec.ready,
+  ready: rec.ready,
+  state: rec.status,
+  headless: rec.headless,
+  hasQr: Boolean(rec.qr),
+  qr: rec.qr || null,
+  error: rec.error,
+  account: rec.account,
+  started: rec.started,
+  lastCheckAt: rec.lastCheckAt,
+  reconnectAttempts: rec.reconnectAttempts,
 });
 
-const getLatestQr = () => ({
-  enabled: isEnabled(),
-  hasQr: Boolean(latestQr),
-  qr: latestQr,
-  state: latestStatus,
-  connected: Boolean(clientInstance) && ready
-});
-
-const reconnectClient = async (options = {}) => {
-  await closeClient();
-  return ensureClient(options);
+const getSessionStatus = (name = 'leave') => {
+  const rec = getSession(name);
+  return {
+    ...sessionSnapshot(rec),
+    executablePath: String(process.env.PUPPETEER_EXECUTABLE_PATH || '').trim() || null,
+    browserExecutable: resolveBrowserExecutable(),
+    dataPath: path.resolve(__dirname, '.wwebjs_auth'),
+  };
 };
 
-const closeClient = async () => {
-  if (!clientInstance) return;
+const getSessionsStatus = () => {
+  const out = {};
+  for (const name of Object.keys(SESSION_DEFS)) out[name] = sessionSnapshot(getSession(name));
+  return { enabled: isEnabled(), sessions: out, monitor: monitorSnapshot() };
+};
+
+const getSessionQr = (name = 'leave') => {
+  const rec = getSession(name);
+  return {
+    session: rec.name,
+    enabled: isEnabled(),
+    hasQr: Boolean(rec.qr),
+    qr: rec.qr,
+    state: rec.status,
+    connected: Boolean(rec.clientInstance) && rec.ready,
+  };
+};
+
+const getStatus = () => {
+  const rec = getSession('leave');
+  // keep legacy module fields in sync for any direct readers
+  clientInstance = rec.clientInstance;
+  initPromise = rec.initPromise;
+  ready = rec.ready;
+  currentHeadlessMode = rec.headless;
+  latestQr = rec.qr;
+  latestStatus = rec.status;
+  latestError = rec.error;
+  latestAccount = rec.account;
+  return {
+    enabled: isEnabled(),
+    connected: Boolean(rec.clientInstance) && rec.ready,
+    ready: rec.ready,
+    state: rec.status,
+    headless: rec.headless,
+    hasQr: Boolean(rec.qr),
+    error: rec.error,
+    account: rec.account,
+    executablePath: String(process.env.PUPPETEER_EXECUTABLE_PATH || '').trim() || null,
+    browserExecutable: resolveBrowserExecutable(),
+    dataPath: path.resolve(__dirname, '.wwebjs_auth')
+  };
+};
+
+const getLatestQr = () => {
+  const rec = getSession('leave');
+  return {
+    enabled: isEnabled(),
+    hasQr: Boolean(rec.qr),
+    qr: rec.qr,
+    state: rec.status,
+    connected: Boolean(rec.clientInstance) && rec.ready
+  };
+};
+
+const reconnectSession = async (name = 'leave', options = {}) => {
+  await closeSession(name);
+  return ensureSessionClient(name, options);
+};
+
+const reconnectClient = async (options = {}) => reconnectSession('leave', options);
+
+const closeSession = async (name = 'leave') => {
+  const rec = getSession(name);
+  if (!rec.clientInstance) return;
   try {
-    await clientInstance.destroy();
+    await rec.clientInstance.destroy();
   } catch (error) {
-    console.warn('[Worker] Client close warning:', error.message);
+    console.warn(`[Worker:${rec.name}] Client close warning:`, error.message);
   } finally {
-    clientInstance = null;
-    initPromise = null;
-    ready = false;
-    latestStatus = 'disconnected';
-    latestAccount = null;
+    rec.clientInstance = null;
+    rec.initPromise = null;
+    rec.ready = false;
+    rec.status = 'disconnected';
+    rec.account = null;
   }
+};
+
+const closeClient = async () => closeSession('leave');
+
+// --- Login maintenance monitor: watches started sessions, auto-reconnects
+// dropped ones (bounded attempts; QR state always needs a human scan). ---
+let monitorTimer = null;
+let monitorIntervalMs = 60000;
+let monitorMaxAttempts = 5;
+let monitorLastRunAt = null;
+const monitorSnapshot = () => ({
+  running: Boolean(monitorTimer),
+  intervalMs: monitorIntervalMs,
+  maxAutoAttempts: monitorMaxAttempts,
+  lastRunAt: monitorLastRunAt,
+});
+const monitorTick = async () => {
+  monitorLastRunAt = new Date().toISOString();
+  for (const name of Object.keys(sessions)) {
+    const rec = sessions[name];
+    rec.lastCheckAt = monitorLastRunAt;
+    try {
+      if (!rec.started || rec.ready || rec.status === 'qr' || rec.status === 'connecting') continue;
+      if (rec.status !== 'disconnected' && rec.status !== 'auth_failure') continue;
+      if (rec.reconnectAttempts >= monitorMaxAttempts) continue;
+      rec.reconnectAttempts += 1;
+      console.log(`[Worker:${rec.name}] Monitor auto-reconnect attempt ${rec.reconnectAttempts}/${monitorMaxAttempts}.`);
+      await reconnectSession(name).catch((e) => {
+        rec.error = String(e?.message || e);
+      });
+    } catch (e) {
+      console.warn(`[Worker:${rec.name}] Monitor tick failed:`, e.message);
+    }
+  }
+};
+const startSessionMonitor = (opts = {}) => {
+  if (opts.intervalMs) monitorIntervalMs = Number(opts.intervalMs) || monitorIntervalMs;
+  if (opts.maxAutoAttempts !== undefined) monitorMaxAttempts = Number(opts.maxAutoAttempts) || 0;
+  if (monitorTimer) return monitorSnapshot();
+  monitorTimer = setInterval(() => {
+    monitorTick().catch((e) => console.warn('[Worker] Monitor error:', e.message));
+  }, monitorIntervalMs);
+  if (monitorTimer.unref) monitorTimer.unref();
+  return monitorSnapshot();
 };
 
 const createApprovalLetterImage = async (approvalId, payload) => {
@@ -314,8 +459,9 @@ const sendApprovalNotification = async ({ approvalId, payload, groupName }) => {
   let lastError = null;
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     try {
-      const client = await ensureClient();
-      if (!client || !ready) {
+      const client = await ensureSessionClient('leave');
+      const rec = getSession('leave');
+      if (!client || !rec.ready) {
         await delay(1500);
         continue;
       }
@@ -357,8 +503,9 @@ const sendTestMessage = async ({ groupName }) => {
   const targetGroup = String(groupName || process.env.WHATSAPP_GROUP_NAME || '').trim();
   if (!targetGroup) return { skipped: true, reason: 'missing_group_name' };
 
-  const client = await ensureClient();
-  if (!client || !ready) {
+  const client = await ensureSessionClient('leave');
+  const rec = getSession('leave');
+  if (!client || !rec.ready) {
     throw new Error('WhatsApp sender is not connected yet.');
   }
 
@@ -384,8 +531,9 @@ const sendTestImageMessage = async ({ groupName }) => {
   const targetGroup = String(groupName || process.env.WHATSAPP_GROUP_NAME || '').trim();
   if (!targetGroup) return { skipped: true, reason: 'missing_group_name' };
 
-  const client = await ensureClient();
-  if (!client || !ready) {
+  const client = await ensureSessionClient('leave');
+  const rec = getSession('leave');
+  if (!client || !rec.ready) {
     throw new Error('WhatsApp sender is not connected yet.');
   }
 
@@ -464,13 +612,59 @@ const createDiagnosticImage = async () => {
   }
 };
 
+const normalizeWaNumber = (to) => {
+  let p = String(to || '').replace(/[^0-9]/g, '');
+  if (!p) return null;
+  if (p.startsWith('880')) return p;
+  if (p.startsWith('0')) return `88${p}`;
+  return `880${p}`;
+};
+
+// Direct text message to a BD mobile (support ticket auto-notifications).
+// Payload: { to, body }
+const sendTextMessage = async ({ to, body, session }) => {
+  const rec = getSession(session || 'support');
+  if (!isEnabled()) return { skipped: true, reason: 'disabled' };
+  const number = normalizeWaNumber(to);
+  if (!number || !/^8801[3-9]\d{8}$/.test(number)) {
+    throw new Error(`Invalid BD mobile for WhatsApp: ${to}`);
+  }
+  const text = String(body || '').trim().substring(0, 4000);
+  if (!text) throw new Error('Empty WhatsApp message body');
+
+  const client = await ensureSessionClient(rec.name);
+  if (!client || !rec.ready) {
+    throw new Error('WhatsApp sender is not connected yet.');
+  }
+
+  const chatId = `${number}@c.us`;
+  const registered = await client.isRegisteredUser(chatId);
+  if (!registered) {
+    throw new Error(`Number not on WhatsApp: ${number}`);
+  }
+
+  await client.sendMessage(chatId, text);
+  console.log(`[Worker:${rec.name}] Text message sent to ${number}.`);
+  return { sent: true, to: number, session: rec.name };
+};
+
 module.exports = {
   ensureClient,
+  ensureSessionClient,
+  getSession,
   closeClient,
+  closeSession,
   reconnectClient,
+  reconnectSession,
   getStatus,
+  getSessionStatus,
+  getSessionsStatus,
+  getSessionQr,
   getLatestQr,
+  startSessionMonitor,
+  monitorSnapshot,
   sendApprovalNotification,
   sendTestMessage,
-  sendTestImageMessage
+  sendTestImageMessage,
+  sendTextMessage
 };

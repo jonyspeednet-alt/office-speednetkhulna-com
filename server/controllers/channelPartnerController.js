@@ -1450,6 +1450,133 @@ const importChannelData = async (req, res) => {
   }
 };
 
+// ─── Maxim auto-import (snapshots → payments, blank-only) ───
+// Fills Receive from Maxim cash snapshots WITHOUT overwriting manual edits:
+// - missing payment row → created (due derived like import)
+// - amount_paid = 0 → filled with Maxim cash (statuses recomputed)
+// - amount_paid > 0 → skipped (human touched it)
+// - approved reconciliation month → skipped entirely (locked)
+const autoImportMaximSnapshots = async (resellerId, month) => {
+  await initChannelPartnerTables();
+  const lock = await pool.query(
+    `SELECT 1 FROM billing_reconciliation_logs
+     WHERE reseller_id = $1 AND reconciliation_month = ($2 || '-01')::date
+       AND reconciliation_status = 'approved' LIMIT 1`,
+    [resellerId, month],
+  );
+  if (lock.rows.length > 0) return { locked: true, filled: 0, created: 0, skipped: 0, total: 0 };
+
+  const snap = await pool.query(
+    `SELECT username, SUM(rcv_amount)::numeric AS rcv, MAX(total_bill)::numeric AS bill
+     FROM maxim_payment_snapshots
+     WHERE reseller_id = $1 AND snapshot_month = ($2 || '-01')::date
+       AND LOWER(pay_type) = 'cash'
+     GROUP BY username`,
+    [resellerId, month],
+  );
+  if (!snap.rows.length) return { locked: false, filled: 0, created: 0, skipped: 0, total: 0, empty: true };
+
+  const prevMonth = getPreviousMonthYm(month);
+  let filled = 0;
+  let created = 0;
+  let skipped = 0;
+
+  for (const s of snap.rows) {
+    const userName = s.username;
+    const receive = roundAmount(Number(s.rcv || 0));
+
+    let userResult = await pool.query(
+      `SELECT id, COALESCE(monthly_rate, 0)::numeric AS monthly_rate
+       FROM channel_partner_users
+       WHERE reseller_id = $1 AND LOWER(TRIM(user_name)) = LOWER(TRIM($2))
+       LIMIT 1`,
+      [resellerId, userName],
+    );
+    let userId;
+    let monthlyRate = 0;
+    if (userResult.rows.length > 0) {
+      userId = userResult.rows[0].id;
+      monthlyRate = Number(userResult.rows[0].monthly_rate || 0);
+    } else {
+      const nu = await pool.query(
+        `INSERT INTO channel_partner_users (reseller_id, user_name, status, monthly_rate)
+         VALUES ($1, $2, 'active', $3) RETURNING id`,
+        [resellerId, userName, roundAmount(Math.max(receive, Number(s.bill || 0)))],
+      );
+      userId = nu.rows[0].id;
+      monthlyRate = roundAmount(Math.max(receive, Number(s.bill || 0)));
+      created++;
+    }
+
+    const existing = await pool.query(
+      `SELECT COALESCE(amount_paid, 0)::numeric AS amount_paid,
+              COALESCE(amount_due, 0)::numeric AS amount_due
+       FROM channel_user_payments
+       WHERE reseller_id = $1 AND user_id = $2 AND month = $3 LIMIT 1`,
+      [resellerId, userId, month],
+    );
+
+    if (!existing.rows.length) {
+      const prevDueResult = prevMonth
+        ? await pool.query(
+            `SELECT GREATEST(0, COALESCE(amount_due, 0) - COALESCE(amount_paid, 0))::numeric AS prev_due
+             FROM channel_user_payments
+             WHERE reseller_id = $1 AND user_id = $2 AND month = $3 LIMIT 1`,
+            [resellerId, userId, prevMonth],
+          )
+        : { rows: [] };
+      const previousDue = Number(prevDueResult.rows[0]?.prev_due || 0);
+      const amountDue = roundAmount(
+        Math.max(monthlyRate + previousDue, receive, Number(s.bill || 0)),
+      );
+      const billingStatus = calculateBillingStatus(amountDue, receive);
+      const { realized, deferred } = calculateRealizedDeferred(amountDue, receive);
+      const paymentStatus = calculatePaymentStatus(amountDue, receive);
+      await pool.query(
+        `INSERT INTO channel_user_payments (
+           reseller_id, user_id, month, service_period, bill_issued_date,
+           billing_status, amount_due, amount_paid, realized_amount,
+           deferred_amount, payment_status, payment_date, note
+         )
+         VALUES ($1, $2, $3::varchar, ($3 || '-01')::date, NOW(), $4, $5, $6, $7, $8, $9, NOW(), $10)`,
+        [resellerId, userId, month, billingStatus, amountDue, receive,
+         realized, deferred, paymentStatus, "Maxim auto-sync"],
+      );
+      filled++;
+    } else if (Number(existing.rows[0].amount_paid || 0) === 0) {
+      const amountDue = Number(existing.rows[0].amount_due || 0);
+      const billingStatus = calculateBillingStatus(amountDue, receive);
+      const { realized, deferred } = calculateRealizedDeferred(amountDue, receive);
+      const paymentStatus = calculatePaymentStatus(amountDue, receive);
+      await pool.query(
+        `UPDATE channel_user_payments SET
+           amount_paid = $4, realized_amount = $5, deferred_amount = $6,
+           billing_status = $7, payment_status = $8, payment_date = NOW(),
+           note = $9, updated_at = NOW()
+         WHERE reseller_id = $1 AND user_id = $2 AND month = $3`,
+        [resellerId, userId, month, receive, realized, deferred,
+         billingStatus, paymentStatus, "Maxim auto-sync"],
+      );
+      filled++;
+    } else {
+      skipped++;
+    }
+  }
+
+  await pool.query(
+    `UPDATE resellers SET channel_user_count = (
+       SELECT COUNT(*) FROM channel_partner_users WHERE reseller_id = $1
+     ) WHERE id = $1`,
+    [resellerId],
+  );
+  try {
+    await generateCommissionInternal(resellerId, month);
+  } catch (ce) {
+    console.warn("Commission sync after Maxim auto-import failed:", ce.message);
+  }
+  return { locked: false, filled, created, skipped, total: snap.rows.length };
+};
+
 // ─── Partner Advance Import (Excel) ────────────────────────
 
 const importPartnerAdvances = async (req, res) => {
@@ -2238,6 +2365,7 @@ module.exports = {
   getStatement,
   importChannelData,
   importPartnerAdvances,
+  autoImportMaximSnapshots,
   // Phase 4: Reconciliation
   initiateReconciliation,
   approveReconciliation,
