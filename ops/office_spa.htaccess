@@ -30,9 +30,10 @@ AddType application/x-httpd-php .php
 
 RewriteEngine On
 
-# Force HTTPS — mobile carriers may intercept plain HTTP
+# Force HTTPS — canonical domain only. %{HTTP_HOST} is attacker-controlled
+# and would reflect evil.com into a cached 301 (Host-header injection).
 RewriteCond %{HTTPS} off
-RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+RewriteRule ^(.*)$ https://office.speednetkhulna.com%{REQUEST_URI} [L,R=301]
 
 # Always serve real files/dirs directly from Apache first.
 # This keeps /uploads available even when Node is restarting.

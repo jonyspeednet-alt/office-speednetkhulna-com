@@ -300,7 +300,7 @@ if (!file_exists($lockFile) || (time() - filemtime($lockFile)) > 30) {
 
 http_response_code(502);
 header('Content-Type: application/json');
+// Generic only — raw curl diagnostics disclose upstream host/port/timeouts.
 echo json_encode([
     'message' => 'API upstream unavailable',
-    'error' => $lastError,
 ]);

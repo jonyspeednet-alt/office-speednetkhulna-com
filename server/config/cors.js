@@ -1,6 +1,30 @@
 // config/cors.js — CORS configuration
 const cors = require('cors');
 
+// Env-provided origins are validated: scheme + host only, no credentials in
+// URL, no wildcard. A poisoned FRONTEND_URL (attacker domain) would otherwise
+// grant credentials:true API access AND feed invoice-link phishing.
+const isSaneOrigin = (v) => {
+    const s = String(v || '').trim();
+    if (!s || s === '*' || s.includes('*')) return false;
+    try {
+        const u = new URL(s);
+        if (!['http:', 'https:'].includes(u.protocol)) return false;
+        if (u.username || u.password) return false;
+        if (u.hostname !== 'localhost' && u.hostname !== '127.0.0.1' && !u.hostname.endsWith('.speednetkhulna.com')) {
+            console.error(`[CORS] rejecting non-first-party origin from env: ${s}`);
+            return false;
+        }
+        if (process.env.NODE_ENV === 'production' && u.protocol !== 'https:' && u.hostname !== 'localhost' && u.hostname !== '127.0.0.1') {
+            console.error(`[CORS] rejecting non-https origin in production: ${s}`);
+            return false;
+        }
+        return true;
+    } catch (_) {
+        return false;
+    }
+};
+
 const exactAllowedOrigins = new Set([
     'http://localhost:3000',
     'http://localhost:5173',
@@ -13,18 +37,19 @@ const exactAllowedOrigins = new Set([
     'https://office.speednetkhulna.com',
     'https://partner.speednetkhulna.com',
     process.env.FRONTEND_URL,
-].filter(Boolean));
+].filter(Boolean).filter(isSaneOrigin));
 
 if (process.env.CORS_ALLOWED_ORIGINS) {
     process.env.CORS_ALLOWED_ORIGINS
         .split(',')
         .map((v) => v.trim())
         .filter(Boolean)
+        .filter(isSaneOrigin)
         .forEach((v) => exactAllowedOrigins.add(v));
 }
 
 // Server IP from env only (no hardcoded fallback for security)
-if (process.env.CORS_SERVER_IP) {
+if (process.env.CORS_SERVER_IP && isSaneOrigin(process.env.CORS_SERVER_IP)) {
     exactAllowedOrigins.add(process.env.CORS_SERVER_IP);
 }
 

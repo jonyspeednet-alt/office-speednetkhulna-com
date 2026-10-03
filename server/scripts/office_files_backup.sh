@@ -55,6 +55,10 @@ log "Local cleanup: deleted $deleted tars older than $RETENTION_DAYS days"
 
 # ── Encrypt + upload to Mega ──────────────────────────────
 if [ -f "$RCLONE_CONF" ]; then
+  # rclone.conf holds Mega secrets — must not be world-readable
+  if [ -n "$(find "$RCLONE_CONF" -maxdepth 0 -perm /077 2>/dev/null)" ]; then
+    log "WARNING: $RCLONE_CONF is group/other-readable — run: chmod 600 $RCLONE_CONF"
+  fi
   if ! rclone copy "$TAR_FILE" "${RCLONE_REMOTE}${RCLONE_SUB}" \
       --config "$RCLONE_CONF" \
       --no-traverse \

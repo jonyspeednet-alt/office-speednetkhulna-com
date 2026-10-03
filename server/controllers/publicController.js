@@ -46,10 +46,9 @@ const getPublicEmployeeProfile = async (req, res) => {
     // Browser cache: PII must not sit in shared caches
     res.setHeader('Cache-Control', 'private, max-age=60');
 
-    // Check cache
+    // Check cache (no X-Cache header — it leaks cross-user query state)
     const cached = profileCache.get(cacheKey);
     if (cached && Date.now() < cached.expiresAt) {
-      res.setHeader('X-Cache', 'HIT');
       return res.json(cached.data);
     }
 
@@ -71,7 +70,6 @@ const getPublicEmployeeProfile = async (req, res) => {
     // Store in cache
     profileCache.set(cacheKey, { data, expiresAt: Date.now() + CACHE_TTL_MS });
 
-    res.setHeader('X-Cache', 'MISS');
     res.json(data);
   } catch (error) {
     console.error('getPublicEmployeeProfile Error:', error);

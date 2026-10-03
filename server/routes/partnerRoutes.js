@@ -69,7 +69,7 @@ const partnerAbuseLimiter = (prefix, limit, windowMs = 15 * 60 * 1000) => rateLi
     res.status(429).json({ message: "অনেকবার চেষ্টা করা হয়েছে। ১৫ মিনিট পর আবার চেষ্টা করুন।" }),
 });
 router.post("/login", partnerIpLimiter, partnerAccountLimiter, auth.login);
-router.post("/logout", requirePartnerLoose, auth.logout);
+router.post("/logout", requirePartnerLoose, partnerAbuseLimiter("partner-logout", 10), auth.logout);
 router.get("/me", requirePartner, auth.me);
 
 // ── Dashboard & billing ─────────────────────────────────────

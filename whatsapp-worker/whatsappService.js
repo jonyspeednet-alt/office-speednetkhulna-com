@@ -56,6 +56,25 @@ const getSession = (name) => {
 };
 const sessionDirFor = (rec) => path.join(authPath, `session-${rec.clientId}`);
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// Single-flight for full-Chromium launches (mirrors the portal service):
+// concurrent approvals OOM the 256M worker. Serialize launches.
+let browserSlots = 0;
+const MAX_CONCURRENT_BROWSERS = 1;
+const browserWaiters = [];
+const acquireBrowserSlot = async () => {
+  while (browserSlots >= MAX_CONCURRENT_BROWSERS) {
+    await new Promise((r) => browserWaiters.push(r));
+  }
+  browserSlots += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    browserSlots = Math.max(0, browserSlots - 1);
+    const w = browserWaiters.shift();
+    if (w) w();
+  };
+};
 const tempScreenshotDir = path.join(os.tmpdir(), 'speednet-approval-letters');
 const authPath = path.resolve(__dirname, '.wwebjs_auth');
 const sessionDir = path.join(authPath, 'session-office_leave_approvals');
@@ -402,6 +421,7 @@ const createApprovalLetterImage = async (approvalId, payload) => {
   if (!executablePath) {
     throw new Error('Chrome/Chromium executable not found for approval letter screenshot.');
   }
+  const releaseSlot = await acquireBrowserSlot();
   const browser = await puppeteer.launch({
     executablePath,
     headless: true,
@@ -447,6 +467,7 @@ const createApprovalLetterImage = async (approvalId, payload) => {
     return filePath;
   } finally {
     await browser.close();
+    releaseSlot();
   }
 };
 
@@ -571,6 +592,7 @@ const createDiagnosticImage = async () => {
     throw new Error('Chrome/Chromium executable not found for test image generation.');
   }
 
+  const releaseSlot = await acquireBrowserSlot();
   const browser = await puppeteer.launch({
     executablePath,
     headless: true,
@@ -609,6 +631,7 @@ const createDiagnosticImage = async () => {
     return filePath;
   } finally {
     await browser.close();
+    releaseSlot();
   }
 };
 

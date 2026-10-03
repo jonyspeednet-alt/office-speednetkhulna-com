@@ -59,6 +59,10 @@ fi
 
 # ── Encrypt + upload to Google Drive ──────────────────────
 if [ -f "$RCLONE_CONF" ]; then
+  # rclone.conf holds Mega secrets — must not be world-readable
+  if [ -n "$(find "$RCLONE_CONF" -maxdepth 0 -perm /077 2>/dev/null)" ]; then
+    log "WARNING: $RCLONE_CONF is group/other-readable — run: chmod 600 $RCLONE_CONF"
+  fi
   if rclone copy "$DUMP_FILE" "${RCLONE_REMOTE}" \
       --config "$RCLONE_CONF" \
       --no-traverse \

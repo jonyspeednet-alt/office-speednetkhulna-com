@@ -57,9 +57,15 @@ const probeDatabaseReady = async () => {
 // ── App Setup ──────────────────────────────────────────────
 const app = express();
 
-// Trust proxy: only trust the specific Apache proxy hop
-// Value from env, defaults to 'loopback' (safer than '1')
-const trustProxyValue = process.env.TRUST_PROXY || 'loopback';
+// Trust proxy: only loopback by default. Any other value makes req.ip
+// client-spoofable via X-Forwarded-For, silently defeating ALL rate
+// limiters + audit-IP attribution. Fail closed on unknown values.
+const TRUST_PROXY_ALLOW = new Set(['loopback', '127.0.0.1', '::1', '::ffff:127.0.0.1']);
+const trustProxyRaw = String(process.env.TRUST_PROXY || 'loopback').trim();
+const trustProxyValue = TRUST_PROXY_ALLOW.has(trustProxyRaw) ? trustProxyRaw : 'loopback';
+if (trustProxyRaw !== trustProxyValue) {
+    console.error(`[FATAL] Refusing unsafe TRUST_PROXY=${trustProxyRaw}; falling back to 'loopback'.`);
+}
 app.set('trust proxy', trustProxyValue);
 
 // Init DB tables (best-effort) — all additive, no existing data touched
@@ -285,8 +291,16 @@ process.on('unhandledRejection', (reason) => {
 // ── Start Server ───────────────────────────────────────────
 // Bind loopback by default — nginx proxies via 127.0.0.1 on the same host.
 // Direct-to-5002/5003 bypasses all nginx layers, so never expose 0.0.0.0
-// unless behind a firewall. Override with BIND_HOST if needed.
-const BIND_HOST = process.env.BIND_HOST || '127.0.0.1';
+// unless behind a firewall. Non-loopback needs explicit opt-in.
+const BIND_HOST_RAW = String(process.env.BIND_HOST || '127.0.0.1').trim();
+const BIND_HOST = ['127.0.0.1', '::1', 'localhost'].includes(BIND_HOST_RAW)
+  ? BIND_HOST_RAW
+  : (String(process.env.ALLOW_PUBLIC_BIND || '').toLowerCase() === 'true'
+      ? BIND_HOST_RAW
+      : '127.0.0.1');
+if (BIND_HOST_RAW !== BIND_HOST) {
+    console.error(`[FATAL] Refusing unsafe BIND_HOST=${BIND_HOST_RAW} without ALLOW_PUBLIC_BIND=true; using 127.0.0.1.`);
+}
 const server = app.listen(PORT, BIND_HOST, () => {
     console.log(`\n✅ Express API Server running on http://localhost:${PORT}`);
     console.log(`📊 Health Check: http://localhost:${PORT}/api/health`);
