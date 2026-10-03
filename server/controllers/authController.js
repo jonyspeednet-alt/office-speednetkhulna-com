@@ -7,6 +7,11 @@ const {
   getEffectivePermissions,
 } = require("../utilities/permissionRegistry");
 
+// Native mobile clients (technician-app) send X-App-Version on every request
+// (see technician-app/src/api.js) — browsers never do. Used to decide whether
+// the raw JWT may be included in the JSON body (H3).
+const isNativeClient = (req) => !!req.headers?.["x-app-version"];
+
 /**
  * Login User
  * Replaces logic in login_action.php
@@ -192,10 +197,10 @@ const login = async (req, res) => {
       message: "Login successful",
       user: enrichedUser,
       expiresAt,
-      // Bearer token in body for native mobile clients (Expo app), which
-      // cannot reliably use httpOnly cookies. Web flow unchanged — it keeps
-      // using the cookie set above and ignores this field.
-      token,
+      // H3: raw JWT in body ONLY for native clients (technician-app sends
+      // X-App-Version on every request, browsers never do). Web stays
+      // cookie-only so XSS/log theft can't harvest a 7-day Bearer token.
+      ...(isNativeClient(req) ? { token } : {}),
     });
   } catch (error) {
     res.locals.auditAction = "LOGIN_FAILED_SERVER_ERROR";
@@ -319,7 +324,8 @@ const refreshToken = async (req, res) => {
     res.locals.auditAction = "TOKEN_REFRESHED";
     res.locals.auditUserId = userId;
     const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
-    res.json({ message: "Token refreshed", expiresAt, token });
+    // H3: same native-only gating as login — web refresh stays cookie-only.
+    res.json({ message: "Token refreshed", expiresAt, ...(isNativeClient(req) ? { token } : {}) });
   } catch (error) {
     console.error("refreshToken Error:", error);
     res.status(500).json({ message: "Server Error" });
