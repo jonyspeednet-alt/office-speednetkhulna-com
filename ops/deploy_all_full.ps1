@@ -385,7 +385,14 @@ mkdir -p "`$APP_ROOT/logs"
 export HOME="/home/officemgt"
 export PM2_HOME="`${PM2_HOME:-/home/officemgt/.pm2}"
 export PATH="${remoteNodeBin}:/usr/local/bin:/usr/bin:/bin"
-if ! mkdir "`$LOCK_DIR" 2>/dev/null; then exit 0; fi
+if ! mkdir "`$LOCK_DIR" 2>/dev/null; then
+  if [ -n "`$(find "`$LOCK_DIR" -maxdepth 0 -mmin +5 2>/dev/null)" ]; then
+    rmdir "`$LOCK_DIR" 2>/dev/null || rm -rf "`$LOCK_DIR" 2>/dev/null || true
+    mkdir "`$LOCK_DIR" 2>/dev/null || exit 0
+  else
+    exit 0
+  fi
+fi
 trap 'rmdir "`$LOCK_DIR" >/dev/null 2>&1 || true' EXIT
 PM2_BIN="`$(command -v pm2 2>/dev/null || ls -1 /home/officemgt/.nvm/versions/node/*/bin/pm2 2>/dev/null | tail -n 1 || echo pm2)"
 `$APP_ROOT/logs 2>/dev/null || true
@@ -394,7 +401,8 @@ send_alert() {
   [ -z "`${WEBHOOK_URL:-}" ] && return 0
   local now=`$(date +%s)
   local last=0
-  [ -f "`$ALERT_STATE_FILE" ] && last=`$(cat "`$ALERT_STATE_FILE" 2>/dev/null || echo 0)
+  [ -f "`$ALERT_STATE_FILE" ] && last=`$(cat "`$ALERT_STATE_FILE" 2>/dev/null | tr -cd '0-9')
+  case "`$last" in ''|*[!0-9]*) last=0;; esac
   [ `$((now-last)) -lt 120 ] && return 0
   echo "`$now" > "`$ALERT_STATE_FILE"
   local payload="{\"text\":\"office watchdog: `$text @ `$(date -Iseconds)\"}"
@@ -491,7 +499,8 @@ if [[ -n "`$AUTH_URL" && -n "`$AUTH_BEARER" ]]; then
 fi
 
 fails=0
-[[ -f "`$STATE_FILE" ]] && fails="`$(cat "`$STATE_FILE" 2>/dev/null || echo 0)"
+[[ -f "`$STATE_FILE" ]] && fails="`$(cat "`$STATE_FILE" 2>/dev/null | tr -cd '0-9')"
+case "`$fails" in ''|*[!0-9]*) fails=0;; esac
 if [[ "`$ok" -eq 1 ]]; then
   fails=0
   echo "`$(date -Iseconds) status=ok" >> "`$LOG_FILE"
