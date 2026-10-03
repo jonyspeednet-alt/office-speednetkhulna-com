@@ -68,6 +68,12 @@ const syncNow = async (req, res) => {
       ]).catch(() => {});
     }
     const snapshotMonth = `${month}-01`;
+    // Reap orphaned 'running' rows first: a crash between INSERT and UPDATE
+    // would otherwise block this reseller+month forever (409 below).
+    await pool.query(
+      `UPDATE maxim_sync_logs SET status = 'failed', error = 'stale running reaped', finished_at = NOW()
+        WHERE status = 'running' AND started_at < NOW() - INTERVAL '2 hours'`,
+    ).catch(() => {});
     // Overlap guard: cron and manual (either PM2 instance) must not scrape
     // the same reseller+month concurrently (double outbound + double upsert).
     const busy = await pool.query(
