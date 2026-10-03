@@ -8,31 +8,118 @@ const {
 } = require("../controllers/authController");
 const authMiddleware = require("../middleware/auth");
 
+const { requireAnyPermission } = require("../middleware/checkPermission");
+
 const router = express.Router();
 
-// Login brute-force protection: 5 attempts per 15 min per IP
-// Uses in-memory store (sufficient for single-instance; PM2 fork shares per-process - still effective)
-// Skip successful logins from counting (only count failed attempts via handler)
-const rateLimit = require("express-rate-limit");
-// S10: key MUST be req.ip (trust proxy already resolves it). Reading the raw
-// X-Forwarded-For header lets an attacker rotate IPs and bypass the limiter
-// while poisoning audit logs. proxy.php now overwrites XFF with REMOTE_ADDR.
-const loginRateLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 5,
-  standardHeaders: true, // RateLimit-* headers
-  legacyHeaders: false,
-  // Only FAILED logins count — successful logins (correct password) never
-  // trigger the lock, so normal testing/usage is never blocked. Brute-force
-  // guessing (wrong passwords) is still limited to 5 per 15 min per IP.
-  skipSuccessfulRequests: true,
-  message: { message: "Too many login attempts. Please try again after 15 minutes." },
+// Standard fix for shared-office NAT self-DoS:
+// Old rule was IP-only (5 fails / 15 min per IP) — one person's typo blocked
+// the whole office because all PCs share one public IP.
+// New rule is two-dimensional:
+//   1) per-account (identifier/phone/email): 5 fails / 15 min → only that account locked
+//   2) per-IP coarse guard: 60 fails / 15 min → only stops real brute-force / bot nets
+// Successful logins never count (skipSuccessfulRequests).
+const { rateLimit, ipKeyGenerator } = require("express-rate-limit");
+
+const normalizeLoginIdentifier = (raw) => {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  // Email → case-insensitive; phone → same normalization as authController
+  if (s.includes("@")) return `email:${s.toLowerCase()}`;
+  let p = s.replace(/[\s\-+()]/g, "");
+  if (p.startsWith("8801")) p = "0" + p.slice(3);
+  else if (p.startsWith("880")) p = "0" + p.slice(3);
+  return `phone:${p}`;
+};
+
+const loginLockMessage = (scope) => ({
+  message: "Too many login attempts. Please try again after 15 minutes.",
+  scope, // 'account' | 'ip' — lets frontend explain who is locked
 });
 
-router.post("/login", loginRateLimiter, login);
+const perAccountLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  limit: 5,
+  standardHeaders: true, // RateLimit-* headers
+  legacyHeaders: false,
+  // Only FAILED logins count — correct password never triggers a lock.
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => {
+    const id = normalizeLoginIdentifier(req.body?.identifier);
+    if (id) return `login-acct:${id}`;
+    // No identifier (bad request) → fall back to IP so it still counts somewhere
+    return `login-acct-ip:${ipKeyGenerator(req.ip)}`;
+  },
+  handler: (req, res) =>
+    res.status(429).json(loginLockMessage("account")),
+});
+
+// Coarse per-IP guard: high threshold so a normal office (a few typos)
+// never trips it, but password-spraying bot nets still get throttled.
+const perIpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => ipKeyGenerator(req.ip),
+  handler: (req, res) =>
+    res.status(429).json(loginLockMessage("ip")),
+});
+
+router.post("/login", perIpLimiter, perAccountLimiter, login);
+// Change-password brute-force guard (hijacked session must not online-guess):
+// 5 attempts / 15 min per authenticated user, failures only.
+const changePasswordLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: false,
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) =>
+    req.user?.id ? `pwchange:${req.user.id}` : `pwchange-ip:${ipKeyGenerator(req.ip)}`,
+  handler: (req, res) =>
+    res.status(429).json({ message: "Too many attempts. Please try again after 15 minutes." }),
+});
+// Admin self-service: unlock a locked account/IP without waiting 15 min.
+// Body: { identifier?, ip? } — resets matching limiter keys.
+router.post(
+  "/unlock-login",
+  authMiddleware,
+  requireAnyPermission(["p_manage_users"]),
+  async (req, res) => {
+    try {
+      const out = { reset: [] };
+      const identifier = normalizeLoginIdentifier(req.body?.identifier);
+      if (identifier) {
+        const key = `login-acct:${identifier}`;
+        try {
+          await perAccountLimiter.store.resetKey(key);
+          out.reset.push(key);
+        } catch (_) {}
+        // Also try the raw-IP fallback key shape (older clients)
+        try {
+          await perAccountLimiter.store.resetKey(
+            `login-acct-ip:${ipKeyGenerator(req.ip)}`
+          );
+        } catch (_) {}
+      }
+      const ip = String(req.body?.ip || "").trim();
+      if (ip) {
+        try {
+          await perIpLimiter.store.resetKey(ipKeyGenerator(ip));
+          out.reset.push(`login-ip:${ip}`);
+        } catch (_) {}
+      }
+      return res.json({ message: "Login lock cleared (if any)", ...out });
+    } catch (e) {
+      return res.status(500).json({ message: "Unlock failed", error: e.message });
+    }
+  }
+);
 router.post("/logout", authMiddleware, logout);
 router.get("/me", authMiddleware, getMe);
-router.post("/change-password", authMiddleware, changePassword);
+router.post("/change-password", authMiddleware, changePasswordLimiter, changePassword);
 router.post("/refresh", authMiddleware, refreshToken);
 
 module.exports = router;

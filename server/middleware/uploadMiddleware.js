@@ -6,23 +6,20 @@ const path = require('path');
 // S13: hard limits so one request can't fill the 512 MB PM2 heap before auth
 // even runs. Multipart bodies are NOT covered by the body-parser 20 MB cap.
 const storage = multer.memoryStorage();
-// Never stored/served as-is: HTML/SVG/JS and executables must not reach disk.
-const BLOCKED_MIME = new Set([
-  'text/html',
-  'application/xhtml+xml',
-  'image/svg+xml',
-  'text/javascript',
-  'application/javascript',
-  'application/x-sh',
-  'application/x-msdownload',
-  'application/x-executable',
+// Never stored/served as-is: only real image types may pass. Allowlist (not
+// denylist) so fake-mime polyglots never reach sharp/CPU.
+const ALLOWED_IMAGE_MIME = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
 ]);
 const upload = multer({
   storage: storage,
   limits: { fileSize: 5 * 1024 * 1024, files: 1 },
   fileFilter: (req, file, cb) => {
     const mime = String(file.mimetype || '').toLowerCase().split(';')[0].trim();
-    if (BLOCKED_MIME.has(mime)) return cb(new Error('File type not allowed'), false);
+    if (!ALLOWED_IMAGE_MIME.has(mime)) return cb(new Error('Only JPG/PNG/WebP/GIF images are allowed'), false);
     cb(null, true);
   },
 });

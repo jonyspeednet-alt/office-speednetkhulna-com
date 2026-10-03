@@ -170,7 +170,7 @@ const authMiddleware = async (req, res, next) => {
         .json({ message: "Server configuration error: JWT secret missing" });
     }
 
-    decoded = jwt.verify(token, authSecret);
+    decoded = jwt.verify(token, authSecret, { algorithms: ['HS256'] });
 
     // P1: cache-first hot path — skip both DB round-trips when we verified
     // this user moments ago AND the token_version still matches (password
@@ -181,6 +181,8 @@ const authMiddleware = async (req, res, next) => {
       hotEntry.user &&
       Date.now() - Number(hotEntry.cachedAt || 0) < AUTH_HOT_CACHE_TTL_MS &&
       Date.now() < Number(hotEntry.expiresAt || 0) &&
+      // Deactivate/demote must take effect even on the hot path (M1)
+      String(hotEntry.user.status || "").trim().toLowerCase() === "active" &&
       hotEntry.user.token_version !== undefined &&
       decoded.token_version !== undefined &&
       hotEntry.user.token_version === decoded.token_version
@@ -247,6 +249,32 @@ const authMiddleware = async (req, res, next) => {
     next();
   } catch (error) {
     console.error("Auth Middleware Error:", error);
+    // Expired token on logout: still allow server-side session kill so the
+    // user can invalidate outstanding tokens even after expiry (Low-G10).
+    // Every other route keeps the strict 401 below.
+    if (
+      error.name === "TokenExpiredError" &&
+      req.method === "POST" &&
+      /\/logout$/.test(String(req.originalUrl || ""))
+    ) {
+      try {
+        // NOTE: `token`/`authSecret` from try{} are out of scope here — re-extract.
+        const h = req.headers.authorization || "";
+        const expiredToken = h.startsWith("Bearer ")
+          ? h.split(" ")[1]
+          : req.cookies && req.cookies.token;
+        const late = jwt.verify(expiredToken, getAuthSecret(), {
+          algorithms: ["HS256"],
+          ignoreExpiration: true,
+        });
+        if (late?.id) {
+          req.user = { id: late.id, _expired_session: true };
+          return next();
+        }
+      } catch (_) {
+        // fall through to 401
+      }
+    }
     if (
       error.name === "JsonWebTokenError" ||
       error.name === "TokenExpiredError"

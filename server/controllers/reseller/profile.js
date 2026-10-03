@@ -29,6 +29,9 @@ const {
   hasChannelPartnerColumns,
 } = require("./dbSetup");
 
+// Escape LIKE wildcards so search input can't inject %/_ patterns
+const escapeLike = (s) => String(s).replace(/([%_\\])/g, '\\$1');
+
 const listResellers = async (req, res) => {
   try {
     await initialize();
@@ -49,9 +52,9 @@ const listResellers = async (req, res) => {
     const whereParts = [];
 
     if (search) {
-      params.push(`%${search}%`);
+      params.push(`%${escapeLike(search)}%`);
       whereParts.push(
-        `(COALESCE(r.reseller_name, r.company_name) ILIKE $${params.length} OR r.user_id ILIKE $${params.length} OR r.contact_no ILIKE $${params.length})`,
+        `(COALESCE(r.reseller_name, r.company_name) ILIKE $${params.length} ESCAPE '\\' OR r.user_id ILIKE $${params.length} ESCAPE '\\' OR r.contact_no ILIKE $${params.length} ESCAPE '\\')`,
       );
     }
 
