@@ -222,13 +222,18 @@ const authMiddleware = async (req, res, next) => {
 
     const effectiveRole = userData.role_name || userData.role || "";
 
-    // Token version check: invalidate tokens after password change
-    if (decoded.token_version !== undefined && userData.token_version !== undefined) {
-      if (decoded.token_version !== userData.token_version) {
-        console.log(`Auth Failed: Token version mismatch for user ${decoded.id}`);
-        res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
-        return res.status(401).json({ message: "Session invalidated. Please login again." });
-      }
+    // Token version check: invalidate tokens after password change.
+    // Strict (G6): a missing version on EITHER side rejects. Pre-version
+    // tokens die on this deploy — every session re-logs in once. This closes
+    // the bypass where a stolen legacy token survived password-change/logout.
+    if (
+      decoded.token_version === undefined ||
+      userData.token_version === undefined ||
+      decoded.token_version !== userData.token_version
+    ) {
+      console.log(`Auth Failed: Token version mismatch for user ${decoded.id}`);
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+      return res.status(401).json({ message: "Session invalidated. Please login again." });
     }
 
     const { permissions, isSuperAdmin } = await getEffectivePermissions(
