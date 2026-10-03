@@ -97,7 +97,7 @@ const buildPublicApprovalToken = (requestId) => {
   return jwt.sign(
     { approval_letter_id: Number(requestId), purpose: 'approval-letter-public' },
     authSecret,
-    { expiresIn: '30d' }
+    { expiresIn: '7d' }
   );
 };
 

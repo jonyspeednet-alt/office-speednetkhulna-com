@@ -80,6 +80,13 @@ initSupportTables();
   } catch (err) {
     console.warn('[DB] token_version migration skipped (manual migration may be needed):', err.message);
   }
+  // Forced password change for randomly-generated reseller passwords
+  try {
+    await db.query("ALTER TABLE resellers ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE");
+    console.log('[DB] resellers.must_change_password verified');
+  } catch (err) {
+    console.warn('[DB] must_change_password migration skipped:', err.message);
+  }
 })();
 
 // Start cron jobs — only on the primary instance (PORT 5000 local dev / 5002 prod office-api-a).
@@ -95,6 +102,8 @@ if (String(PORT) === '5000' || String(PORT) === '5002') {
   startAuditLogCleanupCron();
   const { startErrorLogCleanupCron } = require('./cron/errorLogCleanupCron');
   startErrorLogCleanupCron();
+  const { startLoginVelocityAlertCron } = require('./cron/loginVelocityAlertCron');
+  startLoginVelocityAlertCron();
   const { startMikrotikSupportSyncCron } = require('./cron/mikrotikSupportSyncCron');
   startMikrotikSupportSyncCron();
   const { startMaximSyncCron } = require('./cron/maximSyncCron');
@@ -117,17 +126,31 @@ app.get('/api/health/live', (req, res) => {
     res.json({ status: 'OK', check: 'live', pid: process.pid, port: PORT, timestamp: new Date().toISOString() });
 });
 
-app.get('/api/health/ready', async (req, res) => {
+// /ready does a live DB probe per request with no auth — cap it so one host
+// can't burn the pool without ever touching the login limiters. Monitoring
+// (watchdog 10s + synthetic 30s) sits far below 60/min/IP.
+const { rateLimit: readyRateLimit, ipKeyGenerator: readyIpKey } = require('express-rate-limit');
+const readyProbeLimiter = readyRateLimit({
+    windowMs: 60 * 1000,
+    limit: 60,
+    standardHeaders: false,
+    legacyHeaders: false,
+    keyGenerator: (req) => readyIpKey(req.ip),
+    handler: (req, res) => res.status(429).json({ status: 'Busy', check: 'ready' }),
+});
+
+app.get('/api/health/ready', readyProbeLimiter, async (req, res) => {
     const probe = await probeDatabaseReady();
     if (probe.ok) {
         lastReadySuccessAt = Date.now();
-        return res.json({ status: 'OK', check: 'ready', pid: process.pid, port: PORT, db_latency_ms: probe.latencyMs, attempts: probe.attempts, timestamp: new Date().toISOString() });
+        // No pid/port/db-internals — topology intel stays server-side.
+        return res.json({ status: 'OK', check: 'ready', timestamp: new Date().toISOString() });
     }
     const elapsed = Date.now() - lastReadySuccessAt;
     if (elapsed <= readyGracePeriodMs) {
         return res.json({ status: 'DEGRADED', check: 'ready', pid: process.pid, port: PORT, message: 'Database probe failed, serving within readiness grace window', grace_remaining_ms: Math.max(0, readyGracePeriodMs - elapsed), error: probe.error?.message || 'Database probe failed', code: probe.error?.code || null, timestamp: new Date().toISOString() });
     }
-    return res.status(503).json({ status: 'Error', check: 'ready', message: 'Database is not reachable', error: probe.error?.message || 'Database probe failed', code: probe.error?.code || null, timestamp: new Date().toISOString() });
+    return res.status(503).json({ status: 'Error', check: 'ready', message: 'Database is not reachable', timestamp: new Date().toISOString() });
 });
 
 app.get('/api/health', async (req, res) => {

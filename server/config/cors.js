@@ -38,6 +38,7 @@ const normalizeOrigin = (origin) =>
 // CORS_ALLOWED_ORIGINS / FRONTEND_URL env — never a regex.
 const isAllowedOrigin = (origin) => {
     if (!origin) return true;
+    if (origin === "null") return false; // sandboxed iframe — never trust with credentials
     const normalized = normalizeOrigin(origin);
     if (exactAllowedOrigins.has(origin) || exactAllowedOrigins.has(normalized)) return true;
     return false;

@@ -16,6 +16,21 @@ const webhookLimiter = rateLimit({
   message: { message: "Too many webhook requests. Try again later." },
 });
 
+const { ipKeyGenerator } = require('express-rate-limit');
+
+// Invoice-email + request spam guard: authenticated users only, per-user buckets.
+const resellerAbuseLimiter = (prefix, limit, windowMs = 15 * 60 * 1000) => rateLimit({
+  windowMs,
+  limit,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) =>
+    req.user?.id ? `${prefix}:${req.user.id}` : `${prefix}-ip:${ipKeyGenerator(req.ip)}`,
+  handler: (req, res) => res.status(429).json({ message: 'Too many requests. Please try again later.' }),
+});
+const invoiceEmailLimiter = resellerAbuseLimiter('invoice-email', 10);
+const bandwidthReqLimiter = resellerAbuseLimiter('bandwidth-req', 20);
+
 router.post('/partner-sheets/webhook', webhookLimiter, controller.ingestPartnerSheetWebhook);
 router.use(authMiddleware);
 
@@ -27,7 +42,7 @@ router.get('/resellers/:id/details', requireAnyPermission(['reseller.profile', '
 router.put('/resellers/:id', requirePermission('reseller.profile'), controller.updateReseller);
 router.get('/reseller-status-noc', requirePermission('reseller.status_noc.view'), controller.getStatusNoc);
 
-router.post('/bandwidth-requests', requirePermission('reseller.requests.create'), controller.createBandwidthRequest);
+router.post('/bandwidth-requests', requirePermission('reseller.requests.create'), bandwidthReqLimiter, controller.createBandwidthRequest);
 router.get('/bandwidth-requests', requireAnyPermission(['reseller.requests.review', 'reseller.tasks.manage']), controller.listBandwidthRequests);
 router.patch('/bandwidth-requests/:id/review', requirePermission('reseller.requests.review'), controller.reviewBandwidthRequest);
 router.post('/bandwidth-requests/:id/apply', requireAnyPermission(['reseller.requests.review', 'reseller.tasks.manage']), controller.applyApprovedRequest);
@@ -43,9 +58,9 @@ router.post('/generate-bills', requirePermission('billing.generate_bill'), contr
 router.post('/invoice/:resellerId/finalize', requireAnyPermission(['billing.logs.view', 'billing.generate_bill']), controller.finalizeInvoice);
 
 router.get('/invoice/by-bill/:billId', requireAnyPermission(['billing.invoice.static_view', 'billing.invoice.view']), controller.getInvoiceByBillId);
-router.post('/invoice/by-bill/:billId/send-email', requireAnyPermission(['billing.invoice.static_view', 'billing.invoice.view']), controller.sendInvoiceEmailByBillId);
+router.post('/invoice/by-bill/:billId/send-email', requireAnyPermission(['billing.invoice.static_view', 'billing.invoice.view']), invoiceEmailLimiter, controller.sendInvoiceEmailByBillId);
 router.get('/invoice/:resellerId', requirePermission('billing.invoice.view'), controller.getInvoice);
-router.post('/invoice/:resellerId/send-email', requirePermission('billing.invoice.view'), controller.sendInvoiceEmailByReseller);
+router.post('/invoice/:resellerId/send-email', requirePermission('billing.invoice.view'), invoiceEmailLimiter, controller.sendInvoiceEmailByReseller);
 
 router.post('/resellers/:id/rate-change', requirePermission('reseller.profile'), controller.changeResellerRate);
 router.get('/resellers/:id/rate-change-logs', requireAnyPermission(['reseller.profile', 'billing.logs.view']), controller.getResellerRateChangeLogs);

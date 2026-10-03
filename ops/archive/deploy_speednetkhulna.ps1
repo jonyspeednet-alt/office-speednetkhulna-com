@@ -1,3 +1,9 @@
+# ═══════════════════════════════════════════════════════════════════
+# DEPRECATED — ARCHIVED. Do NOT use for office deploys.
+# The old Apache/proxy.php flow (public_html) is superseded by
+# ops/deploy_all_full.ps1 (PM2 + nginx, /home/officemgt/office_app).
+# Kept for reference only.
+# ═══════════════════════════════════════════════════════════════════
 param(
   [string]$Server = $null,
   [int]$Port = ${SSH_PORT},

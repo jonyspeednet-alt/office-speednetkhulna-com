@@ -331,7 +331,7 @@ const PartnerOnboardingForm = () => {
         result = await createPartnerOnboarding(payload, pendingPhotoFile);
         setEditingId(result.id);
         if (result.reseller_created || result.reseller_id) {
-          showTempMsg(`✓ Partner created — Reseller #${result.reseller_id} (${result.reseller_code}) — Pending, view in reseller list`);
+          showTempMsg(`✓ Partner created — Reseller #${result.reseller_id} (${result.reseller_code}) — Pending, view in reseller list${result.tempPassword ? ` — TEMP PASSWORD (copy now, shown once): ${result.tempPassword}` : ''}`);
         } else if (targetStatus === 'draft') {
           showTempMsg('Draft saved — reseller not yet created, click "Save & Create Partner"');
         } else {
@@ -413,8 +413,8 @@ const PartnerOnboardingForm = () => {
     setSaving(true);
     try {
       const res = await convertOnboardingToReseller(editingId);
-      notify.success(`Partner created — Reseller #${res.reseller_id}`);
-      showTempMsg(`Partner created successfully — ID ${res.reseller_id} (${res.reseller_code})`);
+      notify.success(`Partner created — Reseller #${res.reseller_id}${res.tempPassword ? ' — temp password shown below (copy now)' : ''}`);
+      showTempMsg(`Partner created successfully — ID ${res.reseller_id} (${res.reseller_code})${res.tempPassword ? ` — TEMP PASSWORD (copy now, shown once): ${res.tempPassword}` : ''}`);
       setEditingStatus('converted');
       setEditingResellerId(res.reseller_id || null);
       try {

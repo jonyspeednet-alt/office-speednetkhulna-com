@@ -11,6 +11,9 @@ const unwrap = async (res) => {
   if (res.status === 426) {
     throw new Error(`UPDATE_REQUIRED:${json?.message || 'This app version is too old'}`);
   }
+  if (res.status === 401) {
+    throw new Error('SESSION_EXPIRED:Please login again.');
+  }
   if (!res.ok) {
     throw new Error(json?.message || `Request failed (${res.status})`);
   }

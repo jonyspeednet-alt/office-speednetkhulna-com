@@ -634,7 +634,7 @@ const updateDesk = async (req, res) => {
     res.json(updated.rows[0]);
   } catch (error) {
     console.error('updateDesk:', error);
-    res.status(500).json({ message: 'Failed to update desk', detail: error?.message || null });
+    res.status(500).json({ message: 'Failed to update desk' });
   }
 };
 

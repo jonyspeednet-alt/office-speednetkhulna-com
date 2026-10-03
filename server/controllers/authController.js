@@ -132,7 +132,6 @@ const login = async (req, res) => {
       );
       return res.status(500).json({
         message: "Server configuration error",
-        error: "JWT secret is not configured",
       });
     }
 
