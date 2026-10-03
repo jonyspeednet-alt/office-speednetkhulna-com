@@ -108,6 +108,9 @@ export const getMaximPrefill = async (resellerId, month) =>
 export const saveMaximSuffix = async (resellerId, suffix) =>
   (await apiClient.put(`${base}/${resellerId}/maxim-suffix`, { suffix })).data;
 
+export const getMaximHealth = async (resellerId) =>
+  (await apiClient.get(`${base}/${resellerId}/maxim-health`)).data;
+
 // Excel Import
 export const importChannelData = async (resellerId, month, file) => {
   const formData = new FormData();

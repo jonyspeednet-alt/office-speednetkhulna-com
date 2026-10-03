@@ -17,6 +17,18 @@ const escapeLike = (s) => String(s).replace(/([%_\\])/g, '\\$1');
 const BD_MOBILE_RE = /^01[3-9]\d{8}$/;
 const isValidBdMobile = (v) => BD_MOBILE_RE.test(String(v || '').trim());
 
+// WhatsApp auto-notifications (support tickets): queued for the
+// whatsapp-worker (send_text job). Fail-soft — never blocks the ticket flow.
+const queueTicketWhatsApp = async (to, body, kind) => {
+  try {
+    if (!isValidBdMobile(to) || !String(body || '').trim()) return;
+    const { enqueueJob } = require('../utilities/whatsappWorkerQueue');
+    await enqueueJob('send_text', { to: String(to).trim(), body: String(body).trim().substring(0, 4000), kind: kind || 'support' }, 'support');
+  } catch (e) {
+    console.error('[WhatsApp queue] failed:', e.message);
+  }
+};
+
 // SMS cost-bomb guard: per-user 10/hour + 50/day (DB-backed so it survives
 // restarts and is shared across fork/cluster instances).
 const SMS_HOURLY_LIMIT = 10;
@@ -121,6 +133,10 @@ const listTickets = async (req, res) => {
     const toDate = String(req.query.toDate || '').trim();
     const closeDate = String(req.query.closeDate || '').trim();
     const isHistory = req.query.isHistory === 'true';
+    // Hide old solved: solved tickets stay in "All" only until midnight
+    // (Asia/Dhaka) of the day they were solved; next day they show only
+    // in Solved views. Applies only when no explicit status filter is sent.
+    const hideOldSolved = req.query.hideOldSolved === 'true';
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
     const limitRaw = parseInt(req.query.limit, 10) || 50;
     const limit = Math.min(200, Math.max(10, limitRaw));
@@ -142,6 +158,13 @@ const listTickets = async (req, res) => {
     } else if (isHistory) {
       // only apply history filter when no explicit status filter
       where.push(`t.status IN ('closed', 'resolved', 'cancelled')`);
+    }
+
+    if (hideOldSolved && !status) {
+      // Solved before today (Dhaka date) leaves the "All" list —
+      // still visible via explicit solved status / history views.
+      // NULL solve-dates are kept (solve day unknown, don't hide).
+      where.push(`NOT (t.status IN ('closed', 'resolved') AND COALESCE(DATE(t.closed_at AT TIME ZONE 'Asia/Dhaka'), DATE(t.resolved_at AT TIME ZONE 'Asia/Dhaka')) IS NOT NULL AND COALESCE(DATE(t.closed_at AT TIME ZONE 'Asia/Dhaka'), DATE(t.resolved_at AT TIME ZONE 'Asia/Dhaka')) < DATE((NOW() AT TIME ZONE 'Asia/Dhaka')))`);
     }
 
     if (office && office !== 'All') {
@@ -218,6 +241,20 @@ const listTickets = async (req, res) => {
       params.push(closeDate);
       where.push(`DATE(t.closed_at AT TIME ZONE 'Asia/Dhaka') = $${params.length}::date`);
     }
+    // Solve-date range (history pages): filters by closed_at, fallback resolved_at (Dhaka date)
+    const solvedFrom = String(req.query.solvedFrom || '').trim();
+    const solvedTo = String(req.query.solvedTo || '').trim();
+    const solvedDay = `COALESCE(DATE(t.closed_at AT TIME ZONE 'Asia/Dhaka'), DATE(t.resolved_at AT TIME ZONE 'Asia/Dhaka'))`;
+    if (solvedFrom) {
+      if (!isValidDate(solvedFrom)) return fail(res, 'Invalid solvedFrom format (YYYY-MM-DD)', 400);
+      params.push(solvedFrom);
+      where.push(`${solvedDay} >= $${params.length}::date`);
+    }
+    if (solvedTo) {
+      if (!isValidDate(solvedTo)) return fail(res, 'Invalid solvedTo format (YYYY-MM-DD)', 400);
+      params.push(solvedTo);
+      where.push(`${solvedDay} <= $${params.length}::date`);
+    }
 
     if (q) {
       const safeQ = escapeLike(q);
@@ -286,10 +323,11 @@ const getDashboard = async (req, res) => {
       const ownClause = `assigned_to = $${params.length}`;
       scopedWhere = scopedWhere ? `${scopedWhere} AND ${ownClause}` : `WHERE ${ownClause}`;
     }
-    const [counts, overdueRes, responseTimeRes, categories, technicians] = await Promise.all([
+    const [counts, overdueRes, responseTimeRes, oldSolvedRes, categories, technicians] = await Promise.all([
       pool.query(`SELECT status, COUNT(*)::int AS count FROM support_tickets ${scopedWhere} GROUP BY status`, params),
       pool.query(`SELECT COUNT(*)::int AS overdue FROM support_tickets ${scopedWhere ? scopedWhere + ' AND' : 'WHERE'} due_at < NOW() AND status NOT IN ('closed','resolved','cancelled')`, params),
       pool.query(`SELECT COALESCE(ROUND(AVG(EXTRACT(EPOCH FROM (first_response_at - created_at))))::int, 0) AS seconds FROM support_tickets ${scopedWhere ? scopedWhere + ' AND' : 'WHERE'} first_response_at IS NOT NULL`, params),
+      pool.query(`SELECT COUNT(*)::int AS old_solved FROM support_tickets ${scopedWhere ? scopedWhere + ' AND' : 'WHERE'} status IN ('closed','resolved') AND COALESCE(DATE(closed_at AT TIME ZONE 'Asia/Dhaka'), DATE(resolved_at AT TIME ZONE 'Asia/Dhaka')) IS NOT NULL AND COALESCE(DATE(closed_at AT TIME ZONE 'Asia/Dhaka'), DATE(resolved_at AT TIME ZONE 'Asia/Dhaka')) < DATE((NOW() AT TIME ZONE 'Asia/Dhaka'))`, params),
       pool.query(`SELECT id, name, name_bn, default_priority FROM support_categories WHERE is_active=TRUE ORDER BY sort_order, name`),
       pool.query(`SELECT id, full_name, phone, profile_pic FROM users WHERE LOWER(status)='active' AND LOWER(department) LIKE '%network%operation%' AND designation ~* 'tec.*(ician|itian|nician)' ORDER BY full_name`)
     ]);
@@ -298,6 +336,7 @@ const getDashboard = async (req, res) => {
     return success(res, {
       counts: statusCounts,
       totalTickets: Object.values(statusCounts).reduce((total, count) => total + Number(count || 0), 0),
+      oldSolved: Number(oldSolvedRes.rows[0]?.old_solved || 0),
       avgResponseSeconds: Number(responseTimeRes.rows[0].seconds || 0),
       overdue: overdueRes.rows[0].overdue,
       categories: categories.rows,
@@ -357,7 +396,7 @@ const createTicket = async (req, res) => {
   try {
     const ALLOWED_SOURCES = new Set(['phone','email','walk_in','facebook','other']);
     const ALLOWED_PRIORITIES = new Set(['critical','high','medium','low']);
-    let { customer_id, category_id, subject, description, source = 'phone', priority = 'medium', office_name = 'Corporate Office', connection_type = 'Fiber', connection_subtype = null, send_sms = false, complaint_no = null, zone = null, technician_ids = [] } = req.body || {};
+    let { customer_id, category_id, subject, description, source = 'phone', priority = 'medium', office_name = 'Corporate Office', connection_type = 'Fiber', connection_subtype = null, send_sms = false, send_whatsapp = false, complaint_no = null, zone = null, technician_ids = [] } = req.body || {};
     source = String(source).trim().toLowerCase();
     priority = String(priority).trim().toLowerCase();
     connection_type = String(connection_type).trim();
@@ -431,14 +470,17 @@ const createTicket = async (req, res) => {
     
     await client.query('COMMIT');
 
-    // Create-path SMS (non-blocking): peek quota, send, consume only on success
+    // Create-path notifications (non-blocking): SMS and WhatsApp are independent flags
     let smsSkipped = false;
-    if (send_sms) {
-      const destPhone = String(customer.rows[0].phone || '').trim();
+    if (send_sms || send_whatsapp) {
+    // Recipient fallback: complaint_no first, else MikroTik-synced customer number.
+    const rawComplaint = String(cleanComplaintNo || '').trim();
+    const rawCustPhone = String(customer.rows[0].phone || '').trim();
+    const destPhone = isValidBdMobile(rawComplaint) ? rawComplaint : rawCustPhone;
       if (!destPhone || !isValidBdMobile(destPhone)) {
         smsSkipped = true;
         if (destPhone) console.warn('[SMS create] skipped: invalid BD mobile format');
-      } else {
+      } else if (send_sms) {
         const rl = await peekSmsQuota(req.user?.id);
         if (!rl.allowed) {
           smsSkipped = true;
@@ -453,12 +495,21 @@ const createTicket = async (req, res) => {
           (async () => {
             try {
               const { sendSms, logSms } = require('../utilities/smsService');
-              const r = await sendSms({ msisdn: destPhone, sms: `Your support ticket ${ticketNo} created. SpeedNet will contact you soon.` });
+              const createdText = await renderSystemSms('ticket_created_customer', { ticket_no: ticketNo });
+              const r = await sendSms({ msisdn: destPhone, sms: createdText });
               if (r.success) await consumeSmsQuota(req.user?.id);
               await logSms({ recipient_phone: destPhone, message_body: `Ticket ${ticketNo} created`, status: (r.success ? 'Sent' : `Failed: ${r.data?.error_message || r.error}`).substring(0,50), sent_by: req.user?.id || null });
             } catch (e) { console.error('[SMS create] failed:', e.message); }
           })();
         }
+      }
+      if (send_whatsapp) {
+        (async () => {
+          try {
+            const createdText = await renderSystemSms('ticket_created_customer', { ticket_no: ticketNo });
+            await queueTicketWhatsApp(destPhone, createdText, 'ticket_created');
+          } catch (e) { console.error('[WhatsApp create] failed:', e.message); }
+        })();
       }
     }
 
@@ -627,7 +678,7 @@ const reviewWorkReport = async (req, res) => {
 const updateTicket = async (req, res) => {
   const client = await pool.connect();
   try {
-    let { status, assigned_to, additional_technician_ids, note, resolution_note, priority, category_id, description, send_sms, subject, complaint_no } = req.body || {};
+    let { status, assigned_to, additional_technician_ids, note, resolution_note, priority, category_id, description, send_sms, send_whatsapp, subject, complaint_no } = req.body || {};
     if (status && !allowedStatuses.has(status)) return fail(res, 'Invalid ticket status');
     if (priority && !['critical','high','medium','low'].includes(priority)) return fail(res, 'Invalid priority');
     if (subject !== undefined && subject !== null && String(subject).trim().length > 200) return fail(res, 'Subject must be <= 200 chars.', 400);
@@ -945,34 +996,77 @@ if (isFieldTechnician(req.user)) {
     
     await client.query('COMMIT'); 
 
-    // Auto SMS (non-blocking) — keep local only
+    // Auto notifications (non-blocking) — SMS and WhatsApp are independent flags.
+    // Each channel sends on explicit true, or on auto-events unless explicitly false.
     const isCloseTransition = ['resolved', 'closed'].includes(newStatus) && !['resolved', 'closed'].includes(row.status);
-    if (send_sms === true || isReassigned || isCloseTransition) {
+    const smsOn = send_sms === true || ((isReassigned || isCloseTransition) && send_sms !== false);
+    const waOn = send_whatsapp === true || ((isReassigned || isCloseTransition) && send_whatsapp !== false);
+    if (smsOn || waOn) {
       (async () => {
         try {
           const { sendSms, logSms } = require('../utilities/smsService');
-          const customerPhone = updated.rows[0].customer_snapshot?.phone || row.customer_snapshot?.phone;
+          // Recipient fallback (same as create): complaint_no first, else MikroTik-synced customer number.
+          const updComplaint = String(updated.rows[0].complaint_no || row.complaint_no || '').trim();
+          const updSnapshotPhone = String(updated.rows[0].customer_snapshot?.phone || row.customer_snapshot?.phone || '').trim();
+          const customerPhone = isValidBdMobile(updComplaint) ? updComplaint : updSnapshotPhone;
           const techPhoneRow = cleanAssigned ? await pool.query('SELECT phone FROM users WHERE id=$1', [cleanAssigned]) : null;
           const techPhone = techPhoneRow?.rows?.[0]?.phone;
-          if (isReassigned && send_sms !== false && techPhone && isValidBdMobile(techPhone)) {
-            const quota = await peekSmsQuota(cleanUserId);
-            if (!quota.allowed) {
-              await logSms({ recipient_phone: techPhone, message_body: `Assigned ${row.ticket_no}`, status: 'Skipped: rate limited', sent_by: cleanUserId });
-            } else {
-              const r = await sendSms({ msisdn: techPhone, sms: `New ticket assigned: ${row.ticket_no} - ${updated.rows[0].subject || ''}. Please check office portal.` });
-              if (r.success) await consumeSmsQuota(cleanUserId);
-              await logSms({ recipient_phone: techPhone, message_body: `Assigned ${row.ticket_no}`, status: (r.success ? 'Sent' : `Failed: ${r.data?.error_message || r.error}`).substring(0,50), sent_by: cleanUserId });
+          const waTechOn = waOn && isReassigned;
+          const waCustOn = waOn && isCloseTransition;
+          if (isReassigned && (send_sms !== false || waTechOn) && techPhone && isValidBdMobile(techPhone)) {
+            const snap = updated.rows[0].customer_snapshot || row.customer_snapshot || {};
+            const trunc = (v, n) => String(v || '').trim().substring(0, n) || '-';
+            // Mob: complaint_no first, else MikroTik-synced number (same fallback as customerPhone above)
+            const techCustPhone = updComplaint || updSnapshotPhone || '-';
+            const pppoeVal = String(snap.pppoe_username || '').trim() || '-';
+            // OLT: MikroTik comment has full port path incl. Vlan (e.g. OLT4-Port0/7-GPON/...-Vlan847); fall back to vlan fields
+            const oltVal = String(snap.comment_raw || '').trim()
+              || String(snap.vlan_name || '').trim()
+              || (snap.vlan_id !== undefined && snap.vlan_id !== null ? String(snap.vlan_id).trim() : '')
+              || '-';
+            // Subject auto-format is "{Category} - {pppoe}" → strip trailing pppoe to avoid showing it twice
+            let cleanSubj = trunc(updated.rows[0].subject, 100);
+            if (pppoeVal !== '-' && cleanSubj.length > pppoeVal.length && cleanSubj.endsWith(pppoeVal)) {
+              const stripped = cleanSubj.substring(0, cleanSubj.length - pppoeVal.length).replace(/[-–—:|\s]+$/, '').trim();
+              if (stripped) cleanSubj = stripped;
             }
+            const assignedText = await renderSystemSms('ticket_assigned_technician', {
+              ticket_no: row.ticket_no,
+              priority: String(updated.rows[0].priority || row.priority || 'medium').toUpperCase(),
+              pppoe: pppoeVal,
+              phone: techCustPhone,
+              olt: trunc(oltVal, 80),
+              vlan: snap.vlan_name || (snap.vlan_id !== undefined && snap.vlan_id !== null ? String(snap.vlan_id) : '') || '-',
+              address: trunc(snap.address, 80),
+              subject: cleanSubj,
+              description: trunc(updated.rows[0].description || row.description, 100),
+              zone: updated.rows[0].zone || row.zone || updated.rows[0].office_name || '',
+            });
+            if (send_sms !== false) {
+              const quota = await peekSmsQuota(cleanUserId);
+              if (!quota.allowed) {
+                await logSms({ recipient_phone: techPhone, message_body: `Assigned ${row.ticket_no}`, status: 'Skipped: rate limited', sent_by: cleanUserId });
+              } else {
+                const r = await sendSms({ msisdn: techPhone, sms: assignedText });
+                if (r.success) await consumeSmsQuota(cleanUserId);
+                await logSms({ recipient_phone: techPhone, message_body: `Assigned ${row.ticket_no}`, status: (r.success ? 'Sent' : `Failed: ${r.data?.error_message || r.error}`).substring(0,50), sent_by: cleanUserId });
+              }
+            }
+            if (waTechOn) await queueTicketWhatsApp(techPhone, assignedText, 'ticket_assigned');
           }
-          if ((isCloseTransition || send_sms === true) && send_sms !== false && customerPhone && isValidBdMobile(customerPhone)) {
-            const quota = await peekSmsQuota(cleanUserId);
-            if (!quota.allowed) {
-              await logSms({ recipient_phone: customerPhone, message_body: `Ticket ${row.ticket_no} ${newStatus}`, status: 'Skipped: rate limited', sent_by: cleanUserId });
-            } else {
-              const r2 = await sendSms({ msisdn: customerPhone, sms: `Your support ticket ${row.ticket_no} is now ${newStatus}. SpeedNet - Thank you.` });
-              if (r2.success) await consumeSmsQuota(cleanUserId);
-              await logSms({ recipient_phone: customerPhone, message_body: `Ticket ${row.ticket_no} ${newStatus}`, status: (r2.success ? 'Sent' : `Failed: ${r2.data?.error_message || r2.error}`).substring(0,50), sent_by: cleanUserId });
+          if ((isCloseTransition || send_sms === true || send_whatsapp === true) && (send_sms !== false || waCustOn) && customerPhone && isValidBdMobile(customerPhone)) {
+            const statusText = await renderSystemSms('ticket_status_customer', { ticket_no: row.ticket_no, status: newStatus });
+            if (send_sms !== false) {
+              const quota = await peekSmsQuota(cleanUserId);
+              if (!quota.allowed) {
+                await logSms({ recipient_phone: customerPhone, message_body: `Ticket ${row.ticket_no} ${newStatus}`, status: 'Skipped: rate limited', sent_by: cleanUserId });
+              } else {
+                const r2 = await sendSms({ msisdn: customerPhone, sms: statusText });
+                if (r2.success) await consumeSmsQuota(cleanUserId);
+                await logSms({ recipient_phone: customerPhone, message_body: `Ticket ${row.ticket_no} ${newStatus}`, status: (r2.success ? 'Sent' : `Failed: ${r2.data?.error_message || r2.error}`).substring(0,50), sent_by: cleanUserId });
+              }
             }
+            if (waCustOn) await queueTicketWhatsApp(customerPhone, statusText, 'ticket_status');
           }
           // FCM push to the assigned technician's app (non-blocking, fail-soft)
           if (isReassigned && cleanAssigned) {
@@ -1090,6 +1184,23 @@ const unregisterDeviceToken = async (req, res) => {
 };
 
 // --- SMS Portal & Template Handlers ---
+// System auto-SMS formats (ticket created / assigned / status change).
+// Editable from SMS Portal; {placeholders} are filled at send time.
+const SYSTEM_SMS_DEFAULTS = {
+  ticket_created_customer: 'Your support ticket {ticket_no} created. SpeedNet will contact you soon.',
+  ticket_assigned_technician: 'SpeedNet New Ticket {ticket_no} [{priority}]\nPPPoE:{pppoe} Mob:{phone}\nOLT:{olt}\nAddr:{address}\nIssue:{subject}\nNote:{description}\nPlz call customer & update portal.',
+  ticket_status_customer: 'Your support ticket {ticket_no} is now {status}. SpeedNet - Thank you.',
+};
+const renderSystemSms = async (key, vars = {}) => {
+  const fallback = SYSTEM_SMS_DEFAULTS[key] || '';
+  try {
+    const r = await pool.query('SELECT message_body FROM sms_templates WHERE template_name=$1 LIMIT 1', [key]);
+    const tpl = r.rows[0]?.message_body || fallback;
+    return String(tpl).replace(/\{(\w+)\}/g, (_, k) => (vars[k] === undefined || vars[k] === null ? '' : String(vars[k])));
+  } catch {
+    return String(fallback).replace(/\{(\w+)\}/g, (_, k) => (vars[k] === undefined || vars[k] === null ? '' : String(vars[k])));
+  }
+};
 const validateSmsTemplate = (body) => {
   const name = body?.template_name !== undefined && body?.template_name !== null ? String(body.template_name).trim() : '';
   const msg = body?.message_body !== undefined && body?.message_body !== null ? String(body.message_body).trim() : '';
@@ -1122,6 +1233,9 @@ const deleteSmsTemplate = async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
     if (isNaN(id)) return fail(res, 'Invalid template ID', 400);
+    const existing = await pool.query('SELECT template_type FROM sms_templates WHERE id=$1', [id]);
+    if (!existing.rowCount) return notFound(res, 'Template not found');
+    if (existing.rows[0].template_type === 'System') return fail(res, 'System auto-SMS format cannot be deleted (you can edit it).', 400);
     const result = await pool.query(`DELETE FROM sms_templates WHERE id=$1 RETURNING id`, [id]);
     if (!result.rowCount) return notFound(res, 'Template not found');
     return success(res, { message: 'Template deleted' });
@@ -1135,8 +1249,13 @@ const updateSmsTemplate = async (req, res) => {
     const v = validateSmsTemplate(req.body);
     if (v.error) return fail(res, v.error, 400);
     const { template_type = 'Custom' } = req.body || {};
-    const existing = await pool.query('SELECT id FROM sms_templates WHERE id=$1', [id]);
+    const existing = await pool.query('SELECT id, template_name, template_type FROM sms_templates WHERE id=$1', [id]);
     if (!existing.rowCount) return notFound(res, 'Template not found');
+    // System rows: message_body only (name/type locked so the guard in deleteSmsTemplate can't be bypassed)
+    if (existing.rows[0].template_type === 'System') {
+      if (v.values.template_name !== existing.rows[0].template_name) return fail(res, 'System template name cannot be changed.', 400);
+      if (String(template_type).trim() && String(template_type).trim() !== 'System') return fail(res, 'System template type cannot be changed.', 400);
+    }
     const result = await pool.query(
       `UPDATE sms_templates SET template_name=$1, template_type=$2, message_body=$3, updated_at=NOW() WHERE id=$4 RETURNING *`,
       [v.values.template_name, String(template_type).trim() || 'Custom', v.values.message_body, id]
@@ -1332,6 +1451,24 @@ const sendSmsPortal = async (req, res) => {
   } catch (error) { return serverError(res, error); }
 };
 
+// --- WhatsApp sender numbers (login maintenance dashboard) ---
+const getWhatsAppSessions = async (req, res) => {
+  try {
+    const { getSessionState } = require('../utilities/whatsappWorkerQueue');
+    const [leave, support] = await Promise.all([getSessionState('leave'), getSessionState('support')]);
+    return success(res, { sessions: { leave, support } });
+  } catch (error) { return serverError(res, error); }
+};
+const reconnectWhatsAppSession = async (req, res) => {
+  try {
+    const session = String(req.body?.session || req.query?.session || 'support').trim();
+    if (!['leave', 'support'].includes(session)) return fail(res, 'Invalid session (leave/support)', 400);
+    const { enqueueJob } = require('../utilities/whatsappWorkerQueue');
+    const job = await enqueueJob('ensure_session', { session }, session);
+    return success(res, { message: `${session} WhatsApp connect queued`, jobId: job.id });
+  } catch (error) { return serverError(res, error); }
+};
+
 const syncMikrotik = async (req, res) => {
   try {
     const result = await syncConfiguredDevices();
@@ -1400,5 +1537,6 @@ module.exports = {
   submitWorkReport, reviewWorkReport,
   saveVerificationCall, registerDeviceToken, unregisterDeviceToken,
   getSmsTemplates, getSmsTemplate, createSmsTemplate, updateSmsTemplate, deleteSmsTemplate, sendSmsPortal, listSmsLogs,
+  getWhatsAppSessions, reconnectWhatsAppSession,
   syncMikrotik, getSyncRuns, getAppConfig 
 };

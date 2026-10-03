@@ -193,7 +193,13 @@ const Sidebar = () => {
   const isActive = (path) => {
     if (!path) return false;
     const currentPath = location.pathname;
-    const targetPath = getCleanLink(path);
+    const currentQuery = location.search || '';
+    const [targetPathRaw, targetQuery] = String(path).split('?');
+    const targetPath = getCleanLink(targetPathRaw);
+    if (targetQuery) {
+      // Query-specific link (e.g. /support?tab=my): active only when both path + query match
+      return currentPath === targetPath && currentQuery.includes(targetQuery);
+    }
     return currentPath === targetPath || (targetPath !== '/' && currentPath.startsWith(`${targetPath}/`));
   };
 

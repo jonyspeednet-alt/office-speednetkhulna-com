@@ -64,6 +64,7 @@ secrets/*.local.txt
 # Generated reports
 reports/
 exports/reports/
+outputs/
 *.json
 
 # Generated tool directories

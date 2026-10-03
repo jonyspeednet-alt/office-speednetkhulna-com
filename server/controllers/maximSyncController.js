@@ -217,4 +217,61 @@ const setSuffix = async (req, res) => {
   }
 };
 
-module.exports = { syncNow, syncStatus, prefill, setSuffix };
+// GET /api/channel-partners/:resellerId/maxim-health
+// Per-month Portal vs Maxim comparison (last 8 months with any data).
+const health = async (req, res) => {
+  try {
+    await initChannelPartnerTables();
+    const { resellerId } = req.params;
+    const months = await pool.query(
+      `SELECT month AS ym FROM (
+         SELECT DISTINCT month FROM channel_user_payments WHERE reseller_id = $1
+         UNION
+         SELECT DISTINCT to_char(snapshot_month, 'YYYY-MM') AS month
+           FROM maxim_payment_snapshots WHERE reseller_id = $1
+         UNION
+         SELECT DISTINCT to_char(snapshot_month, 'YYYY-MM') AS month
+           FROM maxim_customer_snapshots WHERE reseller_id = $1
+       ) m ORDER BY 1 DESC LIMIT 8`,
+      [resellerId],
+    );
+    const rows = [];
+    for (const { ym } of months.rows) {
+      const snap = `${ym}-01`;
+      const portal = await pool.query(
+        `SELECT COUNT(*)::int AS users,
+                COALESCE(SUM(amount_paid),0)::numeric AS paid,
+                COALESCE(SUM(GREATEST(amount_due - amount_paid, 0)),0)::numeric AS pending
+         FROM channel_user_payments WHERE reseller_id = $1 AND month = $2`,
+        [resellerId, ym],
+      );
+      const maxim = await pool.query(
+        `SELECT (SELECT COUNT(*)::int FROM maxim_customer_snapshots
+                  WHERE reseller_id = $1 AND snapshot_month = $2::date) AS customers,
+                (SELECT COUNT(*)::int FROM maxim_payment_snapshots
+                  WHERE reseller_id = $1 AND snapshot_month = $2::date
+                    AND LOWER(pay_type) = 'cash') AS payments,
+                (SELECT COALESCE(SUM(rcv_amount),0)::numeric FROM maxim_payment_snapshots
+                  WHERE reseller_id = $1 AND snapshot_month = $2::date
+                    AND LOWER(pay_type) = 'cash') AS cash`,
+        [resellerId, snap],
+      );
+      const p = portal.rows[0];
+      const m = maxim.rows[0];
+      const paid = Number(p.paid || 0);
+      const cash = Number(m.cash || 0);
+      rows.push({
+        month: ym,
+        portal: { users: p.users, paid, pending: Number(p.pending || 0) },
+        maxim: { customers: m.customers, payments: m.payments, cash },
+        match: p.users > 0 && m.payments > 0 ? Math.abs(paid - cash) < 1 : null,
+      });
+    }
+    res.json({ rows });
+  } catch (error) {
+    console.error("maximSync.health:", error);
+    res.status(500).json({ message: "Failed to build Maxim health" });
+  }
+};
+
+module.exports = { syncNow, syncStatus, prefill, setSuffix, health };

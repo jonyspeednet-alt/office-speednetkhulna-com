@@ -173,6 +173,8 @@ const ResellerProfile = () => {
     maximStatus,
     maximPrefillRows,
     maximPrefillLoading,
+    maximHealth,
+    maximHealthLoading,
     loadMaximPrefill,
     handleMaximSync,
     handleSaveMaximSuffix,
@@ -493,6 +495,8 @@ const ResellerProfile = () => {
                   maximStatus={maximStatus}
                   maximSuffix={data?.reseller?.maxim_suffix || ""}
                   onSaveMaximSuffix={handleSaveMaximSuffix}
+                  maximHealth={maximHealth}
+                  maximHealthLoading={maximHealthLoading}
                 />
               )}
 

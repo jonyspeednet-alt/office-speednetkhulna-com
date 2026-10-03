@@ -155,6 +155,8 @@ const initSupportTables = async () => {
         updated_at TIMESTAMPTZ DEFAULT NOW()
       )`,
       `ALTER TABLE sms_templates ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW()`,
+      `DELETE FROM sms_templates a USING sms_templates b WHERE a.id > b.id AND a.template_name = b.template_name`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS uq_sms_templates_name ON sms_templates (template_name)`,
       `CREATE TABLE IF NOT EXISTS sms_logs (
         id SERIAL PRIMARY KEY,
         recipient_phone VARCHAR(50) NOT NULL,
@@ -243,6 +245,7 @@ const initSupportTables = async () => {
     for (const statement of statements) await pool.query(statement);
     await ensureCoreRoles();
     await ensureTechnicianRole();
+    await ensureSystemSmsTemplates();
     await backfillRoleLinks();
     initialized = true;
     console.log('[Support] tables ready');
@@ -250,6 +253,26 @@ const initSupportTables = async () => {
     console.error('[Support] schema initialization failed:', error.message);
   } finally {
     initializing = false;
+  }
+};
+
+// System auto-SMS formats (editable from SMS Portal; never overwritten).
+// Placeholders: {ticket_no} {subject} {status} {priority} {pppoe} {phone} {olt} {vlan} {address} {description} {zone}
+const SYSTEM_SMS_SEEDS = [
+  ['ticket_created_customer', 'System', 'Your support ticket {ticket_no} created. SpeedNet will contact you soon.'],
+  ['ticket_assigned_technician', 'System', 'SpeedNet New Ticket {ticket_no} [{priority}]\nPPPoE:{pppoe} Mob:{phone}\nOLT:{olt}\nAddr:{address}\nIssue:{subject}\nNote:{description}\nPlz call customer & update portal.'],
+  ['ticket_status_customer', 'System', 'Your support ticket {ticket_no} is now {status}. SpeedNet - Thank you.'],
+];
+const ensureSystemSmsTemplates = async () => {
+  try {
+    for (const [name, type, body] of SYSTEM_SMS_SEEDS) {
+      await pool.query(
+        `INSERT INTO sms_templates (template_name, template_type, message_body) VALUES ($1, $2, $3) ON CONFLICT (template_name) DO NOTHING`,
+        [name, type, body]
+      );
+    }
+  } catch (error) {
+    console.error('[Support] system SMS seed failed:', error.message);
   }
 };
 

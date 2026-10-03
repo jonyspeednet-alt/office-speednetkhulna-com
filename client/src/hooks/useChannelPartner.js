@@ -35,6 +35,7 @@ import {
   getMaximSyncStatus,
   getMaximPrefill,
   saveMaximSuffix,
+  getMaximHealth,
 } from "../services/channelPartnerService";
 import { getDhakaDateYmd } from "../utils/formatters";
 
@@ -60,6 +61,8 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
   const [maximStatus, setMaximStatus] = useState(null);
   const [maximPrefillRows, setMaximPrefillRows] = useState([]);
   const [maximPrefillLoading, setMaximPrefillLoading] = useState(false);
+  const [maximHealth, setMaximHealth] = useState([]);
+  const [maximHealthLoading, setMaximHealthLoading] = useState(false);
 
   // Modal states
   const [showAddUser, setShowAddUser] = useState(false);
@@ -155,6 +158,19 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
     }
   };
 
+  const loadMaximHealth = useCallback(async () => {
+    if (!profileId || !isChannel) return;
+    setMaximHealthLoading(true);
+    try {
+      const res = await getMaximHealth(profileId);
+      setMaximHealth(Array.isArray(res?.rows) ? res.rows : []);
+    } catch {
+      setMaximHealth([]);
+    } finally {
+      setMaximHealthLoading(false);
+    }
+  }, [profileId, isChannel]);
+
   const loadUserPayments = useCallback(async () => {
     if (!profileId) return;
     try {
@@ -170,8 +186,9 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
       loadChannelData();
       loadUserPayments();
       loadMaximStatus();
+      loadMaximHealth();
     }
-  }, [isChannel, loadChannelData, loadUserPayments, loadMaximStatus]);
+  }, [isChannel, loadChannelData, loadUserPayments, loadMaximStatus, loadMaximHealth]);
 
   useEffect(() => {
     if (!isChannel) return;
@@ -397,6 +414,7 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
               `Maxim sync completed! Payments: ${st.log.rows_payments}, Customers: ${st.log.rows_customers} — fetch from Excel Import → Maxim`,
             );
             await loadMaximPrefill(month);
+            loadMaximHealth();
             break;
           }
           if (st?.log?.status === "failed") {
@@ -436,6 +454,7 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
       setImportFile(null);
       loadChannelData();
       loadUserPayments();
+      loadMaximHealth();
     } catch (err) {
       toast.error(
         err?.response?.data?.message || "Import failed.",
@@ -691,6 +710,9 @@ export const useChannelPartner = (profileId, isChannel, onProfileRefresh) => {
     maximStatus,
     maximPrefillRows,
     maximPrefillLoading,
+    maximHealth,
+    maximHealthLoading,
+    loadMaximHealth,
     loadMaximStatus,
     loadMaximPrefill,
     handleMaximSync,
