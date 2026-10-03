@@ -129,6 +129,19 @@ function startReconciliationCron() {
             },
           };
 
+          // Re-check just before INSERT: the batch pre-check above races when
+          // two processes run the 09:00 cron simultaneously. Narrow to ms.
+          const raceCheck = await db.query(
+            `SELECT 1 FROM billing_reconciliation_logs
+              WHERE reseller_id = $1 AND reconciliation_month = $2 LIMIT 1`,
+            [reseller.id, monthStart],
+          ).catch(() => ({ rows: [] }));
+          if (raceCheck.rows.length) {
+            console.log(`Skipping reseller ${reseller.id} (${reseller.name}) - reconciled concurrently`);
+            skipCount++;
+            continue;
+          }
+
           await db.query(
             `INSERT INTO billing_reconciliation_logs (
                reseller_id, reconciliation_month,

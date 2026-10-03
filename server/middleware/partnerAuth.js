@@ -131,12 +131,16 @@ const requirePartnerLoose = async (req, res, next) => {
       const secret = getAuthSecret();
       if (secret) {
         const decoded = jwt.verify(token, secret, { algorithms: ['HS256'], ignoreExpiration: true });
-        if (decoded?.type === "partner" && decoded?.reseller_id) {
-          const result = await pool.query(
-            `SELECT * FROM resellers WHERE id = $1`,
-            [decoded.reseller_id],
-          );
-          if (result.rows[0]) req.reseller = result.rows[0];
+        // Same 24h bound as the employee loose path — ancient tokens cannot
+        // kill live sessions via the logout version bump.
+        if (!decoded?.exp || Date.now() / 1000 - Number(decoded.exp) <= 24 * 60 * 60) {
+          if (decoded?.type === "partner" && decoded?.reseller_id) {
+            const result = await pool.query(
+              `SELECT * FROM resellers WHERE id = $1`,
+              [decoded.reseller_id],
+            );
+            if (result.rows[0]) req.reseller = result.rows[0];
+          }
         }
       }
     }

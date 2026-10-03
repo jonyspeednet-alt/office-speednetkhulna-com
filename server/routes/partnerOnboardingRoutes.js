@@ -18,7 +18,7 @@ router.post(
       return ctrl.upload.single('photo')(req, res, (err) => {
         if (err) {
           if (String(err.message||'').includes('File too large')) return res.status(400).json({ message: 'Photo must be <= 2MB' });
-          return res.status(400).json({ message: err.message || 'Upload failed' });
+          return res.status(400).json({ message: 'Photo upload failed' });
         }
         return ctrl.createOnboarding(req, res, next);
       });
@@ -48,7 +48,7 @@ router.put(
       return ctrl.upload.single('photo')(req, res, (err) => {
         if (err) {
           if (String(err.message||'').includes('File too large')) return res.status(400).json({ message: 'Photo must be <= 2MB' });
-          return res.status(400).json({ message: err.message || 'Upload failed' });
+          return res.status(400).json({ message: 'Photo upload failed' });
         }
         return ctrl.updateOnboarding(req, res, next);
       });

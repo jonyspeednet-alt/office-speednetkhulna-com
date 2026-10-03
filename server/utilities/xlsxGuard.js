@@ -43,7 +43,15 @@ const assertSpreadsheetFile = (file) => {
 // row cap from the sheet range (cheap — before any row loops or DB queries).
 const openFirstSheet = (file) => {
   assertSpreadsheetFile(file);
-  const workbook = XLSX.read(file.buffer, { type: "buffer" });
+  let workbook;
+  try {
+    workbook = XLSX.read(file.buffer, { type: "buffer" });
+  } catch (_) {
+    // Never reflect SheetJS internals (lib fingerprinting via corrupt files)
+    const err = new Error("Could not parse spreadsheet");
+    err.status = 400;
+    throw err;
+  }
   const sheetName = workbook.SheetNames[0];
   if (!sheetName) {
     const err = new Error("Spreadsheet has no sheets");

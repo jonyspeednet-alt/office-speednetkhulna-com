@@ -11,10 +11,14 @@ const startMikrotikSupportSyncCron = () => {
       return;
     }
     running = true;
+    // Advisory locks are session-scoped: lock AND unlock must use the SAME
+    // connection, otherwise unlock silently fails and all future ticks skip.
+    let lockClient = null;
     let lockAcquired = false;
     try {
       try {
-        const lockRes = await pool.query(`SELECT pg_try_advisory_lock(hashtext('mikrotik_support_sync')) AS locked`);
+        lockClient = await pool.connect();
+        const lockRes = await lockClient.query(`SELECT pg_try_advisory_lock(hashtext('mikrotik_support_sync')) AS locked`);
         lockAcquired = lockRes.rows[0] && lockRes.rows[0].locked;
       } catch (error) {
         console.warn('[SupportSync] advisory lock unavailable:', error.message);
@@ -31,9 +35,10 @@ const startMikrotikSupportSyncCron = () => {
       }
     } catch (error) { console.warn('[SupportSync] skipped/failed:', error.message); }
     finally {
-      if (lockAcquired) {
-        try { await pool.query(`SELECT pg_advisory_unlock(hashtext('mikrotik_support_sync'))`); } catch { /* best-effort */ }
+      if (lockAcquired && lockClient) {
+        try { await lockClient.query(`SELECT pg_advisory_unlock(hashtext('mikrotik_support_sync'))`); } catch { /* best-effort */ }
       }
+      if (lockClient) { try { lockClient.release(); } catch {} lockClient = null; }
       running = false;
     }
   }, { timezone: 'Asia/Dhaka' });

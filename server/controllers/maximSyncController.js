@@ -59,7 +59,7 @@ const syncNow = async (req, res) => {
     try {
       suffix = await resolveSuffix(resellerId, suffixOverride);
     } catch (e) {
-      return res.status(e.status || 500).json({ message: e.message });
+      return res.status(e.status || 500).json({ message: 'Maxim sync failed. Please try again later.' });
     }
     if (suffixOverride) {
       await pool.query(`UPDATE resellers SET maxim_suffix = $2 WHERE id = $1`, [
@@ -68,6 +68,16 @@ const syncNow = async (req, res) => {
       ]).catch(() => {});
     }
     const snapshotMonth = `${month}-01`;
+    // Overlap guard: cron and manual (either PM2 instance) must not scrape
+    // the same reseller+month concurrently (double outbound + double upsert).
+    const busy = await pool.query(
+      `SELECT 1 FROM maxim_sync_logs
+        WHERE reseller_id = $1 AND snapshot_month = $2::date AND status = 'running' LIMIT 1`,
+      [resellerId, snapshotMonth],
+    ).catch(() => ({ rows: [] }));
+    if (busy.rows.length) {
+      return res.status(409).json({ message: "Maxim sync already running for this month" });
+    }
     const log = await pool.query(
       `INSERT INTO maxim_sync_logs
         (reseller_id, reseller_suffix, snapshot_month, source, status)
@@ -143,7 +153,7 @@ const prefill = async (req, res) => {
     try {
       suffix = await resolveSuffix(resellerId, null);
     } catch (e) {
-      return res.status(e.status || 500).json({ message: e.message });
+      return res.status(e.status || 500).json({ message: 'Maxim sync failed. Please try again later.' });
     }
     const snapshotMonth = `${month}-01`;
     const r = await pool.query(

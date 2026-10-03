@@ -46,6 +46,17 @@ function startMaximSyncCron() {
               skipped++;
               continue;
             }
+            // Same overlap guard as manual syncNow (either PM2 instance)
+            const busy = await db.query(
+              `SELECT 1 FROM maxim_sync_logs
+                WHERE reseller_id = $1 AND snapshot_month = ($2 || '-01')::date
+                  AND status = 'running' LIMIT 1`,
+              [p.id, monthYm],
+            ).catch(() => ({ rows: [] }));
+            if (busy.rows.length) {
+              skipped++;
+              continue;
+            }
             const log = await db.query(
               `INSERT INTO maxim_sync_logs
                 (reseller_id, reseller_suffix, snapshot_month, source, status)

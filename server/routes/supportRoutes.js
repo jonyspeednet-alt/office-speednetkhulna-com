@@ -54,7 +54,11 @@ const attachmentUpload = multer({
 // Convert multer errors (size/type) into JSON 400s instead of HTML pages.
 const handleAttachmentUpload = (req, res, next) => {
   attachmentUpload.single('photo')(req, res, (err) => {
-    if (err) return fail(res, err.message || 'Photo upload failed', 400);
+    if (err) {
+      // Collapse multer internals to fixed strings (lib fingerprinting)
+      const msg = /File too large/i.test(err.message || '') ? 'File too large' : 'Photo upload failed';
+      return fail(res, msg, 400);
+    }
     return next();
   });
 };

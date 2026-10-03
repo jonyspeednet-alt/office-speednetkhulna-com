@@ -271,7 +271,7 @@ const createOnboarding = async (req, res) => {
       }
     } catch (e) {
       await client.query('ROLLBACK');
-      return res.status(400).json({ message: 'Invalid form_data JSON: ' + e.message });
+      return res.status(400).json({ message: 'Invalid form_data JSON' });
     }
 
     // Normalize: support both camelCase form fields and direct form_data passthrough
@@ -414,7 +414,7 @@ const createOnboarding = async (req, res) => {
         if (e.code === 'DUPLICATE_RESSELLER') {
           await client.query('ROLLBACK');
           if (req.file) try { fs.unlinkSync(req.file.path); } catch(_){}
-          return res.status(409).json({ message: e.message, reseller_id: e.reseller_id });
+          return res.status(409).json({ message: 'Reseller code already taken' });
         }
         throw e;
       }
@@ -610,7 +610,7 @@ const updateOnboarding = async (req, res) => {
         if (e.code === 'DUPLICATE_RESSELLER') {
           await client.query('ROLLBACK');
           if (req.file) try { fs.unlinkSync(req.file.path); } catch(_){}
-          return res.status(409).json({ message: e.message, reseller_id: e.reseller_id });
+          return res.status(409).json({ message: 'Reseller code already taken' });
         }
         throw e;
       }
@@ -772,7 +772,7 @@ const convertToReseller = async (req, res) => {
     try {
       newReseller = await createResellerForOnboarding(client, fd, row);
     } catch (e) {
-      if (e.code === 'DUPLICATE_RESSELLER') { await client.query('ROLLBACK'); return res.status(409).json({ message: e.message, reseller_id: e.reseller_id }); }
+      if (e.code === 'DUPLICATE_RESSELLER') { await client.query('ROLLBACK'); return res.status(409).json({ message: 'Reseller code already taken' }); }
       throw e;
     }
     const newResellerId = newReseller.id;

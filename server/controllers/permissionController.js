@@ -65,6 +65,9 @@ const updatePermission = async (req, res) => {
         );
       }
 
+      // Permission set changed — force re-login so stale grants die
+      await pool.query('UPDATE users SET token_version = COALESCE(token_version, 0) + 1 WHERE id = $1', [user_id]);
+
       return res.status(200).json({ message: 'Success' });
     } else {
       return res.status(400).json({ message: 'Invalid Permission Key' });

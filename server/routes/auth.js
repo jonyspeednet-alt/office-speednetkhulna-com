@@ -92,6 +92,18 @@ const changePasswordLimiter = rateLimit({
   handler: (req, res) =>
     res.status(429).json({ message: "Too many attempts. Please try again after 15 minutes." }),
 });
+// Logout guard: loose-expired path must not become a session-DoS oracle.
+// 10 logouts / 15 min per user is generous for humans, useless for looping.
+const logoutLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) =>
+    req.user?.id ? `logout:${req.user.id}` : `logout-ip:${ipKeyGenerator(req.ip)}`,
+  handler: (req, res) =>
+    res.status(429).json({ message: "Too many requests. Please try again later." }),
+});
 // Admin self-service: unlock a locked account/IP without waiting 15 min.
 // Body: { identifier?, ip? } — resets matching limiter keys.
 router.post(
@@ -124,13 +136,12 @@ router.post(
       }
       return res.json({ message: "Login lock cleared (if any)", ...out });
     } catch (e) {
-      return res.status(500).json({ message: "Unlock failed", error: e.message });
+      return res.status(500).json({ message: "Unlock failed" });
     }
   }
 );
-router.post("/logout", authMiddleware, logout);
-router.get("/me", authMiddleware, getMe);
-router.post("/change-password", authMiddleware, changePasswordLimiter, changePassword);
+router.post("/logout", authMiddleware, logoutLimiter, logout);
+router.get("/me", authMiddleware, getMe);router.post("/change-password", authMiddleware, changePasswordLimiter, changePassword);
 router.post("/refresh", authMiddleware, refreshLimiter, refreshToken);
 
 module.exports = router;
