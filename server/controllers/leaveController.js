@@ -2,6 +2,9 @@ const pool = require('../utilities/db'); // Your PostgreSQL connection pool
 const { getCleanDays } = require('../utilities/leaveUtils');
 const { sendLeaveApprovalNotification } = require('../services/whatsappNotificationService');
 
+// Escape LIKE wildcards so search input can't inject %/_ patterns
+const escapeLike = (s) => String(s).replace(/([%_\\])/g, '\\$1');
+
 const hasPermission = (value) => value === true || value === 1 || value === '1';
 
 /**
@@ -143,8 +146,8 @@ const getLeaveRequests = async (req, res) => {
     const pageSize = Math.min(Math.max(parseInt(limit, 10) || 20, 5), 100);
 
     if (search && search.trim() !== '') {
-      whereClauses.push(`(u.full_name ILIKE $${paramCount} OR u.employee_id ILIKE $${paramCount})`);
-      params.push(`%${search.trim()}%`);
+      whereClauses.push(`(u.full_name ILIKE $${paramCount} ESCAPE '\\' OR u.employee_id ILIKE $${paramCount} ESCAPE '\\')`);
+      params.push(`%${escapeLike(search.trim())}%`);
       paramCount++;
     }
 

@@ -1,12 +1,15 @@
 const pool = require('../utilities/db');
 
+// Escape LIKE wildcards so search input can't inject %/_ patterns
+const escapeLike = (s) => String(s).replace(/([%_\\])/g, '\\$1');
+
 /**
  * Get Phone Directory Data (Paginated & Searchable)
  */
 const getPhones = async (req, res) => {
   try {
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 10;
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 10));
     const offset = (page - 1) * limit;
     const search = req.query.search || '';
 
@@ -15,10 +18,10 @@ const getPhones = async (req, res) => {
 
     if (search) {
       whereClause = `
-        WHERE op.desk_name ILIKE $1 OR u.full_name ILIKE $1 
-        OR op.extension ILIKE $1 OR op.phone_number ILIKE $1
+        WHERE op.desk_name ILIKE $1 ESCAPE '\\' OR u.full_name ILIKE $1 ESCAPE '\\'
+        OR op.extension ILIKE $1 ESCAPE '\\' OR op.phone_number ILIKE $1 ESCAPE '\\'
       `;
-      queryParams.push(`%${search}%`);
+      queryParams.push(`%${escapeLike(search)}%`);
     }
 
     // Count Total
@@ -124,10 +127,10 @@ const exportPhones = async (req, res) => {
 
     if (search) {
       whereClause = `
-        WHERE op.desk_name ILIKE $1 OR u.full_name ILIKE $1 
-        OR op.extension ILIKE $1 OR op.phone_number ILIKE $1
+        WHERE op.desk_name ILIKE $1 ESCAPE '\\' OR u.full_name ILIKE $1 ESCAPE '\\'
+        OR op.extension ILIKE $1 ESCAPE '\\' OR op.phone_number ILIKE $1 ESCAPE '\\'
       `;
-      queryParams.push(`%${search}%`);
+      queryParams.push(`%${escapeLike(search)}%`);
     }
 
     const query = `

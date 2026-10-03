@@ -2,6 +2,9 @@ const pool = require('../utilities/db');
 const { resolvePermission } = require('../utilities/permissionRegistry');
 const { DESK_SEED_ROWS } = require('../data/deskSeedData');
 
+// Escape LIKE wildcards so search input can't inject %/_ patterns
+const escapeLike = (s) => String(s).replace(/([%_\\])/g, '\\$1');
+
 let schemaInitPromise = null;
 let schemaReady = false;
 
@@ -728,13 +731,13 @@ const listAssets = async (req, res) => {
     const where = [];
 
     if (search) {
-      params.push(`%${search}%`);
+      params.push(`%${escapeLike(search)}%`);
       where.push(`(
-        a.asset_tag ILIKE $${params.length}
-        OR a.asset_name ILIKE $${params.length}
-        OR a.brand ILIKE $${params.length}
-        OR a.model ILIKE $${params.length}
-        OR a.serial_number ILIKE $${params.length}
+        a.asset_tag ILIKE $${params.length} ESCAPE '\\'
+        OR a.asset_name ILIKE $${params.length} ESCAPE '\\'
+        OR a.brand ILIKE $${params.length} ESCAPE '\\'
+        OR a.model ILIKE $${params.length} ESCAPE '\\'
+        OR a.serial_number ILIKE $${params.length} ESCAPE '\\'
       )`);
     }
     if (officeId) {

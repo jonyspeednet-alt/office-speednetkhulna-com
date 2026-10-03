@@ -116,6 +116,9 @@ ops/*.exe
 =
 *.tmp
 *.txt
+# Credential PII dumps — explicit even though *.txt covers them (belt-and-suspenders)
+user_phone*.txt
+user_phone_login_credentials.txt
 !README.md
 !QUICK_START_GUIDE.md
 !TROUBLESHOOTING.md

@@ -160,8 +160,7 @@ const getFinancialHealthSummary = async (req, res) => {
         console.error('auditVerification.getFinancialHealthSummary:', error);
         res.status(500).json({
             success: false,
-            error: 'Failed to get financial health summary',
-            message: error.message
+            error: 'Failed to get financial health summary'
         });
     }
 };
@@ -173,6 +172,16 @@ const getAuditLog = async (req, res) => {
     try {
         const { resellerId } = req.params;
         const { start_date, end_date, limit = 50 } = req.query;
+
+        // Validate date/limit inputs — never push raw strings into the query
+        const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+        if (start_date && !DATE_RE.test(String(start_date))) {
+            return res.status(400).json({ success: false, error: 'Invalid start_date (expected YYYY-MM-DD)' });
+        }
+        if (end_date && !DATE_RE.test(String(end_date))) {
+            return res.status(400).json({ success: false, error: 'Invalid end_date (expected YYYY-MM-DD)' });
+        }
+        const safeLimit = Math.min(500, Math.max(1, parseInt(limit, 10) || 50));
 
         let query = `
       SELECT
@@ -197,7 +206,7 @@ const getAuditLog = async (req, res) => {
         }
 
         query += ` ORDER BY created_at DESC LIMIT $${idx}`;
-        params.push(parseInt(limit));
+        params.push(safeLimit);
 
         const result = await pool.query(query, params);
 
@@ -210,8 +219,7 @@ const getAuditLog = async (req, res) => {
         console.error('auditVerification.getAuditLog:', error);
         res.status(500).json({
             success: false,
-            error: 'Failed to get audit log',
-            message: error.message
+            error: 'Failed to get audit log'
         });
     }
 };
