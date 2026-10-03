@@ -212,10 +212,19 @@ const auditLogMiddleware = (req, res, next) => {
 
     const queryParams = sanitizeValue(req.query || {});
     const responseBody = sanitizeValue(responsePayload);
-    const errorMessage =
+    // error_message is re-exposed via the audit viewer: never persist raw
+    // driver error text (pg errors carry host/db/user). Sanitize + truncate.
+    const rawError =
       res.locals?.auditError
       || (!success && responseBody && typeof responseBody === 'object' ? responseBody.message : null)
       || null;
+    let errorMessage = rawError == null ? null : sanitizeValue(String(rawError).slice(0, 500));
+    // Scrub connection-string fragments pg errors love to embed
+    if (typeof errorMessage === 'string') {
+      errorMessage = errorMessage
+        .replace(/password\s*=\s*'[^']*'/gi, "password='[REDACTED]'")
+        .replace(/host\s*=\s*\S+/gi, 'host=[REDACTED]');
+    }
 
     const payload = {
       user_id: userId,

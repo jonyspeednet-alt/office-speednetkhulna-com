@@ -19,6 +19,12 @@ DUMP_FILE="$BACKUP_DIR/office_db_${TIMESTAMP}.dump"
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
 fail() { log "FATAL: $*"; exit 1; }
 
+# Rotate the shared cron log (no logrotate on box): keep last 5000 lines
+if [ -f "$APP_ROOT/backups/backup.log" ] && [ "$(wc -l < "$APP_ROOT/backups/backup.log" 2>/dev/null || echo 0)" -gt 5000 ]; then
+  tail -n 2000 "$APP_ROOT/backups/backup.log" > "$APP_ROOT/backups/backup.log.tmp" 2>/dev/null \
+    && mv "$APP_ROOT/backups/backup.log.tmp" "$APP_ROOT/backups/backup.log" 2>/dev/null || true
+fi
+
 # ── Ensure dirs ──────────────────────────────────────────
 mkdir -p "$BACKUP_DIR" || fail "Cannot create $BACKUP_DIR"
 
@@ -73,7 +79,9 @@ if [ -f "$RCLONE_CONF" ]; then
   fi
 
   # Cloud retention: delete encrypted files OLDER than RETENTION_DAYS (--min-age = only files older than X)
+  # Scoped to DB dumps only — root also holds files/ prefix (see files backup)
   rclone delete "${RCLONE_REMOTE}" \
+    --include 'office_db_*.dump' \
     --min-age "${RETENTION_DAYS}d" \
     --config "$RCLONE_CONF" \
     --log-level INFO 2>&1 | tail -3 || \

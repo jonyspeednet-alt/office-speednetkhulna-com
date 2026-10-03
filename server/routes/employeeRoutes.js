@@ -33,7 +33,10 @@ const storage = multer.diskStorage({
         };
         const ext = extByMime[mime] || '';
         const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-        cb(null, uniqueSuffix + ext);
+        // NID scans get an identifiable prefix so the static mount can
+        // gate them behind auth (profile photos stay public for the directory).
+        const prefix = file.fieldname === 'nid_pic' ? 'nid-' : '';
+        cb(null, prefix + uniqueSuffix + ext);
     }
 });
 // S12: image allowlist + 5 MB cap. Note: fileFilter runs on the

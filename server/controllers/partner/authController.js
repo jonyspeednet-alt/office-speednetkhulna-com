@@ -52,6 +52,14 @@ const login = async (req, res) => {
       return res.status(401).json({ message: "ইউজারনেম বা পাসওয়ার্ড ভুল!" });
     }
 
+    // Status BEFORE password: verifying first confirms both the username
+    // AND the password for inactive accounts (401 vs 403 oracle).
+    // Generic 401, same as the employee realm.
+    if (String(reseller.status || "").toLowerCase() !== "active") {
+      res.locals.auditAction = "PARTNER_LOGIN_FAILED_DEACTIVATED";
+      return res.status(401).json({ message: "ইউজারনেম বা পাসওয়ার্ড ভুল!" });
+    }
+
     const stored = String(reseller.password ?? "").trim();
     let isMatch = false;
 
@@ -81,13 +89,6 @@ const login = async (req, res) => {
     if (!isMatch) {
       res.locals.auditAction = "PARTNER_LOGIN_FAILED_INVALID_PASSWORD";
       return res.status(401).json({ message: "ইউজারনেম বা পাসওয়ার্ড ভুল!" });
-    }
-
-    if (String(reseller.status || "").toLowerCase() !== "active") {
-      res.locals.auditAction = "PARTNER_LOGIN_FAILED_DEACTIVATED";
-      return res
-        .status(403)
-        .json({ message: "আপনার অ্যাকাউন্টটি বর্তমানে নিষ্ক্রিয় আছে।" });
     }
 
     // Forced-change: randomly-generated passwords + legacy phone-as-password

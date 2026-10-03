@@ -45,7 +45,16 @@ if (!apiKey) {
 }
 // S8: bind loopback by default; set WORKER_HOST=0.0.0.0 only if the worker
 // must accept remote connections (then firewall it to the portal IP).
-const HOST = String(process.env.WORKER_HOST || '127.0.0.1').trim() || '127.0.0.1';
+// Non-loopback needs explicit opt-in, mirroring the main API BIND_HOST rule.
+const WORKER_HOST_RAW = String(process.env.WORKER_HOST || '127.0.0.1').trim() || '127.0.0.1';
+const HOST = ['127.0.0.1', '::1', 'localhost'].includes(WORKER_HOST_RAW)
+  ? WORKER_HOST_RAW
+  : (String(process.env.ALLOW_PUBLIC_WORKER || '').toLowerCase() === 'true'
+      ? WORKER_HOST_RAW
+      : '127.0.0.1');
+if (WORKER_HOST_RAW !== HOST) {
+  console.error(`[Worker] FATAL: refusing unsafe WORKER_HOST=${WORKER_HOST_RAW} without ALLOW_PUBLIC_WORKER=true; using 127.0.0.1.`);
+}
 // Constant-time comparison on fixed-length digests (avoids length oracle)
 const apiKeyDigest = apiKey ? crypto.createHash('sha256').update(apiKey, 'utf8').digest() : null;
 const keysEqual = (incoming) => {
@@ -269,8 +278,7 @@ app.get('/health', (req, res) => {
   res.json({
     status: 'OK',
     service: 'whatsapp-worker',
-    timestamp: new Date().toISOString(),
-    pid: process.pid
+    timestamp: new Date().toISOString()
   });
 });
 

@@ -47,7 +47,8 @@ const listProducts = async (req, res) => {
     const result = await pool.query(
       `SELECT * FROM channel_products
        WHERE ($1::boolean IS FALSE OR is_active = TRUE)
-       ORDER BY sort_order ASC NULLS LAST, name ASC`,
+       ORDER BY sort_order ASC NULLS LAST, name ASC
+       LIMIT 500`,
       [activeOnly],
     );
     res.json(result.rows);
@@ -71,6 +72,9 @@ const createProduct = async (req, res) => {
     } = req.body;
     if (!String(name || "").trim()) {
       return res.status(400).json({ message: "name is required" });
+    }
+    if (unit_price != null && Number(String(unit_price).replace(/[^0-9.\-]/g, '')) < 0) {
+      return res.status(400).json({ message: "unit_price cannot be negative" });
     }
     const code = String(product_code || name)
       .trim()
@@ -112,6 +116,9 @@ const updateProduct = async (req, res) => {
     await initChannelPartnerTables();
     const { productId } = req.params;
     const { name, category, unit_price, unit, sort_order, is_active } = req.body;
+    if (unit_price != null && Number(String(unit_price).replace(/[^0-9.\-]/g, '')) < 0) {
+      return res.status(400).json({ message: "unit_price cannot be negative" });
+    }
     const result = await pool.query(
       `UPDATE channel_products SET
         name = COALESCE($1, name),
@@ -217,6 +224,7 @@ const importProducts = async (req, res) => {
           0,
         ),
       );
+      if (price < 0) { skipped += 1; continue; }
       const category = String(
         getSheetValue(row, ["category", "type", "ক্যাটাগরি"]) || "",
       ).trim();

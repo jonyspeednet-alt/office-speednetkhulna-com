@@ -96,6 +96,7 @@ const listPurchaseOrders = async (req, res) => {
       LEFT JOIN users u ON u.id = po.created_by
       ${where}
       ORDER BY po.order_date DESC, po.id DESC
+      LIMIT 200
     `, params);
 
     res.json(result.rows);
