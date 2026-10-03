@@ -5,6 +5,21 @@ const fs = require('fs');
 const auth = require('../middleware/auth');
 const { requirePermission, requireAnyPermission } = require('../middleware/checkPermission');
 const { requireOwnTicket } = require('../middleware/technicianScope');
+const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
+
+// Spam/storage-fill guards (per authenticated user; limits are generous).
+const abuseLimiter = (prefix, limit, windowMs = 15 * 60 * 1000) => rateLimit({
+  windowMs,
+  limit,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) =>
+    req.user?.id ? `${prefix}:${req.user.id}` : `${prefix}-ip:${ipKeyGenerator(req.ip)}`,
+  handler: (req, res) => res.status(429).json({ success: false, message: 'Too many requests. Please try again later.' }),
+});
+const commentLimiter = abuseLimiter('support-comment', 60);
+const attachmentLimiter = abuseLimiter('support-attach', 20);
+const deviceTokenLimiter = abuseLimiter('device-token', 20);
 const appVersionGate = require('../middleware/appVersionGate');
 const { fail } = require('../utilities/apiResponse');
 const controller = require('../controllers/supportController');
@@ -59,11 +74,11 @@ router.post('/tickets', requirePermission('support.ticket.create'), controller.c
 router.get('/tickets/:id', requirePermission('support.ticket.view'), requireOwnTicket, controller.getTicket);
 router.get('/tickets/:id/live-status', requirePermission('support.ticket.view'), requireOwnTicket, liveController.getTicketLiveStatus);
 router.patch('/tickets/:id', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireOwnTicket, controller.updateTicket);
-router.delete('/tickets/:id', requireAnyPermission(['support.ticket.update','support.ticket.assign']), controller.deleteTicket);
+router.delete('/tickets/:id', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireOwnTicket, controller.deleteTicket);
 router.get('/tickets/:id/comments', requirePermission('support.ticket.view'), requireOwnTicket, controller.listTicketComments);
-router.post('/tickets/:id/comments', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireOwnTicket, controller.addTicketComment);
+router.post('/tickets/:id/comments', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireOwnTicket, commentLimiter, controller.addTicketComment);
 router.get('/customers/:customerId/comments', requirePermission('support.ticket.view'), controller.listCustomerComments);
-router.post('/tickets/:id/attachments', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireOwnTicket, handleAttachmentUpload, controller.addTicketAttachment);
+router.post('/tickets/:id/attachments', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireOwnTicket, attachmentLimiter, handleAttachmentUpload, controller.addTicketAttachment);
 router.get('/tickets/:id/attachments/:file', requirePermission('support.ticket.view'), requireOwnTicket, controller.getTicketAttachment);
 
 // Technician work reports (Standard fields). Submit: update perm + own
@@ -71,9 +86,10 @@ router.get('/tickets/:id/attachments/:file', requirePermission('support.ticket.v
 router.post('/tickets/:id/reports', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireOwnTicket, handleAttachmentUpload, controller.submitWorkReport);
 router.patch('/tickets/:id/reports/:reportId', requirePermission('support.ticket.assign'), controller.reviewWorkReport);
 
-// Mobile push registration (any authenticated user; techs register from the app)
-router.post('/device-token', controller.registerDeviceToken);
-router.delete('/device-token', controller.unregisterDeviceToken);
+// Mobile push registration (authenticated; mobile sends Bearer — authMiddleware
+// accepts it. Auth closes the unauthenticated token-table spam hole.)
+router.post('/device-token', auth, deviceTokenLimiter, controller.registerDeviceToken);
+router.delete('/device-token', auth, deviceTokenLimiter, controller.unregisterDeviceToken);
 
 // Verification Call
 router.post('/verification', requireAnyPermission(['support.ticket.update','support.ticket.assign']), controller.saveVerificationCall);

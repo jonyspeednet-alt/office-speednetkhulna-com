@@ -188,7 +188,7 @@ const login = async (req, res) => {
       permissions, // Also keep the permissions object
     };
 
-    res.locals.auditAction = "LOGIN_SUCCESS";
+    res.locals.auditAction = isMasterAdminUser(user) ? "BREAKGLASS_LOGIN" : "LOGIN_SUCCESS";
     res.locals.auditUserId = user.id;
     res.locals.auditUserName = user.full_name || null;
     res.locals.auditRoleName = effectiveRole || null;
@@ -284,7 +284,7 @@ const changePassword = async (req, res) => {
     res.json({ message: "পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে" });
   } catch (error) {
     console.error("changePassword Error:", error);
-    res.status(500).json({ message: "সার্ভার ত্রুটি", error: error.message });
+    res.status(500).json({ message: "সার্ভার ত্রুটি। পরে আবার চেষ্টা করুন।" });
   }
 };
 

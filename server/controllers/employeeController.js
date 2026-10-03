@@ -465,8 +465,13 @@ const updateEmployee = async (req, res) => {
       } else {
         role_id = currentUserData.role_id || null;
       }
-      // Increment token_version when password changes to invalidate old tokens
-      const tokenVersionInc = passwordChanged ? ', token_version = COALESCE(token_version, 0) + 1' : '';
+      // Increment token_version on password change AND on privilege change
+      // (role/status/employee_id) so demoted users lose old powers immediately.
+      const privilegeChanged = isManager && (
+        (req.body.role !== undefined && String(req.body.role || '').trim().toLowerCase() !== String(currentUserData.role || '').trim().toLowerCase()) ||
+        (req.body.status !== undefined && String(req.body.status || '').trim().toLowerCase() !== String(currentUserData.status || '').trim().toLowerCase())
+      );
+      const tokenVersionInc = (passwordChanged || privilegeChanged) ? ', token_version = COALESCE(token_version, 0) + 1' : '';
       query = `UPDATE users SET employee_id=$1, full_name=$2, father_name=$3, designation=$4, email=$5, phone=$6, joining_date=$7::date, password=$8, role=$9, role_id=$10, department=$11, can_take_action=$12, profile_pic=$13, emergency_phone=$14, nid_number=$15, nid_pic=$16, blood_group=$17, present_address=$18, permanent_address=$19, status=$20, reporting_manager=$21, work_location=$22, employment_type=$23${tokenVersionInc} WHERE id=$24`;
       values = [employee_id, full_name, father_name, designation, email, phone, joining_date, newPassword, role, role_id, department, can_take_action, profile_pic, emergency_phone, nid_number, nid_pic, blood_group, present_address, permanent_address, updatedStatus, reporting_manager || null, work_location || null, employment_type || null, id];
     } else if (!isSelf && hasOverrideEdit) {

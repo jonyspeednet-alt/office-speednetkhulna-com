@@ -68,6 +68,17 @@ const perIpLimiter = rateLimit({
 });
 
 router.post("/login", perIpLimiter, perAccountLimiter, login);
+// Refresh-loop guard: stolen token must not renew forever at machine speed.
+const refreshLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) =>
+    req.user?.id ? `refresh:${req.user.id}` : `refresh-ip:${ipKeyGenerator(req.ip)}`,
+  handler: (req, res) =>
+    res.status(429).json({ message: "Too many requests. Please try again later." }),
+});
 // Change-password brute-force guard (hijacked session must not online-guess):
 // 5 attempts / 15 min per authenticated user, failures only.
 const changePasswordLimiter = rateLimit({
@@ -120,6 +131,6 @@ router.post(
 router.post("/logout", authMiddleware, logout);
 router.get("/me", authMiddleware, getMe);
 router.post("/change-password", authMiddleware, changePasswordLimiter, changePassword);
-router.post("/refresh", authMiddleware, refreshToken);
+router.post("/refresh", authMiddleware, refreshLimiter, refreshToken);
 
 module.exports = router;

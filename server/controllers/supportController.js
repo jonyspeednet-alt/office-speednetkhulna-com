@@ -1377,6 +1377,15 @@ const listCustomerComments = async (req, res) => {
   try {
     const customerId = parseInt(req.params.customerId, 10);
     if (isNaN(customerId)) return fail(res, 'Invalid customer ID');
+    // Field technicians may only read customers they are assigned to —
+    // otherwise any viewer could pull arbitrary customers' full history.
+    if (isFieldTechnician(req.user)) {
+      const own = await pool.query(
+        'SELECT 1 FROM support_tickets WHERE customer_id=$1 AND assigned_to=$2 LIMIT 1',
+        [customerId, req.user.id]
+      );
+      if (!own.rowCount) return fail(res, 'Access denied: customer is not assigned to you', 403);
+    }
     const rows = await pool.query(
       `SELECT c.*, t.ticket_no, t.status, t.subject, u.full_name AS created_by_name
        FROM support_ticket_comments c
