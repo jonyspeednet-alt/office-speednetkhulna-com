@@ -147,6 +147,7 @@ const login = async (req, res) => {
         emp_id: user.employee_id,
         full_name: user.full_name,
         token_version: user.token_version || 0,
+        session_start: Date.now(),
       },
       authSecret,
       { expiresIn: TOKEN_EXPIRY },
@@ -316,6 +317,21 @@ const refreshToken = async (req, res) => {
     }
 
     const effectiveRole = req.user.role || req.user.role_name || "Staff";
+    // Absolute session cap: refresh carries the ORIGINAL login time forward.
+    // Stolen tokens die at 30d no matter how often they are refreshed.
+    const MAX_SESSION_MS = 30 * 24 * 60 * 60 * 1000;
+    let sessionStart = 0;
+    try {
+      const raw = (req.headers.authorization || "").startsWith("Bearer ")
+        ? req.headers.authorization.split(" ")[1]
+        : req.cookies?.token;
+      const decodedRaw = raw ? jwt.decode(raw) : null;
+      sessionStart = Number(decodedRaw?.session_start || 0);
+    } catch (_) {}
+    if (!sessionStart) sessionStart = Date.now(); // legacy pre-cap token: grandfather once
+    if (Date.now() - sessionStart > MAX_SESSION_MS) {
+      return res.status(401).json({ message: "Session expired. Please login again." });
+    }
     const token = jwt.sign(
       {
         id: userId,
@@ -323,6 +339,7 @@ const refreshToken = async (req, res) => {
         emp_id: req.user.employee_id,
         full_name: req.user.full_name,
         token_version: freshVersion,
+        session_start: sessionStart,
       },
       authSecret,
       { expiresIn: "7d" },

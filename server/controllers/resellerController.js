@@ -54,7 +54,7 @@ const runFinalize = async (req, res) => {
         }
     } catch (error) {
         console.error("runFinalize POST handler:", error);
-        res.status(500).json({ message: error.message });
+        res.status(500).json({ message: 'Server Error. Please try again later.' });
     }
 };
 
@@ -92,7 +92,7 @@ const generateMonthlyBills = async (req, res) => {
                 results.push({ resellerId: r.id, success: true, message: result.message });
             } catch (error) {
                 await client.query('ROLLBACK');
-                results.push({ resellerId: r.id, success: false, message: error.message });
+                results.push({ resellerId: r.id, success: false, message: 'Failed' });
             } finally {
                 client.release();
             }
@@ -108,7 +108,7 @@ const generateMonthlyBills = async (req, res) => {
         });
     } catch (error) {
         console.error('generateMonthlyBills error:', error);
-        res.status(500).json({ message: error.message });
+        res.status(500).json({ message: 'Server Error. Please try again later.' });
     }
 };
 

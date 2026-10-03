@@ -30,7 +30,7 @@ const createReseller = async (req, res) => {
             throw error;
         }
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        res.status(500).json({ message: 'Server Error. Please try again later.' });
     }
 };
 
@@ -39,7 +39,7 @@ const getResellers = async (req, res) => {
         const result = await pool.query("SELECT * FROM resellers ORDER BY name");
         res.json(result.rows);
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        res.status(500).json({ message: 'Server Error. Please try again later.' });
     }
 };
 
@@ -52,7 +52,7 @@ const getResellerById = async (req, res) => {
         }
         res.json(result.rows[0]);
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        res.status(500).json({ message: 'Server Error. Please try again later.' });
     }
 };
 
@@ -92,7 +92,7 @@ const updateReseller = async (req, res) => {
             client.release();
         }
     } catch (error) {
-        res.status(500).json({ message: error.message });
+        res.status(500).json({ message: 'Server Error. Please try again later.' });
     }
 };
 

@@ -418,4 +418,5 @@ module.exports = {
   getFinancialAuditTrail,
   verifyAuditIntegrity,
   exportFinancialAuditTrail,
+  sanitizeValue,
 };
