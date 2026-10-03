@@ -68,7 +68,7 @@ const changePassword = async (req, res) => {
     }
 
     const hash = await bcrypt.hash(next, 10);
-    await pool.query(`UPDATE resellers SET password = $1, must_change_password = FALSE WHERE id = $2`, [
+    await pool.query(`UPDATE resellers SET password = $1, must_change_password = FALSE, token_version = COALESCE(token_version, 0) + 1 WHERE id = $2`, [
       hash,
       resellerId,
     ]);

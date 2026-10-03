@@ -87,6 +87,13 @@ initSupportTables();
   } catch (err) {
     console.warn('[DB] must_change_password migration skipped:', err.message);
   }
+  // Partner session invalidation counter (mirrors users.token_version)
+  try {
+    await db.query("ALTER TABLE resellers ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0");
+    console.log('[DB] resellers.token_version verified');
+  } catch (err) {
+    console.warn('[DB] resellers.token_version migration skipped:', err.message);
+  }
 })();
 
 // Start cron jobs — only on the primary instance (PORT 5000 local dev / 5002 prod office-api-a).
@@ -123,7 +130,7 @@ app.use('/api', apiRoutes);
 
 // ── Health Checks ──────────────────────────────────────────
 app.get('/api/health/live', (req, res) => {
-    res.json({ status: 'OK', check: 'live', pid: process.pid, port: PORT, timestamp: new Date().toISOString() });
+    res.json({ status: 'OK', check: 'live', timestamp: new Date().toISOString() });
 });
 
 // /ready does a live DB probe per request with no auth — cap it so one host
@@ -148,7 +155,7 @@ app.get('/api/health/ready', readyProbeLimiter, async (req, res) => {
     }
     const elapsed = Date.now() - lastReadySuccessAt;
     if (elapsed <= readyGracePeriodMs) {
-        return res.json({ status: 'DEGRADED', check: 'ready', pid: process.pid, port: PORT, message: 'Database probe failed, serving within readiness grace window', grace_remaining_ms: Math.max(0, readyGracePeriodMs - elapsed), error: probe.error?.message || 'Database probe failed', code: probe.error?.code || null, timestamp: new Date().toISOString() });
+        return res.json({ status: 'DEGRADED', check: 'ready', message: 'Database probe failed, serving within readiness grace window', grace_remaining_ms: Math.max(0, readyGracePeriodMs - elapsed), timestamp: new Date().toISOString() });
     }
     return res.status(503).json({ status: 'Error', check: 'ready', message: 'Database is not reachable', timestamp: new Date().toISOString() });
 });
@@ -276,7 +283,11 @@ process.on('unhandledRejection', (reason) => {
 });
 
 // ── Start Server ───────────────────────────────────────────
-const server = app.listen(PORT, '0.0.0.0', () => {
+// Bind loopback by default — nginx proxies via 127.0.0.1 on the same host.
+// Direct-to-5002/5003 bypasses all nginx layers, so never expose 0.0.0.0
+// unless behind a firewall. Override with BIND_HOST if needed.
+const BIND_HOST = process.env.BIND_HOST || '127.0.0.1';
+const server = app.listen(PORT, BIND_HOST, () => {
     console.log(`\n✅ Express API Server running on http://localhost:${PORT}`);
     console.log(`📊 Health Check: http://localhost:${PORT}/api/health`);
     console.log(`⚛️  React Frontend: http://localhost:5173\n`);

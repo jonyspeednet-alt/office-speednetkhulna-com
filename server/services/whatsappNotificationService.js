@@ -148,11 +148,22 @@ const readFileAsDataUri = (filePath) => {
   }
 };
 
+const SEAL_DIR = path.resolve(__dirname, '../../uploads/seals');
+const SEAL_RE = /^[\w-]+\.(png|jpe?g|webp)$/i;
+const safeSealAbsPath = (stored) => {
+  const base = path.basename(String(stored || ''));
+  if (!SEAL_RE.test(base)) return null;
+  const resolved = path.resolve(SEAL_DIR, base);
+  if (resolved !== SEAL_DIR && !resolved.startsWith(SEAL_DIR + path.sep)) return null;
+  return resolved;
+};
+
 const enrichPayloadForWorker = (payload) => {
   const info = payload?.info || {};
+  const sealAbs = info?.digital_seal ? safeSealAbsPath(info.digital_seal) : null;
   const assets = {
     logoDataUri: readFileAsDataUri(path.resolve(__dirname, '../../client/public/logo-b.png')),
-    sealDataUri: info?.digital_seal ? readFileAsDataUri(path.resolve(__dirname, '../../uploads/seals', info.digital_seal)) : ''
+    sealDataUri: sealAbs ? readFileAsDataUri(sealAbs) : ''
   };
   return {
     ...payload,

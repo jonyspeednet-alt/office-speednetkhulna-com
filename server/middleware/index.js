@@ -35,23 +35,14 @@ function applyMiddleware(app) {
     // CORS
     app.use(corsMiddleware);
 
-    // Method override: respect X-HTTP-Method-Override header
-    // ONLY allow from trusted internal paths (Apache proxy.php use case)
-    app.use((req, res, next) => {
-        const override = req.headers['x-http-method-override'];
-        if (override && typeof override === 'string' && ['PUT', 'PATCH', 'DELETE'].includes(override.toUpperCase())) {
-            // Only allow override for API routes (from Apache proxy)
-            if (req.path.startsWith('/api/')) {
-                req.method = override.toUpperCase();
-            }
-        }
-        next();
-    });
+    // Method override removed (2026-10-03): verb-confusion vector.
+    // Apache proxy.php already forwards the real method via CURLOPT_CUSTOMREQUEST.
+    // If a legacy client needs it, re-enable behind shared-secret check.
 
-    // Cookie & body parsing
+    // Cookie & body parsing (2mb cap: imports use multipart, JSON never legitimately larger)
     app.use(cookieParser());
-    app.use(bodyParser.urlencoded({ extended: true, limit: '20mb' }));
-    app.use(bodyParser.json({ limit: '20mb' }));
+    app.use(bodyParser.urlencoded({ extended: true, limit: '2mb' }));
+    app.use(bodyParser.json({ limit: '2mb' }));
 
     // Static uploads (S12): never let an uploaded file execute as same-origin
     // script — nosniff always, attachment for non-image content.

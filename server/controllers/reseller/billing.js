@@ -129,7 +129,9 @@ const addDiscount = async (req, res) => {
 const getBillingLogs = async (req, res) => {
     try {
         const resellerId = req.params.resellerId || req.query.reseller_id;
-        const { start, end, limit = 50, offset = 0 } = req.query;
+        const { start, end } = req.query;
+        const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 50));
+        const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
         const params = [];
         let where = "";
         if (resellerId) {
@@ -150,13 +152,13 @@ const getBillingLogs = async (req, res) => {
           LEFT JOIN resellers r ON r.id = bl.reseller_id
           ${where}
           ORDER BY bl.effective_date DESC, bl.created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
-        params.push(parseInt(limit, 10), parseInt(offset, 10));
+        params.push(limit, offset);
 
         const result = await pool.query(query, params);
         res.json(result.rows);
     } catch (error) {
         console.error('Error fetching billing logs:', error);
-        res.status(500).json({ message: error.message || 'Internal Server Error' });
+        res.status(500).json({ message: 'Failed to fetch billing logs' });
     }
 };
 
@@ -325,7 +327,9 @@ const finalizeResellerBill = async (client, { resellerId, monthYm, adjustment, a
  */
 const getFinancialAuditLogs = async (req, res) => {
     try {
-        const { reseller_id, action_type, start, end, page = 1, limit = 50 } = req.query;
+        const { reseller_id, action_type, start, end } = req.query;
+        const page = Math.min(1000, Math.max(1, parseInt(req.query.page, 10) || 1));
+        const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 50));
         const params = [];
         const conditions = [];
 
@@ -347,14 +351,16 @@ const getFinancialAuditLogs = async (req, res) => {
         }
 
         const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-        const offset = (Math.max(1, parseInt(page, 10)) - 1) * parseInt(limit, 10);
+        const safePage = Number.isFinite(page) ? page : 1;
+        const safeLimit = Number.isFinite(limit) ? limit : 50;
+        const offset = (safePage - 1) * safeLimit;
 
         const countResult = await pool.query(
             `SELECT COUNT(*)::int AS total FROM reseller_financial_audit_logs ${where}`,
             params
         );
 
-        params.push(parseInt(limit, 10));
+        params.push(safeLimit);
         params.push(offset);
         const dataResult = await pool.query(
             `SELECT * FROM reseller_financial_audit_logs ${where}
@@ -365,13 +371,13 @@ const getFinancialAuditLogs = async (req, res) => {
 
         res.json({
             total: countResult.rows[0].total,
-            page: parseInt(page, 10),
-            limit: parseInt(limit, 10),
+            page: safePage,
+            limit: safeLimit,
             rows: dataResult.rows,
         });
     } catch (error) {
         console.error('Error fetching financial audit logs:', error);
-        res.status(500).json({ message: error.message || 'Internal Server Error' });
+        res.status(500).json({ message: 'Failed to fetch audit logs' });
     }
 };
 

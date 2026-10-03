@@ -36,8 +36,22 @@ const getUserProfile = async (req, res) => {
     const currentUserId = req.user.id;
     const isOwnProfile = targetUserId === currentUserId;
 
-    // 1. Fetch User Details
-    const userQuery = 'SELECT * FROM users WHERE id = $1';
+    // IDOR guard: others' profiles need explicit permission
+    if (!isOwnProfile) {
+      const canViewOthers = resolvePermission(req.user, 'users.manage')
+        || resolvePermission(req.user, 'users.edit.any')
+        || resolvePermission(req.user, 'p_employees')
+        || resolvePermission(req.user, 'employees.view');
+      if (!canViewOthers) {
+        return res.status(403).json({ message: 'Not allowed to view this profile' });
+      }
+    }
+
+    // 1. Fetch User Details (explicit allowlist — never SELECT *)
+    const userQuery = `SELECT id, employee_id, full_name, father_name, email, phone,
+      designation, department, role, role_id, status, joining_date, weekly_off,
+      reporting_manager, nid_number, nid_pic, present_address, permanent_address,
+      profile_pic, created_at FROM users WHERE id = $1`;
     const userResult = await pool.query(userQuery, [targetUserId]);
 
     if (userResult.rows.length === 0) {

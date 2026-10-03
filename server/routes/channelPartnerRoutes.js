@@ -8,6 +8,7 @@ const {
 } = require("../middleware/checkPermission");
 const { upload } = require("../middleware/uploadMiddleware");
 const { checkReconciliationLock } = require("../middleware/reconciliationLock");
+const { checkCommissionMonthLock } = require("../middleware/reconciliationLock");
 const pool = require("../utilities/db");
 
 const router = express.Router();
@@ -152,21 +153,25 @@ router.get(
 );
 router.post(
   "/:resellerId/commission-generate",
+  checkCommissionMonthLock,
   canFinancials,
   controller.generateCommission,
 );
 router.patch(
   "/:resellerId/commission/:logId/adjust",
+  checkCommissionMonthLock,
   canFinancials,
   controller.adjustCommission,
 );
 router.patch(
   "/:resellerId/commission/:logId/finalize",
+  checkCommissionMonthLock,
   canFinancials,
   controller.finalizeCommission,
 );
 router.patch(
   "/:resellerId/commission/:logId/unfinalize",
+  checkCommissionMonthLock,
   canFinancials,
   controller.unfinalizeCommission,
 );

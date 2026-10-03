@@ -423,7 +423,7 @@ const sendInvoiceEmailByReseller = async (req, res) => {
         await transport.sendMail({
             from: fromAddress,
             to: toEmail,
-            subject: `Invoice ${monthParam} - ${resellerName}`,
+            subject: `Invoice ${monthParam} - ${String(resellerName).replace(/[\r\n]+/g, ' ').slice(0, 80)}`,
             html,
             attachments: snapshot ? [{ filename: attachmentName, content: snapshot.buffer, contentType: snapshot.mime }] : [],
         });
@@ -498,7 +498,7 @@ const sendInvoiceEmailByBillId = async (req, res) => {
         await transport.sendMail({
             from: fromAddress,
             to: toEmail,
-            subject: `Final Invoice ${monthYm} - ${resellerName}`,
+            subject: `Final Invoice ${monthYm} - ${String(resellerName).replace(/[\r\n]+/g, ' ').slice(0, 80)}`,
             html,
             attachments: snapshot ? [{ filename: attachmentName, content: snapshot.buffer, contentType: snapshot.mime }] : [],
         });

@@ -730,6 +730,25 @@ const generateCommissionInternal = async (resellerId, month) => {
   );
   if (!resellerResult.rows.length) return null;
 
+  // Lock guard: never generate/regenerate into an approved reconciliation month
+  try {
+    const m = String(month || '').slice(0, 7);
+    if (/^\d{4}-\d{2}$/.test(m)) {
+      const lk = await pool.query(
+        `SELECT 1 FROM billing_reconciliation_logs WHERE reseller_id=$1 AND reconciliation_month=($2||'-01')::date AND reconciliation_status='approved' LIMIT 1`,
+        [resellerId, m]
+      );
+      if (lk.rows.length) {
+        const err = new Error('Month is locked by approved reconciliation');
+        err.code = 'MONTH_LOCKED';
+        throw err;
+      }
+    }
+  } catch (e) {
+    if (e.code === 'MONTH_LOCKED') throw e;
+    // fail-open on lookup error here — route middleware already fail-closed
+  }
+
   // B5: never rewrite a non-draft commission log. This function is called from
   // payment/init/import paths — a late edit must not silently change a
   // finalized month's net_commission / total_payable / closing_balance.
@@ -877,6 +896,7 @@ const generateCommission = async (req, res) => {
     if (!result) return res.status(404).json({ message: "Reseller not found" });
     res.json(result);
   } catch (error) {
+    if (error.code === 'MONTH_LOCKED') return res.status(403).json({ message: "Month is locked by approved reconciliation" });
     console.error("channelPartner.generateCommission:", error);
     res.status(500).json({ message: "Failed to generate commission" });
   }
