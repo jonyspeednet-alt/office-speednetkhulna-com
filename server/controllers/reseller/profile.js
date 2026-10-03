@@ -551,7 +551,7 @@ const createReseller = async (req, res) => {
     console.error("createReseller:", error);
     res
       .status(500)
-      .json({ message: "Failed to create reseller", detail: error.message, stack: process.env.NODE_ENV === 'development' ? error.stack : undefined });
+      .json({ message: "Failed to create reseller" });
   } finally {
     client.release();
   }
