@@ -85,6 +85,12 @@ export default function App() {
       if (msg.startsWith('UPDATE_REQUIRED:')) {
         const serverMsg = msg.slice('UPDATE_REQUIRED:'.length).trim();
         Alert.alert('New version available — please install the latest APK', serverMsg || 'Please update your app.');
+      } else if (msg.startsWith('SESSION_EXPIRED:')) {
+        // Token dead (expired/deactivated) — drop to login, never strand on list.
+        try { await clearSession(); } catch {}
+        setUserState(null); setTickets([]); setDetail(null);
+        setScreen('login');
+        Alert.alert('Session expired', 'Please login again.');
       } else {
         Alert.alert('Error', msg);
       }
@@ -92,8 +98,18 @@ export default function App() {
   };
 
   const saveServer = async () => {
-    if (!baseUrl.trim()) return Alert.alert('Error', 'Enter server URL');
-    await setBaseUrl(baseUrl.trim());
+    const url = baseUrl.trim().replace(/\/+$/, '');
+    if (!url) return Alert.alert('Error', 'Enter server URL');
+    // Plain HTTP leaks login + Bearer token on the network — require HTTPS
+    // except loopback/LAN dev addresses (still warned).
+    const isHttps = /^https:\/\//i.test(url);
+    const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(url);
+    if (!/^https?:\/\//i.test(url)) return Alert.alert('Error', 'URL must start with https:// (or http:// for local testing only)');
+    if (!isHttps && !isLocal) return Alert.alert('Error', 'Only HTTPS URLs are allowed outside your local network.');
+    if (!isHttps) {
+      Alert.alert('Warning: insecure connection', 'This test server uses plain HTTP — logins can be overheard on WiFi. Never use it for real work.');
+    }
+    await setBaseUrl(url);
     setScreen('login');
   };
 
@@ -176,10 +192,26 @@ export default function App() {
     openTicket(detail.ticket.id);
   });
 
+  const checkPhotoAsset = (asset) => {
+    // Client-side pre-check (server still enforces 5MB + image allowlist).
+    if (asset?.fileSize && asset.fileSize > 10 * 1024 * 1024) {
+      Alert.alert('Too large', 'Photo must be 10 MB or smaller.');
+      return null;
+    }
+    const name = String(asset?.fileName || asset?.uri || '').toLowerCase();
+    const okExt = /\.(jpe?g|png|webp|gif|heic|heif)$/.test(name);
+    if (!okExt) {
+      Alert.alert('Invalid file', 'Please choose a photo (JPG/PNG/WebP).');
+      return null;
+    }
+    return asset;
+  };
+
   const attachPhoto = () => withLoading(async () => {
     const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, quality: 0.7 });
     if (picked.canceled) return;
-    const asset = picked.assets[0];
+    const asset = checkPhotoAsset(picked.assets[0]);
+    if (!asset) return;
     await api.uploadPhoto(detail.ticket.id, asset.uri, asset.fileName);
     Alert.alert('Done', 'Photo attached');
     openTicket(detail.ticket.id);
@@ -190,7 +222,8 @@ export default function App() {
     if (!perm.granted) return Alert.alert('Error', 'Camera permission needed');
     const shot = await ImagePicker.launchCameraAsync({ quality: 0.7 });
     if (shot.canceled) return;
-    const asset = shot.assets[0];
+    const asset = checkPhotoAsset(shot.assets[0]);
+    if (!asset) return;
     await api.uploadPhoto(detail.ticket.id, asset.uri, asset.fileName);
     Alert.alert('Done', 'Photo attached');
     openTicket(detail.ticket.id);

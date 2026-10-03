@@ -198,7 +198,14 @@ const submitLeave = async (req, res) => {
   } catch (error) {
     await client.query('ROLLBACK');
     console.error('Leave Submission Error:', error);
-    res.status(400).json({ success: false, message: error.message || 'Internal Server Error' });
+    // Deliberate validation messages are user-facing (safe prefixes only);
+    // anything else (e.g. pool errors) stays generic.
+    const msg = String(error.message || "");
+    const knownValidation = /^(Line \d+:|Festival quota|Holiday yearly quota)/.test(msg);
+    res.status(knownValidation ? 400 : 500).json({
+      success: false,
+      message: knownValidation ? msg : "Leave request failed. Please try again.",
+    });
   } finally {
     client.release();
   }

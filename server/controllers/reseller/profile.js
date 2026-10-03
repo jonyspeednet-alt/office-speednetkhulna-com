@@ -190,11 +190,28 @@ const createReseller = async (req, res) => {
     const generatedUserId = `${baseUserId || "reseller"}_${Math.floor(1000 + Math.random() * 9000)}`;
     const finalUserId = manualUserId || generatedUserId;
     const companyName = String(company_name || resellerName).trim();
-    const rawResellerPassword =
-      String(
-        req.body?.password || contact_no || phone || finalUserId,
-      ).trim();
-    if (!rawResellerPassword) return res.status(400).json({ message: 'Password is required' });
+    // Guessable-identifier passwords are the cheapest takeover: never accept
+    // phone/contact/user_id as password; generate a random one when omitted.
+    const crypto = require("crypto");
+    const suppliedPw = String(req.body?.password || "").trim();
+    const guessableIds = [
+      String(contact_no || "").trim(),
+      String(phone || "").trim(),
+      String(finalUserId || "").trim(),
+    ].filter(Boolean);
+    let rawResellerPassword = null;
+    let generatedTempPassword = null;
+    let mustChangePassword = false;
+    if (suppliedPw) {
+      if (suppliedPw.length < 8 || guessableIds.includes(suppliedPw)) {
+        return res.status(400).json({ message: "Password must be at least 8 characters and not the phone number or user ID" });
+      }
+      rawResellerPassword = suppliedPw;
+    } else {
+      rawResellerPassword = crypto.randomBytes(9).toString("base64url"); // 12 chars
+      generatedTempPassword = rawResellerPassword;
+      mustChangePassword = true;
+    }
     const resellerPassword = await bcrypt.hash(rawResellerPassword, 10);
     const normalizedPartnerType =
       normalizePartnerType(partner_type) || "distribution_partner";
@@ -377,6 +394,18 @@ const createReseller = async (req, res) => {
 
     const newResellerId = ins.rows[0].id;
 
+    // Random-generated password → reseller must change it on first login.
+    if (mustChangePassword) {
+      try {
+        await client.query(
+          "UPDATE resellers SET must_change_password = TRUE WHERE id = $1",
+          [newResellerId],
+        );
+      } catch (err) {
+        console.warn("createReseller: must_change_password flag failed:", err.message);
+      }
+    }
+
     const channelUserCount = Math.max(
       0,
       parseInt(channel_user_count || 0, 10) || 0,
@@ -545,7 +574,11 @@ const createReseller = async (req, res) => {
     }
 
     await client.query("COMMIT");
-    res.status(201).json({ id: newResellerId });
+    res.status(201).json({
+      id: newResellerId,
+      // Shown ONCE to the creating admin (sealed-slip handoff). Never stored/logged.
+      ...(generatedTempPassword ? { tempPassword: generatedTempPassword } : {}),
+    });
   } catch (error) {
     await client.query("ROLLBACK");
     console.error("createReseller:", error);

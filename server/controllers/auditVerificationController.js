@@ -39,7 +39,6 @@ const verifyReconciliationSnapshot = async (req, res) => {
         res.status(500).json({
             success: false,
             error: 'Failed to verify reconciliation snapshot',
-            message: error.message
         });
     }
 };
@@ -81,7 +80,6 @@ const checkAuditLogCompleteness = async (req, res) => {
         res.status(500).json({
             success: false,
             error: 'Failed to check audit log completeness',
-            message: error.message
         });
     }
 };
@@ -127,7 +125,6 @@ const runIntegrityCheck = async (req, res) => {
         res.status(500).json({
             success: false,
             error: 'Failed to run integrity check',
-            message: error.message
         });
     }
 };

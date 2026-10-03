@@ -97,7 +97,21 @@ const createResellerForOnboarding = async (client, formData, onboardingRow) => {
   const nttnCap = parseNum(formData.distNttnCapacity || formData.distTotalCapacity || formData.distNttn);
   const nttnLink = String(formData.distNttnLinkId || formData.distNttnProvider || '').trim() || null;
   const nttnType = String(formData.distNttnType || '').trim() || null;
-  const passwordRaw = String(formData.contactNumber || contactNo || finalUserId).trim();
+  // Never default to the phone number: random password + forced change on first login.
+  const crypto = require("crypto");
+  const suppliedOnboardPw = String(formData.password || "").trim();
+  const onboardIds = [String(formData.contactNumber || "").trim(), String(contactNo || "").trim(), String(finalUserId || "").trim()].filter(Boolean);
+  let passwordRaw = null;
+  let onboardMustChange = true;
+  if (suppliedOnboardPw) {
+    if (suppliedOnboardPw.length < 8 || onboardIds.includes(suppliedOnboardPw)) {
+      return res.status(400).json({ message: "Password must be at least 8 characters and not the phone number or user ID" });
+    }
+    passwordRaw = suppliedOnboardPw;
+    onboardMustChange = false;
+  } else {
+    passwordRaw = crypto.randomBytes(9).toString("base64url");
+  }
   const hashed = await bcrypt.hash(passwordRaw, 10);
   // Create with status='inactive' (pending approval) — will become 'active' on Management Approval
   let newResellerId = null;
@@ -154,7 +168,15 @@ const createResellerForOnboarding = async (client, formData, onboardingRow) => {
   if (!owners.length || !owners.some(o=> (o.name||'').trim())) {
     try { await client.query(`INSERT INTO reseller_partners (reseller_id, partner_name, contact_no, sort_order) VALUES ($1,$2,$3,0)`, [newResellerId, resellerName, contactNo]); } catch(e){}
   }
-  return { id: newResellerId, code: finalUserId };
+  if (onboardMustChange && newResellerId) {
+    try { await client.query(`UPDATE resellers SET must_change_password = TRUE WHERE id = $1`, [newResellerId]); } catch (e) {}
+  }
+  return {
+    id: newResellerId,
+    code: finalUserId,
+    // Shown ONCE to the creating admin (sealed-slip handoff). Never stored/logged.
+    ...(onboardMustChange ? { tempPassword: passwordRaw } : {}),
+  };
 };
 
 const parseDateDDMMYYYY = (str) => {
@@ -398,7 +420,7 @@ const createOnboarding = async (req, res) => {
     // Fetch approvals for response
     const approvRows = await pool.query('SELECT * FROM partner_onboarding_approvals WHERE onboarding_id=$1 ORDER BY id ASC', [row.id]);
     const respRow = autoReseller ? { ...row, reseller_id: autoReseller.id, reseller_code: autoReseller.code } : row;
-    res.status(201).json({ ...respRow, approvals: approvRows.rows, reseller_created: !!autoReseller, reseller_id: autoReseller?.id || row.reseller_id, reseller_code: autoReseller?.code || row.reseller_code });
+    res.status(201).json({ ...respRow, approvals: approvRows.rows, reseller_created: !!autoReseller, reseller_id: autoReseller?.id || row.reseller_id, reseller_code: autoReseller?.code || row.reseller_code, ...(autoReseller?.tempPassword ? { tempPassword: autoReseller.tempPassword } : {}) });
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('[partnerOnboarding] create error:', err.message);
@@ -571,9 +593,11 @@ const updateOnboarding = async (req, res) => {
     }
     // S1: if was draft with no reseller and now submitted/approved via update, auto-create reseller
     const desiredStatusForAuto = effectiveStatus;
+    let updateTempPassword = null;
     if (!row.reseller_id && ['submitted','verified','approved'].includes(desiredStatusForAuto)) {
       try {
         const auto = await createResellerForOnboarding(client, mergedForm, { ...row, ...updated.rows[0] });
+        if (auto.tempPassword) updateTempPassword = auto.tempPassword;
         await client.query('UPDATE partner_onboardings SET reseller_id=$1, reseller_code=$2, status=$3 WHERE id=$4', [auto.id, auto.code, desiredStatusForAuto, parseInt(id,10)]);
         updated.rows[0].reseller_id = auto.id;
         updated.rows[0].reseller_code = auto.code;
@@ -621,12 +645,12 @@ const updateOnboarding = async (req, res) => {
       } catch (e) { console.warn('[sync reseller] warn', e.message); }
     }
     const approvals = await pool.query('SELECT * FROM partner_onboarding_approvals WHERE onboarding_id=$1 ORDER BY id ASC', [parseInt(id,10)]);
-    res.json({ ...updated.rows[0], approvals: approvals.rows });
+    res.json({ ...updated.rows[0], approvals: approvals.rows, ...(updateTempPassword ? { tempPassword: updateTempPassword } : {}) });
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('[partnerOnboarding] update error:', err.message);
     if (req.file) try { fs.unlinkSync(req.file.path); } catch(e){}
-    res.status(500).json({ message: 'Failed to update onboarding', detail: err.message });
+    res.status(500).json({ message: 'Failed to update onboarding' });
   } finally { client.release(); }
 };
 
@@ -752,11 +776,17 @@ const convertToReseller = async (req, res) => {
     await client.query(`UPDATE partner_onboardings SET reseller_id=$1, reseller_code=$2, status='converted', updated_at=NOW() WHERE id=$3`, [newResellerId, finalUserId, parseInt(id,10)]);
 
     await client.query('COMMIT');
-    res.json({ success: true, reseller_id: newResellerId, reseller_code: finalUserId });
+    res.json({
+      success: true,
+      reseller_id: newResellerId,
+      reseller_code: finalUserId,
+      // Shown ONCE to the creating admin (sealed-slip handoff). Never stored/logged.
+      ...(newReseller.tempPassword ? { tempPassword: newReseller.tempPassword } : {}),
+    });
   } catch (err) {
     await client.query('ROLLBACK');
     console.error('[partnerOnboarding] convert error:', err.message);
-    res.status(500).json({ message: 'Failed to convert to reseller', detail: err.message });
+    res.status(500).json({ message: 'Failed to convert to reseller' });
   } finally { client.release(); }
 };
 

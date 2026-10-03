@@ -25,6 +25,15 @@ function Protected({ children }) {
   return children;
 }
 
+// First-login forced password change: resellers with a generated or legacy
+// guessable password must visit Settings before anything else.
+function MustChangePassword({ children }) {
+  const { reseller, loading } = useAuth();
+  if (loading) return <Loader />;
+  if (reseller?.must_change_password) return <Navigate to="/settings" replace />;
+  return children;
+}
+
 function DistributionOnly({ children }) {
   const { reseller } = useAuth();
   if (['channel_partner', 'mac_partner'].includes(normalizePartnerType(reseller?.partner_type))) {
@@ -58,11 +67,11 @@ export default function App() {
           </Protected>
         }
       >
-        <Route path="/" element={<Dashboard />} />
-        <Route path="/request/new" element={<DistributionOnly><RequestNew /></DistributionOnly>} />
-        <Route path="/request/edit/:id" element={<DistributionOnly><RequestEdit /></DistributionOnly>} />
-        <Route path="/history" element={<DistributionOnly><History /></DistributionOnly>} />
-        <Route path="/payments" element={<PaymentHistory />} />
+        <Route path="/" element={<MustChangePassword><Dashboard /></MustChangePassword>} />
+        <Route path="/request/new" element={<MustChangePassword><DistributionOnly><RequestNew /></DistributionOnly></MustChangePassword>} />
+        <Route path="/request/edit/:id" element={<MustChangePassword><DistributionOnly><RequestEdit /></DistributionOnly></MustChangePassword>} />
+        <Route path="/history" element={<MustChangePassword><DistributionOnly><History /></DistributionOnly></MustChangePassword>} />
+        <Route path="/payments" element={<MustChangePassword><PaymentHistory /></MustChangePassword>} />
         <Route path="/settings" element={<Settings />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

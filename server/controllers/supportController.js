@@ -55,8 +55,9 @@ const peekSmsQuota = async (userId) => {
     }
     return { allowed: true };
   } catch (e) {
-    console.error('[SMS quota] peek failed (fail-open):', e.message);
-    return { allowed: true };
+    console.error('[SMS quota] peek failed (fail-closed):', e.message);
+    // Fail closed: without the DB we cannot enforce the cost cap, so deny.
+    return { allowed: false, message: 'SMS service temporarily unavailable. Please try again later.' };
   }
 };
 const consumeSmsQuota = async (userId) => {

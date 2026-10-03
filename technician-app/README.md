@@ -32,7 +32,9 @@ npx expo start
 ```
 
 Scan the QR with Expo Go (login works; push needs a dev build, see below).
-First screen asks for the office server URL, e.g. `http://192.168.x.x:5000`.
+First screen asks for the office server URL — use `https://` (production).
+Plain `http://` is accepted only for loopback/LAN test addresses and shows a
+warning; never use HTTP for real work (logins can be overheard on WiFi).
 
 ## APK build (no Play Store — direct install)
 
