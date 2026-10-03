@@ -84,6 +84,7 @@ router.post(
   "/:resellerId/import-user-list",
   canFinancials,
   upload.single("file"),
+  checkReconciliationLock,
   controller.importChannelData,
 );
 
@@ -96,9 +97,9 @@ router.get(
   canFinancials,
   maximSync.syncStatus,
 );
-router.get("/:resellerId/maxim-prefill", canFinancials, maximSync.prefill);
-router.get("/:resellerId/maxim-health", canFinancials, maximSync.health);
-router.put("/:resellerId/maxim-suffix", canFinancials, maximSync.setSuffix);
+router.get("/:resellerId/maxim-prefill", reconHeavyLimiter, canFinancials, maximSync.prefill);
+router.get("/:resellerId/maxim-health", reconHeavyLimiter, canFinancials, maximSync.health);
+router.put("/:resellerId/maxim-suffix", reconHeavyLimiter, canFinancials, maximSync.setSuffix);
 
 // User-product usage bulk import (user-wise, per month)
 router.post(
@@ -113,6 +114,7 @@ router.post(
   "/:resellerId/import-partner-advances",
   canFinancials,
   upload.single("file"),
+  checkReconciliationLock,
   controller.importPartnerAdvances,
 );
 
@@ -124,6 +126,7 @@ router.get(
 );
 router.post(
   "/:resellerId/user-payments/init",
+  checkReconciliationLock,
   canFinancials,
   controller.initMonthlyPayments,
 );
@@ -150,6 +153,7 @@ router.post(
 // Commission
 router.get(
   "/:resellerId/commission-summary",
+  reconHeavyLimiter,
   canFinancials,
   controller.getCommissionSummary,
 );
@@ -197,7 +201,7 @@ router.get(
 );
 
 // Statement
-router.get("/:resellerId/statement", canFinancials, controller.getStatement);
+router.get("/:resellerId/statement", reconHeavyLimiter, canFinancials, controller.getStatement);
 
 // ============================================================================
 // Phase 1: Billing Standardization - Partner Advances & Reconciliation
@@ -637,6 +641,7 @@ router.post(
 
 router.get(
   "/:resellerId/reconciliation/:reconciliationId/report",
+  reconHeavyLimiter,
   canFinancials,
   controller.downloadReconciliationReport,
 );

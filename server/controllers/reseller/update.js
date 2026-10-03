@@ -230,6 +230,7 @@ const updateReseller = async (req, res) => {
           real_ip_count = COALESCE($29, real_ip_count),
           real_ip_price = COALESCE($30, real_ip_price),
           password = COALESCE($31, password),
+          token_version = CASE WHEN $31 IS NOT NULL THEN COALESCE(token_version, 0) + 1 ELSE token_version END,
           joining_date = COALESCE($32::date, joining_date),
           last_activity_date = NOW()
         WHERE id = $33
@@ -277,6 +278,7 @@ const updateReseller = async (req, res) => {
           real_ip_count = COALESCE($29, real_ip_count),
           real_ip_price = COALESCE($30, real_ip_price),
           password = COALESCE($31, password),
+          token_version = CASE WHEN $31 IS NOT NULL THEN COALESCE(token_version, 0) + 1 ELSE token_version END,
           last_activity_date = NOW()
         WHERE id = $32
         RETURNING id,

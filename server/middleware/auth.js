@@ -277,6 +277,12 @@ const authMiddleware = async (req, res, next) => {
           algorithms: ["HS256"],
           ignoreExpiration: true,
         });
+        // Bound the loose path: tokens dead for >24h cannot kill sessions.
+        // (Unbounded ignoreExpiration turns any ancient log/backup token into
+        // a session-DoS oracle via the version bump in logout.)
+        if (late?.exp && Date.now() / 1000 - Number(late.exp) > 24 * 60 * 60) {
+          throw new Error("Token too old for loose logout");
+        }
         if (late?.id) {
           req.user = { id: late.id, _expired_session: true };
           return next();
@@ -316,7 +322,19 @@ const authMiddleware = async (req, res, next) => {
         return true;
       };
       const cachedUser = decoded?.id ? getCachedAuthUser(decoded.id) : null;
+      // Mirror the hot-path guards: stale cache must not resurrect revoked
+      // perms, deactivated accounts, or bumped versions — even in degraded mode.
       if (cachedUser) {
+        const cacheOk =
+          String(cachedUser.status || "").trim().toLowerCase() === "active" &&
+          cachedUser.token_version !== undefined &&
+          decoded.token_version !== undefined &&
+          cachedUser.token_version === decoded.token_version;
+        if (!cacheOk) {
+          return res
+            .status(503)
+            .json({ message: 'Authentication unavailable. Please retry.' });
+        }
         req.user = { ...cachedUser, _degraded_auth: true };
         console.warn(
           `[Auth] Using cached auth for user ${cachedUser.id} due to transient DB error`,

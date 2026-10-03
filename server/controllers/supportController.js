@@ -1456,7 +1456,7 @@ const sendSmsPortal = async (req, res) => {
     const status = (result.success ? 'Sent' : `Failed: ${result.data?.error_message || result.error || 'Unknown'}`).substring(0, 50);
     const log = await pool.query(`INSERT INTO sms_logs (recipient_phone, message_body, status, sent_by)
       VALUES ($1, $2, $3, $4) RETURNING *`, [dest, String(message_body).trim(), status, req.user?.id || null]);
-    if (!result.success) return fail(res, `SMS failed: ${result.data?.error_message || result.error || 'Unknown error'}`, 500);
+    if (!result.success) return fail(res, 'SMS failed. Please try again later.', 500);
     return success(res, { success: true, message: 'SMS Sent Successfully', log: log.rows[0], provider: { csms_id: result.csms_id || null, msisdn: result.msisdn || null } });
   } catch (error) { return serverError(res, error); }
 };

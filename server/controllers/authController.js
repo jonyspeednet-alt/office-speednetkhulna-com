@@ -328,7 +328,19 @@ const refreshToken = async (req, res) => {
       const decodedRaw = raw ? jwt.decode(raw) : null;
       sessionStart = Number(decodedRaw?.session_start || 0);
     } catch (_) {}
-    if (!sessionStart) sessionStart = Date.now(); // legacy pre-cap token: grandfather once
+    if (!sessionStart) {
+      // Legacy pre-cap token: anchor at its own iat (already verified above),
+      // NOT now — otherwise a near-dead token mints a fresh 30-day window.
+      try {
+        const raw2 = (req.headers.authorization || "").startsWith("Bearer ")
+          ? req.headers.authorization.split(" ")[1]
+          : req.cookies?.token;
+        const dec2 = raw2 ? jwt.decode(raw2) : null;
+        sessionStart = Number(dec2?.iat || 0) * 1000 || Date.now();
+      } catch (_) {
+        sessionStart = Date.now();
+      }
+    }
     if (Date.now() - sessionStart > MAX_SESSION_MS) {
       return res.status(401).json({ message: "Session expired. Please login again." });
     }

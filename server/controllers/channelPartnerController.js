@@ -429,6 +429,9 @@ const recordUserPayment = async (req, res) => {
     }
 
     const paid = parseAmount(amount_paid, 0);
+    if (paid < 0) {
+      return res.status(400).json({ message: "amount_paid cannot be negative" });
+    }
 
     // Prefer initialized amount_due for the month so previous dues are preserved.
     const dueResult = await pool.query(
@@ -501,6 +504,10 @@ const bulkRecordPayments = async (req, res) => {
         .status(400)
         .json({ message: "month and payments array are required" });
     }
+    // Write-amplification cap: one request = one bounded transaction
+    if (payments.length > 200) {
+      return res.status(400).json({ message: "payments array must have at most 200 items" });
+    }
 
     const client = await pool.connect();
     try {
@@ -508,6 +515,10 @@ const bulkRecordPayments = async (req, res) => {
 
       for (const p of payments) {
         const paid = parseAmount(p.amount_paid, 0);
+        if (paid < 0) {
+          await client.query("ROLLBACK");
+          return res.status(400).json({ message: "amount_paid cannot be negative" });
+        }
 
         // Prefer initialized amount_due for the month so previous dues are preserved.
         const dueResult = await client.query(
@@ -921,8 +932,16 @@ const adjustCommission = async (req, res) => {
     if (!type || !amount) {
       return res.status(400).json({ message: "type and amount are required" });
     }
+    // Type allowlist: anything else previously became a credit by default,
+    // silently flipping debit→credit on typos or crafted input.
+    if (!["adjustment", "deduction", "partner_collected"].includes(type)) {
+      return res.status(400).json({ message: "type must be adjustment, deduction, or partner_collected" });
+    }
 
     const amt = parseAmount(amount, 0);
+    if (amt < 0) {
+      return res.status(400).json({ message: "amount cannot be negative" });
+    }
     const isDeduction = type === "deduction" || type === "partner_collected";
 
     const updateField = isDeduction ? "deductions" : "adjustments";
@@ -2177,7 +2196,9 @@ const getReconciliations = async (req, res) => {
   try {
     await initChannelPartnerTables();
     const { resellerId } = req.params;
-    const { status, limit = 10 } = req.query;
+    const { status } = req.query;
+    // Clamp: NaN previously reached PG as LIMIT $n (500/error per request)
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 10));
 
     let query = `
       SELECT
@@ -2198,7 +2219,7 @@ const getReconciliations = async (req, res) => {
     }
 
     query += ` ORDER BY brl.reconciliation_month DESC LIMIT $${params.length + 1}`;
-    params.push(parseInt(limit));
+    params.push(limit);
 
     const result = await pool.query(query, params);
 
