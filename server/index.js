@@ -9,6 +9,7 @@ const fs = require('fs');
 
 const {
     PORT,
+    fatalOnUnhandled,
     readyGracePeriodMs,
     readyProbeRetries,
     serverKeepAliveTimeoutMs,
@@ -353,7 +354,7 @@ if ('requestTimeout' in server) server.requestTimeout = serverRequestTimeoutMs;
 // Override explicitly with WHATSAPP_LOCAL_PRIMARY=true when needed.
 const whatsappLocalPrimary =
   String(process.env.WHATSAPP_LOCAL_PRIMARY || '').toLowerCase() === 'true' ||
-  String(PORT) === '5000';
+  String(process.env.PORT || '5000') === '5000';
 if (String(process.env.WHATSAPP_GROUP_NOTIFICATIONS_ENABLED || 'false').toLowerCase() === 'true') {
     if (!whatsappLocalPrimary) {
       console.log('[WhatsApp] Auto-init skipped: not the primary instance (PORT 5000).');
