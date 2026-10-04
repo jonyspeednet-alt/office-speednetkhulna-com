@@ -74,5 +74,40 @@ module.exports = {
             env: { ...sharedEnv, PORT: '4010' },
             env_production: { ...sharedEnv, PORT: '4010' },
         },
+        {
+            // GitHub push webhook (pull-model auto-deploy). Loopback only;
+            // nginx proxies /deploy-webhook here. Secret lives server-side in
+            // secrets/.webhook_secret (chmod 600) — never in repo.
+            name: 'github-webhook',
+            script: './server/webhook/deployWebhook.js',
+            cwd: __dirname,
+            exec_mode: 'fork',
+            instances: 1,
+            autorestart: true,
+            watch: false,
+            max_memory_restart: '128M',
+            min_uptime: '10s',
+            max_restarts: 50,
+            restart_delay: 3000,
+            exp_backoff_restart_delay: 1000,
+            kill_timeout: 10000,
+            time: true,
+            env: {
+                ...sharedEnv,
+                PORT: '4567',
+                WEBHOOK_SECRET_FILE: '/home/officemgt/office_app/secrets/.webhook_secret',
+                DEPLOY_SCRIPT: '/home/officemgt/office_app/server/scripts/deploy_from_github.sh',
+                DEPLOY_LOG_DIR: '/home/officemgt/office_app/logs',
+                GITHUB_REPO: 'jonyspeednet-alt/office-speednetkhulna-com',
+            },
+            env_production: {
+                ...sharedEnv,
+                PORT: '4567',
+                WEBHOOK_SECRET_FILE: '/home/officemgt/office_app/secrets/.webhook_secret',
+                DEPLOY_SCRIPT: '/home/officemgt/office_app/server/scripts/deploy_from_github.sh',
+                DEPLOY_LOG_DIR: '/home/officemgt/office_app/logs',
+                GITHUB_REPO: 'jonyspeednet-alt/office-speednetkhulna-com',
+            },
+        },
     ],
 };
