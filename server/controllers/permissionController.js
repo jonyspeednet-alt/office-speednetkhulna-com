@@ -1,5 +1,5 @@
 const pool = require('../utilities/db');
-const { resolvePermission, LEGACY_TO_CANONICAL } = require('../utilities/permissionRegistry');
+const { resolvePermission, LEGACY_TO_CANONICAL, CANONICAL_TO_LEGACY } = require('../utilities/permissionRegistry');
 
 const toTitle = (value) =>
   String(value || '')
@@ -18,68 +18,55 @@ const isPermissionKey = (key) => {
  * Replaces: update_permission_ajax.php
  */
 const updatePermission = async (req, res) => {
+  let client;
   try {
-    // 1. Security Check
     if (!resolvePermission(req.user, 'permissions.manage')) {
       return res.status(403).json({ message: 'Unauthorized Access' });
     }
-
     const { user_id, column, value } = req.body;
-
-    if (!user_id) {
-      return res.status(400).json({ message: 'user_id is required' });
+    if (!Number.isSafeInteger(Number(user_id)) || Number(user_id) <= 0 ||
+        typeof column !== 'string' || !/^[a-zA-Z0-9_.]+$/.test(column) ||
+        ![0, 1, '0', '1', false, true].includes(value)) {
+      return res.status(400).json({ message: 'Invalid permission update' });
     }
-
-    // 2. Dynamic Validation
-    // Accept legacy keys (p_*) and canonical dotted keys (e.g. assets.view).
-    if (typeof column === 'string' && /^[a-zA-Z0-9_.]+$/.test(column) && (column.startsWith('p_') || column.includes('.'))) {
-
-      if (parseInt(value) === 1) {
-        // Grant Permission (Insert)
-        // Postgres equivalent of INSERT IGNORE requires a unique constraint on (user_id, permission_key)
-        const insertQuery = `
-          INSERT INTO user_permissions (user_id, permission_key)
-          VALUES ($1, $2)
-          ON CONFLICT (user_id, permission_key) DO NOTHING
-        `;
-        await pool.query(insertQuery, [user_id, column]);
-        // Keep the RBAC v2 normalized table in sync (see migrations/20260707_rbac_v2_phase1_up.sql).
-        // No-op if `column` isn't in the permissions catalog yet.
-        await pool.query(
-          `INSERT INTO user_permission_overrides (user_id, permission_id, effect)
-           SELECT $1, p.id, 'allow' FROM permissions p WHERE p.legacy_key = $2
-           ON CONFLICT (user_id, permission_id) DO UPDATE SET effect = 'allow'`,
-          [user_id, column],
-        );
-      } else {
-        // Revoke Permission (Delete)
-        const deleteQuery = `
-          DELETE FROM user_permissions
-          WHERE user_id = $1 AND permission_key = $2
-        `;
-        await pool.query(deleteQuery, [user_id, column]);
-        await pool.query(
-          `DELETE FROM user_permission_overrides
-           WHERE user_id = $1 AND permission_id = (SELECT id FROM permissions WHERE legacy_key = $2)`,
-          [user_id, column],
-        );
-      }
-
-      // Permission set changed — force re-login so stale grants die
-      await pool.query('UPDATE users SET token_version = COALESCE(token_version, 0) + 1 WHERE id = $1', [user_id]);
-
-      // Permission set changed — force re-login so stale grants die
-      // immediately instead of surviving the 60s hot cache / 10min degraded cache.
-      await pool.query('UPDATE users SET token_version = COALESCE(token_version, 0) + 1 WHERE id = $1', [user_id]);
-
-      return res.status(200).json({ message: 'Success' });
+    const legacyKey = CANONICAL_TO_LEGACY[column]?.[0] || column;
+    const allow = value === 1 || value === '1' || value === true;
+    client = await pool.connect();
+    await client.query('BEGIN');
+    const target = await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [user_id]);
+    if (!target.rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ message: 'User not found' });
+    }
+    const catalog = await client.query('SELECT id FROM permissions WHERE legacy_key = $1', [legacyKey]);
+    if (!catalog.rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ message: 'Unknown permission key' });
+    }
+    if (allow) {
+      await client.query(`INSERT INTO user_permissions (user_id, permission_key)
+        VALUES ($1, $2) ON CONFLICT (user_id, permission_key) DO NOTHING`, [user_id, legacyKey]);
     } else {
-      return res.status(400).json({ message: 'Invalid Permission Key' });
+      await client.query('DELETE FROM user_permissions WHERE user_id = $1 AND permission_key = ANY($2::text[])',
+        [user_id, [legacyKey, column]]);
     }
-
+    // A revoke must deny inherited role grants, not merely remove an override.
+    await client.query(`INSERT INTO user_permission_overrides (user_id, permission_id, effect)
+      VALUES ($1, $2, $3)
+      ON CONFLICT (user_id, permission_id) DO UPDATE SET effect = EXCLUDED.effect`,
+      [user_id, catalog.rows[0].id, allow ? 'allow' : 'deny']);
+    await client.query('UPDATE users SET token_version = COALESCE(token_version, 0) + 1 WHERE id = $1', [user_id]);
+    await client.query('COMMIT');
+    require('../middleware/auth').evictAuthCache(user_id);
+    return res.status(200).json({ message: 'Success' });
   } catch (error) {
+    if (client) {
+      try { await client.query('ROLLBACK'); } catch (_) {}
+    }
     console.error('Database Error:', error);
     return res.status(500).json({ message: 'Database Error' });
+  } finally {
+    if (client) client.release();
   }
 };
 

@@ -26,7 +26,7 @@ const Sidebar = () => {
       if (stored === 'false') return false;
       if (typeof window !== 'undefined' && window.innerWidth < 1100) return true;
     } catch {
-      // private-mode safety: fall through to default
+      // private-mode safety
     }
     return false;
   });
@@ -42,7 +42,7 @@ const Sidebar = () => {
     } catch {
       // ignore
     }
-    return { __default: false };
+    return {};
   });
   const [showSearch, setShowSearch] = useState(false);
   const [notificationCount, setNotificationCount] = useState(0);
@@ -74,8 +74,7 @@ const Sidebar = () => {
     }
     return { id: null, name: t('sidebar.defaultUser'), role: t('sidebar.defaultRole') };
   })();
-  // Permission-based power check (custom roles like "Noc Executive" with
-  // all_access must pass, not just literal "super admin" names).
+
   const hasPerm = (key) => Boolean(
     user?.is_super_admin || user?.all_access ||
     user?.permissions?.all_access || user?.permissions?.['system.all_access'] ||
@@ -109,10 +108,44 @@ const Sidebar = () => {
   const rawMenuData = isRoleMismatch ? {} : (sidebarData?.menuData || {});
   const userRole = isRoleMismatch ? user.role : (sidebarData?.role || '');
 
+  // Body scroll lock on mobile drawer open
+  useEffect(() => {
+    if (isOpen) {
+      document.body.classList.add('sidebar-locked');
+    } else {
+      document.body.classList.remove('sidebar-locked');
+    }
+    return () => {
+      document.body.classList.remove('sidebar-locked');
+    };
+  }, [isOpen]);
+
+  // Dark mode attribute and custom event dispatch
   useEffect(() => {
     document.body.setAttribute('data-theme', isDarkMode ? 'dark' : 'light');
     localStorage.setItem('darkMode', isDarkMode);
+    window.dispatchEvent(new CustomEvent('theme-change', { detail: isDarkMode ? 'dark' : 'light' }));
   }, [isDarkMode]);
+
+  // Sync theme change from external events or storage
+  useEffect(() => {
+    const handleThemeEvent = (e) => {
+      if (e && typeof e.detail === 'string') {
+        setIsDarkMode(e.detail === 'dark');
+      }
+    };
+    const handleStorage = (e) => {
+      if (!e || e.key === 'darkMode') {
+        setIsDarkMode(localStorage.getItem('darkMode') === 'true');
+      }
+    };
+    window.addEventListener('theme-change', handleThemeEvent);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener('theme-change', handleThemeEvent);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, []);
 
   useEffect(() => {
     localStorage.setItem('sidebarCollapsed', isCollapsed);
@@ -189,19 +222,6 @@ const Sidebar = () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, [user?.id, sidebarData]);
-
-  const isActive = (path) => {
-    if (!path) return false;
-    const currentPath = location.pathname;
-    const currentQuery = location.search || '';
-    const [targetPathRaw, targetQuery] = String(path).split('?');
-    const targetPath = getCleanLink(targetPathRaw);
-    if (targetQuery) {
-      // Query-specific link (e.g. /support?tab=my): active only when both path + query match
-      return currentPath === targetPath && currentQuery.includes(targetQuery);
-    }
-    return currentPath === targetPath || (targetPath !== '/' && currentPath.startsWith(`${targetPath}/`));
-  };
 
   const getCleanLink = (link) => {
     if (!link) return '#!';
@@ -306,9 +326,6 @@ const Sidebar = () => {
       normalized['Work & Assets'].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
     }
 
-    // Support-first sidebar for support staff (e.g. Noc Executive):
-    // Support Tickets + NOC status move to a pinned top section.
-    // Power roles keep the default order.
     const isSupportStaff =
       !isPowerRole &&
       (hasPerm('support.ticket.view') ||
@@ -330,7 +347,6 @@ const Sidebar = () => {
       if (pinned.length) {
         const rank = (m) => (getCleanLink(m.link || '').toLowerCase() === '/support' ? 0 : 1);
         pinned.sort((a, b) => rank(a) - rank(b));
-        // Personal work queue shortcut (deep-links My Tickets tab).
         if (hasPerm('support.ticket.view') || hasPerm('p_support_view')) {
           pinned.unshift({
             id: 'my-tickets',
@@ -346,6 +362,44 @@ const Sidebar = () => {
 
     return normalized;
   }, [rawMenuData, user?.role, userRole, isPowerRole]);
+
+  // Pre-calculate all known menu links for precise isActive matching
+  const allKnownLinks = useMemo(() => {
+    const links = new Set(['/dashboard', '/profile']);
+    Object.values(menuData || {}).forEach((menus) => {
+      (Array.isArray(menus) ? menus : []).forEach((m) => {
+        if (m?.link) links.add(getCleanLink(m.link.split('?')[0]).toLowerCase());
+        (Array.isArray(m?.children) ? m.children : []).forEach((c) => {
+          if (c?.link) links.add(getCleanLink(c.link.split('?')[0]).toLowerCase());
+        });
+      });
+    });
+    return links;
+  }, [menuData]);
+
+  const isActive = (path) => {
+    if (!path) return false;
+    const currentPath = location.pathname.toLowerCase();
+    const currentQuery = (location.search || '').toLowerCase();
+    const [targetPathRaw, targetQueryRaw] = String(path).split('?');
+    const targetPath = getCleanLink(targetPathRaw).toLowerCase();
+    const targetQuery = (targetQueryRaw || '').toLowerCase();
+
+    if (targetQuery) {
+      return currentPath === targetPath && currentQuery.includes(targetQuery);
+    }
+
+    // Exact match
+    if (currentPath === targetPath) return true;
+
+    // Nested sub-path match: ONLY if currentPath is NOT an exact match for another known menu link
+    if (targetPath !== '/' && targetPath !== '/dashboard' && currentPath.startsWith(`${targetPath}/`)) {
+      const hasExactMatchInMenu = allKnownLinks.has(currentPath);
+      return !hasExactMatchInMenu;
+    }
+
+    return false;
+  };
 
   const toggleSidebar = () => setIsOpen(!isOpen);
 
@@ -373,12 +427,10 @@ const Sidebar = () => {
   };
 
   const toggleCategoryCollapse = (category) => {
-    setCollapsedCategories((prev) => {
-      const next = { ...prev };
-      delete next.__default;
-      next[category] = !next[category];
-      return next;
-    });
+    setCollapsedCategories((prev) => ({
+      ...prev,
+      [category]: !prev[category]
+    }));
   };
 
   const toggleSearch = () => {
@@ -474,30 +526,33 @@ const Sidebar = () => {
             )}
           </a>
           {!isCollapsed && (
-            <div
-              className={`collapse-wrapper ${isMenuOpen ? 'show' : ''}`}
-              ref={(el) => {
-                // Measure real submenu height — fixed caps clip long submenus.
-                if (!el || !isMenuOpen) return;
-                const h = el.scrollHeight;
-                if (h > 0 && el.style.maxHeight !== `${h}px`) el.style.maxHeight = `${h}px`;
-              }}
-              style={{ maxHeight: isMenuOpen ? undefined : '0', overflow: 'hidden', transition: 'max-height 0.4s ease-in-out' }}
-            >
-              <div className="sub-menu-container">
-                {item.children.map((child) => (
-                  <Link key={child.id} to={getCleanLink(child.link)} className={`side-link sub-link ${isActive(child.link) ? 'active' : ''}`}>
-                    <i className={`fa-solid ${child.icon || 'fa-circle'}`} style={{ fontSize: '10px' }}></i>
-                    {child.menu_name}
-                  </Link>
-                ))}
+            <div className={`sub-collapse-wrapper ${isMenuOpen ? 'is-open' : ''}`}>
+              <div className="sub-collapse-inner">
+                <div className="sub-menu-container">
+                  {item.children.map((child) => (
+                    <Link
+                      key={child.id}
+                      to={getCleanLink(child.link)}
+                      className={`side-link sub-link ${isActive(child.link) ? 'active' : ''}`}
+                      onClick={() => setIsOpen(false)}
+                    >
+                      <i className={`fa-solid ${child.icon || 'fa-circle'}`} style={{ fontSize: '10px' }}></i>
+                      {child.menu_name}
+                    </Link>
+                  ))}
+                </div>
               </div>
             </div>
           )}
           {isCollapsed && isMenuOpen && (
             <div className="collapsed-flyout">
               {item.children.map((child) => (
-                <Link key={child.id} to={getCleanLink(child.link)} className={`side-link sub-link ${isActive(child.link) ? 'active' : ''}`}>
+                <Link
+                  key={child.id}
+                  to={getCleanLink(child.link)}
+                  className={`side-link sub-link ${isActive(child.link) ? 'active' : ''}`}
+                  onClick={() => setIsOpen(false)}
+                >
                   <i className={`fa-solid ${child.icon || 'fa-circle'}`} style={{ fontSize: '10px' }}></i>
                   {child.menu_name}
                 </Link>
@@ -516,6 +571,7 @@ const Sidebar = () => {
         title={isCollapsed ? item.menu_name : undefined}
         aria-label={item.menu_name}
         aria-current={isActive(item.link) ? 'page' : undefined}
+        onClick={() => setIsOpen(false)}
       >
         <i className={`fa-solid ${item.icon || 'fa-circle'}`} aria-hidden="true"></i>
         {isCollapsed && !isSub && <span className="side-tip" aria-hidden="true">{item.menu_name}</span>}
@@ -617,20 +673,27 @@ const Sidebar = () => {
             </div>
           )}
 
-          <Link to="/dashboard" className={`side-link ${isActive('dashboard') ? 'active' : ''} ${isCollapsed ? 'collapsed-link' : ''}`} title={t('sidebar.dashboard')} aria-label={t('sidebar.dashboard')} aria-current={isActive('dashboard') ? 'page' : undefined}>
+          <Link
+            to="/dashboard"
+            className={`side-link ${isActive('/dashboard') ? 'active' : ''} ${isCollapsed ? 'collapsed-link' : ''}`}
+            title={t('sidebar.dashboard')}
+            aria-label={t('sidebar.dashboard')}
+            aria-current={isActive('/dashboard') ? 'page' : undefined}
+            onClick={() => setIsOpen(false)}
+          >
             <i className="fa-solid fa-chart-pie" aria-hidden="true"></i>
             {!isCollapsed && <span>{t('sidebar.dashboard')}</span>}
             {isCollapsed && <span className="side-tip" aria-hidden="true">{t('sidebar.dashboard')}</span>}
           </Link>
 
           {Object.keys((isCollapsed ? menuData : filteredMenuData) || {}).map((category) => {
-            const isCategoryCollapsed = collapsedCategories.__default
-              ? (collapsedCategories[category] !== false)
-              : Boolean(collapsedCategories[category]);
+            const isCategoryCollapsed = Boolean(collapsedCategories[category]);
             const categoryMenus = isCollapsed ? menuData[category] : filteredMenuData[category];
+            const isSingleItemCategory = categoryMenus.length === 1 && !categoryMenus[0].children?.length;
+
             return (
               <div key={category} className="sidebar-category">
-                {!isCollapsed && (
+                {!isCollapsed && !isSingleItemCategory && (
                   <div
                     className="nav-label nav-label-clickable"
                     onClick={() => toggleCategoryCollapse(category)}
@@ -640,34 +703,35 @@ const Sidebar = () => {
                     <i className={`fa-solid fa-chevron-${isCategoryCollapsed ? 'right' : 'down'} nav-label-chevron`}></i>
                   </div>
                 )}
-                <div
-                  className="category-collapse-wrapper"
-                  ref={(el) => {
-                    // Measure real content height instead of guessing (rows + open submenus vary).
-                    // Inline ref re-attaches every render, so this re-measures after toggles/search.
-                    if (!el || isCategoryCollapsed) return;
-                    const h = el.scrollHeight;
-                    if (h > 0 && el.style.maxHeight !== `${h}px`) el.style.maxHeight = `${h}px`;
-                  }}
-                  style={{
-                    maxHeight: isCategoryCollapsed ? '0px' : undefined,
-                    overflow: 'hidden',
-                    transition: 'max-height 0.3s ease-in-out',
-                  }}
-                >
-                  {categoryMenus.map((menu) => renderSideLink(menu))}
+                <div className={`category-collapse-wrapper ${!isSingleItemCategory && isCategoryCollapsed ? 'is-collapsed' : ''}`}>
+                  <div className="category-collapse-inner">
+                    {categoryMenus.map((menu) => renderSideLink(menu))}
+                  </div>
                 </div>
               </div>
             );
           })}
 
           {!isCollapsed && <div className="nav-label">{t('sidebar.account')}</div>}
-          <Link to="/profile" className={`side-link ${isActive('profile') ? 'active' : ''} ${isCollapsed ? 'collapsed-link' : ''}`} title={isCollapsed ? t('sidebar.profile') : undefined} aria-label={t('sidebar.profile')} aria-current={isActive('profile') ? 'page' : undefined}>
+          <Link
+            to="/profile"
+            className={`side-link ${isActive('/profile') ? 'active' : ''} ${isCollapsed ? 'collapsed-link' : ''}`}
+            title={isCollapsed ? t('sidebar.profile') : undefined}
+            aria-label={t('sidebar.profile')}
+            aria-current={isActive('/profile') ? 'page' : undefined}
+            onClick={() => setIsOpen(false)}
+          >
             <i className="fa-solid fa-user-astronaut" aria-hidden="true"></i>
             {!isCollapsed && <span>{t('sidebar.profile')}</span>}
             {isCollapsed && <span className="side-tip" aria-hidden="true">{t('sidebar.profile')}</span>}
           </Link>
-          <Link to="/logout" className={`side-link text-danger ${isCollapsed ? 'collapsed-link' : ''}`} title={isCollapsed ? t('sidebar.logout') : undefined} aria-label={t('sidebar.logout')}>
+          <Link
+            to="/logout"
+            className={`side-link text-danger ${isCollapsed ? 'collapsed-link' : ''}`}
+            title={isCollapsed ? t('sidebar.logout') : undefined}
+            aria-label={t('sidebar.logout')}
+            onClick={() => setIsOpen(false)}
+          >
             <i className="fa-solid fa-power-off" aria-hidden="true"></i>
             {!isCollapsed && <span>{t('sidebar.logout')}</span>}
             {isCollapsed && <span className="side-tip" aria-hidden="true">{t('sidebar.logout')}</span>}

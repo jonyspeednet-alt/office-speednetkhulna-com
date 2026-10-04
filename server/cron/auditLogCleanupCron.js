@@ -6,9 +6,11 @@ const DB_SIZE_WARN_BYTES = 1 * 1024 * 1024 * 1024; // 1 GB
 
 function startAuditLogCleanupCron() {
   console.log('=== Audit Log Cleanup Cron Registered ===');
-  console.log(`Retention: ${RETENTION_DAYS} days, runs daily at 00:30`);
+  console.log(`Retention: ${RETENTION_DAYS} days, runs daily at 00:20`);
+  // 00:20, not 00:30: maximSyncCron fires 00:30 on the 1st and both contend
+  // the 10-conn pool (unbatched audit DELETE + heavy Maxim upserts).
 
-  cron.schedule('30 0 * * *', async () => {
+  cron.schedule('20 0 * * *', async () => {
     console.log('=== Audit Log Cleanup Cron Job Started ===');
     console.log('Time:', new Date().toISOString());
 

@@ -85,6 +85,11 @@ const getUserProfile = async (req, res) => {
     const { month, year } = req.query;
     const currentYear = new Date().getFullYear();
     const filterYear = year || currentYear;
+    // Directory/profile visibility does not grant access to private leave
+    // reasons and history. Match the leave administration endpoint's grant.
+    if (!isOwnProfile && !resolvePermission(req.user, 'leave.manage')) {
+      return res.json({ user, leaves: [], filteredTotalDays: 0, filters: { month, year: filterYear } });
+    }
 
     // 3. Fetch Leave History
     let leaveQuery = `

@@ -4,6 +4,7 @@
 const path = require("path");
 const fs = require("fs");
 const sharp = require("sharp");
+const { IMAGE_DECODE_OPTIONS, IMAGE_DECODE_TIMEOUT_SECONDS } = require("../../middleware/uploadMiddleware");
 const bcrypt = require("bcrypt");
 const pool = require("../../utilities/db");
 
@@ -93,7 +94,8 @@ const uploadProfileImage = async (req, res) => {
     const filename = `reseller_${resellerId}_${Date.now()}.webp`;
     const outPath = path.join(UPLOAD_DIR, filename);
 
-    await sharp(req.file.buffer)
+    await sharp(req.file.buffer, IMAGE_DECODE_OPTIONS)
+      .timeout({ seconds: IMAGE_DECODE_TIMEOUT_SECONDS })
       .resize(300, 300, { fit: "inside", withoutEnlargement: true })
       .toFormat("webp", { quality: 80 })
       .toFile(outPath);

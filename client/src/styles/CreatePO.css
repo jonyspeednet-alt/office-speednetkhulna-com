@@ -638,6 +638,37 @@
   color: #334155;
 }
 
+/* Mobile Responsiveness Overrides */
+@media (max-width: 768px) {
+  .po-page {
+    padding: 1rem;
+    gap: 1rem;
+  }
+  .po-hero {
+    padding: 1.25rem;
+    border-radius: var(--r-lg);
+  }
+  .po-meta-grid {
+    grid-template-columns: 1fr;
+    gap: 0.75rem;
+  }
+  .po-company-contact-strip {
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+  .po-signatures-grid {
+    grid-template-columns: 1fr;
+    gap: 1.5rem;
+  }
+  .po-sheet-table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .po-sheet-table {
+    min-width: 540px;
+  }
+}
+
 /* Print Overrides */
 @media print {
   body * {

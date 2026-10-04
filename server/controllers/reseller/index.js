@@ -1,3 +1,7 @@
+// DEAD CODE — this router is NOT mounted anywhere (routes/index.js mounts
+// resellerRoutes.js instead). Do NOT mount without fixing: pool.connect()
+// with no release() in createReseller, and BEGIN without ROLLBACK on the
+// updateReseller 404 path. See file headers in resellerHandlers.js.
 const express = require('express');
 const router = express.Router();
 

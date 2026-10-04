@@ -1,10 +1,12 @@
-// S14: guard rails around SheetJS parsing of untrusted uploads.
-// xlsx@0.18.5 has known unfixed advisories (prototype pollution CVE-2023-30533,
-// ReDoS CVE-2024-22363). Until the exceljs migration (S14b), this helper:
-//   1. rejects non-spreadsheet uploads (extension + MIME allowlist),
-//   2. caps rows BEFORE sheet_to_json loops/queries (DoS + ReDoS blast radius),
-//   3. strips __proto__/constructor/prototype keys from parsed rows.
-const XLSX = require("xlsx");
+// SheetJS 0.20.3 is pinned to the official distribution. Untrusted parsing
+// remains isolated in a bounded worker; only validated plain cells return
+// to the HTTP process. Keep these resource limits when updating the library.
+const { Worker } = require('node:worker_threads');
+const path = require('node:path');
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+const PARSE_TIMEOUT_MS = 3000;
+const MAX_CONCURRENT_PARSERS = 2;
+let activeParsers = 0;
 
 const MAX_XLSX_ROWS = 5000;
 const ALLOWED_EXT = new Set([".xlsx", ".xls", ".csv"]);
@@ -41,37 +43,54 @@ const assertSpreadsheetFile = (file) => {
 
 // Parse + return { workbook, worksheet } of the first sheet, enforcing the
 // row cap from the sheet range (cheap — before any row loops or DB queries).
-const openFirstSheet = (file) => {
+const openFirstSheet = async (file) => {
   assertSpreadsheetFile(file);
-  let workbook;
-  try {
-    workbook = XLSX.read(file.buffer, { type: "buffer" });
-  } catch (_) {
-    // Never reflect SheetJS internals (lib fingerprinting via corrupt files)
-    const err = new Error("Could not parse spreadsheet");
+  if (file.buffer.length > MAX_UPLOAD_BYTES) {
+    const err = new Error('Spreadsheet must be <= 5MB');
     err.status = 400;
     throw err;
   }
-  const sheetName = workbook.SheetNames[0];
-  if (!sheetName) {
-    const err = new Error("Spreadsheet has no sheets");
-    err.status = 400;
+  if (activeParsers >= MAX_CONCURRENT_PARSERS) {
+    const err = new Error('Spreadsheet parser busy. Please try again later.');
+    err.status = 429;
     throw err;
   }
-  const worksheet = workbook.Sheets[sheetName];
+  activeParsers++;
   try {
-    const range = XLSX.utils.decode_range(worksheet["!ref"] || "A1");
-    const rowCount = range.e.r - range.s.r + 1;
-    if (rowCount > MAX_XLSX_ROWS + 1) {
-      const err = new Error(`Too many rows (max ${MAX_XLSX_ROWS})`);
-      err.status = 400;
-      throw err;
-    }
-  } catch (e) {
-    if (e.status === 400) throw e;
-    // Unreadable range — let sheet_to_json fail naturally below.
+    return await new Promise((resolve, reject) => {
+      const worker = new Worker(path.join(__dirname, 'xlsxParseWorker.js'), {
+        workerData: { buffer: file.buffer, maxRows: MAX_XLSX_ROWS },
+        resourceLimits: { maxOldGenerationSizeMb: 64, maxYoungGenerationSizeMb: 16, stackSizeMb: 4 },
+      });
+      let settled = false;
+      let result;
+      const finishError = (message) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        // Keep the concurrency slot until the worker has actually stopped.
+        worker.terminate().then(() => {
+          const err = new Error(message);
+          err.status = 400;
+          reject(err);
+        }, reject);
+      };
+      const timer = setTimeout(() => finishError('Spreadsheet parsing timed out'), PARSE_TIMEOUT_MS);
+      worker.on('message', (message) => { result = message; });
+      worker.once('error', () => finishError('Could not parse spreadsheet'));
+      worker.once('exit', (code) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (code === 0 && result?.worksheet) return resolve({ worksheet: result.worksheet });
+        const err = new Error(result?.error || 'Could not parse spreadsheet');
+        err.status = 400;
+        reject(err);
+      });
+    });
+  } finally {
+    activeParsers--;
   }
-  return { workbook, worksheet };
 };
 
 // Strip prototype-pollution keys from parsed row objects (in place).

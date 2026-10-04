@@ -1,3 +1,4 @@
+const { currentFinancialMonth } = require('../utilities/channelFinancialLock');
 const express = require("express");
 const authMiddleware = require("../middleware/auth");
 const controller = require("../controllers/channelPartnerController");
@@ -20,23 +21,22 @@ const canView = requireAnyPermission([
   "reseller.list",
   "reseller.tasks.manage",
 ]);
-const canManage = requireAnyPermission([
-  "reseller.profile",
-  "billing.logs.view",
-]);
-const canFinancials = requireAnyPermission([
+const canManage = requireAnyPermission(["reseller.profile", "billing.generate_bill"]);
+const canReadFinancials = requireAnyPermission([
   "billing.logs.view",
   "billing.monthly_summary.view",
   "billing.generate_bill",
 ]);
 
+const canWriteFinancials = requirePermission("billing.generate_bill");
+
 // Product catalog (global)
 router.get("/products", canView, productController.listProducts);
-router.post("/products", canFinancials, productController.createProduct);
-router.put("/products/:productId", canFinancials, productController.updateProduct);
+router.post("/products", canWriteFinancials, productController.createProduct);
+router.put("/products/:productId", canWriteFinancials, productController.updateProduct);
 router.post(
   "/products/import",
-  canFinancials,
+  canWriteFinancials,
   upload.single("file"),
   productController.importProducts,
 );
@@ -49,22 +49,22 @@ router.delete("/:resellerId/users/:userId", canManage, controller.deleteUser);
 
 router.get(
   "/:resellerId/product-summary",
-  canFinancials,
+  canReadFinancials,
   productController.getProductSummary,
 );
 router.get(
   "/:resellerId/product-usage",
-  canFinancials,
+  canReadFinancials,
   productController.getPartnerProductUsage,
 );
 router.get(
   "/:resellerId/manual-product-charge",
-  canFinancials,
+  canReadFinancials,
   controller.getManualProductCharge,
 );
 router.post(
   "/:resellerId/manual-product-charge",
-  canFinancials,
+  canWriteFinancials,
   controller.saveManualProductCharge,
 );
 router.get(
@@ -75,14 +75,14 @@ router.get(
 router.put(
   "/:resellerId/users/:userId/products",
   checkReconciliationLock,
-  canFinancials,
+  canWriteFinancials,
   productController.saveUserProducts,
 );
 
 // Excel Import
 router.post(
   "/:resellerId/import-user-list",
-  canFinancials,
+  canWriteFinancials,
   upload.single("file"),
   checkReconciliationLock,
   controller.importChannelData,
@@ -91,20 +91,20 @@ router.post(
 // Maxim billing sync (no Maestro API — AJAX/form scraping worker)
 const maximSync = require("../controllers/maximSyncController");
 const { maximSyncLimiter, reconHeavyLimiter } = require("../middleware/heavyLimiter");
-router.post("/:resellerId/maxim-sync", maximSyncLimiter, canFinancials, maximSync.syncNow);
+router.post("/:resellerId/maxim-sync", maximSyncLimiter, canWriteFinancials, maximSync.syncNow);
 router.get(
   "/:resellerId/maxim-sync/status",
-  canFinancials,
+  canReadFinancials,
   maximSync.syncStatus,
 );
-router.get("/:resellerId/maxim-prefill", reconHeavyLimiter, canFinancials, maximSync.prefill);
-router.get("/:resellerId/maxim-health", reconHeavyLimiter, canFinancials, maximSync.health);
-router.put("/:resellerId/maxim-suffix", reconHeavyLimiter, canFinancials, maximSync.setSuffix);
+router.get("/:resellerId/maxim-prefill", reconHeavyLimiter, canReadFinancials, maximSync.prefill);
+router.get("/:resellerId/maxim-health", reconHeavyLimiter, canReadFinancials, maximSync.health);
+router.put("/:resellerId/maxim-suffix", reconHeavyLimiter, canWriteFinancials, maximSync.setSuffix);
 
 // User-product usage bulk import (user-wise, per month)
 router.post(
   "/:resellerId/products/import-usage",
-  canFinancials,
+  canWriteFinancials,
   upload.single("file"),
   productController.importUserProductUsage,
 );
@@ -112,7 +112,7 @@ router.post(
 // Partner Advances Excel Import
 router.post(
   "/:resellerId/import-partner-advances",
-  canFinancials,
+  canWriteFinancials,
   upload.single("file"),
   checkReconciliationLock,
   controller.importPartnerAdvances,
@@ -121,13 +121,13 @@ router.post(
 // User payment collection tracking
 router.get(
   "/:resellerId/user-payments",
-  canFinancials,
+  canReadFinancials,
   controller.getUserPayments,
 );
 router.post(
   "/:resellerId/user-payments/init",
   checkReconciliationLock,
-  canFinancials,
+  canWriteFinancials,
   controller.initMonthlyPayments,
 );
 
@@ -140,13 +140,13 @@ const { checkReconciliationModifiable } = require("../middleware/reconciliationL
 router.post(
   "/:resellerId/user-payments/record",
   checkReconciliationLock,
-  canFinancials,
+  canWriteFinancials,
   controller.recordUserPayment,
 );
 router.post(
   "/:resellerId/user-payments/bulk",
   checkReconciliationLock,
-  canFinancials,
+  canWriteFinancials,
   controller.bulkRecordPayments,
 );
 
@@ -154,36 +154,36 @@ router.post(
 router.get(
   "/:resellerId/commission-summary",
   reconHeavyLimiter,
-  canFinancials,
+  canReadFinancials,
   controller.getCommissionSummary,
 );
 router.post(
   "/:resellerId/commission-generate",
   checkCommissionMonthLock,
-  canFinancials,
+  canWriteFinancials,
   controller.generateCommission,
 );
 router.patch(
   "/:resellerId/commission/:logId/adjust",
   checkCommissionMonthLock,
-  canFinancials,
+  canWriteFinancials,
   controller.adjustCommission,
 );
 router.patch(
   "/:resellerId/commission/:logId/finalize",
   checkCommissionMonthLock,
-  canFinancials,
+  canWriteFinancials,
   controller.finalizeCommission,
 );
 router.patch(
   "/:resellerId/commission/:logId/unfinalize",
   checkCommissionMonthLock,
-  canFinancials,
+  canWriteFinancials,
   controller.unfinalizeCommission,
 );
 router.get(
   "/:resellerId/commission-history",
-  canFinancials,
+  canReadFinancials,
   controller.getCommissionHistory,
 );
 
@@ -191,17 +191,17 @@ router.get(
 router.post(
   "/:resellerId/commission-payments",
   checkCommissionMonthLock,
-  canFinancials,
+  canWriteFinancials,
   controller.recordCommissionPayment,
 );
 router.get(
   "/:resellerId/commission-payments",
-  canFinancials,
+  canReadFinancials,
   controller.getCommissionPayments,
 );
 
 // Statement
-router.get("/:resellerId/statement", reconHeavyLimiter, canFinancials, controller.getStatement);
+router.get("/:resellerId/statement", reconHeavyLimiter, canReadFinancials, controller.getStatement);
 
 // ============================================================================
 // Phase 1: Billing Standardization - Partner Advances & Reconciliation
@@ -214,7 +214,7 @@ const PartnerAdvanceManager = require("../utilities/partnerAdvanceManager");
 router.post(
   "/:resellerId/advances",
   checkCurrentMonthLock,
-  canFinancials,
+  canWriteFinancials,
   async (req, res) => {
     try {
       const { resellerId } = req.params;
@@ -227,14 +227,13 @@ router.post(
         });
       }
 
-      const advanceMonth = new Date();
-      advanceMonth.setDate(1);
+      const advanceMonth = `${currentFinancialMonth()}-01`;
 
       const advance = await PartnerAdvanceManager.recordAdvance(
         parseInt(resellerId),
         parseInt(user_id),
         advanceMonth,
-        parseFloat(advance_amount),
+        Number(advance_amount),
         advance_type,
         req.user.id,
         notes || null,
@@ -247,7 +246,7 @@ router.post(
       });
     } catch (error) {
       console.error("[PartnerAdvances] Error:", error.message);
-      res.status(500).json({ error: 'Server Error. Please try again later.' });
+      res.status(error.status || 500).json({ error: error.status ? error.message : 'Server Error. Please try again later.' });
     }
   },
 );
@@ -255,7 +254,7 @@ router.post(
 router.post(
   "/:resellerId/advances/bulk",
   checkCurrentMonthLock,
-  canFinancials,
+  canWriteFinancials,
   async (req, res) => {
     try {
       const { resellerId } = req.params;
@@ -264,6 +263,12 @@ router.post(
       if (!Array.isArray(advances) || advances.length === 0) {
         return res.status(400).json({
           error: "advances must be a non-empty array",
+        });
+      }
+      // Bulk cap: one request = one bounded transaction (mirrors payments)
+      if (advances.length > 200) {
+        return res.status(400).json({
+          error: "advances must have at most 200 items",
         });
       }
 
@@ -281,12 +286,12 @@ router.post(
       });
     } catch (error) {
       console.error("[PartnerAdvances] Bulk error:", error.message);
-      res.status(500).json({ error: 'Server Error. Please try again later.' });
+      res.status(error.status || 500).json({ error: error.status ? error.message : 'Server Error. Please try again later.' });
     }
   },
 );
 
-router.get("/:resellerId/advances/pending", canFinancials, async (req, res) => {
+router.get("/:resellerId/advances/pending", canReadFinancials, async (req, res) => {
   try {
     const { resellerId } = req.params;
     const advances = await PartnerAdvanceManager.getPendingAdvances(
@@ -301,20 +306,21 @@ router.get("/:resellerId/advances/pending", canFinancials, async (req, res) => {
     });
   } catch (error) {
     console.error("[PartnerAdvances] Error getting pending:", error.message);
-    res.status(500).json({ error: 'Server Error. Please try again later.' });
+    res.status(error.status || 500).json({ error: error.status ? error.message : 'Server Error. Please try again later.' });
   }
 });
 
 router.patch(
   "/:resellerId/advances/:advanceId/apply",
   checkAdvanceOwnershipAndLock,
-  canFinancials,
+  canWriteFinancials,
   async (req, res) => {
     try {
       const { advanceId } = req.params;
       const updated = await PartnerAdvanceManager.applyAdvanceAdjustment(
         parseInt(advanceId),
         req.user.id,
+        Number(req.params.resellerId),
       );
 
       res.status(200).json({
@@ -324,7 +330,7 @@ router.patch(
       });
     } catch (error) {
       console.error("[PartnerAdvances] Error applying:", error.message);
-      res.status(500).json({ error: 'Server Error. Please try again later.' });
+      res.status(error.status || 500).json({ error: error.status ? error.message : 'Server Error. Please try again later.' });
     }
   },
 );
@@ -332,7 +338,7 @@ router.patch(
 router.patch(
   "/:resellerId/advances/:advanceId/dispute",
   checkAdvanceOwnershipAndLock,
-  canFinancials,
+  canWriteFinancials,
   async (req, res) => {
     try {
       const { advanceId } = req.params;
@@ -346,6 +352,7 @@ router.patch(
         parseInt(advanceId),
         req.user.id,
         reason,
+        Number(req.params.resellerId),
       );
 
       res.status(200).json({
@@ -355,7 +362,7 @@ router.patch(
       });
     } catch (error) {
       console.error("[PartnerAdvances] Error disputing:", error.message);
-      res.status(500).json({ error: 'Server Error. Please try again later.' });
+      res.status(error.status || 500).json({ error: error.status ? error.message : 'Server Error. Please try again later.' });
     }
   },
 );
@@ -363,7 +370,7 @@ router.patch(
 router.patch(
   "/:resellerId/advances/:advanceId/reverse",
   checkAdvanceOwnershipAndLock,
-  canFinancials,
+  canWriteFinancials,
   async (req, res) => {
     try {
       const { advanceId } = req.params;
@@ -377,6 +384,7 @@ router.patch(
         parseInt(advanceId),
         req.user.id,
         reason,
+        Number(req.params.resellerId),
       );
 
       res.status(200).json({
@@ -386,12 +394,12 @@ router.patch(
       });
     } catch (error) {
       console.error("[PartnerAdvances] Error reversing:", error.message);
-      res.status(500).json({ error: 'Server Error. Please try again later.' });
+      res.status(error.status || 500).json({ error: error.status ? error.message : 'Server Error. Please try again later.' });
     }
   },
 );
 
-router.get("/:resellerId/advances/history", canFinancials, async (req, res) => {
+router.get("/:resellerId/advances/history", canReadFinancials, async (req, res) => {
   try {
     const { resellerId } = req.params;
     const { month, status } = req.query;
@@ -456,14 +464,14 @@ router.get("/:resellerId/advances/history", canFinancials, async (req, res) => {
     });
   } catch (error) {
     console.error("[PartnerAdvances] Error getting history:", error.message);
-    res.status(500).json({ error: 'Server Error. Please try again later.' });
+    res.status(error.status || 500).json({ error: error.status ? error.message : 'Server Error. Please try again later.' });
   }
 });
 
 // Reconciliation (Phase 1 - Old endpoints, kept for backward compatibility)
 router.post(
   "/:resellerId/reconciliation-old/initiate",
-  canFinancials,
+  canWriteFinancials,
   async (req, res) => {
     try {
       const { resellerId } = req.params;
@@ -489,7 +497,7 @@ router.post(
       });
     } catch (error) {
       console.error("[Reconciliation] Error initiating:", error.message);
-      res.status(500).json({ error: 'Server Error. Please try again later.' });
+      res.status(error.status || 500).json({ error: error.status ? error.message : 'Server Error. Please try again later.' });
     }
   },
 );
@@ -497,7 +505,7 @@ router.post(
 router.get(
   "/:resellerId/reconciliation-old/:reconciliationLogId",
   checkOldReconScope,
-  canFinancials,
+  canReadFinancials,
   async (req, res) => {
     try {
       const { reconciliationLogId } = req.params;
@@ -511,7 +519,7 @@ router.get(
       });
     } catch (error) {
       console.error("[Reconciliation] Error getting status:", error.message);
-      res.status(500).json({ error: 'Server Error. Please try again later.' });
+      res.status(error.status || 500).json({ error: error.status ? error.message : 'Server Error. Please try again later.' });
     }
   },
 );
@@ -519,7 +527,7 @@ router.get(
 router.patch(
   "/:resellerId/reconciliation-old/:reconciliationLogId/approve",
   checkOldReconScope,
-  canFinancials,
+  canWriteFinancials,
   async (req, res) => {
     try {
       const { reconciliationLogId } = req.params;
@@ -535,14 +543,14 @@ router.patch(
       });
     } catch (error) {
       console.error("[Reconciliation] Error approving:", error.message);
-      res.status(500).json({ error: 'Server Error. Please try again later.' });
+      res.status(error.status || 500).json({ error: error.status ? error.message : 'Server Error. Please try again later.' });
     }
   },
 );
 
 router.get(
   "/:resellerId/reconciliation-old/report/:period",
-  canFinancials,
+  canReadFinancials,
   async (req, res) => {
     try {
       const { resellerId, period } = req.params;
@@ -559,14 +567,14 @@ router.get(
       });
     } catch (error) {
       console.error("[Reconciliation] Error getting report:", error.message);
-      res.status(500).json({ error: 'Server Error. Please try again later.' });
+      res.status(error.status || 500).json({ error: error.status ? error.message : 'Server Error. Please try again later.' });
     }
   },
 );
 
 router.get(
   "/:resellerId/settlement/statement/:period",
-  canFinancials,
+  canReadFinancials,
   async (req, res) => {
     try {
       const { resellerId, period } = req.params;
@@ -596,7 +604,7 @@ router.get(
       }
     } catch (error) {
       console.error("[Settlement] Error getting statement:", error.message);
-      res.status(500).json({ error: 'Server Error. Please try again later.' });
+      res.status(error.status || 500).json({ error: error.status ? error.message : 'Server Error. Please try again later.' });
     }
   },
 );
@@ -609,40 +617,40 @@ router.get(
 router.post(
   "/:resellerId/reconciliation/initiate",
   reconHeavyLimiter,
-  canFinancials,
+  canWriteFinancials,
   controller.initiateReconciliation,
 );
 
 router.get(
   "/:resellerId/reconciliation/list",
-  canFinancials,
+  canReadFinancials,
   controller.getReconciliations,
 );
 
 router.get(
   "/:resellerId/reconciliation/:reconciliationId",
-  canFinancials,
+  canReadFinancials,
   controller.getReconciliationDetails,
 );
 
 router.post(
   "/:resellerId/reconciliation/:reconciliationId/approve",
   checkReconciliationModifiable,
-  canFinancials,
+  canWriteFinancials,
   controller.approveReconciliation,
 );
 
 router.post(
   "/:resellerId/reconciliation/:reconciliationId/reject",
   checkReconciliationModifiable,
-  canFinancials,
+  canWriteFinancials,
   controller.rejectReconciliation,
 );
 
 router.get(
   "/:resellerId/reconciliation/:reconciliationId/report",
   reconHeavyLimiter,
-  canFinancials,
+  canReadFinancials,
   controller.downloadReconciliationReport,
 );
 

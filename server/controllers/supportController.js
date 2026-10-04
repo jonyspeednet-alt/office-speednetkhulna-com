@@ -718,10 +718,13 @@ const updateTicket = async (req, res) => {
     let additionalTechnicianIds = null;
     if (additional_technician_ids !== undefined) {
       if (!Array.isArray(additional_technician_ids) || additional_technician_ids.length > 9) return fail(res, 'Additional technicians must be a list of up to 9 users.', 400);
-      additionalTechnicianIds = [...new Set(additional_technician_ids.map(Number))].filter(Number.isInteger).filter(id => id > 0);
-      if (additionalTechnicianIds.length !== additional_technician_ids.length) return fail(res, 'Invalid additional technician.', 400);
-      const valid = await client.query(`SELECT id FROM users WHERE id = ANY($1::int[]) AND LOWER(status)='active'`, [additionalTechnicianIds]);
-      if (valid.rowCount !== additionalTechnicianIds.length) return fail(res, 'One or more additional technicians are inactive or unavailable.', 400);
+      const parsed = [...new Set(additional_technician_ids.map(Number))].filter(Number.isInteger).filter(id => id > 0);
+      if (parsed.length > 0) {
+        const valid = await client.query(`SELECT id FROM users WHERE id = ANY($1::int[]) AND LOWER(status)='active'`, [parsed]);
+        additionalTechnicianIds = valid.rows.map(r => Number(r.id));
+      } else {
+        additionalTechnicianIds = [];
+      }
     }
 
     await client.query('BEGIN');

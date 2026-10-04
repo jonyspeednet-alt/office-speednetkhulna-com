@@ -8,6 +8,10 @@ const path = require('path');
 const fs = require('fs');
 
 const UPLOADS_DIR = path.resolve(__dirname, '../../uploads');
+const requireFreshAuth = (req, res, next) => {
+    req.requireFreshAuth = true;
+    next();
+};
 
 const storage = multer.diskStorage({
     destination: function (req, file, cb) {
@@ -36,7 +40,15 @@ const storage = multer.diskStorage({
         // NID scans get an identifiable prefix so the static mount can
         // gate them behind auth (profile photos stay public for the directory).
         const prefix = file.fieldname === 'nid_pic' ? 'nid-' : '';
-        cb(null, prefix + uniqueSuffix + ext);
+        const filename = prefix + uniqueSuffix + ext;
+        if (prefix) {
+            // Create private before multer opens it: nginx must never read NID scans.
+            try {
+                const fd = fs.openSync(path.join(UPLOADS_DIR, filename), 'wx', 0o600);
+                fs.closeSync(fd);
+            } catch (err) { return cb(err); }
+        }
+        cb(null, filename);
     }
 });
 // S12: image allowlist + 5 MB cap. Note: fileFilter runs on the
@@ -63,7 +75,7 @@ const handleEmployeeUpload = (req, res, next) => {
     });
 };
 
-router.get('/', authMiddleware, employeeController.getEmployees);
+router.get('/', requireFreshAuth, authMiddleware, employeeController.getEmployees);
 router.get('/departments', authMiddleware, employeeController.getDepartments);
 router.get('/next-id', authMiddleware, requireAnyPermission(['users.manage', 'employees.create_edit']), employeeController.getNextEmployeeId);
 router.post('/', authMiddleware, requireAnyPermission(['users.manage', 'employees.create_edit']), handleEmployeeUpload, employeeController.addEmployee);
@@ -71,7 +83,7 @@ router.post('/', authMiddleware, requireAnyPermission(['users.manage', 'employee
 // NEW: Toggle employee status (Active <-> Inactive)
 router.patch('/:id/status', authMiddleware, requireAnyPermission(['users.manage', 'employees.create_edit']), employeeController.toggleEmployeeStatus);
 
-router.get('/:id', authMiddleware, employeeController.getEmployeeById);
+router.get('/:id', requireFreshAuth, authMiddleware, employeeController.getEmployeeById);
 router.put('/:id', authMiddleware, requireAnyPermission(['users.manage', 'employees.create_edit']), handleEmployeeUpload, employeeController.updateEmployee);
 
 module.exports = router;

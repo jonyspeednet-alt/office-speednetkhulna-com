@@ -10,7 +10,7 @@ router.use(authMiddleware);
 // Create — requires reseller.add or onboarding create (fallback to any reseller perm) — broadened for HR
 router.post(
   '/',
-  requireAnyPermission(['reseller.add', 'partner_onboarding.create', 'reseller.list', 'reseller.requests.approve', 'users.manage', 'employees.view', 'appointment_letters.generate']),
+  requireAnyPermission(['reseller.add', 'partner_onboarding.create', 'reseller.requests.approve', 'users.manage']),
   (req, res, next) => {
     // Support both multipart and JSON
     const ct = String(req.headers['content-type'] || '');
@@ -41,7 +41,7 @@ router.get(
 
 router.put(
   '/:id',
-  requireAnyPermission(['reseller.add', 'partner_onboarding.create', 'reseller.profile', 'reseller.requests.approve', 'users.manage', 'employees.view', 'appointment_letters.generate']),
+  requireAnyPermission(['reseller.add', 'partner_onboarding.create', 'reseller.profile', 'reseller.requests.approve', 'users.manage']),
   (req, res, next) => {
     const ct = String(req.headers['content-type'] || '');
     if (ct.includes('multipart/form-data')) {
@@ -65,7 +65,7 @@ router.delete(
 
 router.patch(
   '/:id/status',
-  requireAnyPermission(['reseller.add', 'partner_onboarding.approve', 'reseller.profile']),
+  requireAnyPermission(['partner_onboarding.approve', 'reseller.requests.approve']),
   ctrl.updateStatus
 );
 

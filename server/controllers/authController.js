@@ -108,17 +108,15 @@ const login = async (req, res) => {
       console.log(`Method: Plain Text | Match: ${isMatch}`);
       // Auto-upgrade: hash plain text password on successful login
       if (isMatch && !dbPassword.startsWith("$2")) {
-        try {
-          const hashed = await bcrypt.hash(inputPassword, 10);
-          // Guessable phone/ID-as-password must be changed, not just hashed
-          const guessIds = [String(user.phone || "").trim(), normalizedPhone, String(user.employee_id || "").trim()].filter(Boolean);
-          const guessable = guessIds.includes(inputPassword.trim());
-          await pool.query(
-            "UPDATE users SET password = $1, must_change_password = CASE WHEN $3 THEN TRUE ELSE must_change_password END WHERE id = $2",
-            [hashed, user.id, guessable]
-          ).catch(e => console.error("Auto-upgrade bcrypt hash failed:", e.message));
-          if (guessable) user.must_change_password = true;
-        } catch (_) {}
+        const hashed = await bcrypt.hash(inputPassword, 10);
+        // Persist security requirements before issuing any session.
+        const guessIds = [String(user.phone || "").trim(), normalizedPhone, String(user.employee_id || "").trim()].filter(Boolean);
+        const guessable = guessIds.includes(inputPassword.trim());
+        await pool.query(
+          "UPDATE users SET password = $1, must_change_password = CASE WHEN $3 THEN TRUE ELSE must_change_password END WHERE id = $2",
+          [hashed, user.id, guessable]
+        );
+        if (guessable) user.must_change_password = true;
       }
     }
     console.log("-------------------");
@@ -185,6 +183,8 @@ const login = async (req, res) => {
     });
 
     const { password: _, ...userInfo } = user;
+    // Never expose session-security internals (token_version) to clients
+    delete userInfo.token_version;
     const enrichedUser = {
       ...userInfo,
       ...permissions, // Merge flags to top-level for direct access
@@ -284,6 +284,9 @@ const changePassword = async (req, res) => {
       hashedNew,
       userId,
     ]);
+    try {
+      require("../middleware/auth").evictAuthCache(userId);
+    } catch (_) {}
 
     res.locals.auditAction = "PASSWORD_CHANGED";
     res.locals.auditUserId = userId;
@@ -403,6 +406,7 @@ const getMe = async (req, res) => {
       role_name: userData.role_name || userData.role || req.user.role,
     });
     const { password: _, ...userInfo } = userData;
+    delete userInfo.token_version;
     const effectiveRole = isSuperAdmin ? "Super Admin" : userInfo.role_name || userInfo.role || req.user.role;
     const enrichedUser = {
       ...userInfo,
@@ -431,13 +435,16 @@ const logout = async (req, res) => {
   if (req.user?.id) {
     try {
       await pool.query(
-        "UPDATE users SET token_version = COALESCE(token_version, 0) + 1 WHERE id = $1",
-        [req.user.id],
+        "UPDATE users SET token_version = COALESCE(token_version, 0) + 1 WHERE id = $1 AND token_version = $2",
+        [req.user.id, req.user.token_version],
       );
     } catch (err) {
       console.error("Logout token_version bump failed:", err.message);
       // Continue with cookie clear even if DB update fails
     }
+    try {
+      require("../middleware/auth").evictAuthCache(req.user.id);
+    } catch (_) {}
   }
 
   // 2. Clear the authentication cookie

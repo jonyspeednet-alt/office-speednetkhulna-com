@@ -1,4 +1,5 @@
 const pool = require('../utilities/db');
+const { routerJsonRequest } = require('../utilities/routerJsonRequest');
 const { print: apiPrint } = require('./routerosApiClient');
 const { decryptRouterPassword } = require('./supportRouterCrypto');
 const fs = require('fs');
@@ -128,8 +129,8 @@ const fetchRouterData = async (device) => {
   let activeRes;
   try {
     [secretsRes, activeRes] = await Promise.all([
-      fetch(`${baseUrl}/rest/ppp/secret`, options),
-      fetch(`${baseUrl}/rest/ppp/active`, options)
+      routerJsonRequest(`${baseUrl}/rest/ppp/secret`, options),
+      routerJsonRequest(`${baseUrl}/rest/ppp/active`, options)
     ]);
   } finally {
     clearTimeout(timer);
@@ -145,8 +146,8 @@ const fetchRouterData = async (device) => {
     const extraTimer = setTimeout(() => extraController.abort(), 15000);
     try {
       const [sessionsRes, vlansRes] = await Promise.all([
-        fetch(`${baseUrl}/rest/interface/pppoe-server`, { headers, signal: extraController.signal }),
-        fetch(`${baseUrl}/rest/interface/vlan`, { headers, signal: extraController.signal })
+        routerJsonRequest(`${baseUrl}/rest/interface/pppoe-server`, { headers, signal: extraController.signal }),
+        routerJsonRequest(`${baseUrl}/rest/interface/vlan`, { headers, signal: extraController.signal })
       ]);
       if (sessionsRes.ok) sessionsRaw = await sessionsRes.json();
       if (vlansRes.ok) vlansRaw = await vlansRes.json();

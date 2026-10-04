@@ -5,7 +5,8 @@ const sharedEnv = {
     NODE_ENV: 'production',
     STRICT_DB_TARGET: 'true',
     STRICT_DB_CONNECTIVITY_EXIT: 'false',
-    FATAL_ON_UNHANDLED: 'false',
+    // FATAL_ON_UNHANDLED removed: the flag was dead (process always exits on
+    // non-transient unhandled errors by design) and suggested otherwise.
     DB_VERIFY_RETRIES: '5',
     READY_GRACE_PERIOD_MS: '45000',
     READY_PROBE_RETRIES: '2',

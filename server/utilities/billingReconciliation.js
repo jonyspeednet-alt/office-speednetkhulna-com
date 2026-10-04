@@ -5,6 +5,7 @@
 
 const pool = require("./db");
 const { getProductDeductionForMonth } = require("./channelProductHelpers");
+const { lockChannelMonth } = require('./channelFinancialLock');
 
 class BillingReconciliation {
   /**
@@ -22,6 +23,7 @@ class BillingReconciliation {
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
+      await lockChannelMonth(client, resellerId, reconciliationPeriod);
 
       // B3: never silently unlock an approved month — the legacy upsert below
       // overwrites reconciliation_status unconditionally.
@@ -229,6 +231,9 @@ class BillingReconciliation {
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
+      const scope = await client.query('SELECT reseller_id, reconciliation_month FROM billing_reconciliation_logs WHERE id=$1', [reconciliationLogId]);
+      if (!scope.rows.length) throw new Error('Reconciliation log not found');
+      await lockChannelMonth(client, scope.rows[0].reseller_id, scope.rows[0].reconciliation_month, { allowApproved: true });
 
       // Get reconciliation log
       const logResult = await client.query(

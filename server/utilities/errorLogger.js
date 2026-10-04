@@ -1,4 +1,8 @@
 const pool = require('./db');
+let sanitizeValue = null;
+try {
+  sanitizeValue = require('./auditLogger').sanitizeValue || null;
+} catch (_) { sanitizeValue = null; }
 
 let initDone = false;
 
@@ -36,13 +40,25 @@ const initAppErrorsTable = async () => {
 // source: 'request' | 'uncaughtException' | 'unhandledRejection'
 const logAppError = (source, err, context = {}) => {
   const error = err instanceof Error ? err : new Error(String(err));
+  // Scrub before persist: message/stack can carry secrets, tokens, or
+  // connection strings, and app_errors is readable via the audit viewer.
+  let message = String(error.message || '').slice(0, 2000);
+  let stack = String(error.stack || '').slice(0, 5000);
+  if (typeof sanitizeValue === 'function') {
+    try {
+      const sm = sanitizeValue(message);
+      if (typeof sm === 'string') message = sm;
+      const ss = sanitizeValue(stack);
+      if (typeof ss === 'string') stack = ss;
+    } catch (_) {}
+  }
   pool.query(
     `INSERT INTO app_errors (source, message, stack, route_path, http_method, user_id)
      VALUES ($1, $2, $3, $4, $5, $6)`,
     [
       source,
-      String(error.message || '').slice(0, 2000),
-      String(error.stack || '').slice(0, 5000),
+      message,
+      stack,
       context.routePath || null,
       context.httpMethod || null,
       context.userId || null,

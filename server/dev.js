@@ -4,6 +4,7 @@ const net = require('net');
 const { fork } = require('child_process');
 
 if (!process.env.SSH_HOST) throw new Error('SSH_HOST environment variable is required');
+if (!process.env.SSH_USER) throw new Error('SSH_USER environment variable is required');
 
 const TUNNEL_PORT = 5433;
 const TUNNEL_HOST = '127.0.0.1';
@@ -45,8 +46,8 @@ function startTunnel() {
 
     ssh.connect({
       host: process.env.SSH_HOST,
-      port: Number(process.env.SSH_PORT || ${SSH_PORT}),
-      username: process.env.SSH_USER || 'officemgt',
+      port: Number(process.env.SSH_PORT || 22),
+      username: process.env.SSH_USER,
       password: process.env.SSH_PASSWORD,
       readyTimeout: 10000,
       keepaliveInterval: 10000,
