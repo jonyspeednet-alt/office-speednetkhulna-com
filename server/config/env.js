@@ -11,7 +11,6 @@ const authSecretConfigured = Boolean(process.env.JWT_SECRET || process.env.SESSI
 const requestLogEnabled =
     String(process.env.REQUEST_LOG_ENABLED || '').toLowerCase() === 'true' ||
     process.env.NODE_ENV !== 'production';
-const fatalOnUnhandled = String(process.env.FATAL_ON_UNHANDLED || 'false').toLowerCase() === 'true';
 const readyGracePeriodMs = Math.max(0, Number(process.env.READY_GRACE_PERIOD_MS || 45000));
 const readyProbeRetries = Math.max(1, Number(process.env.READY_PROBE_RETRIES || 2));
 const serverKeepAliveTimeoutMs = Math.max(5000, Number(process.env.SERVER_KEEPALIVE_TIMEOUT_MS || 65000));
@@ -27,7 +26,6 @@ module.exports = {
     appEnv,
     authSecretConfigured,
     requestLogEnabled,
-    fatalOnUnhandled,
     readyGracePeriodMs,
     readyProbeRetries,
     serverKeepAliveTimeoutMs,

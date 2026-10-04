@@ -5,6 +5,7 @@
 
 const pool = require('./db');
 const { logFinancialTransaction } = require('./auditLogger');
+const { lockChannelMonth, financialMonth, financialError, currentFinancialMonth } = require('./channelFinancialLock');
 
 class PartnerAdvanceManager {
   /**
@@ -23,16 +24,24 @@ class PartnerAdvanceManager {
     try {
       await client.query('BEGIN');
 
+      if (![resellerId, userId].every((id) => Number.isSafeInteger(Number(id)) && Number(id) > 0)) {
+        throw financialError(400, 'Valid reseller and user IDs are required');
+      }
+
       // Validate advance amount is positive
-      if (advanceAmount <= 0) {
-        throw new Error('Advance amount must be positive');
+      if (!Number.isFinite(Number(advanceAmount)) || Number(advanceAmount) <= 0) {
+        throw financialError(400, 'Advance amount must be positive and finite');
       }
 
       // Validate advance type
       const validTypes = ['direct_payment', 'self_paid', 'manual_adjustment'];
       if (!validTypes.includes(advanceType)) {
-        throw new Error(`Invalid advance type. Must be one of: ${validTypes.join(', ')}`);
+        throw financialError(400, `Invalid advance type. Must be one of: ${validTypes.join(', ')}`);
       }
+      const month = await lockChannelMonth(client, resellerId, advanceMonth);
+      const owner = await client.query('SELECT id FROM channel_partner_users WHERE id=$1 AND reseller_id=$2 FOR UPDATE', [userId, resellerId]);
+      if (!owner.rows.length) throw financialError(403, 'Advance user does not belong to this reseller');
+      advanceMonth = `${month}-01`;
 
       // Create advance record
       const advanceResult = await client.query(
@@ -88,8 +97,17 @@ class PartnerAdvanceManager {
     try {
       await client.query('BEGIN');
 
-      const advanceMonth = new Date();
-      advanceMonth.setDate(1);
+      if (!Array.isArray(advances) || !advances.length || advances.length > 200 ||
+          advances.some((advance) => !advance || !Number.isSafeInteger(Number(advance.user_id)) || Number(advance.user_id) <= 0 ||
+            !Number.isFinite(Number(advance.advance_amount)) || Number(advance.advance_amount) <= 0 ||
+            !['direct_payment', 'self_paid', 'manual_adjustment'].includes(advance.advance_type || 'self_paid'))) {
+        throw financialError(400, 'advances must contain 1 to 200 valid positive amounts, user IDs and advance types');
+      }
+      const month = await lockChannelMonth(client, resellerId, currentFinancialMonth());
+      const advanceMonth = `${month}-01`;
+      const userIds = [...new Set(advances.map((advance) => Number(advance.user_id)))];
+      const owners = await client.query('SELECT id FROM channel_partner_users WHERE id=ANY($1::int[]) AND reseller_id=$2 ORDER BY id FOR UPDATE', [userIds, resellerId]);
+      if (owners.rows.length !== userIds.length) throw financialError(403, 'Advance user does not belong to this reseller');
 
       const createdAdvances = [];
 
@@ -145,15 +163,19 @@ class PartnerAdvanceManager {
    * @param {number} approvedBy - User ID approving
    * @returns {Promise<Object>} Updated advance record
    */
-  static async applyAdvanceAdjustment(advanceId, approvedBy) {
+  static async applyAdvanceAdjustment(advanceId, approvedBy, expectedResellerId) {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
 
+      const scope = await client.query('SELECT reseller_id, advance_month FROM channel_partner_advances WHERE id=$1 AND reseller_id=$2', [advanceId, expectedResellerId]);
+      if (!scope.rows.length) throw financialError(404, 'Advance record not found');
+      await lockChannelMonth(client, expectedResellerId, scope.rows[0].advance_month);
+
       // Get advance record
       const advanceResult = await client.query(
-        'SELECT * FROM channel_partner_advances WHERE id = $1 FOR UPDATE',
-        [advanceId]
+        'SELECT * FROM channel_partner_advances WHERE id = $1 AND reseller_id=$2 FOR UPDATE',
+        [advanceId, expectedResellerId]
       );
 
       if (advanceResult.rows.length === 0) {
@@ -227,14 +249,18 @@ class PartnerAdvanceManager {
    * @param {string} reason - Reason for dispute
    * @returns {Promise<Object>} Updated advance record
    */
-  static async disputeAdvance(advanceId, disputedBy, reason) {
+  static async disputeAdvance(advanceId, disputedBy, reason, expectedResellerId) {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
 
+      const scope = await client.query('SELECT reseller_id, advance_month FROM channel_partner_advances WHERE id=$1 AND reseller_id=$2', [advanceId, expectedResellerId]);
+      if (!scope.rows.length) throw financialError(404, 'Advance record not found');
+      await lockChannelMonth(client, expectedResellerId, scope.rows[0].advance_month);
+
       const advanceResult = await client.query(
-        'SELECT * FROM channel_partner_advances WHERE id = $1 FOR UPDATE',
-        [advanceId]
+        'SELECT * FROM channel_partner_advances WHERE id = $1 AND reseller_id=$2 FOR UPDATE',
+        [advanceId, expectedResellerId]
       );
 
       if (advanceResult.rows.length === 0) {
@@ -288,14 +314,18 @@ class PartnerAdvanceManager {
    * @param {string} reason - Reason for reversal
    * @returns {Promise<Object>} Updated advance record
    */
-  static async reverseAdvance(advanceId, reversedBy, reason) {
+  static async reverseAdvance(advanceId, reversedBy, reason, expectedResellerId) {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
 
+      const scope = await client.query('SELECT reseller_id, advance_month FROM channel_partner_advances WHERE id=$1 AND reseller_id=$2', [advanceId, expectedResellerId]);
+      if (!scope.rows.length) throw financialError(404, 'Advance record not found');
+      await lockChannelMonth(client, expectedResellerId, scope.rows[0].advance_month);
+
       const advanceResult = await client.query(
-        'SELECT * FROM channel_partner_advances WHERE id = $1 FOR UPDATE',
-        [advanceId]
+        'SELECT * FROM channel_partner_advances WHERE id = $1 AND reseller_id=$2 FOR UPDATE',
+        [advanceId, expectedResellerId]
       );
 
       if (advanceResult.rows.length === 0) {

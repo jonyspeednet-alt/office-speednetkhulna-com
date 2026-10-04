@@ -26,3 +26,26 @@
 .router-icon-btn.sync:hover:not(:disabled) { color: #198754; }
 .router-icon-btn.edit:hover:not(:disabled) { color: #d97706; }
 .router-icon-btn.del:hover:not(:disabled) { color: #dc3545; }
+
+/* Mobile View Responsiveness Enhancements */
+@media (max-width: 575.98px) {
+  .router-icon-btn {
+    padding: 8px 10px;
+    font-size: 15px;
+    min-width: 34px;
+    min-height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .ui-table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    border-radius: 8px;
+  }
+
+  .ui-table {
+    min-width: 680px;
+  }
+}

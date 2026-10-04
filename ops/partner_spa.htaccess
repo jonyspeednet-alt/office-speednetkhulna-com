@@ -27,9 +27,9 @@ AddType application/x-httpd-php .php
 
 RewriteEngine On
 
-# Force HTTPS
+# Force HTTPS to the canonical host; HTTP_HOST is client-controlled.
 RewriteCond %{HTTPS} off
-RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+RewriteRule ^(.*)$ https://partner.speednetkhulna.com%{REQUEST_URI} [L,R=301]
 
 # Serve real files/dirs directly (assets, proxy.php)
 RewriteCond %{REQUEST_FILENAME} -f [OR]

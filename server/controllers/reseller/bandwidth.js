@@ -7,6 +7,7 @@ const {
 const {
   normalizeChangeType,
   normalizeBwType,
+  normalizeBillBwType,
   parseAmount,
   getDhakaMonthYm,
 } = require("./utils");
@@ -23,15 +24,29 @@ const createBandwidthRequest = async (req, res) => {
     }
 
     const effectiveDate = req.body?.effective_date || null;
+    if (effectiveDate) {
+      const eff = new Date(effectiveDate);
+      if (isNaN(eff.getTime()) || eff < new Date('2000-01-01') || eff > new Date(Date.now() + 366 * 24 * 60 * 60 * 1000)) {
+        return res.status(400).json({ message: "Invalid effective_date" });
+      }
+    }
     const adminNote =
       String(req.body?.admin_note || req.body?.reason || "").trim() || null;
     const requestedBy = req.user?.id || null;
 
     const rawBwData = req.body?.bw_data;
     const requests = [];
+    // Bulk cap: each object key becomes one INSERT (write amplification)
+    const MAX_BW_KEYS = 20;
 
     if (rawBwData && typeof rawBwData === "object") {
-      for (const [bwType, data] of Object.entries(rawBwData)) {
+      const keys = Object.keys(rawBwData).slice(0, MAX_BW_KEYS);
+      for (const bwType of keys) {
+        // Strict type: unknown keys previously stored verbatim (typo credits
+        // the wrong column downstream) — normalize-or-skip instead.
+        const canonType = normalizeBillBwType(bwType);
+        if (!canonType) continue;
+        const data = rawBwData[bwType];
         const row = data && typeof data === "object" ? data : {};
         const action = normalizeChangeType(
           row.action || row.change_type || row.type || row.mode,
@@ -42,22 +57,26 @@ const createBandwidthRequest = async (req, res) => {
           row.requested_bw ??
           row.qty ??
           row.value;
-        const amount = Math.max(0, Math.round(parseAmount(amountRaw, 0)));
+        // Upper bound: Math.max blocks negatives but 1e12 Mbps stored verbatim
+        const amount = Math.min(100000, Math.max(0, Math.round(parseAmount(amountRaw, 0))));
         if ((action === "increase" || action === "decrease") && amount > 0) {
-          requests.push({ bw_type: bwType, change_type: action, amount });
+          requests.push({ bw_type: canonType, change_type: action, amount });
         }
       }
     }
 
     if (!requests.length) {
-      const singleAmount = Math.max(
-        0,
-        Math.round(parseAmount(req.body?.requested_bw_mbps, 0)),
+      const singleAmount = Math.min(
+        100000,
+        Math.max(
+          0,
+          Math.round(parseAmount(req.body?.requested_bw_mbps, 0)),
+        ),
       );
       const singleAction = normalizeChangeType(
         req.body?.change_type || req.body?.action || "increase",
       );
-      const singleType = String(req.body?.bw_type || "IIG").trim() || "IIG";
+      const singleType = normalizeBillBwType(String(req.body?.bw_type || "IIG").trim()) || "IIG";
       if (
         singleAmount > 0 &&
         (singleAction === "increase" || singleAction === "decrease")
@@ -152,8 +171,9 @@ const listBandwidthRequests = async (req, res) => {
        FROM bandwidth_requests br
        JOIN resellers r ON r.id = br.reseller_id
        ${where}
-       ORDER BY br.created_at DESC, br.id DESC`,
-      params,
+       ORDER BY br.created_at DESC, br.id DESC
+       LIMIT $${params.length + 1}`,
+      [...params, Math.min(500, Math.max(1, parseInt(req.query.limit, 10) || 200))],
     );
 
     res.json(result.rows);

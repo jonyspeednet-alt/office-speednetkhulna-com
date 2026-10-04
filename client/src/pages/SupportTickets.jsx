@@ -829,6 +829,11 @@ const SupportTickets = () => {
     const _techName = _techMatch ? (_techMatch.full_name || _techMatch.name) : '';
     const _displayAssign = t.assigned_to_name || _techName || (String(_rawAssign).trim() !== '' ? (/^\d+$/.test(String(_rawAssign).trim()) ? `ID:${String(_rawAssign).trim()}` : String(_rawAssign)) : '');
     const _backendAssign = _techMatch ? String(_techMatch.id) : (t.assigned_to_name || t.assigned_to || '');
+
+    const _activeTechIds = new Set((technicians || []).map((x) => Number(x.id)));
+    const _rawAdd = Array.isArray(t.additional_technician_ids) ? t.additional_technician_ids.map(Number) : [];
+    const _validAdd = _rawAdd.filter((id) => _activeTechIds.has(id));
+
     setEditingTicket(t);
     setReassignError('');
     setReassignPickerOpen(false);
@@ -843,7 +848,7 @@ const SupportTickets = () => {
       description: t.description || '',
       manual_phone: t.phone || '',
       manual_address: t.address || '',
-      additional_technician_ids: t.additional_technician_ids || [],
+      additional_technician_ids: _validAdd,
       note: '',
       send_sms: true, send_whatsapp: true
     });
@@ -1018,8 +1023,8 @@ const SupportTickets = () => {
           </h2>
           <p className="support-sub-title">Manage, assign and resolve customer support tickets</p>
         </div>
-        <div className="d-flex flex-column align-items-end gap-2">
-          <div className="d-flex flex-wrap gap-2 justify-content-end">
+        <div className="support-header-actions-wrap d-flex flex-column align-items-end gap-2">
+          <div className="support-header-btns d-flex flex-wrap gap-2 justify-content-end">
             {canCreateTx && (
             <button className={`pill-btn ${activeTab === 'sms' ? 'active' : ''}`} onClick={() => setActiveTab(activeTab === 'sms' ? 'all' : 'sms')}>
               <i className="fas fa-comment-sms text-info" /> SMS Portal
@@ -1044,7 +1049,7 @@ const SupportTickets = () => {
 
       {/* 2. Stats Cards (click filters same page — Solved opens history in a NEW tab) */}
       <div className="row g-2 mb-2">
-        <div className="col-12 col-sm-6 col-md-4 col-xl">
+        <div className="col-6 col-sm-6 col-md-4 col-xl">
           <button type="button" onClick={() => setActiveTab('all')}
             className={`support-stat-card clickable w-100 text-start ${activeTab === 'all' ? 'active' : ''}`}>
             <div className="stat-icon-wrapper blue">
@@ -1058,7 +1063,7 @@ const SupportTickets = () => {
           </button>
         </div>
 
-        <div className="col-12 col-sm-6 col-md-4 col-xl">
+        <div className="col-6 col-sm-6 col-md-4 col-xl">
           <button type="button" onClick={() => setActiveTab('pending')}
             className={`support-stat-card clickable w-100 text-start ${activeTab === 'pending' ? 'active' : ''}`}>
             <div className="stat-icon-wrapper orange">
@@ -1072,7 +1077,7 @@ const SupportTickets = () => {
           </button>
         </div>
 
-        <div className="col-12 col-sm-6 col-md-4 col-xl">
+        <div className="col-6 col-sm-6 col-md-4 col-xl">
           <button type="button" onClick={() => setActiveTab('processing')}
             className={`support-stat-card clickable w-100 text-start ${activeTab === 'processing' ? 'active' : ''}`}>
             <div className="stat-icon-wrapper amber">
@@ -1086,7 +1091,7 @@ const SupportTickets = () => {
           </button>
         </div>
 
-        <div className="col-12 col-sm-6 col-md-4 col-xl">
+        <div className="col-6 col-sm-6 col-md-4 col-xl">
           <a href="/support/history/solved" target="_blank" rel="noopener" title="Open Solved Tickets history in a new tab"
             className={`support-stat-card clickable w-100 text-start ${activeTab === 'solved' ? 'active' : ''}`}>
             <div className="stat-icon-wrapper green">
@@ -1100,7 +1105,7 @@ const SupportTickets = () => {
           </a>
         </div>
 
-        <div className="col-12 col-sm-6 col-md-4 col-xl">
+        <div className="col-6 col-sm-6 col-md-4 col-xl">
           <button type="button" onClick={() => setActiveTab('my')}
             className={`support-stat-card clickable w-100 text-start ${activeTab === 'my' ? 'active' : ''}`}>
             <div className="stat-icon-wrapper indigo">
@@ -1114,7 +1119,7 @@ const SupportTickets = () => {
           </button>
         </div>
 
-        <div className="col-12 col-sm-6 col-md-4 col-xl">
+        <div className="col-6 col-sm-6 col-md-4 col-xl">
           <div className="support-stat-card">
             <div className="stat-icon-wrapper purple">
               <i className="fas fa-clock-rotate-left" />
@@ -1172,7 +1177,7 @@ const SupportTickets = () => {
             </div>
           </div>
 
-          <div className="d-flex align-items-center gap-2">
+          <div className="filter-toggle-btns-wrap d-flex align-items-center gap-2">
             <button
               className="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-2 px-3 py-2 fw-semibold rounded-3"
               onClick={() => setFiltersOpen((o) => !o)}
@@ -1289,7 +1294,7 @@ const SupportTickets = () => {
             <label className="filter-group-label" htmlFor="flt-from">
               <i className="fas fa-calendar-alt text-primary me-1" /> Complaint Date Range
             </label>
-            <div className="d-flex align-items-center gap-1">
+            <div className="filter-date-range-wrap d-flex align-items-center gap-1">
               <input id="flt-from" type="date" className="form-control filter-input px-2" value={fromDate} onChange={(e) => setFromDate(e.target.value)} title="From Date" aria-label="From Date" />
               <span className="text-muted small">to</span>
               <input id="flt-to" type="date" className="form-control filter-input px-2" value={toDate} onChange={(e) => setToDate(e.target.value)} title="To Date" aria-label="To Date" />
@@ -1997,44 +2002,62 @@ const SupportTickets = () => {
                   <div className="reassign-section-heading"><div><span className="reassign-step">02</span><div><h6>Ticket details</h6><p>Update category and urgency.</p></div></div></div>
                   <label className="reassign-field-label" htmlFor="reassign-category">Problem category</label>
                   <select id="reassign-category" className="form-select reassign-control" value={editForm.category_id} onChange={(e) => setEditForm({ ...editForm, category_id: e.target.value })}>
-                    <option value="">Select category</option>
-                    {categories.map(c => <option key={c.id} value={c.id}>{c.name_bn || c.name}</option>)}
-                  </select>
-                  <label className="reassign-field-label reassign-label-spaced" htmlFor="reassign-priority">Priority</label>
-                  <select id="reassign-priority" className="form-select reassign-control" value={editForm.priority} onChange={(e) => setEditForm({ ...editForm, priority: e.target.value })}>
-                    <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="critical">Critical</option>
-                  </select>
-                  <label className="reassign-field-label reassign-label-spaced" htmlFor="reassign-complaint">Complaint number</label>
-                  <input id="reassign-complaint" className="form-control reassign-control" value={editForm.complaint_no || ''} maxLength={50} onChange={(e) => setEditForm({ ...editForm, complaint_no: e.target.value })} placeholder="Complaint number (optional)" />
+                  <div className="reassign-grid-2col">
+                    <div>
+                      <label className="reassign-field-label" htmlFor="reassign-category">Problem category</label>
+                      <select id="reassign-category" className="form-select reassign-control" value={editForm.category_id} onChange={(e) => setEditForm({ ...editForm, category_id: e.target.value })}>
+                        <option value="">Select category</option>
+                        {categories.map(c => <option key={c.id} value={c.id}>{c.name_bn || c.name}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="reassign-field-label" htmlFor="reassign-priority">Priority</label>
+                      <select id="reassign-priority" className="form-select reassign-control" value={editForm.priority} onChange={(e) => setEditForm({ ...editForm, priority: e.target.value })}>
+                        <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="critical">Critical</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="mt-2">
+                    <label className="reassign-field-label" htmlFor="reassign-complaint">Complaint number</label>
+                    <input id="reassign-complaint" className="form-control reassign-control" value={editForm.complaint_no || ''} maxLength={50} onChange={(e) => setEditForm({ ...editForm, complaint_no: e.target.value })} placeholder="Complaint number (optional)" />
+                  </div>
                 </section>
                 <section className="reassign-section">
                   <div className="reassign-section-heading"><div><span className="reassign-step">03</span><div><h6>Customer contact</h6><p>Correct contact details for this ticket.</p></div></div></div>
-                  <label className="reassign-field-label" htmlFor="reassign-phone">Mobile</label>
-                  <input id="reassign-phone" className="form-control reassign-control" value={editForm.manual_phone || ''} maxLength={11} onChange={(e) => setEditForm({ ...editForm, manual_phone: e.target.value })} placeholder="01XXXXXXXXX" inputMode="tel" />
-                  {editForm.manual_phone && !/^01\d{9}$/.test(String(editForm.manual_phone).trim()) && (
-                    <small className="text-danger">BD mobile must be 11 digits starting with 01.</small>
-                  )}
-                  <label className="reassign-field-label reassign-label-spaced" htmlFor="reassign-address">Address</label>
-                  <input id="reassign-address" className="form-control reassign-control" value={editForm.manual_address || ''} maxLength={500} onChange={(e) => setEditForm({ ...editForm, manual_address: e.target.value })} placeholder="Customer address" />
+                  <div className="reassign-grid-2col">
+                    <div>
+                      <label className="reassign-field-label" htmlFor="reassign-phone">Mobile</label>
+                      <input id="reassign-phone" className="form-control reassign-control" value={editForm.manual_phone || ''} maxLength={11} onChange={(e) => setEditForm({ ...editForm, manual_phone: e.target.value })} placeholder="01XXXXXXXXX" inputMode="tel" />
+                      {editForm.manual_phone && !/^01\d{9}$/.test(String(editForm.manual_phone).trim()) && (
+                        <small className="text-danger">BD mobile must be 11 digits starting with 01.</small>
+                      )}
+                    </div>
+                    <div>
+                      <label className="reassign-field-label" htmlFor="reassign-address">Address</label>
+                      <input id="reassign-address" className="form-control reassign-control" value={editForm.manual_address || ''} maxLength={500} onChange={(e) => setEditForm({ ...editForm, manual_address: e.target.value })} placeholder="Customer address" />
+                    </div>
+                  </div>
                 </section>
               </div>
 
               <section className="reassign-section reassign-note-section">
                 <label className="reassign-field-label" htmlFor="reassign-description">Remark / work note</label>
-                <textarea id="reassign-description" className="form-control reassign-control" rows="3" value={editForm.description} maxLength={2000} onChange={(e) => setEditForm({ ...editForm, description: e.target.value })} placeholder="Add a note about the issue or assignment..." />
+                <textarea id="reassign-description" className="form-control reassign-control" rows="2" value={editForm.description} maxLength={2000} onChange={(e) => setEditForm({ ...editForm, description: e.target.value })} placeholder="Add a note about the issue or assignment..." />
                 <small className="text-muted">{String(editForm.description || '').length}/2000</small>
               </section>
 
-              <label className="reassign-sms-option" htmlFor="reassignSms">
-                <span className="reassign-sms-icon"><i className="fas fa-comment-dots" /></span>
-                <span><strong>SMS notification</strong><small>{editingTicket.assigned_to || editingTicket.assigned_to_name ? 'Notify technician when this ticket is reassigned' : 'Notify technician when assigned'}</small></span>
-                <input type="checkbox" id="reassignSms" checked={editForm.send_sms} onChange={(e) => setEditForm({ ...editForm, send_sms: e.target.checked })} />
-              </label>
-              <label className="reassign-sms-option" htmlFor="reassignWa">
-                <span className="reassign-sms-icon"><i className="fab fa-whatsapp" /></span>
-                <span><strong>WhatsApp notification</strong><small>{editingTicket.assigned_to || editingTicket.assigned_to_name ? 'Notify technician when this ticket is reassigned' : 'Notify technician when assigned'}</small></span>
-                <input type="checkbox" id="reassignWa" checked={editForm.send_whatsapp} onChange={(e) => setEditForm({ ...editForm, send_whatsapp: e.target.checked })} />
-              </label>
+              <div className="reassign-notify-grid">
+                <label className="reassign-sms-option" htmlFor="reassignSms">
+                  <span className="reassign-sms-icon"><i className="fas fa-comment-dots" /></span>
+                  <span><strong>SMS notification</strong><small>Notify technician on assign/reassign</small></span>
+                  <input type="checkbox" id="reassignSms" checked={editForm.send_sms} onChange={(e) => setEditForm({ ...editForm, send_sms: e.target.checked })} />
+                </label>
+                <label className="reassign-sms-option" htmlFor="reassignWa">
+                  <span className="reassign-sms-icon"><i className="fab fa-whatsapp" /></span>
+                  <span><strong>WhatsApp notification</strong><small>Notify technician on assign/reassign</small></span>
+                  <input type="checkbox" id="reassignWa" checked={editForm.send_whatsapp} onChange={(e) => setEditForm({ ...editForm, send_whatsapp: e.target.checked })} />
+                </label>
+              </div>
             </div>
 
             <footer className="reassign-footer">
@@ -2092,7 +2115,20 @@ const SupportTickets = () => {
                       <div className="ticket-premium-pppoe">{viewingTicket.pppoe_username || '-'}</div>
                       <div className="ticket-premium-contactRow">
                         <button type="button" className="ticket-premium-iconBtn" title="Copy customer ID" aria-label="Copy customer ID" onClick={(e) => { e.preventDefault(); try { navigator.clipboard?.writeText(viewingTicket.pppoe_username || ''); notify.success('Copied ID'); } catch {} }} style={{ cursor: 'pointer' }}><i className="fas fa-copy" aria-hidden="true" /></button>
-                        {viewingTicket.phone ? <a className="ticket-premium-iconBtn" title={`Call ${viewingTicket.phone}`} href={`tel:${viewingTicket.phone}`}><i className="fas fa-phone" /></a> : <span className="ticket-premium-iconBtn disabled"><i className="fas fa-phone" /></span>}
+                        {viewingTicket.phone ? (
+                          <>
+                            <a className="ticket-premium-iconBtn" title={`Call ${viewingTicket.phone}`} href={`tel:${viewingTicket.phone}`}><i className="fas fa-phone" /></a>
+                            <a
+                              className="ticket-premium-iconBtn text-success"
+                              title={`WhatsApp Chat ${viewingTicket.phone}`}
+                              href={`https://wa.me/880${String(viewingTicket.phone).replace(/^0+/, '')}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                            >
+                              <i className="fab fa-whatsapp" />
+                            </a>
+                          </>
+                        ) : <span className="ticket-premium-iconBtn disabled"><i className="fas fa-phone" /></span>}
                       </div>
                       <div className="ticket-premium-phoneRow">
                         <i className="fas fa-phone me-1 text-muted" />

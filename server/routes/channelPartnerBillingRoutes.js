@@ -1,3 +1,4 @@
+const { currentFinancialMonth } = require('../utilities/channelFinancialLock');
 /**
  * Channel Partner Billing Routes (Phase 1 Extensions)
  * Reconciliation, Partner Advances, and Settlement statements
@@ -48,14 +49,13 @@ router.post(
         });
       }
 
-      const advanceMonth = new Date();
-      advanceMonth.setDate(1);
+      const advanceMonth = `${currentFinancialMonth()}-01`;
 
       const advance = await PartnerAdvanceManager.recordAdvance(
         parseInt(resellerId),
         parseInt(user_id),
         advanceMonth,
-        parseFloat(advance_amount),
+        Number(advance_amount),
         advance_type,
         req.user.id,
         notes || null
@@ -151,7 +151,8 @@ router.patch(
       const { advanceId } = req.params;
       const updated = await PartnerAdvanceManager.applyAdvanceAdjustment(
         parseInt(advanceId),
-        req.user.id
+        req.user.id,
+        Number(req.params.resellerId),
       );
 
       res.status(200).json({
@@ -186,7 +187,8 @@ router.patch(
       const updated = await PartnerAdvanceManager.disputeAdvance(
         parseInt(advanceId),
         req.user.id,
-        reason
+        reason,
+        Number(req.params.resellerId),
       );
 
       res.status(200).json({
@@ -221,7 +223,8 @@ router.patch(
       const updated = await PartnerAdvanceManager.reverseAdvance(
         parseInt(advanceId),
         req.user.id,
-        reason
+        reason,
+        Number(req.params.resellerId),
       );
 
       res.status(200).json({

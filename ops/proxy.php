@@ -140,6 +140,8 @@ if (!function_exists('curl_init')) {
                 'header' => implode("\r\n", $requestHeaders),
                 'content' => $body,
                 'ignore_errors' => true,
+                // Keep fallback behavior identical to cURL: never leave the local upstream.
+                'follow_location' => 0,
                 'timeout' => 20,
             ],
         ]);
@@ -182,7 +184,7 @@ if (!function_exists('curl_init')) {
         foreach ($upstreams as $baseUrl) {
             $url = $baseUrl . ($queryString ? '?' . $queryString : '');
             $context = stream_context_create([
-                'http' => ['method' => $method, 'header' => implode("\r\n", $requestHeaders), 'content' => $body, 'ignore_errors' => true, 'timeout' => 20],
+                'http' => ['method' => $method, 'header' => implode("\r\n", $requestHeaders), 'content' => $body, 'ignore_errors' => true, 'follow_location' => 0, 'timeout' => 20],
             ]);
             $response = @file_get_contents($url, false, $context);
             if ($response !== false) {

@@ -1,5 +1,6 @@
 const pool = require("../../utilities/db");
 const nodemailer = require("nodemailer");
+const { normalizeMailbox } = require("../../utilities/mailAddress");
 const { getDhakaMonthYm, parseBillDetailsSnapshot, parseYMD, LOG_TYPE_EXPR } = require("./utils");
 const { initialize, joiningDateExpr, hasResellerOtcAppliedMonthColumn } = require("./dbSetup");
 const { calculateMonthlyBillBreakdown } = require("./service");
@@ -346,6 +347,8 @@ const getMailTransport = () => {
         port,
         secure,
         auth: { user, pass },
+        disableFileAccess: true,
+        disableUrlAccess: true,
     });
 };
 
@@ -373,10 +376,10 @@ const sendInvoiceEmailByReseller = async (req, res) => {
     try {
         await initialize();
         const { resellerId } = req.params;
-        const toEmail = String(req.body?.to_email || "").trim();
+        const toEmail = normalizeMailbox(req.body?.to_email);
         const monthParam = String(req.body?.month || "").slice(0, 7) || getDhakaMonthYm();
 
-        if (!toEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(toEmail)) {
+        if (!toEmail) {
             return res.status(400).json({ message: "Valid to_email is required" });
         }
 
@@ -445,8 +448,8 @@ const sendInvoiceEmailByBillId = async (req, res) => {
     try {
         await initialize();
         const { billId } = req.params;
-        const toEmail = String(req.body?.to_email || "").trim();
-        if (!toEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(toEmail)) {
+        const toEmail = normalizeMailbox(req.body?.to_email);
+        if (!toEmail) {
             return res.status(400).json({ message: "Valid to_email is required" });
         }
 

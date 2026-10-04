@@ -87,7 +87,7 @@ router.get('/tickets/:id/attachments/:file', requirePermission('support.ticket.v
 
 // Technician work reports (Standard fields). Submit: update perm + own
 // ticket (requireOwnTicket). Review: assign perm holders (any reviewer).
-router.post('/tickets/:id/reports', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireOwnTicket, handleAttachmentUpload, controller.submitWorkReport);
+router.post('/tickets/:id/reports', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireOwnTicket, attachmentLimiter, handleAttachmentUpload, controller.submitWorkReport);
 router.patch('/tickets/:id/reports/:reportId', requirePermission('support.ticket.assign'), controller.reviewWorkReport);
 
 // Mobile push registration (authenticated; mobile sends Bearer — authMiddleware

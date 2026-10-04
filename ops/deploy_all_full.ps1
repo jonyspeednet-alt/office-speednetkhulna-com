@@ -5,6 +5,7 @@ param(
   [string]$RemoteRoot = '/home/officemgt/office_app',
   [switch]$SkipNpmInstall,
   [switch]$SkipFrontendBuild,
+  [switch]$BackendOnly,
   [switch]$ForceFrontend,
   [switch]$ForceBackend,
   [switch]$ForceNpmInstall,
@@ -13,6 +14,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if ($BackendOnly -and $ForceFrontend) { throw '-BackendOnly cannot be combined with -ForceFrontend.' }
 
 # -- Load deploy config from ops/deploy.env (gitignored) --
 $script:SshHostkey = '""'
@@ -543,7 +545,7 @@ $scriptsReason = if ($ForceScripts) {
   'generated content unchanged'
 }
 
-$shouldDeployFrontend = $ForceFrontend -or ($remoteFrontendHash -ne $frontendInputHash)
+$shouldDeployFrontend = (-not $BackendOnly) -and ($ForceFrontend -or ($remoteFrontendHash -ne $frontendInputHash))
 $shouldDeployBackend = $ForceBackend -or ($remoteBackendHash -ne $backendInputHash)
 $npmInputsChanged = $ForceNpmInstall -or $shouldDeployBackend -or [string]::IsNullOrWhiteSpace($remoteNpmHash) -or ($remoteNpmHash -ne $npmInputHash)
 $shouldRunNpmInstall = (-not $SkipNpmInstall) -and $npmInputsChanged
@@ -551,7 +553,9 @@ $frontendBuildBlocked = $SkipFrontendBuild -and $shouldDeployFrontend
 $npmInstallBlocked = $SkipNpmInstall -and $npmInputsChanged
 $shouldDeployBrowser = $false # Browser bundle disabled - host google-chrome-stable is used instead
 
-$frontendReason = if ($ForceFrontend) {
+$frontendReason = if ($BackendOnly) {
+  'disabled by -BackendOnly; frontend marker preserved'
+} elseif ($ForceFrontend) {
   'forced by -ForceFrontend'
 } elseif ([string]::IsNullOrWhiteSpace($remoteFrontendHash)) {
   'no remote marker yet'

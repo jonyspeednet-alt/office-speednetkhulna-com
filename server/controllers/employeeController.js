@@ -3,7 +3,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 const bcrypt = require('bcrypt');
-const { resolvePermission } = require('../utilities/permissionRegistry');
+const { resolvePermission, isTruthyPermission, getEffectivePermissions } = require('../utilities/permissionRegistry');
 
 const UPLOADS_DIR = path.resolve(__dirname, '../../uploads');
 const BCRYPT_RE = /^\$2[aby]\$/;
@@ -26,6 +26,9 @@ const canEditAnyProfile = (user) => {
 const canGrantAllAccess = (user) => resolvePermission(user, 'system.all_access');
 // Roles whose assignment hands out (or may hand out) all_access — gated to all_access holders.
 const isPrivilegedRoleName = (name) => ['admin', 'super admin', 'superadmin'].includes(String(name || '').trim().toLowerCase());
+const roleGrantsAllAccess = (role) =>
+  isTruthyPermission(role?.permissions?.all_access) ||
+  isTruthyPermission(role?.permissions?.['system.all_access']);
 
 // ---- Shared input validation (fix #1) + uniqueness helpers (fix #2) ----
 const BD_PHONE_RE = /^01[3-9]\d{8}$/;
@@ -250,7 +253,10 @@ const addEmployee = async (req, res) => {
     // Legacy free-text roles (Manager/HR predate the roles table) keep role_id=NULL as today.
     // Trimmed before lookup so " Staff " resolves instead of 400.
     const roleNameToAssign = String(employeeRole || 'Staff').trim() || 'Staff';
-    const roleIdRes = await pool.query('SELECT id, name FROM roles WHERE LOWER(name) = LOWER($1) LIMIT 1', [roleNameToAssign]);
+    const roleIdRes = await pool.query('SELECT id, name, permissions FROM roles WHERE LOWER(name) = LOWER($1) LIMIT 1', [roleNameToAssign]);
+    if (roleGrantsAllAccess(roleIdRes.rows[0]) && !canGrantAllAccess(req.user)) {
+      return res.status(403).json({ message: 'Only all-access admins can assign an all-access role', field: 'role' });
+    }
     let role_id = roleIdRes.rows[0]?.id || null;
     const canonicalRoleName = roleIdRes.rows[0]?.name || roleNameToAssign;
     if (!roleIdRes.rows[0] && !['manager', 'hr'].includes(roleNameToAssign.toLowerCase())) {
@@ -268,7 +274,7 @@ const addEmployee = async (req, res) => {
     if (email && String(email).trim() && await findDuplicate('email', String(email).trim())) {
       return res.status(409).json({ message: 'This email is already in use', field: 'email' });
     }
-    const query = 'INSERT INTO users (employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, joining_date, password, role, role_id, department, can_take_action, profile_pic, status, reporting_manager, work_location, employment_type) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23) RETURNING id, employee_id';
+    const query = 'INSERT INTO users (employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, joining_date, password, must_change_password, role, role_id, department, can_take_action, profile_pic, status, reporting_manager, work_location, employment_type) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,TRUE,$15,$16,$17,$18,$19,$20,$21,$22,$23) RETURNING id, employee_id';
     const values = [employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, j_date, pass, canonicalRoleName, role_id, department, can_take_action, profile_pic, userStatus, reporting_manager || null, work_location || null, employment_type || null];
     // If the ID was server-generated and the INSERT races on employee_id,
     // regenerate and retry up to 3 times before surfacing a 409.
@@ -288,6 +294,8 @@ const addEmployee = async (req, res) => {
         throw insertError;
       }
     }
+    res.locals.auditAction = "EMPLOYEE_CREATED";
+    res.locals.auditUserId = result.rows[0].id;
     res.status(201).json({ message: 'Employee added successfully', employee_id: result.rows[0].employee_id });
   } catch (error) {
     if (error.code === '23505') {
@@ -404,6 +412,17 @@ const updateEmployee = async (req, res) => {
     // S1: privilege fields (role/status/employee_id) are users.manage-only.
     // A caller can never change their OWN role/status/employee_id either.
     const isManager = canManageUsers(req.user);
+    if (isManager && !isSelf && !canGrantAllAccess(req.user)) {
+      const securityMutation = (password && String(password).trim() !== '') ||
+        ['role', 'status', 'employee_id'].some((field) => req.body[field] !== undefined &&
+          String(req.body[field] || '').trim().toLowerCase() !== String(currentUserData[field] || '').trim().toLowerCase());
+      if (securityMutation) {
+        const targetAccess = await getEffectivePermissions(currentUserData);
+        if (targetAccess.isSuperAdmin || roleGrantsAllAccess(targetAccess)) {
+          return res.status(403).json({ message: 'Only all-access admins can change security settings for an all-access user' });
+        }
+      }
+    }
     if (!isManager) {
       role = currentUserData.role;
       status = currentUserData.status;
@@ -420,6 +439,14 @@ const updateEmployee = async (req, res) => {
     const passwordSupplied = password && String(password).trim() !== '';
     if (passwordSupplied && (isManager || isSelf)) {
       if (String(password).length < MIN_PASSWORD_LEN) return res.status(400).json({ message: `Password must be at least ${MIN_PASSWORD_LEN} characters` });
+      // Admin resets of ANOTHER user's password: ban guessable IDs and force
+      // rotation (admin knows the value → silent sharing otherwise).
+      if (isManager && !isSelf) {
+        const resetIds = [String(currentUserData.phone || '').trim(), String(currentUserData.employee_id || '').trim()].filter(Boolean);
+        if (resetIds.includes(String(password).trim())) {
+          return res.status(400).json({ message: 'Phone number or employee ID cannot be used as password' });
+        }
+      }
       newPassword = await bcrypt.hash(String(password), 10);
       passwordChanged = true;
     } else if (passwordSupplied && !BCRYPT_RE.test(String(currentUserData.password || ''))) {
@@ -438,6 +465,8 @@ const updateEmployee = async (req, res) => {
       return res.status(409).json({ message: 'This email is already in use', field: 'email' });
     }
     let query, values;
+    let tokenVersionInc = '';
+    let adminResetOther = false;
     if (isManager) {
       const roleText = String(role || 'Staff').trim() || 'Staff';
       role = roleText;
@@ -455,7 +484,10 @@ const updateEmployee = async (req, res) => {
         if (sameAsCurrent && currentUserData.role_id) {
           role_id = currentUserData.role_id;
         } else {
-          const roleIdRes = await pool.query('SELECT id, name FROM roles WHERE LOWER(name) = LOWER($1) LIMIT 1', [roleText]);
+          const roleIdRes = await pool.query('SELECT id, name, permissions FROM roles WHERE LOWER(name) = LOWER($1) LIMIT 1', [roleText]);
+          if (roleGrantsAllAccess(roleIdRes.rows[0]) && !canGrantAllAccess(req.user)) {
+            return res.status(403).json({ message: 'Only all-access admins can assign an all-access role', field: 'role' });
+          }
           role_id = roleIdRes.rows[0]?.id || null;
           if (roleIdRes.rows[0]) role = roleIdRes.rows[0].name;
           if (!roleIdRes.rows[0] && !['manager', 'hr'].includes(roleText.toLowerCase())) {
@@ -472,8 +504,11 @@ const updateEmployee = async (req, res) => {
         (req.body.status !== undefined && String(req.body.status || '').trim().toLowerCase() !== String(currentUserData.status || '').trim().toLowerCase()) ||
         (req.body.employee_id !== undefined && String(req.body.employee_id || '').trim().toLowerCase() !== String(currentUserData.employee_id || '').trim().toLowerCase())
       );
-      const tokenVersionInc = (passwordChanged || privilegeChanged) ? ', token_version = COALESCE(token_version, 0) + 1' : '';
-      query = `UPDATE users SET employee_id=$1, full_name=$2, father_name=$3, designation=$4, email=$5, phone=$6, joining_date=$7::date, password=$8, role=$9, role_id=$10, department=$11, can_take_action=$12, profile_pic=$13, emergency_phone=$14, nid_number=$15, nid_pic=$16, blood_group=$17, present_address=$18, permanent_address=$19, status=$20, reporting_manager=$21, work_location=$22, employment_type=$23${tokenVersionInc} WHERE id=$24`;
+      tokenVersionInc = (passwordChanged || privilegeChanged) ? ', token_version = COALESCE(token_version, 0) + 1' : '';
+      // Admin-chosen passwords are known to the admin: force rotation + audit.
+      adminResetOther = isManager && !isSelf && passwordChanged;
+      const forceChangeSql = adminResetOther ? ', must_change_password = TRUE' : '';
+      query = `UPDATE users SET employee_id=$1, full_name=$2, father_name=$3, designation=$4, email=$5, phone=$6, joining_date=$7::date, password=$8, role=$9, role_id=$10, department=$11, can_take_action=$12, profile_pic=$13, emergency_phone=$14, nid_number=$15, nid_pic=$16, blood_group=$17, present_address=$18, permanent_address=$19, status=$20, reporting_manager=$21, work_location=$22, employment_type=$23${tokenVersionInc}${forceChangeSql} WHERE id=$24`;
       values = [employee_id, full_name, father_name, designation, email, phone, joining_date, newPassword, role, role_id, department, can_take_action, profile_pic, emergency_phone, nid_number, nid_pic, blood_group, present_address, permanent_address, updatedStatus, reporting_manager || null, work_location || null, employment_type || null, id];
     } else if (!isSelf && hasOverrideEdit) {
       // HR-style edit: profile fields only — no password/role/status/employee_id.
@@ -482,9 +517,26 @@ const updateEmployee = async (req, res) => {
     } else {
       if (!passwordChanged) return res.status(400).json({ message: 'Nothing to update' });
       query = 'UPDATE users SET password=$1, token_version = COALESCE(token_version, 0) + 1 WHERE id=$2';
+      tokenVersionInc = ', token_version = COALESCE(token_version, 0) + 1';
       values = [newPassword, id];
     }
-    await pool.query(query, values);
+    // Do not restore an old password/role snapshot after a concurrent reset
+    // or promotion, nor apply a checked mutation to a newly privileged target.
+    values.push(currentUserData.token_version || 0);
+    query += ` AND COALESCE(token_version, 0) = $${values.length}`;
+    const updated = await pool.query(query, values);
+    if (updated.rowCount === 0) {
+      return res.status(409).json({ message: 'Employee security settings changed. Please reload and retry.' });
+    }
+    if (tokenVersionInc) {
+      try {
+        require('../middleware/auth').evictAuthCache(id);
+      } catch (_) {}
+    }
+    if (adminResetOther) {
+      res.locals.auditAction = "ADMIN_PASSWORD_RESET";
+      res.locals.auditUserId = targetUserId;
+    }
     // Delete replaced files only AFTER the successful UPDATE above.
     if (newProfilePic && oldProfilePic && oldProfilePic !== 'default.png' && String(oldProfilePic) !== String(profile_pic)) {
       try { await fsp.unlink(path.join(UPLOADS_DIR, path.basename(String(oldProfilePic)))); }
@@ -518,12 +570,22 @@ const toggleEmployeeStatus = async (req, res) => {
     const targetUserId = parseInt(id, 10);
     if (Number.isNaN(targetUserId)) return res.status(400).json({ message: 'Invalid employee ID' });
     if (targetUserId === Number(req.user?.id)) return res.status(400).json({ message: 'You cannot change your own status' });
-    const currentRes = await pool.query('SELECT id, full_name, status FROM users WHERE id = $1', [id]);
+    const currentRes = await pool.query('SELECT id, full_name, status, employee_id, role, role_id, token_version FROM users WHERE id = $1', [id]);
     if (currentRes.rows.length === 0) return res.status(404).json({ message: 'Employee not found' });
+    if (!canGrantAllAccess(req.user)) {
+      const targetAccess = await getEffectivePermissions(currentRes.rows[0]);
+      if (targetAccess.isSuperAdmin || roleGrantsAllAccess(targetAccess)) {
+        return res.status(403).json({ message: 'Only all-access admins can change security settings for an all-access user' });
+      }
+    }
     const currentStatus = String(currentRes.rows[0].status || 'Active').toLowerCase();
     const newStatus = currentStatus === 'active' ? 'Inactive' : 'Active';
     // Bump token_version in the same UPDATE so existing JWTs die with the status flip.
-    await pool.query('UPDATE users SET status = $1, token_version = COALESCE(token_version, 0) + 1 WHERE id = $2', [newStatus, id]);
+    const updated = await pool.query('UPDATE users SET status = $1, token_version = COALESCE(token_version, 0) + 1 WHERE id = $2 AND COALESCE(token_version, 0) = $3', [newStatus, id, currentRes.rows[0].token_version || 0]);
+    if (updated.rowCount === 0) {
+      return res.status(409).json({ message: 'Employee security settings changed. Please reload and retry.' });
+    }
+    require('../middleware/auth').evictAuthCache(id);
     res.json({ message: `Employee status updated to ${newStatus}`, id: targetUserId, name: currentRes.rows[0].full_name, old_status: currentStatus === 'active' ? 'Active' : 'Inactive', new_status: newStatus });
   } catch (error) {
     console.error('toggleEmployeeStatus Error:', error);

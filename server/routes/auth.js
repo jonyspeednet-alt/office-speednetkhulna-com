@@ -29,7 +29,8 @@ const normalizeLoginIdentifier = (raw) => {
   let p = s.replace(/[\s\-+()]/g, "");
   if (p.startsWith("8801")) p = "0" + p.slice(3);
   else if (p.startsWith("880")) p = "0" + p.slice(3);
-  return `phone:${p}`;
+  // Employee IDs are also accepted by login and matched case-insensitively.
+  return `phone:${p.toLowerCase()}`;
 };
 
 const loginLockMessage = (scope) => ({
@@ -106,10 +107,21 @@ const logoutLimiter = rateLimit({
 });
 // Admin self-service: unlock a locked account/IP without waiting 15 min.
 // Body: { identifier?, ip? } — resets matching limiter keys.
+const unlockLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) =>
+    req.user?.id ? `unlock:${req.user.id}` : `unlock-ip:${ipKeyGenerator(req.ip)}`,
+  handler: (req, res) =>
+    res.status(429).json({ message: "Too many requests. Please try again later." }),
+});
 router.post(
   "/unlock-login",
   authMiddleware,
   requireAnyPermission(["p_manage_users"]),
+  unlockLimiter,
   async (req, res) => {
     try {
       res.locals.auditAction = "LOGIN_LOCK_CLEARED";

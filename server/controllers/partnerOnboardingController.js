@@ -4,6 +4,7 @@ const fs = require('fs');
 const multer = require('multer');
 const bcrypt = require('bcrypt');
 const { isSuperAdmin, resolvePermission } = require('../utilities/permissionRegistry');
+const { onboardingStatusError, canWriteOnboarding, prepareOnboardingApprovals } = require('../utilities/onboardingAuthorization');
 
 // Ensure upload dir exists (also done in init, but belt-and-suspenders)
 const UPLOADS_DIR = path.resolve(__dirname, '../../uploads/partner_onboarding');
@@ -228,7 +229,7 @@ const syncApprovals = async (client, onboardingId, approvals) => {
   for (const a of approvals) {
     const stage = String(a.stage || '').trim() || 'Unknown Stage';
     const name = String(a.name || '').trim() || null;
-    const signDate = parseDateDDMMYYYY(a.signDate) || null;
+    const signDate = /^\d{4}-\d{2}-\d{2}$/.test(String(a.signDate || '')) ? a.signDate : parseDateDDMMYYYY(a.signDate) || null;
     const status = String(a.status || 'pending').toLowerCase();
     const allowed = ['pending','approved','rejected'];
     const finalStatus = allowed.includes(status) ? status : 'pending';
@@ -243,6 +244,7 @@ const syncApprovals = async (client, onboardingId, approvals) => {
 
 // POST /api/partner-onboardings
 const createOnboarding = async (req, res) => {
+  if (!canWriteOnboarding(req.user)) return res.status(403).json({ message: 'Onboarding write permission required' });
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -357,6 +359,18 @@ const createOnboarding = async (req, res) => {
     const status = String(req.body.status || formData.status || 'draft').toLowerCase();
     const allowedStatus = ['draft','submitted','verified','approved','rejected','converted'];
     const finalStatus = allowedStatus.includes(status) ? status : 'draft';
+    formData.status = finalStatus;
+    const statusError = onboardingStatusError(req.user, submittedBy, finalStatus);
+    if (statusError) {
+      await client.query('ROLLBACK');
+      return res.status(statusError.status).json({ message: statusError.message });
+    }
+    const preparedApprovals = prepareOnboardingApprovals(req.user, submittedBy, buildApprovalsFromForm(formData));
+    if (preparedApprovals.error) {
+      await client.query('ROLLBACK');
+      return res.status(preparedApprovals.error.status).json({ message: preparedApprovals.error.message });
+    }
+    formData.approvals = preparedApprovals.approvals;
 
     // Insert with retry on ref_number unique violation (concurrent creates)
     let row = null;
@@ -496,7 +510,11 @@ const getOnboarding = async (req, res) => {
     );
     if (!result.rows.length) return res.status(404).json({ message: 'Onboarding not found' });
     const approvals = await pool.query('SELECT * FROM partner_onboarding_approvals WHERE onboarding_id=$1 ORDER BY id ASC', [parseInt(id,10)]);
-    res.json({ ...result.rows[0], approvals: approvals.rows });
+    const row = result.rows[0];
+    const approvalForm = approvals.rows.map((approval) => ({ stage: approval.stage,
+      name: approval.approver_name || '', status: approval.status,
+      signDate: approval.sign_date ? new Date(approval.sign_date).toISOString().slice(0, 10) : '' }));
+    res.json({ ...row, form_data: { ...row.form_data, status: row.status, approvals: approvalForm }, approvals: approvals.rows });
   } catch (err) {
     console.error('[partnerOnboarding] get error:', err.message);
     res.status(500).json({ message: 'Failed to fetch onboarding' });
@@ -504,29 +522,18 @@ const getOnboarding = async (req, res) => {
 };
 
 const updateOnboarding = async (req, res) => {
+  if (!canWriteOnboarding(req.user)) return res.status(403).json({ message: 'Onboarding write permission required' });
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const { id } = req.params;
-    const existing = await client.query('SELECT * FROM partner_onboardings WHERE id=$1 LIMIT 1', [parseInt(id,10)]);
+    const existing = await client.query('SELECT * FROM partner_onboardings WHERE id=$1 LIMIT 1 FOR UPDATE', [parseInt(id,10)]);
     if (!existing.rows.length) { await client.query('ROLLBACK'); return res.status(404).json({ message: 'Onboarding not found' }); }
     const row = existing.rows[0];
     // S1: allow edit after approved/rejected (sync to reseller), only block converted (legacy)
     if (['converted'].includes(String(row.status).toLowerCase())) {
       await client.query('ROLLBACK');
       return res.status(400).json({ message: 'Cannot edit after converted ('+row.status+') — duplicate onboarding' });
-    }
-    // Owner check: submitted_by or admin or anyone with reseller/partner permission (route already checks, but be permissive for drafts)
-    const isOwner = Number(row.submitted_by) === Number(req.user?.id);
-    const isSuper = isSuperAdmin(req.user) || String(req.user?.role || '').toLowerCase().includes('super admin') || String(req.user?.role_name || '').toLowerCase().includes('super admin');
-    const hasAllAccess = req.user?.permissions?.all_access || req.user?.all_access || req.user?.permissions?.['system.all_access'] || isSuper;
-    const hasEditPerm = hasAllAccess || resolvePermission(req.user, 'reseller.add') || resolvePermission(req.user, 'partner_onboarding.create') || resolvePermission(req.user, 'reseller.profile') || resolvePermission(req.user, 'reseller.list') || resolvePermission(req.user, 'reseller.tasks.manage') || resolvePermission(req.user, 'reseller.requests.approve') || resolvePermission(req.user, 'users.manage') || resolvePermission(req.user, 'employees.view') || resolvePermission(req.user, 'appointment_letters.generate');
-    const canManage = hasAllAccess || hasEditPerm;
-    // For drafts, allow anyone with edit permission even if not owner (collaborative). For submitted+, still allow if hasEditPerm.
-    // Only strictly block if no owner and no permission at all.
-    if (!isOwner && !canManage) {
-      await client.query('ROLLBACK');
-      return res.status(403).json({ message: 'Not allowed to edit this onboarding' });
     }
 
     let formData = {};
@@ -552,15 +559,13 @@ const updateOnboarding = async (req, res) => {
     const longitude = mergedForm.longitude ? parseFloat(mergedForm.longitude) : row.longitude;
 
     let photoPath = row.photo_path;
+    let previousPhotoToRemove = null;
     // S6: drop any client-supplied path keys before merge so stored JSON stays clean
     if (formData) { delete formData.photo_path; delete formData.photoPath; }
     if (mergedForm) { delete mergedForm.photo_path; delete mergedForm.photoPath; }
     if (req.file) {
-      // remove old file (strictly inside the onboarding uploads dir)
-      if (photoPath) {
-        const oldFs = safePhotoAbsPath(photoPath);
-        try { if (oldFs && fs.existsSync(oldFs)) fs.unlinkSync(oldFs); } catch(e){}
-      }
+      // Keep the old photo until authorization and the transaction both succeed.
+      if (photoPath) previousPhotoToRemove = safePhotoAbsPath(photoPath);
       photoPath = `/uploads/partner_onboarding/${req.file.filename}`;
       mergedForm._uploadedPhotoPath = photoPath;
     }
@@ -576,13 +581,33 @@ const updateOnboarding = async (req, res) => {
 
     // Determine effective status — prevent downgrade from non-draft to draft (same as frontend guard)
     const allowedStatusForUpdate = ['draft','submitted','verified','approved','rejected','converted'];
-    let requestedStatus = String(mergedForm.status || req.body.status || row.status || 'draft').toLowerCase().trim();
+    let requestedStatus = String(formData.status ?? req.body.status ?? row.status ?? 'draft').toLowerCase().trim();
     if (!allowedStatusForUpdate.includes(requestedStatus)) requestedStatus = String(row.status || 'draft').toLowerCase();
     let effectiveStatus = requestedStatus;
     if (String(row.status).toLowerCase() !== 'draft' && requestedStatus === 'draft') {
       effectiveStatus = String(row.status).toLowerCase(); // prevent downgrade
     }
     mergedForm.status = effectiveStatus;
+    const statusError = onboardingStatusError(req.user, row.submitted_by, effectiveStatus, String(row.status).toLowerCase());
+    if (statusError) {
+      await client.query('ROLLBACK');
+      return res.status(statusError.status).json({ message: statusError.message });
+    }
+    {
+      const previousApprovals = await client.query(
+        'SELECT stage, approver_name, status, sign_date FROM partner_onboarding_approvals WHERE onboarding_id=$1 FOR UPDATE',
+        [parseInt(id,10)]
+      );
+      const incomingApprovals = formData.approvals !== undefined ? formData.approvals :
+        previousApprovals.rows.map((approval) => ({ stage: approval.stage, name: approval.approver_name,
+          status: approval.status, signDate: approval.sign_date }));
+      const preparedApprovals = prepareOnboardingApprovals(req.user, row.submitted_by, incomingApprovals, previousApprovals.rows);
+      if (preparedApprovals.error) {
+        await client.query('ROLLBACK');
+        return res.status(preparedApprovals.error.status).json({ message: preparedApprovals.error.message });
+      }
+      mergedForm.approvals = preparedApprovals.approvals;
+    }
 
     const updated = await client.query(
       `UPDATE partner_onboardings SET
@@ -617,6 +642,7 @@ const updateOnboarding = async (req, res) => {
     }
     await client.query('COMMIT');
     // Align: if linked reseller exists and still editable, sync key fields to resellers (onboarding -> reseller)
+    try { if (previousPhotoToRemove && fs.existsSync(previousPhotoToRemove)) fs.unlinkSync(previousPhotoToRemove); } catch (_) {}
     if (String(req.query.sync_to_reseller || 'true').toLowerCase() !== 'false' && row.reseller_id && ['draft','submitted','verified','approved','rejected'].includes(effectiveStatus)) {
       try {
         const syncName = String(mergedForm.partnerName || mergedForm.partner_name || '').trim() || null;
@@ -693,19 +719,8 @@ const updateStatus = async (req, res) => {
     if (!existing.rows.length) return res.status(404).json({ message: 'Not found' });
     const row = existing.rows[0];
     if (String(row.status).toLowerCase() === 'converted') return res.status(400).json({ message: 'Already converted' });
-    // Self-approval block: the submitter cannot verify/approve their own
-    // onboarding (mirrors leave self-approve block). Super Admin exempt.
-    const isSuper = String(req.user?.role || '').toLowerCase().includes('super admin');
-    if (!isSuper && Number(row.submitted_by) === Number(req.user?.id) && ['verified', 'approved'].includes(target)) {
-      return res.status(403).json({ message: 'You cannot approve your own submission.' });
-    }
-    // Permission: only with approve/manage can move beyond submitted
-    const canApprove = req.user?.permissions?.all_access || req.user?.all_access || String(req.user?.role||'').toLowerCase().includes('super admin') || String(req.user?.role||'').toLowerCase()==='admin';
-    if (['verified','approved','rejected'].includes(target) && !canApprove) {
-      // Check if has reseller.add or partner_onboarding permissions
-      const hasPerm = req.user?.permissions?.['reseller.add'] || req.user?.permissions?.['reseller.profile'] || req.user?.['reseller.add'] || req.user?.['reseller.profile'];
-      if (!hasPerm && !canApprove) return res.status(403).json({ message: 'Approve permission required' });
-    }
+    const statusError = onboardingStatusError(req.user, row.submitted_by, target);
+    if (statusError) return res.status(statusError.status).json({ message: statusError.message });
     let approverCol = null;
     if (target === 'verified') approverCol = 'verified_by';
     if (target === 'approved') approverCol = 'approved_by';

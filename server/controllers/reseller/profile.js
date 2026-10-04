@@ -112,8 +112,9 @@ const listResellers = async (req, res) => {
         GROUP BY reseller_id
       ) br_counts ON br_counts.reseller_id = r.id
       ${where}
-       ORDER BY CASE WHEN LOWER(COALESCE(r.status,'active'))='active' THEN 0 ELSE 1 END, r.id DESC`,
-      params,
+       ORDER BY CASE WHEN LOWER(COALESCE(r.status,'active'))='active' THEN 0 ELSE 1 END, r.id DESC
+       LIMIT $${params.length + 1}`,
+      [...params, Math.min(500, Math.max(1, parseInt(req.query.limit, 10) || 200))],
     );
 
     const rows = canViewFinancials
@@ -258,6 +259,18 @@ const createReseller = async (req, res) => {
     const connectionTypeText = Array.isArray(connection_type)
       ? connection_type.join(", ")
       : String(connection_type || "").trim();
+
+    // Mirror update.js guards: negatives mint partner credit, junk status
+    // fragments active-filtered billing.
+    const CREATE_STATUSES = ['active', 'inactive', 'suspended'];
+    if (status !== undefined && status !== null && String(status).trim() !== '' && !CREATE_STATUSES.includes(String(status).trim().toLowerCase())) {
+      return res.status(400).json({ message: "status must be active, inactive, or suspended" });
+    }
+    for (const [k, v] of Object.entries({ ...bw, ...rate, otc_charge: otcCharge, security_deposit: parseAmount(security_deposit, 0), real_ip_price: realIpPrice })) {
+      if (Number(v) < 0) {
+        return res.status(400).json({ message: `${k} cannot be negative` });
+      }
+    }
 
     await client.query("BEGIN");
 

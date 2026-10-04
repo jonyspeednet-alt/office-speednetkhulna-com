@@ -2,8 +2,6 @@ const jwt = require("jsonwebtoken");
 const pool = require("../utilities/db");
 const { getAuthSecret } = require("../utilities/authSecret");
 const {
-  isMasterAdminUser,
-  getDefaultRolePermissions,
   getEffectivePermissions,
 } = require("../utilities/permissionRegistry");
 const { requestLogEnabled } = require("../config/env");
@@ -19,8 +17,11 @@ const AUTH_CACHE_TTL_MS = Math.max(
 );
 const AUTH_CACHE_MAX_SIZE = 1000; // max cached users to prevent memory leak
 const authUserCache = new Map();
-// Degraded-mode bound: JWT-claim fallback is only trusted briefly after the
-// last successful DB auth. A revoked token must not work for a whole outage.
+// Generations exist only while authentication requests are in flight. This
+// bounds memory and prevents one account's eviction disrupting other accounts.
+const authUserGenerations = new Map();
+// Degraded-mode bound: cached reads are trusted briefly after the last
+// successful DB auth. Uncached tokens and all writes fail closed on outages.
 const DEGRADED_MAX_MS = 120 * 1000;
 let lastDbAuthSuccessAt = Date.now();
 // P1: hot-path freshness window for the cache-first shortcut below. Short on
@@ -124,43 +125,14 @@ const buildUserFromDb = (userData, permissions, isSuperAdmin) => {
   };
 };
 
-const buildUserFromDecodedToken = (decoded) => {
-  const isMasterAdmin = isMasterAdminUser(decoded);
-  const effectiveRole = isMasterAdmin
-    ? "Super Admin"
-    : String(decoded?.role || "").trim();
-  const permissions = getDefaultRolePermissions(
-    effectiveRole,
-    decoded?.emp_id || null,
-  );
-  const permissionFlags = {};
-  Object.keys(permissions).forEach((key) => {
-    permissionFlags[key] =
-      permissions[key] === true ||
-      permissions[key] === 1 ||
-      permissions[key] === "1";
-  });
-  return {
-    id: decoded?.id,
-    employee_id: decoded?.emp_id || null,
-    full_name: decoded?.full_name || "Unknown User",
-    role: effectiveRole,
-    role_name: effectiveRole,
-    is_super_admin:
-      isMasterAdmin ||
-      ["super admin", "superadmin"].includes(effectiveRole.toLowerCase()),
-    permissions,
-    ...permissionFlags,
-    _degraded_auth: true,
-  };
-};
-
 /**
  * Authentication Middleware
  * Replaces: auth_check.php (Backend Logic)
  */
 const authMiddleware = async (req, res, next) => {
   let decoded = null;
+  let generationState = null;
+  let generationKey = null;
   try {
     // 1. Get token from Authorization header first, then fallback to cookie.
     // This prevents stale cookie token from overriding a fresh bearer token after account switch.
@@ -189,12 +161,26 @@ const authMiddleware = async (req, res, next) => {
     }
 
     decoded = jwt.verify(token, authSecret, { algorithms: ['HS256'] });
+    generationKey = String(decoded?.id || '');
+    generationState = authUserGenerations.get(generationKey);
+    if (!generationState) {
+      if (authUserGenerations.size >= AUTH_CACHE_MAX_SIZE) {
+        return res.status(503).json({ message: 'Authentication busy. Please retry.' });
+      }
+      generationState = { generation: 0, pending: 0 };
+      authUserGenerations.set(generationKey, generationState);
+    }
+    generationState.pending += 1;
+    const cacheGeneration = generationState.generation;
+    const isReadRequest = ['GET', 'HEAD', 'OPTIONS'].includes(String(req.method || 'GET').toUpperCase());
+    const requiresFreshAuth = !isReadRequest || req.requireFreshAuth === true;
 
     // P1: cache-first hot path — skip both DB round-trips when we verified
     // this user moments ago AND the token_version still matches (password
     // changes bump it, which forces a DB refetch here).
     const hotEntry = authUserCache.get(String(decoded?.id || ""));
     if (
+      !requiresFreshAuth &&
       hotEntry &&
       hotEntry.user &&
       Date.now() - Number(hotEntry.cachedAt || 0) < AUTH_HOT_CACHE_TTL_MS &&
@@ -222,6 +208,7 @@ const authMiddleware = async (req, res, next) => {
     const userResult = await queryWithRetry(userQuery, [decoded.id], 1);
 
     if (userResult.rows.length === 0) {
+      evictAuthCache(decoded.id);
       console.log("Auth Failed: User not found in DB for ID:", decoded.id);
       res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
       return res.status(401).json({ message: "User no longer exists" });
@@ -232,7 +219,7 @@ const authMiddleware = async (req, res, next) => {
     // Deactivated accounts are rejected on the non-degraded (DB) path,
     // even if they still hold a structurally valid JWT.
     if (String(userData.status || "").trim().toLowerCase() !== "active") {
-      authUserCache.delete(String(userData.id));
+      evictAuthCache(userData.id);
       res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
       return res
         .status(403)
@@ -251,6 +238,7 @@ const authMiddleware = async (req, res, next) => {
       decoded.token_version !== userData.token_version
     ) {
       console.log(`Auth Failed: Token version mismatch for user ${decoded.id}`);
+      evictAuthCache(decoded.id);
       res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
       return res.status(401).json({ message: "Session invalidated. Please login again." });
     }
@@ -258,6 +246,26 @@ const authMiddleware = async (req, res, next) => {
     const { permissions, isSuperAdmin } = await getEffectivePermissions(
       userData,
     );
+
+    // Writes and explicitly protected reads consult current DB state across workers.
+    // Recheck after permission resolution to catch revocation during its await.
+    if (requiresFreshAuth) {
+      const current = await queryWithRetry(
+        'SELECT token_version, status, must_change_password FROM users WHERE id = $1',
+        [decoded.id],
+      );
+      const freshUser = current.rows[0];
+      if (!freshUser || freshUser.token_version !== decoded.token_version ||
+          String(freshUser.status || '').trim().toLowerCase() !== 'active') {
+        evictAuthCache(decoded.id);
+        return res.status(401).json({ message: 'Session invalidated. Please login again.' });
+      }
+      userData.must_change_password = freshUser.must_change_password;
+    }
+    // An eviction while either query was in flight must not refill stale state.
+    if (cacheGeneration !== generationState.generation) {
+      return res.status(503).json({ message: 'Authentication state changed. Please retry.' });
+    }
 
     // 4. Attach to request
     req.user = buildUserFromDb(userData, permissions, isSuperAdmin);
@@ -299,8 +307,12 @@ const authMiddleware = async (req, res, next) => {
         if (late?.exp && Date.now() / 1000 - Number(late.exp) > 24 * 60 * 60) {
           throw new Error("Token too old for loose logout");
         }
-        if (late?.id) {
-          req.user = { id: late.id, _expired_session: true };
+        if (late?.id && late.token_version !== undefined) {
+          const current = await pool.query('SELECT token_version FROM users WHERE id = $1', [late.id]);
+          if (!current.rows[0] || current.rows[0].token_version !== late.token_version) {
+            throw new Error('Revoked logout session');
+          }
+          req.user = { id: late.id, token_version: late.token_version, _expired_session: true };
           return next();
         }
       } catch (_) {
@@ -325,6 +337,10 @@ const authMiddleware = async (req, res, next) => {
         .toLowerCase()
         .includes("connection terminated");
     if (transientDbError) {
+      // Protected reads must also fail closed when fresh state is unavailable.
+      if (req.requireFreshAuth === true) {
+        return res.status(503).json({ message: 'Authentication unavailable. Please retry.' });
+      }
       // Bound the degraded window — beyond 120s without a successful DB
       // auth, fail closed instead of trusting JWT claims indefinitely.
       if (Date.now() - lastDbAuthSuccessAt > DEGRADED_MAX_MS) {
@@ -363,19 +379,6 @@ const authMiddleware = async (req, res, next) => {
         return next();
       }
 
-      if (decoded?.id) {
-        req.user = buildUserFromDecodedToken(decoded);
-        console.warn(
-          `[Auth] Using token-fallback auth for user ${decoded.id} due to transient DB error`,
-        );
-        if (degradedWriteBlocked(req)) {
-          return res
-            .status(503)
-            .json({ message: 'Service temporarily degraded, writes disabled' });
-        }
-        return next();
-      }
-
       return res
         .status(503)
         .json({ message: "Service temporarily unavailable, please retry" });
@@ -383,7 +386,26 @@ const authMiddleware = async (req, res, next) => {
     return res
       .status(500)
       .json({ message: "Internal Server Error during Authentication" });
+  } finally {
+    if (generationState) {
+      generationState.pending -= 1;
+      if (generationState.pending === 0) authUserGenerations.delete(generationKey);
+    }
   }
 };
 
+// Cache invalidation: every token_version bump site must evict, otherwise the
+// 60s hot path keeps serving the pre-bump session. Best-effort, never throws.
+const evictAuthCache = (userId) => {
+  try {
+    if (userId !== undefined && userId !== null) {
+      const key = String(userId);
+      const generation = authUserGenerations.get(key);
+      if (generation) generation.generation += 1;
+      authUserCache.delete(key);
+    }
+  } catch (_) {}
+};
+
 module.exports = authMiddleware;
+module.exports.evictAuthCache = evictAuthCache;

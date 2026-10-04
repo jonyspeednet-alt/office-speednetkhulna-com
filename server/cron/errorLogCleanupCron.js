@@ -25,6 +25,11 @@ function startErrorLogCleanupCron() {
         if (r.rowCount < DELETE_BATCH) break;
       }
       console.log(`✓ Deleted ${total} app_errors rows older than ${RETENTION_DAYS} days`);
+      // sms_logs has no other retention: strictly append-only without this
+      const sms = await db.query(
+        `DELETE FROM sms_logs WHERE created_at < NOW() - INTERVAL '90 days'`,
+      ).catch(() => ({ rowCount: 0 }));
+      console.log(`✓ Deleted ${sms.rowCount || 0} sms_logs rows older than 90 days`);
     } catch (error) {
       console.error('=== Error Log Cleanup Cron Job Failed ===', error.message);
     }

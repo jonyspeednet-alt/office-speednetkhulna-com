@@ -186,6 +186,20 @@ const getEffectivePermissions = async (userRow) => {
       if (row.legacy_key) permissions[row.legacy_key] = true;
       if (row.permission_code) permissions[row.permission_code] = true;
     });
+    // The view supplies positive grants only. Explicit denies must also
+    // remove legacy defaults layered above, otherwise revocation is ignored.
+    if (isLegacyRole) {
+      const denied = await pool.query(
+        `SELECT p.legacy_key FROM user_permission_overrides o
+         JOIN permissions p ON p.id = o.permission_id
+         WHERE o.user_id = $1 AND o.effect = 'deny'`,
+        [userRow.id],
+      );
+      for (const row of denied.rows) {
+        delete permissions[row.legacy_key];
+        if (LEGACY_TO_CANONICAL[row.legacy_key]) delete permissions[LEGACY_TO_CANONICAL[row.legacy_key]];
+      }
+    }
   }
 
   const superAdmin = isSuperAdmin(userRow);
