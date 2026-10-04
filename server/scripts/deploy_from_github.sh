@@ -100,10 +100,12 @@ echo "--- npm install ---"
 )
 
 # --- 6. build frontend on server, atomic swap ---
+# NOTE: listener runs with NODE_ENV=production (inherited) which makes plain
+# `npm ci` skip devDependencies (vite lives there) — force --include=dev.
 echo "--- frontend build ---"
 (
-    cd "$REPO/client" && npm ci --no-audit --no-fund && npm run build
-)
+    cd "$REPO/client" && npm ci --include=dev --no-audit --no-fund && npm run build
+) || { echo "ERR: frontend build failed"; rollback; exit 1; }
 [ -f "$REPO/client/dist/index.html" ] || { echo "ERR: build produced no dist"; rollback; exit 1; }
 STAGE="$APP/client/dist_new_$TS"
 rm -rf "$STAGE" && cp -a "$REPO/client/dist" "$STAGE"
