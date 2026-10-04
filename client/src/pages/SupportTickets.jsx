@@ -2000,8 +2000,6 @@ const SupportTickets = () => {
               <div className="reassign-details-grid">
                 <section className="reassign-section">
                   <div className="reassign-section-heading"><div><span className="reassign-step">02</span><div><h6>Ticket details</h6><p>Update category and urgency.</p></div></div></div>
-                  <label className="reassign-field-label" htmlFor="reassign-category">Problem category</label>
-                  <select id="reassign-category" className="form-select reassign-control" value={editForm.category_id} onChange={(e) => setEditForm({ ...editForm, category_id: e.target.value })}>
                   <div className="reassign-grid-2col">
                     <div>
                       <label className="reassign-field-label" htmlFor="reassign-category">Problem category</label>
