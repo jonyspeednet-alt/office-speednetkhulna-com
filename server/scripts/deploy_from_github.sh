@@ -17,6 +17,11 @@ export PM2_HOME="${PM2_HOME:-/home/officemgt/.pm2}"
 NODE_BIN_DIR="$(ls -d "$HOME"/.nvm/versions/node/*/bin 2>/dev/null | tail -n1 || true)"
 [ -n "$NODE_BIN_DIR" ] || NODE_BIN_DIR="/usr/local/bin"
 export PATH="$NODE_BIN_DIR:/usr/local/bin:/usr/bin:/bin"
+# NEVER leak our own env into PM2 apps: this script may inherit PORT (or other
+# app-specific vars) from the webhook listener. Unset them AND avoid
+# `pm2` below (ecosystem.config.js already carries correct env).
+# A poisoned PORT once moved whatsapp-worker onto 4567 (EADDRINUSE loop).
+unset PORT
 
 TS="$(date +%Y%m%d_%H%M%S)"
 LOG="$LOG_DIR/github_deploy_${TS}.log"
@@ -77,7 +82,7 @@ rollback() {
     cp -a "$BK/ecosystem.config.js" "$APP/ecosystem.config.js" 2>/dev/null || true
     rm -rf "$APP/client/dist" && cp -a "$BK/dist" "$APP/client/dist"
     rm -rf "$APP/whatsapp-worker" && cp -a "$BK/whatsapp-worker" "$APP/whatsapp-worker"
-    "$PM2_BIN" reload "$APP/ecosystem.config.js" --only office-api-a,office-api-b --env production --update-env >/dev/null 2>&1 || true
+    "$PM2_BIN" reload "$APP/ecosystem.config.js" --only office-api-a,office-api-b --env production >/dev/null 2>&1 || true
     echo "rollback done"
 }
 
@@ -119,24 +124,24 @@ echo 'ok' > "$APP/uploads/health-check.txt" && chmod 664 "$APP/uploads/health-ch
 # --- 7. PM2 rolling reload with health gates ---
 echo "--- pm2 rolling reload ---"
 if "$PM2_BIN" pid office-api-a >/dev/null 2>&1 && "$PM2_BIN" pid office-api-b >/dev/null 2>&1; then
-    "$PM2_BIN" reload "$APP/ecosystem.config.js" --only office-api-a --env production --update-env >/dev/null
+    "$PM2_BIN" reload "$APP/ecosystem.config.js" --only office-api-a --env production >/dev/null
     sleep 4
     health_ok 5002 || { echo "ERR: office-api-a unhealthy"; rollback; exit 1; }
-    "$PM2_BIN" reload "$APP/ecosystem.config.js" --only office-api-b --env production --update-env >/dev/null
+    "$PM2_BIN" reload "$APP/ecosystem.config.js" --only office-api-b --env production >/dev/null
     sleep 4
     health_ok 5003 || { echo "ERR: office-api-b unhealthy"; rollback; exit 1; }
 else
-    "$PM2_BIN" start "$APP/ecosystem.config.js" --only office-api-a,office-api-b --env production --update-env >/dev/null
+    "$PM2_BIN" start "$APP/ecosystem.config.js" --only office-api-a,office-api-b --env production >/dev/null
     sleep 6
 fi
 if "$PM2_BIN" pid whatsapp-worker >/dev/null 2>&1; then
-    "$PM2_BIN" restart whatsapp-worker --update-env >/dev/null || true
+    "$PM2_BIN" restart whatsapp-worker >/dev/null || true
 else
-    "$PM2_BIN" start "$APP/ecosystem.config.js" --only whatsapp-worker --env production --update-env >/dev/null || true
+    "$PM2_BIN" start "$APP/ecosystem.config.js" --only whatsapp-worker --env production >/dev/null || true
 fi
-if "$PM2_BIN" pid github-webhook >/dev/null 2>&1; then
-    "$PM2_BIN" restart github-webhook --update-env >/dev/null || true
-fi
+# NOTE: github-webhook is deliberately NOT restarted here — recycling the very
+# listener that spawned this deploy caused an EADDRINUSE crash loop on :4567.
+# Its code changes rarely; restart it manually after such a change.
 sleep 3
 "$PM2_BIN" save >/dev/null || true
 
