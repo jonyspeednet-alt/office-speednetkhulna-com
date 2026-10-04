@@ -200,7 +200,19 @@ function Fetch-AllRemoteMeta() {
     $metaReadCommands = $metaFiles | ForEach-Object {
       "if [ -f '$deployMetaRemoteDir/$_' ]; then printf '==> %s <==\n' '$_'; head -n 1 '$deployMetaRemoteDir/$_'; printf '\n'; fi"
     }
-    $rawMeta = Invoke-Remote ($metaReadCommands -join '; ')
+    # Retry: rapid-fire password SSH logins can hit server-side connection
+    # limiting (exit 1, empty output) even though each command is fine alone.
+    $rawMeta = $null
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+      try {
+        $rawMeta = Invoke-Remote ($metaReadCommands -join '; ')
+        break
+      } catch {
+        if ($attempt -ge 3) { throw }
+        Write-Warning "Remote metadata read attempt $attempt failed, retrying in 10s..."
+        Start-Sleep -Seconds 10
+      }
+    }
     $lines = $rawMeta -split "`r?\n"
     $currentKey = $null
     foreach ($line in $lines) {
