@@ -103,10 +103,19 @@ const server = http.createServer((req, res) => {
         console.log(new Date().toISOString() + ' push main ' + sha + ' -> starting deploy');
         const logFile = path.join(LOG_DIR, 'github_deploy_' + new Date().toISOString().replace(/[:.]/g, '-') + '.log');
         const out = fs.openSync(logFile, 'a');
+        // Minimal env on purpose: inheriting our PORT (or other app vars) once
+        // poisoned PM2 apps via --update-env. The script sets what it needs.
         const child = spawn('bash', [DEPLOY_SCRIPT, sha], {
             detached: true,
             stdio: ['ignore', out, out],
-            env: Object.assign({}, process.env, { GITHUB_SHA: sha }),
+            env: {
+                PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin',
+                HOME: process.env.HOME || '/home/officemgt',
+                PM2_HOME: process.env.PM2_HOME || '/home/officemgt/.pm2',
+                GITHUB_SHA: sha,
+                DEPLOY_REPO: process.env.DEPLOY_REPO || '',
+                APP_ROOT: process.env.APP_ROOT || '',
+            },
         });
         child.unref();
         res.writeHead(202, { 'Content-Type': 'text/plain' });
