@@ -1,6 +1,7 @@
 const XLSX = require("xlsx");
 const { openFirstSheet, sanitizeRows } = require("../utilities/xlsxGuard");
 const pool = require("../utilities/db");
+const { lockProductMonth, financialError } = require("../utilities/channelFinancialLock");
 const { initChannelPartnerTables } = require("../utilities/channelPartnerInit");
 const {
   roundAmount,
@@ -159,7 +160,7 @@ const importProducts = async (req, res) => {
     // S14: guarded parse (type check + row cap + proto-key strip)
     let worksheet;
     try {
-      ({ worksheet } = openFirstSheet(req.file));
+      ({ worksheet } = await openFirstSheet(req.file));
     } catch (e) {
       return res.status(e.status || 400).json({ message: e.message });
     }
@@ -317,21 +318,29 @@ const saveUserProducts = async (req, res) => {
       });
     }
 
-    const userCheck = await pool.query(
-      `SELECT id FROM channel_partner_users WHERE id = $1 AND reseller_id = $2`,
-      [userId, resellerId],
-    );
-    if (!userCheck.rows.length) {
-      return res.status(404).json({ message: "User not found" });
+    if (!Array.isArray(items) || items.length > 200 || items.some((item) => !item ||
+        !Number.isSafeInteger(Number(item.product_id)) || Number(item.product_id) <= 0 ||
+        !Number.isFinite(Number(item.quantity)) || Number(item.quantity) < 0) ||
+        new Set(items.map((item) => Number(item.product_id))).size !== items.length) {
+      return res.status(400).json({ message: 'items must contain at most 200 valid unique products and nonnegative quantities' });
     }
-
-    const normalizedItems = Array.isArray(items) ? items : [];
+    const normalizedItems = items;
     const activeIds = normalizedItems
       .filter((i) => Number(i.quantity || 0) > 0)
       .map((i) => Number(i.product_id))
       .filter(Boolean);
 
     await client.query("BEGIN");
+    await lockProductMonth(client, resellerId, month);
+    const userCheck = await client.query(
+      `SELECT id FROM channel_partner_users WHERE id = $1 AND reseller_id = $2 FOR UPDATE`,
+      [userId, resellerId],
+    );
+    if (!userCheck.rows.length) {
+      throw financialError(404, "User not found");
+    }
+
+
 
     if (activeIds.length === 0) {
       await client.query(
@@ -371,7 +380,8 @@ const saveUserProducts = async (req, res) => {
            unit_price_snapshot = EXCLUDED.unit_price_snapshot,
            line_total = EXCLUDED.line_total,
            note = EXCLUDED.note,
-           updated_at = NOW()`,
+           updated_at = NOW()
+         WHERE channel_user_product_usage.reseller_id=EXCLUDED.reseller_id`,
         [
           resellerId,
           userId,
@@ -403,7 +413,7 @@ const saveUserProducts = async (req, res) => {
       /* ignore */
     }
     console.error("channelProduct.saveUserProducts:", error);
-    res.status(500).json({ message: "Failed to save user products" });
+    res.status(error.status || 500).json({ message: error.status ? error.message : "Failed to save user products" });
   } finally {
     client.release();
   }
@@ -538,7 +548,7 @@ const importUserProductUsage = async (req, res) => {
     // ── Parse Excel (S14: guarded) ───────────────────────────────────────────
     let worksheet;
     try {
-      ({ worksheet } = openFirstSheet(req.file));
+      ({ worksheet } = await openFirstSheet(req.file));
     } catch (e) {
       return res.status(e.status || 400).json({ message: e.message });
     }
@@ -583,6 +593,7 @@ const importUserProductUsage = async (req, res) => {
       let catalogUpdated = 0;
 
       await client.query("BEGIN");
+      await lockProductMonth(client, resellerId, month);
 
       for (const row of rows) {
         const name = getSheetValue(row, [
@@ -766,6 +777,9 @@ const importUserProductUsage = async (req, res) => {
     const errors = [];
 
     await client.query("BEGIN");
+    await lockProductMonth(client, resellerId, month);
+    const lockedOwners = await client.query('SELECT id FROM channel_partner_users WHERE reseller_id=$1 ORDER BY id FOR UPDATE', [resellerId]);
+    const ownedUserIds = new Set(lockedOwners.rows.map((row) => Number(row.id)));
     for (const row of rows) {
       const user = resolveUser(row);
       const product = resolveProduct(row);
@@ -790,6 +804,8 @@ const importUserProductUsage = async (req, res) => {
         continue;
       }
 
+      if (!ownedUserIds.has(Number(user.id))) throw financialError(403, "Product user does not belong to this reseller");
+
       // Price: use Excel value if provided, else catalog price
       const excelPrice = parseAmount(
         getSheetValue(row, ["Price", "Unit Price", "Rate", "unit_price", "দাম", "মূল্য"]),
@@ -807,7 +823,8 @@ const importUserProductUsage = async (req, res) => {
            unit_price_snapshot   = EXCLUDED.unit_price_snapshot,
            line_total            = EXCLUDED.line_total,
            note                  = EXCLUDED.note,
-           updated_at            = NOW()`,
+           updated_at            = NOW()
+         WHERE channel_user_product_usage.reseller_id=EXCLUDED.reseller_id`,
         [
           resellerId,
           user.id,
@@ -841,7 +858,7 @@ const importUserProductUsage = async (req, res) => {
   } catch (error) {
     try { await client.query("ROLLBACK"); } catch (_) { /* ignore */ }
     console.error("channelProduct.importUserProductUsage:", error);
-    res.status(500).json({ message: "Failed to import product usage" });
+    res.status(error.status || 500).json({ message: error.status ? error.message : "Failed to import product usage" });
   } finally {
     client.release();
   }

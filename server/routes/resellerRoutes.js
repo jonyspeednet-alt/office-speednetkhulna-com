@@ -49,13 +49,13 @@ router.post('/bandwidth-requests/:id/apply', requireAnyPermission(['reseller.req
 
 router.get('/billing-logs', requireAnyPermission(['billing.logs.view', 'reseller.list']), controller.getBillingLogs);
 router.get('/financial-audit-logs', requireAnyPermission(['billing.logs.view', 'reseller.list', 'audit.system_logs.view']), controller.getFinancialAuditLogs);
-router.post('/billing-logs', requirePermission('billing.logs.view'), controller.addBillingLog);
-router.post('/resellers/:id/discounts', requireAnyPermission(['billing.discount.add', 'billing.logs.view']), controller.addDiscount);
+router.post('/billing-logs', requirePermission('billing.generate_bill'), controller.addBillingLog);
+router.post('/resellers/:id/discounts', requirePermission('billing.discount.add'), controller.addDiscount);
 
 router.get('/monthly-summary', requirePermission('billing.monthly_summary.view'), controller.getMonthlySummary);
-router.patch('/monthly-summary/next-pay-date', requirePermission('billing.monthly_summary.view'), controller.updateMonthlySummaryPayDate);
+router.patch('/monthly-summary/next-pay-date', requirePermission('billing.generate_bill'), controller.updateMonthlySummaryPayDate);
 router.post('/generate-bills', requirePermission('billing.generate_bill'), controller.generateMonthlyBills);
-router.post('/invoice/:resellerId/finalize', requireAnyPermission(['billing.logs.view', 'billing.generate_bill']), controller.finalizeInvoice);
+router.post('/invoice/:resellerId/finalize', requirePermission('billing.generate_bill'), controller.finalizeInvoice);
 
 router.get('/invoice/by-bill/:billId', requireAnyPermission(['billing.invoice.static_view', 'billing.invoice.view']), controller.getInvoiceByBillId);
 router.post('/invoice/by-bill/:billId/send-email', requireAnyPermission(['billing.invoice.static_view', 'billing.invoice.view']), invoiceEmailLimiter, controller.sendInvoiceEmailByBillId);

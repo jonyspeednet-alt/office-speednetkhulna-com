@@ -103,51 +103,24 @@ app.use(cors({
   },
   credentials: true,
 }));
-app.use(bodyParser.json({ limit: '20mb' }));
-
-const requestJson = (method, urlString, body = null, extraHeaders = {}) => new Promise((resolve, reject) => {
-  const parsed = new URL(urlString);
-  const transport = parsed.protocol === 'https:' ? https : http;
-  const payload = body ? Buffer.from(JSON.stringify(body), 'utf8') : null;
-  const req = transport.request({
-    method,
-    hostname: parsed.hostname,
-    port: parsed.port || (parsed.protocol === 'https:' ? 443 : 80),
-    path: `${parsed.pathname}${parsed.search}`,
-    headers: {
-      'Content-Type': 'application/json',
-      'Content-Length': payload ? payload.length : 0,
-      ...extraHeaders
-    },
-    timeout: 30000
-  }, (res) => {
-    const chunks = [];
-    res.on('data', (chunk) => chunks.push(chunk));
-    res.on('end', () => {
-      const raw = Buffer.concat(chunks).toString('utf8');
-      let data = null;
-      if (raw) {
-        try {
-          data = JSON.parse(raw);
-        } catch {
-          data = raw;
-        }
-      }
-      if (res.statusCode && res.statusCode >= 200 && res.statusCode < 300) {
-        resolve(data);
-      } else {
-        const error = new Error(data?.message || `Portal request failed with status ${res.statusCode}`);
-        error.statusCode = res.statusCode;
-        error.response = data;
-        reject(error);
-      }
-    });
-  });
-  req.on('error', reject);
-  req.on('timeout', () => req.destroy(new Error('Portal request timed out')));
-  if (payload) req.write(payload);
-  req.end();
+// Authenticate before buffering/decompressing JSON. Health monitoring does not
+// need a request body and remains public without entering the JSON parser.
+const requireApiKey = (req, res, next) => {
+  if (!apiKey) return res.status(503).json({ message: 'Worker auth not configured' });
+  const incoming = String(req.headers['x-worker-api-key'] || '').trim();
+  if (!incoming || !keysEqual(incoming)) {
+    return res.status(401).json({ message: 'Unauthorized worker request' });
+  }
+  return next();
+};
+app.get('/health', (req, res) => {
+  res.json({ status: 'OK', service: 'whatsapp-worker', timestamp: new Date().toISOString() });
 });
+app.use(requireApiKey);
+app.use(bodyParser.json({ limit: '2mb' }));
+
+const { createJsonRequester } = require('./boundedHttpJson');
+const requestJson = createJsonRequester({ timeoutMs: 30000, label: 'Portal' });
 
 const portalUrl = (endpoint) => `${mainPortalBaseUrl}${endpoint.startsWith('/') ? endpoint : `/${endpoint}`}`;
 const portalHeaders = () => apiKey ? { 'x-worker-api-key': apiKey } : {};
@@ -261,26 +234,6 @@ const pollNextJob = async () => {
   // Support lane stays responsive even while a slow leave job is processing.
   await Promise.allSettled([pollQueueGuarded('support'), pollQueueGuarded('leave')]);
 };
-
-const requireApiKey = (req, res, next) => {
-  // S8: fail closed — a missing server key must deny, never allow.
-  if (!apiKey) {
-    return res.status(503).json({ message: 'Worker auth not configured' });
-  }
-  const incoming = String(req.headers['x-worker-api-key'] || '').trim();
-  if (!incoming || !keysEqual(incoming)) {
-    return res.status(401).json({ message: 'Unauthorized worker request' });
-  }
-  return next();
-};
-
-app.get('/health', (req, res) => {
-  res.json({
-    status: 'OK',
-    service: 'whatsapp-worker',
-    timestamp: new Date().toISOString()
-  });
-});
 
 app.get('/api/whatsapp/status', requireApiKey, async (req, res) => {
   try {

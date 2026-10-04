@@ -131,13 +131,14 @@ const ingestPartnerSheetWebhook = async (req, res) => {
             return res.status(400).json({ message: "Valid tab is required" });
         }
 
-        const title = String(req.body?.title || PARTNER_SHEET_CONFIG[tab].title).trim();
+        // String caps: unbounded title/ids land in JSONB snapshots
+        const title = String(req.body?.title || PARTNER_SHEET_CONFIG[tab].title).trim().slice(0, 200);
         const headers = Array.isArray(req.body?.headers) ? req.body.headers : [];
         const rows = Array.isArray(req.body?.rows) ? req.body.rows : [];
         const sourceMeta = {
-            spreadsheet_id: String(req.body?.spreadsheet_id || "").trim(),
-            sheet_name: String(req.body?.sheet_name || "").trim(),
-            updated_at: String(req.body?.updated_at || "").trim(),
+            spreadsheet_id: String(req.body?.spreadsheet_id || "").trim().slice(0, 200),
+            sheet_name: String(req.body?.sheet_name || "").trim().slice(0, 200),
+            updated_at: String(req.body?.updated_at || "").trim().slice(0, 50),
             row_count: rows.length,
         };
 

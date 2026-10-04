@@ -5,6 +5,7 @@ const { isSuperAdmin, resolvePermission } = require('../utilities/permissionRegi
 // async getDevices/syncConfiguredDevices({routerId}) + crypto helpers). Do not edit those.
 const { encryptRouterPassword, decryptRouterPassword } = require('../services/supportRouterCrypto');
 const mikrotik = require('../services/mikrotikSupportService');
+const { normalizeRouterHost, isBlockedRouterHost, parseRouterUrl } = require('../utilities/routerTargetPolicy');
 
 // escape % _ \ for ILIKE (value stays parameterized; wildcards inside it are neutralized)
 const escapeLike = (s) => String(s).replace(/([%_\\])/g, '\\$1');
@@ -75,37 +76,6 @@ const validateRouterFields = (body, { isCreate }) => {
   return { values: out };
 };
 
-// SSRF guard: block cloud-metadata + loopback/unspecified targets on both
-// api host and REST baseUrl hostname. Private LAN (10/8, 192.168/16,
-// 172.16/12) is explicitly ALLOWED (routers live there). No DNS resolution
-// here — format/hostname check only.
-const isBlockedRouterHost = (hostname) => {
-  const h = String(hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
-  if (!h) return false;
-  if (h === 'localhost' || h === 'metadata' || h === 'metadata.google.internal') return true;
-  if (h.endsWith('.localhost') || h.endsWith('.metadata')) return true;
-  if (h === '::1' || h === '0:0:0:0:0:0:0:1') return true;
-  // IPv4 literal checks
-  const v4 = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (v4) {
-    const o = v4.slice(1).map(Number);
-    if (o.some((n) => n < 0 || n > 255)) return true;
-    if (o[0] === 127) return true; // 127.0.0.0/8
-    if (o[0] === 0) return true; // 0.0.0.0/8
-    if (o[0] === 169 && o[1] === 254 && o[2] === 169 && o[3] === 254) return true; // 169.254.169.254/32
-    return false; // private LAN + public IPs pass (routers live on LAN)
-  }
-  return false;
-};
-
-const extractBaseUrlHostname = (baseUrl) => {
-  try {
-    return new URL(String(baseUrl)).hostname || '';
-  } catch {
-    return '';
-  }
-};
-
 // Protocol-dependent connection validation over effective (merged) values.
 const validateConnection = (eff) => {
   const protocol = eff.protocol;
@@ -113,19 +83,19 @@ const validateConnection = (eff) => {
     const host = String(eff.host ?? '').trim();
     if (!host) return { error: 'Host is required for API protocol.' };
     if (host.length > 255) return { error: 'Host must be <= 255 chars.' };
-    const hostOnly = host.split(':')[0].replace(/^\[|\]$/g, '');
-    if (isBlockedRouterHost(hostOnly)) return { error: 'Host target is not allowed.' };
+    let canonicalHost;
+    try { canonicalHost = normalizeRouterHost(host); } catch (_) { return { error: 'Host target is not allowed.' }; }
+    if (isBlockedRouterHost(canonicalHost)) return { error: 'Host target is not allowed.' };
     const pr = parsePort(eff.port);
     if (pr.error) return { error: pr.error };
     if (String(eff.base_url ?? '').trim() !== '') return { error: 'base_url must be empty for API protocol.' };
-    return { values: { host, port: pr.port, base_url: null } };
+    return { values: { host: canonicalHost, port: pr.port, base_url: null } };
   }
   const baseUrl = String(eff.base_url ?? '').trim().replace(/\/+$/, '');
   if (!baseUrl) return { error: 'base_url is required for REST protocol.' };
   if (!/^https?:\/\//i.test(baseUrl)) return { error: 'base_url must start with http:// or https://.' };
   if (baseUrl.length > 500) return { error: 'base_url must be <= 500 chars.' };
-  const restHost = extractBaseUrlHostname(baseUrl);
-  if (restHost && isBlockedRouterHost(restHost)) return { error: 'base_url target is not allowed.' };
+  try { parseRouterUrl(baseUrl); } catch (_) { return { error: 'base_url target is not allowed.' }; }
   if (String(eff.host ?? '').trim() !== '') return { error: 'host must be empty for REST protocol (use base_url).' };
   if (eff.port !== undefined && eff.port !== null && String(eff.port).trim() !== '') {
     return { error: 'port must be empty for REST protocol (use base_url).' };

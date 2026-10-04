@@ -294,9 +294,45 @@ const getMonthYear = (ym) => {
 const getStartOfMonth = (y, m) => new Date(y, m - 1, 1, 0, 0, 0, 0);
 const getEndOfMonth = (y, m) => new Date(y, m, 0, 23, 59, 59, 999);
 
+// Partner-sheet webhook normalization + caps. These were imported by
+// sheets.js but never defined (every webhook call 500'd). Caps bound the
+// JSONB snapshot size per call.
+const MAX_SHEET_HEADERS = 50;
+const MAX_SHEET_ROWS = 2000;
+const MAX_SHEET_CELL = 2000;
+const normalizePartnerSheetTab = (tab) => {
+  const t = String(tab || '').trim();
+  return PARTNER_SHEET_CONFIG[t] ? t : null;
+};
+const normalizePartnerSheetHeaders = (headers) => {
+  if (!Array.isArray(headers)) return [];
+  return headers.slice(0, MAX_SHEET_HEADERS).map((h) => String(h ?? '').slice(0, 200));
+};
+const cellCap = (v) => {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'number' || typeof v === 'boolean') return v;
+  return String(v).slice(0, MAX_SHEET_CELL);
+};
+const normalizePartnerSheetRows = (rows, headers) => {
+  if (!Array.isArray(rows)) return [];
+  const cols = Array.isArray(headers) ? headers.length : 0;
+  return rows.slice(0, MAX_SHEET_ROWS).map((r) => {
+    if (Array.isArray(r)) return r.slice(0, Math.max(cols, 1)).map(cellCap);
+    if (r && typeof r === 'object') {
+      const o = {};
+      for (const [k, v] of Object.entries(r).slice(0, Math.max(cols, 1))) o[String(k).slice(0, 200)] = cellCap(v);
+      return o;
+    }
+    return cellCap(r);
+  });
+};
+
 module.exports = {
   LOG_TYPE_EXPR,
   LOG_TYPE_EXPR_SIMPLE,
+  normalizePartnerSheetTab,
+  normalizePartnerSheetHeaders,
+  normalizePartnerSheetRows,
   normalizeRole,
   normalizePartnerType,
   normalizedPartnerTypeSql,

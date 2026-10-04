@@ -15,6 +15,9 @@ try {
 }
 
 const { buildApprovalMessage, renderApprovalHtml } = require('./approvalTemplate');
+const { secureRenderPage, boundedRenderClip } = require('./renderSecurity');
+const { resolveBundledExecutable, enableClientBrowserCompatibility } = require('./browserCompatibility');
+let resolvedBundledExecutable = null;
 
 let clientInstance = null;
 let initPromise = null;
@@ -58,23 +61,8 @@ const sessionDirFor = (rec) => path.join(authPath, `session-${rec.clientId}`);
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // Single-flight for full-Chromium launches (mirrors the portal service):
 // concurrent approvals OOM the 256M worker. Serialize launches.
-let browserSlots = 0;
-const MAX_CONCURRENT_BROWSERS = 1;
-const browserWaiters = [];
-const acquireBrowserSlot = async () => {
-  while (browserSlots >= MAX_CONCURRENT_BROWSERS) {
-    await new Promise((r) => browserWaiters.push(r));
-  }
-  browserSlots += 1;
-  let released = false;
-  return () => {
-    if (released) return;
-    released = true;
-    browserSlots = Math.max(0, browserSlots - 1);
-    const w = browserWaiters.shift();
-    if (w) w();
-  };
-};
+const { createBrowserPool, launchBrowserWithSlot } = require('./browserLifecycle');
+const acquireBrowserSlot = createBrowserPool();
 const tempScreenshotDir = path.join(os.tmpdir(), 'speednet-approval-letters');
 const authPath = path.resolve(__dirname, '.wwebjs_auth');
 const sessionDir = path.join(authPath, 'session-office_leave_approvals');
@@ -98,14 +86,12 @@ const readExecutableCandidate = (candidate) => {
   }
 };
 
-const resolveBundledPuppeteerExecutable = () => {
+const resolveBundledPuppeteerExecutable = async () => {
   if (!puppeteer) return null;
   try {
     if (typeof puppeteer.executablePath === 'function') {
-      const executable = puppeteer.executablePath();
-      if (executable && fs.existsSync(executable)) {
-        return executable;
-      }
+      resolvedBundledExecutable = await resolveBundledExecutable(puppeteer, (candidate) => fs.existsSync(candidate));
+      return resolvedBundledExecutable;
     }
   } catch (error) {
     console.warn('[Worker] puppeteer.executablePath() warning:', error.message);
@@ -139,11 +125,13 @@ const resolveBrowserExecutable = () => {
     if (resolved) return resolved;
   }
 
-  const bundled = resolveBundledPuppeteerExecutable();
+  const bundled = resolvedBundledExecutable;
   if (bundled) return bundled;
 
   return null;
 };
+
+const resolveBrowserExecutableAsync = async () => resolveBrowserExecutable() || await resolveBundledPuppeteerExecutable();
 
 const cleanupStaleSessionLocks = (rec) => {
   const dir = rec ? sessionDirFor(rec) : sessionDir;
@@ -184,10 +172,12 @@ const ensureSessionClient = async (sessionName = 'leave', options = {}) => {
   rec.started = true;
   applyBrowserLibraryPath();
   cleanupStaleSessionLocks(rec);
+  const executablePath = await resolveBrowserExecutableAsync();
+  // Another caller may have started the client while the bundled path resolved.
+  if (rec.initPromise && rec.headless === requestedHeadless) return rec.initPromise;
 
   rec.initPromise = new Promise((resolve, reject) => {
     rec.headless = requestedHeadless;
-    const executablePath = resolveBrowserExecutable();
     const puppeteerOptions = {
       headless: requestedHeadless ? true : false,
       args: [
@@ -207,6 +197,7 @@ const ensureSessionClient = async (sessionName = 'leave', options = {}) => {
       authStrategy: new LocalAuth({ clientId: rec.clientId, dataPath: authPath }),
       puppeteer: puppeteerOptions
     });
+    enableClientBrowserCompatibility(client);
 
     client.on('qr', (qr) => {
       rec.status = 'qr';
@@ -247,6 +238,18 @@ const ensureSessionClient = async (sessionName = 'leave', options = {}) => {
       console.warn(`[Worker:${rec.name}] Client disconnected:`, reason);
       rec.clientInstance = null;
       rec.initPromise = null;
+
+      // Auto-reconnect with exponential backoff (max 5 attempts: 5s, 10s, 20s, 40s, 60s)
+      if (rec.reconnectAttempts < 5) {
+        rec.reconnectAttempts += 1;
+        const delayMs = Math.min(60000, 5000 * Math.pow(2, rec.reconnectAttempts - 1));
+        console.log(`[Worker:${rec.name}] Scheduling auto-reconnect attempt ${rec.reconnectAttempts}/5 in ${delayMs / 1000}s...`);
+        setTimeout(() => {
+          ensureSessionClient(rec.name, { headless: rec.headless }).catch((e) => {
+            console.error(`[Worker:${rec.name}] Auto-reconnect attempt ${rec.reconnectAttempts} failed:`, e.message);
+          });
+        }, delayMs);
+      }
     });
 
     client.initialize().catch((error) => {
@@ -417,12 +420,11 @@ const createApprovalLetterImage = async (approvalId, payload) => {
     throw new Error('Puppeteer is not available for approval letter screenshot generation.');
   }
   applyBrowserLibraryPath();
-  const executablePath = resolveBrowserExecutable();
+  const executablePath = await resolveBrowserExecutableAsync();
   if (!executablePath) {
     throw new Error('Chrome/Chromium executable not found for approval letter screenshot.');
   }
-  const releaseSlot = await acquireBrowserSlot();
-  const browser = await puppeteer.launch({
+  const { browser, closeBrowser } = await launchBrowserWithSlot(puppeteer, {
     executablePath,
     headless: true,
     args: [
@@ -433,12 +435,13 @@ const createApprovalLetterImage = async (approvalId, payload) => {
       '--disable-crash-reporter',
       '--disable-breakpad'
     ]
-  });
+  }, acquireBrowserSlot);
 
   const filePath = path.join(tempScreenshotDir, `approval-letter-${approvalId}-${Date.now()}.png`);
 
   try {
     const page = await browser.newPage();
+    await secureRenderPage(page);
     await page.setViewport({ width: 900, height: 1300, deviceScaleFactor: 2 });
     await page.setContent(renderApprovalHtml(payload), { waitUntil: 'networkidle0' });
     const pageElement = await page.$('.page');
@@ -451,12 +454,7 @@ const createApprovalLetterImage = async (approvalId, payload) => {
       throw new Error('Approval letter container bounds unavailable.');
     }
 
-    const clip = {
-      x: Math.max(0, Math.floor(box.x)),
-      y: Math.max(0, Math.floor(box.y)),
-      width: Math.ceil(box.width),
-      height: Math.ceil(box.height)
-    };
+    const clip = boundedRenderClip(box);
 
     await page.screenshot({
       path: filePath,
@@ -466,8 +464,7 @@ const createApprovalLetterImage = async (approvalId, payload) => {
     });
     return filePath;
   } finally {
-    await browser.close();
-    releaseSlot();
+    await closeBrowser();
   }
 };
 
@@ -587,13 +584,12 @@ const createDiagnosticImage = async () => {
     throw new Error('Puppeteer is not available for test image generation.');
   }
   applyBrowserLibraryPath();
-  const executablePath = resolveBrowserExecutable();
+  const executablePath = await resolveBrowserExecutableAsync();
   if (!executablePath) {
     throw new Error('Chrome/Chromium executable not found for test image generation.');
   }
 
-  const releaseSlot = await acquireBrowserSlot();
-  const browser = await puppeteer.launch({
+  const { browser, closeBrowser } = await launchBrowserWithSlot(puppeteer, {
     executablePath,
     headless: true,
     args: [
@@ -604,7 +600,7 @@ const createDiagnosticImage = async () => {
       '--disable-crash-reporter',
       '--disable-breakpad'
     ]
-  });
+  }, acquireBrowserSlot);
 
   const filePath = path.join(tempScreenshotDir, `whatsapp-test-${Date.now()}.png`);
   const html = `
@@ -625,13 +621,13 @@ const createDiagnosticImage = async () => {
 
   try {
     const page = await browser.newPage();
+    await secureRenderPage(page);
     await page.setViewport({ width: 900, height: 420, deviceScaleFactor: 2 });
     await page.setContent(html, { waitUntil: 'networkidle0' });
     await page.screenshot({ path: filePath, type: 'png', omitBackground: false });
     return filePath;
   } finally {
-    await browser.close();
-    releaseSlot();
+    await closeBrowser();
   }
 };
 

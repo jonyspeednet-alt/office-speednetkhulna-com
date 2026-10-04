@@ -147,11 +147,23 @@ const createPurchaseOrder = async (req, res) => {
     if (!items || !Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ message: 'At least one item is required' });
     }
+    // Bulk cap: each item becomes an INSERT in one transaction
+    if (items.length > 200) {
+      return res.status(400).json({ message: 'At most 200 items per purchase order' });
+    }
     if (vendor_id === undefined || vendor_id === null || vendor_id === '') {
       return res.status(400).json({ message: 'Vendor is required' });
     }
     if (!isValidDate(order_date) || !isValidDate(expected_delivery_date)) {
       return res.status(400).json({ message: 'Invalid date provided' });
+    }
+    // Date range: NaN-only check above accepts year 1900/9999 into the ledger
+    for (const d of [order_date, expected_delivery_date]) {
+      if (d == null || d === '') continue;
+      const t = new Date(d);
+      if (t < new Date('2000-01-01') || t > new Date(Date.now() + 366 * 24 * 60 * 60 * 1000)) {
+        return res.status(400).json({ message: 'Date out of allowed range' });
+      }
     }
 
     // Validate + sanitize line items server-side
@@ -164,6 +176,9 @@ const createPurchaseOrder = async (req, res) => {
       if (!name) return res.status(400).json({ message: `Item #${i + 1}: name is required` });
       if (!Number.isFinite(qty) || qty <= 0) return res.status(400).json({ message: `Item #${i + 1}: quantity must be greater than 0` });
       if (!Number.isFinite(price) || price < 0) return res.status(400).json({ message: `Item #${i + 1}: unit price cannot be negative` });
+      // Upper bounds: qty*price overflow → Infinity/absurd total_amount
+      if (qty > 1000000) return res.status(400).json({ message: `Item #${i + 1}: quantity too large` });
+      if (price > 100000000) return res.status(400).json({ message: `Item #${i + 1}: unit price too large` });
       cleanItems.push({
         item_name: name,
         description: normalizeText(it.description),
@@ -264,11 +279,11 @@ const updatePOStatus = async (req, res) => {
     const result = await pool.query(`
       UPDATE purchase_orders
       SET status = $1, updated_at = NOW()
-      WHERE id = $2
+      WHERE id = $2 AND status = $3
       RETURNING *
-    `, [status, poId]);
+    `, [status, poId, from]);
 
-    if (!result.rows.length) return res.status(404).json({ message: 'Purchase Order not found' });
+    if (!result.rows.length) return res.status(409).json({ message: 'Purchase Order changed; reload before changing its status' });
 
     res.json(result.rows[0]);
   } catch (error) {

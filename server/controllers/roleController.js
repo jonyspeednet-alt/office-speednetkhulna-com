@@ -62,7 +62,12 @@ const saveRole = async (req, res) => {
       await syncRolePermissions(client, id, permissions);
       // Permission set changed — force re-login for everyone holding this role
       await client.query('UPDATE users SET token_version = COALESCE(token_version, 0) + 1 WHERE role_id = $1', [id]);
+      const holders = await client.query('SELECT id FROM users WHERE role_id = $1', [id]);
       await client.query('COMMIT');
+      // Evict only after commit: a concurrent request must not recache the
+      // pre-update role between invalidation and transaction visibility.
+      const evict = require('../middleware/auth').evictAuthCache;
+      for (const holder of holders.rows) evict(holder.id);
       res.json({ message: 'Role updated successfully', role: result.rows[0] });
     } else {
       // FIX: Check duplicate name on CREATE
@@ -159,6 +164,9 @@ const assignRoleToUser = async (req, res) => {
     if (result.rowCount === 0) {
       return res.status(404).json({ message: 'User not found' });
     }
+    try {
+      require('../middleware/auth').evictAuthCache(user_id);
+    } catch (_) {}
 
     res.json({ message: 'Role assigned successfully', role: roleName || 'Staff', role_id: role_id || null });
   } catch (error) {

@@ -49,11 +49,16 @@ function applyMiddleware(app) {
     // Lazy require avoids any middleware/auth load-order coupling.
     app.use('/uploads', (req, res, next) => {
         try {
-            const base = String(req.path || '').split('/').pop();
+            const base = decodeURIComponent(String(req.path || '')).split('/').pop();
             if (base && base.startsWith('nid-')) {
-                return require('./auth')(req, res, next);
+                // Sensitive documents must honor revocation across all workers.
+                req.requireFreshAuth = true;
+                return require('./auth')(req, res, (err) => {
+                    if (err) return next(err);
+                    return require('./nidAccess')(req, res, next);
+                });
             }
-        } catch (_) { /* fall through to static */ }
+        } catch (_) { return res.status(400).json({ message: 'Invalid upload path' }); }
         return next();
     });
 
@@ -64,6 +69,9 @@ function applyMiddleware(app) {
         etag: true,
         setHeaders: (res, filePath) => {
             res.set('X-Content-Type-Options', 'nosniff');
+            if (path.basename(filePath).startsWith('nid-')) {
+                res.set('Cache-Control', 'private, no-store');
+            }
             if (!/\.(png|jpe?g|gif|webp|avif|bmp|ico)$/i.test(filePath || '')) {
                 res.set('Content-Disposition', 'attachment');
             }

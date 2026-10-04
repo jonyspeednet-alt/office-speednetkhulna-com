@@ -152,7 +152,12 @@ const requirePartnerLoose = async (req, res, next) => {
               `SELECT * FROM resellers WHERE id = $1`,
               [decoded.reseller_id],
             );
-            if (result.rows[0]) req.reseller = result.rows[0];
+            const reseller = result.rows[0];
+            if (reseller && decoded.token_version !== undefined &&
+                reseller.token_version !== undefined &&
+                Number(decoded.token_version) === Number(reseller.token_version)) {
+              req.reseller = reseller;
+            }
           }
         }
       }

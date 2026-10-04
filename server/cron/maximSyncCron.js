@@ -27,6 +27,10 @@ function startMaximSyncCron() {
             WHERE status = 'running' AND started_at < NOW() - INTERVAL '2 hours'`,
         ).catch(() => ({}));
         await db.query(`DELETE FROM maxim_sync_logs WHERE started_at < NOW() - INTERVAL '90 days'`).catch(() => ({}));
+        // Snapshot tables grow customers x months forever: keep 24 months for
+        // cross-checks, prune older (reconcile windows never reach further).
+        await db.query(`DELETE FROM maxim_customer_snapshots WHERE snapshot_month < (date_trunc('month', NOW()) - INTERVAL '24 months')::date`).catch(() => ({}));
+        await db.query(`DELETE FROM maxim_payment_snapshots WHERE snapshot_month < (date_trunc('month', NOW()) - INTERVAL '24 months')::date`).catch(() => ({}));
         const partners = await db.query(
           `SELECT id, COALESCE(maxim_suffix,'') AS suffix
            FROM resellers

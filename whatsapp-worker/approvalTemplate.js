@@ -1,5 +1,9 @@
 const fs = require('fs');
 const path = require('path');
+const { safeRasterDataUri } = require('./renderSecurity');
+const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+}[c]));
 
 const fileToDataUri = (filePath) => {
   try {
@@ -42,15 +46,15 @@ const renderApprovalHtml = (payload) => {
     Friday: 'শুক্রবার'
   };
 
-  const logoDataUri = assets.logoDataUri || fileToDataUri(path.resolve(__dirname, '../client/public/logo-b.png'));
-  const sealDataUri = assets.sealDataUri || '';
+  const logoDataUri = safeRasterDataUri(assets.logoDataUri) || safeRasterDataUri(fileToDataUri(path.resolve(__dirname, '../client/public/logo-b.png')));
+  const sealDataUri = safeRasterDataUri(assets.sealDataUri);
 
   const rows = leaves.map((lv, idx) => `
     <tr>
       <td style="padding:12px;border:1px solid #ddd;">${idx + 1}</td>
-      <td style="padding:12px;border:1px solid #ddd;">${lv.type_name}${lv.is_half ? ` (${lv.half_day_period === 'Morning' ? 'প্রথম ভাগ' : 'দ্বিতীয় ভাগ'})` : ''}</td>
+      <td style="padding:12px;border:1px solid #ddd;">${escapeHtml(lv.type_name)}${lv.is_half ? ` (${lv.half_day_period === 'Morning' ? 'প্রথম ভাগ' : 'দ্বিতীয় ভাগ'})` : ''}</td>
       <td style="padding:12px;border:1px solid #ddd;">${lv.is_half ? formatDate(lv.start_date) : `${formatDate(lv.start_date)} - ${formatDate(lv.end_date)}`}</td>
-      <td style="padding:12px;border:1px solid #ddd;">${lv.day_count} দিন</td>
+      <td style="padding:12px;border:1px solid #ddd;">${escapeHtml(lv.day_count)} দিন</td>
     </tr>
   `).join('');
 
@@ -103,10 +107,10 @@ const renderApprovalHtml = (payload) => {
       </div>
       <div class="content">
         <div class="meta">
-          <div>সূত্র: ${refCode}</div>
+          <div>সূত্র: ${escapeHtml(refCode)}</div>
           <div>তারিখ: <strong>${formatDate(info.action_at || new Date())}</strong></div>
         </div>
-        <p>বরাবর,<br><strong>${info.full_name || '-'}</strong><br>পদবি: ${info.designation || '-'}<br>বিভাগ: ${info.department || '-'}</p>
+        <p>বরাবর,<br><strong>${escapeHtml(info.full_name || '-')}</strong><br>পদবি: ${escapeHtml(info.designation || '-')}<br>বিভাগ: ${escapeHtml(info.department || '-')}</p>
         <p style="margin-top:5px;">আপনার আবেদনের পরিপ্রেক্ষিতে জানানো যাচ্ছে যে, কর্তৃপক্ষের সিদ্ধান্ত অনুযায়ী আপনার ${isMulti ? 'নিম্নোক্ত একাধিক ছুটির আবেদনসমূহ' : 'নিম্নোক্ত ছুটির আবেদনটি'} অনুমোদিত হয়েছে:</p>
         <table>
           <thead>
@@ -127,7 +131,7 @@ const renderApprovalHtml = (payload) => {
           ${sealDataUri ? `<img class="seal" src="${sealDataUri}" alt="Seal" />` : ''}
           <div class="sig-content">
             <hr />
-            <strong>${info.admin_name || '-'}</strong><br />
+            <strong>${escapeHtml(info.admin_name || '-')}</strong><br />
             <small>ব্যবস্থাপনা কর্তৃপক্ষ</small><br />
             <small>স্পিড নেট খুলনা</small>
           </div>

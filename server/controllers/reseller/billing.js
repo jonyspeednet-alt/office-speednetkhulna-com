@@ -49,11 +49,17 @@ const addBillingLog = async (req, res) => {
             return res.status(400).json({ message: "Invalid effective_date" });
         }
 
-        // Idempotency check: if idempotency_key is provided and already exists, return existing record
+        // Idempotency check: scoped to this reseller (a global key would
+        // disclose another reseller's row or squat their future write).
+        // Keys are client-generated: cap length, require sane charset.
         if (idempotency_key) {
+            const keyStr = String(idempotency_key).trim();
+            if (keyStr.length > 128 || !/^[A-Za-z0-9._:-]+$/.test(keyStr)) {
+                return res.status(400).json({ message: "Invalid idempotency_key" });
+            }
             const existing = await pool.query(
-                `SELECT * FROM billing_logs WHERE idempotency_key = $1`,
-                [idempotency_key]
+                `SELECT * FROM billing_logs WHERE idempotency_key = $1 AND reseller_id = $2`,
+                [keyStr, finalResellerId]
             );
             if (existing.rows.length > 0) {
                 return res.status(200).json(existing.rows[0]);
@@ -72,7 +78,7 @@ const addBillingLog = async (req, res) => {
                 `INSERT INTO billing_logs (reseller_id, transaction_amount, change_desc, effective_date, created_at, log_type, idempotency_key)
                  VALUES ($1, $2, $3, $4, NOW(), $5, $6)
                  RETURNING *`,
-                [finalResellerId, finalAmount, finalNote, effDate, finalLogType, idempotency_key || null]
+                [finalResellerId, finalAmount, finalNote, effDate, finalLogType, idempotency_key ? String(idempotency_key).trim() : null]
             );
 
             // 2. Insert into reseller_financial_audit_logs
@@ -152,6 +158,11 @@ const getBillingLogs = async (req, res) => {
         }
 
         if (start && end) {
+            const s = new Date(start);
+            const e = new Date(end);
+            if (isNaN(s.getTime()) || isNaN(e.getTime())) {
+                return res.status(400).json({ message: "Invalid date range" });
+            }
             params.push(start, end);
             where += `${where ? " AND" : "WHERE"} bl.effective_date BETWEEN $${params.length - 1} AND $${params.length}`;
         }
@@ -580,6 +591,12 @@ const updateMonthlySummaryPayDate = async (req, res) => {
     try {
         const { reseller_id, date } = req.body;
         if (!reseller_id) return res.status(400).json({ message: "reseller_id is required" });
+        if (date !== undefined && date !== null && date !== '') {
+            const d = new Date(date);
+            if (isNaN(d.getTime()) || d < new Date('2000-01-01') || d > new Date(Date.now() + 366 * 24 * 60 * 60 * 1000)) {
+                return res.status(400).json({ message: "Invalid date" });
+            }
+        }
 
         await pool.query(
             `UPDATE resellers SET next_pay_date = $1, updated_at = NOW() WHERE id = $2`,

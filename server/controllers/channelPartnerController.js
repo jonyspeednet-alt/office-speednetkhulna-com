@@ -1,6 +1,8 @@
 const XLSX = require("xlsx");
 const { openFirstSheet, sanitizeRows } = require("../utilities/xlsxGuard");
 const pool = require("../utilities/db");
+const { writeChannelPayments } = require("../utilities/channelPaymentWriter");
+const { lockChannelMonth, lockProductMonth, withChannelMonthTransaction, withCommissionTransaction, financialError } = require("../utilities/channelFinancialLock");
 
 // Escape LIKE wildcards so search input can't inject %/_ patterns
 const escapeLike = (s) => String(s).replace(/([%_\\])/g, '\\$1');
@@ -164,6 +166,8 @@ const addUser = async (req, res) => {
       return res.status(400).json({ message: "user_name is required" });
     }
 
+    if (parseAmount(monthly_rate, 0) < 0) return res.status(400).json({ message: "monthly_rate cannot be negative" });
+
     const result = await pool.query(
       `INSERT INTO channel_partner_users
         (reseller_id, user_name, user_id_code, phone, package_name, monthly_rate, status)
@@ -208,6 +212,8 @@ const updateUser = async (req, res) => {
       monthly_rate,
       status,
     } = req.body;
+
+    if (monthly_rate != null && parseAmount(monthly_rate, 0) < 0) return res.status(400).json({ message: "monthly_rate cannot be negative" });
 
     // Status allowlist — arbitrary strings previously persisted as-is
     if (status !== undefined && status !== null && !['active', 'inactive'].includes(String(status))) {
@@ -348,31 +354,30 @@ const initMonthlyPayments = async (req, res) => {
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
     })();
 
-    const users = await pool.query(
+    const users = await withChannelMonthTransaction(pool, resellerId, month, async (client) => {
+    const ownedUsers = await client.query(
       `SELECT
         cpu.id,
         COALESCE(cpu.monthly_rate, 0)::numeric AS monthly_rate,
         COALESCE(prev.amount_due - prev.amount_paid, 0)::numeric AS prev_due
        FROM channel_partner_users cpu
        LEFT JOIN channel_user_payments prev ON prev.user_id = cpu.id AND prev.month = $2
-       WHERE cpu.reseller_id = $1 AND cpu.status = 'active'`,
+       WHERE cpu.reseller_id = $1 AND cpu.status = 'active' ORDER BY cpu.id FOR UPDATE OF cpu`,
       [resellerId, prevMonth],
     );
 
-    if (users.rows.length === 0) {
-      return res
-        .status(400)
-        .json({ message: "No active users found for this partner" });
+    if (ownedUsers.rows.length === 0) {
+      throw financialError(400, "No active users found for this partner");
     }
 
-    const values = users.rows
+    const values = ownedUsers.rows
       .map((u) => {
         const amountDue = roundAmount(Number(u.monthly_rate) + Number(u.prev_due));
         return `($1, ${u.id}, $2::varchar, ${monthToDateSql("$2")}, NOW(), 'deferred', ${amountDue}, 0, 0, ${amountDue}, 'unpaid')`;
       })
       .join(", ");
 
-    await pool.query(
+    await client.query(
       `INSERT INTO channel_user_payments (
         reseller_id, user_id, month, service_period, bill_issued_date,
         billing_status, amount_due, amount_paid, realized_amount,
@@ -395,9 +400,13 @@ const initMonthlyPayments = async (req, res) => {
            WHEN COALESCE(channel_user_payments.amount_paid, 0) > 0 THEN 'partial'
            ELSE 'unpaid'
          END,
-         updated_at = NOW()`,
+         updated_at = NOW()
+       WHERE channel_user_payments.reseller_id=EXCLUDED.reseller_id`,
       [resellerId, month],
     );
+
+    return ownedUsers;
+    });
 
     try {
       await generateCommissionInternal(resellerId, month);
@@ -412,8 +421,18 @@ const initMonthlyPayments = async (req, res) => {
     });
   } catch (error) {
     console.error("channelPartner.initMonthlyPayments:", error);
-    res.status(500).json({ message: "Failed to initialize monthly payments" });
+    res.status(error.status || 500).json({ message: error.status ? error.message : "Failed to initialize monthly payments" });
   }
+};
+
+const paymentCalculations = (due, paid) => {
+  const amountDue = roundAmount(due);
+  return {
+    amountDue,
+    billingStatus: calculateBillingStatus(amountDue, paid),
+    ...calculateRealizedDeferred(amountDue, paid),
+    paymentStatus: calculatePaymentStatus(amountDue, paid),
+  };
 };
 
 const recordUserPayment = async (req, res) => {
@@ -421,75 +440,14 @@ const recordUserPayment = async (req, res) => {
     await initChannelPartnerTables();
     const { resellerId } = req.params;
     const { user_id, month, amount_paid, payment_date, note } = req.body;
-
-    if (!user_id || !month) {
-      return res
-        .status(400)
-        .json({ message: "user_id and month are required" });
-    }
-
-    const paid = parseAmount(amount_paid, 0);
-    if (paid < 0) {
-      return res.status(400).json({ message: "amount_paid cannot be negative" });
-    }
-
-    // Prefer initialized amount_due for the month so previous dues are preserved.
-    const dueResult = await pool.query(
-      `SELECT COALESCE(cup.amount_due, cpu.monthly_rate, 0)::numeric AS amount_due
-       FROM channel_partner_users cpu
-       LEFT JOIN channel_user_payments cup
-         ON cup.user_id = cpu.id AND cup.reseller_id = $2 AND cup.month = $3
-       WHERE cpu.id = $1 AND cpu.reseller_id = $2`,
-      [user_id, resellerId, month],
-    );
-    const amountDue = roundAmount(Number(dueResult.rows[0]?.amount_due || 0));
-
-    const billingStatus = calculateBillingStatus(amountDue, paid);
-    const { realized, deferred } = calculateRealizedDeferred(amountDue, paid);
-    const paymentStatus = calculatePaymentStatus(amountDue, paid);
-
-    const result = await pool.query(
-      `INSERT INTO channel_user_payments (
-        reseller_id, user_id, month, service_period, bill_issued_date,
-        billing_status, amount_due, amount_paid, realized_amount,
-        deferred_amount, payment_date, payment_status, note
-      )
-       VALUES ($1, $2, $3::varchar, ($3 || '-01')::date, NOW(), $4, $5, $6, $7, $8, $9, $10, $11)
-       ON CONFLICT (user_id, month) DO UPDATE SET
-         amount_paid = $6,
-         realized_amount = $7,
-         deferred_amount = $8,
-         payment_date = $9,
-         billing_status = $4,
-         payment_status = $10,
-         note = COALESCE($11, channel_user_payments.note),
-         updated_at = NOW()
-       RETURNING *`,
-      [
-        resellerId,
-        user_id,
-        month,
-        billingStatus,
-        amountDue,
-        paid,
-        realized,
-        deferred,
-        payment_date || null,
-        paymentStatus,
-        note || "",
-      ],
-    );
-
-    try {
-      await generateCommissionInternal(resellerId, month);
-    } catch (ce) {
-      console.warn("Commission sync after payment record failed:", ce.message);
-    }
-
-    res.json(result.rows[0]);
+    const rows = await writeChannelPayments(pool, resellerId, month,
+      [{ user_id, paid: parseAmount(amount_paid, 0), payment_date, note }], paymentCalculations);
+    try { await generateCommissionInternal(resellerId, month); }
+    catch (error) { console.warn('Commission sync after payment record failed:', error.message); }
+    return res.json(rows[0]);
   } catch (error) {
-    console.error("channelPartner.recordUserPayment:", error);
-    res.status(500).json({ message: "Failed to record payment" });
+    console.error('channelPartner.recordUserPayment:', error);
+    return res.status(error.status || 500).json({ message: error.status ? error.message : 'Failed to record payment' });
   }
 };
 
@@ -498,101 +456,19 @@ const bulkRecordPayments = async (req, res) => {
     await initChannelPartnerTables();
     const { resellerId } = req.params;
     const { month, payments } = req.body;
-
-    if (!month || !Array.isArray(payments)) {
-      return res
-        .status(400)
-        .json({ message: "month and payments array are required" });
-    }
-    // Write-amplification cap: one request = one bounded transaction
-    if (payments.length > 200) {
-      return res.status(400).json({ message: "payments array must have at most 200 items" });
-    }
-
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN");
-
-      for (const p of payments) {
-        const paid = parseAmount(p.amount_paid, 0);
-        if (paid < 0) {
-          await client.query("ROLLBACK");
-          return res.status(400).json({ message: "amount_paid cannot be negative" });
-        }
-
-        // Prefer initialized amount_due for the month so previous dues are preserved.
-        const dueResult = await client.query(
-          `SELECT COALESCE(cup.amount_due, cpu.monthly_rate, 0)::numeric AS amount_due
-           FROM channel_partner_users cpu
-           LEFT JOIN channel_user_payments cup
-             ON cup.user_id = cpu.id AND cup.reseller_id = $2 AND cup.month = $3
-           WHERE cpu.id = $1 AND cpu.reseller_id = $2`,
-          [p.user_id, resellerId, month],
-        );
-        const amountDue = roundAmount(Number(dueResult.rows[0]?.amount_due || 0));
-
-        const billingStatus = calculateBillingStatus(amountDue, paid);
-        const { realized, deferred } = calculateRealizedDeferred(
-          amountDue,
-          paid,
-        );
-        const paymentStatus = calculatePaymentStatus(amountDue, paid);
-
-        await client.query(
-          `INSERT INTO channel_user_payments (
-            reseller_id, user_id, month, service_period, bill_issued_date,
-            billing_status, amount_due, amount_paid, realized_amount,
-            deferred_amount, payment_date, payment_status, note
-          )
-           VALUES ($1, $2, $3::varchar, ($3 || '-01')::date, NOW(), $4, $5, $6, $7, $8, $9, $10, $11)
-           ON CONFLICT (user_id, month) DO UPDATE SET
-             amount_paid = $6,
-             realized_amount = $7,
-             deferred_amount = $8,
-             payment_date = $9,
-             billing_status = $4,
-             payment_status = $10,
-             note = COALESCE($11, channel_user_payments.note),
-             updated_at = NOW()`,
-          [
-            resellerId,
-            p.user_id,
-            month,
-            billingStatus,
-            amountDue,
-            paid,
-            realized,
-            deferred,
-            p.payment_date || null,
-            paymentStatus,
-            p.note || "",
-          ],
-        );
-      }
-
-      await client.query("COMMIT");
-
-      try {
-        await generateCommissionInternal(resellerId, month);
-      } catch (ce) {
-        console.warn("Commission sync after bulk payments failed:", ce.message);
-      }
-
-      res.json({ message: "Payments recorded", count: payments.length });
-    } catch (err) {
-      await client.query("ROLLBACK");
-      throw err;
-    } finally {
-      client.release();
-    }
+    if (!Array.isArray(payments)) return res.status(400).json({ message: 'month and payments array are required' });
+    const rows = await writeChannelPayments(pool, resellerId, month,
+      payments.map((payment) => ({ ...payment, paid: parseAmount(payment.amount_paid, 0) })), paymentCalculations);
+    try { await generateCommissionInternal(resellerId, month); }
+    catch (error) { console.warn('Commission sync after bulk payments failed:', error.message); }
+    return res.json({ message: 'Payments recorded', count: rows.length });
   } catch (error) {
-    console.error("channelPartner.bulkRecordPayments:", error);
-    res.status(500).json({ message: "Failed to record payments" });
+    console.error('channelPartner.bulkRecordPayments:', error);
+    return res.status(error.status || 500).json({ message: error.status ? error.message : 'Failed to record payments' });
   }
 };
 
-// ─── Commission ────────────────────────────────────────────
-
+// Commission summaries and settlements.
 const getCommissionSummary = async (req, res) => {
   try {
     await initChannelPartnerTables();
@@ -738,8 +614,8 @@ const getCommissionSummary = async (req, res) => {
   }
 };
 
-const generateCommissionInternal = async (resellerId, month) => {
-  const resellerResult = await pool.query(
+const generateCommissionInternal = async (resellerId, month) => withChannelMonthTransaction(pool, resellerId, month, async (client) => {
+  const resellerResult = await client.query(
     `SELECT r.id,
             COALESCE(
               (SELECT cpps.profit_share_percentage FROM channel_partner_profile_settings cpps WHERE cpps.reseller_id = r.id),
@@ -751,29 +627,10 @@ const generateCommissionInternal = async (resellerId, month) => {
   );
   if (!resellerResult.rows.length) return null;
 
-  // Lock guard: never generate/regenerate into an approved reconciliation month
-  try {
-    const m = String(month || '').slice(0, 7);
-    if (/^\d{4}-\d{2}$/.test(m)) {
-      const lk = await pool.query(
-        `SELECT 1 FROM billing_reconciliation_logs WHERE reseller_id=$1 AND reconciliation_month=($2||'-01')::date AND reconciliation_status='approved' LIMIT 1`,
-        [resellerId, m]
-      );
-      if (lk.rows.length) {
-        const err = new Error('Month is locked by approved reconciliation');
-        err.code = 'MONTH_LOCKED';
-        throw err;
-      }
-    }
-  } catch (e) {
-    if (e.code === 'MONTH_LOCKED') throw e;
-    // fail-open on lookup error here — route middleware already fail-closed
-  }
-
   // B5: never rewrite a non-draft commission log. This function is called from
   // payment/init/import paths — a late edit must not silently change a
   // finalized month's net_commission / total_payable / closing_balance.
-  const existingLog = await pool.query(
+  const existingLog = await client.query(
     `SELECT * FROM channel_commission_logs WHERE reseller_id = $1 AND month = $2`,
     [resellerId, month],
   );
@@ -786,7 +643,7 @@ const generateCommissionInternal = async (resellerId, month) => {
 
   const profitPct = Number(resellerResult.rows[0].profit_share_pct || 0);
 
-  const collectionResult = await pool.query(
+  const collectionResult = await client.query(
     `SELECT
       COUNT(*) AS total_users,
       COUNT(*) FILTER (WHERE amount_paid > 0) AS paying_users,
@@ -805,7 +662,7 @@ const generateCommissionInternal = async (resellerId, month) => {
   const grossCommission = totalRealized * (profitPct / 100);
 
   // Get partner advances for this month
-  const advancesResult = await pool.query(
+  const advancesResult = await client.query(
     `SELECT COALESCE(SUM(advance_amount), 0)::numeric AS total_advances
      FROM channel_partner_advances
      WHERE reseller_id = $1
@@ -816,7 +673,7 @@ const generateCommissionInternal = async (resellerId, month) => {
   const partnerAdvances = Number(advancesResult.rows[0]?.total_advances || 0);
   const productDeduction = await getProductDeductionForMonth(resellerId, month);
 
-  const prevBalanceResult = await pool.query(
+  const prevBalanceResult = await client.query(
     `SELECT COALESCE(closing_balance, 0)::numeric AS balance
      FROM channel_commission_logs
      WHERE reseller_id = $1 AND month < $2
@@ -825,7 +682,7 @@ const generateCommissionInternal = async (resellerId, month) => {
   );
   const previousBalance = Number(prevBalanceResult.rows[0]?.balance || 0);
 
-  const existingPaidResult = await pool.query(
+  const existingPaidResult = await client.query(
     `SELECT COALESCE(SUM(amount), 0)::numeric AS total
      FROM channel_commission_payments
      WHERE reseller_id = $1 AND commission_log_id IN (
@@ -856,7 +713,7 @@ const generateCommissionInternal = async (resellerId, month) => {
         ? "partial"
         : "pending";
 
-  const result = await pool.query(
+  const result = await client.query(
     `INSERT INTO channel_commission_logs
       (reseller_id, month, total_users, paying_users, total_collection,
        profit_share_pct, gross_commission, partner_advances, product_deduction,
@@ -885,6 +742,7 @@ const generateCommissionInternal = async (resellerId, month) => {
          + COALESCE(channel_commission_logs.adjustments, 0) - COALESCE(channel_commission_logs.deductions, 0) + EXCLUDED.previous_balance - $14,
        payment_status = $16,
        updated_at = NOW()
+     WHERE channel_commission_logs.status = 'draft'
      RETURNING *`,
     [
       resellerId,
@@ -905,8 +763,10 @@ const generateCommissionInternal = async (resellerId, month) => {
       paymentStatus,
     ],
   );
-  return result.rows[0];
-};
+  if (result.rows.length) return result.rows[0];
+  const current = await client.query("SELECT * FROM channel_commission_logs WHERE reseller_id=$1 AND month=$2", [resellerId, month]);
+  return current.rows[0];
+});
 
 const generateCommission = async (req, res) => {
   try {
@@ -917,6 +777,7 @@ const generateCommission = async (req, res) => {
     if (!result) return res.status(404).json({ message: "Reseller not found" });
     res.json(result);
   } catch (error) {
+    if (error.status === 403) return res.status(403).json({ message: error.message });
     if (error.code === 'MONTH_LOCKED') return res.status(403).json({ message: "Month is locked by approved reconciliation" });
     console.error("channelPartner.generateCommission:", error);
     res.status(500).json({ message: "Failed to generate commission" });
@@ -952,7 +813,7 @@ const adjustCommission = async (req, res) => {
       finalNote = `[পার্টনার বিল কালেকশন] ${finalNote}`.trim();
     }
 
-    const result = await pool.query(
+    const result = await withCommissionTransaction(pool, resellerId, logId, async (client) => client.query(
       `UPDATE channel_commission_logs
        SET ${updateField} = $1,
            ${noteField} = $2,
@@ -977,7 +838,7 @@ const adjustCommission = async (req, res) => {
        WHERE id = $3 AND reseller_id = $4 AND status = 'draft'
        RETURNING *`,
       [amt, finalNote, logId, resellerId],
-    );
+    ));
 
     if (!result.rows.length) {
       return res
@@ -988,7 +849,7 @@ const adjustCommission = async (req, res) => {
     res.json(result.rows[0]);
   } catch (error) {
     console.error("channelPartner.adjustCommission:", error);
-    res.status(500).json({ message: "Failed to adjust commission" });
+    res.status(error.status || 500).json({ message: "Failed to adjust commission" });
   }
 };
 
@@ -997,7 +858,7 @@ const finalizeCommission = async (req, res) => {
     await initChannelPartnerTables();
     const { resellerId, logId } = req.params;
 
-    const result = await pool.query(
+    const result = await withCommissionTransaction(pool, resellerId, logId, async (client) => client.query(
       `UPDATE channel_commission_logs
        SET status = 'finalized',
            finalized_at = NOW(),
@@ -1006,7 +867,7 @@ const finalizeCommission = async (req, res) => {
        WHERE id = $2 AND reseller_id = $3 AND status = 'draft'
        RETURNING *`,
       [req.user?.id || null, logId, resellerId],
-    );
+    ));
 
     if (!result.rows.length) {
       return res
@@ -1030,7 +891,7 @@ const finalizeCommission = async (req, res) => {
     res.json(result.rows[0]);
   } catch (error) {
     console.error("channelPartner.finalizeCommission:", error);
-    res.status(500).json({ message: "Failed to finalize commission" });
+    res.status(error.status || 500).json({ message: "Failed to finalize commission" });
   }
 };
 
@@ -1039,7 +900,7 @@ const unfinalizeCommission = async (req, res) => {
     await initChannelPartnerTables();
     const { resellerId, logId } = req.params;
 
-    const result = await pool.query(
+    const result = await withCommissionTransaction(pool, resellerId, logId, async (client) => client.query(
       `UPDATE channel_commission_logs
        SET status = 'draft',
            finalized_at = NULL,
@@ -1048,7 +909,7 @@ const unfinalizeCommission = async (req, res) => {
        WHERE id = $1 AND reseller_id = $2 AND status = 'finalized'
        RETURNING *`,
       [logId, resellerId],
-    );
+    ));
 
     if (!result.rows.length) {
       return res
@@ -1072,7 +933,7 @@ const unfinalizeCommission = async (req, res) => {
     res.json(result.rows[0]);
   } catch (error) {
     console.error("channelPartner.unfinalizeCommission:", error);
-    res.status(500).json({ message: "Failed to unfinalize commission" });
+    res.status(error.status || 500).json({ message: "Failed to unfinalize commission" });
   }
 };
 
@@ -1147,7 +1008,10 @@ const recordCommissionPayment = async (req, res) => {
       }
     }
 
-    const result = await pool.query(
+    const result = await withChannelMonthTransaction(pool, resellerId, logMonth, async (client) => {
+      const ownedLog = await client.query('SELECT id FROM channel_commission_logs WHERE id=$1 AND reseller_id=$2 FOR UPDATE', [commission_log_id, resellerId]);
+      if (!ownedLog.rows.length) throw financialError(403, 'Commission log does not belong to this reseller');
+      const inserted = await client.query(
       `INSERT INTO channel_commission_payments
         (reseller_id, commission_log_id, amount, payment_method, payment_date, reference_no, note, recorded_by)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -1165,7 +1029,7 @@ const recordCommissionPayment = async (req, res) => {
     );
 
     if (commission_log_id) {
-      const totalPaidResult = await pool.query(
+      const totalPaidResult = await client.query(
         `SELECT COALESCE(SUM(amount), 0)::numeric AS total
          FROM channel_commission_payments
          WHERE commission_log_id = $1 AND reseller_id = $2`,
@@ -1173,7 +1037,7 @@ const recordCommissionPayment = async (req, res) => {
       );
       const totalPaid = Number(totalPaidResult.rows[0]?.total || 0);
 
-      await pool.query(
+      await client.query(
         `UPDATE channel_commission_logs
          SET paid_amount = $1,
              closing_balance = total_payable - $1,
@@ -1187,6 +1051,9 @@ const recordCommissionPayment = async (req, res) => {
         [totalPaid, commission_log_id, resellerId],
       );
     }
+
+      return inserted;
+    });
 
     await logResellerFinancialChange(pool, {
       reseller_id: Number(resellerId),
@@ -1204,7 +1071,7 @@ const recordCommissionPayment = async (req, res) => {
     res.status(201).json(result.rows[0]);
   } catch (error) {
     console.error("channelPartner.recordCommissionPayment:", error);
-    res.status(500).json({ message: "Failed to record commission payment" });
+    res.status(error.status || 500).json({ message: error.status ? error.message : "Failed to record commission payment" });
   }
 };
 
@@ -1329,7 +1196,7 @@ const importChannelData = async (req, res) => {
     // S14: guarded parse (type check + row cap + proto-key strip)
     let worksheet;
     try {
-      ({ worksheet } = openFirstSheet(req.file));
+      ({ worksheet } = await openFirstSheet(req.file));
     } catch (e) {
       return res.status(e.status || 400).json({ message: e.message });
     }
@@ -1372,6 +1239,7 @@ const importChannelData = async (req, res) => {
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
+      await lockChannelMonth(client, resellerId, month);
 
       let updatedCount = 0;
       let createdCount = 0;
@@ -1668,7 +1536,7 @@ const importPartnerAdvances = async (req, res) => {
     // S14: guarded parse (type check + row cap + proto-key strip)
     let worksheet;
     try {
-      ({ worksheet } = openFirstSheet(req.file));
+      ({ worksheet } = await openFirstSheet(req.file));
     } catch (e) {
       return res.status(e.status || 400).json({ message: e.message });
     }
@@ -1681,6 +1549,7 @@ const importPartnerAdvances = async (req, res) => {
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
+      await lockChannelMonth(client, resellerId, month);
 
       let createdCount = 0;
       let totalAmount = 0;
@@ -1774,6 +1643,8 @@ const {
  * Creates a reconciliation record with snapshot of all data
  */
 const initiateReconciliation = async (req, res) => {
+  let client;
+  let committed = false;
   try {
     await initChannelPartnerTables();
     const { resellerId } = req.params;
@@ -1808,8 +1679,12 @@ const initiateReconciliation = async (req, res) => {
       });
     }
 
+    client = await pool.connect();
+    await client.query("BEGIN");
+    await lockChannelMonth(client, resellerId, month);
+
     // Check if already reconciled
-    const existingResult = await pool.query(
+    const existingResult = await client.query(
       `
       SELECT id, reconciliation_status, approved_at
       FROM billing_reconciliation_logs
@@ -1833,7 +1708,7 @@ const initiateReconciliation = async (req, res) => {
     }
 
     // Get commission summary
-    const summaryResult = await pool.query(
+    const summaryResult = await client.query(
       `
       SELECT
         COALESCE(SUM(amount_paid), 0)::numeric AS total_collected,
@@ -1850,7 +1725,7 @@ const initiateReconciliation = async (req, res) => {
     const summary = summaryResult.rows[0];
 
     // Get partner profit share percentage from settings or latest commission log
-    const partnerResult = await pool.query(
+    const partnerResult = await client.query(
       `
       SELECT
         COALESCE(
@@ -1877,7 +1752,7 @@ const initiateReconciliation = async (req, res) => {
     const grossCommission = totalRealized * (profitPct / 100);
 
     // Get partner advances
-    const advancesResult = await pool.query(
+    const advancesResult = await client.query(
       `
       SELECT COALESCE(SUM(advance_amount), 0)::numeric AS total_advances
       FROM channel_partner_advances
@@ -1894,7 +1769,7 @@ const initiateReconciliation = async (req, res) => {
     const netCommission = grossCommission - partnerAdvances;
 
     // Get snapshot data
-    const paymentsResult = await pool.query(
+    const paymentsResult = await client.query(
       `
       SELECT
         cup.id, cup.user_id, cpu.user_name,
@@ -1910,7 +1785,7 @@ const initiateReconciliation = async (req, res) => {
       [resellerId, month],
     );
 
-    const advancesListResult = await pool.query(
+    const advancesListResult = await client.query(
       `
       SELECT
         cpa.id, cpa.user_id, cpu.user_name,
@@ -1940,7 +1815,7 @@ const initiateReconciliation = async (req, res) => {
     };
 
     // Insert or update reconciliation record
-    const reconciliationResult = await pool.query(
+    const reconciliationResult = await client.query(
       `
       INSERT INTO billing_reconciliation_logs (
         reseller_id, reconciliation_month,
@@ -1976,6 +1851,8 @@ const initiateReconciliation = async (req, res) => {
       ],
     );
 
+    await client.query("COMMIT");
+    committed = true;
     res.json({
       success: true,
       message: "Reconciliation initiated successfully",
@@ -1983,10 +1860,15 @@ const initiateReconciliation = async (req, res) => {
     });
   } catch (error) {
     console.error("channelPartner.initiateReconciliation:", error);
-    res.status(500).json({
+    res.status(error.status || 500).json({
       success: false,
       error: "Failed to initiate reconciliation",
     });
+  } finally {
+    if (client) {
+      if (!committed) { try { await client.query('ROLLBACK'); } catch (_) {} }
+      client.release();
+    }
   }
 };
 
@@ -2049,20 +1931,31 @@ const approveReconciliation = async (req, res) => {
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
+      await lockChannelMonth(client, resellerId, reconciliation.reconciliation_month, { allowApproved: true });
+      const authoritative = await client.query(
+        'SELECT * FROM billing_reconciliation_logs WHERE id=$1 AND reseller_id=$2 FOR UPDATE',
+        [reconciliationId, resellerId]
+      );
+      if (!authoritative.rows.length || !['pending', 'draft'].includes(authoritative.rows[0].reconciliation_status)) {
+        throw financialError(409, 'Reconciliation changed; reload before approving');
+      }
+      Object.assign(reconciliation, authoritative.rows[0]);
 
       // Update reconciliation status
-      await client.query(
+      const approvalUpdate = await client.query(
         `
         UPDATE billing_reconciliation_logs
         SET reconciliation_status = 'approved',
             approved_by = $1,
             approved_at = NOW(),
             updated_at = NOW()
-        WHERE id = $2
+        WHERE id = $2 AND reseller_id=$3 AND reconciliation_status IN ('pending','draft')
+        RETURNING id
       `,
-        [userId, reconciliationId],
+        [userId, reconciliationId, resellerId],
       );
 
+      if (!approvalUpdate.rows.length) throw financialError(409, "Reconciliation changed; reload before approving");
       await client.query("COMMIT");
 
       // Lock tracking is best-effort; the authoritative lock is billing_reconciliation_logs.
@@ -2110,7 +2003,7 @@ const approveReconciliation = async (req, res) => {
     }
   } catch (error) {
     console.error("channelPartner.approveReconciliation:", error);
-    res.status(500).json({
+    res.status(error.status || 500).json({
       success: false,
       error: "Failed to approve reconciliation",
     });
@@ -2164,17 +2057,19 @@ const rejectReconciliation = async (req, res) => {
     }
 
     // Update status
-    await pool.query(
+    const rejectionUpdate = await pool.query(
       `
       UPDATE billing_reconciliation_logs
       SET reconciliation_status = 'rejected',
           rejection_reason = $1,
           updated_at = NOW()
-      WHERE id = $2
+      WHERE id = $2 AND reseller_id=$3 AND reconciliation_status IN ('pending','draft')
+      RETURNING id
     `,
-      [reason, reconciliationId],
+      [reason, reconciliationId, resellerId],
     );
 
+    if (!rejectionUpdate.rows.length) return res.status(409).json({ error: "Reconciliation changed; reload before rejecting" });
     res.json({
       success: true,
       message: "Reconciliation rejected",
@@ -2185,7 +2080,7 @@ const rejectReconciliation = async (req, res) => {
     });
   } catch (error) {
     console.error("channelPartner.rejectReconciliation:", error);
-    res.status(500).json({
+    res.status(error.status || 500).json({
       success: false,
       error: "Failed to reject reconciliation",
     });
@@ -2233,7 +2128,7 @@ const getReconciliations = async (req, res) => {
     });
   } catch (error) {
     console.error("channelPartner.getReconciliations:", error);
-    res.status(500).json({
+    res.status(error.status || 500).json({
       success: false,
       error: "Failed to load reconciliations",
     });
@@ -2282,7 +2177,7 @@ const getReconciliationDetails = async (req, res) => {
     });
   } catch (error) {
     console.error("channelPartner.getReconciliationDetails:", error);
-    res.status(500).json({
+    res.status(error.status || 500).json({
       success: false,
       error: "Failed to load reconciliation details",
     });
@@ -2338,7 +2233,7 @@ const downloadReconciliationReport = async (req, res) => {
     });
   } catch (error) {
     console.error("channelPartner.downloadReconciliationReport:", error);
-    res.status(500).json({
+    res.status(error.status || 500).json({
       success: false,
       error: "Failed to generate report",
     });
@@ -2385,16 +2280,22 @@ const saveManualProductCharge = async (req, res) => {
     }
 
     const parsedAmount = parseAmount(amount, null);
+    if (amount !== null && amount !== undefined && amount !== '' &&
+        (parsedAmount === null || !Number.isFinite(parsedAmount) || parsedAmount < 0)) {
+      return res.status(400).json({ error: 'Amount must be a nonnegative finite number' });
+    }
+    await withChannelMonthTransaction(pool, resellerId, month, async (client) => {
+      await lockProductMonth(client, resellerId, month);
 
     // If parsedAmount is null or empty, we delete the manual override
     if (parsedAmount === null || parsedAmount === "") {
-      await pool.query(
+      await client.query(
         `DELETE FROM channel_partner_manual_product_charges
          WHERE reseller_id = $1 AND month = $2`,
         [resellerId, month]
       );
     } else {
-      await pool.query(
+      await client.query(
         `INSERT INTO channel_partner_manual_product_charges (reseller_id, month, amount, note, created_by)
          VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (reseller_id, month) DO UPDATE SET
@@ -2405,13 +2306,15 @@ const saveManualProductCharge = async (req, res) => {
       );
     }
 
+    });
+
     // Auto regenerate commission
     await generateCommissionInternal(resellerId, month);
 
     res.json({ success: true, message: "Manual product charge saved successfully" });
   } catch (error) {
     console.error("Error saving manual product charge:", error);
-    res.status(500).json({ error: "Failed to save manual product charge" });
+    res.status(error.status || 500).json({ error: error.status ? error.message : "Failed to save manual product charge" });
   }
 };
 

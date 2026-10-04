@@ -309,9 +309,9 @@ const RouterFormModal = ({ show, onHide, isEdit, initialData = {}, onSubmit, sub
             </div>
           )}
 
-          <div className="text-end pb-2">
-            <Button variant="light" className="rounded-pill me-2" onClick={onHide}>Close</Button>
-            <Button type="submit" variant="primary" className="rounded-pill px-4" disabled={submitting}>
+          <div className="d-flex justify-content-end gap-2 pb-2 flex-wrap">
+            <Button variant="light" className="rounded-pill flex-fill flex-sm-grow-0" onClick={onHide}>Close</Button>
+            <Button type="submit" variant="primary" className="rounded-pill px-4 flex-fill flex-sm-grow-0" disabled={submitting}>
               {submitting && <span className="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>}
               {isEdit ? 'Update' : 'Save'}
             </Button>

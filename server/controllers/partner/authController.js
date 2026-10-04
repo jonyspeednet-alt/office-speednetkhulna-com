@@ -106,6 +106,12 @@ const login = async (req, res) => {
       // Legacy plaintext row: guessable until the reseller changes it.
       mustChange = true;
     }
+    // Persist heuristic detections — the hard gate reads the DB flag, and a
+    // JSON-only flag is bypassable via direct API calls.
+    if (mustChange && !reseller.must_change_password) {
+      await pool.query('UPDATE resellers SET must_change_password = TRUE WHERE id = $1', [reseller.id]);
+      reseller.must_change_password = true;
+    }
 
     const token = signPartnerToken(reseller);
     res.cookie(PARTNER_COOKIE, token, partnerCookieOptions(req));
@@ -126,7 +132,7 @@ const logout = async (req, res) => {
   // Invalidate all outstanding partner tokens
   if (req.reseller?.id) {
     try {
-      await pool.query('UPDATE resellers SET token_version = COALESCE(token_version, 0) + 1 WHERE id = $1', [req.reseller.id]);
+      await pool.query('UPDATE resellers SET token_version = COALESCE(token_version, 0) + 1 WHERE id = $1 AND token_version = $2', [req.reseller.id, req.reseller.token_version]);
     } catch (err) {
       console.error("partner logout version bump failed:", err.message);
     }

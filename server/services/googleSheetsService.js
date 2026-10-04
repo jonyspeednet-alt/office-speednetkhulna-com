@@ -124,7 +124,16 @@ const fetchCsvSheet = async (url) => {
     }
 
     const contentType = String(response.headers.get('content-type') || '').toLowerCase();
-    const bodyText = await response.text();
+    // Byte cap: unbounded response.text() on attacker-influenced CSV/JSON
+    const MAX_SHEET_BYTES = 5 * 1024 * 1024;
+    const contentLength = Number(response.headers.get('content-length') || 0);
+    if (contentLength > MAX_SHEET_BYTES) {
+      throw new Error('Sheet payload too large');
+    }
+    let bodyText = await response.text();
+    if (bodyText.length > MAX_SHEET_BYTES) {
+      throw new Error('Sheet payload too large');
+    }
     if (!bodyText.trim()) {
       return { url: normalizedUrl, headers: [], rows: [] };
     }
