@@ -5,27 +5,35 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 env:
-  NODE_VERSION: '20'
+  NODE_VERSION: '22'
+  PUPPETEER_SKIP_DOWNLOAD: 'true'
 
 concurrency:
   group: deploy-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  security:
+    name: Scan tracked secrets
+    uses: ./.github/workflows/secrets-scan.yml
+
   build:
     name: Build & Validate
     runs-on: ubuntu-latest
+    timeout-minutes: 25
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
         with:
-          fetch-depth: 2
+          ref: ${{ github.sha }}
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
@@ -35,13 +43,18 @@ jobs:
           cache-dependency-path: |
             server/package-lock.json
             client/package-lock.json
+            client-partner/package-lock.json
 
       - name: Install server dependencies and validate JavaScript syntax
         working-directory: server
         run: |
           npm ci
-          find . -path './node_modules' -prune -o -type f -name '*.js' -print0 | xargs -0 -n1 node --check
-          echo "server syntax OK"
+          find . -path './node_modules' -prune -o -type f \( -name '*.js' -o -name '*.cjs' \) -print0 | xargs -0 -n1 node --check
+          node --check ../ops/github-deploy.cjs
+
+      - name: Test server security and regression cases
+        working-directory: server
+        run: npm test
 
       - name: Audit server dependencies (fail on high+)
         working-directory: server
@@ -59,4 +72,86 @@ jobs:
         working-directory: client
         run: npm run build
         env:
-          VITE_API_URL: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' && 'https://office.speednetkhulna.com' || 'http://localhost:5000' }}
+          VITE_API_URL: https://office.speednetkhulna.com
+
+      - name: Install partner client dependencies
+        working-directory: client-partner
+        run: npm ci
+
+      - name: Audit partner client dependencies
+        working-directory: client-partner
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Build partner client
+        working-directory: client-partner
+        run: npm run build
+
+      - name: Verify both client build artifacts
+        run: |
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          for (const name of ['client', 'client-partner']) {
+            const root = path.resolve(name, 'dist');
+            const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+            if (!html.includes('Content-Security-Policy')) throw Error(`${name}: missing production CSP`);
+            const scripts = [...html.matchAll(/src="([^"]+\.js)"/g)];
+            if (!scripts.length) throw Error(`${name}: missing JavaScript entry point`);
+            for (const [, src] of scripts) {
+              const file = path.resolve(root, src.replace(/^\//, ''));
+              if (!file.startsWith(root + path.sep) || !fs.statSync(file).size) throw Error(`${name}: invalid entry point`);
+            }
+          }
+          console.log('Both production client artifacts verified');
+          NODE
+
+      - name: Save verified client artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-clients-${{ github.sha }}
+          path: |
+            client/dist/
+            client-partner/dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    name: Deploy verified main revision
+    needs: [build, security]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout exact revision
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Restore verified client artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: production-clients-${{ github.sha }}
+          path: .
+
+      - name: Install deployment dependencies
+        working-directory: server
+        run: npm ci
+
+      - name: Deploy with pinned SSH identity and readiness verification
+        run: node ops/github-deploy.cjs
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PASSWORD: ${{ secrets.DEPLOY_PASSWORD }}
+          DEPLOY_HOST_FINGERPRINT: ${{ secrets.DEPLOY_HOST_FINGERPRINT }}
+          DEPLOY_ROOT: ${{ secrets.DEPLOY_ROOT }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_SHA: ${{ github.sha }}

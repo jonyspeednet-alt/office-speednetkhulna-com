@@ -1,4 +1,5 @@
 const pool = require('../utilities/db');
+const { resolvePermission } = require('../utilities/permissionRegistry');
 
 const normalizePhone = (value) => String(value || '').trim();
 const normalizeText = (value) => String(value || '').trim() || null;
@@ -164,8 +165,8 @@ const createRegistration = async (req, res) => {
       VALUES
       ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,
        $11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,
-       $23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,
-       'new','office_form',$41)
+       $23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,
+       'new','office_form',$42)
       RETURNING *
       `,
       [
@@ -229,7 +230,9 @@ const createRegistration = async (req, res) => {
     }
 
     await client.query('COMMIT');
-    return res.status(201).json(result.rows[0]);
+    // Provisioning credentials remain server-side; never include them in API responses.
+    const { internet_password: _internetPassword, ...registration } = result.rows[0];
+    return res.status(201).json(registration);
   } catch (error) {
     try {
       await client.query('ROLLBACK');
@@ -245,13 +248,25 @@ const createRegistration = async (req, res) => {
 
 const getRegistrations = async (req, res) => {
   try {
+    const canManage = resolvePermission(req.user, 'support.router.manage');
     const result = await pool.query(
       `
-      SELECT *
+      SELECT id, applicant_name, phone, alternate_phone, email, area, address,
+        preferred_package_mbps, connection_type, preferred_contact_time, notes,
+        status, source, created_by, created_at, updated_at, user_id_ip,
+        application_date, connection_date, guardian_name, district, nid_number,
+        date_of_birth, occupation, reference_name, billing_contact_person,
+        billing_address, billing_contact_number, installation_charge, package_rate,
+        monthly_bill, billing_id, billing_date, account_type, package_type,
+        connectivity_type, connection_media_type, real_ip_required, extra_hub,
+        free_id_pool_id, branch_code, branch_name, internet_user_id, package_id,
+        billing_cycle_day, connection_expire_day
       FROM internet_connection_registrations
+      ${canManage ? '' : 'WHERE created_by = $1'}
       ORDER BY created_at DESC
       LIMIT 200
-      `
+      `,
+      canManage ? [] : [req.user.id]
     );
     return res.json(result.rows);
   } catch (error) {

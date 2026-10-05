@@ -15,6 +15,15 @@ const {
 
 const BCRYPT_RE = /^\$2[aby]\$/;
 
+// Keep alias resolution identical to login, including deterministic selection
+// when legacy rows have overlapping contact/company identifiers.
+const resolvePartnerAccount = async (username) => {
+  const result = await pool.query(`SELECT id FROM resellers
+    WHERE user_id = $1 OR contact_no = $1 OR company_name = $1
+    ORDER BY id ASC LIMIT 1`, [String(username || '').trim()]);
+  return result.rows[0]?.id ?? null;
+};
+
 const publicReseller = (r) => ({
   id: r.id,
   reseller_name: r.reseller_name,
@@ -42,7 +51,7 @@ const login = async (req, res) => {
     const result = await pool.query(
       `SELECT * FROM resellers
        WHERE user_id = $1 OR contact_no = $1 OR company_name = $1
-       LIMIT 1`,
+       ORDER BY id ASC LIMIT 1`,
       [username],
     );
     const reseller = result.rows[0];
@@ -71,20 +80,7 @@ const login = async (req, res) => {
       }
     }
 
-    // Legacy plaintext fallback → auto-upgrade to bcrypt.
-    // Only for non-hash rows: otherwise the hash string itself would authenticate (S18).
-    if (!isMatch && stored !== "" && !BCRYPT_RE.test(stored) && stored === password) {
-      isMatch = true;
-      try {
-        const newHash = await bcrypt.hash(password, 10);
-        await pool.query(`UPDATE resellers SET password = $1 WHERE id = $2`, [
-          newHash,
-          reseller.id,
-        ]);
-      } catch (e) {
-        console.warn("partner password auto-upgrade failed:", e.message);
-      }
-    }
+    // Plaintext password rows do not authenticate.
 
     if (!isMatch) {
       res.locals.auditAction = "PARTNER_LOGIN_FAILED_INVALID_PASSWORD";
@@ -143,4 +139,4 @@ const logout = async (req, res) => {
   res.json({ message: "Logged out successfully" });
 };
 
-module.exports = { login, me, logout, publicReseller };
+module.exports = { login, me, logout, publicReseller, resolvePartnerAccount };

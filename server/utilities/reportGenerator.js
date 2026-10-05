@@ -12,12 +12,15 @@ async function generateReconciliationReport(reconciliation) {
     try {
         // Get partner details
         const partnerResult = await db.query(
-            'SELECT reseller_name AS name, profit_share_percentage AS profit_share_pct FROM resellers WHERE id = $1',
+            `SELECT r.reseller_name AS name,
+                    COALESCE(s.profit_share_percentage,
+                      (SELECT c.profit_share_pct FROM channel_commission_logs c WHERE c.reseller_id=r.id ORDER BY c.created_at DESC LIMIT 1), 0) AS profit_share_pct
+             FROM resellers r LEFT JOIN channel_partner_profile_settings s ON s.reseller_id=r.id WHERE r.id=$1`,
             [reconciliation.reseller_id]
         );
 
         if (partnerResult.rows.length === 0) {
-            throw new Error('Partner not found');
+            throw Object.assign(new Error('Partner not found'), { status: 404 });
         }
 
         const partner = partnerResult.rows[0];
@@ -29,7 +32,8 @@ async function generateReconciliationReport(reconciliation) {
             bufferPages: true
         });
 
-        const fileName = `reconciliation_${reconciliation.reseller_id}_${reconciliation.reconciliation_month.replace(/-/g, '')}.pdf`;
+        const month = normalizeReconciliationMonth(reconciliation.reconciliation_month);
+        const fileName = `reconciliation_${reconciliation.reseller_id}_${month.replace(/-/g, '')}.pdf`;
         const reportsDir = path.join(__dirname, '../reports');
 
         // Ensure reports directory exists
@@ -300,14 +304,30 @@ function formatCurrency(amount) {
 /**
  * Format month (YYYY-MM to readable format)
  */
+function normalizeReconciliationMonth(value) {
+    if (value instanceof Date && Number.isNaN(value.getTime())) {
+        throw Object.assign(new Error('Invalid reconciliation month'), { status: 400 });
+    }
+    const text = value instanceof Date
+        ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit' }).formatToParts(value)
+            .filter((part) => part.type === 'year' || part.type === 'month')
+            .reduce((parts, part) => ({ ...parts, [part.type]: part.value }), {})
+        : null;
+    const month = text ? `${text.year}-${text.month}` : String(value || '').slice(0, 7);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || Number(month.slice(0, 4)) === 0) {
+        throw Object.assign(new Error('Invalid reconciliation month'), { status: 400 });
+    }
+    return month;
+}
+
 function formatMonth(monthStr) {
-    const date = new Date(monthStr + '-01');
+    const date = new Date(normalizeReconciliationMonth(monthStr) + '-01T00:00:00Z');
     const months = ['January', 'February', 'March', 'April', 'May', 'June',
         'July', 'August', 'September', 'October', 'November', 'December'];
     const bengaliMonths = ['জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন',
         'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর'];
 
-    return `${months[date.getMonth()]} ${date.getFullYear()} / ${bengaliMonths[date.getMonth()]} ${date.getFullYear()}`;
+    return `${months[date.getUTCMonth()]} ${date.getUTCFullYear()} / ${bengaliMonths[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
 }
 
 /**
@@ -357,5 +377,6 @@ function getAdvanceTypeInBengali(type) {
 }
 
 module.exports = {
-    generateReconciliationReport
+    generateReconciliationReport,
+    normalizeReconciliationMonth
 };

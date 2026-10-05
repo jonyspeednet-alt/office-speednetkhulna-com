@@ -176,3 +176,9 @@ scratch/
 # speednetkhulna.com — track all source, ignore runtime artifacts
 speednetkhulna.com/error_log
 speednetkhulna.com/assets.zip
+
+# Isolated local QA environments and reports
+.qa/
+
+# Reviewed schema-only migration; database dumps remain ignored.
+!server/migrations/20261005_reconciliation_statuses.sql
