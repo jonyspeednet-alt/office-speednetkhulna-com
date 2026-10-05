@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { 
@@ -552,19 +552,25 @@ const SupportTickets = () => {
 
   // WhatsApp sender numbers (login maintenance): leave + support sessions.
   // Polled while the SMS tab is open; worker pushes live state to the DB.
+  // Poll fast while any sender is unconnected so a fresh QR appears within
+  // seconds; slow down once everything is connected.
   const waSessionsQ = useQuery({
     queryKey: ['waSessions'],
     queryFn: () => supportService.getWhatsAppSessions(),
     enabled: activeTab === 'sms',
-    refetchInterval: 30000,
+    refetchInterval: (query) => {
+      const sessions = query.state.data?.sessions || {};
+      const allLive = Object.keys(sessions).length > 0 && Object.values(sessions).every((s) => s?.connected);
+      return allLive ? 30000 : 5000;
+    },
   });
+  // Last Connect press per session — drives the inline "preparing" hint
+  // (worker boots a browser first, QR needs ~30-60s; no "queued" popup).
+  const waConnectAt = useRef({});
   const waReconnectMut = useMutation({
     mutationFn: (session) => supportService.reconnectWhatsAppSession(session),
-    onSuccess: (res) => {
-      notify.success(res?.message || 'Connect queued — QR will appear shortly.');
-      setTimeout(() => waSessionsQ.refetch(), 4000);
-    },
-    onError: (e) => notify.error(e?.response?.data?.message || 'Reconnect failed.'),
+    onMutate: (session) => { waConnectAt.current[session] = Date.now(); },
+    onError: (e) => notify.error(e?.response?.data?.message || 'Connect failed.'),
   });
   const waDisconnectMut = useMutation({
     mutationFn: (session) => supportService.disconnectWhatsAppSession(session),
@@ -1558,8 +1564,10 @@ const SupportTickets = () => {
                   {WA_SESSION_META.map((meta) => {
                     const s = waSessionsQ.data?.sessions?.[meta.key] || {};
                     const live = !!s.connected;
+                    const connecting = waReconnectMut.isPending
+                      || (Date.now() - (waConnectAt.current[meta.key] || 0) < 90000 && !live && !s.hasQr);
                     const dot = live ? '#16a34a' : (s.hasQr ? '#f59e0b' : '#dc2626');
-                    const stateLabel = live ? 'Connected' : (s.state === 'qr' || s.hasQr ? 'Scan QR to connect' : (s.state || 'Disconnected'));
+                    const stateLabel = live ? 'Connected' : (connecting ? 'Connecting…' : (s.state === 'qr' || s.hasQr ? 'Scan QR to connect' : (s.state || 'Disconnected')));
                     return (
                       <div key={meta.key} className="col-12 col-lg-6">
                         <div className="border rounded p-3 h-100 bg-light">
@@ -1576,17 +1584,18 @@ const SupportTickets = () => {
                             {s.lastSeenAt && <span className="text-muted"> • seen {new Date(s.lastSeenAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</span>}
                           </div>
                           {s.error && <div className="small text-danger mb-2">{s.error}</div>}
+                          {connecting && <div className="small text-muted mb-2">Starting secure session — the browser is opening WhatsApp Web, QR appears in about a minute…</div>}
                           <div className="d-flex align-items-center gap-3 flex-wrap">
                             {!live && s.hasQr && s.qr && (
                               <QRCode value={s.qr} size={140} level="M" aria-label={`${meta.title} WhatsApp QR`} />
                             )}
                             <button
                               className="btn btn-sm btn-outline-success"
-                              disabled={waReconnectMut.isPending}
+                              disabled={waReconnectMut.isPending || connecting}
                               onClick={() => waReconnectMut.mutate(meta.key)}
                               title={live ? 'Restart this WhatsApp session' : 'Start session and get a fresh QR'}
                             >
-                              <i className="fas fa-sync me-1" /> {live ? 'Reconnect' : 'Connect'}
+                              <i className={`fas ${connecting ? 'fa-spinner fa-spin' : 'fa-sync'} me-1`} /> {connecting ? 'Connecting…' : (live ? 'Reconnect' : 'Connect')}
                             </button>
                             {live && (
                               <button
