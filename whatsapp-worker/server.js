@@ -22,6 +22,7 @@ const {
   reconnectSession,
   closeClient,
   closeSession,
+  disconnectSession,
   getStatus,
   getSessionStatus,
   getSessionsStatus,
@@ -176,6 +177,10 @@ const processJob = async (job) => {
   }
   if (jobType === 'stop') {
     await closeClient();
+    return;
+  }
+  if (jobType === 'disconnect_session') {
+    await disconnectSession(payload.session || 'leave');
     return;
   }
   if (jobType === 'send_approval') {
