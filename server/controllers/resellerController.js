@@ -16,8 +16,11 @@ const { getPartnerReport, getPartnerTrends, getPartnerDetailReport, getPartnerLi
 const runFinalize = async (req, res) => {
     try {
         await initialize();
-        const resellerId = req.params.resellerId;
-        const monthYm = String(req.body.month || getDhakaMonthYm()).slice(0, 7);
+        const resellerId = Number(req.params.resellerId);
+        const monthYm = String(req.body.month || getDhakaMonthYm());
+        if (!Number.isSafeInteger(resellerId) || resellerId <= 0 || !/^\d{4}-(0[1-9]|1[0-2])$/.test(monthYm) || Number(monthYm.slice(0, 4)) === 0) {
+            return res.status(400).json({ message: "Valid reseller ID and month (YYYY-MM) are required" });
+        }
         const adjustment = parseAmount(req.body.adjustment, 0);
         const adjustmentNote = adjustment !== 0 ? String(req.body.adjustment_note || "").trim() : null;
         if (adjustment !== 0 && !adjustmentNote) {
@@ -54,7 +57,7 @@ const runFinalize = async (req, res) => {
         }
     } catch (error) {
         console.error("runFinalize POST handler:", error);
-        res.status(500).json({ message: 'Server Error. Please try again later.' });
+        res.status(error.status || 500).json({ message: error.status ? error.message : 'Server Error. Please try again later.' });
     }
 };
 

@@ -187,17 +187,13 @@ const controllerMocks = (db) => ({
   '../utilities/authSecret': { getAuthSecret: () => 'test-only-secret' }, '../utilities/permissionRegistry': registry,
   '../middleware/auth': { evictAuthCache() {} },
 });
-test('legacy password migration failure issues no session; success persists the flag', async () => {
-  for (const fail of [true, false]) {
-    let persisted;
-    const controller = load('controllers/authController.js', controllerMocks({ query: async (sql, params) => {
-      if (sql.startsWith('UPDATE')) { if (fail) throw new Error('write failure'); persisted = params[2]; return { rows: [] }; }
-      return { rows: [{ id: 7, role: 'Staff', phone: '01700000000', employee_id: 'EMP-X', status: 'Active', password: '01700000000', token_version: 0, must_change_password: false }] };
-    } }));
-    const res = response(); await controller.login({ headers: {}, body: { identifier: '01700000000', password: '01700000000' } }, res);
-    assert.equal(res.statusCode, fail ? 500 : 200); assert.equal(!!res.cookieSet, !fail);
-    if (!fail) { assert.equal(persisted, true); assert.equal(res.body.user.must_change_password, true); }
-  }
+test('plaintext password rows cannot authenticate or issue a session', async () => {
+  const controller = load('controllers/authController.js', controllerMocks({ query: async () => ({
+    rows: [{ id: 7, status: 'Active', password: 'legacy-password', token_version: 0 }],
+  }) }));
+  const res = response();
+  await controller.login({ headers: {}, body: { identifier: 'EMP-X', password: 'legacy-password' } }, res);
+  assert.equal(res.statusCode, 401); assert.equal(!!res.cookieSet, false);
 });
 
 test('case variants share account limiter keys while phone and email normalization remain stable', () => {
@@ -205,6 +201,7 @@ test('case variants share account limiter keys while phone and email normalizati
   const router = { post() {}, get() {} };
   load('routes/auth.js', {
     express: { Router: () => router }, '../controllers/authController': {}, '../middleware/auth': () => {},
+    '../utilities/loginRateStore': { LoginRateStore: class {}, resolveLoginAccount: async () => null },
     '../middleware/checkPermission': { requireAnyPermission: () => () => {} },
     'express-rate-limit': { rateLimit: (settings) => { options.push(settings); return () => {}; }, ipKeyGenerator: (ip) => ip },
   });
@@ -262,4 +259,66 @@ test('partner logout version bump cannot revoke a newer session after verificati
   await controller.logout({ reseller: { id: 7, token_version: 3 } }, response());
   assert.match(query, /WHERE id = \$1 AND token_version = \$2/);
   assert.equal(params[0], 7); assert.equal(params[1], 3);
+});
+
+test('cookie refresh never exposes a JWT when app-version is spoofed; native bearer refresh remains compatible', async () => {
+  for (const headers of [
+    { 'x-app-version': 'spoof' },
+    { 'x-app-version': 'spoof', origin: 'https://office.speednetkhulna.com', authorization: 'Bearer test' },
+    { 'x-app-version': 'spoof', 'sec-fetch-site': 'same-origin', authorization: 'Bearer test' },
+    { 'x-app-version': 'native', authorization: 'Bearer test' },
+  ]) {
+    const controller = load('controllers/authController.js', {
+      ...controllerMocks({ query: async () => ({ rows: [{ token_version: 0, status: 'active' }] }) }),
+      jsonwebtoken: { decode: () => ({ session_start: Date.now() }), sign: () => 'new-session' },
+    });
+    const res = response();
+    await controller.refreshToken({ user: { id: 7, token_version: 0 }, headers, cookies: { token: 'test' } }, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(!!res.body.token, headers['x-app-version'] === 'native');
+  }
+});
+
+test('refresh limits JWT and cookie lifetime to remaining absolute session time', async () => {
+  for (const ageDays of [29.9, 30.1]) {
+    let expiry, cookieAge;
+    const controller = load('controllers/authController.js', {
+      ...controllerMocks({ query: async () => ({ rows: [{ token_version: 0, status: 'active' }] }) }),
+      jsonwebtoken: {
+        decode: () => ({ session_start: Date.now() - ageDays * 86400000 }),
+        sign: (_, __, options) => { expiry = options.expiresIn; return 'new-session'; },
+      },
+    });
+    const res = response(); res.cookie = (_, __, options) => { cookieAge = options.maxAge; };
+    await controller.refreshToken({ user: { id: 7, token_version: 0 }, headers: {}, cookies: { token: 'test' } }, res);
+    assert.equal(res.statusCode, ageDays > 30 ? 401 : 200);
+    if (ageDays < 30) {
+      assert.ok(expiry > 0 && expiry <= 8640);
+      assert.equal(cookieAge, expiry * 1000);
+    } else assert.equal(expiry, undefined);
+  }
+});
+
+test('absolute session age is enforced before cached or database authentication', async () => {
+  const auth = load('middleware/auth.js', authMocks({ query: async () => { throw Error('DB must not run'); } },
+    () => ({ id: 7, token_version: 0, session_start: Date.now() - 31 * 86400000 })));
+  const res = response(); let passed = false;
+  await auth(request(), res, () => { passed = true; });
+  assert.equal(res.statusCode, 401); assert.equal(passed, false);
+});
+
+test('account limiter shares a canonical account key across aliases and uses shared stores', () => {
+  const options = [], handlers = [];
+  load('routes/auth.js', {
+    express: { Router: () => ({ post: (...args) => handlers.push(args), get() {} }) },
+    '../controllers/authController': {}, '../middleware/auth': () => {},
+    '../middleware/checkPermission': { requireAnyPermission: () => () => {} },
+    '../utilities/loginRateStore': { LoginRateStore: class { constructor(namespace) { this.namespace = namespace; } }, resolveLoginAccount: async () => 7 },
+    'express-rate-limit': { rateLimit: (settings) => { options.push(settings); return () => {}; }, ipKeyGenerator: (ip) => ip },
+  });
+  const key = (identifier) => options[0].keyGenerator({ loginAccountId: 7, body: { identifier }, ip: 'test' });
+  assert.equal(key('EMP-X'), key('user@example.com'));
+  assert.equal(key('EMP-X'), key('01700000000'));
+  assert.equal(options[0].store.namespace, 'account');
+  assert.equal(options[1].store.namespace, 'ip');
 });

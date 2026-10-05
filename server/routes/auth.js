@@ -20,6 +20,7 @@ const router = express.Router();
 //   2) per-IP coarse guard: 60 fails / 15 min → only stops real brute-force / bot nets
 // Successful logins never count (skipSuccessfulRequests).
 const { rateLimit, ipKeyGenerator } = require("express-rate-limit");
+const { LoginRateStore, resolveLoginAccount } = require('../utilities/loginRateStore');
 
 const normalizeLoginIdentifier = (raw) => {
   const s = String(raw || "").trim();
@@ -39,6 +40,7 @@ const loginLockMessage = (scope) => ({
 });
 
 const perAccountLimiter = rateLimit({
+  store: new LoginRateStore('account'),
   windowMs: 15 * 60 * 1000, // 15 minutes
   limit: 5,
   standardHeaders: true, // RateLimit-* headers
@@ -46,6 +48,7 @@ const perAccountLimiter = rateLimit({
   // Only FAILED logins count — correct password never triggers a lock.
   skipSuccessfulRequests: true,
   keyGenerator: (req) => {
+    if (req.loginAccountId != null) return `login-account:${req.loginAccountId}`;
     const id = normalizeLoginIdentifier(req.body?.identifier);
     if (id) return `login-acct:${id}`;
     // No identifier (bad request) → fall back to IP so it still counts somewhere
@@ -58,6 +61,7 @@ const perAccountLimiter = rateLimit({
 // Coarse per-IP guard: high threshold so a normal office (a few typos)
 // never trips it, but password-spraying bot nets still get throttled.
 const perIpLimiter = rateLimit({
+  store: new LoginRateStore('ip'),
   windowMs: 15 * 60 * 1000,
   limit: 60,
   standardHeaders: true,
@@ -68,7 +72,18 @@ const perIpLimiter = rateLimit({
     res.status(429).json(loginLockMessage("ip")),
 });
 
-router.post("/login", perIpLimiter, perAccountLimiter, login);
+router.post("/login", perIpLimiter, async (req, res, next) => {
+  try {
+    if (typeof req.body?.identifier !== 'string' || req.body.identifier.length > 254 ||
+        typeof req.body?.password !== 'string' || req.body.password.length > 1024) {
+      return res.status(400).json({ message: 'Invalid login input' });
+    }
+    req.loginAccountId = await resolveLoginAccount(req.body.identifier);
+    next();
+  } catch (_) {
+    return res.status(503).json({ message: 'Login temporarily unavailable. Please retry.' });
+  }
+}, perAccountLimiter, login);
 // Refresh-loop guard: stolen token must not renew forever at machine speed.
 const refreshLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -129,24 +144,16 @@ router.post(
       const out = { reset: [] };
       const identifier = normalizeLoginIdentifier(req.body?.identifier);
       if (identifier) {
-        const key = `login-acct:${identifier}`;
-        try {
-          await perAccountLimiter.store.resetKey(key);
-          out.reset.push(key);
-        } catch (_) {}
-        // Also try the raw-IP fallback key shape (older clients)
-        try {
-          await perAccountLimiter.store.resetKey(
-            `login-acct-ip:${ipKeyGenerator(req.ip)}`
-          );
-        } catch (_) {}
+        const accountId = await resolveLoginAccount(req.body?.identifier);
+        const key = accountId != null ? `login-account:${accountId}` : `login-acct:${identifier}`;
+        await perAccountLimiter.resetKey(key);
+        out.reset.push(key);
+        await perAccountLimiter.resetKey(`login-acct-ip:${ipKeyGenerator(req.ip)}`);
       }
       const ip = String(req.body?.ip || "").trim();
       if (ip) {
-        try {
-          await perIpLimiter.store.resetKey(ipKeyGenerator(ip));
-          out.reset.push(`login-ip:${ip}`);
-        } catch (_) {}
+        await perIpLimiter.resetKey(ipKeyGenerator(ip));
+        out.reset.push(`login-ip:${ip}`);
       }
       return res.json({ message: "Login lock cleared (if any)", ...out });
     } catch (e) {

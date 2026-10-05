@@ -182,27 +182,31 @@ const getAuditLog = async (req, res) => {
 
         let query = `
       SELECT
-        id, reseller_id, action_type, reference_table, reference_id,
-        amount_before, amount_after, amount_delta,
-        actor_user_id, actor_name, note, created_at
-      FROM reseller_financial_audit_log_immutable
-      WHERE reseller_id = $1
+        audit.id, audit.reseller_id, audit.action_type,
+        audit.entity_type AS reference_table, audit.entity_id AS reference_id,
+        audit.amount_before, audit.amount_after,
+        audit.amount_after - audit.amount_before AS amount_delta,
+        audit.actor_user_id, actor.full_name AS actor_name,
+        audit.notes AS note, audit.created_at
+      FROM reseller_financial_audit_log_immutable audit
+      LEFT JOIN users actor ON actor.id = audit.actor_user_id
+      WHERE audit.reseller_id = $1
     `;
         const params = [resellerId];
         let idx = 2;
 
         if (start_date) {
-            query += ` AND created_at >= $${idx}`;
+            query += ` AND audit.created_at >= $${idx}`;
             params.push(start_date);
             idx++;
         }
         if (end_date) {
-            query += ` AND created_at <= $${idx}`;
+            query += ` AND audit.created_at <= $${idx}`;
             params.push(end_date + ' 23:59:59');
             idx++;
         }
 
-        query += ` ORDER BY created_at DESC LIMIT $${idx}`;
+        query += ` ORDER BY audit.created_at DESC LIMIT $${idx}`;
         params.push(safeLimit);
 
         const result = await pool.query(query, params);

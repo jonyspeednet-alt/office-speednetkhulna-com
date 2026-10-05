@@ -13,6 +13,7 @@ npm-debug.log*
 
 # Database
 *.sql
+!migrations/20261005_reconciliation_statuses.sql
 *.sql.gz
 
 # WhatsApp Auth (server)

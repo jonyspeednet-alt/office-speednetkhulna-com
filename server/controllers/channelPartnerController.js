@@ -1,4 +1,5 @@
 const XLSX = require("xlsx");
+const path = require('path');
 const { openFirstSheet, sanitizeRows } = require("../utilities/xlsxGuard");
 const pool = require("../utilities/db");
 const { writeChannelPayments } = require("../utilities/channelPaymentWriter");
@@ -29,6 +30,17 @@ const parseAmount = (v, d = 0) => {
   if (!cleaned) return d;
   const n = Number(cleaned);
   return Number.isFinite(n) ? n : d;
+};
+
+// API writes must not use the forgiving spreadsheet parser: malformed input
+// must never silently replace an existing financial amount with zero.
+const parseFinancialAmount = (value) => {
+  if (typeof value !== 'number' && typeof value !== 'string') throw financialError(400, 'Amount must be a finite number');
+  const text = String(value).trim();
+  if (!/^-?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(text)) throw financialError(400, 'Amount must be a finite number');
+  const amount = Number(text.replace(/,/g, ''));
+  if (!Number.isFinite(amount)) throw financialError(400, 'Amount must be a finite number');
+  return amount;
 };
 
 const roundAmount = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -441,7 +453,7 @@ const recordUserPayment = async (req, res) => {
     const { resellerId } = req.params;
     const { user_id, month, amount_paid, payment_date, note } = req.body;
     const rows = await writeChannelPayments(pool, resellerId, month,
-      [{ user_id, paid: parseAmount(amount_paid, 0), payment_date, note }], paymentCalculations);
+      [{ user_id, paid: parseFinancialAmount(amount_paid), payment_date, note }], paymentCalculations);
     try { await generateCommissionInternal(resellerId, month); }
     catch (error) { console.warn('Commission sync after payment record failed:', error.message); }
     return res.json(rows[0]);
@@ -458,7 +470,10 @@ const bulkRecordPayments = async (req, res) => {
     const { month, payments } = req.body;
     if (!Array.isArray(payments)) return res.status(400).json({ message: 'month and payments array are required' });
     const rows = await writeChannelPayments(pool, resellerId, month,
-      payments.map((payment) => ({ ...payment, paid: parseAmount(payment.amount_paid, 0) })), paymentCalculations);
+      payments.map((payment) => {
+        if (!payment || typeof payment !== 'object') throw financialError(400, 'Invalid payment item');
+        return { ...payment, paid: parseFinancialAmount(payment.amount_paid) };
+      }), paymentCalculations);
     try { await generateCommissionInternal(resellerId, month); }
     catch (error) { console.warn('Commission sync after bulk payments failed:', error.message); }
     return res.json({ message: 'Payments recorded', count: rows.length });
@@ -671,7 +686,7 @@ const generateCommissionInternal = async (resellerId, month) => withChannelMonth
     [resellerId, month],
   );
   const partnerAdvances = Number(advancesResult.rows[0]?.total_advances || 0);
-  const productDeduction = await getProductDeductionForMonth(resellerId, month);
+  const productDeduction = await getProductDeductionForMonth(resellerId, month, client);
 
   const prevBalanceResult = await client.query(
     `SELECT COALESCE(closing_balance, 0)::numeric AS balance
@@ -777,7 +792,7 @@ const generateCommission = async (req, res) => {
     if (!result) return res.status(404).json({ message: "Reseller not found" });
     res.json(result);
   } catch (error) {
-    if (error.status === 403) return res.status(403).json({ message: error.message });
+    if (error.status) return res.status(error.status).json({ message: error.message });
     if (error.code === 'MONTH_LOCKED') return res.status(403).json({ message: "Month is locked by approved reconciliation" });
     console.error("channelPartner.generateCommission:", error);
     res.status(500).json({ message: "Failed to generate commission" });
@@ -799,7 +814,7 @@ const adjustCommission = async (req, res) => {
       return res.status(400).json({ message: "type must be adjustment, deduction, or partner_collected" });
     }
 
-    const amt = parseAmount(amount, 0);
+    const amt = parseFinancialAmount(amount);
     if (amt < 0) {
       return res.status(400).json({ message: "amount cannot be negative" });
     }
@@ -984,7 +999,7 @@ const recordCommissionPayment = async (req, res) => {
         .json({ message: "commission_log_id is required for commission payment" });
     }
 
-    const paid = parseAmount(amount, 0);
+    const paid = parseFinancialAmount(amount);
     if (paid <= 0) {
       return res.status(400).json({ message: "amount must be positive" });
     }
@@ -1000,7 +1015,7 @@ const recordCommissionPayment = async (req, res) => {
     const logMonth = String(logCheck.rows[0].month || '').slice(0, 7);
     if (/^\d{4}-\d{2}$/.test(logMonth)) {
       const locked = await pool.query(
-        `SELECT 1 FROM billing_reconciliation_logs WHERE reseller_id = $1 AND reconciliation_month = ($2 || '-01')::date AND reconciliation_status = 'approved' LIMIT 1`,
+        `SELECT 1 FROM billing_reconciliation_logs WHERE reseller_id = $1 AND reconciliation_month = ($2 || '-01')::date AND reconciliation_status IN ('approved','reconciled','finalized') LIMIT 1`,
         [resellerId, logMonth],
       );
       if (locked.rows.length) {
@@ -1400,7 +1415,7 @@ const autoImportMaximSnapshots = async (resellerId, month) => {
   const lock = await pool.query(
     `SELECT 1 FROM billing_reconciliation_logs
      WHERE reseller_id = $1 AND reconciliation_month = ($2 || '-01')::date
-       AND reconciliation_status = 'approved' LIMIT 1`,
+       AND reconciliation_status IN ('approved','reconciled','finalized') LIMIT 1`,
     [resellerId, month],
   );
   if (lock.rows.length > 0) return { locked: true, filled: 0, created: 0, skipped: 0, total: 0 };
@@ -1695,7 +1710,7 @@ const initiateReconciliation = async (req, res) => {
 
     if (existingResult.rows.length > 0) {
       const existing = existingResult.rows[0];
-      if (existing.reconciliation_status === "approved") {
+      if (["approved", "reconciled", "finalized"].includes(existing.reconciliation_status)) {
         return res.status(400).json({
           success: false,
           error: "Month already reconciled",
@@ -1909,7 +1924,7 @@ const approveReconciliation = async (req, res) => {
     const reconciliation = reconciliationResult.rows[0];
 
     // Check if already approved
-    if (reconciliation.reconciliation_status === "approved") {
+    if (["approved", "reconciled", "finalized"].includes(reconciliation.reconciliation_status)) {
       return res.status(400).json({
         success: false,
         error: "Already approved",
@@ -2048,7 +2063,7 @@ const rejectReconciliation = async (req, res) => {
     const reconciliation = reconciliationResult.rows[0];
 
     // Check if can be rejected
-    if (reconciliation.reconciliation_status === "approved") {
+    if (["approved", "reconciled", "finalized"].includes(reconciliation.reconciliation_status)) {
       return res.status(400).json({
         success: false,
         error: "Cannot reject approved reconciliation",
@@ -2141,7 +2156,7 @@ const getReconciliations = async (req, res) => {
 const getReconciliationDetails = async (req, res) => {
   try {
     await initChannelPartnerTables();
-    const { reconciliationId } = req.params;
+    const { reconciliationId, resellerId } = req.params;
 
     const result = await pool.query(
       `
@@ -2159,9 +2174,9 @@ const getReconciliationDetails = async (req, res) => {
       JOIN resellers cp ON cp.id = brl.reseller_id
       LEFT JOIN users u1 ON u1.id = brl.initiated_by
       LEFT JOIN users u2 ON u2.id = brl.approved_by
-      WHERE brl.id = $1
+      WHERE brl.id = $1 AND brl.reseller_id = $2
     `,
-      [reconciliationId],
+      [reconciliationId, resellerId],
     );
 
     if (result.rows.length === 0) {
@@ -2190,7 +2205,7 @@ const getReconciliationDetails = async (req, res) => {
 const downloadReconciliationReport = async (req, res) => {
   try {
     await initChannelPartnerTables();
-    const { reconciliationId } = req.params;
+    const { reconciliationId, resellerId } = req.params;
 
     // Get reconciliation with partner details
     const result = await pool.query(
@@ -2209,9 +2224,9 @@ const downloadReconciliationReport = async (req, res) => {
       JOIN resellers cp ON cp.id = brl.reseller_id
       LEFT JOIN users u1 ON u1.id = brl.initiated_by
       LEFT JOIN users u2 ON u2.id = brl.approved_by
-      WHERE brl.id = $1
+      WHERE brl.id = $1 AND brl.reseller_id = $2
     `,
-      [reconciliationId],
+      [reconciliationId, resellerId],
     );
 
     if (result.rows.length === 0) {
@@ -2226,13 +2241,30 @@ const downloadReconciliationReport = async (req, res) => {
     // Generate PDF
     const pdfPath = await generateReconciliationReport(reconciliation);
 
+    if (req.query?.download === '1') {
+      // The same authenticated, reseller-scoped route serves the document.
+      // Generated files are never exposed through a public static directory.
+      const filename = path.basename(pdfPath);
+      await new Promise((resolve, reject) => {
+        res.sendFile(path.join(__dirname, '../reports', filename), {
+          headers: {
+            'Cache-Control': 'private, no-store',
+            'Content-Type': 'application/pdf',
+            'X-Content-Type-Options': 'nosniff',
+          },
+        }, (error) => error ? reject(error) : resolve());
+      });
+      return;
+    }
+
     res.json({
       success: true,
-      pdf_url: pdfPath,
+      pdf_url: `/api/channel-partners/${encodeURIComponent(resellerId)}/reconciliation/${encodeURIComponent(reconciliationId)}/report?download=1`,
       message: "Report generated successfully",
     });
   } catch (error) {
     console.error("channelPartner.downloadReconciliationReport:", error);
+    if (res.headersSent) return;
     res.status(error.status || 500).json({
       success: false,
       error: "Failed to generate report",
@@ -2279,7 +2311,7 @@ const saveManualProductCharge = async (req, res) => {
       return res.status(400).json({ error: "Commission month is locked." });
     }
 
-    const parsedAmount = parseAmount(amount, null);
+    const parsedAmount = amount === null || amount === undefined || amount === '' ? null : parseFinancialAmount(amount);
     if (amount !== null && amount !== undefined && amount !== '' &&
         (parsedAmount === null || !Number.isFinite(parsedAmount) || parsedAmount < 0)) {
       return res.status(400).json({ error: 'Amount must be a nonnegative finite number' });

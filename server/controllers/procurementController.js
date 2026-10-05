@@ -193,7 +193,7 @@ const createPurchaseOrder = async (req, res) => {
     await client.query('BEGIN');
 
     // Verify vendor exists
-    const vendorCheck = await client.query('SELECT id FROM asset_vendors WHERE id = $1', [parseNum(vendor_id, 0)]);
+    const vendorCheck = await client.query('SELECT id, name FROM asset_vendors WHERE id = $1', [parseNum(vendor_id, 0)]);
     if (!vendorCheck.rows.length) {
       await client.query('ROLLBACK');
       return res.status(400).json({ message: 'Selected vendor does not exist' });
@@ -202,17 +202,22 @@ const createPurchaseOrder = async (req, res) => {
     // Human-readable PO number: PO-YYYYMM-XXXX (monthly sequence)
     const now = new Date();
     const prefix = `PO-${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}`;
+    // Serialize allocation across API workers until this transaction commits.
+    // MAX preserves sequence progress when an older order has been deleted.
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('purchase-order-number'), hashtext($1))", [prefix]);
     const seqResult = await client.query(
-      `SELECT COUNT(*)::int AS c FROM purchase_orders WHERE po_number LIKE $1`,
+      `SELECT COALESCE(MAX(substring(po_number from '[0-9]+$')::numeric), 0) AS c
+       FROM purchase_orders WHERE po_number LIKE $1 AND po_number ~ '^PO-[0-9]{6}-[0-9]+$'`,
       [`${prefix}-%`]
     );
-    const seq = String((seqResult.rows[0]?.c || 0) + 1).padStart(4, '0');
+    const seq = String(BigInt(seqResult.rows[0]?.c || 0) + 1n).padStart(4, '0');
     const poNumber = `${prefix}-${seq}`;
 
     const poResult = await client.query(`
       INSERT INTO purchase_orders (
-        po_number, vendor_id, order_date, expected_delivery_date, total_amount, status, created_by, notes
-      ) VALUES ($1, $2, $3, $4, $5, 'pending', $6, $7)
+        po_number, vendor_id, order_date, expected_delivery_date, total_amount, status, created_by, notes,
+        vendor_name, po_date
+      ) VALUES ($1, $2, $3, $4, $5, 'pending', $6, $7, $8, $3)
       RETURNING *
     `, [
       poNumber,
@@ -221,7 +226,8 @@ const createPurchaseOrder = async (req, res) => {
       expected_delivery_date || null,
       totalAmount,
       req.user?.id || null,
-      normalizeText(notes)
+      normalizeText(notes),
+      vendorCheck.rows[0].name
     ]);
 
     const poId = poResult.rows[0].id;

@@ -10,7 +10,12 @@ const {
 // Native mobile clients (technician-app) send X-App-Version on every request
 // (see technician-app/src/api.js) — browsers never do. Used to decide whether
 // the raw JWT may be included in the JSON body (H3).
-const isNativeClient = (req) => !!req.headers?.["x-app-version"];
+// Browser Origin/Fetch Metadata cannot be forged by page JavaScript.
+const isNativeClient = (req) => !!req.headers?.["x-app-version"] &&
+  !req.headers?.origin &&
+  !Object.keys(req.headers || {}).some((key) => key.toLowerCase().startsWith('sec-fetch-'));
+const canReturnRefreshToken = (req) => isNativeClient(req) &&
+  /^Bearer \S+$/.test(req.headers?.authorization || '');
 
 /**
  * Login User
@@ -101,24 +106,7 @@ const login = async (req, res) => {
       }
     }
 
-    // Legacy plain-text fallback — ONLY for rows that are not bcrypt hashes.
-    // Running it against a hash would let the hash string itself authenticate (S18).
-    if (!isMatch && !dbPassword.startsWith("$2")) {
-      isMatch = inputPassword === dbPassword;
-      console.log(`Method: Plain Text | Match: ${isMatch}`);
-      // Auto-upgrade: hash plain text password on successful login
-      if (isMatch && !dbPassword.startsWith("$2")) {
-        const hashed = await bcrypt.hash(inputPassword, 10);
-        // Persist security requirements before issuing any session.
-        const guessIds = [String(user.phone || "").trim(), normalizedPhone, String(user.employee_id || "").trim()].filter(Boolean);
-        const guessable = guessIds.includes(inputPassword.trim());
-        await pool.query(
-          "UPDATE users SET password = $1, must_change_password = CASE WHEN $3 THEN TRUE ELSE must_change_password END WHERE id = $2",
-          [hashed, user.id, guessable]
-        );
-        if (guessable) user.must_change_password = true;
-      }
-    }
+    // Plaintext passwords do not authenticate; migrate existing rows before deploy.
     console.log("-------------------");
 
     if (!isMatch) {
@@ -269,15 +257,6 @@ const changePassword = async (req, res) => {
         isMatch = false;
       }
     }
-    // Legacy fallback only for non-hash rows (S18) — never accept a hash string as password
-    if (!isMatch && !dbPassword.startsWith("$2")) {
-      isMatch = inputCurrent === dbPassword;
-    }
-
-    if (!isMatch) {
-      return res.status(401).json({ message: "বর্তমান পাসওয়ার্ড ভুল" });
-    }
-
     // Hash new password with bcrypt and save + increment token_version to invalidate old tokens
     const hashedNew = await bcrypt.hash(inputNew, 10);
     await pool.query("UPDATE users SET password = $1, must_change_password = FALSE, token_version = COALESCE(token_version, 0) + 1 WHERE id = $2", [
@@ -350,7 +329,8 @@ const refreshToken = async (req, res) => {
         sessionStart = Date.now();
       }
     }
-    if (Date.now() - sessionStart > MAX_SESSION_MS) {
+    const remainingSeconds = Math.floor((sessionStart + MAX_SESSION_MS - Date.now()) / 1000);
+    if (remainingSeconds <= 0 || sessionStart > Date.now()) {
       return res.status(401).json({ message: "Session expired. Please login again." });
     }
     const token = jwt.sign(
@@ -363,7 +343,7 @@ const refreshToken = async (req, res) => {
         session_start: sessionStart,
       },
       authSecret,
-      { expiresIn: "7d" },
+      { expiresIn: Math.min(7 * 24 * 60 * 60, remainingSeconds) },
     );
 
     const isProd = String(process.env.COOKIE_SECURE ?? (process.env.NODE_ENV === "production")).toLowerCase() === "true";
@@ -372,14 +352,14 @@ const refreshToken = async (req, res) => {
       secure: isProd,
       sameSite: "strict",
       path: "/",
-      maxAge: 7 * 24 * 60 * 60 * 1000,
+      maxAge: Math.min(7 * 24 * 60 * 60, remainingSeconds) * 1000,
     });
 
     res.locals.auditAction = "TOKEN_REFRESHED";
     res.locals.auditUserId = userId;
-    const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
+    const expiresAt = Date.now() + Math.min(7 * 24 * 60 * 60, remainingSeconds) * 1000;
     // H3: same native-only gating as login — web refresh stays cookie-only.
-    res.json({ message: "Token refreshed", expiresAt, ...(isNativeClient(req) ? { token } : {}) });
+    res.json({ message: "Token refreshed", expiresAt, ...(canReturnRefreshToken(req) ? { token } : {}) });
   } catch (error) {
     console.error("refreshToken Error:", error);
     res.status(500).json({ message: "Server Error" });

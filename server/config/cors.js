@@ -80,7 +80,9 @@ const corsMiddleware = cors({
     origin: (origin, callback) => {
         if (isAllowedOrigin(origin)) return callback(null, true);
         console.error(`CORS blocked for origin: ${origin}`);
-        return callback(new Error('CORS blocked for this origin'));
+        const error = new Error('CORS blocked for this origin');
+        error.status = 403;
+        return callback(error);
     },
     credentials: true,
 });

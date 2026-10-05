@@ -179,13 +179,13 @@ class PartnerAdvanceManager {
       );
 
       if (advanceResult.rows.length === 0) {
-        throw new Error('Advance record not found');
+        throw financialError(404, 'Advance record not found');
       }
 
       const advance = advanceResult.rows[0];
 
       if (advance.settlement_status !== 'pending_adjustment') {
-        throw new Error(`Cannot apply advance with status: ${advance.settlement_status}`);
+        throw financialError(409, `Cannot apply advance with status: ${advance.settlement_status}`);
       }
 
       // Update advance status
@@ -264,7 +264,7 @@ class PartnerAdvanceManager {
       );
 
       if (advanceResult.rows.length === 0) {
-        throw new Error('Advance record not found');
+        throw financialError(404, 'Advance record not found');
       }
 
       const advance = advanceResult.rows[0];
@@ -329,7 +329,7 @@ class PartnerAdvanceManager {
       );
 
       if (advanceResult.rows.length === 0) {
-        throw new Error('Advance record not found');
+        throw financialError(404, 'Advance record not found');
       }
 
       const advance = advanceResult.rows[0];

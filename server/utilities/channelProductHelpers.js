@@ -8,10 +8,10 @@ const monthToServiceDate = (monthYm) => {
   return `${m}-01`;
 };
 
-const sumProductDeduction = async (resellerId, monthYm) => {
+const sumProductDeduction = async (resellerId, monthYm, queryClient = pool) => {
   const serviceMonth = monthToServiceDate(monthYm);
   if (!serviceMonth) return 0;
-  const result = await pool.query(
+  const result = await queryClient.query(
     `SELECT COALESCE(SUM(line_total), 0)::numeric AS total
      FROM channel_user_product_usage
      WHERE reseller_id = $1 AND service_month = $2::date`,
@@ -27,7 +27,7 @@ const isCommissionMonthLocked = async (resellerId, monthYm) => {
   const recon = await pool.query(
     `SELECT id FROM billing_reconciliation_logs
      WHERE reseller_id = $1 AND reconciliation_month = $2::date
-       AND reconciliation_status = 'approved'
+       AND reconciliation_status IN ('approved','reconciled','finalized')
      LIMIT 1`,
     [resellerId, monthToServiceDate(month)],
   );
@@ -60,11 +60,11 @@ const recalcCommissionNet = (row) => {
   return { net_commission: net, total_payable: totalPayable, closing_balance: closing };
 };
 
-const getProductDeductionForMonth = async (resellerId, monthYm) => {
+const getProductDeductionForMonth = async (resellerId, monthYm, queryClient = pool) => {
   const month = String(monthYm || "").trim();
   if (!month) return 0;
 
-  const manualResult = await pool.query(
+  const manualResult = await queryClient.query(
     `SELECT amount FROM channel_partner_manual_product_charges
      WHERE reseller_id = $1 AND month = $2`,
     [resellerId, month]
@@ -74,7 +74,7 @@ const getProductDeductionForMonth = async (resellerId, monthYm) => {
     return roundAmount(manualResult.rows[0].amount);
   }
   
-  return sumProductDeduction(resellerId, month);
+  return sumProductDeduction(resellerId, month, queryClient);
 };
 
 module.exports = {

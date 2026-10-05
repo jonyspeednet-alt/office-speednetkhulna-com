@@ -302,6 +302,9 @@ app.use((req, res, next) => {
 const { fail, serverError } = require('./utilities/apiResponse');
 app.use((req, res) => fail(res, `Not Found: ${req.path}`, 404));
 app.use((err, req, res, next) => {
+    if (err.status === 403 && err.message === 'CORS blocked for this origin') {
+        return res.status(403).json({ message: 'Origin not allowed' });
+    }
     console.error('Server Error:', err);
     res.locals.auditError = err.message || 'Unhandled server error';
     logAppError('request', err, { routePath: req.originalUrl, httpMethod: req.method, userId: req.user?.id });
