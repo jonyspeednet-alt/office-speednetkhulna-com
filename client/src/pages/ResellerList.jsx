@@ -260,7 +260,7 @@ const ResellerList = () => {
                       </td>
                     </tr>
                   ) : filteredRows.map((r) => (
-                    <tr key={r.id} onClick={() => navigate(`/reseller-profile/${r.id}`)}>
+                    <tr key={r.id} onClick={() => navigate(`/reseller-profile/${r.id}`, { state: { from: '/reseller-list' } })}>
                       <td>
                         <div className="d-flex align-items-center gap-3">
                           <div className="avatar-circle">

@@ -7,6 +7,7 @@ import apiClient from '../config/axiosConfig';
 import ImageWithFallback from './ImageWithFallback';
 import Swal from 'sweetalert2';
 import moment from 'moment';
+import { normalizeEmployeeForm, buildEmployeeUpdate } from '../utils/employeeForm';
 import '../styles/EditEmployee.css';
 
 const resolveUploadUrl = (pic) => {
@@ -65,7 +66,9 @@ const EditEmployee = () => {
         serverUser?.all_access || serverPerms.all_access || serverPerms[key] || serverUser?.[key]
     );
     const isPowerUser = hasServerPerm('users.manage') || hasServerPerm('p_manage_users')
-        || hasServerPerm('employees.create_edit') || hasServerPerm('p_employee_create_edit');
+        || hasServerPerm('employees.create_edit') || hasServerPerm('p_employee_create_edit')
+        || hasServerPerm('users.edit.any') || hasServerPerm('p_edit_any_profile');
+    const canManageAccount = hasServerPerm('users.manage') || hasServerPerm('p_manage_users');
     const canAssignAdmin = hasServerPerm('all_access') || hasServerPerm('system.all_access');
     const roleOptions = React.useMemo(() => {
         const isPrivileged = (n) => ['admin', 'super admin', 'superadmin'].includes(String(n || '').trim().toLowerCase());
@@ -78,7 +81,7 @@ const EditEmployee = () => {
         if (!names.some((n) => String(n).toLowerCase() === 'admin') && canAssignAdmin) names.push('Admin');
         const filtered = names.filter((n) => !isPrivileged(n) || canAssignAdmin);
         // Current value (e.g. legacy custom text) must stay selectable.
-        if (formData?.role && !filtered.some((n) => String(n).toLowerCase() === String(formData.role).toLowerCase())) {
+        if (formData?.role && !filtered.includes(formData.role)) {
             filtered.push(formData.role);
         }
         return filtered;
@@ -118,11 +121,10 @@ const EditEmployee = () => {
             if (!res.isConfirmed) return;
         }
         try { sessionStorage.setItem('employees-highlight', String(id)); } catch { /* ignore */ }
-        const fallback = isPowerUser ? '/employees' : '/profile';
-        // state-এ highlightId দিলে Employees page ওই row-তে scroll করে highlight করবে
+        const fromPath = location.state?.from;
+        const fallback = fromPath || (isPowerUser ? '/employees' : `/profile/${id}`);
         if (window.history.length > 1 && location.key !== 'default') {
             navigate(-1);
-            // history back async হলে fallback হিসেবে state set — Employees mount-এ sessionStorage থেকে পড়বে
             setTimeout(() => {
                 try {
                     if (window.location.pathname.includes('/edit-employee/')) {
@@ -149,9 +151,9 @@ const EditEmployee = () => {
             }
             // Prefer the joined role name (role_id source of truth) so a
             // Manage-Permissions assign shows correctly even on diverged rows.
-            if (empData.role_id && empData.role_name) empData.role = empData.role_name;
-            setFormData(empData);
-            setInitialSnapshot({ ...empData });
+            const normalized = normalizeEmployeeForm(empData);
+            setFormData(normalized);
+            setInitialSnapshot({ ...normalized });
             setDepartments(Array.isArray(deptData) ? deptData : []);
             if (Array.isArray(rolesData)) setAvailableRoles(rolesData);
             setPreview(resolveUploadUrl(empData.profile_pic));
@@ -177,7 +179,7 @@ const EditEmployee = () => {
     }, [id, navigate]);
 
     const handleInputChange = (e) => {
-        setFormData({ ...formData, [e.target.name]: e.target.value });
+        setFormData(previous => ({ ...previous, [e.target.name]: e.target.value }));
     };
 
     const handleFileChange = (e) => {
@@ -198,27 +200,24 @@ const EditEmployee = () => {
             return;
         }
 
-        const data = new FormData();
-        Object.keys(formData).forEach(key => {
-            if (key === 'confirm_password') return; // never send the confirmation
-            if (key === 'password' && isOwnProfile) return; // self password via PUT is rejected — use change-password
-            if (formData[key] !== null && formData[key] !== undefined) {
-                data.append(key, formData[key]);
-            }
+        const data = buildEmployeeUpdate(formData, initialSnapshot, {
+            canEditProfile: isPowerUser, canManageAccount, isOwnProfile,
         });
+        if (data.entries().next().done) {
+            Swal.fire('No changes', 'No editable information has changed.', 'info');
+            return;
+        }
 
         setSaving(true);
         try {
-            const updated = await updateEmployee(id, data);
+            await updateEmployee(id, data);
             queryClient.invalidateQueries({ queryKey: ['employees'] });
             queryClient.invalidateQueries({ queryKey: ['employees-stats'] });
             // Keep the cached session user in sync when editing own profile
             if (isOwnProfile) {
                 try {
-                    const cached = JSON.parse(localStorage.getItem('user') || '{}');
-                    const fresh = { ...cached, ...(updated?.user || updated || {}) };
-                    delete fresh.password;
-                    localStorage.setItem('user', JSON.stringify(fresh));
+                    const { data: session } = await apiClient.get('/api/auth/me');
+                    if (session?.user) localStorage.setItem('user', JSON.stringify(session.user));
                     // Re-mount sidebar so avatar/name/role refresh instantly
                     window.dispatchEvent(new Event('auth-change'));
                 } catch { /* ignore */ }
@@ -231,7 +230,18 @@ const EditEmployee = () => {
                 showConfirmButton: false
             });
             try { sessionStorage.setItem('employees-highlight', String(id)); } catch { /* ignore */ }
-            navigate(`/profile/${id}`, { state: { highlightId: String(id) } });
+
+            // Notify profile view components to refresh
+            try {
+                window.dispatchEvent(new CustomEvent('profile-updated', { detail: { id } }));
+            } catch { /* ignore */ }
+
+            const fromPath = location.state?.from;
+            if (fromPath && fromPath.includes('/profile/') && window.history.length > 1 && location.key !== 'default') {
+                navigate(-1);
+            } else {
+                navigate(`/profile/${id}`, { replace: true, state: { highlightId: String(id), updated: true } });
+            }
         } catch (error) {
             const resp = error.response?.data || {};
             const msg = resp.field && resp.message
@@ -333,7 +343,7 @@ const EditEmployee = () => {
                                         <div className="col-md-6">
                                             <label className="form-label-premium">Employee ID (ID Card Number)</label>
                                             <div className="input-group-premium">
-                                                <input type="text" name="employee_id" className="form-control-premium" value={formData.employee_id || ''} onChange={handleInputChange} disabled={!isPowerUser} placeholder="e.g. SNKHL-AD-CEO-M-0715-0001" />
+                                                <input type="text" name="employee_id" className="form-control-premium" value={formData.employee_id || ''} onChange={handleInputChange} disabled={!canManageAccount || isOwnProfile} placeholder="e.g. SNKHL-AD-CEO-M-0715-0001" />
                                                 <i className="fas fa-id-badge input-icon-premium"></i>
                                             </div>
                                         </div>
@@ -356,6 +366,7 @@ const EditEmployee = () => {
                                             <div className="input-group-premium">
                                                 <select name="department" className="form-control-premium" value={formData.department || ''} onChange={handleInputChange} disabled={!isPowerUser}>
                                                     <option value="">Select</option>
+                                                    {formData.department && !departments.some(d => d.dept_name === formData.department) && <option value={formData.department}>{formData.department}</option>}
                                                     {departments.map(d => <option key={d.id} value={d.dept_name}>{d.dept_name}</option>)}
                                                 </select>
                                                 <i className="fas fa-sitemap input-icon-premium"></i>
@@ -364,7 +375,8 @@ const EditEmployee = () => {
                                         <div className="col-md-6">
                                             <label className="form-label-premium">Role</label>
                                             <div className="input-group-premium">
-                                                <select name="role" className="form-control-premium" value={formData.role || ''} onChange={handleInputChange} disabled={!isPowerUser}>
+                                                <select name="role" className="form-control-premium" value={formData.role || ''} onChange={handleInputChange} disabled={!canManageAccount || isOwnProfile}>
+                                                    <option value="">Select role</option>
                                                     {roleOptions.map((rName) => {
                                                         const k = String(rName).trim().toLowerCase();
                                                         const label = k === 'staff' ? 'Staff' : k === 'hr' ? 'HR' : k === 'admin' ? 'Admin' : k === 'manager' ? 'Manager' : rName;
@@ -377,7 +389,7 @@ const EditEmployee = () => {
                                         <div className="col-md-6">
                                             <label className="form-label-premium">Status</label>
                                             <div className="input-group-premium">
-                                                <select name="status" className="form-control-premium" value={formData.status || 'Active'} onChange={handleInputChange} disabled={!isPowerUser}>
+                                                <select name="status" className="form-control-premium" value={formData.status || 'Active'} onChange={handleInputChange} disabled={!canManageAccount || isOwnProfile}>
                                                     <option value="Active">Active</option>
                                                     <option value="Inactive">Inactive</option>
                                                 </select>
@@ -395,6 +407,7 @@ const EditEmployee = () => {
                                             <label className="form-label-premium">Reporting Manager</label>
                                             <div className="input-group-premium">
                                                 <select name="reporting_manager" className="form-control-premium" value={formData.reporting_manager || ''} onChange={handleInputChange} disabled={!isPowerUser}>
+                                                    {formData.reporting_manager && <option value={formData.reporting_manager}>{formData.reporting_manager}</option>}
                                                     <option value="">Select</option>
                                                     {allEmployees.filter(e => String(e.status || 'Active').toLowerCase() === 'active' && Number(e.id) !== Number(id)).map(emp => (
                                                         <option key={emp.id} value={emp.full_name}>{emp.full_name} ({emp.designation || '—'})</option>
@@ -407,6 +420,7 @@ const EditEmployee = () => {
                                             <label className="form-label-premium">Work Location</label>
                                             <div className="input-group-premium">
                                                 <select name="work_location" className="form-control-premium" value={formData.work_location || ''} onChange={handleInputChange} disabled={!isPowerUser}>
+                                                    {formData.work_location && <option value={formData.work_location}>{formData.work_location}</option>}
                                                     <option value="">Select</option>
                                                     <option value="Khulna Head Office">Khulna Head Office</option>
                                                     <option value="Sonadanga Office">Sonadanga Office</option>
@@ -420,6 +434,7 @@ const EditEmployee = () => {
                                             <label className="form-label-premium">Employment Type</label>
                                             <div className="input-group-premium">
                                                 <select name="employment_type" className="form-control-premium" value={formData.employment_type || ''} onChange={handleInputChange} disabled={!isPowerUser}>
+                                                    {formData.employment_type && <option value={formData.employment_type}>{formData.employment_type}</option>}
                                                     <option value="">Select</option>
                                                     <option value="পূর্ণকালীন (Full-Time, Permanent)">Full-Time (Permanent)</option>
                                                     <option value="আংশিককালীন (Part-Time)">Part-Time</option>
@@ -465,6 +480,7 @@ const EditEmployee = () => {
                                             <label className="form-label-premium">Blood Group</label>
                                             <div className="input-group-premium">
                                                 <select name="blood_group" className="form-control-premium" value={formData.blood_group || ''} onChange={handleInputChange} disabled={!isPowerUser}>
+                                                    {formData.blood_group && <option value={formData.blood_group}>{formData.blood_group}</option>}
                                                     <option value="">Select</option>
                                                     {['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'].map(bg => <option key={bg} value={bg}>{bg}</option>)}
                                                 </select>
@@ -538,7 +554,7 @@ const EditEmployee = () => {
                                                 </div>
                                             </div>
                                         </>
-                                    ) : (
+                                    ) : canManageAccount ? (
                                         <>
                                             <div className="alert bg-light border-0 rounded-4 p-4 mb-4 d-flex align-items-start gap-3">
                                                 <i className="fas fa-shield-check text-primary mt-1" style={{ fontSize: '1.5rem' }}></i>
@@ -576,7 +592,7 @@ const EditEmployee = () => {
                                                 </div>
                                             </div>
                                         </>
-                                    )}
+                                    ) : <p className="text-muted">Password resets require user management permission.</p>}
                                 </div>
                             )}
 

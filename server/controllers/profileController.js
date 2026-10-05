@@ -49,7 +49,9 @@ const getUserProfile = async (req, res) => {
 
     // 1. Fetch User Details (explicit allowlist — never SELECT *)
     const userQuery = `SELECT id, employee_id, full_name, father_name, email, phone,
-      designation, department, role, role_id, status, joining_date, weekly_off,
+      designation, department, role, role_id,
+      (SELECT r.name FROM roles r WHERE r.id = users.role_id) AS role_name,
+      status, joining_date, weekly_off, blood_group, work_location, employment_type,
       reporting_manager, nid_number, nid_pic, present_address, permanent_address,
       profile_pic, created_at FROM users WHERE id = $1`;
     const userResult = await pool.query(userQuery, [targetUserId]);
@@ -59,6 +61,7 @@ const getUserProfile = async (req, res) => {
     }
 
     const user = userResult.rows[0];
+    if (user.role_id && user.role_name) user.role = user.role_name;
     // Never expose secrets/hashes/session state, even to managers.
     delete user.password; // Security: remove password hash
     delete user.token_version; // Security: session-invalidaton counter, not profile data
