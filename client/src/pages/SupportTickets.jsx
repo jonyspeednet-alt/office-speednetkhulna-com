@@ -1554,7 +1554,7 @@ const SupportTickets = () => {
           <div className="col-12">
             <div className="support-table-card p-3">
               <h5 className="fw-bold mb-1"><i className="fab fa-whatsapp text-success me-2" /> WhatsApp Number</h5>
-              <p className="small text-muted mb-3">Support sender login status, QR scan and reconnect. Auto-refreshed every 30s.</p>
+              <p className="small text-muted mb-3">Support sender login status, QR scan and reconnect. Auto-refreshes every few seconds while connecting.</p>
               {waSessionsQ.isLoading ? (
                 <div className="small text-muted">Loading WhatsApp status...</div>
               ) : waSessionsQ.isError ? (
