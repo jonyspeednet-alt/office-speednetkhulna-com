@@ -380,6 +380,40 @@ const closeSession = async (name = 'leave') => {
 
 const closeClient = async () => closeSession('leave');
 
+// --- Explicit unlink: logs the device out of WhatsApp (clears LocalAuth so
+// a different number can link next) instead of merely stopping the client.
+// Used by the Disconnect button on the sender maintenance cards.
+const disconnectSession = async (name = 'leave') => {
+  const rec = getSession(name);
+  if (rec.clientInstance) {
+    try {
+      // logout() unlinks the companion device AND destroys the client.
+      // Falls back to destroy() when already logged out server-side.
+      await rec.clientInstance.logout();
+      console.log(`[Worker:${rec.name}] Logged out (device unlinked).`);
+    } catch (error) {
+      console.warn(`[Worker:${rec.name}] Logout warning (falling back to destroy):`, error.message);
+      try {
+        await rec.clientInstance.destroy();
+      } catch (destroyError) {
+        console.warn(`[Worker:${rec.name}] Client destroy warning:`, destroyError.message);
+      }
+    } finally {
+      rec.clientInstance = null;
+      rec.initPromise = null;
+    }
+  }
+  rec.ready = false;
+  rec.status = 'disconnected';
+  rec.qr = null;
+  rec.lastLoggedQrHash = null;
+  rec.error = null;
+  rec.account = null;
+  rec.started = false;
+  rec.reconnectAttempts = 0;
+  return { disconnected: true, session: rec.name };
+};
+
 // --- Login maintenance monitor: watches started sessions, auto-reconnects
 // dropped ones (bounded attempts; QR state always needs a human scan). ---
 let monitorTimer = null;
@@ -681,6 +715,7 @@ module.exports = {
   getSession,
   closeClient,
   closeSession,
+  disconnectSession,
   reconnectClient,
   reconnectSession,
   getStatus,

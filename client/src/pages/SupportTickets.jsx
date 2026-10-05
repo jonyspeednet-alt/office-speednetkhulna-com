@@ -566,6 +566,18 @@ const SupportTickets = () => {
     },
     onError: (e) => notify.error(e?.response?.data?.message || 'Reconnect failed.'),
   });
+  const waDisconnectMut = useMutation({
+    mutationFn: (session) => supportService.disconnectWhatsAppSession(session),
+    onSuccess: (res) => {
+      notify.success(res?.message || 'Disconnect queued — number will unlink shortly.');
+      setTimeout(() => waSessionsQ.refetch(), 4000);
+    },
+    onError: (e) => notify.error(e?.response?.data?.message || 'Disconnect failed.'),
+  });
+  const confirmDisconnectSession = (meta) => {
+    if (!window.confirm(`Unlink ${meta.title} (${waSessionsQ.data?.sessions?.[meta.key]?.account?.number || 'this number'})? Auto-notifications will stop until you connect again.`)) return;
+    waDisconnectMut.mutate(meta.key);
+  };
   const WA_SESSION_META = [
     { key: 'support', title: 'Support Number', desc: 'Ticket auto-notifications sender' },
   ];
@@ -1576,6 +1588,16 @@ const SupportTickets = () => {
                             >
                               <i className="fas fa-sync me-1" /> {live ? 'Reconnect' : 'Connect'}
                             </button>
+                            {live && (
+                              <button
+                                className="btn btn-sm btn-outline-danger"
+                                disabled={waDisconnectMut.isPending}
+                                onClick={() => confirmDisconnectSession(meta)}
+                                title="Unlink this WhatsApp number"
+                              >
+                                <i className="fas fa-unlink me-1" /> Disconnect
+                              </button>
+                            )}
                           </div>
                         </div>
                       </div>
