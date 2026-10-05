@@ -23,6 +23,7 @@ const {
   closeClient,
   closeSession,
   disconnectSession,
+  setQrListener,
   getStatus,
   getSessionStatus,
   getSessionsStatus,
@@ -338,6 +339,12 @@ app.use((req, res) => {
 app.listen(PORT, HOST, async () => {
   console.log(`[Worker] WhatsApp worker listening on http://${HOST}:${PORT}`);
   startSessionMonitor({ intervalMs: 60000, maxAutoAttempts: 5 });
+  // Fresh QRs reach the portal within ~1s of rotation (not next 10s tick).
+  setQrListener(() => {
+    pushWorkerState().catch((error) => {
+      console.error('[Worker] QR push error:', error.message);
+    });
+  });
   if (String(process.env.WHATSAPP_GROUP_NOTIFICATIONS_ENABLED || 'false').toLowerCase() === 'true') {
     launchClientInBackground('leave', { headless: true });
   }
