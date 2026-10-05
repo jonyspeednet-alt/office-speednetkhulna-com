@@ -66,6 +66,7 @@ reports/
 exports/reports/
 outputs/
 *.json
+!client-partner/package.json
 
 # Generated tool directories
 .kilocode/
