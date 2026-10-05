@@ -52,6 +52,10 @@ jobs:
           find . -path './node_modules' -prune -o -type f \( -name '*.js' -o -name '*.cjs' \) -print0 | xargs -0 -n1 node --check
           node --check ../ops/github-deploy.cjs
 
+      - name: Install WhatsApp worker test dependencies
+        working-directory: whatsapp-worker
+        run: npm ci
+
       - name: Test server security and regression cases
         working-directory: server
         run: npm test
