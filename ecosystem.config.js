@@ -64,13 +64,27 @@ module.exports = {
             instances: 1,
             autorestart: true,
             watch: false,
-            max_memory_restart: '256M',
-            min_uptime: '10s',
-            max_restarts: 50,
+            // whatsapp-web.js + puppeteer + full Chromium routinely exceed 256M
+            // Node RSS (incident 2026-10-05: worker churn under the old 256M cap;
+            // Chromium child RSS is invisible to this limit, host had 15GB free).
+            max_memory_restart: '1G',
+            // 10s min_uptime never tripped on Chrome flapping (>10s/incarnation
+            // = infinite silent loop). 30s catches real crash loops.
+            min_uptime: '30s',
+            max_restarts: 30,
             restart_delay: 3000,
             exp_backoff_restart_delay: 1000,
-            kill_timeout: 10000,
+            // client.destroy() needs time to release Chromium SingletonLock;
+            // 10s SIGKILL orphaned Chrome holding the port/lock files.
+            kill_timeout: 30000,
             time: true,
+            // Explicit log files (PM2 default ~/.pm2/logs is unbounded; the
+            // worker's QR ASCII spam grew out.log to 259MB in Oct 2026).
+            // Pair with pm2-logrotate (max_size 50M, retain 5, compress).
+            error_file: './logs/whatsapp-worker-error.log',
+            out_file: './logs/whatsapp-worker-out.log',
+            merge_logs: true,
+            log_date_format: 'YYYY-MM-DDTHH:mm:ss',
             env: { ...sharedEnv, PORT: '4010' },
             env_production: { ...sharedEnv, PORT: '4010' },
         },
