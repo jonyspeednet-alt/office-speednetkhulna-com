@@ -1,4 +1,4 @@
-﻿import React, { useMemo, useState, useEffect } from 'react';
+﻿import React, { useMemo, useState, useEffect, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import moment from 'moment';
 import Swal from 'sweetalert2';
@@ -68,20 +68,24 @@ const ManageLeaves = () => {
   });
 
   // Leave WhatsApp sender number (login maintenance): status + QR + reconnect.
+  // Poll fast while unconnected so a fresh QR appears within seconds;
+  // slow down once connected.
   const waLeaveQ = useQuery({
     queryKey: ['waLeaveSession'],
     queryFn: getWhatsAppSessions,
-    refetchInterval: 30000,
+    refetchInterval: (query) => (query.state.data?.sessions?.leave?.connected ? 30000 : 5000),
     retry: false,
   });
+  // Timestamp of the last Connect press — drives the inline "preparing" state
+  // (worker boots Chrome + WhatsApp Web first, so the QR needs ~30-60s).
+  const waConnectAt = useRef(0);
   const waLeaveMut = useMutation({
     mutationFn: () => reconnectWhatsAppSession('leave'),
-    onSuccess: (res) => {
-      Swal.fire({ title: 'WhatsApp', text: res?.message || 'Connect queued — QR will appear shortly.', icon: 'success', timer: 2000, showConfirmButton: false });
-      setTimeout(() => waLeaveQ.refetch(), 4000);
-    },
+    onMutate: () => { waConnectAt.current = Date.now(); },
+    // No success popup: the card itself shows live progress (standard inline
+    // feedback instead of a "queued" toast).
     onError: (err) => {
-      Swal.fire({ title: 'WhatsApp', text: err?.response?.data?.message || err.message || 'Reconnect failed.', icon: 'error' });
+      Swal.fire({ title: 'WhatsApp', text: err?.response?.data?.message || err.message || 'Connect failed.', icon: 'error' });
     },
   });
   const waDisconnectMut = useMutation({
@@ -106,6 +110,9 @@ const ManageLeaves = () => {
     if (r.isConfirmed) waDisconnectMut.mutate();
   };
   const waLeave = waLeaveQ.data?.sessions?.leave || {};
+  // Inline progress after Connect: worker boots a browser first, QR follows.
+  const waConnecting = waLeaveMut.isPending
+    || (Date.now() - waConnectAt.current < 90000 && !waLeave.connected && !waLeave.hasQr);
   const requests = data?.items || [];
   const pagination = data?.pagination || { page: 1, total_pages: 1, total_items: requests.length };
 
@@ -314,10 +321,13 @@ const ManageLeaves = () => {
         {!waLeave.connected && waLeave.hasQr && waLeave.qr && !waLeaveQ.isError && (
           <QRCode value={waLeave.qr} size={72} level="M" aria-label="Leave WhatsApp QR" />
         )}
+        {waConnecting && !waLeaveQ.isError && (
+          <span className="small text-muted">Starting secure session — QR appears in about a minute…</span>
+        )}
         {!waLeaveQ.isError && (
-          <button type="button" className="mlv-btn secondary mlv-wa-btn" disabled={waLeaveMut.isPending} onClick={() => waLeaveMut.mutate()}>
-            <i className="fas fa-sync"></i>
-            {waLeave.connected ? 'Reconnect' : 'Connect'}
+          <button type="button" className="mlv-btn secondary mlv-wa-btn" disabled={waLeaveMut.isPending || waConnecting} onClick={() => waLeaveMut.mutate()}>
+            <i className={`fas ${waConnecting ? 'fa-spinner fa-spin' : 'fa-sync'}`}></i>
+            {waConnecting ? 'Connecting…' : (waLeave.connected ? 'Reconnect' : 'Connect')}
           </button>
         )}
         {waLeave.connected && (
@@ -356,7 +366,11 @@ const ManageLeaves = () => {
                 <small className="text-muted">Scan with the office WhatsApp account</small>
               </div>
             ) : !waLeave.connected ? (
-              <div className="small text-muted mb-3">Press Connect to generate a fresh QR.</div>
+              <div className="small text-muted mb-3">
+                {waConnecting
+                  ? 'Starting secure session — the browser is opening WhatsApp Web, QR appears in about a minute…'
+                  : 'Press Connect to generate a fresh QR.'}
+              </div>
             ) : null}
             <div className="mlv-modal-actions">
               <button type="button" className="mlv-btn secondary" onClick={() => setShowWaModal(false)}>Close</button>
@@ -366,9 +380,9 @@ const ManageLeaves = () => {
                   Disconnect
                 </button>
               )}
-              <button type="button" className="mlv-btn primary" disabled={waLeaveMut.isPending} onClick={() => waLeaveMut.mutate()}>
-                <i className="fas fa-sync"></i>
-                {waLeave.connected ? 'Reconnect' : 'Connect'}
+              <button type="button" className="mlv-btn primary" disabled={waLeaveMut.isPending || waConnecting} onClick={() => waLeaveMut.mutate()}>
+                <i className={`fas ${waConnecting ? 'fa-spinner fa-spin' : 'fa-sync'}`}></i>
+                {waConnecting ? 'Connecting…' : (waLeave.connected ? 'Reconnect' : 'Connect')}
               </button>
             </div>
           </div>
