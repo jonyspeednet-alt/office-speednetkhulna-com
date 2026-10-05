@@ -4,6 +4,17 @@
 # Safe to run manually:  bash server/scripts/deploy_from_github.sh [sha]
 set -euo pipefail
 
+# Self-copy guard: this script rsyncs a NEWER version of itself into place
+# mid-run. Bash reads the file incrementally, so it would continue executing
+# shifted lines from the new file (once killed a deploy + poisoned PM2 env).
+# Re-exec from a private temp copy exactly once.
+if [ "${DEPLOY_SAFE_COPY:-}" != "1" ]; then
+    SAFE_COPY="$(mktemp /tmp/deploy_from_github.XXXXXX.sh)"
+    cp "$0" "$SAFE_COPY"
+    chmod +x "$SAFE_COPY"
+    DEPLOY_SAFE_COPY=1 exec bash "$SAFE_COPY" "$@"
+fi
+
 REPO="${DEPLOY_REPO:-/home/officemgt/office_repo}"
 APP="${APP_ROOT:-/home/officemgt/office_app}"
 ENV_FILE="$APP/secrets/.env.production"
@@ -32,7 +43,7 @@ if ! mkdir "$LOCK_DIR" 2>/dev/null; then
     echo "$(date -Iseconds) another deploy in progress, exiting" | tee -a "$LOG"
     exit 0
 fi
-trap 'rmdir "$LOCK_DIR" >/dev/null 2>&1 || true' EXIT
+trap 'rmdir "$LOCK_DIR" >/dev/null 2>&1 || true; [ "${DEPLOY_SAFE_COPY:-}" = "1" ] && rm -f "$0" || true' EXIT
 
 exec > >(tee -a "$LOG") 2>&1
 echo "=== github auto-deploy $TS (want: ${WANT_SHA:-latest}) ==="
