@@ -5,7 +5,7 @@ import Swal from 'sweetalert2';
 import ImageWithFallback from '../components/ImageWithFallback';
 import QRCode from 'react-qr-code';
 import { getLeaveRequests, updateLeaveStatus, updateLeaveEndDate } from '../services/leaveService';
-import { getWhatsAppSessions, reconnectWhatsAppSession } from '../services/supportService';
+import { getWhatsAppSessions, reconnectWhatsAppSession, disconnectWhatsAppSession } from '../services/supportService';
 import { t } from '../i18n';
 import '../styles/AdminDashboard.css';
 import '../styles/ManageLeaves.css';
@@ -84,6 +84,27 @@ const ManageLeaves = () => {
       Swal.fire({ title: 'WhatsApp', text: err?.response?.data?.message || err.message || 'Reconnect failed.', icon: 'error' });
     },
   });
+  const waDisconnectMut = useMutation({
+    mutationFn: () => disconnectWhatsAppSession('leave'),
+    onSuccess: (res) => {
+      Swal.fire({ title: 'WhatsApp', text: res?.message || 'Disconnect queued — number will unlink shortly.', icon: 'success', timer: 2000, showConfirmButton: false });
+      setTimeout(() => waLeaveQ.refetch(), 4000);
+    },
+    onError: (err) => {
+      Swal.fire({ title: 'WhatsApp', text: err?.response?.data?.message || err.message || 'Disconnect failed.', icon: 'error' });
+    },
+  });
+  const confirmDisconnectLeave = async () => {
+    const r = await Swal.fire({
+      title: 'Disconnect WhatsApp?',
+      text: `Unlink ${waLeave.account?.number || 'this number'} from the leave sender? Approval notifications will stop until you connect again.`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'Disconnect',
+      cancelButtonText: 'Keep',
+    });
+    if (r.isConfirmed) waDisconnectMut.mutate();
+  };
   const waLeave = waLeaveQ.data?.sessions?.leave || {};
   const requests = data?.items || [];
   const pagination = data?.pagination || { page: 1, total_pages: 1, total_items: requests.length };
@@ -299,6 +320,12 @@ const ManageLeaves = () => {
             {waLeave.connected ? 'Reconnect' : 'Connect'}
           </button>
         )}
+        {waLeave.connected && (
+          <button type="button" className="mlv-btn secondary mlv-wa-btn" disabled={waDisconnectMut.isPending} onClick={confirmDisconnectLeave} title="Unlink this WhatsApp number">
+            <i className="fas fa-unlink"></i>
+            Disconnect
+          </button>
+        )}
         <button type="button" className="mlv-btn secondary mlv-wa-btn" onClick={() => setShowWaModal(true)} title="Open QR details">
           <i className="fas fa-expand"></i>
         </button>
@@ -333,6 +360,12 @@ const ManageLeaves = () => {
             ) : null}
             <div className="mlv-modal-actions">
               <button type="button" className="mlv-btn secondary" onClick={() => setShowWaModal(false)}>Close</button>
+              {waLeave.connected && (
+                <button type="button" className="mlv-btn secondary" disabled={waDisconnectMut.isPending} onClick={confirmDisconnectLeave}>
+                  <i className="fas fa-unlink"></i>
+                  Disconnect
+                </button>
+              )}
               <button type="button" className="mlv-btn primary" disabled={waLeaveMut.isPending} onClick={() => waLeaveMut.mutate()}>
                 <i className="fas fa-sync"></i>
                 {waLeave.connected ? 'Reconnect' : 'Connect'}

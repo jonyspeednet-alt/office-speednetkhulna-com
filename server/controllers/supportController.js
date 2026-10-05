@@ -1489,6 +1489,17 @@ const reconnectWhatsAppSession = async (req, res) => {
     return success(res, { message: `${session} WhatsApp connect queued`, jobId: job.id });
   } catch (error) { return serverError(res, error); }
 };
+// Unlink the sender device (logout + clear auth) so a different number can
+// link next. Queued per-session like reconnect; worker pushes fresh state.
+const disconnectWhatsAppSession = async (req, res) => {
+  try {
+    const session = String(req.body?.session || req.query?.session || 'support').trim();
+    if (!['leave', 'support'].includes(session)) return fail(res, 'Invalid session (leave/support)', 400);
+    const { enqueueJob } = require('../utilities/whatsappWorkerQueue');
+    const job = await enqueueJob('disconnect_session', { session }, session);
+    return success(res, { message: `${session} WhatsApp disconnect queued`, jobId: job.id });
+  } catch (error) { return serverError(res, error); }
+};
 
 const syncMikrotik = async (req, res) => {
   try {
@@ -1558,6 +1569,6 @@ module.exports = {
   submitWorkReport, reviewWorkReport,
   saveVerificationCall, registerDeviceToken, unregisterDeviceToken,
   getSmsTemplates, getSmsTemplate, createSmsTemplate, updateSmsTemplate, deleteSmsTemplate, sendSmsPortal, listSmsLogs,
-  getWhatsAppSessions, reconnectWhatsAppSession,
+  getWhatsAppSessions, reconnectWhatsAppSession, disconnectWhatsAppSession,
   syncMikrotik, getSyncRuns, getAppConfig 
 };
