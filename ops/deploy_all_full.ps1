@@ -423,15 +423,23 @@ send_alert() {
   curl -k -s -m 8 -X POST -H "Content-Type: application/json" -d "`$payload" "`${WEBHOOK_URL}" >/dev/null 2>&1 || true
 }
 ensure_pm2_apps() {
-  local have_a=0 have_b=0
+  local have_a=0 have_b=0 have_w=0
   "`$PM2_BIN" describe office-api-a >/dev/null 2>&1 && have_a=1
   "`$PM2_BIN" describe office-api-b >/dev/null 2>&1 && have_b=1
+  "`$PM2_BIN" describe whatsapp-worker >/dev/null 2>&1 && have_w=1
   if [ `$((have_a+have_b)) -lt 2 ]; then
     "`$PM2_BIN" start "`$ECO_FILE" --only office-api-a,office-api-b --update-env >/dev/null 2>&1 || true
     "`$PM2_BIN" save >/dev/null 2>&1 || true
     echo "`$(date -Iseconds) pm2 app list repaired" >> "`$LOG_FILE"
     send_alert "pm2 app list repaired"
     sleep 2
+  fi
+  if [ "`$have_w" -eq 0 ]; then
+    "`$PM2_BIN" start "`$ECO_FILE" --only whatsapp-worker --update-env >/dev/null 2>&1 || true
+    "`$PM2_BIN" save >/dev/null 2>&1 || true
+    echo "`$(date -Iseconds) whatsapp-worker missing -> recreated" >> "`$LOG_FILE"
+    send_alert "whatsapp-worker missing -> recreated"
+    sleep 3
   fi
 }
 check_port() {
@@ -443,6 +451,7 @@ if ! "`$PM2_BIN" ping >/dev/null 2>&1; then
   "`$PM2_BIN" resurrect >/dev/null 2>&1 || true
   sleep 3
   "`$PM2_BIN" ping >/dev/null 2>&1 || "`$PM2_BIN" start "`$ECO_FILE" --only office-api-a,office-api-b --update-env >/dev/null 2>&1 || true
+  "`$PM2_BIN" describe whatsapp-worker >/dev/null 2>&1 || "`$PM2_BIN" start "`$ECO_FILE" --only whatsapp-worker --update-env >/dev/null 2>&1 || true
   "`$PM2_BIN" save >/dev/null 2>&1 || true
   exit 0
 fi
@@ -475,6 +484,17 @@ elif [ "`$a_ok" -eq 0 ] && [ "`$b_ok" -eq 0 ]; then
   "`$PM2_BIN" restart office-api-b --update-env >/dev/null 2>&1 || true
   echo "`$(date -Iseconds) both backends unhealthy -> restarted both" >> "`$LOG_FILE"
   send_alert "both backends unhealthy -> restarted both"
+fi
+if ! curl -fsS -m 6 http://127.0.0.1:4010/health >/dev/null 2>&1; then
+  "`$PM2_BIN" restart "`$ECO_FILE" --only whatsapp-worker --update-env >/dev/null 2>&1 || "`$PM2_BIN" start "`$ECO_FILE" --only whatsapp-worker --update-env >/dev/null 2>&1 || true
+  sleep 5
+  if curl -fsS -m 6 http://127.0.0.1:4010/health >/dev/null 2>&1; then
+    echo "`$(date -Iseconds) whatsapp-worker unhealthy -> restarted" >> "`$LOG_FILE"
+    send_alert "whatsapp-worker unhealthy -> restarted"
+    "`$PM2_BIN" save >/dev/null 2>&1 || true
+  else
+    echo "`$(date -Iseconds) whatsapp-worker still unhealthy after restart" >> "`$LOG_FILE"
+  fi
 fi
 "@
 
@@ -924,12 +944,13 @@ else
   `$PM2_BIN start ecosystem.config.js --only office-api-a,office-api-b --env production --update-env >/dev/null
   sleep 6
 fi
-if `$PM2_BIN pid whatsapp-worker >/dev/null 2>&1; then
-  `$PM2_BIN restart whatsapp-worker --update-env >/dev/null
+if `$PM2_BIN describe whatsapp-worker >/dev/null 2>&1; then
+  `$PM2_BIN restart ecosystem.config.js --only whatsapp-worker --env production --update-env >/dev/null
 else
-  `$PM2_BIN start ecosystem.config.js --only whatsapp-worker --update-env >/dev/null
+  `$PM2_BIN start ecosystem.config.js --only whatsapp-worker --env production --update-env >/dev/null
 fi
 sleep 3
+`$PM2_BIN describe whatsapp-worker >/dev/null 2>&1 || { echo 'PM2 app not online: whatsapp-worker (missing after ensure)'; exit 1; }
 `$PM2_BIN save >/dev/null
 for app in office-api-a office-api-b whatsapp-worker; do
   app_pid="`$(`$PM2_BIN pid "`$app" 2>/dev/null | tail -n 1)"

@@ -1,6 +1,7 @@
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const crypto = require('crypto');
 const qrcode = require(path.resolve(__dirname, './node_modules/qrcode-terminal'));
 const { Client, LocalAuth, MessageMedia } = require(path.resolve(__dirname, './node_modules/whatsapp-web.js'));
 let puppeteer = null;
@@ -202,8 +203,15 @@ const ensureSessionClient = async (sessionName = 'leave', options = {}) => {
     client.on('qr', (qr) => {
       rec.status = 'qr';
       rec.qr = qr;
-      console.log(`[Worker:${rec.name}] Scan this QR to connect the sender:`);
-      qrcode.generate(qr, { small: true });
+      // QR re-fires ~every 20s while unscanned; full ASCII each time grew
+      // out.log to 259MB (Oct 2026). Log art once per unique payload —
+      // the live QR always reaches the portal via 10s pushWorkerState.
+      const hash = crypto.createHash('sha256').update(String(qr || '')).digest('hex').slice(0, 16);
+      if (rec.lastLoggedQrHash !== hash) {
+        rec.lastLoggedQrHash = hash;
+        console.log(`[Worker:${rec.name}] Scan this QR to connect the sender (qr:${hash}):`);
+        qrcode.generate(qr, { small: true });
+      }
     });
 
     client.on('ready', () => {

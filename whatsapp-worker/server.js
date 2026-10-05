@@ -336,7 +336,12 @@ app.listen(PORT, HOST, async () => {
   if (String(process.env.WHATSAPP_GROUP_NOTIFICATIONS_ENABLED || 'false').toLowerCase() === 'true') {
     launchClientInBackground('leave', { headless: true });
   }
-  await pushWorkerState();
+  try {
+    await pushWorkerState();
+    console.log('[Worker] initial state push ok');
+  } catch (error) {
+    console.error('[Worker] initial state push failed:', error.message);
+  }
   setInterval(() => {
     pollNextJob().catch((error) => {
       console.error('[Worker] Poll loop error:', error.message);
@@ -348,3 +353,25 @@ app.listen(PORT, HOST, async () => {
     });
   }, 10000);
 });
+
+// Graceful shutdown: destroy WhatsApp clients first so Chromium releases
+// SingletonLock/port before PM2's kill_timeout (30s). Without this, SIGKILL
+// orphaned Chrome and the next boot hit stale-lock recovery.
+let shuttingDown = false;
+const gracefulShutdown = async (signal) => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[Worker] ${signal} received, destroying clients...`);
+  try {
+    const { closeSession } = require('./whatsappService');
+    if (typeof closeSession === 'function') {
+      await closeSession('leave').catch(() => {});
+      await closeSession('support').catch(() => {});
+    }
+  } catch (error) {
+    console.error('[Worker] shutdown destroy failed:', error.message);
+  }
+  process.exit(0);
+};
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));

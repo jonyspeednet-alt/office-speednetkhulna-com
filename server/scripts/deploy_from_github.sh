@@ -100,6 +100,9 @@ rollback() {
     if [ -d "$BK/partner-dist" ]; then rm -rf "$APP/client-partner/dist" && cp -a "$BK/partner-dist" "$APP/client-partner/dist"; fi
     rm -rf "$APP/whatsapp-worker" && cp -a "$BK/whatsapp-worker" "$APP/whatsapp-worker"
     "$PM2_BIN" reload "$APP/ecosystem.config.js" --only office-api-a,office-api-b --env production >/dev/null 2>&1 || true
+    # Best-effort: keep the sender worker registered after a rollback too.
+    "$PM2_BIN" describe whatsapp-worker >/dev/null 2>&1 \
+        || "$PM2_BIN" start "$APP/ecosystem.config.js" --only whatsapp-worker --env production >/dev/null 2>&1 || true
     echo "rollback done"
 }
 
@@ -163,11 +166,26 @@ else
     "$PM2_BIN" start "$APP/ecosystem.config.js" --only office-api-a,office-api-b --env production >/dev/null
     sleep 6
 fi
-if "$PM2_BIN" pid whatsapp-worker >/dev/null 2>&1; then
-    "$PM2_BIN" restart whatsapp-worker >/dev/null || true
+# --- whatsapp-worker: must survive every deploy (incident 2026-10-05:
+# worker vanished from `pm2 list`, dump.pm2 saved without it, /support?tab=sms
+# went `stale`). describe-guard (not pid): a crashed-but-registered worker and
+# a deleted worker both converge to `start from ecosystem`. Restart goes
+# through the ecosystem file with --env production so the correct PORT=4010
+# always applies (bare `pm2 restart whatsapp-worker` once kept a poisoned
+# PORT=4567 inherited from the webhook listener env).
+if "$PM2_BIN" describe whatsapp-worker >/dev/null 2>&1; then
+    "$PM2_BIN" restart "$APP/ecosystem.config.js" --only whatsapp-worker --env production >/dev/null \
+        || "$PM2_BIN" start "$APP/ecosystem.config.js" --only whatsapp-worker --env production >/dev/null \
+        || true  # failures converge on the hard gate below (rollback), never set -e
 else
-    "$PM2_BIN" start "$APP/ecosystem.config.js" --only whatsapp-worker --env production >/dev/null || true
+    echo "whatsapp-worker missing -> creating from ecosystem.config.js"
+    "$PM2_BIN" start "$APP/ecosystem.config.js" --only whatsapp-worker --env production >/dev/null
 fi
+# Hard gate BEFORE `pm2 save`: a missing worker must abort + roll back, never
+# be cemented into dump.pm2 by a silent save (that is what made the 2026-10-05
+# outage survive reboots via `pm2 resurrect`).
+"$PM2_BIN" describe whatsapp-worker >/dev/null 2>&1 \
+    || { echo "ERR: whatsapp-worker missing after ensure"; rollback; exit 1; }
 # NOTE: github-webhook is deliberately NOT restarted here — recycling the very
 # listener that spawned this deploy caused an EADDRINUSE crash loop on :4567.
 # Its code changes rarely; restart it manually after such a change.
@@ -178,6 +196,10 @@ sleep 3
 health_ok 5002 || { echo "ERR: post gate 5002"; rollback; exit 1; }
 health_ok 5003 || { echo "ERR: post gate 5003"; rollback; exit 1; }
 curl -fsS -m 10 http://127.0.0.1:8080/api/health/ready >/dev/null || { echo "ERR: post gate nginx"; rollback; exit 1; }
+# Worker liveness (process alive, not WA login state — /health is OK even while
+# a session waits for QR scan, so this never blocks on unscanned senders).
+curl -fsS -m 10 http://127.0.0.1:4010/health >/dev/null \
+    || echo "WARN: whatsapp-worker health gate failed (process/user check `pm2 describe whatsapp-worker`)"
 
 # prune old backups (keep 5)
 ls -dt "$BACKUP_BASE"/*/ 2>/dev/null | tail -n +6 | xargs -r rm -rf
