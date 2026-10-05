@@ -196,7 +196,7 @@ else
 fi
 
 log "[9/10] Reloading PM2"
-ssh_cmd "cd '$REMOTE_ROOT' && (pm2 pid office-api-a >/dev/null 2>&1 && pm2 pid office-api-b >/dev/null 2>&1 && pm2 reload ecosystem.config.js --only office-api-a,office-api-b --update-env || pm2 start ecosystem.config.js --only office-api-a,office-api-b --update-env) && (pm2 describe whatsapp-worker >/dev/null 2>&1 && pm2 restart ecosystem.config.js --only whatsapp-worker --env production --update-env || pm2 start ecosystem.config.js --only whatsapp-worker --env production --update-env) && pm2 describe whatsapp-worker >/dev/null 2>&1 && pm2 save >/dev/null 2>&1"
+ssh_cmd "cd '$REMOTE_ROOT' && (pm2 pid office-api-a >/dev/null 2>&1 && pm2 pid office-api-b >/dev/null 2>&1 && pm2 reload ecosystem.config.js --only office-api-a,office-api-b --update-env || pm2 start ecosystem.config.js --only office-api-a,office-api-b --update-env) && (pm2 describe whatsapp-worker >/dev/null 2>&1 && pm2 reload ecosystem.config.js --only whatsapp-worker --env production --update-env || pm2 start ecosystem.config.js --only whatsapp-worker --env production --update-env) && pm2 describe whatsapp-worker >/dev/null 2>&1 && pm2 save >/dev/null 2>&1"
 
 log "[10/10] Installing watchdog + synthetic monitors"
 ssh_cmd "chmod +x '$REMOTE_ROOT/server/scripts/office_health_watchdog.sh' '$REMOTE_ROOT/server/scripts/synthetic_30s_monitor.sh' '$REMOTE_ROOT/server/scripts/switch_api_upstream.sh' '$REMOTE_ROOT/server/scripts/uptime_daily_report.sh' '$REMOTE_ROOT/server/scripts/office_pg_backup.sh' '$REMOTE_ROOT/server/scripts/office_files_backup.sh' && mkdir -p '$REMOTE_ROOT/backups/db' '$REMOTE_ROOT/backups/files'"

@@ -169,12 +169,15 @@ fi
 # --- whatsapp-worker: must survive every deploy (incident 2026-10-05:
 # worker vanished from `pm2 list`, dump.pm2 saved without it, /support?tab=sms
 # went `stale`). describe-guard (not pid): a crashed-but-registered worker and
-# a deleted worker both converge to `start from ecosystem`. Restart goes
-# through the ecosystem file with --env production so the correct PORT=4010
-# always applies (bare `pm2 restart whatsapp-worker` once kept a poisoned
-# PORT=4567 inherited from the webhook listener env).
+# a deleted worker both converge to `start from ecosystem`. Reload (not
+# restart) goes through the ecosystem file with --env production so the
+# correct PORT=4010 always applies AND new fields (memory/log paths) take
+# effect — bare `pm2 restart whatsapp-worker` once kept a poisoned PORT=4567,
+# and config-file `restart` silently kept stale 256M/log paths (2026-10-05).
 if "$PM2_BIN" describe whatsapp-worker >/dev/null 2>&1; then
-    "$PM2_BIN" restart "$APP/ecosystem.config.js" --only whatsapp-worker --env production >/dev/null \
+    # reload (not restart): restart keeps stale PM2 fields (proven 2026-10-05 —
+    # 1G/log-paths never applied); reload re-reads ecosystem.config.js.
+    "$PM2_BIN" reload "$APP/ecosystem.config.js" --only whatsapp-worker --env production >/dev/null \
         || "$PM2_BIN" start "$APP/ecosystem.config.js" --only whatsapp-worker --env production >/dev/null \
         || true  # failures converge on the hard gate below (rollback), never set -e
 else

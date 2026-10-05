@@ -486,7 +486,7 @@ elif [ "`$a_ok" -eq 0 ] && [ "`$b_ok" -eq 0 ]; then
   send_alert "both backends unhealthy -> restarted both"
 fi
 if ! curl -fsS -m 6 http://127.0.0.1:4010/health >/dev/null 2>&1; then
-  "`$PM2_BIN" restart "`$ECO_FILE" --only whatsapp-worker --update-env >/dev/null 2>&1 || "`$PM2_BIN" start "`$ECO_FILE" --only whatsapp-worker --update-env >/dev/null 2>&1 || true
+  "`$PM2_BIN" reload "`$ECO_FILE" --only whatsapp-worker --update-env >/dev/null 2>&1 || "`$PM2_BIN" start "`$ECO_FILE" --only whatsapp-worker --update-env >/dev/null 2>&1 || true
   sleep 5
   if curl -fsS -m 6 http://127.0.0.1:4010/health >/dev/null 2>&1; then
     echo "`$(date -Iseconds) whatsapp-worker unhealthy -> restarted" >> "`$LOG_FILE"
@@ -945,7 +945,7 @@ else
   sleep 6
 fi
 if `$PM2_BIN describe whatsapp-worker >/dev/null 2>&1; then
-  `$PM2_BIN restart ecosystem.config.js --only whatsapp-worker --env production --update-env >/dev/null
+  `$PM2_BIN reload ecosystem.config.js --only whatsapp-worker --env production --update-env >/dev/null
 else
   `$PM2_BIN start ecosystem.config.js --only whatsapp-worker --env production --update-env >/dev/null
 fi
