@@ -174,15 +174,29 @@ fi
 # correct PORT=4010 always applies AND new fields (memory/log paths) take
 # effect — bare `pm2 restart whatsapp-worker` once kept a poisoned PORT=4567,
 # and config-file `restart` silently kept stale 256M/log paths (2026-10-05).
-if "$PM2_BIN" describe whatsapp-worker >/dev/null 2>&1; then
-    # reload (not restart): restart keeps stale PM2 fields (proven 2026-10-05 —
-    # 1G/log-paths never applied); reload re-reads ecosystem.config.js.
-    "$PM2_BIN" reload "$APP/ecosystem.config.js" --only whatsapp-worker --env production >/dev/null \
-        || "$PM2_BIN" start "$APP/ecosystem.config.js" --only whatsapp-worker --env production >/dev/null \
-        || true  # failures converge on the hard gate below (rollback), never set -e
+# Skip the reload when neither the worker nor the ecosystem changed: every
+# reload bounces both sender browsers back to re-init (QR), so frontend-only
+# deploys must NOT disturb linked numbers.
+WORKER_CHANGED=""
+if git -C "$REPO" diff --name-only "$PREV_SHA" "$NEW_SHA" -- whatsapp-worker/ ecosystem.config.js 2>/dev/null | grep -q .; then
+    WORKER_CHANGED=1
+fi
+if [ -n "$WORKER_CHANGED" ]; then
+    echo "whatsapp-worker or ecosystem changed -> reloading worker"
+    if "$PM2_BIN" describe whatsapp-worker >/dev/null 2>&1; then
+        "$PM2_BIN" reload "$APP/ecosystem.config.js" --only whatsapp-worker --env production >/dev/null \
+            || "$PM2_BIN" start "$APP/ecosystem.config.js" --only whatsapp-worker --env production >/dev/null \
+            || true  # failures converge on the hard gate below (rollback), never set -e
+    else
+        echo "whatsapp-worker missing -> creating from ecosystem.config.js"
+        "$PM2_BIN" start "$APP/ecosystem.config.js" --only whatsapp-worker --env production >/dev/null
+    fi
 else
-    echo "whatsapp-worker missing -> creating from ecosystem.config.js"
-    "$PM2_BIN" start "$APP/ecosystem.config.js" --only whatsapp-worker --env production >/dev/null
+    echo "whatsapp-worker unchanged -> keeping live sender sessions (no reload)"
+    if ! "$PM2_BIN" describe whatsapp-worker >/dev/null 2>&1; then
+        echo "whatsapp-worker missing -> creating from ecosystem.config.js"
+        "$PM2_BIN" start "$APP/ecosystem.config.js" --only whatsapp-worker --env production >/dev/null
+    fi
 fi
 # Hard gate BEFORE `pm2 save`: a missing worker must abort + roll back, never
 # be cemented into dump.pm2 by a silent save (that is what made the 2026-10-05
