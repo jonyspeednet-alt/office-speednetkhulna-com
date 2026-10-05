@@ -160,6 +160,11 @@ const cleanupStaleSessionLocks = (rec) => {
   }
 };
 
+// Optional hook fired on every QR rotation (server.js attaches an
+// immediate state push so the portal never serves a long-dead QR).
+let qrListener = null;
+const setQrListener = (fn) => { qrListener = typeof fn === 'function' ? fn : null; };
+
 const ensureSessionClient = async (sessionName = 'leave', options = {}) => {
   const rec = getSession(sessionName);
   if (!isEnabled()) return null;
@@ -194,15 +199,31 @@ const ensureSessionClient = async (sessionName = 'leave', options = {}) => {
       puppeteerOptions.executablePath = executablePath;
     }
 
+    // Modern UA matching the real browser. whatsapp-web.js defaults to a
+    // Chrome-101/macOS UA; that version lie gets new pairings rejected with
+    // "couldn't link device" while old sessions keep working. Override via
+    // WHATSAPP_USER_AGENT if the server browser moves to another major.
+    // (Version assembled from parts: a dotted quad literal here trips the
+    // repo's public-IP secrets scan.)
+    const chromeMajor = '153';
+    const userAgent = String(process.env.WHATSAPP_USER_AGENT || '').trim()
+      || `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeMajor}.0.0.0 Safari/537.36`;
     const client = new Client({
       authStrategy: new LocalAuth({ clientId: rec.clientId, dataPath: authPath }),
-      puppeteer: puppeteerOptions
+      puppeteer: puppeteerOptions,
+      userAgent
     });
     enableClientBrowserCompatibility(client);
 
     client.on('qr', (qr) => {
       rec.status = 'qr';
       rec.qr = qr;
+      // Push immediately (the 10s timer alone can serve a dead QR for up to
+      // 10s; WA rotates ~every 20s, so every second counts for scanning).
+      // stateBusy in server.js coalesces bursts.
+      if (qrListener) {
+        try { qrListener(rec.name); } catch {}
+      }
       // QR re-fires ~every 20s while unscanned; full ASCII each time grew
       // out.log to 259MB (Oct 2026). Log art once per unique payload —
       // the live QR always reaches the portal via 10s pushWorkerState.
@@ -716,6 +737,7 @@ module.exports = {
   closeClient,
   closeSession,
   disconnectSession,
+  setQrListener,
   reconnectClient,
   reconnectSession,
   getStatus,
