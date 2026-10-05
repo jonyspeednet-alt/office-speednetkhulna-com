@@ -314,7 +314,7 @@ const getDashboard = async (req, res) => {
       whereClause = `WHERE office_name = $1`;
     }
 
-    // dashboard filter must consider legacy zone column as well, and technician matching must handle typos
+    // dashboard filter must consider legacy zone column as well; technician list is role-based (role/role_id = Technician)
     const dashboardWhere = whereClause ? whereClause.replace('WHERE office_name = $1', `WHERE (office_name = $1 OR zone = $1)`) : '';
     // Field technicians see their own slice only: global counts would
     // otherwise mislead (list endpoints force assigned_to=self for them).
@@ -330,7 +330,7 @@ const getDashboard = async (req, res) => {
       pool.query(`SELECT COALESCE(ROUND(AVG(EXTRACT(EPOCH FROM (first_response_at - created_at))))::int, 0) AS seconds FROM support_tickets ${scopedWhere ? scopedWhere + ' AND' : 'WHERE'} first_response_at IS NOT NULL`, params),
       pool.query(`SELECT COUNT(*)::int AS old_solved FROM support_tickets ${scopedWhere ? scopedWhere + ' AND' : 'WHERE'} status IN ('closed','resolved') AND COALESCE(DATE(closed_at AT TIME ZONE 'Asia/Dhaka'), DATE(resolved_at AT TIME ZONE 'Asia/Dhaka')) IS NOT NULL AND COALESCE(DATE(closed_at AT TIME ZONE 'Asia/Dhaka'), DATE(resolved_at AT TIME ZONE 'Asia/Dhaka')) < DATE((NOW() AT TIME ZONE 'Asia/Dhaka'))`, params),
       pool.query(`SELECT id, name, name_bn, default_priority FROM support_categories WHERE is_active=TRUE ORDER BY sort_order, name`),
-      pool.query(`SELECT id, full_name, phone, profile_pic FROM users WHERE LOWER(status)='active' AND LOWER(department) LIKE '%network%operation%' AND designation ~* 'tec.*(ician|itian|nician)' ORDER BY full_name`)
+      pool.query(`SELECT u.id, u.full_name, u.phone, u.profile_pic FROM users u LEFT JOIN roles r ON u.role_id = r.id WHERE LOWER(u.status)='active' AND (LOWER(TRIM(u.role))='technician' OR LOWER(r.name)='technician') ORDER BY u.full_name`)
     ]);
 
     const statusCounts = Object.fromEntries(counts.rows.map((r) => [r.status, r.count]));
