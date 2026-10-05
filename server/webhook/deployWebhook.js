@@ -99,8 +99,13 @@ const server = http.createServer((req, res) => {
             res.end('ignored\n');
             return;
         }
-        const sha = (payload.after || '').substring(0, 12);
-        console.log(new Date().toISOString() + ' push main ' + sha + ' -> starting deploy');
+        const sha = String(payload.after || '');
+        if (!/^[a-f0-9]{40}$/i.test(sha)) {
+            res.writeHead(400, { 'Content-Type': 'text/plain' });
+            res.end('invalid commit\n');
+            return;
+        }
+        console.log(new Date().toISOString() + ' push main ' + sha.substring(0, 12) + ' -> starting deploy');
         const logFile = path.join(LOG_DIR, 'github_deploy_' + new Date().toISOString().replace(/[:.]/g, '-') + '.log');
         const out = fs.openSync(logFile, 'a');
         // Minimal env on purpose: inheriting our PORT (or other app vars) once
