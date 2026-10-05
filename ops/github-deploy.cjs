@@ -142,7 +142,7 @@ async function main() {
   const bundle=path.join(temp,'bundle.tgz');
   execFileSync('tar',['-czf',bundle,'-C',temp,'server','client/dist','client-partner/dist','ecosystem.config.js'],{stdio:'pipe',timeout:120000});
   const connection=new Client();
-  await new Promise((resolve,reject)=>{connection.once('ready',resolve);connection.once('error',()=>reject(new Error('SSH connection failed or host identity rejected')));connection.connect({host:process.env.DEPLOY_HOST,username:process.env.DEPLOY_USER,password:process.env.DEPLOY_PASSWORD,port:config.port,readyTimeout:30000,hostVerifier:key=>crypto.createHash('sha256').update(key).digest('base64').replace(/=+$/,'')===config.fingerprint.slice(7)});});
+  await new Promise((resolve,reject)=>{let fingerprintMatched=false;connection.once('ready',resolve);connection.once('error',error=>reject(new Error(`SSH connection failed (${error.code||'unknown'}); pinned fingerprint ${fingerprintMatched?'matched':'not verified'}`)));connection.connect({host:process.env.DEPLOY_HOST,username:process.env.DEPLOY_USER,password:process.env.DEPLOY_PASSWORD,port:config.port,readyTimeout:30000,hostVerifier:key=>{fingerprintMatched=crypto.createHash('sha256').update(key).digest('base64').replace(/=+$/,'')===config.fingerprint.slice(7);return fingerprintMatched;}});});
   const execute=(command,input)=>new Promise((resolve,reject)=>connection.exec(command,(error,stream)=>{
     if(error)return reject(new Error('Remote deployment command failed'));
     let output='';
