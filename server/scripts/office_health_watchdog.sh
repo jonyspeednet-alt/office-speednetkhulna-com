@@ -87,8 +87,10 @@ ensure_pm2_apps() {
   local changed=0
   local have_a=0
   local have_b=0
+  local have_w=0
   "$PM2_BIN" describe office-api-a >/dev/null 2>&1 && have_a=1
   "$PM2_BIN" describe office-api-b >/dev/null 2>&1 && have_b=1
+  "$PM2_BIN" describe whatsapp-worker >/dev/null 2>&1 && have_w=1
   local count=$((have_a + have_b))
   if [[ "$count" -lt 2 ]]; then
     "$PM2_BIN" start "$ECO_FILE" --only office-api-a,office-api-b --update-env >/dev/null 2>&1 || true
@@ -96,6 +98,15 @@ ensure_pm2_apps() {
     echo "$(date -Iseconds) pm2 app list repaired (count=$count)" >> "$LOG_FILE"
     send_alert "pm2 app list repaired (count=$count)"
     sleep 2
+  fi
+  # Sender worker must stay registered: a missing worker here once got
+  # cemented into dump.pm2 by the save below (2026-10-05 stale outage).
+  if [[ "$have_w" -eq 0 ]]; then
+    "$PM2_BIN" start "$ECO_FILE" --only whatsapp-worker --update-env >/dev/null 2>&1 || true
+    changed=1
+    echo "$(date -Iseconds) whatsapp-worker missing -> recreated from ecosystem.config.js" >> "$LOG_FILE"
+    send_alert "whatsapp-worker missing -> recreated"
+    sleep 3
   fi
   if [[ "$changed" -eq 1 ]]; then
     "$PM2_BIN" save >/dev/null 2>&1 || true
@@ -109,6 +120,11 @@ check_port() {
   [[ "$code" == "200" ]]
 }
 
+# whatsapp-worker exposes /health (not /api/health/ready) on :4010.
+check_worker() {
+  curl -fsS -m 6 http://127.0.0.1:4010/health >/dev/null 2>&1
+}
+
 if ! "$PM2_BIN" ping >/dev/null 2>&1; then
   pm2_ping_fail_streak=$((pm2_ping_fail_streak + 1))
   echo "$(date -Iseconds) pm2 ping failed streak=$pm2_ping_fail_streak" >> "$LOG_FILE"
@@ -116,6 +132,9 @@ if ! "$PM2_BIN" ping >/dev/null 2>&1; then
     "$PM2_BIN" resurrect >/dev/null 2>&1 || true
     sleep 3
     "$PM2_BIN" ping >/dev/null 2>&1 || "$PM2_BIN" start "$ECO_FILE" --only office-api-a,office-api-b --update-env >/dev/null 2>&1 || true
+    # resurrect from a stale dump may lack the worker — re-add explicitly.
+    "$PM2_BIN" describe whatsapp-worker >/dev/null 2>&1 \
+      || "$PM2_BIN" start "$ECO_FILE" --only whatsapp-worker --update-env >/dev/null 2>&1 || true
     "$PM2_BIN" save >/dev/null 2>&1 || true
     echo "$(date -Iseconds) pm2 daemon recovered after ping failures" >> "$LOG_FILE"
     pm2_ping_fail_streak=0
@@ -178,6 +197,22 @@ elif [[ "$active_ok" -eq 0 && "$standby_ok" -eq 0 && "$active_fail_streak" -ge "
   send_alert "both backends unhealthy -> restarted both"
   active_fail_streak=0
   standby_fail_streak=0
+fi
+
+# Sender worker healer (runs every tick, ~1min): process alive but 10s state
+# pushes stopped => restart via ecosystem (correct PORT=4010). Stale sender
+# cards on /support?tab=sms clear within ~30s of recovery.
+if ! check_worker; then
+  "$PM2_BIN" restart "$ECO_FILE" --only whatsapp-worker --update-env >/dev/null 2>&1 \
+    || "$PM2_BIN" start "$ECO_FILE" --only whatsapp-worker --update-env >/dev/null 2>&1 || true
+  sleep 5
+  if check_worker; then
+    echo "$(date -Iseconds) whatsapp-worker unhealthy -> restarted" >> "$LOG_FILE"
+    send_alert "whatsapp-worker unhealthy -> restarted"
+    "$PM2_BIN" save >/dev/null 2>&1 || true
+  else
+    echo "$(date -Iseconds) whatsapp-worker still unhealthy after restart" >> "$LOG_FILE"
+  fi
 fi
 
 persist_state
