@@ -77,6 +77,7 @@ jobs:
         run: npm run build
         env:
           VITE_API_URL: https://office.speednetkhulna.com
+          VITE_RELEASE_SHA: ${{ github.sha }}
 
       - name: Install partner client dependencies
         working-directory: client-partner
@@ -89,6 +90,8 @@ jobs:
       - name: Build partner client
         working-directory: client-partner
         run: npm run build
+        env:
+          VITE_RELEASE_SHA: ${{ github.sha }}
 
       - name: Verify both client build artifacts
         run: |
@@ -99,6 +102,7 @@ jobs:
             const root = path.resolve(name, 'dist');
             const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
             if (!html.includes('Content-Security-Policy')) throw Error(`${name}: missing production CSP`);
+            if (!html.includes(process.env.GITHUB_SHA)) throw Error(`${name}: missing release identifier`);
             const scripts = [...html.matchAll(/src="([^"]+\.js)"/g)];
             if (!scripts.length) throw Error(`${name}: missing JavaScript entry point`);
             for (const [, src] of scripts) {
@@ -126,36 +130,46 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - name: Checkout exact revision
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
+      - name: Trigger the signed GitHub deployment and verify its live revision
+        run: |
+          node --input-type=module <<'NODE'
+          import crypto from 'node:crypto';
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v5
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: server/package-lock.json
+          const token = process.env.DEPLOY_WEBHOOK_TOKEN;
+          const sha = process.env.DEPLOY_SHA;
+          const publicUrl = process.env.DEPLOY_PUBLIC_URL;
+          if (!token || !/^[a-f0-9]{40}$/.test(sha)) throw new Error('Deployment trigger inputs are unavailable');
+          const payload = JSON.stringify({
+            ref: 'refs/heads/main',
+            after: sha,
+            repository: { full_name: 'jonyspeednet-alt/office-speednetkhulna-com' },
+          });
+          const signature = crypto.createHmac('sha256', token).update(payload).digest('hex');
+          const trigger = await fetch(`${publicUrl}/deploy-webhook`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-github-event': 'push', 'x-hub-signature-256': `sha256=${signature}` },
+            body: payload,
+          });
+          if (trigger.status !== 202) throw new Error(`Deployment trigger rejected (HTTP ${trigger.status})`);
 
-      - name: Restore verified client artifacts
-        uses: actions/download-artifact@v4
-        with:
-          name: production-clients-${{ github.sha }}
-          path: .
-
-      - name: Install deployment dependencies
-        working-directory: server
-        run: npm ci
-
-      - name: Deploy with pinned SSH identity and readiness verification
-        run: node ops/github-deploy.cjs
+          const deadline = Date.now() + 20 * 60 * 1000;
+          let lastStatus = 0;
+          while (Date.now() < deadline) {
+            const page = await fetch(`${publicUrl}/`, { cache: 'no-store' });
+            lastStatus = page.status;
+            const html = await page.text();
+            if (page.ok && html.includes(`<meta name="app-release" content="${sha}"`)) {
+              const ready = await fetch(`${publicUrl}/api/health/ready`, { cache: 'no-store' });
+              if (ready.ok) {
+                console.log(`Live revision ${sha} is serving pages and the API is ready`);
+                process.exit(0);
+              }
+            }
+            await new Promise(resolve => setTimeout(resolve, 5000));
+          }
+          throw new Error(`Deployment revision was not verified before timeout (last page HTTP ${lastStatus})`);
+          NODE
         env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-          DEPLOY_PASSWORD: ${{ secrets.DEPLOY_PASSWORD }}
-          DEPLOY_HOST_FINGERPRINT: ${{ secrets.DEPLOY_HOST_FINGERPRINT }}
-          DEPLOY_ROOT: ${{ secrets.DEPLOY_ROOT }}
-          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_WEBHOOK_TOKEN: ${{ secrets.DEPLOY_WEBHOOK_TOKEN }}
+          DEPLOY_PUBLIC_URL: https://office.speednetkhulna.com
           DEPLOY_SHA: ${{ github.sha }}

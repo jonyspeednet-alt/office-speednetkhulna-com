@@ -63,6 +63,10 @@ req_key FRONTEND_URL
 PREV_SHA="$(git -C "$REPO" rev-parse HEAD)"
 git -C "$REPO" fetch --prune origin
 NEW_SHA="$(git -C "$REPO" rev-parse origin/main)"
+if [ -n "$WANT_SHA" ] && [ "$WANT_SHA" != "$NEW_SHA" ]; then
+    echo "ERR: requested revision is not the current validated main revision"
+    exit 1
+fi
 if [ "$PREV_SHA" = "$NEW_SHA" ]; then
     echo "no changes ($NEW_SHA), nothing to do"
     exit 0
@@ -84,6 +88,7 @@ mkdir -p "$BK"
 cp -a "$APP/server" "$BK/server" 2>/dev/null || true
 cp -a "$APP/ecosystem.config.js" "$BK/" 2>/dev/null || true
 cp -a "$APP/client/dist" "$BK/dist" 2>/dev/null || true
+cp -a "$APP/client-partner/dist" "$BK/partner-dist" 2>/dev/null || true
 cp -a "$APP/whatsapp-worker" "$BK/whatsapp-worker" 2>/dev/null || true
 echo "backup: $BK"
 
@@ -92,6 +97,7 @@ rollback() {
     rm -rf "$APP/server" && cp -a "$BK/server" "$APP/server"
     cp -a "$BK/ecosystem.config.js" "$APP/ecosystem.config.js" 2>/dev/null || true
     rm -rf "$APP/client/dist" && cp -a "$BK/dist" "$APP/client/dist"
+    if [ -d "$BK/partner-dist" ]; then rm -rf "$APP/client-partner/dist" && cp -a "$BK/partner-dist" "$APP/client-partner/dist"; fi
     rm -rf "$APP/whatsapp-worker" && cp -a "$BK/whatsapp-worker" "$APP/whatsapp-worker"
     "$PM2_BIN" reload "$APP/ecosystem.config.js" --only office-api-a,office-api-b --env production >/dev/null 2>&1 || true
     echo "rollback done"
@@ -121,7 +127,7 @@ echo "--- npm install ---"
 # (keep it for `npm run build` — vite wants production mode for minification).
 echo "--- frontend build ---"
 (
-    cd "$REPO/client" && env -u NODE_ENV npm ci --no-audit --no-fund && npm run build
+    cd "$REPO/client" && env -u NODE_ENV npm ci --no-audit --no-fund && VITE_RELEASE_SHA="$NEW_SHA" npm run build
 ) || { echo "ERR: frontend build failed"; rollback; exit 1; }
 [ -f "$REPO/client/dist/index.html" ] || { echo "ERR: build produced no dist"; rollback; exit 1; }
 STAGE="$APP/client/dist_new_$TS"
@@ -130,6 +136,18 @@ if [ -d "$APP/client/dist" ]; then mv "$APP/client/dist" "$APP/client/dist_prev_
 mv "$STAGE" "$APP/client/dist" || { echo "ERR: frontend swap failed"; rollback; exit 1; }
 rm -rf "$APP/client/dist_prev_$TS"
 echo "frontend swap ok"
+
+(
+    cd "$REPO/client-partner" && env -u NODE_ENV npm ci --no-audit --no-fund && VITE_RELEASE_SHA="$NEW_SHA" npm run build
+) || { echo "ERR: partner frontend build failed"; rollback; exit 1; }
+[ -f "$REPO/client-partner/dist/index.html" ] || { echo "ERR: partner build produced no dist"; rollback; exit 1; }
+mkdir -p "$APP/client-partner"
+PARTNER_STAGE="$APP/client-partner/dist_new_$TS"
+rm -rf "$PARTNER_STAGE" && cp -a "$REPO/client-partner/dist" "$PARTNER_STAGE"
+if [ -d "$APP/client-partner/dist" ]; then mv "$APP/client-partner/dist" "$APP/client-partner/dist_prev_$TS"; fi
+mv "$PARTNER_STAGE" "$APP/client-partner/dist" || { echo "ERR: partner frontend swap failed"; rollback; exit 1; }
+rm -rf "$APP/client-partner/dist_prev_$TS"
+echo "partner frontend swap ok"
 echo 'ok' > "$APP/uploads/health-check.txt" && chmod 664 "$APP/uploads/health-check.txt"
 
 # --- 7. PM2 rolling reload with health gates ---
