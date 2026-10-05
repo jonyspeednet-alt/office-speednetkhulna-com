@@ -5,7 +5,7 @@
 
 const pool = require("./db");
 const { getProductDeductionForMonth } = require("./channelProductHelpers");
-const { lockChannelMonth } = require('./channelFinancialLock');
+const { lockChannelMonth, financialError, financialMonth } = require('./channelFinancialLock');
 
 class BillingReconciliation {
   /**
@@ -20,6 +20,9 @@ class BillingReconciliation {
     reconciliationPeriod,
     initiatedBy,
   ) {
+    // All month comparisons and persisted dates use the same first-of-month
+    // business date as the write lock, including callers passing PG Date values.
+    reconciliationPeriod = `${financialMonth(reconciliationPeriod)}-01`;
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
@@ -33,8 +36,8 @@ class BillingReconciliation {
           FOR UPDATE`,
         [resellerId, reconciliationPeriod],
       );
-      if (existing.rows.length > 0 && existing.rows[0].reconciliation_status === 'approved') {
-        throw new Error('Month already reconciled and locked (approved). Re-initiation is not allowed.');
+      if (existing.rows.length > 0 && ['approved', 'reconciled', 'finalized'].includes(existing.rows[0].reconciliation_status)) {
+        throw financialError(409, 'Month already reconciled and locked. Re-initiation is not allowed.');
       }
 
       // Get all active users for this reseller
@@ -115,7 +118,7 @@ class BillingReconciliation {
       const monthYm = typeof reconciliationPeriod === 'string'
         ? reconciliationPeriod.slice(0, 7)
         : `${reconciliationPeriod.getFullYear()}-${String(reconciliationPeriod.getMonth() + 1).padStart(2, '0')}`;
-      const productDeduction = (await getProductDeductionForMonth(resellerId, monthYm)) || 0;
+      const productDeduction = (await getProductDeductionForMonth(resellerId, monthYm, client)) || 0;
 
       // Create or update reconciliation log using the active Phase 4 schema.
       const reconciliationResult = await client.query(
@@ -198,7 +201,7 @@ class BillingReconciliation {
     );
 
     if (result.rows.length === 0) {
-      throw new Error("Reconciliation log not found");
+      throw financialError(404, "Reconciliation log not found");
     }
 
     const log = result.rows[0];
@@ -232,7 +235,7 @@ class BillingReconciliation {
     try {
       await client.query("BEGIN");
       const scope = await client.query('SELECT reseller_id, reconciliation_month FROM billing_reconciliation_logs WHERE id=$1', [reconciliationLogId]);
-      if (!scope.rows.length) throw new Error('Reconciliation log not found');
+      if (!scope.rows.length) throw financialError(404, 'Reconciliation log not found');
       await lockChannelMonth(client, scope.rows[0].reseller_id, scope.rows[0].reconciliation_month, { allowApproved: true });
 
       // Get reconciliation log
@@ -242,18 +245,18 @@ class BillingReconciliation {
       );
 
       if (logResult.rows.length === 0) {
-        throw new Error("Reconciliation log not found");
+        throw financialError(404, "Reconciliation log not found");
       }
 
       const log = logResult.rows[0];
 
       // B3: status guard — no re-approving approved/rejected rows (which would
       // re-run the advance UPDATE below a second time).
-      if (log.reconciliation_status === 'approved') {
-        throw new Error('Reconciliation is already approved.');
+      if (['approved', 'reconciled', 'finalized'].includes(log.reconciliation_status)) {
+        throw financialError(409, 'Reconciliation is already approved.');
       }
       if (!['pending', 'draft'].includes(log.reconciliation_status)) {
-        throw new Error(`Only pending reconciliations can be approved (current: ${log.reconciliation_status}).`);
+        throw financialError(409, `Only pending reconciliations can be approved (current: ${log.reconciliation_status}).`);
       }
 
       const reconciliationMonth = log.reconciliation_month;
@@ -312,6 +315,7 @@ class BillingReconciliation {
    * @returns {Promise<Object>} Detailed reconciliation report
    */
   static async getReconciliationReport(resellerId, period) {
+    period = `${financialMonth(period)}-01`;
     const result = await pool.query(
       `SELECT * FROM billing_reconciliation_logs
        WHERE reseller_id = $1 AND reconciliation_month = $2`,
@@ -319,7 +323,7 @@ class BillingReconciliation {
     );
 
     if (result.rows.length === 0) {
-      throw new Error("No reconciliation found for this period");
+      throw financialError(404, "No reconciliation found for this period");
     }
 
     const reconciliation = result.rows[0];

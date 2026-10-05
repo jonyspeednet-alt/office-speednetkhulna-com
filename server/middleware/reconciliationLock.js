@@ -1,4 +1,5 @@
 const db = require('../utilities/db');
+const { financialMonth, currentFinancialMonth } = require('../utilities/channelFinancialLock');
 
 /**
  * Middleware to check if a month is locked due to approved reconciliation
@@ -7,7 +8,7 @@ const db = require('../utilities/db');
 async function checkReconciliationLock(req, res, next) {
     try {
         const { resellerId } = req.params;
-        const { month } = req.body || req.query;
+        const month = req.body?.month || req.query?.month;
 
         // If no month specified, skip check
         if (!month) {
@@ -16,8 +17,7 @@ async function checkReconciliationLock(req, res, next) {
 
         // B2: normalize 'YYYY-MM' → first-of-month DATE (reconciliation_month
         // is a DATE column; passing 'YYYY-MM' through would throw/mismatch).
-        const raw = String(month).trim().slice(0, 10);
-        const monthDate = /^\d{4}-\d{2}$/.test(raw) ? `${raw}-01` : raw;
+        const monthDate = `${financialMonth(month)}-01`;
         if (!/^\d{4}-\d{2}-\d{2}$/.test(monthDate) || Number.isNaN(Date.parse(monthDate))) {
             return res.status(400).json({
                 success: false,
@@ -32,7 +32,7 @@ async function checkReconciliationLock(req, res, next) {
       FROM billing_reconciliation_logs
       WHERE reseller_id = $1
         AND reconciliation_month = $2::date
-        AND reconciliation_status = 'approved'
+        AND reconciliation_status IN ('approved','reconciled','finalized')
     `, [resellerId, monthDate]);
 
         if (result.rows.length > 0) {
@@ -54,7 +54,7 @@ async function checkReconciliationLock(req, res, next) {
         console.error('Error checking reconciliation lock:', error);
         // B2: fail CLOSED — a lock check that errors must not silently allow
         // writes into a possibly-approved month.
-        return res.status(500).json({
+        return res.status(error.status || 500).json({
             success: false,
             error: 'Lock check failed',
             message: 'Could not verify reconciliation lock. Please retry.',
@@ -68,13 +68,13 @@ async function checkReconciliationLock(req, res, next) {
  */
 async function checkReconciliationModifiable(req, res, next) {
     try {
-        const { reconciliationId } = req.params;
+        const { reconciliationId, resellerId } = req.params;
 
         const result = await db.query(`
       SELECT id, reconciliation_status, approved_at
       FROM billing_reconciliation_logs
-      WHERE id = $1
-    `, [reconciliationId]);
+      WHERE id = $1 AND reseller_id = $2
+    `, [reconciliationId, resellerId]);
 
         if (result.rows.length === 0) {
             return res.status(404).json({
@@ -123,7 +123,7 @@ module.exports = {
 function checkCurrentMonthLock(req, res, next) {
     try {
         if (!req.body || typeof req.body !== 'object') req.body = {};
-        if (!req.body.month) req.body.month = new Date().toISOString().slice(0, 7);
+        if (!req.body.month) req.body.month = currentFinancialMonth();
     } catch (_) {}
     return checkReconciliationLock(req, res, next);
 }
@@ -145,10 +145,10 @@ async function checkAdvanceOwnershipAndLock(req, res, next) {
         if (Number(r.rows[0].reseller_id) !== Number(resellerId)) {
             return res.status(403).json({ success: false, error: 'Not allowed', message: 'Advance does not belong to this reseller.' });
         }
-        const m = String(r.rows[0].advance_month || '').slice(0, 7);
+        const m = financialMonth(r.rows[0].advance_month);
         if (/^\d{4}-\d{2}$/.test(m)) {
             const locked = await db.query(
-              `SELECT 1 FROM billing_reconciliation_logs WHERE reseller_id=$1 AND reconciliation_month=($2||'-01')::date AND reconciliation_status='approved' LIMIT 1`,
+              `SELECT 1 FROM billing_reconciliation_logs WHERE reseller_id=$1 AND reconciliation_month=($2||'-01')::date AND reconciliation_status IN ('approved','reconciled','finalized') LIMIT 1`,
               [resellerId, m]
             );
             if (locked.rows.length) {
@@ -207,19 +207,19 @@ async function checkCommissionMonthLock(req, res, next) {
               `SELECT month FROM channel_commission_logs WHERE id=$1 AND reseller_id=$2 LIMIT 1`,
               [logId || bodyLogId, resellerId]
             );
-            if (lr.rows.length) raw = String(lr.rows[0].month || '').slice(0, 7);
+            if (lr.rows.length) raw = financialMonth(lr.rows[0].month);
             else if (bodyLogId) {
                 // log id does not belong to this reseller — fail closed
                 return res.status(403).json({ success: false, error: 'Not allowed', message: 'Commission log does not belong to this reseller.' });
             }
         }
         if (!raw) return next();
-        const monthDate = /^\d{4}-\d{2}$/.test(raw) ? `${raw}-01` : raw;
+        const monthDate = `${financialMonth(raw)}-01`;
         if (!/^\d{4}-\d{2}-\d{2}$/.test(monthDate) || Number.isNaN(Date.parse(monthDate))) {
             return res.status(400).json({ success: false, error: 'Invalid month', message: 'Month must be YYYY-MM.' });
         }
         const locked = await db.query(
-          `SELECT id FROM billing_reconciliation_logs WHERE reseller_id=$1 AND reconciliation_month=$2::date AND reconciliation_status='approved' LIMIT 1`,
+          `SELECT id FROM billing_reconciliation_logs WHERE reseller_id=$1 AND reconciliation_month=$2::date AND reconciliation_status IN ('approved','reconciled','finalized') LIMIT 1`,
           [resellerId, monthDate]
         );
         if (locked.rows.length) {
@@ -228,6 +228,6 @@ async function checkCommissionMonthLock(req, res, next) {
         return next();
     } catch (error) {
         console.error('Error checking commission lock:', error);
-        return res.status(500).json({ success: false, error: 'Lock check failed', message: 'Could not verify reconciliation lock. Please retry.' });
+        return res.status(error.status || 500).json({ success: false, error: 'Lock check failed', message: 'Could not verify reconciliation lock. Please retry.' });
     }
 }

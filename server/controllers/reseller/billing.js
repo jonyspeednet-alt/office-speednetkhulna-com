@@ -205,13 +205,13 @@ const finalizeResellerBill = async (client, { resellerId, monthYm, adjustment, a
         [resellerId, info.monthStartStr]
     );
     if (checkResult.rows.length > 0) {
-        throw new Error(`Bill for ${monthYm} is already finalized (Bill ID: ${checkResult.rows[0].id}).`);
+        throw Object.assign(new Error(`Bill for ${monthYm} is already finalized (Bill ID: ${checkResult.rows[0].id}).`), { status: 409 });
     }
 
     // 2. Get Reseller Details for calculation
     const resellerResult = await client.query(`SELECT * FROM resellers WHERE id = $1`, [resellerId]);
     const reseller = resellerResult.rows[0];
-    if (!reseller) throw new Error("Reseller not found");
+    if (!reseller) throw Object.assign(new Error("Reseller not found"), { status: 404 });
 
     // 3. Calculate Bill Breakdown
     const { calculateMonthlyBillBreakdown } = require("./service");

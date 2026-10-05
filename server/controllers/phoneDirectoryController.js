@@ -28,7 +28,7 @@ const getPhones = async (req, res) => {
     const countQuery = `
       SELECT COUNT(*) 
       FROM office_phones op 
-      LEFT JOIN users u ON op.assign_to = u.id 
+      LEFT JOIN users u ON op.assign_to::text = u.id::text
       ${whereClause}
     `;
     const countRes = await pool.query(countQuery, queryParams);
@@ -38,7 +38,7 @@ const getPhones = async (req, res) => {
     const dataQuery = `
       SELECT op.*, u.full_name, u.profile_pic, u.designation, u.employee_id as emp_id 
       FROM office_phones op 
-      LEFT JOIN users u ON op.assign_to = u.id 
+      LEFT JOIN users u ON op.assign_to::text = u.id::text
       ${whereClause}
       ORDER BY op.desk_name ASC 
       LIMIT $${queryParams.length + 1} OFFSET $${queryParams.length + 2}
@@ -137,7 +137,7 @@ const exportPhones = async (req, res) => {
       SELECT op.desk_name, COALESCE(u.full_name, CAST(op.assign_to AS VARCHAR)) as assign_name, 
              op.extension, op.phone_number, op.device_model, op.ip_address 
       FROM office_phones op 
-      LEFT JOIN users u ON op.assign_to = u.id 
+      LEFT JOIN users u ON op.assign_to::text = u.id::text
       ${whereClause}
       ORDER BY op.desk_name ASC
     `;

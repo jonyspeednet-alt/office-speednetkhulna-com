@@ -20,13 +20,10 @@ const authUserCache = new Map();
 // Generations exist only while authentication requests are in flight. This
 // bounds memory and prevents one account's eviction disrupting other accounts.
 const authUserGenerations = new Map();
-// Degraded-mode bound: cached reads are trusted briefly after the last
-// successful DB auth. Uncached tokens and all writes fail closed on outages.
-const DEGRADED_MAX_MS = 120 * 1000;
-let lastDbAuthSuccessAt = Date.now();
 // P1: hot-path freshness window for the cache-first shortcut below. Short on
-// purpose — permission/role/status changes propagate within this window.
-// Degraded-mode fallback still uses the longer AUTH_CACHE_TTL_MS.
+// purpose — permissions can be reused within this window; session version and
+// account status are checked against PostgreSQL on every normal request.
+// The longer cache lifetime bounds permission-cache memory retention only.
 const AUTH_HOT_CACHE_TTL_MS = Math.max(
   10000,
   Number(process.env.AUTH_HOT_CACHE_TTL_MS || 60 * 1000),
@@ -91,18 +88,6 @@ const cacheAuthUser = (userId, user) => {
   });
 };
 
-const getCachedAuthUser = (userId) => {
-  const key = String(userId || "");
-  if (!key) return null;
-  const cached = authUserCache.get(key);
-  if (!cached) return null;
-  if (Date.now() > Number(cached.expiresAt || 0)) {
-    authUserCache.delete(key);
-    return null;
-  }
-  return cached.user || null;
-};
-
 const buildUserFromDb = (userData, permissions, isSuperAdmin) => {
   const { password, role_permissions, ...user } = userData;
   const permissionFlags = {};
@@ -161,6 +146,11 @@ const authMiddleware = async (req, res, next) => {
     }
 
     decoded = jwt.verify(token, authSecret, { algorithms: ['HS256'] });
+    const sessionStart = Number(decoded.session_start || Number(decoded.iat) * 1000);
+    if (Number.isFinite(sessionStart) && sessionStart > 0 &&
+        (sessionStart > Date.now() || Date.now() - sessionStart >= 30 * 24 * 60 * 60 * 1000)) {
+      return res.status(401).json({ message: 'Session expired. Please login again.' });
+    }
     generationKey = String(decoded?.id || '');
     generationState = authUserGenerations.get(generationKey);
     if (!generationState) {
@@ -175,9 +165,8 @@ const authMiddleware = async (req, res, next) => {
     const isReadRequest = ['GET', 'HEAD', 'OPTIONS'].includes(String(req.method || 'GET').toUpperCase());
     const requiresFreshAuth = !isReadRequest || req.requireFreshAuth === true;
 
-    // P1: cache-first hot path — skip both DB round-trips when we verified
-    // this user moments ago AND the token_version still matches (password
-    // changes bump it, which forces a DB refetch here).
+    // Reuse recently resolved permissions, while checking shared session
+    // state before trusting cached data from this API worker.
     const hotEntry = authUserCache.get(String(decoded?.id || ""));
     if (
       !requiresFreshAuth &&
@@ -191,7 +180,24 @@ const authMiddleware = async (req, res, next) => {
       decoded.token_version !== undefined &&
       hotEntry.user.token_version === decoded.token_version
     ) {
+      // Another API worker may have revoked this session since this worker
+      // cached its permissions. Compare against shared state on every read.
+      const current = await queryWithRetry(
+        'SELECT token_version, status, must_change_password FROM users WHERE id = $1',
+        [decoded.id],
+      );
+      const freshUser = current.rows[0];
+      if (cacheGeneration !== generationState.generation) {
+        return res.status(503).json({ message: 'Authentication state changed. Please retry.' });
+      }
+      if (!freshUser || freshUser.token_version !== decoded.token_version ||
+          String(freshUser.status || '').trim().toLowerCase() !== 'active') {
+        evictAuthCache(decoded.id);
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+        return res.status(401).json({ message: 'Session invalidated. Please login again.' });
+      }
       req.user = hotEntry.user;
+      req.user['must_change_password'] = freshUser.must_change_password;
       if (passwordChangeRequired(req, res)) return;
       return next();
     }
@@ -216,7 +222,7 @@ const authMiddleware = async (req, res, next) => {
 
     const userData = userResult.rows[0];
 
-    // Deactivated accounts are rejected on the non-degraded (DB) path,
+    // Deactivated accounts are rejected against current database state,
     // even if they still hold a structurally valid JWT.
     if (String(userData.status || "").trim().toLowerCase() !== "active") {
       evictAuthCache(userData.id);
@@ -247,14 +253,17 @@ const authMiddleware = async (req, res, next) => {
       userData,
     );
 
-    // Writes and explicitly protected reads consult current DB state across workers.
+    // Every request consults current DB state across workers.
     // Recheck after permission resolution to catch revocation during its await.
-    if (requiresFreshAuth) {
+    {
       const current = await queryWithRetry(
         'SELECT token_version, status, must_change_password FROM users WHERE id = $1',
         [decoded.id],
       );
       const freshUser = current.rows[0];
+      if (cacheGeneration !== generationState.generation) {
+        return res.status(503).json({ message: 'Authentication state changed. Please retry.' });
+      }
       if (!freshUser || freshUser.token_version !== decoded.token_version ||
           String(freshUser.status || '').trim().toLowerCase() !== 'active') {
         evictAuthCache(decoded.id);
@@ -270,7 +279,6 @@ const authMiddleware = async (req, res, next) => {
     // 4. Attach to request
     req.user = buildUserFromDb(userData, permissions, isSuperAdmin);
     cacheAuthUser(req.user.id, req.user);
-    lastDbAuthSuccessAt = Date.now();
     // P1/S31: no per-request user+permission dump to stdout (PII + disk I/O
     // on every /api call). Debug log only when the request log flag is on
     // (non-production by default, opt-in via REQUEST_LOG_ENABLED in prod).
@@ -337,51 +345,12 @@ const authMiddleware = async (req, res, next) => {
         .toLowerCase()
         .includes("connection terminated");
     if (transientDbError) {
-      // Protected reads must also fail closed when fresh state is unavailable.
-      if (req.requireFreshAuth === true) {
-        return res.status(503).json({ message: 'Authentication unavailable. Please retry.' });
-      }
-      // Bound the degraded window — beyond 120s without a successful DB
-      // auth, fail closed instead of trusting JWT claims indefinitely.
-      if (Date.now() - lastDbAuthSuccessAt > DEGRADED_MAX_MS) {
-        return res
-          .status(503)
-          .json({ message: 'Authentication unavailable. Please retry.' });
-      }
-      const degradedWriteBlocked = (req) => {
-        const m = String(req.method || 'GET').toUpperCase();
-        if (m === 'GET' || m === 'HEAD' || m === 'OPTIONS') return false;
-        return true;
-      };
-      const cachedUser = decoded?.id ? getCachedAuthUser(decoded.id) : null;
-      // Mirror the hot-path guards: stale cache must not resurrect revoked
-      // perms, deactivated accounts, or bumped versions — even in degraded mode.
-      if (cachedUser) {
-        const cacheOk =
-          String(cachedUser.status || "").trim().toLowerCase() === "active" &&
-          cachedUser.token_version !== undefined &&
-          decoded.token_version !== undefined &&
-          cachedUser.token_version === decoded.token_version;
-        if (!cacheOk) {
-          return res
-            .status(503)
-            .json({ message: 'Authentication unavailable. Please retry.' });
-        }
-        req.user = { ...cachedUser, _degraded_auth: true };
-        console.warn(
-          `[Auth] Using cached auth for user ${cachedUser.id} due to transient DB error`,
-        );
-        if (degradedWriteBlocked(req)) {
-          return res
-            .status(503)
-            .json({ message: 'Service temporarily degraded, writes disabled' });
-        }
-        return next();
-      }
-
+      // A worker-local cache cannot prove another worker has not revoked the
+      // token. Fail closed for reads and writes when shared state is unavailable.
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       return res
         .status(503)
-        .json({ message: "Service temporarily unavailable, please retry" });
+        .json({ message: 'Authentication unavailable. Please retry.' });
     }
     return res
       .status(500)
@@ -394,8 +363,8 @@ const authMiddleware = async (req, res, next) => {
   }
 };
 
-// Cache invalidation: every token_version bump site must evict, otherwise the
-// 60s hot path keeps serving the pre-bump session. Best-effort, never throws.
+// Eviction refreshes local permissions and invalidates in-flight resolution;
+// every request also verifies shared token state across workers.
 const evictAuthCache = (userId) => {
   try {
     if (userId !== undefined && userId !== null) {

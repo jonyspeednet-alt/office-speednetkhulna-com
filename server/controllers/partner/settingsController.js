@@ -60,8 +60,7 @@ const changePassword = async (req, res) => {
         ok = false;
       }
     }
-    // Legacy fallback only for non-hash rows (S18)
-    if (!ok && !BCRYPT_RE.test(stored)) ok = stored === current;
+    // Password verification requires bcrypt in every authentication workflow.
     if (!ok) {
       return res
         .status(401)
