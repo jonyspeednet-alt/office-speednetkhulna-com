@@ -203,7 +203,7 @@ fi
 # pushes stopped => restart via ecosystem (correct PORT=4010). Stale sender
 # cards on /support?tab=sms clear within ~30s of recovery.
 if ! check_worker; then
-  "$PM2_BIN" restart "$ECO_FILE" --only whatsapp-worker --update-env >/dev/null 2>&1 \
+  "$PM2_BIN" reload "$ECO_FILE" --only whatsapp-worker --update-env >/dev/null 2>&1 \
     || "$PM2_BIN" start "$ECO_FILE" --only whatsapp-worker --update-env >/dev/null 2>&1 || true
   sleep 5
   if check_worker; then
