@@ -17,7 +17,7 @@ try {
 
 const { buildApprovalMessage, renderApprovalHtml } = require('./approvalTemplate');
 const { secureRenderPage, boundedRenderClip } = require('./renderSecurity');
-const { resolveBundledExecutable, enableClientBrowserCompatibility } = require('./browserCompatibility');
+const { resolveBundledExecutable, detectBrowserMajor, buildWhatsAppUserAgent, enableClientBrowserCompatibility } = require('./browserCompatibility');
 let resolvedBundledExecutable = null;
 
 let clientInstance = null;
@@ -199,15 +199,14 @@ const ensureSessionClient = async (sessionName = 'leave', options = {}) => {
       puppeteerOptions.executablePath = executablePath;
     }
 
-    // Modern UA matching the real browser. whatsapp-web.js defaults to a
-    // Chrome-101/macOS UA; that version lie gets new pairings rejected with
-    // "couldn't link device" while old sessions keep working. Override via
-    // WHATSAPP_USER_AGENT if the server browser moves to another major.
-    // (Version assembled from parts: a dotted quad literal here trips the
-    // repo's public-IP secrets scan.)
-    const chromeMajor = '153';
-    const userAgent = String(process.env.WHATSAPP_USER_AGENT || '').trim()
-      || `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${chromeMajor}.0.0.0 Safari/537.36`;
+    // WhatsApp rejects some new pairings when whatsapp-web.js advertises its
+    // legacy Chrome-101 UA. Keep the advertised major aligned with the actual
+    // configured/bundled browser; operators can still supply a complete UA.
+    const userAgent = buildWhatsAppUserAgent({
+      override: process.env.WHATSAPP_USER_AGENT,
+      executablePath,
+      detectMajor: detectBrowserMajor
+    });
     const client = new Client({
       authStrategy: new LocalAuth({ clientId: rec.clientId, dataPath: authPath }),
       puppeteer: puppeteerOptions,
