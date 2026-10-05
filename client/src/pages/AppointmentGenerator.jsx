@@ -169,6 +169,15 @@ const AppointmentGenerator = () => {
     setFormData(defaultForm());
   };
 
+  const handleBackFromAppointment = () => {
+    if (location.state?.from && window.history.length > 1 && location.key !== 'default') {
+      navigate(-1);
+    } else {
+      const pid = prefill?.employee_id || prefill?.id;
+      navigate(pid ? `/profile/${pid}` : '/employees');
+    }
+  };
+
   const formatNumber = (val) => {
     if (!val) return '___';
     const num = parseInt(String(val).replace(/,/g, ''), 10);
@@ -506,7 +515,7 @@ const AppointmentGenerator = () => {
             <button className="btn btn-sm btn-outline-light" onClick={handleClearPrefill} title="Clear prefill">
               Clear
             </button>
-            <button className="btn btn-sm btn-outline-light" onClick={() => navigate(-1)} title="Back to profile">
+            <button className="btn btn-sm btn-outline-light" onClick={handleBackFromAppointment} title="Back">
               <i className="fas fa-arrow-left"></i>
             </button>
           </div>

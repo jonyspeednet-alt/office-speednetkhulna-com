@@ -793,7 +793,7 @@ const Employees = () => {
                     }}
                   >
                     <td>
-                      <Link to={`/profile/${user.id}`} onClick={gotoWithScroll} className="text-decoration-none emp-user-cell">
+                      <Link to={`/profile/${user.id}`} state={{ from: '/employees' }} onClick={gotoWithScroll} className="text-decoration-none emp-user-cell">
                         <div style={{ position: 'relative', display: 'inline-block' }} title={user.blood_group ? `${t('employees.bloodLabel')}: ${user.blood_group}` : t('employees.bloodUnknown')}>
                           <ImageWithFallback
                             src={resolveUploadUrl(user.profile_pic)}
@@ -845,7 +845,7 @@ const Employees = () => {
                     <td>
                       <div className="emp-actions">
                         {canViewEmployees && (
-                          <Link title={t('employees.viewProfile')} aria-label={`${t('employees.viewProfile')}: ${user.full_name}`} to={`/profile/${user.id}`} onClick={gotoWithScroll}>
+                          <Link title={t('employees.viewProfile')} aria-label={`${t('employees.viewProfile')}: ${user.full_name}`} to={`/profile/${user.id}`} state={{ from: '/employees' }} onClick={gotoWithScroll}>
                             <i className="fas fa-eye"></i>
                           </Link>
                         )}
@@ -861,7 +861,7 @@ const Employees = () => {
                           </button>
                         )}
                         {canEditRow && (
-                          <Link title={t('employees.editProfile')} aria-label={`${t('employees.editProfile')}: ${user.full_name}`} to={`/edit-employee/${user.id}`} onClick={gotoWithScroll} className="edit">
+                          <Link title={t('employees.editProfile')} aria-label={`${t('employees.editProfile')}: ${user.full_name}`} to={`/edit-employee/${user.id}`} state={{ from: '/employees' }} onClick={gotoWithScroll} className="edit">
                             <i className="fas fa-user-edit"></i>
                           </Link>
                         )}

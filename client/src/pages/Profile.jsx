@@ -45,8 +45,13 @@ const Profile = () => {
   const goBackToEmployees = () => {
     const pid = id || profileData?.user?.id;
     try { if (pid) sessionStorage.setItem('employees-highlight', String(pid)); } catch { /* ignore */ }
-    if (window.history.length > 1) navigate(-1);
-    else navigate('/employees', { state: pid ? { highlightId: String(pid) } : undefined });
+    const cameFromEmployees = location.state?.from === '/employees' ||
+      (document.referrer && document.referrer.includes('/employees'));
+    if (cameFromEmployees && window.history.length > 1 && location.key !== 'default') {
+      navigate(-1);
+    } else {
+      navigate('/employees', { state: pid ? { highlightId: String(pid) } : undefined });
+    }
   };
 
   const fetchProfile = async () => {
@@ -71,6 +76,22 @@ const Profile = () => {
   useEffect(() => {
     fetchProfile();
   }, [id, filters.month, filters.year]);
+
+  useEffect(() => {
+    const handleProfileUpdated = (e) => {
+      if (!e?.detail?.id || String(e.detail.id) === String(id)) {
+        fetchProfile();
+      }
+    };
+    window.addEventListener('profile-updated', handleProfileUpdated);
+    return () => window.removeEventListener('profile-updated', handleProfileUpdated);
+  }, [id]);
+
+  useEffect(() => {
+    if (location.state?.updated) {
+      fetchProfile();
+    }
+  }, [location.state?.updated]);
 
   // Deep-link: /profile/:id#password opens the Security tab directly.
   useEffect(() => {
@@ -329,7 +350,7 @@ const Profile = () => {
                 <div className="profile-actions d-flex gap-2">
                   {(canEditOwnProfile || canCreateEditEmployee) ? (
                     <button
-                      onClick={() => navigate(`/edit-employee/${user.id}`)}
+                      onClick={() => navigate(`/edit-employee/${user.id}`, { state: { from: location.pathname } })}
                       className="btn btn-primary-glass"
                     >
                       <i className="fas fa-user-edit me-2"></i>
@@ -351,6 +372,7 @@ const Profile = () => {
                       onClick={() =>
                         navigate("/appointment-generator", {
                           state: {
+                            from: location.pathname,
                             full_name: user.full_name,
                             employee_id: user.employee_id,
                             father_name: user.father_name,
@@ -507,20 +529,22 @@ const Profile = () => {
                       </div>
                       <div className="col-6 col-md-3">
                         <div className="small text-muted">
-                          {t("profile.roleDesignation")}
+                          {t("employees.designation")}
                         </div>
                         <div className="fw-bold">
-                          {user.can_take_action
-                            ? t("profile.adminManager")
-                            : t("profile.normalUser")}
+                          {user.designation || "—"}
                         </div>
+                      </div>
+                      <div className="col-6 col-md-3">
+                        <div className="small text-muted">{t("employees.role")}</div>
+                        <div className="fw-bold">{user.role_name || user.role || "—"}</div>
                       </div>
                       <div className="col-6 col-md-3">
                         <div className="small text-muted">
                           {t("profile.status")}
                         </div>
-                        <div className="fw-bold text-success">
-                          {t("profile.active")}
+                        <div className={`fw-bold ${isActiveUser ? "text-success" : "text-danger"}`}>
+                          {statusText}
                         </div>
                       </div>
                     </div>
@@ -655,7 +679,7 @@ const Profile = () => {
                           <p className="text-muted">{t("profile.nidNotUploaded")}</p>
                           <button
                             className="btn btn-primary-glass btn-sm"
-                            onClick={() => navigate(`/edit-employee/${user.id}`)}
+                            onClick={() => navigate(`/edit-employee/${user.id}`, { state: { from: location.pathname } })}
                           >
                             <i className="fas fa-upload me-2"></i>
                             Upload NID

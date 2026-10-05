@@ -1,13 +1,25 @@
 import React from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { partnerTypeLabel } from '../../utils/formatters';
 
 const ProfileHeader = ({ reseller, can, isChannel, onPaymentClick, onDiscountClick, onProductChargeClick, onCommissionPayClick }) => {
     const navigate = useNavigate();
+    const location = useLocation();
+
+    const handleBack = () => {
+        if (location.state?.from === '/reseller-list' && window.history.length > 1 && location.key !== 'default') {
+            navigate(-1);
+        } else if (window.history.length > 1 && location.key !== 'default') {
+            navigate(-1);
+        } else {
+            navigate('/reseller-list');
+        }
+    };
+
     return (
         <div className="d-flex flex-column flex-sm-row justify-content-between align-items-stretch align-items-sm-center mb-3 rp-profile-header">
             <div className="d-flex align-items-center gap-2 rp-title-block min-w-0">
-                <button type="button" onClick={() => navigate(-1)} className="btn btn-light rounded-circle shadow-sm flex-shrink-0" aria-label="Back to reseller list">
+                <button type="button" onClick={handleBack} className="btn btn-light rounded-circle shadow-sm flex-shrink-0" aria-label="Back to reseller list">
                     <i className="fas fa-arrow-left" />
                 </button>
                 <div className="min-w-0">
