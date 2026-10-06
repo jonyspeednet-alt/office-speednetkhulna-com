@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { getSupportTickets } from '../services/supportService';
 import '../styles/SupportHistory.css';
@@ -37,6 +37,7 @@ const addDays = (base, n) => { const d = new Date(base); d.setDate(d.getDate() +
 
 const SupportHistory = () => {
   const { filter = 'all' } = useParams();
+  const navigate = useNavigate();
   const cfg = FILTERS[filter] || FILTERS.all;
   const [page, setPage] = useState(1);
   const [q, setQ] = useState('');
@@ -159,10 +160,15 @@ const SupportHistory = () => {
             const pill = statusPill(t.status);
             const end = t.closed_at || t.resolved_at;
             return (
-              <article key={t.id} className="history-card">
+              <article key={t.id} className="history-card" onClick={() => navigate(`/support?ticket=${t.id}&return=${encodeURIComponent(`/support/history/${filter}`)}`)} style={{ cursor: 'pointer' }} title="Click to view ticket details">
                 <div className="history-card-head">
                   <span className="history-ticket">{t.ticket_no || `#${t.id}`}</span>
                   {t.complaint_no && <span className="history-complaint">Complaint: {t.complaint_no}</span>}
+                  {(t.is_on_call || t.resolution_type === 'on_call' || t.category_id === 918) && (
+                    <span className="badge bg-info text-dark" style={{ fontSize: '10.5px', padding: '2px 6px', fontWeight: 600 }} title="On-Call Support (Phone call / NOC)">
+                      <i className="fas fa-headset me-1" />On-Call Support
+                    </span>
+                  )}
                   <span className="history-spacer" />
                   <span className={pill.cls}>{pill.label}</span>
                   <span className={`hst-prio ${(t.priority || 'low').toLowerCase()}`}>{t.priority || 'Low'}</span>
