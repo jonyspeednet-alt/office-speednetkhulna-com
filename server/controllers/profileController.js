@@ -16,7 +16,9 @@ const getCleanDays = (startStr, endStr, weeklyOffDay) => {
   const current = new Date(start);
 
   while (current <= end) {
-    const dayName = current.toLocaleDateString('en-US', { weekday: 'long' });
+    // Weekday rendered in Asia/Dhaka so the count never shifts with server TZ.
+    // (start_date is DATE — EXTRACT bucketing below needs no tz conversion.)
+    const dayName = current.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'Asia/Dhaka' });
     if (dayName !== weeklyOffDay) {
       days++;
     }
@@ -31,8 +33,12 @@ const getCleanDays = (startStr, endStr, weeklyOffDay) => {
  */
 const getUserProfile = async (req, res) => {
   try {
-    // Determine target user ID: provided in params or from auth token
-    let targetUserId = req.params.id ? parseInt(req.params.id) : req.user.id;
+    // Determine target user ID: provided in params or from auth token.
+    // Non-integer ids (e.g. /profile/abc → NaN) are a 400, never a PG 500.
+    let targetUserId = req.params.id ? parseInt(req.params.id, 10) : req.user.id;
+    if (!Number.isInteger(targetUserId)) {
+      return res.status(400).json({ message: 'Invalid user ID' });
+    }
     const currentUserId = req.user.id;
     const isOwnProfile = targetUserId === currentUserId;
 
@@ -84,9 +90,15 @@ const getUserProfile = async (req, res) => {
       user.permanent_address = null;
     }
 
-    // 2. Filter Parameters for Leaves
+    // 2. Filter Parameters for Leaves (invalid month/year → 400, never a PG 500)
     const { month, year } = req.query;
     const currentYear = new Date().getFullYear();
+    if (month !== undefined && month !== '' && !(Number.isInteger(Number(month)) && Number(month) >= 1 && Number(month) <= 12)) {
+      return res.status(400).json({ message: 'Invalid month (1-12)', field: 'month' });
+    }
+    if (year !== undefined && year !== '' && !(Number.isInteger(Number(year)) && Number(year) >= 2000 && Number(year) <= 2100)) {
+      return res.status(400).json({ message: 'Invalid year', field: 'year' });
+    }
     const filterYear = year || currentYear;
     // Directory/profile visibility does not grant access to private leave
     // reasons and history. Match the leave administration endpoint's grant.
@@ -107,16 +119,16 @@ const getUserProfile = async (req, res) => {
     if (month) {
       paramCount++;
       leaveQuery += ` AND EXTRACT(MONTH FROM lr.start_date) = $${paramCount}`;
-      queryParams.push(month);
+      queryParams.push(Number(month));
     }
 
     if (filterYear) {
       paramCount++;
       leaveQuery += ` AND EXTRACT(YEAR FROM lr.start_date) = $${paramCount}`;
-      queryParams.push(filterYear);
+      queryParams.push(Number(filterYear));
     }
 
-    leaveQuery += ' ORDER BY lr.start_date DESC';
+    leaveQuery += ' ORDER BY lr.start_date DESC LIMIT 500';
 
     const leaveResult = await pool.query(leaveQuery, queryParams);
     const leaves = leaveResult.rows;
