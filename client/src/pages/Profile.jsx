@@ -287,7 +287,7 @@ const Profile = () => {
         </div>
 
         <div className="profile-info-content p-3 p-sm-4 p-lg-5">
-          <div className="row align-items-center g-3 g-md-4">
+          <div className="row align-items-center align-items-md-start g-3 g-md-4">
             {/* Avatar Column */}
             <div className="col-12 col-md-auto text-center text-md-start">
               <div className="profile-avatar-wrapper d-inline-block">
@@ -307,7 +307,7 @@ const Profile = () => {
             </div>
 
             {/* Info Column */}
-            <div className="col-12 col-md">
+            <div className="col-12 col-md profile-header-info">
               <div className="d-flex flex-column flex-xl-row justify-content-between align-items-center align-items-md-start align-items-xl-center gap-3">
                 <div className="profile-titles text-center text-md-start">
                   <div className="d-flex align-items-center justify-content-center justify-content-md-start flex-wrap gap-2 mb-2">
@@ -1165,17 +1165,38 @@ const Profile = () => {
         }
 
         .profile-info-content {
-          margin-top: -65px;
+          margin-top: -62px;
           position: relative;
           z-index: 2;
+          padding: 0 18px 18px;
+        }
+
+        .profile-titles {
+          flex: 1 1 auto;
+          min-width: 0;
+        }
+
+        .profile-actions-wrapper {
+          display: flex;
+          flex-wrap: wrap;
+          justify-content: flex-end;
+          align-items: center;
+          gap: 0.75rem;
+          margin-left: auto;
+        }
+
+        .profile-actions-wrapper .btn {
+          min-width: 155px;
+          white-space: nowrap;
+          height: 46px;
         }
 
         .profile-avatar-wrapper {
           position: relative;
         }
         .profile-avatar {
-          width: 130px;
-          height: 130px;
+          width: 128px;
+          height: 128px;
           border-radius: 24px;
           border: 5px solid #ffffff;
           object-fit: cover;
@@ -1209,20 +1230,31 @@ const Profile = () => {
         }
 
         .user-name {
-          font-size: 1.85rem;
+          font-size: clamp(1.75rem, 2.15vw, 2.35rem);
           font-weight: 800;
           color: #0f172a;
-          letter-spacing: -0.02em;
+          letter-spacing: -0.03em;
+          line-height: 1.15;
+        }
+
+        .user-meta {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 0.65rem 0.9rem;
+          margin-top: 0.15rem;
         }
 
         .meta-pill {
+          display: inline-flex;
+          align-items: center;
           color: #475569;
           font-weight: 600;
-          font-size: 0.9rem;
-          background: #f8fafc;
-          padding: 4px 12px;
-          border-radius: 20px;
-          border: 1px solid #f1f5f9;
+          font-size: 0.88rem;
+          background: rgba(248, 250, 252, 0.96);
+          padding: 6px 12px;
+          border-radius: 999px;
+          border: 1px solid rgba(148, 163, 184, 0.18);
+          box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
         }
 
         .btn-modern-primary {
@@ -1231,10 +1263,10 @@ const Profile = () => {
           border: none;
           padding: 10px 20px;
           border-radius: 12px;
-          font-weight: 600;
+          font-weight: 700;
           font-size: 0.9rem;
           transition: all 0.2s ease;
-          box-shadow: 0 4px 12px rgba(79, 70, 229, 0.25);
+          box-shadow: 0 10px 20px rgba(79, 70, 229, 0.22);
         }
         .btn-modern-primary:hover:not(:disabled) {
           transform: translateY(-2px);
@@ -1243,14 +1275,15 @@ const Profile = () => {
         }
 
         .btn-modern-outline {
-          background: #ffffff;
+          background: rgba(255, 255, 255, 0.96);
           color: #1e293b;
-          border: 1px solid #cbd5e1;
+          border: 1px solid #dbe2ea;
           padding: 10px 20px;
           border-radius: 12px;
-          font-weight: 600;
+          font-weight: 700;
           font-size: 0.9rem;
           transition: all 0.2s ease;
+          box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
         }
         .btn-modern-outline:hover:not(:disabled) {
           background: #f8fafc;
@@ -1395,6 +1428,14 @@ const Profile = () => {
         .modern-table tbody td {
           padding: 14px 16px;
           border-bottom: 1px solid #f1f5f9;
+        }
+
+        /* Header info sits in the white zone, below the banner overlap (desktop) */
+        @media (min-width: 768px) {
+          .profile-header-info { padding-top: 56px; }
+        }
+        @media (min-width: 992px) {
+          .profile-header-info { padding-top: 72px; }
         }
 
         /* Responsive Breakpoints */
