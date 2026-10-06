@@ -5,6 +5,7 @@ const fs = require('fs');
 const auth = require('../middleware/auth');
 const { requirePermission, requireAnyPermission } = require('../middleware/checkPermission');
 const { requireOwnTicket } = require('../middleware/technicianScope');
+const { requireSupportOffice, requireSupportOfficeTicket } = require('../middleware/supportOfficeScope');
 const { rateLimit, ipKeyGenerator } = require('express-rate-limit');
 
 // Spam/storage-fill guards (per authenticated user; limits are generous).
@@ -70,25 +71,25 @@ router.use(auth);
 router.get('/app-config', controller.getAppConfig);
 // Mobile version gate: skips web clients (no X-App-Version header).
 router.use(appVersionGate);
-router.get('/dashboard', requirePermission('support.ticket.view'), controller.getDashboard);
+router.get('/dashboard', requirePermission('support.ticket.view'), requireSupportOffice, controller.getDashboard);
 router.get('/customers/search', requireAnyPermission(['support.ticket.view','support.ticket.create']), controller.searchCustomers);
-router.get('/tickets', requirePermission('support.ticket.view'), controller.listTickets);
-router.get('/tickets/my-summary', requirePermission('support.ticket.view'), controller.getMySummary);
-router.post('/tickets', requirePermission('support.ticket.create'), controller.createTicket);
-router.get('/tickets/:id', requirePermission('support.ticket.view'), requireOwnTicket, controller.getTicket);
-router.get('/tickets/:id/live-status', requirePermission('support.ticket.view'), requireOwnTicket, liveController.getTicketLiveStatus);
-router.patch('/tickets/:id', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireOwnTicket, controller.updateTicket);
-router.delete('/tickets/:id', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireOwnTicket, controller.deleteTicket);
-router.get('/tickets/:id/comments', requirePermission('support.ticket.view'), requireOwnTicket, controller.listTicketComments);
-router.post('/tickets/:id/comments', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireOwnTicket, commentLimiter, controller.addTicketComment);
-router.get('/customers/:customerId/comments', requirePermission('support.ticket.view'), controller.listCustomerComments);
-router.post('/tickets/:id/attachments', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireOwnTicket, attachmentLimiter, handleAttachmentUpload, controller.addTicketAttachment);
-router.get('/tickets/:id/attachments/:file', requirePermission('support.ticket.view'), requireOwnTicket, controller.getTicketAttachment);
+router.get('/tickets', requirePermission('support.ticket.view'), requireSupportOffice, controller.listTickets);
+router.get('/tickets/my-summary', requirePermission('support.ticket.view'), requireSupportOffice, controller.getMySummary);
+router.post('/tickets', requirePermission('support.ticket.create'), requireSupportOffice, controller.createTicket);
+router.get('/tickets/:id', requirePermission('support.ticket.view'), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, controller.getTicket);
+router.get('/tickets/:id/live-status', requirePermission('support.ticket.view'), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, liveController.getTicketLiveStatus);
+router.patch('/tickets/:id', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, controller.updateTicket);
+router.delete('/tickets/:id', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, controller.deleteTicket);
+router.get('/tickets/:id/comments', requirePermission('support.ticket.view'), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, controller.listTicketComments);
+router.post('/tickets/:id/comments', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, commentLimiter, controller.addTicketComment);
+router.get('/customers/:customerId/comments', requirePermission('support.ticket.view'), requireSupportOffice, controller.listCustomerComments);
+router.post('/tickets/:id/attachments', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, attachmentLimiter, handleAttachmentUpload, controller.addTicketAttachment);
+router.get('/tickets/:id/attachments/:file', requirePermission('support.ticket.view'), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, controller.getTicketAttachment);
 
 // Technician work reports (Standard fields). Submit: update perm + own
 // ticket (requireOwnTicket). Review: assign perm holders (any reviewer).
-router.post('/tickets/:id/reports', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireOwnTicket, attachmentLimiter, handleAttachmentUpload, controller.submitWorkReport);
-router.patch('/tickets/:id/reports/:reportId', requirePermission('support.ticket.assign'), controller.reviewWorkReport);
+router.post('/tickets/:id/reports', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, attachmentLimiter, handleAttachmentUpload, controller.submitWorkReport);
+router.patch('/tickets/:id/reports/:reportId', requirePermission('support.ticket.assign'), requireSupportOffice, requireSupportOfficeTicket, controller.reviewWorkReport);
 
 // Mobile push registration (authenticated; mobile sends Bearer — authMiddleware
 // accepts it. Auth closes the unauthenticated token-table spam hole.)
@@ -96,7 +97,7 @@ router.post('/device-token', auth, deviceTokenLimiter, controller.registerDevice
 router.delete('/device-token', auth, deviceTokenLimiter, controller.unregisterDeviceToken);
 
 // Verification Call
-router.post('/verification', requireAnyPermission(['support.ticket.update','support.ticket.assign']), controller.saveVerificationCall);
+router.post('/verification', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireSupportOffice, requireSupportOfficeTicket, controller.saveVerificationCall);
 
 // SMS Portal & Templates
 router.get('/sms-templates', requirePermission('support.ticket.view'), controller.getSmsTemplates);
@@ -127,4 +128,3 @@ router.post('/mikrotik/routers/:id/test', requirePermission('support.router.mana
 router.post('/mikrotik/routers/:id/sync', requirePermission('support.mikrotik.sync'), routerController.syncOneRouter);
 
 module.exports = router;
-

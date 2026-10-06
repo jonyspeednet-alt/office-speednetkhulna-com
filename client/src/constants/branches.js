@@ -5,11 +5,20 @@
 
 // List of available branches for Free ID registration
 export const BRANCHES = [
-  { id: 1, name: 'Corporate Office', code: 'CO' },
-  { id: 2, name: 'Shonadanga Office', code: 'SHA' },
-  { id: 3, name: 'Gollamari Office', code: 'GOL' },
-  { id: 4, name: 'Boyra Office', code: 'BOY' }
+  { id: 1, name: 'Corporate Office', code: 'CO', aliases: ['Head Office', 'Head Office (Corporate Office)', 'Khulna Head Office'] },
+  { id: 2, name: 'Shonadanga Office', code: 'SHA', aliases: ['Sonadanga Office', 'Sonadanga Branch', 'Shonadanga Branch'] },
+  { id: 3, name: 'Gollamari Office', code: 'GOL', aliases: [] },
+  { id: 4, name: 'Boyra Office', code: 'BOY', aliases: [] }
 ];
+
+export const normalizeOfficeName = (input) => {
+  const value = String(input || '').trim();
+  if (!value) return '';
+  const branch = BRANCHES.find(({ name, aliases = [] }) =>
+    [name, ...aliases].some((office) => office.toLowerCase() === value.toLowerCase())
+  );
+  return branch?.name || value;
+};
 
 // Get branch name by code
 export const getBranchNameByCode = (code) => {

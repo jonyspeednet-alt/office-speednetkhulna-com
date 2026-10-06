@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState, useRef } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { 
   createSupportTicket, getSupportDashboard, getSupportTickets, searchSupportCustomers, 
@@ -11,6 +11,8 @@ import { notify } from '../utils/notify';
 import { toast } from 'react-hot-toast';
 import QRCode from 'react-qr-code';
 import { BRANCHES } from '../constants/branches';
+import { normalizeSupportOffice } from '../utils/supportOffice';
+import SupportOfficeShortcuts from '../components/SupportOfficeShortcuts';
 import '../styles/SupportTickets.css';
 
 // Support Office/Branch options — Head Office + 4 branches (from BRANCHES constant)
@@ -187,6 +189,9 @@ const SupportTickets = () => {
   // tickets, update status/notes/photos, submit work reports. Admin controls
   // (create, re-assign, delete, verify, SMS, sync) are hidden, not 403-toast.
   const pageUser = (() => { try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; } })();
+  const assignedSupportOffice = normalizeSupportOffice(pageUser.work_location);
+  const isHeadOfficeUser = assignedSupportOffice === 'Corporate Office';
+  const isBranchOfficeUser = Boolean(assignedSupportOffice && !isHeadOfficeUser);
   const pagePerms = pageUser.permissions || {};
   const pageIsPower = Boolean(pageUser.is_super_admin || pageUser.all_access || pagePerms.all_access || pagePerms['system.all_access']);
   const hasTx = (...keys) => pageIsPower || keys.some((k) => pagePerms[k] || pageUser[k]);
@@ -203,6 +208,7 @@ const SupportTickets = () => {
   // Selected Tab Filter: 'all', 'pending', 'processing', 'solved', 'my', 'history', 'sms'
   // Each tab has its own URL: /support?tab=pending etc. (bookmarkable + back button works)
   const [searchParams, setSearchParams] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
   const returnPathRef = useRef(null);
   const VALID_TABS = ['all', 'pending', 'processing', 'solved', 'my', 'history', 'sms'];
@@ -215,7 +221,10 @@ const SupportTickets = () => {
     const ret = returnPathRef.current;
     if (ret) {
       returnPathRef.current = null;
-      navigate(ret);
+      navigate(ret.path, {
+        replace: true,
+        state: { restoreSupportHistoryState: ret.historyState },
+      });
     }
   };
 
@@ -225,12 +234,11 @@ const SupportTickets = () => {
     const sp = new URLSearchParams(window.location.search);
     const ticket = sp.get('ticket');
     const returnPath = sp.get('return');
-    if (returnPath) {
-      try {
-        returnPathRef.current = decodeURIComponent(returnPath);
-      } catch {
-        returnPathRef.current = returnPath;
-      }
+    if (returnPath?.startsWith('/support/history/')) {
+      returnPathRef.current = {
+        path: returnPath,
+        historyState: location.state?.supportHistoryReturnState,
+      };
     }
     if (ticket && /^\d+$/.test(ticket)) {
       setViewingTicket({ id: Number(ticket) });
@@ -251,6 +259,8 @@ const SupportTickets = () => {
 
   // State -> URL: restored tab (e.g. from last session) becomes the page address
   useEffect(() => {
+    // Let the deep-link effect remove ticket/return before syncing the tab.
+    if (searchParams.has('ticket') || searchParams.has('return')) return;
     const cur = searchParams.get('tab') || 'all';
     if (cur !== activeTab) {
       const next = new URLSearchParams(searchParams.toString());
@@ -262,7 +272,7 @@ const SupportTickets = () => {
 
   // Filter Bar State (matching screenshot inputs) — persisted
   const [selectedCategory, setSelectedCategory] = useState(initFilters.selectedCategory || '');
-  const [selectedZone, setSelectedZone] = useState(initFilters.selectedZone || '');
+  const [selectedZone, setSelectedZone] = useState(isBranchOfficeUser ? assignedSupportOffice : (initFilters.selectedZone || ''));
   const [selectedAssignee, setSelectedAssignee] = useState(initFilters.selectedAssignee || '');
   const [selectedCreator, setSelectedCreator] = useState(initFilters.selectedCreator || '');
   const [selectedStatus, setSelectedStatus] = useState(initFilters.selectedStatus || '');
@@ -306,8 +316,8 @@ const SupportTickets = () => {
   const [connMenuOpen, setConnMenuOpen] = useState(false);
   const [connSubOpen, setConnSubOpen] = useState(false);
   const [form, setForm] = useState({
-    category_id: '', description: '', priority: 'medium', 
-    source: 'phone', connection_type: 'Fiber', connection_subtype: '', office_name: '', send_sms: true, send_whatsapp: true,
+    category_id: '', description: '', priority: 'medium',
+    source: 'phone', connection_type: 'Fiber', connection_subtype: '', office_name: isBranchOfficeUser ? assignedSupportOffice : '', send_sms: true, send_whatsapp: true,
     complaint_no: '', technician_ids: []
   });
 
@@ -427,7 +437,7 @@ const SupportTickets = () => {
   }, [viewingTicket, commentTab, timelineFilter]);
   useEffect(() => {
     if (!viewingTicket) return;
-    const onKey = (e) => { if (e.key === 'Escape') setViewingTicket(null); };
+    const onKey = (e) => { if (e.key === 'Escape') handleCloseViewingTicket(); };
     window.addEventListener('keydown', onKey);
     const t = setTimeout(() => { viewCloseRef.current?.focus(); }, 50);
     return () => { window.removeEventListener('keydown', onKey); clearTimeout(t); };
@@ -675,7 +685,7 @@ const SupportTickets = () => {
       setSelectedCustomer(null); setLookup(''); setMatches([]);
       setActiveIndex(-1); setSearching(false);
       setConnMenuOpen(false); setConnSubOpen(false);
-      setForm({ category_id: '', description: '', priority: 'medium', source: 'phone', connection_type: 'Fiber', connection_subtype: '', office_name: '', send_sms: true, send_whatsapp: true, complaint_no: '' });
+      setForm({ category_id: '', description: '', priority: 'medium', source: 'phone', connection_type: 'Fiber', connection_subtype: '', office_name: isBranchOfficeUser ? assignedSupportOffice : '', send_sms: true, send_whatsapp: true, complaint_no: '' });
       qc.invalidateQueries({ queryKey: ['supportTickets'] });
       qc.invalidateQueries({ queryKey: ['supportDashboard'] });
     },
@@ -846,7 +856,7 @@ const SupportTickets = () => {
     localStorage.removeItem(FILTER_KEY);
     setActiveTab('all');
     setSelectedCategory('');
-    setSelectedZone('');
+    setSelectedZone(isBranchOfficeUser ? assignedSupportOffice : '');
     setSelectedAssignee('');
     setSelectedCreator('');
     setSelectedStatus('');
@@ -1114,6 +1124,9 @@ const SupportTickets = () => {
       </div>
 
       {/* 2. Stats Cards (click filters same page — Solved opens history in a NEW tab) */}
+      {isHeadOfficeUser && (
+        <SupportOfficeShortcuts selectedOffice={selectedZone} onSelect={(office) => { setSelectedZone(office); setCurrentPage(1); }} />
+      )}
       <div className="row g-2 mb-2">
         <div className="col-6 col-sm-6 col-md-4 col-xl">
           <button type="button" onClick={() => setActiveTab('all')}
@@ -1283,7 +1296,7 @@ const SupportTickets = () => {
             <label className="filter-group-label" htmlFor="flt-office">
               <i className="fas fa-building text-primary me-1" /> Office / Branch
             </label>
-            <select id="flt-office" className="form-select filter-select" value={selectedZone} onChange={(e) => setSelectedZone(e.target.value)}>
+            <select id="flt-office" className="form-select filter-select" value={selectedZone} onChange={(e) => setSelectedZone(e.target.value)} disabled={isBranchOfficeUser} title={isBranchOfficeUser ? 'Your view is limited to your assigned office.' : undefined}>
               <option value="">All Offices</option>
               {SUPPORT_OFFICES.map((b) => (
                 <option key={b.code} value={b.name}>{b.displayName}</option>
@@ -1949,7 +1962,7 @@ const SupportTickets = () => {
               <div className="row g-3 mb-3">
                 <div className="col-12 col-sm-6">
                   <label className="form-label fw-bold small">OFFICE / BRANCH *</label>
-                  <select className="form-select" value={form.office_name} onChange={(e) => setForm({ ...form, office_name: e.target.value })} required>
+                  <select className="form-select" value={form.office_name} onChange={(e) => setForm({ ...form, office_name: e.target.value })} required disabled={isBranchOfficeUser} title={isBranchOfficeUser ? 'Ticket office is fixed to your assigned office.' : undefined}>
                     <option value="">Select Office</option>
                     {SUPPORT_OFFICES.map((b) => <option key={b.code} value={b.name}>{b.displayName}</option>)}
                   </select>
@@ -2166,11 +2179,11 @@ const SupportTickets = () => {
 
       {/* --- MODAL 3: TICKET VIEW (Premium 2-col format) --- */}
       {viewingTicket && (
-        <div className="support-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setViewingTicket(null); }}>
+        <div className="support-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) handleCloseViewingTicket(); }}>
           <div className="support-modal ticket-detail-modal ticket-premium p-0" role="dialog" aria-modal="true" aria-label={viewingTicket.ticket_no || 'Support ticket details'}>
             {/* Ticket Header */}
             <div className="ticket-detail-header ticket-premium-header">
-              <button ref={viewCloseRef} className="modal-close-btn ticket-premium-close" onClick={() => setViewingTicket(null)} aria-label="Close ticket details">×</button>
+              <button ref={viewCloseRef} className="modal-close-btn ticket-premium-close" onClick={handleCloseViewingTicket} aria-label="Close ticket details">×</button>
               <div className="d-flex justify-content-between align-items-start gap-2 flex-wrap">
                 <div className="min-w-0">
                   <h5 className="fw-bold mb-1 ticket-premium-no"><i className="fas fa-ticket-alt me-2" />{viewingTicket.ticket_no}</h5>
@@ -2432,7 +2445,7 @@ const SupportTickets = () => {
                   <div className="ticket-premium-field">
                     <small className="ticket-premium-fLabel">Office / Branch</small>
                     {viewEditing ? (
-                      <select className="form-select form-select-sm" value={viewForm.office_name} onChange={(e) => setViewForm({ ...viewForm, office_name: e.target.value })}>
+                      <select className="form-select form-select-sm" value={viewForm.office_name} onChange={(e) => setViewForm({ ...viewForm, office_name: e.target.value })} disabled={isBranchOfficeUser} title={isBranchOfficeUser ? 'Ticket office is fixed to your assigned office.' : undefined}>
                         <option value="">Select Office</option>
                         {SUPPORT_OFFICES.map((b) => <option key={b.code} value={b.name}>{b.displayName}</option>)}
                       </select>

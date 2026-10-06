@@ -4,6 +4,7 @@ const fsp = fs.promises;
 const path = require('path');
 const bcrypt = require('bcrypt');
 const { resolvePermission, isTruthyPermission, getEffectivePermissions } = require('../utilities/permissionRegistry');
+const { BRANCHES, normalizeOfficeName } = require('../constants/branches');
 
 const UPLOADS_DIR = path.resolve(__dirname, '../../uploads');
 const BCRYPT_RE = /^\$2[aby]\$/;
@@ -40,6 +41,10 @@ const RESERVED_EMPLOYEE_ID = 'sn-01';
 const MAX_EMPLOYEE_ID_LEN = 40;
 
 const isReservedEmployeeId = (v) => String(v || '').trim().toLowerCase() === RESERVED_EMPLOYEE_ID;
+const canonicalWorkLocation = (value) => {
+  const office = String(value || '').trim();
+  return office ? normalizeOfficeName(office) : '';
+};
 
 // Create mode enforces required fields; update mode validates only fields
 // actually supplied in req.body. Returns { message, field } or null.
@@ -69,6 +74,14 @@ const validateEmployeeInput = (input, { isUpdate = false } = {}) => {
   if (supplied('nid_number')) {
     const v = String(input.nid_number ?? '').trim();
     if (v && !NID_RE.test(v)) return { message: 'NID must be 10-17 digits', field: 'nid_number' };
+  }
+  if (!isUpdate || supplied('work_location')) {
+    const value = String(input.work_location ?? '').trim();
+    if (!value) return { message: 'Work location is required', field: 'work_location' };
+    const office = normalizeOfficeName(value);
+    if (!BRANCHES.some((branch) => branch.name === office)) {
+      return { message: 'Select a valid work location', field: 'work_location' };
+    }
   }
   // joining_date: ''/undefined means keep-old (update) or today (create);
   // a non-empty unparseable value is a 400, never a silent fallback
@@ -276,7 +289,7 @@ const addEmployee = async (req, res) => {
       return res.status(409).json({ message: 'This email is already in use', field: 'email' });
     }
     const query = 'INSERT INTO users (employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, joining_date, password, must_change_password, role, role_id, department, can_take_action, profile_pic, status, reporting_manager, work_location, employment_type) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,TRUE,$15,$16,$17,$18,$19,$20,$21,$22,$23) RETURNING id, employee_id';
-    const values = [employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, normalizeBloodGroup(blood_group), nid_number, nid_pic, j_date, pass, canonicalRoleName, role_id, department, can_take_action, profile_pic, userStatus, reporting_manager || null, work_location || null, employment_type || null];
+    const values = [employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, normalizeBloodGroup(blood_group), nid_number, nid_pic, j_date, pass, canonicalRoleName, role_id, department, can_take_action, profile_pic, userStatus, reporting_manager || null, normalizeOfficeName(work_location), employment_type || null];
     // If the ID was server-generated and the INSERT races on employee_id,
     // regenerate and retry up to 3 times before surfacing a 409.
     let result;
@@ -387,7 +400,7 @@ const updateEmployee = async (req, res) => {
     permanent_address = permanent_address !== undefined ? permanent_address : currentUserData.permanent_address;
     status = status !== undefined ? status : currentUserData.status;
     reporting_manager = reporting_manager !== undefined ? reporting_manager : currentUserData.reporting_manager;
-    work_location = work_location !== undefined ? work_location : currentUserData.work_location;
+    work_location = work_location !== undefined ? normalizeOfficeName(work_location) : currentUserData.work_location;
     employment_type = employment_type !== undefined ? employment_type : currentUserData.employment_type;
     // Old files are deleted only AFTER a successful UPDATE (see below);
     // newly uploaded files are tracked so the catch block can clean them up.
@@ -407,6 +420,11 @@ const updateEmployee = async (req, res) => {
       nid_pic = newNidPic;
     }
     const currentRoleName = currentUserData.role_name || currentUserData.role;
+    const workLocationChanged = canonicalWorkLocation(work_location) !==
+      canonicalWorkLocation(currentUserData.work_location);
+    if (workLocationChanged && !canManageUsers(req.user)) {
+      return res.status(403).json({ message: 'Only user managers can change an employee work location.' });
+    }
     const roleChanged = req.body.role !== undefined && !isSelf && canManageUsers(req.user) &&
       String(currentRoleName || '').trim().toLowerCase() !== String(req.body.role || '').trim().toLowerCase();
     if (roleChanged && isPrivilegedRoleName(req.body.role) && !canGrantAllAccess(req.user)) {
@@ -417,7 +435,7 @@ const updateEmployee = async (req, res) => {
     const isManager = canManageUsers(req.user);
     if (isManager && !isSelf && !canGrantAllAccess(req.user)) {
       const securityMutation = (password && String(password).trim() !== '') ||
-        roleChanged || ['status', 'employee_id'].some((field) => req.body[field] !== undefined &&
+        roleChanged || workLocationChanged || ['status', 'employee_id'].some((field) => req.body[field] !== undefined &&
           String(req.body[field] || '').trim().toLowerCase() !== String(currentUserData[field] || '').trim().toLowerCase());
       if (securityMutation) {
         const targetAccess = await getEffectivePermissions(currentUserData);
@@ -494,6 +512,7 @@ const updateEmployee = async (req, res) => {
       // (role/status/employee_id) so demoted users lose old powers immediately.
       const privilegeChanged = isManager && (
         roleChanged ||
+        workLocationChanged ||
         String(status || '').trim().toLowerCase() !== String(currentUserData.status || '').trim().toLowerCase() ||
         String(employee_id || '').trim().toLowerCase() !== String(currentUserData.employee_id || '').trim().toLowerCase()
       );

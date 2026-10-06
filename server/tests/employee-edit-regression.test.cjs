@@ -94,16 +94,41 @@ test('profile and employee detail queries include blood group and edit contact f
 
 test('edit form submits only changed editable fields and preserves masked/private values', async () => {
   const { buildEmployeeUpdate, normalizeEmployeeForm } = await import('../../client/src/utils/employeeForm.js');
-  const initial = normalizeEmployeeForm({ id: 8, role: 'Staff', role_name: 'NOC Executive', blood_group: ' ab+ ', status: 'active', present_address: null });
+  const initial = normalizeEmployeeForm({ id: 8, role: 'Staff', role_name: 'NOC Executive', blood_group: ' ab+ ', status: 'active', present_address: null, work_location: 'Sonadanga Office' });
   assert.equal(initial.blood_group, 'AB+');
   assert.equal(initial.status, 'Active');
+  assert.equal(initial.work_location, 'Shonadanga Office');
   const privileges = { canEditProfile: true, canManageAccount: true, isOwnProfile: false };
   assert.deepEqual([...buildEmployeeUpdate(initial, initial, privileges)], []);
   const edited = { ...initial, blood_group: 'O-', emergency_phone: '01700000000', role_id: 999 };
   assert.deepEqual([...buildEmployeeUpdate(edited, initial, privileges)], [['emergency_phone', '01700000000'], ['blood_group', 'O-']]);
+  const branchChange = buildEmployeeUpdate({ ...initial, work_location: 'Boyra Office' }, initial, privileges);
+  assert.deepEqual([...branchChange], [['work_location', 'Boyra Office']]);
+  const nonManagerBranchChange = buildEmployeeUpdate({ ...initial, work_location: 'Boyra Office' }, initial, { ...privileges, canManageAccount: false });
+  assert.equal(nonManagerBranchChange.has('work_location'), false);
   const own = buildEmployeeUpdate({ ...initial, role: 'Admin', employee_id: 'new', status: 'Inactive' }, initial, { ...privileges, isOwnProfile: true });
   assert.deepEqual([...own], []);
   const hr = buildEmployeeUpdate({ ...edited, role: 'Admin', password: 'ignored' }, initial, { ...privileges, canManageAccount: false });
   assert.equal(hr.has('role'), false);
   assert.equal(hr.has('password'), false);
+});
+
+test('new employees must be assigned a recognized office', async () => {
+  const controller = load('controllers/employeeController.js', {
+    '../utilities/db': { query: async () => { throw new Error('Database must not be queried for invalid input'); } },
+    '../utilities/permissionRegistry': {
+      resolvePermission: (_, permission) => permission === 'users.manage',
+      isTruthyPermission: Boolean,
+      getEffectivePermissions: async () => ({ permissions: {} }),
+    },
+  });
+  for (const work_location of [undefined, 'Unknown Office']) {
+    const res = response();
+    await controller.addEmployee({
+      user: { id: 7 },
+      body: { full_name: 'Test Employee', phone: '01712345678', department: 'NOC', work_location },
+    }, res);
+    assert.equal(res.code, 400);
+    assert.equal(res.body.field, 'work_location');
+  }
 });
