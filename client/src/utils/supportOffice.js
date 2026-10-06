@@ -1,4 +1,4 @@
-import { BRANCHES } from '../constants/branches';
+import { BRANCHES } from '../constants/branches.js';
 
 const OFFICE_ALIASES = {
   'Corporate Office': ['Head Office', 'Head Office (Corporate Office)', 'Khulna Head Office'],

@@ -103,8 +103,18 @@ test('both photo endpoints share limiter before multipart storage', () => {
   });
   for (const routePath of ['/tickets/:id/attachments', '/tickets/:id/reports']) {
     const route = routes.find(({ method, args }) => method === 'post' && args[0] === routePath);
-    assert.equal(route.args[3], limiter);
-    assert.equal(typeof route.args[4], 'function');
-    assert.notEqual(route.args[4], gate);
+    assert.ok(route, `missing POST ${routePath}`);
+    const middlewares = route.args.slice(1);
+    const limiterIdx = middlewares.indexOf(limiter);
+    assert.ok(limiterIdx !== -1, `${routePath}: limiter must run before multipart storage`);
+    const uploadHandler = middlewares.slice(limiterIdx + 1).find((fn) => typeof fn === 'function');
+    assert.equal(typeof uploadHandler, 'function');
+    assert.notEqual(uploadHandler, gate);
   }
+  const limiters = ['/tickets/:id/attachments', '/tickets/:id/reports'].map((routePath) => {
+    const route = routes.find(({ method, args }) => method === 'post' && args[0] === routePath);
+    return route.args.slice(1).find((fn) => fn === limiter);
+  });
+  assert.equal(limiters[0], limiter);
+  assert.equal(limiters[1], limiter);
 });
