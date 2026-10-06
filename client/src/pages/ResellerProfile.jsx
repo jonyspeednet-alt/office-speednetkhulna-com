@@ -242,12 +242,6 @@ const ResellerProfile = () => {
 
   return (
     <div className="container-fluid py-3 reseller-page">
-      <nav aria-label="breadcrumb" className="mb-3">
-        <ol className="breadcrumb mb-0 small">
-          <li className="breadcrumb-item"><Link to="/reseller-list" className="text-decoration-none">Resellers</Link></li>
-          <li className="breadcrumb-item active" aria-current="page">{reseller.name || reseller.reseller_name}</li>
-        </ol>
-      </nav>
       {!isChannel && stats.pending_bill_warning && (
         <div className="alert alert-warning border-0 shadow-sm mb-3">
           <i className="fas fa-exclamation-triangle text-warning me-2" />

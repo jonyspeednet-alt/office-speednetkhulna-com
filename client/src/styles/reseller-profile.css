@@ -31,6 +31,13 @@
   color: var(--rp-muted);
 }
 
+.reseller-page .rp-stat-icon {
+  font-size: 1.25rem;
+  color: var(--rp-primary, #4318ff);
+  opacity: 0.85;
+  margin-bottom: 0.35rem;
+}
+
 .reseller-page .rp-stat-card .rp-stat-value {
   font-size: clamp(1.1rem, 3vw, 1.5rem);
   font-weight: 700;
