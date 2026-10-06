@@ -1,7 +1,10 @@
-import React, { useMemo, useState } from 'react';
-import { Link, useParams, useNavigate } from 'react-router-dom';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useParams, useNavigate, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { getSupportTickets } from '../services/supportService';
+import { getSupportDashboard, getSupportTickets } from '../services/supportService';
+import { BRANCHES } from '../constants/branches';
+import { getLoggedInSupportOffice } from '../utils/supportOffice';
+import SupportOfficeShortcuts from '../components/SupportOfficeShortcuts';
 import '../styles/SupportHistory.css';
 
 const FILTERS = {
@@ -34,17 +37,47 @@ const statusPill = (status) => {
 
 const dayStr = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const addDays = (base, n) => { const d = new Date(base); d.setDate(d.getDate() + n); return dayStr(d); };
+const SUPPORT_OFFICES = BRANCHES.map((b) => ({
+  ...b,
+  displayName: b.code === 'CO' ? 'Head Office (Corporate Office)' : b.name,
+}));
 
 const SupportHistory = () => {
   const { filter = 'all' } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const restoredLocationKey = useRef('');
+  const returnState = location.state?.restoreSupportHistoryState || {};
+  const assignedSupportOffice = getLoggedInSupportOffice();
+  const isHeadOfficeUser = assignedSupportOffice === 'Corporate Office';
+  const isBranchOfficeUser = Boolean(assignedSupportOffice && !isHeadOfficeUser);
   const cfg = FILTERS[filter] || FILTERS.all;
-  const [page, setPage] = useState(1);
-  const [q, setQ] = useState('');
+  const [page, setPage] = useState(() => returnState.page || 1);
+  const [q, setQ] = useState(() => returnState.q || '');
+  const [filtersOpen, setFiltersOpen] = useState(() => returnState.filtersOpen ?? false);
+  const [selectedCategory, setSelectedCategory] = useState(() => returnState.selectedCategory || '');
+  const [selectedZone, setSelectedZone] = useState(() => isBranchOfficeUser ? assignedSupportOffice : (returnState.selectedZone || ''));
+  const [selectedAssignee, setSelectedAssignee] = useState(() => returnState.selectedAssignee || '');
+  const [selectedCreator, setSelectedCreator] = useState(() => returnState.selectedCreator || '');
+  const [selectedStatus, setSelectedStatus] = useState(() => returnState.selectedStatus || '');
+  const [selectedPriority, setSelectedPriority] = useState(() => returnState.selectedPriority || '');
+  const [complaintNo, setComplaintNo] = useState(() => returnState.complaintNo || '');
+  const [fromDate, setFromDate] = useState(() => returnState.fromDate || '');
+  const [toDate, setToDate] = useState(() => returnState.toDate || '');
   // Solve-date filter (solved tab only): which day(s) the ticket was solved
-  const [solvedFrom, setSolvedFrom] = useState('');
-  const [solvedTo, setSolvedTo] = useState('');
+  const [solvedFrom, setSolvedFrom] = useState(() => returnState.solvedFrom || '');
+  const [solvedTo, setSolvedTo] = useState(() => returnState.solvedTo || '');
   const limit = 15;
+
+  const { data: dashboardData } = useQuery({
+    queryKey: ['supportHistoryDashboard'],
+    queryFn: getSupportDashboard,
+  });
+
+  const categories = dashboardData?.categories || [];
+  const technicians = dashboardData?.technicians || [];
+
+  const activeFilterCount = [selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, complaintNo, fromDate, toDate, solvedFrom, solvedTo].filter((v) => String(v || '').trim() !== '').length;
 
   const applyPreset = (preset) => {
     const today = dayStr(new Date());
@@ -57,9 +90,32 @@ const SupportHistory = () => {
   };
   const dateActive = solvedFrom || solvedTo;
 
+  const resetFilters = () => {
+    setSelectedCategory('');
+    setSelectedZone(isBranchOfficeUser ? assignedSupportOffice : '');
+    setSelectedAssignee('');
+    setSelectedCreator('');
+    setSelectedStatus('');
+    setSelectedPriority('');
+    setComplaintNo('');
+    setFromDate('');
+    setToDate('');
+    setSolvedFrom('');
+    setSolvedTo('');
+    setPage(1);
+  };
+
   const params = useMemo(() => {
-    // All view: solved-before-today leaves at midnight (Dhaka) — same rule as main page
-    const p = { status: cfg.status, page, limit, hideOldSolved: filter === 'all' ? true : undefined };
+    const effectiveStatus = selectedStatus || cfg.status;
+    const p = { status: effectiveStatus, page, limit, hideOldSolved: filter === 'all' ? true : undefined };
+    if (selectedCategory) p.category_id = selectedCategory;
+    if (selectedZone) p.office = selectedZone;
+    if (selectedAssignee) p.assignee = selectedAssignee;
+    if (selectedCreator) p.creator = selectedCreator;
+    if (selectedPriority) p.priority = selectedPriority;
+    if (complaintNo) p.complaintNo = complaintNo;
+    if (fromDate) p.fromDate = fromDate;
+    if (toDate) p.toDate = toDate;
     if (filter === 'solved') {
       if (solvedFrom) p.solvedFrom = solvedFrom;
       if (solvedTo) p.solvedTo = solvedTo;
@@ -73,13 +129,47 @@ const SupportHistory = () => {
       } catch { /* ignore */ }
     }
     return p;
-  }, [filter, cfg.status, page, solvedFrom, solvedTo]);
+  }, [filter, cfg.status, page, limit, selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, complaintNo, fromDate, toDate, solvedFrom, solvedTo]);
 
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: ['supportHistory', filter, page, solvedFrom, solvedTo],
+    queryKey: ['supportHistory', filter, page, selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, complaintNo, fromDate, toDate, solvedFrom, solvedTo],
     queryFn: () => getSupportTickets(params),
     keepPreviousData: true,
   });
+
+  useEffect(() => {
+    const scrollY = returnState.scrollY;
+    if (scrollY == null || restoredLocationKey.current === location.key || isLoading) return;
+    const frame = requestAnimationFrame(() => {
+      window.scrollTo(0, Number(scrollY) || 0);
+      restoredLocationKey.current = location.key;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [location.key, returnState.scrollY, isLoading, data]);
+
+  const openTicket = (ticketId) => {
+    navigate(`/support?ticket=${ticketId}&return=${encodeURIComponent(`/support/history/${filter}`)}`, {
+      state: {
+        supportHistoryReturnState: {
+          scrollY: window.scrollY,
+          page,
+          q,
+          filtersOpen,
+          selectedCategory,
+          selectedZone,
+          selectedAssignee,
+          selectedCreator,
+          selectedStatus,
+          selectedPriority,
+          complaintNo,
+          fromDate,
+          toDate,
+          solvedFrom,
+          solvedTo,
+        },
+      },
+    });
+  };
 
   const rows = Array.isArray(data?.rows) ? data.rows : (Array.isArray(data) ? data : []);
   const total = Number(data?.total ?? rows.length) || 0;
@@ -112,36 +202,149 @@ const SupportHistory = () => {
         </div>
       </div>
 
-      <div className="history-search">
-        <i className="fas fa-search" />
-        <input
-          type="text"
-          placeholder="Search this history by ticket, customer, phone..."
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          aria-label="Search history"
+      {isHeadOfficeUser && (
+        <SupportOfficeShortcuts
+          selectedOffice={selectedZone}
+          onSelect={(office) => { setSelectedZone(office); setPage(1); }}
         />
-        {q && <button type="button" onClick={() => setQ('')} aria-label="Clear search">×</button>}
+      )}
+
+      <div className="history-toolbar">
+        <div className="history-search">
+          <i className="fas fa-search" />
+          <input
+            type="text"
+            placeholder="Search this history by ticket, customer, phone..."
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            aria-label="Search history"
+          />
+          {q && <button type="button" onClick={() => setQ('')} aria-label="Clear search">×</button>}
+        </div>
+
+        <div className="history-filter-tools">
+          <button type="button" className="history-filter-toggle" onClick={() => setFiltersOpen((open) => !open)}>
+            <i className={`fas ${filtersOpen ? 'fa-chevron-up' : 'fa-sliders'}`} />
+            <span>Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}</span>
+          </button>
+          <button type="button" className="history-filter-reset" onClick={resetFilters}>
+            <i className="fas fa-rotate-left" />
+            <span>Reset Filters</span>
+          </button>
+        </div>
       </div>
 
-      {filter === 'solved' && (
-        <div className="history-dates">
-          <span className="history-dates-label"><i className="fas fa-calendar-alt" /> Solved date:</span>
-          <div className="history-presets">
-            <button type="button" className={!dateActive ? 'on' : ''} onClick={() => applyPreset('all')}>All</button>
-            <button type="button" className={solvedFrom && solvedFrom === solvedTo && solvedFrom === dayStr(new Date()) ? 'on' : ''} onClick={() => applyPreset('today')}>Today</button>
-            <button type="button" onClick={() => applyPreset('yesterday')}>Yesterday</button>
-            <button type="button" onClick={() => applyPreset('week')}>Last 7 days</button>
-            <button type="button" onClick={() => applyPreset('month')}>Last 30 days</button>
+      {filtersOpen && (
+        <div className="history-filter-grid">
+          <div className="history-filter-group">
+            <label className="history-filter-label" htmlFor="hist-category">
+              <i className="fas fa-layer-group text-primary me-1" /> Support Category
+            </label>
+            <select id="hist-category" className="history-filter-control" value={selectedCategory} onChange={(e) => { setSelectedCategory(e.target.value); setPage(1); }}>
+              <option value="">All Categories</option>
+              {categories.map((c) => <option key={c.id} value={c.id}>{c.name_bn || c.name}</option>)}
+            </select>
           </div>
-          <div className="history-range">
-            <input type="date" value={solvedFrom} max={solvedTo || undefined} onChange={(e) => { setSolvedFrom(e.target.value); setPage(1); }} aria-label="Solved from date" />
-            <span>to</span>
-            <input type="date" value={solvedTo} min={solvedFrom || undefined} onChange={(e) => { setSolvedTo(e.target.value); setPage(1); }} aria-label="Solved to date" />
-            {dateActive && <button type="button" className="history-clear" onClick={() => applyPreset('all')} aria-label="Clear date filter">×</button>}
+
+          <div className="history-filter-group">
+            <label className="history-filter-label" htmlFor="hist-office">
+              <i className="fas fa-building text-primary me-1" /> Office / Branch
+            </label>
+            <select id="hist-office" className="history-filter-control" value={selectedZone} onChange={(e) => { setSelectedZone(e.target.value); setPage(1); }} disabled={isBranchOfficeUser} title={isBranchOfficeUser ? 'Your view is limited to your assigned office.' : undefined}>
+              <option value="">All Offices</option>
+              {SUPPORT_OFFICES.map((b) => (
+                <option key={b.code} value={b.name}>{b.displayName}</option>
+              ))}
+            </select>
           </div>
-          {solvedFrom && solvedTo && solvedFrom > solvedTo && (
-            <small className="history-date-warn">From date must be on or before To date.</small>
+
+          <div className="history-filter-group">
+            <label className="history-filter-label" htmlFor="hist-assignee">
+              <i className="fas fa-user-check text-primary me-1" /> Solved By (Assign To)
+            </label>
+            <select id="hist-assignee" className="history-filter-control" value={selectedAssignee} onChange={(e) => { setSelectedAssignee(e.target.value); setPage(1); }}>
+              <option value="">All Assignees</option>
+              {technicians.map((t) => (
+                <option key={t.id} value={t.id}>{t.full_name || t.name}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="history-filter-group">
+            <label className="history-filter-label" htmlFor="hist-status">
+              <i className="fas fa-traffic-light text-primary me-1" /> Status
+            </label>
+            <select id="hist-status" className="history-filter-control" value={selectedStatus} onChange={(e) => { setSelectedStatus(e.target.value); setPage(1); }}>
+              <option value="">All Statuses</option>
+              <option value="new,waiting_customer,reopened">Pending (new / waiting_customer / reopened)</option>
+              <option value="assigned,in_progress,waiting_vendor,verification_pending">Processing (assigned / in_progress / waiting_vendor)</option>
+              <option value="closed,resolved">Solved (closed / resolved)</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+          </div>
+
+          <div className="history-filter-group">
+            <label className="history-filter-label" htmlFor="hist-priority">
+              <i className="fas fa-flag text-primary me-1" /> Priority
+            </label>
+            <select id="hist-priority" className="history-filter-control" value={selectedPriority} onChange={(e) => { setSelectedPriority(e.target.value); setPage(1); }}>
+              <option value="">All Priorities</option>
+              <option value="low">Low</option>
+              <option value="medium">Medium</option>
+              <option value="high">High</option>
+              <option value="critical">Critical</option>
+            </select>
+          </div>
+
+          <div className="history-filter-group">
+            <label className="history-filter-label" htmlFor="hist-complaint">
+              <i className="fas fa-hashtag text-primary me-1" /> Complaint Number
+            </label>
+            <input id="hist-complaint" type="text" className="history-filter-control history-filter-input" placeholder="e.g. 01700000000" value={complaintNo} onChange={(e) => { setComplaintNo(e.target.value); setPage(1); }} />
+          </div>
+
+          <div className="history-filter-group">
+            <label className="history-filter-label" htmlFor="hist-creator">
+              <i className="fas fa-user-edit text-primary me-1" /> Created By
+            </label>
+            <input id="hist-creator" className="history-filter-control history-filter-input" placeholder="Creator name/ID" value={selectedCreator} onChange={(e) => { setSelectedCreator(e.target.value); setPage(1); }} />
+          </div>
+
+          <div className="history-filter-group">
+            <label className="history-filter-label" htmlFor="hist-from">
+              <i className="fas fa-calendar-alt text-primary me-1" /> Complaint Date Range
+            </label>
+            <div className="history-range-inline">
+              <input id="hist-from" type="date" className="history-filter-control history-date-input" value={fromDate} max={toDate || undefined} onChange={(e) => { setFromDate(e.target.value); setPage(1); }} />
+              <span>to</span>
+              <input id="hist-to" type="date" className="history-filter-control history-date-input" value={toDate} min={fromDate || undefined} onChange={(e) => { setToDate(e.target.value); setPage(1); }} />
+            </div>
+            {fromDate && toDate && fromDate > toDate && (
+              <small className="history-date-warn">From date must be on or before To date.</small>
+            )}
+          </div>
+
+          {filter === 'solved' && (
+            <div className="history-filter-group history-solved-dates-group">
+              <label className="history-filter-label" htmlFor="hist-solved-from">
+                <i className="fas fa-calendar-check text-primary me-1" /> Solved Date
+              </label>
+              <div className="history-date-presets">
+                <button type="button" className={!dateActive ? 'on' : ''} onClick={() => applyPreset('all')}>All</button>
+                <button type="button" className={solvedFrom && solvedFrom === solvedTo && solvedFrom === dayStr(new Date()) ? 'on' : ''} onClick={() => applyPreset('today')}>Today</button>
+                <button type="button" onClick={() => applyPreset('yesterday')}>Yesterday</button>
+                <button type="button" onClick={() => applyPreset('week')}>7d</button>
+                <button type="button" onClick={() => applyPreset('month')}>30d</button>
+              </div>
+              <div className="history-range-inline">
+                <input id="hist-solved-from" type="date" className="history-filter-control history-date-input" value={solvedFrom} max={solvedTo || undefined} onChange={(e) => { setSolvedFrom(e.target.value); setPage(1); }} />
+                <span>to</span>
+                <input id="hist-solved-to" type="date" className="history-filter-control history-date-input" value={solvedTo} min={solvedFrom || undefined} onChange={(e) => { setSolvedTo(e.target.value); setPage(1); }} />
+              </div>
+              {solvedFrom && solvedTo && solvedFrom > solvedTo && (
+                <small className="history-date-warn">From date must be on or before To date.</small>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -160,7 +363,7 @@ const SupportHistory = () => {
             const pill = statusPill(t.status);
             const end = t.closed_at || t.resolved_at;
             return (
-              <article key={t.id} className="history-card" onClick={() => navigate(`/support?ticket=${t.id}&return=${encodeURIComponent(`/support/history/${filter}`)}`)} style={{ cursor: 'pointer' }} title="Click to view ticket details">
+              <article key={t.id} className="history-card" onClick={() => openTicket(t.id)} style={{ cursor: 'pointer' }} title="Click to view ticket details">
                 <div className="history-card-head">
                   <span className="history-ticket">{t.ticket_no || `#${t.id}`}</span>
                   {t.complaint_no && <span className="history-complaint">Complaint: {t.complaint_no}</span>}

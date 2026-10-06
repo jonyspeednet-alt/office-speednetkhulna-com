@@ -8,6 +8,7 @@ import ImageWithFallback from './ImageWithFallback';
 import Swal from 'sweetalert2';
 import moment from 'moment';
 import { normalizeEmployeeForm, buildEmployeeUpdate } from '../utils/employeeForm';
+import { BRANCHES } from '../constants/branches';
 import '../styles/EditEmployee.css';
 
 const resolveUploadUrl = (pic) => {
@@ -419,13 +420,10 @@ const EditEmployee = () => {
                                         <div className="col-md-6">
                                             <label className="form-label-premium">Work Location</label>
                                             <div className="input-group-premium">
-                                                <select name="work_location" className="form-control-premium" value={formData.work_location || ''} onChange={handleInputChange} disabled={!isPowerUser}>
-                                                    {formData.work_location && <option value={formData.work_location}>{formData.work_location}</option>}
+                                                <select name="work_location" className="form-control-premium" value={formData.work_location || ''} onChange={handleInputChange} disabled={!canManageAccount} required>
                                                     <option value="">Select</option>
-                                                    <option value="Khulna Head Office">Khulna Head Office</option>
-                                                    <option value="Sonadanga Office">Sonadanga Office</option>
-                                                    <option value="Gollamari Office">Gollamari Office</option>
-                                                    <option value="Boyra Office">Boyra Office</option>
+                                                    {formData.work_location && !BRANCHES.some(({ name }) => name === formData.work_location) && <option value={formData.work_location}>{formData.work_location}</option>}
+                                                    {BRANCHES.map(({ name }) => <option key={name} value={name}>{name}</option>)}
                                                 </select>
                                                 <i className="fas fa-location-dot input-icon-premium"></i>
                                             </div>

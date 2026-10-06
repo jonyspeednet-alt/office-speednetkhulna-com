@@ -65,6 +65,14 @@
   flex-shrink: 0;
 }
 
+.history-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
 .history-search {
   display: flex;
   align-items: center;
@@ -73,7 +81,7 @@
   border: 1px solid #e2e8f0;
   border-radius: 12px;
   padding: 10px 14px;
-  margin-bottom: 16px;
+  flex: 1;
   color: #94a3b8;
 }
 .history-search input {
@@ -94,6 +102,107 @@
   color: #64748b;
   font-size: 14px;
   line-height: 1;
+}
+
+.history-filter-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.history-filter-toggle,
+.history-filter-reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid #bfdbfe;
+  background: #fff;
+  color: #1d4ed8;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.history-filter-toggle:hover,
+.history-filter-reset:hover { background: #eff6ff; }
+.history-filter-reset { border-color: #cbd5e1; color: #334155; }
+
+.history-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 14px;
+  margin-bottom: 16px;
+}
+.history-filter-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.history-filter-label {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: #2563eb;
+}
+.history-filter-control,
+.history-filter-input {
+  width: 100%;
+  border: 1px solid #cbd5e1;
+  outline: none;
+  border-radius: 10px;
+  background: #fff;
+  font-size: 13px;
+  color: #0f172a;
+  padding: 8px 10px;
+  min-height: 38px;
+}
+.history-filter-control:focus,
+.history-filter-input:focus {
+  border-color: #60a5fa;
+  box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.12);
+}
+.history-filter-input { min-height: 38px; }
+
+.history-solved-dates-group {
+  grid-column: span 2;
+}
+.history-date-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+.history-date-presets button {
+  border: 1px solid #dbeafe;
+  background: #f8fafc;
+  color: #475569;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.history-date-presets button.on {
+  background: #2563eb;
+  color: #fff;
+  border-color: #2563eb;
+}
+.history-range-inline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.history-range-inline span {
+  color: #94a3b8;
+  font-size: 12px;
+}
+.history-date-input {
+  flex: 1;
 }
 
 /* Solve-date filter bar (solved history) */

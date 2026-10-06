@@ -3,6 +3,7 @@ const { success, fail, notFound, serverError } = require('../utilities/apiRespon
 const { isFieldTechnician, blockFieldTechnician } = require('../middleware/technicianScope');
 const { syncConfiguredDevices } = require('../services/mikrotikSupportService');
 const { normalizeOfficeName, ALLOWED_OFFICE_NAMES } = require('../constants/branches');
+const { resolveSupportOffice, appendSupportOfficeScope } = require('../middleware/supportOfficeScope');
 
 const allowedStatuses = new Set(['new','assigned','in_progress','waiting_customer','waiting_vendor','resolved','verification_pending','closed','reopened','cancelled']);
 const ALLOWED_CONNECTION_TYPES = ['Fiber', 'CAT', 'Conseal', 'Wireless', 'Cat6', 'Other'];
@@ -146,6 +147,7 @@ const listTickets = async (req, res) => {
 
     const params = [];
     const where = [];
+    appendSupportOfficeScope(where, params, req.supportOfficeScope || resolveSupportOffice(req.user));
 
     if (status) {
       const statuses = String(status).split(',').map(s=>s.trim()).filter(s=>allowedStatuses.has(s));
@@ -315,27 +317,26 @@ const getDashboard = async (req, res) => {
     const officeRaw = String(req.query.office || req.query.zone || '').trim();
     const office = officeRaw ? normalizeOfficeName(officeRaw) : '';
     const params = [];
-    let whereClause = '';
+    const where = [];
     if (office && office !== 'All') {
       params.push(office);
-      whereClause = `WHERE office_name = $1`;
+      where.push(`(t.office_name = $1 OR t.zone = $1)`);
     }
 
-    // dashboard filter must consider legacy zone column as well; technician list is role-based (role/role_id = Technician)
-    const dashboardWhere = whereClause ? whereClause.replace('WHERE office_name = $1', `WHERE (office_name = $1 OR zone = $1)`) : '';
+    appendSupportOfficeScope(where, params, req.supportOfficeScope || resolveSupportOffice(req.user));
+
     // Field technicians see their own slice only: global counts would
     // otherwise mislead (list endpoints force assigned_to=self for them).
-    let scopedWhere = dashboardWhere;
     if (isFieldTechnician(req.user) && req.user?.id) {
       params.push(Number(req.user.id));
-      const ownClause = `assigned_to = $${params.length}`;
-      scopedWhere = scopedWhere ? `${scopedWhere} AND ${ownClause}` : `WHERE ${ownClause}`;
+      where.push(`t.assigned_to = $${params.length}`);
     }
+    const scopedWhere = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const [counts, overdueRes, responseTimeRes, oldSolvedRes, categories, technicians] = await Promise.all([
-      pool.query(`SELECT status, COUNT(*)::int AS count FROM support_tickets ${scopedWhere} GROUP BY status`, params),
-      pool.query(`SELECT COUNT(*)::int AS overdue FROM support_tickets ${scopedWhere ? scopedWhere + ' AND' : 'WHERE'} due_at < NOW() AND status NOT IN ('closed','resolved','cancelled')`, params),
-      pool.query(`SELECT COALESCE(ROUND(AVG(EXTRACT(EPOCH FROM (first_response_at - created_at))))::int, 0) AS seconds FROM support_tickets ${scopedWhere ? scopedWhere + ' AND' : 'WHERE'} first_response_at IS NOT NULL`, params),
-      pool.query(`SELECT COUNT(*)::int AS old_solved FROM support_tickets ${scopedWhere ? scopedWhere + ' AND' : 'WHERE'} status IN ('closed','resolved') AND COALESCE(DATE(closed_at AT TIME ZONE 'Asia/Dhaka'), DATE(resolved_at AT TIME ZONE 'Asia/Dhaka')) IS NOT NULL AND COALESCE(DATE(closed_at AT TIME ZONE 'Asia/Dhaka'), DATE(resolved_at AT TIME ZONE 'Asia/Dhaka')) < DATE((NOW() AT TIME ZONE 'Asia/Dhaka'))`, params),
+      pool.query(`SELECT t.status, COUNT(*)::int AS count FROM support_tickets t ${scopedWhere} GROUP BY t.status`, params),
+      pool.query(`SELECT COUNT(*)::int AS overdue FROM support_tickets t ${scopedWhere ? scopedWhere + ' AND' : 'WHERE'} t.due_at < NOW() AND t.status NOT IN ('closed','resolved','cancelled')`, params),
+      pool.query(`SELECT COALESCE(ROUND(AVG(EXTRACT(EPOCH FROM (t.first_response_at - t.created_at))))::int, 0) AS seconds FROM support_tickets t ${scopedWhere ? scopedWhere + ' AND' : 'WHERE'} t.first_response_at IS NOT NULL`, params),
+      pool.query(`SELECT COUNT(*)::int AS old_solved FROM support_tickets t ${scopedWhere ? scopedWhere + ' AND' : 'WHERE'} t.status IN ('closed','resolved') AND COALESCE(DATE(t.closed_at AT TIME ZONE 'Asia/Dhaka'), DATE(t.resolved_at AT TIME ZONE 'Asia/Dhaka')) IS NOT NULL AND COALESCE(DATE(t.closed_at AT TIME ZONE 'Asia/Dhaka'), DATE(t.resolved_at AT TIME ZONE 'Asia/Dhaka')) < DATE((NOW() AT TIME ZONE 'Asia/Dhaka'))`, params),
       pool.query(`SELECT id, name, name_bn, default_priority FROM support_categories WHERE is_active=TRUE ORDER BY sort_order, name`),
       pool.query(`SELECT u.id, u.full_name, u.phone, u.profile_pic FROM users u LEFT JOIN roles r ON u.role_id = r.id WHERE LOWER(u.status)='active' AND (LOWER(TRIM(u.role))='technician' OR LOWER(r.name)='technician') ORDER BY u.full_name`)
     ]);
@@ -360,29 +361,38 @@ const getMySummary = async (req, res) => {
   try {
     const uid = Number(req.user?.id);
     if (!uid) return fail(res, 'Unauthorized', 401);
+    const officeScope = req.supportOfficeScope || resolveSupportOffice(req.user);
+    if (!officeScope) return fail(res, 'Your work location is not configured for support ticket access.', 403);
+    const officeParams = [uid];
+    const officeWhere = [`t.assigned_to = $1`];
+    appendSupportOfficeScope(officeWhere, officeParams, officeScope);
+    const scopedWhere = officeWhere.join(' AND ');
+    const reportParams = [...officeParams];
+    const reportWhere = [`t.assigned_to = $1`, `r.status='submitted'`];
+    appendSupportOfficeScope(reportWhere, reportParams, officeScope);
     const [countsRes, recentRes, overdueRes, pendingReportsRes] = await Promise.all([
       pool.query(
-        `SELECT status, COUNT(*)::int AS count FROM support_tickets WHERE assigned_to=$1 GROUP BY status`,
-        [uid]
+        `SELECT t.status, COUNT(*)::int AS count FROM support_tickets t WHERE ${scopedWhere} GROUP BY t.status`,
+        officeParams
       ),
       pool.query(
         `SELECT t.id, t.ticket_no, t.subject, t.status, t.priority, t.created_at,
                 COALESCE(c.pppoe_username, t.customer_snapshot->>'pppoe_username') AS customer
          FROM support_tickets t LEFT JOIN network_customers c ON c.id=t.customer_id
-         WHERE t.assigned_to=$1 AND t.status NOT IN ('closed','resolved','cancelled')
+         WHERE ${scopedWhere} AND t.status NOT IN ('closed','resolved','cancelled')
          ORDER BY t.created_at DESC LIMIT 5`,
-        [uid]
+        officeParams
       ),
       pool.query(
         `SELECT COUNT(*)::int AS overdue FROM support_tickets
-         WHERE assigned_to=$1 AND due_at < NOW() AND status NOT IN ('closed','resolved','cancelled')`,
-        [uid]
+         t WHERE ${scopedWhere} AND t.due_at < NOW() AND t.status NOT IN ('closed','resolved','cancelled')`,
+        officeParams
       ),
       pool.query(
         `SELECT COUNT(*)::int AS pending FROM ticket_work_reports r
          JOIN support_tickets t ON t.id=r.ticket_id
-         WHERE t.assigned_to=$1 AND r.status='submitted'`,
-        [uid]
+         WHERE ${reportWhere.join(' AND ')}`,
+        reportParams
       ),
     ]);
     const byStatus = Object.fromEntries(countsRes.rows.map((r) => [r.status, r.count]));
@@ -405,6 +415,8 @@ const createTicket = async (req, res) => {
     const ALLOWED_SOURCES = new Set(['phone','email','walk_in','facebook','other']);
     const ALLOWED_PRIORITIES = new Set(['critical','high','medium','low']);
     let { customer_id, category_id, subject, description, source = 'phone', priority = 'medium', office_name = 'Corporate Office', connection_type = 'Fiber', connection_subtype = null, send_sms = false, send_whatsapp = false, complaint_no = null, zone = null, technician_ids = [], is_on_call = false, resolution_type = null } = req.body || {};
+    const officeScope = req.supportOfficeScope || resolveSupportOffice(req.user);
+    if (!officeScope) return fail(res, 'Your work location is not configured for support ticket access.', 403);
     source = String(source).trim().toLowerCase();
     priority = String(priority).trim().toLowerCase();
     connection_type = String(connection_type).trim();
@@ -424,6 +436,13 @@ const createTicket = async (req, res) => {
     const normalizedOffice = normalizeOfficeName(officeRaw.trim());
     if (!ALLOWED_OFFICE_NAMES.has(normalizedOffice)) {
       return fail(res, 'Invalid Office / Branch.', 400);
+    }
+    if (!officeScope.isHeadOffice) {
+      const requestedOffice = req.body?.office_name;
+      if (requestedOffice && normalizeOfficeName(requestedOffice) !== officeScope.office) {
+        return fail(res, 'You can only create tickets for your assigned office.', 403);
+      }
+      office_name = officeScope.office;
     }
     // CONTRACT: frontend does not send `subject` — optional, auto-generated if missing/blank.
     const rawSubject = subject !== undefined && subject !== null ? String(subject).trim() : '';
@@ -471,7 +490,7 @@ const createTicket = async (req, res) => {
     const created = await client.query(`INSERT INTO support_tickets 
       (id, ticket_no, customer_id, customer_snapshot, category_id, subject, description, source, priority, office_name, connection_type, connection_subtype, complaint_no, zone, created_by, updated_by, due_at, assigned_to, additional_technician_ids, is_on_call, resolution_type)
       VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15, NOW() + ($16::int * INTERVAL '1 hour'),$17,$18::jsonb,$19::boolean,$20::varchar(30)) RETURNING *`,
-      [ticketId, ticketNo, customerIdNum, JSON.stringify(customer.rows[0]), cleanCategoryId, finalSubject, String(description || '').trim() || null, source, priority, normalizedOffice, connection_type, cleanSubtype, cleanComplaintNo, String(zone || normalizedOffice).trim() || null, req.user?.id || null, slaHours, technicianIds[0] || null, JSON.stringify(technicianIds.slice(1)), finalIsOnCall, finalResolutionType]);
+      [ticketId, ticketNo, customerIdNum, JSON.stringify(customer.rows[0]), cleanCategoryId, finalSubject, String(description || '').trim() || null, source, priority, officeScope.isHeadOffice ? normalizedOffice : officeScope.office, connection_type, cleanSubtype, cleanComplaintNo, officeScope.isHeadOffice ? (String(zone || normalizedOffice).trim() || null) : officeScope.office, req.user?.id || null, slaHours, technicianIds[0] || null, JSON.stringify(technicianIds.slice(1)), finalIsOnCall, finalResolutionType]);
     
     await client.query(`INSERT INTO support_ticket_events (ticket_id,event_type,message,new_status,created_by) VALUES ($1,'created',$2,'new',$3)`, [created.rows[0].id, 'Ticket created', req.user?.id || null]);
     if (technicianIds.length) await client.query(`INSERT INTO support_ticket_events (ticket_id,event_type,message,created_by) VALUES ($1,'assigned',$2,$3)`, [created.rows[0].id, `Assigned team: ${(await client.query('SELECT full_name FROM users WHERE id = ANY($1::int[]) ORDER BY array_position($1::int[], id)', [technicianIds])).rows.map(x => x.full_name).join(', ')}`, req.user?.id || null]);
@@ -527,11 +546,14 @@ const createTicket = async (req, res) => {
     // Non-blocking: other open tickets for the same customer (context for the UI)
     let openTickets = [];
     try {
+      const openParams = [customerIdNum];
+      const openWhere = ['t.customer_id=$1', `t.status NOT IN ('closed','resolved','cancelled')`];
+      appendSupportOfficeScope(openWhere, openParams, officeScope);
       const ot = await pool.query(
-        `SELECT id, ticket_no, status, created_at FROM support_tickets
-         WHERE customer_id=$1 AND status NOT IN ('closed','resolved','cancelled')
-         ORDER BY created_at DESC LIMIT 5`,
-        [customerIdNum]
+        `SELECT t.id, t.ticket_no, t.status, t.created_at FROM support_tickets t
+         WHERE ${openWhere.join(' AND ')}
+         ORDER BY t.created_at DESC LIMIT 5`,
+        openParams
       );
       openTickets = ot.rows;
     } catch (e) { console.error('[createTicket] open_tickets lookup failed:', e.message); }
@@ -694,6 +716,12 @@ const updateTicket = async (req, res) => {
   const client = await pool.connect();
   try {
     let { status, assigned_to, additional_technician_ids, note, resolution_note, priority, category_id, description, send_sms, send_whatsapp, subject, complaint_no, is_on_call, resolution_type } = req.body || {};
+    const officeScope = req.supportOfficeScope || resolveSupportOffice(req.user);
+    if (!officeScope) return fail(res, 'Your work location is not configured for support ticket access.', 403);
+    if (!officeScope.isHeadOffice && req.body?.office_name &&
+        normalizeOfficeName(req.body.office_name) !== officeScope.office) {
+      return fail(res, 'You can only keep tickets within your assigned office.', 403);
+    }
     if (status && !allowedStatuses.has(status)) return fail(res, 'Invalid ticket status');
     if (priority && !['critical','high','medium','low'].includes(priority)) return fail(res, 'Invalid priority');
     if (subject !== undefined && subject !== null && String(subject).trim().length > 200) return fail(res, 'Subject must be <= 200 chars.', 400);
@@ -1427,24 +1455,35 @@ const listCustomerComments = async (req, res) => {
   try {
     const customerId = parseInt(req.params.customerId, 10);
     if (isNaN(customerId)) return fail(res, 'Invalid customer ID');
+    const officeScope = req.supportOfficeScope || resolveSupportOffice(req.user);
+    if (!officeScope) return fail(res, 'Your work location is not configured for support ticket access.', 403);
     // Field technicians may only read customers they are assigned to —
     // otherwise any viewer could pull arbitrary customers' full history.
     if (isFieldTechnician(req.user)) {
+      const ownParams = [customerId, req.user.id];
+      const ownWhere = ['customer_id=$1', 'assigned_to=$2'];
+      appendSupportOfficeScope(ownWhere, ownParams, officeScope);
       const own = await pool.query(
-        'SELECT 1 FROM support_tickets WHERE customer_id=$1 AND assigned_to=$2 LIMIT 1',
-        [customerId, req.user.id]
+        `SELECT 1 FROM support_tickets t WHERE ${ownWhere.join(' AND ')} LIMIT 1`,
+        ownParams
       );
       if (!own.rowCount) return fail(res, 'Access denied: customer is not assigned to you', 403);
     }
+    const commentParams = [customerId];
+    const commentWhere = ['c.customer_id=$1'];
+    appendSupportOfficeScope(commentWhere, commentParams, officeScope, 't');
     const rows = await pool.query(
       `SELECT c.*, t.ticket_no, t.status, t.subject, u.full_name AS created_by_name
        FROM support_ticket_comments c
        LEFT JOIN support_tickets t ON t.id=c.ticket_id
        LEFT JOIN users u ON u.id=c.created_by
-       WHERE c.customer_id=$1 ORDER BY c.created_at DESC LIMIT 100`,
-      [customerId]
+       WHERE ${commentWhere.join(' AND ')} ORDER BY c.created_at DESC LIMIT 100`,
+      commentParams
     );
     // also include ticket-level history for the customer
+    const ticketParams = [customerId];
+    const ticketWhere = ['t.customer_id=$1'];
+    appendSupportOfficeScope(ticketWhere, ticketParams, officeScope);
     const tickets = await pool.query(
       `SELECT t.id, t.ticket_no, t.status, t.subject, t.description, t.resolution_note,
               t.priority, t.office_name, t.created_at, t.resolved_at, t.closed_at,
@@ -1455,15 +1494,18 @@ const listCustomerComments = async (req, res) => {
        LEFT JOIN users creator ON creator.id=t.created_by
        LEFT JOIN users technician ON technician.id=t.assigned_to
        LEFT JOIN support_categories category ON category.id=t.category_id
-       WHERE t.customer_id=$1 ORDER BY t.created_at ASC, t.id ASC LIMIT 20`,
-      [customerId]
+       WHERE ${ticketWhere.join(' AND ')} ORDER BY t.created_at ASC, t.id ASC LIMIT 20`,
+      ticketParams
     );
+    const eventParams = [customerId];
+    const eventWhere = ['st.customer_id=$1'];
+    appendSupportOfficeScope(eventWhere, eventParams, officeScope, 'st');
     const events = await pool.query(
       `SELECT e.*, t.ticket_no, u.full_name AS created_by_name FROM support_ticket_events e
        LEFT JOIN support_tickets t ON t.id=e.ticket_id
        LEFT JOIN users u ON u.id=e.created_by
-       WHERE e.ticket_id IN (SELECT id FROM support_tickets WHERE customer_id=$1) ORDER BY e.created_at ASC LIMIT 100`,
-      [customerId]
+       WHERE e.ticket_id IN (SELECT st.id FROM support_tickets st WHERE ${eventWhere.join(' AND ')}) ORDER BY e.created_at ASC LIMIT 100`,
+      eventParams
     );
     return success(res, { comments: rows.rows, tickets: tickets.rows, events: events.rows });
   } catch (error) { return serverError(res, error); }

@@ -9,6 +9,7 @@ import { getEmployees, getDepartments, getNextEmployeeId, addEmployee, toggleEmp
 import { getRoles } from '../services/roleService';
 import { getSidebarMenus } from '../services/sidebarService';
 import apiClient from '../config/axiosConfig';
+import { BRANCHES, normalizeOfficeName } from '../constants/branches';
 import { t } from '../i18n';
 import '../styles/AdminDashboard.css';
 import '../styles/Employees.css';
@@ -835,6 +836,7 @@ const Employees = () => {
                       <div className="emp-office">
                         <strong>{user.department || t('employees.general')}</strong>
                         <span>{user.role || t('employees.staff')}</span>
+                        <span><i className="fas fa-location-dot me-1"></i>{normalizeOfficeName(user.work_location) || t('employees.na')}</span>
                       </div>
                     </td>
                     <td>
@@ -1034,13 +1036,10 @@ const Employees = () => {
                 {errors.reporting_manager && <div className="invalid-feedback">{errors.reporting_manager}</div>}
               </div>
               <div className="col-md-6">
-                <label className="emp-form-label">{t('employees.workLocation')}</label>
-                <select name="work_location" className="emp-form-input" value={formData.work_location || ''} onChange={handleInputChange}>
+                <label className="emp-form-label required">{t('employees.workLocation')}</label>
+                <select name="work_location" className="emp-form-input" value={formData.work_location || ''} onChange={handleInputChange} required>
                   <option value="">{t('employees.select')}</option>
-                  <option value="Khulna Head Office">Khulna Head Office</option>
-                  <option value="Sonadanga Office">Sonadanga Office</option>
-                  <option value="Gollamari Office">Gollamari Office</option>
-                  <option value="Boyra Office">Boyra Office</option>
+                  {BRANCHES.map(({ name }) => <option key={name} value={name}>{name}</option>)}
                 </select>
               </div>
               <div className="col-md-6">
