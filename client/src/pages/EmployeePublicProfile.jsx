@@ -32,8 +32,8 @@ const EmployeePublicProfile = () => {
       <div style={styles.page}>
         <div style={styles.card}>
           <div style={{ textAlign: 'center', padding: '60px 20px', color: '#64748b' }}>
-            <div className="spinner-border text-primary" role="status" style={{ width: 40, height: 40 }}></div>
-            <p style={{ marginTop: 16, fontSize: 14 }}>Loading employee profile...</p>
+            <div className="spinner-border text-primary" role="status" style={{ width: 44, height: 44, borderWidth: '3px' }}></div>
+            <p style={{ marginTop: 18, fontSize: 15, fontWeight: 600 }}>Verifying employee identity...</p>
           </div>
         </div>
       </div>
@@ -44,11 +44,11 @@ const EmployeePublicProfile = () => {
     return (
       <div style={styles.page}>
         <div style={styles.card}>
-          <div style={{ textAlign: 'center', padding: '60px 20px' }}>
+          <div style={{ textAlign: 'center', padding: '50px 24px' }}>
             <div style={{ fontSize: 56, marginBottom: 16 }}>🔍</div>
-            <h2 style={{ color: '#1e293b', marginBottom: 8 }}>Employee Not Found</h2>
-            <p style={{ color: '#64748b', fontSize: 14 }}>
-              No employee found with ID: <strong>{employee_id}</strong>
+            <h2 style={{ color: '#0f172a', marginBottom: 8, fontWeight: 800, fontSize: '1.5rem' }}>Employee Not Found</h2>
+            <p style={{ color: '#64748b', fontSize: 14, lineHeight: 1.5 }}>
+              No active employee record found with ID: <br /><strong style={{ color: '#1e293b' }}>{employee_id}</strong>
             </p>
           </div>
         </div>
@@ -60,10 +60,10 @@ const EmployeePublicProfile = () => {
     return (
       <div style={styles.page}>
         <div style={styles.card}>
-          <div style={{ textAlign: 'center', padding: '60px 20px' }}>
+          <div style={{ textAlign: 'center', padding: '50px 24px' }}>
             <div style={{ fontSize: 56, marginBottom: 16 }}>⚠️</div>
-            <h2 style={{ color: '#1e293b', marginBottom: 8 }}>Something went wrong</h2>
-            <p style={{ color: '#64748b', fontSize: 14 }}>Please try again later.</p>
+            <h2 style={{ color: '#0f172a', marginBottom: 8, fontWeight: 800, fontSize: '1.5rem' }}>Verification Error</h2>
+            <p style={{ color: '#64748b', fontSize: 14 }}>Unable to connect to verification server. Please try again later.</p>
           </div>
         </div>
       </div>
@@ -72,73 +72,80 @@ const EmployeePublicProfile = () => {
 
   return (
     <div style={styles.page}>
-      {/* Main Card */}
+      {/* Main Verification Card */}
       <div style={styles.card}>
-        {/* Header */}
+        {/* Header Banner */}
         <div style={styles.header}>
           <div style={styles.headerLogo}>
-            <i className="fas fa-network-wired" style={{ fontSize: 22, marginRight: 8 }}></i>
+            <i className="fas fa-network-wired" style={{ fontSize: 20, marginRight: 8 }}></i>
             Speednet Khulna
           </div>
-          <div style={styles.headerSub}>Employee Verification Portal</div>
+          <div style={styles.headerSub}>Official Staff Verification Portal</div>
         </div>
 
-        {/* Body */}
+        {/* Body Content */}
         <div style={styles.body}>
-          {/* Status Banner */}
+          {/* Status Badge Banner */}
           <div style={{
             ...styles.statusBanner,
-            background: isActive ? '#d1fae5' : '#fee2e2',
-            borderColor: isActive ? '#6ee7b7' : '#fca5a5',
+            background: isActive ? '#ecfdf5' : '#fef2f2',
+            borderColor: isActive ? '#a7f3d0' : '#fecaca',
           }}>
             <span style={{
-              width: 8, height: 8, borderRadius: '50%',
+              width: 9, height: 9, borderRadius: '50%',
               background: isActive ? '#10b981' : '#ef4444',
               display: 'inline-block', marginRight: 8,
+              boxShadow: isActive ? '0 0 8px rgba(16, 185, 129, 0.6)' : 'none',
             }}></span>
             <span style={{
-              fontWeight: 700, fontSize: 13,
-              color: isActive ? '#065f46' : '#991b1b',
+              fontWeight: 700, fontSize: 13.5,
+              color: isActive ? '#047857' : '#b91c1c',
             }}>
-              {isActive ? '✓ Verified Active Employee' : '✗ Inactive Employee'}
+              {isActive ? '✓ Verified Active Staff Member' : '✗ Inactive / Suspended Status'}
             </span>
           </div>
 
-          {/* Photo */}
+          {/* Avatar / Photo */}
           <div style={styles.photoWrap}>
-            {photoSrc
-              ? <img src={photoSrc} alt={employee.full_name} style={styles.photo} loading="lazy" onError={(e) => { e.target.style.display = 'none'; e.target.nextSibling.style.display = 'flex'; }} />
-              : null}
+            {photoSrc ? (
+              <img
+                src={photoSrc}
+                alt={employee.full_name}
+                style={styles.photo}
+                loading="lazy"
+                onError={(e) => { e.target.style.display = 'none'; e.target.nextSibling.style.display = 'flex'; }}
+              />
+            ) : null}
             <div style={{ ...styles.photoInitial, display: photoSrc ? 'none' : 'flex' }}>
               {initial}
             </div>
           </div>
 
-          {/* Name */}
+          {/* Name & Role */}
           <h1 style={styles.name}>{employee.full_name}</h1>
-          <div style={styles.designation}>{employee.designation || 'Staff'}</div>
-          <div style={styles.department}>{employee.department || '—'}</div>
+          <div style={styles.designation}>{employee.designation || 'Staff Member'}</div>
+          <div style={styles.department}>{employee.department || 'General Operations'}</div>
 
-          {/* Employee ID */}
+          {/* Employee ID Badge */}
           <div style={styles.idBadge}>
-            <i className="fas fa-id-badge" style={{ marginRight: 6, fontSize: 12 }}></i>
-            {employee.employee_id}
+            <i className="fas fa-id-badge" style={{ marginRight: 6, fontSize: 13 }}></i>
+            ID: {employee.employee_id}
           </div>
 
-          {/* Info Grid */}
+          {/* Info Details Grid */}
           <div style={styles.infoGrid}>
             <div style={styles.infoItem}>
-              <div style={styles.infoLabel}>Father / Husband</div>
+              <div style={styles.infoLabel}>Father / Guardian</div>
               <div style={styles.infoValue}>{employee.father_name || '—'}</div>
             </div>
             <div style={styles.infoDivider}></div>
             <div style={styles.infoItem}>
               <div style={styles.infoLabel}>Blood Group</div>
-              <div style={styles.infoValue}>{employee.blood_group || '—'}</div>
+              <div style={{ ...styles.infoValue, color: '#ef4444' }}>{employee.blood_group || '—'}</div>
             </div>
             <div style={styles.infoDivider}></div>
             <div style={styles.infoItem}>
-              <div style={styles.infoLabel}>Joined</div>
+              <div style={styles.infoLabel}>Joining Date</div>
               <div style={styles.infoValue}>
                 {employee.joining_date
                   ? new Date(employee.joining_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
@@ -147,12 +154,12 @@ const EmployeePublicProfile = () => {
             </div>
           </div>
 
-          {/* QR Code — hidden for inactive employees (banner stays) */}
+          {/* QR Code Section */}
           {isActive && (
             <div style={styles.qrSection}>
-              <div style={styles.qrLabel}>Scan to verify again</div>
+              <div style={styles.qrLabel}>Scan QR code to verify authenticity</div>
               <div style={styles.qrBox}>
-                <QRCode value={profileUrl} size={100} level="M" />
+                <QRCode value={profileUrl} size={110} level="M" />
               </div>
             </div>
           )}
@@ -160,10 +167,10 @@ const EmployeePublicProfile = () => {
 
         {/* Footer */}
         <div style={styles.footer}>
-          <div style={{ fontSize: 11, color: '#94a3b8' }}>
-            This is an official employee identity verification page.
+          <div style={{ fontSize: 11.5, color: '#64748b', fontWeight: 600 }}>
+            🛡️ Official Digital Identity Pass • Speednet Khulna
           </div>
-          <div style={{ fontSize: 11, color: '#cbd5e1', marginTop: 4 }}>
+          <div style={{ fontSize: 10.5, color: '#94a3b8', marginTop: 3 }}>
             office.speednetkhulna.com
           </div>
         </div>
@@ -175,63 +182,65 @@ const EmployeePublicProfile = () => {
 const styles = {
   page: {
     minHeight: '100vh',
-    background: 'linear-gradient(135deg, #e8f0fe 0%, #f0f7ff 50%, #e8eeff 100%)',
+    background: 'linear-gradient(135deg, #f0f4ff 0%, #e0e7ff 50%, #eff6ff 100%)',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: '20px',
-    fontFamily: "'Segoe UI', Arial, sans-serif",
+    padding: '16px',
+    fontFamily: "'Segoe UI', Roboto, Helvetica, Arial, sans-serif",
   },
   card: {
     width: '100%',
-    maxWidth: 420,
-    background: '#fff',
-    borderRadius: 20,
+    maxWidth: 440,
+    background: '#ffffff',
+    borderRadius: 24,
     overflow: 'hidden',
-    boxShadow: '0 8px 40px rgba(26,86,219,0.12)',
+    boxShadow: '0 20px 45px -10px rgba(30, 41, 59, 0.15), 0 0 1px 1px rgba(0, 0, 0, 0.05)',
   },
   header: {
-    background: 'linear-gradient(135deg, #1a56db 0%, #0e3a99 100%)',
-    padding: '24px 24px 18px',
+    background: 'linear-gradient(135deg, #1e1b4b 0%, #312e81 40%, #4338ca 100%)',
+    padding: '26px 24px 20px',
     textAlign: 'center',
-    color: '#fff',
+    color: '#ffffff',
   },
   headerLogo: {
-    fontSize: 18,
-    fontWeight: 700,
-    letterSpacing: '0.5px',
+    fontSize: 19,
+    fontWeight: 800,
+    letterSpacing: '0.6px',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
   },
   headerSub: {
     fontSize: 11,
-    letterSpacing: 2,
+    letterSpacing: '1.5px',
     textTransform: 'uppercase',
-    opacity: 0.75,
-    marginTop: 4,
+    opacity: 0.8,
+    marginTop: 6,
+    fontWeight: 600,
   },
   body: {
-    padding: '24px',
+    padding: '26px 24px',
     textAlign: 'center',
   },
   statusBanner: {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 10,
+    borderRadius: 12,
     border: '1px solid',
-    padding: '10px 16px',
-    marginBottom: 20,
+    padding: '11px 16px',
+    marginBottom: 22,
   },
   photoWrap: {
-    width: 100,
-    height: 100,
+    width: 110,
+    height: 110,
     borderRadius: '50%',
     overflow: 'hidden',
     margin: '0 auto 16px',
-    border: '4px solid #1a56db',
-    background: '#dbeafe',
+    border: '4px solid #ffffff',
+    background: '#e0e7ff',
+    boxShadow: '0 8px 20px rgba(67, 56, 202, 0.2)',
     position: 'relative',
   },
   photo: {
@@ -244,49 +253,53 @@ const styles = {
     height: '100%',
     alignItems: 'center',
     justifyContent: 'center',
-    fontSize: 36,
-    fontWeight: 700,
-    color: '#1a56db',
-    background: '#dbeafe',
+    fontSize: 40,
+    fontWeight: 800,
+    color: '#4338ca',
+    background: '#e0e7ff',
   },
   name: {
-    fontSize: 22,
-    fontWeight: 700,
-    color: '#1e293b',
+    fontSize: '1.45rem',
+    fontWeight: 800,
+    color: '#0f172a',
     marginBottom: 4,
+    letterSpacing: '-0.01em',
   },
   designation: {
-    fontSize: 12,
+    fontSize: '0.8rem',
     color: '#64748b',
     textTransform: 'uppercase',
-    letterSpacing: '0.8px',
-    marginBottom: 4,
+    letterSpacing: '0.9px',
+    fontWeight: 700,
+    marginBottom: 3,
   },
   department: {
-    fontSize: 14,
-    color: '#475569',
-    marginBottom: 12,
+    fontSize: '0.92rem',
+    color: '#334155',
+    fontWeight: 600,
+    marginBottom: 16,
   },
   idBadge: {
     display: 'inline-block',
-    background: '#eff6ff',
-    color: '#1a56db',
-    border: '1px solid #bfdbfe',
+    background: 'rgba(79, 70, 229, 0.08)',
+    color: '#4338ca',
+    border: '1px solid rgba(79, 70, 229, 0.2)',
     borderRadius: 20,
-    padding: '5px 16px',
-    fontSize: 13,
-    fontWeight: 600,
-    marginBottom: 20,
+    padding: '6px 18px',
+    fontSize: '0.85rem',
+    fontWeight: 700,
+    marginBottom: 22,
   },
   infoGrid: {
     display: 'flex',
     justifyContent: 'center',
     alignItems: 'stretch',
     gap: 0,
-    borderTop: '1px solid #f1f5f9',
-    borderBottom: '1px solid #f1f5f9',
-    marginBottom: 20,
-    padding: '14px 0',
+    background: '#f8fafc',
+    borderRadius: 16,
+    border: '1px solid #e2e8f0',
+    marginBottom: 22,
+    padding: '14px 8px',
   },
   infoItem: {
     flex: 1,
@@ -294,43 +307,50 @@ const styles = {
   },
   infoDivider: {
     width: 1,
-    background: '#e2e8f0',
+    background: '#cbd5e1',
     margin: '4px 0',
   },
   infoLabel: {
-    fontSize: 10,
+    fontSize: '0.68rem',
     textTransform: 'uppercase',
-    letterSpacing: '0.5px',
-    color: '#94a3b8',
+    letterSpacing: '0.6px',
+    color: '#64748b',
+    fontWeight: 700,
     marginBottom: 4,
   },
   infoValue: {
-    fontSize: 14,
-    fontWeight: 600,
-    color: '#334155',
+    fontSize: '0.88rem',
+    fontWeight: 700,
+    color: '#1e293b',
   },
   qrSection: {
     display: 'flex',
     flexDirection: 'column',
     alignItems: 'center',
     gap: 8,
+    background: '#faf5ff',
+    padding: '16px',
+    borderRadius: 16,
+    border: '1px dashed #d8b4fe',
   },
   qrLabel: {
-    fontSize: 10,
-    color: '#94a3b8',
+    fontSize: '0.72rem',
+    color: '#7e22ce',
     textTransform: 'uppercase',
-    letterSpacing: 1,
+    letterSpacing: '0.8px',
+    fontWeight: 700,
   },
   qrBox: {
     padding: 10,
-    background: '#fff',
-    border: '1px solid #e2e8f0',
-    borderRadius: 10,
+    background: '#ffffff',
+    border: '1px solid #e9d5ff',
+    borderRadius: 12,
+    boxShadow: '0 4px 12px rgba(126, 34, 206, 0.08)',
   },
   footer: {
     background: '#f8fafc',
     borderTop: '1px solid #e2e8f0',
-    padding: '14px',
+    padding: '14px 16px',
     textAlign: 'center',
   },
 };
