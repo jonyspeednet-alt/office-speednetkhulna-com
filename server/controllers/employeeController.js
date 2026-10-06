@@ -288,7 +288,7 @@ const addEmployee = async (req, res) => {
     if (email && String(email).trim() && await findDuplicate('email', String(email).trim())) {
       return res.status(409).json({ message: 'This email is already in use', field: 'email' });
     }
-    const query = 'INSERT INTO users (employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, joining_date, password, must_change_password, role, role_id, department, can_take_action, profile_pic, status, reporting_manager, work_location, employment_type) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,TRUE,$15,$16,$17,$18,$19,$20,$21,$22,$23) RETURNING id, employee_id';
+    const query = 'INSERT INTO users (employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, joining_date, password, must_change_password, role, role_id, department, can_take_action, profile_pic, status, reporting_manager, work_location, employment_type) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::date,$14,TRUE,$15,$16,$17,$18,$19,$20,$21,$22,$23) RETURNING id, employee_id';
     const values = [employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, normalizeBloodGroup(blood_group), nid_number, nid_pic, j_date, pass, canonicalRoleName, role_id, department, can_take_action, profile_pic, userStatus, reporting_manager || null, normalizeOfficeName(work_location), employment_type || null];
     // If the ID was server-generated and the INSERT races on employee_id,
     // regenerate and retry up to 3 times before surfacing a 409.
@@ -420,8 +420,11 @@ const updateEmployee = async (req, res) => {
       nid_pic = newNidPic;
     }
     const currentRoleName = currentUserData.role_name || currentUserData.role;
-    const workLocationChanged = canonicalWorkLocation(work_location) !==
-      canonicalWorkLocation(currentUserData.work_location);
+    // 403 gate compares RAW trimmed values: canonicalizing first would hide
+    // alias rewrites (Sonadanga→Shonadanga Office) from non-managers.
+    const rawWorkLocation = req.body.work_location !== undefined ? String(req.body.work_location).trim() : null;
+    const workLocationChanged = rawWorkLocation !== null &&
+      rawWorkLocation !== String(currentUserData.work_location || '').trim();
     if (workLocationChanged && !canManageUsers(req.user)) {
       return res.status(403).json({ message: 'Only user managers can change an employee work location.' });
     }
@@ -524,6 +527,11 @@ const updateEmployee = async (req, res) => {
       values = [employee_id, full_name, father_name, designation, email, phone, joining_date, newPassword, role, role_id, department, can_take_action, profile_pic, emergency_phone, nid_number, nid_pic, blood_group, present_address, permanent_address, updatedStatus, reporting_manager || null, work_location || null, employment_type || null, id];
     } else if (!isSelf && hasOverrideEdit) {
       // HR-style edit: profile fields only — no password/role/status/employee_id.
+      // Non-managers cannot read NID/addresses (masked nulls in the form), so
+      // ignore supplied values here — masked nulls must never clobber real PII.
+      nid_number = currentUserData.nid_number;
+      present_address = currentUserData.present_address;
+      permanent_address = currentUserData.permanent_address;
       query = `UPDATE users SET full_name=$1, father_name=$2, designation=$3, email=$4, phone=$5, joining_date=$6::date, department=$7, profile_pic=$8, emergency_phone=$9, nid_number=$10, nid_pic=$11, blood_group=$12, present_address=$13, permanent_address=$14, reporting_manager=$15, work_location=$16, employment_type=$17 WHERE id=$18`;
       values = [full_name, father_name, designation, email, phone, joining_date, department, profile_pic, emergency_phone, nid_number, nid_pic, blood_group, present_address, permanent_address, reporting_manager || null, work_location || null, employment_type || null, id];
     } else {

@@ -32,6 +32,14 @@ const EditEmployee = () => {
     const [initialSnapshot, setInitialSnapshot] = useState(null);
     const [saving, setSaving] = useState(false);
     const [preview, setPreview] = useState(null);
+    // Revoke blob: preview URLs on replace/unmount (server URLs must not be revoked).
+    useEffect(() => {
+        return () => {
+            if (preview && String(preview).startsWith('blob:')) {
+                try { URL.revokeObjectURL(preview); } catch { /* ignore */ }
+            }
+        };
+    }, [preview]);
     const [activeTab, setActiveTab] = useState('official');
     const [serverUser, setServerUser] = useState(null);
     // Dynamic role list (roles table) — custom roles from Manage Permissions
@@ -185,11 +193,30 @@ const EditEmployee = () => {
 
     const handleFileChange = (e) => {
         const file = e.target.files[0];
-        setFormData({ ...formData, [e.target.name]: file });
-        
-        if (e.target.name === 'profile_pic' && file) {
-            setPreview(URL.createObjectURL(file));
+        if (!file) return;
+
+        if (e.target.name === 'profile_pic') {
+            const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+            const allowedExts = ['.jpg', '.jpeg', '.png', '.webp', '.gif'];
+            const ext = `.${String(file.name || '').split('.').pop().toLowerCase()}`;
+            if ((!file.type || !allowedTypes.includes(file.type)) && !allowedExts.includes(ext)) {
+                Swal.fire('Error', 'Invalid photo type. Allowed: JPG, PNG, WebP, GIF.', 'error');
+                e.target.value = '';
+                return;
+            }
+            if (file.size > 5 * 1024 * 1024) {
+                Swal.fire('Error', 'Photo must be 5MB or smaller.', 'error');
+                e.target.value = '';
+                return;
+            }
+            setPreview((prev) => {
+                if (prev && String(prev).startsWith('blob:')) {
+                    try { URL.revokeObjectURL(prev); } catch { /* ignore */ }
+                }
+                return URL.createObjectURL(file);
+            });
         }
+        setFormData({ ...formData, [e.target.name]: file });
     };
 
     const handleSubmit = async (e) => {
@@ -272,10 +299,12 @@ const EditEmployee = () => {
                             className="profile-pic-modern" 
                             alt="Profile"
                         />
+                        {isPowerUser && (
                         <label className="upload-overlay" title="Change photo">
                             <i className="fas fa-camera"></i>
-                            <input type="file" name="profile_pic" className="d-none" accept="image/*" onChange={handleFileChange} />
+                            <input type="file" name="profile_pic" className="d-none" accept=".jpg,.jpeg,.png,.webp,.gif" onChange={handleFileChange} />
                         </label>
+                        )}
                     </div>
                     <div>
                         <div className="mb-2">

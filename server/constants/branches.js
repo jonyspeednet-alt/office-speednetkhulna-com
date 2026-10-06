@@ -20,6 +20,9 @@ const ALLOWED_OFFICE_NAMES = new Set(BRANCHES.map(b => b.name));
 for (const b of BRANCHES) for (const a of b.aliases) ALLOWED_OFFICE_NAMES.add(a);
 
 function normalizeOfficeName(input) {
+  // DIVERGENCE: falsy input defaults to 'Corporate Office' (client uses '');
+  // kept because addEmployee requires work_location and the 400-on-undefined
+  // regression test depends on validateEmployeeInput, not on this default.
   if (!input) return 'Corporate Office';
   const key = String(input).trim().toLowerCase();
   return canonicalByAlias.get(key) || String(input).trim();
