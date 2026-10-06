@@ -5,7 +5,8 @@ const API_URL = '/api/employees';
 export const getEmployees = async (params = {}) => {
     const { search, dept, status, page, limit } = params || {};
     const query = {};
-    if (search) query.search = search;
+    const trimmedSearch = typeof search === 'string' ? search.trim() : search;
+    if (trimmedSearch) query.search = trimmedSearch;
     if (dept) query.dept = dept;
     if (status && String(status).toLowerCase() !== 'all') query.status = String(status).toLowerCase();
     if (page) query.page = page;
