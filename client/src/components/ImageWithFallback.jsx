@@ -41,8 +41,8 @@ const ImageWithFallback = ({
 
   const defaultStyle = {
     objectFit: 'cover',
-    width: width || '100%',
-    height: height || 'auto',
+    ...(width ? { width } : {}),
+    ...(height ? { height } : {}),
     ...style
   };
 
