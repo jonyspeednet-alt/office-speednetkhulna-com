@@ -89,6 +89,17 @@ const cleanWasSuffix = (s) => {
   if (m && m[2].trim().toLowerCase() === m[3].trim().toLowerCase()) out = m[1];
   return out;
 };
+const fmtDur = (start, end) => {
+  if (!start) return '-';
+  const s = new Date(start).getTime();
+  const e = end ? new Date(end).getTime() : Date.now();
+  if (Number.isNaN(s) || Number.isNaN(e)) return '-';
+  const diff = Math.max(0, e - s);
+  const d = Math.floor(diff / 86400000);
+  const h = Math.floor((diff % 86400000) / 3600000);
+  const m = Math.floor((diff % 3600000) / 60000);
+  return d ? `${d}d ${h}h ${m}m` : h ? `${h}h ${m}m` : `${m}m`;
+};
 const timeAgoUx = (v) => {
   if (!v) return '-';
   const t = new Date(v).getTime();
@@ -192,19 +203,40 @@ const SupportTickets = () => {
   // Selected Tab Filter: 'all', 'pending', 'processing', 'solved', 'my', 'history', 'sms'
   // Each tab has its own URL: /support?tab=pending etc. (bookmarkable + back button works)
   const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const returnPathRef = useRef(null);
   const VALID_TABS = ['all', 'pending', 'processing', 'solved', 'my', 'history', 'sms'];
   const _urlTab = searchParams.get('tab');
   const _initTab = VALID_TABS.includes(_urlTab) ? _urlTab : (initFilters.activeTab || 'all');
   const [activeTab, setActiveTab] = useState(_initTab);
 
+  const handleCloseViewingTicket = () => {
+    setViewingTicket(null);
+    const ret = returnPathRef.current;
+    if (ret) {
+      returnPathRef.current = null;
+      navigate(ret);
+    }
+  };
+
   // Deep links (dashboard widget / sidebar): /support?tab=my&ticket=<id>.
   // ?ticket= is consumed once (modal opens), ?tab= stays in URL as the page address.
   useEffect(() => {
-    const ticket = new URLSearchParams(window.location.search).get('ticket');
+    const sp = new URLSearchParams(window.location.search);
+    const ticket = sp.get('ticket');
+    const returnPath = sp.get('return');
+    if (returnPath) {
+      try {
+        returnPathRef.current = decodeURIComponent(returnPath);
+      } catch {
+        returnPathRef.current = returnPath;
+      }
+    }
     if (ticket && /^\d+$/.test(ticket)) {
       setViewingTicket({ id: Number(ticket) });
       const next = new URLSearchParams(searchParams.toString());
       next.delete('ticket');
+      next.delete('return');
       setSearchParams(next, { replace: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -367,8 +399,19 @@ const SupportTickets = () => {
   const [timelineFilter, setTimelineFilter] = useState('all');
   const [closingTicket, setClosingTicket] = useState(null);
   const [closingNote, setClosingNote] = useState('');
+  const [closingIsOnCall, setClosingIsOnCall] = useState(false);
   const [closingSendSms, setClosingSendSms] = useState(true);
   const [closingSendWhatsapp, setClosingSendWhatsapp] = useState(true);
+
+  const openClosingModal = (t) => {
+    setClosingTicket(t);
+    setClosingNote(t?.resolution_note || '');
+    setClosingSendSms(true);
+    setClosingSendWhatsapp(true);
+    const noTech = !t?.assigned_to && (!t?.additional_technician_ids || !t?.additional_technician_ids?.length);
+    const isOnCallCategory = t?.category_id === 918 || String(t?.category_name || '').toLowerCase().includes('on call') || String(t?.category_name || '').toLowerCase().includes('phone');
+    setClosingIsOnCall(Boolean(t?.is_on_call || noTech || isOnCallCategory));
+  };
   const timelineRef = React.useRef(null);
   const detailsRef = React.useRef(null);
   const activityRef = React.useRef(null);
@@ -959,7 +1002,12 @@ const SupportTickets = () => {
         const full = await supportService.getTicket(id);
         const t = full?.ticket || full?.data || full;
         if (!cancelled && t && typeof t === 'object') {
-          setViewingTicket((prev) => (prev && prev.id === id ? { ...prev, ...t, attachments: t.attachments ?? prev.attachments } : prev));
+          setViewingTicket((prev) => {
+            if (!prev || prev.id !== id) return prev;
+            // Strip undefined/null so enriched API data never clobbers existing list-row values
+            const clean = Object.fromEntries(Object.entries(t).filter(([, v]) => v !== undefined && v !== null));
+            return { ...prev, ...clean, attachments: t.attachments ?? prev.attachments };
+          });
         }
       } catch { /* keep row data; timeline queries still run */ }
     })();
@@ -1335,6 +1383,7 @@ const SupportTickets = () => {
                   <th>Ticket</th>
                   <th>Complaint No.</th>
                   <th>Customer Info</th>
+                  <th>Address</th>
                   <th>Problem / Office</th>
                   <th>Priority</th>
                   <th>Timeline</th>
@@ -1346,16 +1395,16 @@ const SupportTickets = () => {
               </thead>
               <tbody>
                 {tickets.isLoading ? (
-                  <tr><td colSpan={10} className="text-center py-5">Loading tickets...</td></tr>
+                  <tr><td colSpan={11} className="text-center py-5">Loading tickets...</td></tr>
                 ) : tickets.isError ? (
-                  <tr><td colSpan={10} className="text-center py-5">
+                  <tr><td colSpan={11} className="text-center py-5">
                     <div className="text-danger fw-bold mb-1">Failed to load tickets</div>
                     <div className="text-muted small mb-2">{tickets.error?.response?.data?.message || tickets.error?.message || 'Unknown error.'}</div>
                     <button className="btn btn-sm btn-outline-secondary" onClick={handleResetFilters}>Clear filters</button>{' '}
                     <button className="btn btn-sm btn-outline-primary" onClick={() => tickets.refetch()}>Retry</button>
                   </td></tr>
                 ) : paginatedList.length === 0 ? (
-                  <tr><td colSpan={10} className="text-center py-5 text-muted">No support tickets found matching current filters.</td></tr>
+                  <tr><td colSpan={11} className="text-center py-5 text-muted">No support tickets found matching current filters.</td></tr>
                 ) : (
                   paginatedList.map((t) => (
                     <tr key={t.id} onClick={() => setViewingTicket(t)} style={{ cursor: 'pointer' }} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setViewingTicket(t); } }} aria-label={`View ticket ${t.ticket_no || t.id}`}>
@@ -1369,7 +1418,7 @@ const SupportTickets = () => {
                           {t.complaint_no || '—'}
                         </span>
                       </td>
-                      {/* 2. Customer Info: Name, Username & Phone */}
+                      {/* 3. Customer Info: Name, Username & Phone */}
                       <td>
                         <div className="d-flex flex-column gap-1">
                           <div className="d-flex align-items-center gap-1">
@@ -1388,14 +1437,34 @@ const SupportTickets = () => {
                           </div>
                         </div>
                       </td>
+                      {/* 4. Address */}
+                      <td>
+                        {(() => {
+                          const addr = t.address || t.customer_snapshot?.address || '';
+                          if (!addr) return <span className="text-muted">—</span>;
+                          return (
+                            <div className="text-truncate" style={{ maxWidth: '160px', fontSize: '12px', color: '#334155' }} title={addr}>
+                              <i className="fas fa-map-marker-alt text-danger me-1" style={{ fontSize: '10px' }} />
+                              {addr}
+                            </div>
+                          );
+                        })()}
+                      </td>
                       {/* 3. Problem & Office */}
                       <td>
                         <div className="d-flex flex-column">
                           <span className="text-dark fw-semibold">{t.category_name || t.subject || '—'}</span>
-                          <span className="text-muted small" style={{ fontSize: '11px' }}>
-                            <i className="fas fa-building me-1" style={{ fontSize: '10px' }} />
-                            {t.office_name || t.zone || 'Corporate Office'}
-                          </span>
+                          <div className="d-flex align-items-center gap-1 flex-wrap">
+                            <span className="text-muted small" style={{ fontSize: '11px' }}>
+                              <i className="fas fa-building me-1" style={{ fontSize: '10px' }} />
+                              {t.office_name || t.zone || 'Corporate Office'}
+                            </span>
+                            {(t.is_on_call || t.resolution_type === 'on_call' || t.category_id === 918) && (
+                              <span className="badge bg-info text-dark" style={{ fontSize: '10px', padding: '2px 5px' }} title="On-Call Support (Phone call / NOC)">
+                                <i className="fas fa-headset me-1" />On-Call
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </td>
                       {/* 4. Priority */}
@@ -1489,9 +1558,7 @@ const SupportTickets = () => {
                               {t.status === 'resolved' && canAssignTx && (
                                 <button className="btn-table-action text-success" title="Close with report" aria-label={`Close ticket ${t.ticket_no || t.id} with report`} onClick={(e) => {
                                   e.stopPropagation();
-                                  setClosingTicket(t);
-                                  setClosingNote('');
-                                  setClosingSendSms(true);
+                                  openClosingModal(t);
                                 }}>
                                   <i className="fas fa-check-circle" aria-hidden="true" />
                                 </button>
@@ -1501,9 +1568,7 @@ const SupportTickets = () => {
                           {!isTerminalStatus(t.status) && (
                             <button className="btn-table-action text-success" title="Solved / Close" aria-label={`Solve or close ticket ${t.ticket_no || t.id}`} onClick={(e) => {
                               e.stopPropagation();
-                              setClosingTicket(t);
-                              setClosingNote('');
-                              setClosingSendSms(true);
+                              openClosingModal(t);
                             }}>
                               <i className="fas fa-check-circle" aria-hidden="true" />
                             </button>
@@ -2159,12 +2224,28 @@ const SupportTickets = () => {
                           </>
                         ) : <span className="ticket-premium-iconBtn disabled"><i className="fas fa-phone" /></span>}
                       </div>
-                      <div className="ticket-premium-phoneRow">
+                      <div className="ticket-premium-phoneRow d-flex align-items-center justify-content-center gap-1">
                         <i className="fas fa-phone me-1 text-muted" />
                         {viewEditing ? (
                           <input className="form-control form-control-sm mt-1" value={viewForm.manual_phone || ''} maxLength={11} onChange={(e) => setViewForm({ ...viewForm, manual_phone: e.target.value })} placeholder="01XXXXXXXXX" inputMode="tel" />
                         ) : (
-                          <span>{viewingTicket.phone || '-'}</span>
+                          <>
+                            <span>{viewingTicket.phone || '-'}</span>
+                            {viewingTicket.phone && (
+                              <button
+                                type="button"
+                                className="btn btn-link p-0 text-secondary ms-1"
+                                title="Copy Phone Number"
+                                aria-label="Copy Phone Number"
+                                onClick={(e) => {
+                                  e.preventDefault();
+                                  try { navigator.clipboard?.writeText(String(viewingTicket.phone)); notify.success('Copied phone number'); } catch {}
+                                }}
+                              >
+                                <i className="fas fa-copy" style={{ fontSize: '12px' }} />
+                              </button>
+                            )}
+                          </>
                         )}
                         {viewingTicket.vlan_id && <span className="badge bg-info ms-2">VLAN {viewingTicket.vlan_id}</span>}
                       </div>
@@ -2267,10 +2348,46 @@ const SupportTickets = () => {
                 <div className="ticket-premium-right">
                   <div className="d-flex flex-wrap gap-1 mb-2 section-nav" role="navigation" aria-label="Ticket sections">
                     <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => { try { detailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch {} }}>Details</button>
+                    {isTerminalStatus(viewingTicket.status) && (viewingTicket.resolution_note || viewingTicket.resolved_at || viewingTicket.closed_at) && (
+                      <button type="button" className="btn btn-sm btn-outline-success" onClick={() => { try { document.getElementById('ticket-resolution-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch {} }}><i className="fas fa-check-double me-1" />Resolution</button>
+                    )}
                     <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => { try { activityRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch {} }}>Activity</button>
                     <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => { try { prevRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch {} }}>Previous tickets{((customerCommentsQ.data?.tickets || []).filter((t) => Number(t.id) !== Number(viewingTicket?.id)).length) > 0 && <span className="badge bg-primary ms-1">{(customerCommentsQ.data?.tickets || []).filter((t) => Number(t.id) !== Number(viewingTicket?.id)).length}</span>}</button>
-                    <button type="button" className="btn btn-sm btn-outline-secondary" onClick={() => { try { statusRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch {} }}>Bottom status</button>
                   </div>
+
+                  {/* PROMINENT RESOLUTION SUMMARY CARD (For Solved / Closed tickets) */}
+                  {isTerminalStatus(viewingTicket.status) && (
+                    <div id="ticket-resolution-card" className="ticket-solved-banner mb-2">
+                      <div className="ticket-solved-banner-head">
+                        <span className="ticket-solved-title">
+                          <i className="fas fa-circle-check text-success" />
+                          <span>Ticket Resolved &amp; Closed</span>
+                        </span>
+                        <span className="ticket-solved-badge">
+                          <i className="fas fa-shield-alt me-1" />Solved Record
+                        </span>
+                      </div>
+                      <div className="ticket-solved-meta">
+                        <div className="ticket-solved-meta-item">
+                          <i className="fas fa-calendar-check" />
+                          <span><strong>Solved at:</strong> {fmt(viewingTicket.closed_at || viewingTicket.resolved_at)}</span>
+                        </div>
+                        <div className="ticket-solved-meta-item">
+                          <i className="fas fa-stopwatch" />
+                          <span><strong>Resolution Time:</strong> {fmtDur(viewingTicket.created_at, viewingTicket.closed_at || viewingTicket.resolved_at)}</span>
+                        </div>
+                        <div className="ticket-solved-meta-item">
+                          <i className="fas fa-user-check" />
+                          <span><strong>Handled by:</strong> {viewingTicket.assigned_to_name || 'Assigned Staff'}</span>
+                        </div>
+                      </div>
+                      <div className="ticket-solved-note">
+                        <small><i className="fas fa-comment-medical me-1" />Resolution Summary / Report</small>
+                        <p className="mb-0">{viewingTicket.resolution_note || viewingTicket.description || 'Issue investigated and resolved.'}</p>
+                      </div>
+                    </div>
+                  )}
+
                   {(() => {
                     const tl = ticketCommentsQ.data?.timeline || [];
                     const cComments = customerCommentsQ.data?.comments || [];
@@ -2440,22 +2557,8 @@ const SupportTickets = () => {
                     <small className="ticket-premium-fLabel">Created By</small>
                     <span className="ticket-premium-fValue">{viewingTicket.created_by_name || viewingTicket.created_by_username || 'NOC'}</span>
                   </div>
-                  <div className="ticket-premium-remarks">
-                    <small className="ticket-premium-fLabel">Remarks</small>
-                    {viewEditing ? (
-                      <textarea className="form-control form-control-sm" rows="2" value={viewForm.description || ''} maxLength={2000} onChange={(e) => setViewForm({ ...viewForm, description: e.target.value })} placeholder="Remarks..." />
-                    ) : (
-                      <span className="ticket-premium-fValue">{viewingTicket.description || 'No description'}</span>
-                    )}
-                  </div>
                 </div>
               </div>
-              {viewingTicket.resolution_note && (
-                <div className="ticket-premium-resolution">
-                  <small className="ticket-premium-label">RESOLUTION NOTE</small>
-                  <div className="small">{viewingTicket.resolution_note}</div>
-                </div>
-              )}
               {(() => {
                 const atts = viewingTicket.attachments || [];
                 if (!atts.length) return null;
@@ -2752,21 +2855,29 @@ const SupportTickets = () => {
                     </>;
                   })()}
                 </div>
-                <div className="p-2 border-top d-flex gap-2 align-items-end comment-composer">
-                  <div className="flex-grow-1">
-                    <textarea className="form-control form-control-sm" rows="2" placeholder={isTerminalStatus(viewingTicket.status) ? 'Reopen to comment' : 'Add a comment for this customer...'} value={newComment} maxLength={2000} disabled={isTerminalStatus(viewingTicket.status)} onChange={(e) => setNewComment(e.target.value)} />
-                    <div className="d-flex justify-content-between align-items-center mt-1">
-                      <div className="form-check">
-                        <input className="form-check-input" type="checkbox" id="internalCheck" checked={isInternal} disabled={isTerminalStatus(viewingTicket.status)} onChange={(e) => setIsInternal(e.target.checked)} />
-                        <label className="form-check-label small" htmlFor="internalCheck" title="Internal notes are visible to staff only, hidden from customer-facing views.">Internal only</label>
-                      </div>
-                      <small className="text-muted">{String(newComment || '').length}/2000</small>
+                <div className="p-2 border-top comment-composer">
+                  {isTerminalStatus(viewingTicket.status) ? (
+                    <div className="d-flex align-items-center justify-content-between p-2 rounded bg-light border text-muted small">
+                      <span><i className="fas fa-lock me-2 text-secondary" />This ticket is closed/solved. Reopen the ticket to add new comments.</span>
+                      <span className="badge bg-secondary">Read Only</span>
                     </div>
-                    {isTerminalStatus(viewingTicket.status) && <small className="text-muted">Reopen to comment.</small>}
-                  </div>
-                  <button className="btn btn-primary btn-sm" disabled={isTerminalStatus(viewingTicket.status) || !newComment.trim() || addCommentMut.isPending} onClick={() => addCommentMut.mutate({ id: viewingTicket.id, data: { comment: newComment, is_internal: isInternal } })}>
-                    {addCommentMut.isPending ? '...' : 'Add'}
-                  </button>
+                  ) : (
+                    <div className="d-flex gap-2 align-items-end">
+                      <div className="flex-grow-1">
+                        <textarea className="form-control form-control-sm" rows="2" placeholder="Add a comment for this customer..." value={newComment} maxLength={2000} onChange={(e) => setNewComment(e.target.value)} />
+                        <div className="d-flex justify-content-between align-items-center mt-1">
+                          <div className="form-check">
+                            <input className="form-check-input" type="checkbox" id="internalCheck" checked={isInternal} onChange={(e) => setIsInternal(e.target.checked)} />
+                            <label className="form-check-label small" htmlFor="internalCheck" title="Internal notes are visible to staff only, hidden from customer-facing views.">Internal only</label>
+                          </div>
+                          <small className="text-muted">{String(newComment || '').length}/2000</small>
+                        </div>
+                      </div>
+                      <button className="btn btn-primary btn-sm" disabled={!newComment.trim() || addCommentMut.isPending} onClick={() => addCommentMut.mutate({ id: viewingTicket.id, data: { comment: newComment, is_internal: isInternal } })}>
+                        {addCommentMut.isPending ? '...' : 'Add'}
+                      </button>
+                    </div>
+                  )}
                 </div>
                 </div>
               </div>
@@ -2797,7 +2908,7 @@ const SupportTickets = () => {
                 <>
                   <span className="badge bg-secondary align-self-center">Locked — Solved/Closed</span>
                   {viewingTicket.status === 'resolved' && canAssignTx && (
-                    <button className="btn btn-success btn-sm" onClick={() => { const t = viewingTicket; setViewingTicket(null); setClosingTicket(t); setClosingNote(''); setClosingSendSms(true); }}><i className="fas fa-check-circle me-1" /> Close with report</button>
+                    <button className="btn btn-success btn-sm" onClick={() => { const t = viewingTicket; setViewingTicket(null); openClosingModal(t); }}><i className="fas fa-check-circle me-1" /> Close with report</button>
                   )}
                   {['closed','resolved'].includes(viewingTicket.status) && canAssignTx && (
                     <button className="btn btn-outline-success btn-sm" onClick={() => { const t = viewingTicket; setViewingTicket(null); setVerifyingTicket(t); }}><i className="fas fa-phone-volume me-1" /> Verify</button>
@@ -2819,7 +2930,7 @@ const SupportTickets = () => {
                 </>
               )}
               <button className="btn btn-light border btn-sm" onClick={() => window.print()}><i className="fas fa-print me-1" /> Print</button>
-              <button className="btn btn-light border btn-sm" onClick={() => setViewingTicket(null)}>Close</button>
+              <button className="btn btn-light border btn-sm" onClick={handleCloseViewingTicket}>Close</button>
             </div>
           </div>
         </div>
@@ -2831,7 +2942,7 @@ const SupportTickets = () => {
           <div className="support-modal p-4" style={{ width: 'min(480px, 95%)' }} role="dialog" aria-modal="true" aria-labelledby="closing-modal-title">
             <button className="modal-close-btn" aria-label="Close dialog" onClick={() => setClosingTicket(null)}>×</button>
             <h5 id="closing-modal-title" className="fw-bold mb-2"><i className="fas fa-check-circle text-success me-2" />{canAssignTx ? 'Close Ticket — Report' : 'Mark Resolved — Report'}</h5>
-            <p className="small text-muted">Ticket: {closingTicket.ticket_no} · {closingTicket.pppoe_username}</p>
+            <p className="small text-muted mb-2">Ticket: {closingTicket.ticket_no} · {closingTicket.pppoe_username}</p>
             <label className="form-label fw-bold small text-dark">
               Closing report / resolution comment <span className="text-danger">* (Required)</span>
             </label>
@@ -2848,6 +2959,24 @@ const SupportTickets = () => {
                 * Resolution report is required before closing this ticket.
               </small>
             )}
+            <div className="form-check mb-2 p-2 rounded bg-light border">
+              <input
+                className="form-check-input ms-0 me-2"
+                type="checkbox"
+                id="closeOnCallCheck"
+                checked={closingIsOnCall}
+                onChange={(e) => setClosingIsOnCall(e.target.checked)}
+              />
+              <label className="form-check-label small fw-bold text-dark" htmlFor="closeOnCallCheck" style={{ cursor: 'pointer' }}>
+                <i className="fas fa-headset text-primary me-1" /> Mark as On-Call Support (Solved via Phone Call / NOC)
+              </label>
+              {(!closingTicket.assigned_to && (!closingTicket.additional_technician_ids || !closingTicket.additional_technician_ids.length)) && (
+                <div className="small text-muted mt-1" style={{ fontSize: '11px' }}>
+                  <i className="fas fa-info-circle text-info me-1" />
+                  No technician assigned — defaulting to On-Call Support.
+                </div>
+              )}
+            </div>
             <div className="form-check mb-2">
               <input className="form-check-input" type="checkbox" id="closeSmsCheck" checked={closingSendSms} onChange={(e) => setClosingSendSms(e.target.checked)} />
               <label className="form-check-label small" htmlFor="closeSmsCheck">Notify customer by SMS</label>
@@ -2867,7 +2996,17 @@ const SupportTickets = () => {
                     return;
                   }
                   // Field technicians mark resolved (office verifies & closes).
-                  updateMut.mutate({ id: closingTicket.id, data: { status: canAssignTx ? 'closed' : 'resolved', resolution_note: closingNote.trim(), send_sms: closingSendSms, send_whatsapp: closingSendWhatsapp } });
+                  updateMut.mutate({
+                    id: closingTicket.id,
+                    data: {
+                      status: canAssignTx ? 'closed' : 'resolved',
+                      resolution_note: closingNote.trim(),
+                      is_on_call: closingIsOnCall,
+                      resolution_type: closingIsOnCall ? 'on_call' : 'field_visit',
+                      send_sms: closingSendSms,
+                      send_whatsapp: closingSendWhatsapp
+                    }
+                  });
                   setClosingTicket(null);
                 }}
               >

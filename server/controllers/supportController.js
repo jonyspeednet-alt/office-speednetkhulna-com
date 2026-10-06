@@ -257,6 +257,13 @@ const listTickets = async (req, res) => {
       where.push(`${solvedDay} <= $${params.length}::date`);
     }
 
+    const isOnCallFilter = String(req.query.is_on_call || req.query.isOnCall || '').trim().toLowerCase();
+    if (isOnCallFilter === 'true' || isOnCallFilter === '1') {
+      where.push(`t.is_on_call = TRUE`);
+    } else if (isOnCallFilter === 'false' || isOnCallFilter === '0') {
+      where.push(`t.is_on_call = FALSE`);
+    }
+
     if (q) {
       const safeQ = escapeLike(q);
       const like = `%${safeQ}%`;
@@ -397,7 +404,7 @@ const createTicket = async (req, res) => {
   try {
     const ALLOWED_SOURCES = new Set(['phone','email','walk_in','facebook','other']);
     const ALLOWED_PRIORITIES = new Set(['critical','high','medium','low']);
-    let { customer_id, category_id, subject, description, source = 'phone', priority = 'medium', office_name = 'Corporate Office', connection_type = 'Fiber', connection_subtype = null, send_sms = false, send_whatsapp = false, complaint_no = null, zone = null, technician_ids = [] } = req.body || {};
+    let { customer_id, category_id, subject, description, source = 'phone', priority = 'medium', office_name = 'Corporate Office', connection_type = 'Fiber', connection_subtype = null, send_sms = false, send_whatsapp = false, complaint_no = null, zone = null, technician_ids = [], is_on_call = false, resolution_type = null } = req.body || {};
     source = String(source).trim().toLowerCase();
     priority = String(priority).trim().toLowerCase();
     connection_type = String(connection_type).trim();
@@ -447,6 +454,9 @@ const createTicket = async (req, res) => {
     const customer = await client.query(`SELECT id, router_id, pppoe_username, package_profile, remote_address, disabled, is_online, comment_raw, vlan_id, vlan_name, session_service, COALESCE(manual_phone,phone) AS phone, COALESCE(manual_address,address) AS address, last_synced_at FROM network_customers WHERE id=$1`, [customerIdNum]);
     if (!customer.rowCount) return fail(res, 'Customer not found.', 404);
 
+    const finalIsOnCall = Boolean(is_on_call === true || is_on_call === 'true' || resolution_type === 'on_call' || cleanCategoryId === 918);
+    const finalResolutionType = finalIsOnCall ? 'on_call' : (resolution_type || 'field_visit');
+
     await client.query('BEGIN');
     // Auto-generate subject when missing/blank: "{CategoryName} - {pppoe_username}".
     // Guarantees DB `support_tickets.subject NOT NULL` — no schema change needed.
@@ -459,9 +469,9 @@ const createTicket = async (req, res) => {
     const ticketId = await reserveTicketId(client);
     const ticketNo = `TKT-${ticketId}`;
     const created = await client.query(`INSERT INTO support_tickets 
-      (id, ticket_no, customer_id, customer_snapshot, category_id, subject, description, source, priority, office_name, connection_type, connection_subtype, complaint_no, zone, created_by, updated_by, due_at, assigned_to, additional_technician_ids)
-      VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15, NOW() + ($16::int * INTERVAL '1 hour'),$17,$18::jsonb) RETURNING *`,
-      [ticketId, ticketNo, customerIdNum, JSON.stringify(customer.rows[0]), cleanCategoryId, finalSubject, String(description || '').trim() || null, source, priority, normalizedOffice, connection_type, cleanSubtype, cleanComplaintNo, String(zone || normalizedOffice).trim() || null, req.user?.id || null, slaHours, technicianIds[0] || null, JSON.stringify(technicianIds.slice(1))]);
+      (id, ticket_no, customer_id, customer_snapshot, category_id, subject, description, source, priority, office_name, connection_type, connection_subtype, complaint_no, zone, created_by, updated_by, due_at, assigned_to, additional_technician_ids, is_on_call, resolution_type)
+      VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15, NOW() + ($16::int * INTERVAL '1 hour'),$17,$18::jsonb,$19::boolean,$20::varchar(30)) RETURNING *`,
+      [ticketId, ticketNo, customerIdNum, JSON.stringify(customer.rows[0]), cleanCategoryId, finalSubject, String(description || '').trim() || null, source, priority, normalizedOffice, connection_type, cleanSubtype, cleanComplaintNo, String(zone || normalizedOffice).trim() || null, req.user?.id || null, slaHours, technicianIds[0] || null, JSON.stringify(technicianIds.slice(1)), finalIsOnCall, finalResolutionType]);
     
     await client.query(`INSERT INTO support_ticket_events (ticket_id,event_type,message,new_status,created_by) VALUES ($1,'created',$2,'new',$3)`, [created.rows[0].id, 'Ticket created', req.user?.id || null]);
     if (technicianIds.length) await client.query(`INSERT INTO support_ticket_events (ticket_id,event_type,message,created_by) VALUES ($1,'assigned',$2,$3)`, [created.rows[0].id, `Assigned team: ${(await client.query('SELECT full_name FROM users WHERE id = ANY($1::int[]) ORDER BY array_position($1::int[], id)', [technicianIds])).rows.map(x => x.full_name).join(', ')}`, req.user?.id || null]);
@@ -532,10 +542,14 @@ const createTicket = async (req, res) => {
 
 const getTicket = async (req, res) => {
   try {
-    const ticket = await pool.query(`SELECT t.*, c.pppoe_username, c.package_profile, c.vlan_id, c.vlan_name, c.session_service, COALESCE(c.manual_phone,c.phone) AS phone, COALESCE(c.manual_address,c.address) AS address, cat.name_bn AS category_name 
+    const ticket = await pool.query(`SELECT t.*, c.pppoe_username, c.package_profile, c.vlan_id, c.vlan_name, c.session_service, COALESCE(c.manual_phone,c.phone) AS phone, COALESCE(c.manual_address,c.address) AS address, cat.name_bn AS category_name,
+      au.full_name AS assigned_to_name,
+      cu.full_name AS created_by_name
       FROM support_tickets t 
       LEFT JOIN network_customers c ON c.id=t.customer_id 
       LEFT JOIN support_categories cat ON cat.id=t.category_id 
+      LEFT JOIN users au ON au.id=t.assigned_to
+      LEFT JOIN users cu ON cu.id=t.created_by
       WHERE t.id=$1`, [req.params.id]);
     if (!ticket.rowCount) return notFound(res, 'Ticket not found.');
     
@@ -679,7 +693,7 @@ const reviewWorkReport = async (req, res) => {
 const updateTicket = async (req, res) => {
   const client = await pool.connect();
   try {
-    let { status, assigned_to, additional_technician_ids, note, resolution_note, priority, category_id, description, send_sms, send_whatsapp, subject, complaint_no } = req.body || {};
+    let { status, assigned_to, additional_technician_ids, note, resolution_note, priority, category_id, description, send_sms, send_whatsapp, subject, complaint_no, is_on_call, resolution_type } = req.body || {};
     if (status && !allowedStatuses.has(status)) return fail(res, 'Invalid ticket status');
     if (priority && !['critical','high','medium','low'].includes(priority)) return fail(res, 'Invalid priority');
     if (subject !== undefined && subject !== null && String(subject).trim().length > 200) return fail(res, 'Subject must be <= 200 chars.', 400);
@@ -770,7 +784,7 @@ const updateTicket = async (req, res) => {
 
     // --- Terminal guard: closed/cancelled cannot be edited without reopen; resolved->closed allowed ---
     // Note: blank/missing subject counts as "no touch" (COALESCE keeps old value) — not an edit.
-    const hasEditFields = !!(priority || (category_id !== undefined && Number(category_id || 0) !== Number(row.category_id || 0)) || (description !== undefined && description !== null && String(description).trim() !== String(row.description || '').trim()) || req.body.office_name || req.body.connection_type || req.body.connection_subtype || (complaint_no !== undefined && String(complaint_no || '').trim() !== String(row.complaint_no || '').trim()) || (subject !== undefined && subject !== null && String(subject).trim() !== '') || resolution_note || wantManualPhone || wantManualAddress);
+    const hasEditFields = !!(priority || (category_id !== undefined && Number(category_id || 0) !== Number(row.category_id || 0)) || (description !== undefined && description !== null && String(description).trim() !== String(row.description || '').trim()) || req.body.office_name || req.body.connection_type || req.body.connection_subtype || (complaint_no !== undefined && String(complaint_no || '').trim() !== String(row.complaint_no || '').trim()) || (subject !== undefined && subject !== null && String(subject).trim() !== '') || resolution_note || wantManualPhone || wantManualAddress || is_on_call !== undefined || resolution_type !== undefined);
     if (TERMINAL_STATUSES.has(row.status)) {
       const isResolvedToClosed = row.status === 'resolved' && newStatus === 'closed';
       if (newStatus !== row.status && newStatus !== 'reopened' && !isResolvedToClosed) {
@@ -860,6 +874,27 @@ if (isFieldTechnician(req.user)) {
     const cleanSubject = subject !== undefined && String(subject).trim() !== '' ? String(subject).trim() : null;
     const cleanComplaintNo = complaint_no !== undefined && String(complaint_no).trim() !== '' ? String(complaint_no).trim() : null;
     const shouldIncrementReopen = newStatus === 'reopened' && row.status !== 'reopened' && row.status !== 'cancelled';
+
+    let finalIsOnCall = Boolean(row.is_on_call);
+    let finalResolutionType = row.resolution_type;
+    if (is_on_call !== undefined && is_on_call !== null) {
+      finalIsOnCall = Boolean(is_on_call === true || is_on_call === 'true');
+    } else if (resolution_type !== undefined && resolution_type !== null) {
+      finalIsOnCall = String(resolution_type).trim().toLowerCase() === 'on_call';
+    } else if (cleanCatId === 918 || Number(row.category_id || 0) === 918) {
+      finalIsOnCall = true;
+    } else if (['closed', 'resolved'].includes(newStatus) && !row.assigned_to && !cleanAssigned && is_on_call === undefined) {
+      finalIsOnCall = true;
+    }
+
+    if (finalIsOnCall) {
+      finalResolutionType = 'on_call';
+    } else if (resolution_type) {
+      finalResolutionType = String(resolution_type).trim().toLowerCase();
+    } else if (!finalResolutionType) {
+      finalResolutionType = 'field_visit';
+    }
+
     const updated = await client.query(`WITH p AS (
       SELECT $1::int AS id, $2::varchar(30) AS status, $3::int AS assigned_to, $9::boolean AS is_unassign,
              $4::varchar(20) AS priority, $5::int AS category_id,
@@ -867,7 +902,8 @@ if (isFieldTechnician(req.user)) {
              $10::varchar(100) AS office_name, $11::varchar(30) AS connection_type, $12::boolean AS inc_reopen,
              $13::varchar(200) AS subject, $14::varchar(50) AS complaint_no,
              $15::varchar(30) AS connection_subtype, $16::boolean AS clear_subtype, $17::jsonb AS additional_technician_ids,
-             $18::boolean AS description_provided, $19::boolean AS complaint_no_provided, $20::boolean AS category_provided
+             $18::boolean AS description_provided, $19::boolean AS complaint_no_provided, $20::boolean AS category_provided,
+             $21::boolean AS is_on_call, $22::varchar(30) AS resolution_type
     )
     UPDATE support_tickets AS t SET 
       status=p.status, 
@@ -883,13 +919,15 @@ if (isFieldTechnician(req.user)) {
       connection_type=COALESCE(p.connection_type,t.connection_type),
       connection_subtype=CASE WHEN p.clear_subtype THEN NULL ELSE COALESCE(p.connection_subtype,t.connection_subtype) END,
       additional_technician_ids=COALESCE(p.additional_technician_ids,t.additional_technician_ids),
+      is_on_call=p.is_on_call,
+      resolution_type=p.resolution_type,
       first_response_at=CASE WHEN t.first_response_at IS NULL AND p.status <> 'new' THEN NOW() ELSE t.first_response_at END,
       resolved_at=CASE WHEN p.status='reopened' THEN NULL WHEN p.status IN ('resolved','closed') AND t.resolved_at IS NULL THEN NOW() ELSE t.resolved_at END,
       closed_at=CASE WHEN p.status='reopened' THEN NULL WHEN p.status='closed' AND t.closed_at IS NULL THEN NOW() ELSE t.closed_at END, 
       reopen_count=CASE WHEN p.inc_reopen THEN t.reopen_count + 1 ELSE t.reopen_count END,
       updated_by=p.user_id, 
       updated_at=NOW() FROM p WHERE t.id=p.id RETURNING t.*`, 
-      [cleanId, String(newStatus), cleanAssigned, priority || null, cleanCatId, description === undefined || description === null ? null : String(description).trim(), resolution_note || null, cleanUserId, isUnassign, normalizedOffice, connType, shouldIncrementReopen, cleanSubject, cleanComplaintNo, connSubtype, clearSubtype, additionalTechnicianIds === null ? null : JSON.stringify(additionalTechnicianIds), description !== undefined && description !== null, complaint_no !== undefined && complaint_no !== null, category_id !== undefined]);
+      [cleanId, String(newStatus), cleanAssigned, priority || null, cleanCatId, description === undefined || description === null ? null : String(description).trim(), resolution_note || null, cleanUserId, isUnassign, normalizedOffice, connType, shouldIncrementReopen, cleanSubject, cleanComplaintNo, connSubtype, clearSubtype, additionalTechnicianIds === null ? null : JSON.stringify(additionalTechnicianIds), description !== undefined && description !== null, complaint_no !== undefined && complaint_no !== null, category_id !== undefined, finalIsOnCall, finalResolutionType]);
 
     // Apply manual contact override to customer + refresh ticket snapshot
     if ((wantManualPhone || wantManualAddress) && row.customer_id) {
@@ -1410,6 +1448,7 @@ const listCustomerComments = async (req, res) => {
     const tickets = await pool.query(
       `SELECT t.id, t.ticket_no, t.status, t.subject, t.description, t.resolution_note,
               t.priority, t.office_name, t.created_at, t.resolved_at, t.closed_at,
+              t.is_on_call, t.resolution_type,
               creator.full_name AS created_by_name, technician.full_name AS assigned_to_name,
               category.name_bn AS category_name
        FROM support_tickets t

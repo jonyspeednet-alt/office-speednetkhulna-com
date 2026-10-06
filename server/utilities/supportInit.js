@@ -114,9 +114,12 @@ const initSupportTables = async () => {
       `ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS subzone VARCHAR(100)`,
       `ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS box_area VARCHAR(100)`,
       `ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS additional_technician_ids JSONB NOT NULL DEFAULT '[]'::jsonb`,
+      `ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS is_on_call BOOLEAN NOT NULL DEFAULT FALSE`,
+      `ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS resolution_type VARCHAR(30) NULL`,
       `CREATE INDEX IF NOT EXISTS idx_support_tickets_status_created ON support_tickets (status, created_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_support_tickets_customer ON support_tickets (customer_id, created_at DESC)`,
       `CREATE INDEX IF NOT EXISTS idx_support_tickets_office ON support_tickets (office_name)`,
+      `CREATE INDEX IF NOT EXISTS idx_support_tickets_is_on_call ON support_tickets (is_on_call) WHERE is_on_call = TRUE`,
       `CREATE TABLE IF NOT EXISTS support_ticket_events (
         id BIGSERIAL PRIMARY KEY,
         ticket_id BIGINT NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
