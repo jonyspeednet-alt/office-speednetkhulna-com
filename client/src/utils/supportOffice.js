@@ -1,18 +1,14 @@
 import { BRANCHES } from '../constants/branches.js';
 
-const OFFICE_ALIASES = {
-  'Corporate Office': ['Head Office', 'Head Office (Corporate Office)', 'Khulna Head Office'],
-  'Shonadanga Office': ['Sonadanga Office', 'Sonadanga Branch', 'Shonadanga Branch'],
-};
-
 export const normalizeSupportOffice = (value) => {
   const candidate = String(value || '').trim().toLowerCase();
   if (!candidate) return '';
   const branch = BRANCHES.find((item) =>
     item.name.toLowerCase() === candidate ||
     item.code.toLowerCase() === candidate ||
-    (OFFICE_ALIASES[item.name] || []).some((alias) => alias.toLowerCase() === candidate)
+    (item.aliases || []).some((alias) => alias.toLowerCase() === candidate)
   );
+  // Intentional: display uses normalizeOfficeName (raw fallback) while access-scope uses '' fallback (fail-closed).
   return branch?.name || '';
 };
 

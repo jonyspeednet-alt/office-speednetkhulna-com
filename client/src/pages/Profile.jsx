@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { getUserProfile } from "../services/profileService";
 import { changePassword } from "../services/authService";
@@ -8,6 +8,15 @@ import moment from "moment";
 import { normalizeOfficeName } from "../constants/branches";
 import { t } from "../i18n";
 import "../styles/AdminDashboard.css";
+
+const resolveUploadUrl = (pic) => {
+  if (!pic || pic === "default.png") return null;
+  if (/^https?:\/\//i.test(pic)) return pic;
+  if (String(pic).startsWith("/api/")) return pic;
+  const base = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
+  const path = String(pic).startsWith("/") ? pic : `/uploads/${pic}`;
+  return `${base}${path}`;
+};
 
 const Profile = () => {
   const { id } = useParams();
@@ -41,6 +50,7 @@ const Profile = () => {
   const [nidRevealed, setNidRevealed] = useState(false);
   const [copiedField, setCopiedField] = useState("");
   const [pwShow, setPwShow] = useState({ current: false, newPass: false, confirm: false });
+  const fetchSeqRef = useRef(0);
 
   const goBackToEmployees = () => {
     const pid = id || profileData?.user?.id;
@@ -55,12 +65,15 @@ const Profile = () => {
   };
 
   const fetchProfile = async () => {
+    const seq = ++fetchSeqRef.current;
     setLoading(true);
     setLoadError(null);
     try {
       const data = await getUserProfile(id, filters.month, filters.year);
+      if (seq !== fetchSeqRef.current) return;
       setProfileData(data);
     } catch (error) {
+      if (seq !== fetchSeqRef.current) return;
       console.error(t("profile.loadFailed"), error);
       const status = Number(error?.response?.status || 0);
       if (!error?.response) setLoadError({ kind: 'network', message: error?.message || '' });
@@ -69,7 +82,7 @@ const Profile = () => {
       else setLoadError({ kind: 'server', message: error?.response?.data?.message || '' });
       setProfileData(null);
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) setLoading(false);
     }
   };
 
@@ -93,10 +106,16 @@ const Profile = () => {
     }
   }, [location.state?.updated]);
 
-  // Deep-link: /profile/:id#password opens the Security tab directly.
+  // Deep-link: /profile/:id#password opens the Security tab directly (owner only).
   useEffect(() => {
-    if (location.hash === "#password") setActiveTab("security");
-  }, [id, location.hash]);
+    if (location.hash !== "#password") return;
+    if (!profileData) {
+      setActiveTab("security");
+      return;
+    }
+    const owner = Number(profileData.user?.id) === currentUserId;
+    setActiveTab(owner ? "security" : "overview");
+  }, [id, location.hash, profileData]);
 
   if (loading)
     return (
@@ -143,7 +162,8 @@ const Profile = () => {
     );
   }
 
-  const { user, leaves, filteredTotalDays } = profileData;
+  const { user, filteredTotalDays } = profileData;
+  const leaves = profileData.leaves || [];
   const canEditOwnProfile = Number(user?.id) === currentUserId;
   const isProfilePowerUser = ['admin', 'super admin'].includes((currentUser.role || '').toLowerCase());
 
@@ -218,6 +238,23 @@ const Profile = () => {
   const pwScore = [pwChecks.len8, pwChecks.number, pwChecks.mixed, pwChecks.len12].filter(Boolean).length;
   const pwBarColors = ["#ef4444", "#f59e0b", "#3b82f6", "#10b981"];
 
+  // Row-level leave days: mirrors server getCleanDays (excludes weekly_off weekday).
+  const getLeaveRowDays = (leave) => {
+    if (parseInt(leave.leave_type_id, 10) === 3) return "0.5";
+    const s = moment(leave.start_date);
+    const e = moment(leave.end_date);
+    if (!s.isValid() || !e.isValid() || e.isBefore(s, "day")) return "—";
+    const weeklyOff = user?.weekly_off || "Friday";
+    let days = 0;
+    const cur = s.clone().startOf("day");
+    const end = e.clone().startOf("day");
+    while (!cur.isAfter(end, "day")) {
+      if (cur.format("dddd") !== weeklyOff) days += 1;
+      cur.add(1, "day");
+    }
+    return String(days);
+  };
+
   const handlePasswordChange = async (e) => {
     e.preventDefault();
     setPwError("");
@@ -262,7 +299,7 @@ const Profile = () => {
         );
       default:
         return (
-          <span className="badge bg-warning-soft text-warning px-3 py-1 rounded-pill">
+          <span className="badge bg-warning-soft text-amber px-3 py-1 rounded-pill">
             <i className="fas fa-hourglass-half me-1"></i>
             {t("profile.pending")}
           </span>
@@ -292,7 +329,7 @@ const Profile = () => {
             <div className="col-12 col-md-auto text-center text-md-start">
               <div className="profile-avatar-wrapper d-inline-block">
                 <ImageWithFallback
-                  src={user.profile_pic ? `/uploads/${user.profile_pic}` : null}
+                  src={resolveUploadUrl(user.profile_pic)}
                   fallbackName={user.full_name}
                   alt={user.full_name}
                   className="profile-avatar shadow"
@@ -314,7 +351,7 @@ const Profile = () => {
                     <h1 className="user-name mb-0">{user.full_name}</h1>
                     {canViewEmployeeId && displayId && (
                       <span className="badge bg-primary-subtle text-primary border border-primary-subtle px-3 py-2 rounded-pill fw-bold">
-                        <i className="fas fa-id-badge me-1.5"></i>
+                        <i className="fas fa-id-badge me-2"></i>
                         {displayId}
                       </span>
                     )}
@@ -326,20 +363,20 @@ const Profile = () => {
 
                   <div className="user-meta d-flex justify-content-center justify-content-md-start flex-wrap gap-2 gap-md-3">
                     <span className="meta-pill">
-                      <i className="fas fa-briefcase text-primary me-1.5"></i>
+                      <i className="fas fa-briefcase text-primary me-2"></i>
                       {user.designation || t("profile.staff")}
                     </span>
                     <span className="meta-pill">
-                      <i className="fas fa-building text-info me-1.5"></i>
+                      <i className="fas fa-building text-info me-2"></i>
                       {user.department || "General"}
                     </span>
                     <span className="meta-pill">
-                      <i className="fas fa-location-dot text-success me-1.5"></i>
+                      <i className="fas fa-location-dot text-success me-2"></i>
                       {normalizeOfficeName(user.work_location) || `${t("employees.workLocation")}: ${t("employees.na")}`}
                     </span>
                     {tenureText && (
                       <span className="meta-pill" title={`${t("profile.joiningDate")}: ${joiningText}`}>
-                        <i className="fas fa-history text-warning me-1.5"></i>
+                        <i className="fas fa-history text-warning me-2"></i>
                         {tenureText} • Joined {joiningText}
                       </span>
                     )}
@@ -347,7 +384,7 @@ const Profile = () => {
                 </div>
 
                 {/* Profile Actions */}
-                <div className="profile-actions-wrapper d-flex flex-wrap justify-content-center justify-content-md-start gap-2 w-100 w-xl-auto">
+                <div className="profile-actions-wrapper d-flex flex-wrap justify-content-center justify-content-md-start gap-2">
                   {(canEditOwnProfile || canCreateEditEmployee) ? (
                     <button
                       onClick={() => navigate(`/edit-employee/${user.id}`, { state: { from: location.pathname } })}
@@ -425,8 +462,10 @@ const Profile = () => {
 
       {/* Modern Navigation Tabs */}
       <div className="profile-tabs-scroll-container mb-4">
-        <div className="nav nav-pills profile-nav-pills p-1.5 rounded-4 shadow-sm border bg-white d-inline-flex flex-nowrap min-w-100">
+        <div className="nav nav-pills profile-nav-pills p-2 rounded-4 shadow-sm border bg-white d-inline-flex flex-nowrap" role="tablist">
           <button
+            role="tab"
+            aria-selected={activeTab === "overview"}
             className={`nav-link profile-tab-link ${activeTab === "overview" ? "active" : ""}`}
             onClick={() => setActiveTab("overview")}
           >
@@ -434,6 +473,8 @@ const Profile = () => {
             {t("profile.tabOverview")}
           </button>
           <button
+            role="tab"
+            aria-selected={activeTab === "details"}
             className={`nav-link profile-tab-link ${activeTab === "details" ? "active" : ""}`}
             onClick={() => setActiveTab("details")}
           >
@@ -441,6 +482,8 @@ const Profile = () => {
             {t("profile.tabDetails")}
           </button>
           <button
+            role="tab"
+            aria-selected={activeTab === "leaves"}
             className={`nav-link profile-tab-link ${activeTab === "leaves" ? "active" : ""}`}
             onClick={() => setActiveTab("leaves")}
           >
@@ -449,6 +492,8 @@ const Profile = () => {
           </button>
           {canEditOwnProfile && (
             <button
+              role="tab"
+              aria-selected={activeTab === "security"}
               className={`nav-link profile-tab-link ${activeTab === "security" ? "active" : ""}`}
               onClick={() => setActiveTab("security")}
             >
@@ -476,7 +521,7 @@ const Profile = () => {
                       </h5>
                       <span className="text-muted small">Summary of leave requests and allocations</span>
                     </div>
-                    <span className="badge bg-primary-subtle text-primary border border-primary-subtle px-3 py-1.5 rounded-pill fw-bold fs-6">
+                    <span className="badge bg-primary-subtle text-primary border border-primary-subtle px-3 py-2 rounded-pill fw-bold fs-6">
                       Year {filters.year}
                     </span>
                   </div>
@@ -505,11 +550,11 @@ const Profile = () => {
                     </div>
                     <div className="col-12 col-sm-4">
                       <div className="stat-card p-3 rounded-4 bg-warning-soft border border-warning-subtle text-center">
-                        <div className="stat-icon-wrapper bg-white shadow-sm mx-auto mb-2 text-warning">
+                        <div className="stat-icon-wrapper bg-white shadow-sm mx-auto mb-2 text-amber">
                           <i className="fas fa-hourglass-half"></i>
                         </div>
                         <div className="stat-label">{t("profile.pending")}</div>
-                        <div className="stat-value text-warning">
+                        <div className="stat-value text-amber">
                           {leaves.filter((l) => l.status === "Pending" || !l.status).length}
                         </div>
                       </div>
@@ -524,7 +569,7 @@ const Profile = () => {
                     </h6>
                     <div className="row g-3">
                       <div className="col-6 col-md-4 col-xl-3">
-                        <div className="info-tile p-2.5 rounded-3 bg-light">
+                        <div className="info-tile p-3 rounded-3 bg-light">
                           <div className="small text-muted">{t("profile.weeklyOff")}</div>
                           <div className="fw-bold text-dark">
                             {user.weekly_off || t("profile.defaultWeeklyOff")}
@@ -532,7 +577,7 @@ const Profile = () => {
                         </div>
                       </div>
                       <div className="col-6 col-md-4 col-xl-3">
-                        <div className="info-tile p-2.5 rounded-3 bg-light">
+                        <div className="info-tile p-3 rounded-3 bg-light">
                           <div className="small text-muted">{t("profile.joiningDate")}</div>
                           <div className="fw-bold text-dark">
                             {user.joining_date
@@ -542,7 +587,7 @@ const Profile = () => {
                         </div>
                       </div>
                       <div className="col-6 col-md-4 col-xl-3">
-                        <div className="info-tile p-2.5 rounded-3 bg-light">
+                        <div className="info-tile p-3 rounded-3 bg-light">
                           <div className="small text-muted">{t("employees.designation")}</div>
                           <div className="fw-bold text-dark text-truncate">
                             {user.designation || "—"}
@@ -550,7 +595,7 @@ const Profile = () => {
                         </div>
                       </div>
                       <div className="col-6 col-md-4 col-xl-3">
-                        <div className="info-tile p-2.5 rounded-3 bg-light">
+                        <div className="info-tile p-3 rounded-3 bg-light">
                           <div className="small text-muted">{t("employees.role")}</div>
                           <div className="fw-bold text-dark">
                             {user.role_name || user.role || "—"}
@@ -558,7 +603,7 @@ const Profile = () => {
                         </div>
                       </div>
                       <div className="col-6 col-md-4 col-xl-3">
-                        <div className="info-tile p-2.5 rounded-3 bg-light">
+                        <div className="info-tile p-3 rounded-3 bg-light">
                           <div className="small text-muted">{t("profile.status")}</div>
                           <div className={`fw-bold ${isActiveUser ? "text-success" : "text-danger"}`}>
                             {statusText}
@@ -594,8 +639,9 @@ const Profile = () => {
                           className="btn btn-sm btn-light border ms-2 rounded-circle flex-shrink-0"
                           onClick={() => copyText("email", user.email)}
                           title="Copy Email"
+                          aria-label="Copy email"
                         >
-                          <i className={`fas fa-${copiedField === "email" ? "check text-success" : "copy"}`}></i>
+                          <i aria-hidden="true" className={`fas fa-${copiedField === "email" ? "check text-success" : "copy"}`}></i>
                         </button>
                       )}
                     </div>
@@ -621,8 +667,9 @@ const Profile = () => {
                           className="btn btn-sm btn-light border ms-2 rounded-circle flex-shrink-0"
                           onClick={() => copyText("phone", user.phone)}
                           title="Copy Phone Number"
+                          aria-label="Copy phone number"
                         >
-                          <i className={`fas fa-${copiedField === "phone" ? "check text-success" : "copy"}`}></i>
+                          <i aria-hidden="true" className={`fas fa-${copiedField === "phone" ? "check text-success" : "copy"}`}></i>
                         </button>
                       )}
                     </div>
@@ -657,7 +704,7 @@ const Profile = () => {
                     <i className="fas fa-user-lock me-2 fs-5"></i>
                     Restricted & Confidential Employee Information
                   </div>
-                  <span className="badge bg-warning text-dark px-2.5 py-1 rounded-pill fw-semibold">
+                  <span className="badge bg-warning text-dark px-3 py-1 rounded-pill fw-semibold">
                     Authorized Access
                   </span>
                 </div>
@@ -693,7 +740,7 @@ const Profile = () => {
                             </span>
                             <button
                               type="button"
-                              className="btn btn-sm btn-outline-secondary rounded-pill px-2.5"
+                              className="btn btn-sm btn-outline-secondary rounded-pill px-3"
                               onClick={() => setNidRevealed((v) => !v)}
                             >
                               <i className={`fas fa-eye${nidRevealed ? "-slash" : ""} me-1`}></i>
@@ -701,8 +748,8 @@ const Profile = () => {
                             </button>
                             <button
                               type="button"
-                              className="btn btn-sm btn-outline-secondary rounded-pill px-2.5"
-                              onClick={() => copyText("nid", user.nid_number)}
+                              className="btn btn-sm btn-outline-secondary rounded-pill px-3"
+                              onClick={() => copyText("nid", nidRevealed ? user.nid_number : nidMasked)}
                             >
                               <i className={`fas fa-${copiedField === "nid" ? "check text-success" : "copy"} me-1`}></i>
                               {copiedField === "nid" ? t("employees.copiedLabel") : t("employees.copyLabel")}
@@ -714,9 +761,9 @@ const Profile = () => {
                       {user.nid_pic ? (
                         <div className="nid-image-card rounded-4 overflow-hidden border shadow-sm position-relative mt-3">
                           <ImageWithFallback
-                            src={`/uploads/${user.nid_pic}`}
+                            src={resolveUploadUrl(user.nid_pic)}
                             className="img-fluid w-100"
-                            alt="NID"
+                            alt="NID document photo"
                             type="nid"
                           />
                           <div className="overlay-btn-hover d-flex align-items-center justify-content-center">
@@ -738,7 +785,7 @@ const Profile = () => {
                             className="btn btn-sm btn-primary rounded-pill px-3"
                             onClick={() => navigate(`/edit-employee/${user.id}`, { state: { from: location.pathname } })}
                           >
-                            <i className="fas fa-upload me-1.5"></i>
+                            <i className="fas fa-upload me-2"></i>
                             Upload NID
                           </button>
                         </div>
@@ -883,30 +930,28 @@ const Profile = () => {
                         </td>
                       </tr>
                     ) : (
-                      leaves.map((leave) => (
+                      leaves.map((leave) => {
+                        const s = moment(leave.start_date);
+                        const e = moment(leave.end_date);
+                        return (
                         <tr key={leave.id}>
                           <td className="ps-3">
                             <div className="fw-bold text-dark">
-                              {moment(leave.start_date).format("DD MMM, YYYY")}
+                              {s.isValid() ? s.format("DD MMM, YYYY") : "—"}
                             </div>
                             <small className="text-muted">
-                              to {moment(leave.end_date).format("DD MMM, YYYY")}
+                              to {e.isValid() ? e.format("DD MMM, YYYY") : "—"}
                             </small>
                           </td>
                           <td>
-                            <span className="badge bg-light text-dark border px-2.5 py-1.5 rounded-pill">
-                              <i className="fas fa-tag text-primary me-1.5"></i>
+                            <span className="badge bg-light text-dark border px-3 py-2 rounded-pill">
+                              <i className="fas fa-tag text-primary me-2"></i>
                               {leave.type_name}
                             </span>
                           </td>
                           <td>
                             <span className="fw-bold text-dark">
-                              {parseInt(leave.leave_type_id, 10) === 3
-                                ? "0.5"
-                                : moment(leave.end_date).diff(
-                                    moment(leave.start_date),
-                                    "days",
-                                  ) + 1}{" "}
+                              {getLeaveRowDays(leave)}{" "}
                               {t("profile.day")}
                             </span>
                           </td>
@@ -915,7 +960,8 @@ const Profile = () => {
                           </td>
                           <td className="pe-3">{getStatusBadge(leave.status)}</td>
                         </tr>
-                      ))
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -970,7 +1016,6 @@ const Profile = () => {
                           className="btn btn-sm position-absolute top-50 end-0 translate-middle-y me-2 text-muted border-0 bg-transparent"
                           onClick={() => setPwShow((s) => ({ ...s, current: !s.current }))}
                           title={pwShow.current ? "Hide" : "Show"}
-                          tabIndex={-1}
                         >
                           <i className={`fas fa-eye${pwShow.current ? "-slash" : ""}`}></i>
                         </button>
@@ -996,7 +1041,6 @@ const Profile = () => {
                           className="btn btn-sm position-absolute top-50 end-0 translate-middle-y me-2 text-muted border-0 bg-transparent"
                           onClick={() => setPwShow((s) => ({ ...s, newPass: !s.newPass }))}
                           title={pwShow.newPass ? "Hide" : "Show"}
-                          tabIndex={-1}
                         >
                           <i className={`fas fa-eye${pwShow.newPass ? "-slash" : ""}`}></i>
                         </button>
@@ -1020,15 +1064,15 @@ const Profile = () => {
                           </div>
                           <ul className="list-unstyled small mb-0 text-muted">
                             <li className={pwChecks.len8 ? "text-success fw-medium" : ""}>
-                              <i className={`fas fa-${pwChecks.len8 ? "check" : "circle"} me-1.5`} style={{ fontSize: "0.75rem" }}></i>
+                              <i className={`fas fa-${pwChecks.len8 ? "check" : "circle"} me-2`} style={{ fontSize: "0.75rem" }}></i>
                               At least 8 characters
                             </li>
                             <li className={pwChecks.number ? "text-success fw-medium" : ""}>
-                              <i className={`fas fa-${pwChecks.number ? "check" : "circle"} me-1.5`} style={{ fontSize: "0.75rem" }}></i>
+                              <i className={`fas fa-${pwChecks.number ? "check" : "circle"} me-2`} style={{ fontSize: "0.75rem" }}></i>
                               At least one number (0-9)
                             </li>
                             <li className={pwChecks.mixed ? "text-success fw-medium" : ""}>
-                              <i className={`fas fa-${pwChecks.mixed ? "check" : "circle"} me-1.5`} style={{ fontSize: "0.75rem" }}></i>
+                              <i className={`fas fa-${pwChecks.mixed ? "check" : "circle"} me-2`} style={{ fontSize: "0.75rem" }}></i>
                               Upper & lowercase letters (Aa)
                             </li>
                           </ul>
@@ -1054,7 +1098,6 @@ const Profile = () => {
                           className="btn btn-sm position-absolute top-50 end-0 translate-middle-y me-2 text-muted border-0 bg-transparent"
                           onClick={() => setPwShow((s) => ({ ...s, confirm: !s.confirm }))}
                           title={pwShow.confirm ? "Hide" : "Show"}
-                          tabIndex={-1}
                         >
                           <i className={`fas fa-eye${pwShow.confirm ? "-slash" : ""}`}></i>
                         </button>
@@ -1063,7 +1106,7 @@ const Profile = () => {
 
                     <button
                       type="submit"
-                      className="btn btn-primary w-100 rounded-3 py-2.5 fw-bold shadow-sm"
+                      className="btn btn-primary w-100 rounded-3 py-3 fw-bold shadow-sm"
                       disabled={pwLoading}
                     >
                       {pwLoading ? (
@@ -1106,9 +1149,10 @@ const Profile = () => {
             <div className="modal-body text-center p-3 p-md-4">
               {user.nid_pic && (
                 <img
-                  src={`/uploads/${encodeURIComponent(String(user.nid_pic).split("/").pop())}`}
-                  className="img-fluid rounded-3 shadow-sm max-vh-75"
-                  alt="NID Full Document"
+                  src={resolveUploadUrl(user.nid_pic)}
+                  className="img-fluid rounded-3 shadow-sm"
+                  style={{ maxHeight: "75vh" }}
+                  alt="Full preview of NID document"
                 />
               )}
             </div>
@@ -1125,7 +1169,7 @@ const Profile = () => {
           margin: 0 auto;
         }
 
-        .profile-breadcrumb-link {
+        .profile-page-wrapper .profile-breadcrumb-link {
           background: none;
           border: none;
           padding: 6px 12px;
@@ -1137,13 +1181,13 @@ const Profile = () => {
           display: inline-flex;
           align-items: center;
         }
-        .profile-breadcrumb-link:hover {
+        .profile-page-wrapper .profile-breadcrumb-link:hover {
           color: #3b82f6;
           background: #f1f5f9;
         }
 
         /* Profile Header Card */
-        .profile-header-card {
+        .profile-page-wrapper .profile-header-card {
           position: relative;
           background: #ffffff;
           border-radius: 24px;
@@ -1151,12 +1195,12 @@ const Profile = () => {
           border: 1px solid #e2e8f0;
         }
 
-        .profile-banner-bg {
+        .profile-page-wrapper .profile-banner-bg {
           height: 160px;
           background: linear-gradient(135deg, #1e1b4b 0%, #312e81 35%, #4338ca 70%, #6366f1 100%);
           position: relative;
         }
-        .profile-banner-grid {
+        .profile-page-wrapper .profile-banner-grid {
           position: absolute;
           inset: 0;
           background-image: radial-gradient(rgba(255, 255, 255, 0.15) 1px, transparent 1px);
@@ -1164,19 +1208,19 @@ const Profile = () => {
           opacity: 0.6;
         }
 
-        .profile-info-content {
+        .profile-page-wrapper .profile-info-content {
           margin-top: -62px;
           position: relative;
           z-index: 2;
           padding: 0 18px 18px;
         }
 
-        .profile-titles {
+        .profile-page-wrapper .profile-titles {
           flex: 1 1 auto;
           min-width: 0;
         }
 
-        .profile-actions-wrapper {
+        .profile-page-wrapper .profile-actions-wrapper {
           display: flex;
           flex-wrap: wrap;
           justify-content: flex-end;
@@ -1185,16 +1229,16 @@ const Profile = () => {
           margin-left: auto;
         }
 
-        .profile-actions-wrapper .btn {
+        .profile-page-wrapper .profile-actions-wrapper .btn {
           min-width: 155px;
           white-space: nowrap;
           height: 46px;
         }
 
-        .profile-avatar-wrapper {
+        .profile-page-wrapper .profile-avatar-wrapper {
           position: relative;
         }
-        .profile-avatar {
+        .profile-page-wrapper .profile-avatar {
           width: 128px;
           height: 128px;
           border-radius: 24px;
@@ -1204,7 +1248,7 @@ const Profile = () => {
           box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.15) !important;
         }
 
-        .status-indicator {
+        .profile-page-wrapper .status-indicator {
           position: absolute;
           bottom: 8px;
           right: 8px;
@@ -1214,10 +1258,10 @@ const Profile = () => {
           border: 3px solid #ffffff;
           border-radius: 50%;
         }
-        .status-indicator.active {
+        .profile-page-wrapper .status-indicator.active {
           background: #10b981;
         }
-        .status-indicator.active .pulse-ring {
+        .profile-page-wrapper .status-indicator.active .pulse-ring {
           position: absolute;
           inset: -4px;
           border-radius: 50%;
@@ -1229,7 +1273,7 @@ const Profile = () => {
           100% { transform: scale(1.6); opacity: 0; }
         }
 
-        .user-name {
+        .profile-page-wrapper .user-name {
           font-size: clamp(1.75rem, 2.15vw, 2.35rem);
           font-weight: 800;
           color: #0f172a;
@@ -1237,14 +1281,14 @@ const Profile = () => {
           line-height: 1.15;
         }
 
-        .user-meta {
+        .profile-page-wrapper .user-meta {
           display: flex;
           flex-wrap: wrap;
           gap: 0.65rem 0.9rem;
           margin-top: 0.15rem;
         }
 
-        .meta-pill {
+        .profile-page-wrapper .meta-pill {
           display: inline-flex;
           align-items: center;
           color: #475569;
@@ -1257,7 +1301,7 @@ const Profile = () => {
           box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6);
         }
 
-        .btn-modern-primary {
+        .profile-page-wrapper .btn-modern-primary {
           background: linear-gradient(135deg, #4f46e5 0%, #4338ca 100%);
           color: #ffffff;
           border: none;
@@ -1268,13 +1312,13 @@ const Profile = () => {
           transition: all 0.2s ease;
           box-shadow: 0 10px 20px rgba(79, 70, 229, 0.22);
         }
-        .btn-modern-primary:hover:not(:disabled) {
+        .profile-page-wrapper .btn-modern-primary:hover:not(:disabled) {
           transform: translateY(-2px);
           box-shadow: 0 6px 16px rgba(79, 70, 229, 0.35);
           color: #ffffff;
         }
 
-        .btn-modern-outline {
+        .profile-page-wrapper .btn-modern-outline {
           background: rgba(255, 255, 255, 0.96);
           color: #1e293b;
           border: 1px solid #dbe2ea;
@@ -1285,13 +1329,13 @@ const Profile = () => {
           transition: all 0.2s ease;
           box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
         }
-        .btn-modern-outline:hover:not(:disabled) {
+        .profile-page-wrapper .btn-modern-outline:hover:not(:disabled) {
           background: #f8fafc;
           border-color: #94a3b8;
           transform: translateY(-2px);
         }
 
-        .status-dot {
+        .profile-page-wrapper .status-dot {
           display: inline-block;
           width: 8px;
           height: 8px;
@@ -1299,25 +1343,25 @@ const Profile = () => {
           background: #ef4444;
           margin-right: 6px;
         }
-        .status-dot.active {
+        .profile-page-wrapper .status-dot.active {
           background: #10b981;
         }
 
         /* Nav Tabs Scrollable on Mobile */
-        .profile-tabs-scroll-container {
+        .profile-page-wrapper .profile-tabs-scroll-container {
           overflow-x: auto;
           scrollbar-width: none;
           -ms-overflow-style: none;
         }
-        .profile-tabs-scroll-container::-webkit-scrollbar {
+        .profile-page-wrapper .profile-tabs-scroll-container::-webkit-scrollbar {
           display: none;
         }
 
-        .profile-nav-pills {
+        .profile-page-wrapper .profile-nav-pills {
           min-width: max-content;
         }
 
-        .profile-tab-link {
+        .profile-page-wrapper .profile-tab-link {
           color: #64748b !important;
           font-weight: 600 !important;
           padding: 10px 22px !important;
@@ -1326,38 +1370,38 @@ const Profile = () => {
           transition: all 0.2s ease !important;
           white-space: nowrap;
         }
-        .profile-tab-link.active {
+        .profile-page-wrapper .profile-tab-link.active {
           background: linear-gradient(135deg, #4f46e5 0%, #4338ca 100%) !important;
           color: #ffffff !important;
           box-shadow: 0 4px 12px rgba(79, 70, 229, 0.25) !important;
         }
-        .profile-tab-link:not(.active):hover {
+        .profile-page-wrapper .profile-tab-link:not(.active):hover {
           background: #f1f5f9 !important;
           color: #3b82f6 !important;
         }
 
         /* Cards & Tiles */
-        .modern-card {
+        .profile-page-wrapper .modern-card {
           background: #ffffff;
           border-radius: 20px;
           border: 1px solid #e2e8f0;
           box-shadow: 0 1px 3px rgba(0,0,0,0.04);
         }
 
-        .section-title {
+        .profile-page-wrapper .section-title {
           font-weight: 800;
           color: #0f172a;
           font-size: 1.1rem;
         }
 
-        .stat-card {
+        .profile-page-wrapper .stat-card {
           transition: transform 0.2s ease;
         }
-        .stat-card:hover {
+        .profile-page-wrapper .stat-card:hover {
           transform: translateY(-3px);
         }
 
-        .stat-icon-wrapper {
+        .profile-page-wrapper .stat-icon-wrapper {
           width: 42px;
           height: 42px;
           border-radius: 12px;
@@ -1367,19 +1411,19 @@ const Profile = () => {
           font-size: 1.1rem;
         }
 
-        .stat-label {
+        .profile-page-wrapper .stat-label {
           color: #64748b;
           font-weight: 600;
           font-size: 0.85rem;
           margin-bottom: 2px;
         }
-        .stat-value {
+        .profile-page-wrapper .stat-value {
           font-size: 2rem;
           font-weight: 800;
           line-height: 1.1;
         }
 
-        .icon-box {
+        .profile-page-wrapper .icon-box {
           width: 44px;
           height: 44px;
           border-radius: 12px;
@@ -1388,34 +1432,35 @@ const Profile = () => {
           justify-content: center;
         }
 
-        .hover-primary:hover {
+        .profile-page-wrapper .hover-primary:hover {
           color: #4f46e5 !important;
         }
 
         /* Color Soft Tokens */
-        .bg-primary-soft { background-color: rgba(79, 70, 229, 0.06); }
-        .bg-success-soft { background-color: rgba(16, 185, 129, 0.08); }
-        .bg-warning-soft { background-color: rgba(245, 158, 11, 0.08); }
-        .bg-danger-soft  { background-color: rgba(239, 68, 68, 0.08); }
-        .bg-amber-soft   { background-color: rgba(245, 158, 11, 0.06); }
+        .profile-page-wrapper .bg-primary-soft { background-color: rgba(79, 70, 229, 0.06); }
+        .profile-page-wrapper .bg-success-soft { background-color: rgba(16, 185, 129, 0.08); }
+        .profile-page-wrapper .bg-warning-soft { background-color: rgba(245, 158, 11, 0.08); }
+        .profile-page-wrapper .bg-danger-soft  { background-color: rgba(239, 68, 68, 0.08); }
+        .profile-page-wrapper .bg-amber-soft   { background-color: rgba(245, 158, 11, 0.06); }
 
-        .text-indigo { color: #4338ca; }
-        .text-amber  { color: #b45309; }
+        .profile-page-wrapper .text-indigo { color: #4338ca; }
+        .profile-page-wrapper .text-amber  { color: #b45309; }
 
         /* NID Image Hover Button */
-        .nid-image-card .overlay-btn-hover {
+        .profile-page-wrapper .nid-image-card .overlay-btn-hover {
           position: absolute;
           inset: 0;
           background: rgba(15, 23, 42, 0.4);
           opacity: 0;
           transition: opacity 0.25s ease;
         }
-        .nid-image-card:hover .overlay-btn-hover {
+        .profile-page-wrapper .nid-image-card:hover .overlay-btn-hover,
+        .profile-page-wrapper .nid-image-card:focus-within .overlay-btn-hover {
           opacity: 1;
         }
 
         /* Table Design */
-        .modern-table thead th {
+        .profile-page-wrapper .modern-table thead th {
           background-color: #f8fafc;
           color: #64748b;
           font-weight: 700;
@@ -1425,56 +1470,62 @@ const Profile = () => {
           border-bottom: 1px solid #e2e8f0;
           padding: 12px 16px;
         }
-        .modern-table tbody td {
+        .profile-page-wrapper .modern-table tbody td {
           padding: 14px 16px;
           border-bottom: 1px solid #f1f5f9;
         }
 
         /* Header info sits in the white zone, below the banner overlap (desktop) */
         @media (min-width: 768px) {
-          .profile-header-info { padding-top: 56px; }
+          .profile-page-wrapper .profile-header-info { padding-top: 56px; }
         }
         @media (min-width: 992px) {
-          .profile-header-info { padding-top: 72px; }
+          .profile-page-wrapper .profile-header-info { padding-top: 72px; }
         }
 
         /* Responsive Breakpoints */
         @media (max-width: 991.98px) {
-          .profile-banner-bg { height: 130px; }
-          .profile-info-content { margin-top: -50px; }
-          .profile-avatar { width: 110px; height: 110px; }
-          .user-name { font-size: 1.5rem; }
+          .profile-page-wrapper .profile-banner-bg { height: 130px; }
+          .profile-page-wrapper .profile-info-content { margin-top: -50px; }
+          .profile-page-wrapper .profile-avatar { width: 110px; height: 110px; }
+          .profile-page-wrapper .user-name { font-size: 1.5rem; }
         }
 
         @media (max-width: 767.98px) {
-          .profile-banner-bg { height: 110px; }
-          .profile-info-content { margin-top: -55px; }
-          .profile-avatar { width: 100px; height: 100px; border-width: 4px; }
-          .user-name { font-size: 1.35rem; }
-          .btn-modern-primary, .btn-modern-outline {
+          .profile-page-wrapper .profile-banner-bg { height: 110px; }
+          .profile-page-wrapper .profile-info-content { margin-top: -55px; }
+          .profile-page-wrapper .profile-avatar { width: 100px; height: 100px; border-width: 4px; }
+          .profile-page-wrapper .user-name { font-size: 1.35rem; }
+          .profile-page-wrapper .btn-modern-primary, .profile-page-wrapper .btn-modern-outline {
             padding: 8px 14px;
             font-size: 0.85rem;
           }
         }
 
         @media (max-width: 575.98px) {
-          .profile-header-card { border-radius: 16px; }
-          .modern-card { border-radius: 16px; }
-          .user-name { font-size: 1.25rem; }
-          .stat-value { font-size: 1.6rem; }
-          .profile-tab-link {
+          .profile-page-wrapper .profile-header-card { border-radius: 16px; }
+          .profile-page-wrapper .modern-card { border-radius: 16px; }
+          .profile-page-wrapper .user-name { font-size: 1.25rem; }
+          .profile-page-wrapper .stat-value { font-size: 1.6rem; }
+          .profile-page-wrapper .profile-tab-link {
             padding: 8px 14px !important;
             font-size: 0.85rem !important;
           }
         }
 
         /* Animations */
-        .fade-in {
+        .profile-page-wrapper .fade-in {
           animation: fadeInUp 0.3s cubic-bezier(0.16, 1, 0.3, 1);
         }
         @keyframes fadeInUp {
           from { opacity: 0; transform: translateY(8px); }
           to { opacity: 1; transform: translateY(0); }
+        }
+
+        @media print {
+          .profile-page-wrapper .profile-banner-bg { display: none; }
+          .profile-page-wrapper .profile-actions-wrapper { display: none; }
+          .profile-page-wrapper .profile-tabs-scroll-container { display: none; }
         }
       `,
         }}

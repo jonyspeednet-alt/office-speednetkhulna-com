@@ -26,7 +26,10 @@ export const buildEmployeeUpdate = (form, initial, { canEditProfile, canManageAc
     : [];
   if (canManageAccount && !isOwnProfile) fields.push('employee_id', 'role', 'status');
   for (const key of fields) {
+    // Cleared fields send '' and rely on server ''→null coercion for explicit-null clearing.
     const value = form[key] ?? '';
+    // Clearing joining_date is a silent server no-op (server keeps old), so skip it.
+    if (key === 'joining_date' && !value && initial?.[key]) continue;
     if (String(value) !== String(initial?.[key] ?? '')) data.append(key, value);
   }
   if (canEditProfile) {
