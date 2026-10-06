@@ -1,4 +1,4 @@
-import { normalizeOfficeName } from '../constants/branches';
+import { normalizeOfficeName } from '../constants/branches.js';
 
 const profileFields = [
   'full_name', 'father_name', 'designation', 'department', 'email', 'phone',
