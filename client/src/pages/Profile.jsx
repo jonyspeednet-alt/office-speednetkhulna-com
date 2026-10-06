@@ -5,6 +5,7 @@ import { changePassword } from "../services/authService";
 import ImageWithFallback from "../components/ImageWithFallback";
 import EmployeeQRModal from "../components/EmployeeQRModal";
 import moment from "moment";
+import { normalizeOfficeName } from "../constants/branches";
 import { t } from "../i18n";
 import "../styles/AdminDashboard.css";
 
@@ -331,6 +332,10 @@ const Profile = () => {
                     <span className="meta-pill">
                       <i className="fas fa-building text-info me-1.5"></i>
                       {user.department || "General"}
+                    </span>
+                    <span className="meta-pill">
+                      <i className="fas fa-location-dot text-success me-1.5"></i>
+                      {normalizeOfficeName(user.work_location) || `${t("employees.workLocation")}: ${t("employees.na")}`}
                     </span>
                     {tenureText && (
                       <span className="meta-pill" title={`${t("profile.joiningDate")}: ${joiningText}`}>

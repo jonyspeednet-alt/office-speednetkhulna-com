@@ -1,3 +1,5 @@
+import { normalizeOfficeName } from '../constants/branches';
+
 const profileFields = [
   'full_name', 'father_name', 'designation', 'department', 'email', 'phone',
   'emergency_phone', 'blood_group', 'nid_number', 'joining_date',
@@ -9,6 +11,7 @@ export const normalizeEmployeeForm = (employee) => ({
   ...employee,
   role: employee.role_name || employee.role || '',
   blood_group: String(employee.blood_group || '').trim().toUpperCase(),
+  work_location: normalizeOfficeName(employee.work_location),
   status: ['active', 'inactive'].includes(String(employee.status || '').toLowerCase())
     ? String(employee.status).toLowerCase() === 'active' ? 'Active' : 'Inactive'
     : employee.status || '',
@@ -18,7 +21,9 @@ export const normalizeEmployeeForm = (employee) => ({
 // never become writes, particularly role_id and private fields masked by the API.
 export const buildEmployeeUpdate = (form, initial, { canEditProfile, canManageAccount, isOwnProfile }) => {
   const data = new FormData();
-  const fields = canEditProfile ? [...profileFields] : [];
+  const fields = canEditProfile
+    ? profileFields.filter((field) => field !== 'work_location' || canManageAccount)
+    : [];
   if (canManageAccount && !isOwnProfile) fields.push('employee_id', 'role', 'status');
   for (const key of fields) {
     const value = form[key] ?? '';
