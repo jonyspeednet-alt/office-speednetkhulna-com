@@ -186,10 +186,11 @@ const getEmployees = async (req, res) => {
     const baseCols = 'SELECT id, employee_id, full_name, father_name, designation, email, role, department, status, phone, blood_group, profile_pic, present_address, permanent_address, nid_number, joining_date, reporting_manager, work_location, employment_type FROM users';
     const params = [];
     const conditions = [];
-    if (search) {
+    const trimmedSearch = String(search ?? '').trim();
+    if (trimmedSearch) {
       const idx = params.length + 1;
-      conditions.push(`(full_name ILIKE $${idx} ESCAPE '\\' OR employee_id ILIKE $${idx} ESCAPE '\\' OR phone ILIKE $${idx} ESCAPE '\\' OR designation ILIKE $${idx} ESCAPE '\\' OR department ILIKE $${idx} ESCAPE '\\')`);
-      params.push(`%${escapeLike(search)}%`);
+      conditions.push(`(full_name ILIKE $${idx} ESCAPE '\\' OR employee_id ILIKE $${idx} ESCAPE '\\' OR phone ILIKE $${idx} ESCAPE '\\' OR email ILIKE $${idx} ESCAPE '\\' OR designation ILIKE $${idx} ESCAPE '\\' OR department ILIKE $${idx} ESCAPE '\\')`);
+      params.push(`%${escapeLike(trimmedSearch)}%`);
     }
     if (dept && String(dept).trim() !== '') {
       conditions.push(`LOWER(TRIM(COALESCE(department, ''))) = LOWER(TRIM($${params.length + 1}))`);
@@ -598,7 +599,10 @@ const toggleEmployeeStatus = async (req, res) => {
         return res.status(403).json({ message: 'Only all-access admins can change security settings for an all-access user' });
       }
     }
-    const currentStatus = String(currentRes.rows[0].status || 'Active').toLowerCase();
+    const currentStatus = String(currentRes.rows[0].status ?? '').trim().toLowerCase();
+    if (currentStatus !== 'active' && currentStatus !== 'inactive') {
+      return res.status(400).json({ message: 'Employee has an invalid status' });
+    }
     const newStatus = currentStatus === 'active' ? 'Inactive' : 'Active';
     // Bump token_version in the same UPDATE so existing JWTs die with the status flip.
     const updated = await pool.query('UPDATE users SET status = $1, token_version = COALESCE(token_version, 0) + 1 WHERE id = $2 AND COALESCE(token_version, 0) = $3', [newStatus, id, currentRes.rows[0].token_version || 0]);

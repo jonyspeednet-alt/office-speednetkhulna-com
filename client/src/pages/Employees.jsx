@@ -14,12 +14,20 @@ import { t } from '../i18n';
 import '../styles/AdminDashboard.css';
 import '../styles/Employees.css';
 
+// Encode each '/'-separated segment (spaces etc.) while preserving slashes + query/hash.
+const encodeUploadSegments = (p) => String(p).split('/').map((seg) => (seg ? encodeURIComponent(seg) : seg)).join('/');
+const encodeUploadPath = (p) => {
+  const m = String(p).match(/^([^?#]*)(\?[^#]*)?(#.*)?$/);
+  if (!m) return String(p);
+  return `${encodeUploadSegments(m[1])}${m[2] || ''}${m[3] || ''}`;
+};
+
 const resolveUploadUrl = (pic) => {
   if (!pic || pic === 'default.png') return null;
   if (/^https?:\/\//i.test(pic)) return pic;
   if (String(pic).startsWith('/api/')) return pic;
   const base = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
-  const path = String(pic).startsWith('/') ? pic : `/uploads/${pic}`;
+  const path = String(pic).startsWith('/') ? encodeUploadPath(pic) : `/uploads/${encodeUploadSegments(pic)}`;
   return `${base}${path}`;
 };
 
@@ -64,6 +72,14 @@ const Employees = () => {
     } catch { return location.state?.highlightId ? String(location.state.highlightId) : null; }
   });
   const restoredRef = useRef(false);
+  // Guards out-of-order list responses: only the latest request may publish data.
+  const listSeqRef = useRef(0);
+  // Last-known totalPages (updated by the clamp effect); the outgoing list
+  // request is clamped to it so we never fire with a page beyond range.
+  const knownTotalPagesRef = useRef(1);
+  // Add-button trigger for focus return when the modal closes.
+  const addBtnRef = useRef(null);
+  const addModalWasOpenRef = useRef(false);
   // Permissions come from server-provided data only (/api/auth/me + /api/sidebar).
   // Never gate UI on a raw role string or raw localStorage values.
   const { data: meData } = useQuery({
@@ -235,6 +251,9 @@ const Employees = () => {
   });
   const deptList = Array.isArray(departments) ? departments : [];
 
+  // Clamp the outgoing request page the same way safePage does (uses last-known totalPages).
+  const requestPage = Math.min(page, Math.max(1, knownTotalPagesRef.current || 1));
+  const listKey = ['employees', debouncedSearch, filters.dept, filters.status, requestPage, pageSize];
   const {
     data: employeesPayload,
     isLoading: loading,
@@ -242,14 +261,21 @@ const Employees = () => {
     error: employeesError,
     refetch: refetchEmployees,
   } = useQuery({
-    queryKey: ['employees', debouncedSearch, filters.dept, filters.status, page, pageSize],
-    queryFn: () => getEmployees({
-      search: debouncedSearch,
-      dept: filters.dept,
-      status: filters.status,
-      page,
-      limit: pageSize,
-    }),
+    queryKey: listKey,
+    queryFn: async () => {
+      const seq = ++listSeqRef.current;
+      const res = await getEmployees({
+        search: debouncedSearch,
+        dept: filters.dept,
+        status: filters.status,
+        page: requestPage,
+        limit: pageSize,
+      });
+      // An older response must not overwrite a newer one: fall back to the
+      // cached data for this key (no visible change) instead of publishing stale rows.
+      if (seq !== listSeqRef.current) return queryClient.getQueryData(listKey) ?? res;
+      return res;
+    },
     placeholderData: (prev) => prev,
   });
 
@@ -277,6 +303,7 @@ const Employees = () => {
   const safePage = Math.min(page, totalPages);
   // Clamp page if the result set shrank below the current page
   useEffect(() => {
+    knownTotalPagesRef.current = totalPages;
     if (page > totalPages) setPage(totalPages);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [totalPages]);
@@ -457,6 +484,15 @@ const Employees = () => {
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
+      if (Array.isArray(rows) && Number(totalCount) > rows.length) {
+        Swal.fire({
+          icon: 'warning',
+          title: t('employees.exportCsv'),
+          text: `Partial export: ${rows.length} of ${totalCount} rows exported. The server caps export size — refine the filters and export again for the rest.`,
+          customClass: { popup: 'emp-swal' },
+          buttonsStyling: false,
+        });
+      }
     } catch (err) {
       Swal.fire({ title: t('employees.errorTitle'), text: err?.response?.data?.message || t('employees.loadFailed'), icon: 'error', customClass: { popup: 'emp-swal' }, buttonsStyling: false });
     }
@@ -464,8 +500,20 @@ const Employees = () => {
 
   const stats = useMemo(() => {
     const active = statsRows.filter((emp) => String(emp.status || 'Active').toLowerCase() === 'active').length;
-    return { total: totalCount || statsRows.length, active, inactive: Math.max((totalCount || statsRows.length) - active, 0) };
-  }, [statsRows, totalCount]);
+    // The stats query omits the status filter, so statsRows is the unfiltered set.
+    // Derive total from that same source so header total/active/inactive stay
+    // consistent when a status filter is applied (totalCount is status-filtered).
+    const statsTotal = Array.isArray(statsPayload)
+      ? statsPayload.length
+      : Number(statsPayload?.total ?? NaN);
+    // No status filter: the list total is already unfiltered and exact — keep it.
+    // Status filter applied: totalCount is status-filtered, so use the unfiltered
+    // stats source for total instead.
+    const total = filters.status === 'all'
+      ? (totalCount || statsRows.length)
+      : (Number.isFinite(statsTotal) && statsTotal > 0 ? statsTotal : (totalCount || statsRows.length));
+    return { total, active, inactive: Math.max(total - active, 0) };
+  }, [statsRows, statsPayload, totalCount, filters.status]);
 
   const handleFilterChange = (e) => setFilters((prev) => ({ ...prev, [e.target.name]: e.target.value }));
   const handleReset = () => {
@@ -498,6 +546,11 @@ const Employees = () => {
           }, 3500);
           return () => clearTimeout(t);
         }
+        // Row is on another page/filter: clear immediately so the highlight
+        // state never persists into later visits.
+        setHighlightId(null);
+        try { sessionStorage.removeItem(HIGHLIGHT_KEY); } catch { /* ignore */ }
+        try { navigate(location.pathname, { replace: true }); } catch { /* ignore */ }
       }
       if (y > 0) window.scrollTo(0, y);
     };
@@ -505,6 +558,15 @@ const Employees = () => {
     const raf = requestAnimationFrame(() => setTimeout(doRestore, 60));
     return () => cancelAnimationFrame(raf);
   }, [loading, employees.length]);
+
+  // Return focus to the Add button when the modal closes (a11y); guarded no-op on first mount.
+  useEffect(() => {
+    if (showModal) { addModalWasOpenRef.current = true; return; }
+    if (addModalWasOpenRef.current) {
+      addModalWasOpenRef.current = false;
+      try { addBtnRef.current?.focus(); } catch { /* ignore */ }
+    }
+  }, [showModal]);
 
   const openAddModal = async () => {
     if (!canFullManageUsers) { Swal.fire({ title: t('employees.unauthorizedTitle'), text: t('employees.unauthorizedAdd'), icon: 'warning', customClass: { popup: 'emp-swal' }, buttonsStyling: false }); return; }
@@ -645,7 +707,7 @@ const Employees = () => {
             </button>
           </div>
           {canFullManageUsers && (
-            <button className="emp-add-btn" onClick={openAddModal}>
+            <button ref={addBtnRef} className="emp-add-btn" onClick={openAddModal}>
               <i className="fas fa-user-plus"></i>{t('employees.addEmployee')}
             </button>
           )}
@@ -659,7 +721,7 @@ const Employees = () => {
             <div className={`emp-input with-icon${isSearching ? ' searching' : ''}`}>
               <i className={`fas ${isSearching ? 'fa-spinner fa-spin' : 'fa-search'}`}></i>
               <input id="emp-search" type="text" name="search" placeholder={t('employees.searchPlaceholder')} value={filters.search} onChange={handleFilterChange} autoComplete="off" />
-              {filters.search && (<button type="button" className="clear-btn" aria-label={t('employees.reset')} onClick={() => setFilters((prev) => ({ ...prev, search: '' }))}><i className="fas fa-times"></i></button>)}
+              {filters.search && (<button type="button" className="clear-btn" aria-label={t('employees.reset')} onClick={() => setFilters((prev) => ({ ...prev, search: '' }))}><i className="fas fa-times" aria-hidden="true"></i></button>)}
             </div>
           </div>
           <div className="emp-field">
@@ -716,7 +778,7 @@ const Employees = () => {
         <header>
           <h2>{t('employees.listTitle')}</h2>
           <div className="emp-table-meta">
-            <p>{loading ? t('employees.loadingRecords') : t('employees.showingXofY', { shown: employees.length, total: totalCount })}</p>
+            <p role="status">{loading ? t('employees.loadingRecords') : t('employees.showingXofY', { shown: employees.length, total: totalCount })}</p>
             <div className="emp-table-tools">
               <label className="emp-pagesize">
                 {t('employees.pageSizeLabel')}
@@ -725,7 +787,7 @@ const Employees = () => {
                 </select>
               </label>
               <button type="button" className="emp-btn secondary" onClick={handleExportCsv} aria-label={t('employees.exportCsv')}>
-                <i className="fas fa-file-csv"></i>{t('employees.exportCsv')}
+                <i className="fas fa-file-csv" aria-hidden="true"></i>{t('employees.exportCsv')}
               </button>
             </div>
           </div>
@@ -737,11 +799,11 @@ const Employees = () => {
           <table className="table align-middle mb-0 emp-table">
             <thead>
               <tr>
-                <th>{t('employees.memberDetails')}</th>
-                <th>{t('employees.contact')}</th>
-                <th>{t('employees.officeInfo')}</th>
-                <th>{t('employees.status')}</th>
-                <th>{t('employees.actions')}</th>
+                <th scope="col">{t('employees.memberDetails')}</th>
+                <th scope="col">{t('employees.contact')}</th>
+                <th scope="col">{t('employees.officeInfo')}</th>
+                <th scope="col">{t('employees.status')}</th>
+                <th scope="col">{t('employees.actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -805,7 +867,7 @@ const Employees = () => {
                           <span style={{ position: 'absolute', bottom: 1, right: 1, width: 10, height: 10, borderRadius: '50%', background: isActive ? '#10b981' : '#9ca3af', border: '2px solid white' }} />
                         </div>
                         <div>
-                          <strong style={{ color: isActive ? undefined : '#9ca3af' }}><span className="emp-id-num">{user.full_name}</span></strong>
+                          <strong style={{ color: isActive ? undefined : '#64748b' }}><span className="emp-id-num">{user.full_name}</span></strong>
                           <small>{user.designation || t('employees.positionNa')}</small>
                         </div>
                       </Link>
@@ -814,10 +876,10 @@ const Employees = () => {
                       <div className="emp-contact">
                         <div>
                           <i className="fas fa-phone"></i>
-                          {user.phone ? (<a href={`tel:${user.phone}`}>{user.phone}</a>) : t('employees.na')}
+                          {user.phone ? (<a href={`tel:${String(user.phone).replace(/[^\d+]/g, '')}`}>{user.phone}</a>) : t('employees.na')}
                           {user.phone && (
                             <button type="button" className={`emp-mini-btn${copiedKey === `p-${user.id}` ? ' copied' : ''}`} aria-label={`${t('employees.copyLabel')}: ${user.phone}`} title={copiedKey === `p-${user.id}` ? t('employees.copiedLabel') : t('employees.copyLabel')} onClick={() => copyText(`p-${user.id}`, user.phone)}>
-                              <i className={`fas fa-${copiedKey === `p-${user.id}` ? 'check' : 'copy'}`}></i>
+                              <i className={`fas fa-${copiedKey === `p-${user.id}` ? 'check' : 'copy'}`} aria-hidden="true"></i>
                             </button>
                           )}
                         </div>
@@ -826,7 +888,7 @@ const Employees = () => {
                           {user.email ? (<a href={`mailto:${user.email}`}>{user.email}</a>) : t('employees.na')}
                           {user.email && (
                             <button type="button" className={`emp-mini-btn${copiedKey === `e-${user.id}` ? ' copied' : ''}`} aria-label={`${t('employees.copyLabel')}: ${user.email}`} title={copiedKey === `e-${user.id}` ? t('employees.copiedLabel') : t('employees.copyLabel')} onClick={() => copyText(`e-${user.id}`, user.email)}>
-                              <i className={`fas fa-${copiedKey === `e-${user.id}` ? 'check' : 'copy'}`}></i>
+                              <i className={`fas fa-${copiedKey === `e-${user.id}` ? 'check' : 'copy'}`} aria-hidden="true"></i>
                             </button>
                           )}
                         </div>
@@ -848,7 +910,7 @@ const Employees = () => {
                       <div className="emp-actions">
                         {canViewEmployees && (
                           <Link title={t('employees.viewProfile')} aria-label={`${t('employees.viewProfile')}: ${user.full_name}`} to={`/profile/${user.id}`} state={{ from: '/employees' }} onClick={gotoWithScroll}>
-                            <i className="fas fa-eye"></i>
+                            <i className="fas fa-eye" aria-hidden="true"></i>
                           </Link>
                         )}
                         {user.employee_id && (
@@ -859,12 +921,12 @@ const Employees = () => {
                             aria-label={`QR Code / ID Card: ${user.full_name}`}
                             onClick={() => setQrEmployee(user)}
                           >
-                            <i className="fas fa-qrcode"></i>
+                            <i className="fas fa-qrcode" aria-hidden="true"></i>
                           </button>
                         )}
                         {canEditRow && (
                           <Link title={t('employees.editProfile')} aria-label={`${t('employees.editProfile')}: ${user.full_name}`} to={`/edit-employee/${user.id}`} state={{ from: '/employees' }} onClick={gotoWithScroll} className="edit">
-                            <i className="fas fa-user-edit"></i>
+                            <i className="fas fa-user-edit" aria-hidden="true"></i>
                           </Link>
                         )}
                         {canToggleRow && (
@@ -878,7 +940,7 @@ const Employees = () => {
                             disabled={isToggling}
                             style={isToggling ? { opacity: 0.5, cursor: 'wait' } : undefined}
                           >
-                            <i className={`fas fa-${isToggling ? 'spinner fa-spin' : (isActive ? 'user-slash' : 'user-check')}`}></i>
+                            <i className={`fas fa-${isToggling ? 'spinner fa-spin' : (isActive ? 'user-slash' : 'user-check')}`} aria-hidden="true"></i>
                           </button>
                           </span>
                         )}
@@ -893,19 +955,19 @@ const Employees = () => {
         <div className="emp-pager" role="navigation" aria-label={t('employees.listTitle')}>
           {totalPages > 3 && (
           <button type="button" className="emp-btn secondary" disabled={safePage <= 1} onClick={() => setPage(1)} aria-label={t('employees.pageFirst')}>
-            <i className="fas fa-angles-left"></i>{t('employees.pageFirst')}
+            <i className="fas fa-angles-left" aria-hidden="true"></i>{t('employees.pageFirst')}
           </button>
           )}
           <button type="button" className="emp-btn secondary" disabled={safePage <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))} aria-label={t('employees.pagePrev')}>
-            <i className="fas fa-angle-left"></i>{t('employees.pagePrev')}
+            <i className="fas fa-angle-left" aria-hidden="true"></i>{t('employees.pagePrev')}
           </button>
           <span className="emp-page-info">{t('employees.pageInfo', { page: safePage, pages: totalPages })} · {pageSize} {t('employees.rowsLabel')}</span>
           <button type="button" className="emp-btn secondary" disabled={safePage >= totalPages} onClick={() => setPage((p) => Math.min(totalPages, p + 1))} aria-label={t('employees.pageNext')}>
-            {t('employees.pageNext')}<i className="fas fa-angle-right"></i>
+            {t('employees.pageNext')}<i className="fas fa-angle-right" aria-hidden="true"></i>
           </button>
           {totalPages > 3 && (
           <button type="button" className="emp-btn secondary" disabled={safePage >= totalPages} onClick={() => setPage(totalPages)} aria-label={t('employees.pageLast')}>
-            {t('employees.pageLast')}<i className="fas fa-angles-right"></i>
+            {t('employees.pageLast')}<i className="fas fa-angles-right" aria-hidden="true"></i>
           </button>
           )}
         </div>
