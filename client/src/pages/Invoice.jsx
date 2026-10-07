@@ -780,6 +780,41 @@ const Invoice = () => {
                     });
 
                     const rows = [];
+
+                    // Retroactive-correction markers: flag line-item segments whose billed
+                    // day-range contains a correction's effective date for that BW type,
+                    // so the invoice table visibly links to the correction history panel.
+                    const correctedMarks = new Map();
+                    try {
+                      (Array.isArray(retroactive_corrections) ? retroactive_corrections : []).forEach((rc) => {
+                        let fc = {};
+                        try {
+                          fc = typeof rc.field_changes === 'string' ? JSON.parse(rc.field_changes) : (rc.field_changes || {});
+                        } catch (_) { fc = {}; }
+                        if (fc.affected_month && fc.affected_month !== month) return;
+                        (Array.isArray(fc.corrections) ? fc.corrections : []).forEach((c) => {
+                          const eff = String(c.effective_date || '').slice(0, 10);
+                          const day = Number(eff.slice(8, 10));
+                          const bw = String(c.bw_type || '').toUpperCase();
+                          if (!eff || !day || !bw) return;
+                          if (!correctedMarks.has(bw)) correctedMarks.set(bw, []);
+                          correctedMarks.get(bw).push(eff);
+                        });
+                      });
+                    } catch (_) { /* marker lookup is best-effort */ }
+                    const correctedMarkFor = (item) => {
+                      const bw = String(item.desc || '').toUpperCase();
+                      const list = correctedMarks.get(bw);
+                      if (!list || list.length === 0) return null;
+                      const from = Number(item.from_day_num);
+                      const to = Number(item.to_day_num);
+                      if (!from || !to) return list[0];
+                      const hit = list.find((eff) => {
+                        const d = Number(String(eff).slice(8, 10));
+                        return d >= from && d <= to;
+                      });
+                      return hit || null;
+                    };
                     Object.entries(groups).forEach(([desc, segItems]) => {
                       const isMulti = segItems.length > 1;
                       const subtotal = segItems.reduce((s, i) => s + Number(i.total || 0), 0);
@@ -873,6 +908,17 @@ const Invoice = () => {
                                 </span>
                               );
                             }
+                          }
+
+                          // 4. Retroactive-correction marker (links row to history panel)
+                          const correctedEff = correctedMarkFor(item);
+                          if (correctedEff) {
+                            badges.push(
+                              <span key="corrected" className="inv-change-note note-corrected">
+                                <span className="inv-arrow-icon me-1">✓</span>
+                                Corrected (eff. {String(correctedEff).slice(0, 10)})
+                              </span>
+                            );
                           }
 
                           if (badges.length > 0) {
@@ -1002,9 +1048,17 @@ const Invoice = () => {
                       return fc;
                     } catch (_) { return {}; }
                   })();
-                  const noteText = rc.note || (fieldChanges.correction_type
-                    ? `${fieldChanges.correction_type} correction on ${fieldChanges.bw_type || ''}${fieldChanges.effective_date ? ` (eff. ${fieldChanges.effective_date})` : ''}`
-                    : 'Retroactive correction');
+                  const noteText = rc.note || (() => {
+                    const list = Array.isArray(fieldChanges.corrections) ? fieldChanges.corrections : [];
+                    if (list.length > 0) {
+                      return list.map((c) => c.correction_type === 'rate'
+                        ? `Rate ${c.bw_type || ''} → ${c.new_rate} Tk/Mo${c.effective_date ? ` (eff. ${String(c.effective_date).slice(0, 10)})` : ''}`
+                        : `BW ${c.change_type || ''} ${c.amount || ''} Mbps ${c.bw_type || ''}${c.effective_date ? ` (eff. ${String(c.effective_date).slice(0, 10)})` : ''}`).join('; ');
+                    }
+                    return fieldChanges.correction_type
+                      ? `${fieldChanges.correction_type} correction on ${fieldChanges.bw_type || ''}${fieldChanges.effective_date ? ` (eff. ${fieldChanges.effective_date})` : ''}`
+                      : 'Retroactive correction';
+                  })();
                   return (
                     <tr key={rc.id || i}>
                       <td><small>{appliedOn}</small></td>
