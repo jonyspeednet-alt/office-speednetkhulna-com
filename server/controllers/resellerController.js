@@ -12,6 +12,7 @@ const { changeResellerRate, getResellerRateChangeLogs } = require("./reseller/ra
 const { initialize } = require("./reseller/dbSetup");
 const { getDhakaMonthYm, parseAmount } = require("./reseller/utils");
 const { getPartnerReport, getPartnerTrends, getPartnerDetailReport, getPartnerLifetimeReport } = require("./reseller/partnerReport");
+const { previewRetroactiveCorrection, applyRetroactiveCorrection } = require("./reseller/retroactiveCorrection");
 
 const runFinalize = async (req, res) => {
     try {
@@ -148,5 +149,7 @@ module.exports = {
     getPartnerTrends,
     getPartnerDetailReport,
     getPartnerLifetimeReport,
+    previewRetroactiveCorrection,
+    applyRetroactiveCorrection,
     initialize,
 };

@@ -261,6 +261,17 @@
   color: #0f172a;
 }
 
+.inv-summary .inv-total-row td:last-child {
+  padding-left: 18px;
+  white-space: nowrap;
+  text-align: right;
+}
+.inv-summary-amount {
+  display: inline-block;
+  padding-left: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
 /* --- Footer --- */
 .inv-footer {
   background: #f8fafc;
@@ -426,6 +437,7 @@
 
 /* ── Mobile Responsive ── */
 @media (max-width: 640px) {
+  .invoice-page, .static-invoice-page { padding-top: 64px !important; }
   .billing-period-card {
     padding: 12px;
   }
@@ -438,3 +450,209 @@
     width: 50px !important;
   }
 }
+
+/* ── Change Details Inline Notes ── */
+.inv-change-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  white-space: normal;
+  text-align: left;
+}
+
+/* Keep the payable balance readable before the detailed calculation. */
+.inv-balance-overview {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  padding: 20px;
+  margin-bottom: 24px;
+  background: #f0f7ff;
+  border: 1px solid #cbdff5;
+  border-radius: 10px;
+}
+.inv-balance-overview h2 { font-size: 20px; margin: 4px 0 8px; color: #172b4d; }
+.inv-balance-overview p { font-size: 13px; color: #475569; margin: 0; max-width: 370px; }
+.inv-balance-overview > strong { font-size: 26px; color: #172b4d; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.inv-section-title { font-size: 17px; font-weight: 700; color: #1e293b; }
+.inv-calculation-help { font-size: 13px; color: #475569; line-height: 1.6; }
+.inv-container .inv-breakdown-scroll .inv-table { min-width: 680px; }
+.inv-container .inv-table th, .inv-container .inv-table td { padding: 10px 9px; }
+.inv-container .inv-segment-row td:not(:first-child) { padding-left: 9px; }
+.inv-container .inv-label { color: #64748b; }
+.inv-container .inv-watermark { position: static; width: fit-content; margin: 14px 20px 0 auto; box-shadow: none; }
+.inv-container .inv-logo { max-width: 100%; height: auto; }
+.inv-container .inv-header { padding-top: 22px; padding-bottom: 22px; }
+.inv-container .inv-logo { max-height: 72px; }
+.inv-period-picker { margin-bottom: 12px; font-size: 13px; color: #475569; }
+.inv-period-picker summary { cursor: pointer; padding: 6px 0; }
+.billing-period-card > .d-flex:last-child { flex-wrap: wrap; gap: 12px; }
+.inv-container .inv-brand { min-width: 0; max-width: 55%; }
+.inv-container .table-responsive:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.inv-container .inv-retro-table { min-width: 620px; }
+.inv-container .inv-info-text { overflow-wrap: anywhere; }
+.inv-container .inv-summary { font-variant-numeric: tabular-nums; }
+.reseller-page:has(#invoiceContent) > .no-print,
+.reseller-page:has(#invoiceContent) > .no-print > .d-flex { flex-wrap: wrap; gap: 8px; }
+
+@media (max-width: 640px) {
+  .inv-container .inv-header, .inv-container .inv-body, .inv-container .inv-footer { padding: 20px 16px !important; }
+  .inv-container .inv-header { gap: 16px; align-items: flex-start !important; }
+  .inv-container .inv-number { font-size: 15px; }
+  .inv-container .inv-meta { margin-left: 0; margin-right: 0; padding: 12px 8px; }
+  .inv-container .inv-meta > div { padding-left: 6px; padding-right: 6px; }
+  .inv-container .inv-meta-val { font-size: 12px; overflow-wrap: anywhere; }
+  .inv-balance-overview { align-items: flex-start; flex-direction: column; gap: 12px; padding: 16px; }
+  .inv-container .inv-retro-panel { margin: 16px; }
+  .inv-container .inv-info-text { font-size: 12px; }
+  .inv-container .inv-info-text strong { font-size: 13px; }
+  .billing-period-card .day-pill { min-width: 34px; height: 34px; font-size: 12px; }
+}
+
+@media print {
+  .inv-container .table-responsive { overflow: visible !important; }
+  .inv-container .inv-breakdown-scroll .inv-table, .inv-container .inv-retro-table { min-width: 0; table-layout: fixed; }
+  .inv-container .inv-table th, .inv-container .inv-table td { font-size: 9px; padding: 6px 4px; overflow-wrap: anywhere; }
+  .inv-container .inv-table th { position: static; }
+  .inv-container .inv-change-note { font-size: 9px; padding: 2px 4px; }
+  .inv-container tr, .inv-balance-overview { break-inside: avoid; }
+  .inv-container thead { display: table-header-group; }
+}
+
+.inv-change-note .inv-arrow-icon {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  font-weight: 800;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.inv-change-note.note-bw,
+.inv-change-note.note-bw-up {
+  background: #dcfce7;
+  color: #15803d;
+  border: 1px solid #bbf7d0;
+}
+
+.inv-change-note.note-bw-down {
+  background: #fee2e2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+}
+
+.inv-change-note.note-rate {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fde68a;
+}
+
+.inv-rate-delta {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  margin-left: 4px;
+}
+.inv-rate-delta.rate-up {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+.inv-rate-delta.rate-down {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+/* ── Retroactive Corrections Audit Panel ── */
+.inv-retro-panel {
+  margin: 24px 40px 0;
+  border: 1px solid #e0e7ff;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #f8f9ff;
+}
+
+.inv-retro-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  background: linear-gradient(90deg, #4f46e5 0%, #7c3aed 100%);
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.inv-retro-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255,255,255,0.25);
+  border-radius: 999px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 800;
+  margin-left: auto;
+}
+
+.inv-retro-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.inv-retro-table th {
+  padding: 7px 12px;
+  background: #eef2ff;
+  color: #4338ca;
+  font-weight: 700;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-bottom: 1px solid #c7d2fe;
+}
+
+.inv-retro-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid #e8ecff;
+  vertical-align: middle;
+  color: #374151;
+}
+
+.inv-retro-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.inv-retro-table tbody tr:hover td {
+  background: #f0f4ff;
+}
+
+.inv-retro-note {
+  color: #4b5563;
+  font-style: italic;
+}
+
+.inv-retro-footer {
+  padding: 8px 14px;
+  background: #eef2ff;
+  color: #4338ca;
+  font-size: 11px;
+  border-top: 1px solid #c7d2fe;
+}
+
+@media print {
+  .inv-retro-panel {
+    border: 1px solid #c7d2fe !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .inv-retro-header {
+    background: #4f46e5 !important;
+  }
+}

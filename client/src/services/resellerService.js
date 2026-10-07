@@ -1,4 +1,4 @@
-﻿import apiClient from '../config/axiosConfig';
+import apiClient from '../config/axiosConfig';
 
 export const getResellers = async (search = '', options = {}) => {
   const params = { search };
@@ -62,5 +62,11 @@ export const getPartnerTrends = async (params = {}) => (await apiClient.get('/ap
 export const getPartnerDetailReport = async (id, params = {}) => (await apiClient.get(`/api/resellers/partner-report/${id}`, { params, timeout: 60000 })).data;
 
 export const getPartnerLifetimeReport = async (id, params = {}) => (await apiClient.get(`/api/resellers/partner-report/${id}/lifetime`, { params, timeout: 60000 })).data;
+
+export const previewRetroactiveBandwidthCorrection = async (resellerId, payload) =>
+  (await apiClient.post(`/api/resellers/resellers/${resellerId}/retroactive-bandwidth/preview`, payload)).data;
+
+export const applyRetroactiveBandwidthCorrection = async (resellerId, payload) =>
+  (await apiClient.post(`/api/resellers/resellers/${resellerId}/retroactive-bandwidth/apply`, payload)).data;
 
 

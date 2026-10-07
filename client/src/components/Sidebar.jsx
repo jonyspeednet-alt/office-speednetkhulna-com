@@ -19,17 +19,6 @@ const resolveUploadUrl = (pic) => {
 
 const Sidebar = () => {
   const [isOpen, setIsOpen] = useState(false);
-  const [isCollapsed, setIsCollapsed] = useState(() => {
-    try {
-      const stored = typeof window !== 'undefined' ? window.localStorage.getItem('sidebarCollapsed') : null;
-      if (stored === 'true') return true;
-      if (stored === 'false') return false;
-      if (typeof window !== 'undefined' && window.innerWidth < 1100) return true;
-    } catch {
-      // private-mode safety
-    }
-    return false;
-  });
   const [isDarkMode, setIsDarkMode] = useState(() => {
     return localStorage.getItem('darkMode') === 'true';
   });
@@ -44,10 +33,8 @@ const Sidebar = () => {
     }
     return {};
   });
-  const [showSearch, setShowSearch] = useState(false);
   const [notificationCount, setNotificationCount] = useState(0);
   const [pendingToast, setPendingToast] = useState(null);
-  const searchRef = useRef(null);
   const mismatchRetriedRef = useRef(false);
   const pendingCountRef = useRef(0);
   const toastTimerRef = useRef(null);
@@ -148,19 +135,8 @@ const Sidebar = () => {
   }, []);
 
   useEffect(() => {
-    localStorage.setItem('sidebarCollapsed', isCollapsed);
-    window.dispatchEvent(new CustomEvent('sidebar-collapsed-change', { detail: isCollapsed }));
-  }, [isCollapsed]);
-
-  useEffect(() => {
     localStorage.setItem('sidebarCollapsedCategories', JSON.stringify(collapsedCategories));
   }, [collapsedCategories]);
-
-  useEffect(() => {
-    if (showSearch && searchRef.current) {
-      searchRef.current.focus();
-    }
-  }, [showSearch]);
 
   useEffect(() => {
     if (isRoleMismatch && !mismatchRetriedRef.current) {
@@ -403,12 +379,6 @@ const Sidebar = () => {
 
   const toggleSidebar = () => setIsOpen(!isOpen);
 
-  const toggleCollapse = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsCollapsed(!isCollapsed);
-  };
-
   const toggleTheme = (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -431,19 +401,6 @@ const Sidebar = () => {
       ...prev,
       [category]: !prev[category]
     }));
-  };
-
-  const toggleSearch = () => {
-    if (isCollapsed) {
-      setIsCollapsed(false);
-      setShowSearch(true);
-      setTimeout(() => searchRef.current?.focus(), 100);
-      return;
-    }
-    setShowSearch(!showSearch);
-    if (!showSearch) {
-      setTimeout(() => searchRef.current?.focus(), 100);
-    }
   };
 
   const filterMenus = (menus, query) => {
@@ -510,55 +467,34 @@ const Sidebar = () => {
         <React.Fragment key={item.id}>
           <a
             href="#!"
-            className={`side-link d-flex justify-content-between align-items-center ${isChildActive ? 'active' : ''} ${isCollapsed ? 'collapsed-link' : ''}`}
+            className={`side-link d-flex justify-content-between align-items-center ${isChildActive ? 'active' : ''}`}
             onClick={(e) => { e.preventDefault(); toggleSubMenu(item.id); }}
-            title={isCollapsed ? item.menu_name : undefined}
             aria-label={item.menu_name}
-            aria-expanded={!isCollapsed ? isMenuOpen : undefined}
+            aria-expanded={isMenuOpen}
           >
             <span>
               <i className={`fa-solid ${item.icon || 'fa-circle'}`} aria-hidden="true"></i>
-              {!isCollapsed && <span>{item.menu_name}</span>}
+              <span>{item.menu_name}</span>
             </span>
-            {isCollapsed && <span className="side-tip" aria-hidden="true">{item.menu_name}</span>}
-            {!isCollapsed && (
-              <i className={`fa-solid fa-chevron-${isMenuOpen ? 'up' : 'down'}`} style={{ fontSize: '10px', opacity: 0.5 }}></i>
-            )}
+            <i className={`fa-solid fa-chevron-${isMenuOpen ? 'up' : 'down'}`} style={{ fontSize: '10px', opacity: 0.5 }}></i>
           </a>
-          {!isCollapsed && (
-            <div className={`sub-collapse-wrapper ${isMenuOpen ? 'is-open' : ''}`}>
-              <div className="sub-collapse-inner">
-                <div className="sub-menu-container">
-                  {item.children.map((child) => (
-                    <Link
-                      key={child.id}
-                      to={getCleanLink(child.link)}
-                      className={`side-link sub-link ${isActive(child.link) ? 'active' : ''}`}
-                      onClick={() => setIsOpen(false)}
-                    >
-                      <i className={`fa-solid ${child.icon || 'fa-circle'}`} style={{ fontSize: '10px' }}></i>
-                      {child.menu_name}
-                    </Link>
-                  ))}
-                </div>
+          <div className={`sub-collapse-wrapper ${isMenuOpen ? 'is-open' : ''}`}>
+            <div className="sub-collapse-inner">
+              <div className="sub-menu-container">
+                {item.children.map((child) => (
+                  <Link
+                    key={child.id}
+                    to={getCleanLink(child.link)}
+                    className={`side-link sub-link ${isActive(child.link) ? 'active' : ''}`}
+                    onClick={() => setIsOpen(false)}
+                  >
+                    <i className={`fa-solid ${child.icon || 'fa-circle'}`} style={{ fontSize: '10px' }}></i>
+                    {child.menu_name}
+                  </Link>
+                ))}
               </div>
             </div>
-          )}
-          {isCollapsed && isMenuOpen && (
-            <div className="collapsed-flyout">
-              {item.children.map((child) => (
-                <Link
-                  key={child.id}
-                  to={getCleanLink(child.link)}
-                  className={`side-link sub-link ${isActive(child.link) ? 'active' : ''}`}
-                  onClick={() => setIsOpen(false)}
-                >
-                  <i className={`fa-solid ${child.icon || 'fa-circle'}`} style={{ fontSize: '10px' }}></i>
-                  {child.menu_name}
-                </Link>
-              ))}
-            </div>
-          )}
+          </div>
         </React.Fragment>
       );
     }
@@ -567,21 +503,15 @@ const Sidebar = () => {
       <Link
         key={item.id}
         to={getCleanLink(item.link)}
-        className={`side-link ${isActive(item.link) ? 'active' : ''} ${isCollapsed ? 'collapsed-link' : ''} ${isSub ? 'sub-link' : ''}`}
-        title={isCollapsed ? item.menu_name : undefined}
+        className={`side-link ${isActive(item.link) ? 'active' : ''} ${isSub ? 'sub-link' : ''}`}
         aria-label={item.menu_name}
         aria-current={isActive(item.link) ? 'page' : undefined}
         onClick={() => setIsOpen(false)}
       >
         <i className={`fa-solid ${item.icon || 'fa-circle'}`} aria-hidden="true"></i>
-        {isCollapsed && !isSub && <span className="side-tip" aria-hidden="true">{item.menu_name}</span>}
-        {!isCollapsed && (
-          <>
-            <span>{item.menu_name}</span>
-            {getCleanLink(item.link) === '/requests-admin' && notificationCount > 0 && (
-              <span className="menu-notification-pill">{notificationCount}</span>
-            )}
-          </>
+        <span>{item.menu_name}</span>
+        {getCleanLink(item.link) === '/requests-admin' && notificationCount > 0 && (
+          <span className="menu-notification-pill">{notificationCount}</span>
         )}
       </Link>
     );
@@ -607,65 +537,51 @@ const Sidebar = () => {
 
       <div className={`sidebar-overlay ${isOpen ? 'active' : ''}`} onClick={toggleSidebar}></div>
 
-      <div className={`sidebar ${isOpen ? 'active' : ''} ${isCollapsed ? 'collapsed' : ''} ${isDarkMode ? 'dark-mode' : ''}`} id="sidebar">
-        <button className="collapse-toggle" onClick={toggleCollapse} title={isCollapsed ? t('sidebar.expand') : t('sidebar.collapse')} aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-expanded={!isCollapsed} aria-controls="sidebar">
-          <i className={`fa-solid fa-chevron-${isCollapsed ? 'right' : 'left'}`} aria-hidden="true"></i>
-        </button>
-
+      <div className={`sidebar ${isOpen ? 'active' : ''} ${isDarkMode ? 'dark-mode' : ''}`} id="sidebar">
         <div className="sidebar-brand">
           <BrandLogo className="brand-logo" alt="Speed Net" />
-          {!isCollapsed && <div className="role-badge" title={userRole || 'Speed Net'}>{userRole || 'Speed Net'} {t('sidebar.portal')}</div>}
+          <div className="role-badge" title={userRole || 'Speed Net'}>{userRole || 'Speed Net'} {t('sidebar.portal')}</div>
         </div>
 
-        {!isCollapsed && (
-          <div className="user-profile-section">
-            <div className="user-avatar-container">
-              <ImageWithFallback
-                src={resolveUploadUrl(user.profile_pic)}
-                fallbackName={user.name}
-                className="user-avatar"
-                alt={user.name}
-                width="40px"
-                height="40px"
-              />
-              <span className="status-indicator online"></span>
-            </div>
-            <div className="user-info">
-              <p className="user-name">{user.name}</p>
-              <p className="user-role">{user.role}</p>
-            </div>
+        <div className="user-profile-section">
+          <div className="user-avatar-container">
+            <ImageWithFallback
+              src={resolveUploadUrl(user.profile_pic)}
+              fallbackName={user.name}
+              className="user-avatar"
+              alt={user.name}
+              width="40px"
+              height="40px"
+            />
+            <span className="status-indicator online"></span>
           </div>
-        )}
+          <div className="user-info">
+            <p className="user-name">{user.name}</p>
+            <p className="user-role">{user.role}</p>
+          </div>
+        </div>
 
-        <div className={`search-container ${isCollapsed ? 'collapsed' : ''}`}>
-          {isCollapsed ? (
-            <button className="quick-action-btn" onClick={toggleSearch} title={t('sidebar.search')} aria-label="Search menu">
-              <i className="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-              <span className="side-tip" aria-hidden="true">{t('sidebar.search')}</span>
-            </button>
-          ) : (
-            <div className="search-input-wrapper">
-              <i className="fa-solid fa-magnifying-glass search-icon" aria-hidden="true"></i>
-              <input
-                ref={searchRef}
-                type="text"
-                className="search-input"
-                aria-label="Search menu"
-                placeholder={t('sidebar.searchPlaceholder')}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
-              {searchQuery && (
-                <button className="search-clear-btn" onClick={() => setSearchQuery('')} aria-label="Clear search">
-                  <i className="fa-solid fa-times" aria-hidden="true"></i>
-                </button>
-              )}
-            </div>
-          )}
+        <div className="search-container">
+          <div className="search-input-wrapper">
+            <i className="fa-solid fa-magnifying-glass search-icon" aria-hidden="true"></i>
+            <input
+              type="text"
+              className="search-input"
+              aria-label="Search menu"
+              placeholder={t('sidebar.searchPlaceholder')}
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+            {searchQuery && (
+              <button className="search-clear-btn" onClick={() => setSearchQuery('')} aria-label="Clear search">
+                <i className="fa-solid fa-times" aria-hidden="true"></i>
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="nav-menu">
-          {!isCollapsed && searchQuery && (
+          {searchQuery && (
             <div className="search-results-info" style={{ fontSize: '12px', color: 'var(--side-text)', padding: '0 12px 10px', opacity: 0.7 }}>
               {Object.keys(filteredMenuData).length > 0
                 ? t('sidebar.found', { query: searchQuery })
@@ -675,25 +591,24 @@ const Sidebar = () => {
 
           <Link
             to="/dashboard"
-            className={`side-link ${isActive('/dashboard') ? 'active' : ''} ${isCollapsed ? 'collapsed-link' : ''}`}
+            className={`side-link ${isActive('/dashboard') ? 'active' : ''}`}
             title={t('sidebar.dashboard')}
             aria-label={t('sidebar.dashboard')}
             aria-current={isActive('/dashboard') ? 'page' : undefined}
             onClick={() => setIsOpen(false)}
           >
             <i className="fa-solid fa-chart-pie" aria-hidden="true"></i>
-            {!isCollapsed && <span>{t('sidebar.dashboard')}</span>}
-            {isCollapsed && <span className="side-tip" aria-hidden="true">{t('sidebar.dashboard')}</span>}
+            <span>{t('sidebar.dashboard')}</span>
           </Link>
 
-          {Object.keys((isCollapsed ? menuData : filteredMenuData) || {}).map((category) => {
+          {Object.keys(filteredMenuData || {}).map((category) => {
             const isCategoryCollapsed = Boolean(collapsedCategories[category]);
-            const categoryMenus = isCollapsed ? menuData[category] : filteredMenuData[category];
+            const categoryMenus = filteredMenuData[category];
             const isSingleItemCategory = categoryMenus.length === 1 && !categoryMenus[0].children?.length;
 
             return (
               <div key={category} className="sidebar-category">
-                {!isCollapsed && !isSingleItemCategory && (
+                {!isSingleItemCategory && (
                   <div
                     className="nav-label nav-label-clickable"
                     onClick={() => toggleCategoryCollapse(category)}
@@ -712,29 +627,25 @@ const Sidebar = () => {
             );
           })}
 
-          {!isCollapsed && <div className="nav-label">{t('sidebar.account')}</div>}
+          <div className="nav-label">{t('sidebar.account')}</div>
           <Link
             to="/profile"
-            className={`side-link ${isActive('/profile') ? 'active' : ''} ${isCollapsed ? 'collapsed-link' : ''}`}
-            title={isCollapsed ? t('sidebar.profile') : undefined}
+            className={`side-link ${isActive('/profile') ? 'active' : ''}`}
             aria-label={t('sidebar.profile')}
             aria-current={isActive('/profile') ? 'page' : undefined}
             onClick={() => setIsOpen(false)}
           >
             <i className="fa-solid fa-user-astronaut" aria-hidden="true"></i>
-            {!isCollapsed && <span>{t('sidebar.profile')}</span>}
-            {isCollapsed && <span className="side-tip" aria-hidden="true">{t('sidebar.profile')}</span>}
+            <span>{t('sidebar.profile')}</span>
           </Link>
           <Link
             to="/logout"
-            className={`side-link text-danger ${isCollapsed ? 'collapsed-link' : ''}`}
-            title={isCollapsed ? t('sidebar.logout') : undefined}
+            className="side-link text-danger"
             aria-label={t('sidebar.logout')}
             onClick={() => setIsOpen(false)}
           >
             <i className="fa-solid fa-power-off" aria-hidden="true"></i>
-            {!isCollapsed && <span>{t('sidebar.logout')}</span>}
-            {isCollapsed && <span className="side-tip" aria-hidden="true">{t('sidebar.logout')}</span>}
+            <span>{t('sidebar.logout')}</span>
           </Link>
         </div>
 
@@ -746,18 +657,14 @@ const Sidebar = () => {
           <button className="quick-action-btn" title={t('sidebar.themeToggle')} aria-label={t('sidebar.themeToggle')} onClick={toggleTheme} aria-pressed={isDarkMode}>
             <i className={`fa-solid fa-${isDarkMode ? 'sun' : 'moon'}`} aria-hidden="true"></i>
           </button>
-          {!isCollapsed && (
-            <button className="quick-action-btn" title={t('sidebar.settings')} aria-label={t('sidebar.settings')}>
-              <i className="fa-solid fa-cog" aria-hidden="true"></i>
-            </button>
-          )}
+          <button className="quick-action-btn" title={t('sidebar.settings')} aria-label={t('sidebar.settings')}>
+            <i className="fa-solid fa-cog" aria-hidden="true"></i>
+          </button>
         </div>
 
-        {!isCollapsed && (
-          <div className="sidebar-footer">
-            <p className="footer-text">© 2026 Speed Net Khulna</p>
-          </div>
-        )}
+        <div className="sidebar-footer">
+          <p className="footer-text">© 2026 Speed Net Khulna</p>
+        </div>
       </div>
     </>
   );

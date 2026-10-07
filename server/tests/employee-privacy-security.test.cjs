@@ -56,6 +56,34 @@ const employee = (targetPrivileged, actorPrivileged, events, concurrentReset = f
   '../middleware/auth': { evictAuthCache() {} },
 });
 
+test('employee directory orders active employees before inactive across both list modes', async () => {
+  const queries = [];
+  const controller = load('controllers/employeeController.js', {
+    '../utilities/db': { query: async (sql) => {
+      queries.push(sql);
+      if (sql.startsWith('SELECT COUNT(*)')) return { rows: [{ total: 1 }] };
+      return { rows: [] };
+    } },
+    '../utilities/permissionRegistry': {
+      resolvePermission: () => false,
+      isTruthyPermission: Boolean,
+      getEffectivePermissions: async () => ({ permissions: {} }),
+    },
+  });
+  const legacyResponse = response();
+  await controller.getEmployees({ user: { id: 7 }, query: {} }, legacyResponse);
+  const paginatedResponse = response();
+  await controller.getEmployees({ user: { id: 7 }, query: { page: '1', limit: '50' } }, paginatedResponse);
+
+  const dataQueries = queries.filter((sql) => sql.startsWith('SELECT id, employee_id'));
+  assert.equal(dataQueries.length, 2);
+  for (const sql of dataQueries) {
+    assert.match(sql, /ORDER BY CASE WHEN LOWER\(TRIM\(COALESCE\(status, ''\)\)\) = 'active' THEN 0 ELSE 1 END, id DESC/);
+  }
+  assert.equal(legacyResponse.code, 200);
+  assert.equal(paginatedResponse.code, 200);
+});
+
 test('delegated users managers cannot take over or demote all-access accounts', async () => {
   for (const body of [{ password: 'replacement-password' }, { status: 'Inactive' }, { employee_id: 'changed-id' }]) {
     const events = []; const res = response();

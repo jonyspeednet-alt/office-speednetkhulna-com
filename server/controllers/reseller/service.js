@@ -235,6 +235,45 @@ const calculateMonthlyBillBreakdown = async (
     else workingBw[t] += amt;
   }
 
+  // Support simulated retroactive correction dry-runs without committing to database.
+  // Accepts options.simulatedCorrections (array) or legacy options.simulatedCorrection (single object).
+  const simCorrections = Array.isArray(options.simulatedCorrections)
+    ? options.simulatedCorrections
+    : (options.simulatedCorrection ? [options.simulatedCorrection] : []);
+
+  // --- Simulated RATE corrections: inject into rateHistoryByType before segment building ---
+  for (const sim of simCorrections) {
+    if (sim.correction_type !== 'rate') continue;
+    const simType = normalizeBillBwType(sim.bw_type);
+    const simEff = sim.effective_date ? String(sim.effective_date).slice(0, 10) : '';
+    const newRate = parseAmount(sim.new_rate, NaN);
+    if (!simType || !simEff || !Number.isFinite(newRate) || newRate < 0) continue;
+    if (simEff > effectiveMonthEndStr) continue; // rate change after this month, skip
+    if (!rateHistoryByType[simType]) rateHistoryByType[simType] = [];
+    // Remove any existing entry at same date (real or prior sim), then inject simulated rate
+    rateHistoryByType[simType] = rateHistoryByType[simType].filter(
+      (rh) => rh.effective_date !== simEff || rh._simulated,
+    );
+    rateHistoryByType[simType].push({ rate: newRate, effective_date: simEff, _simulated: true });
+    rateHistoryByType[simType].sort((a, b) => a.effective_date.localeCompare(b.effective_date));
+  }
+
+  // --- Simulated BANDWIDTH corrections: rewind workingBw for future corrections ---
+  for (const sim of simCorrections) {
+    if (sim.correction_type === 'rate') continue; // already handled above
+    const simType = normalizeBillBwType(sim.bw_type);
+    const simEff = sim.effective_date ? String(sim.effective_date).slice(0, 10) : '';
+    const simAmt = parseAmount(sim.amount, 0);
+    if (!simType || !simEff || simAmt <= 0) continue;
+    if (!Object.prototype.hasOwnProperty.call(workingBw, simType)) continue;
+    // If the correction's effective date is AFTER this month's end, unwind its effect
+    // (because workingBw is built from current DB state which already includes future changes)
+    if (simEff > effectiveMonthEndStr) {
+      if (sim.change_type === 'increase') workingBw[simType] -= simAmt;
+      else workingBw[simType] += simAmt;
+    }
+  }
+
   const changeRows = await pool.query(
     `SELECT UPPER(COALESCE(bw_type,'')) AS bw_type, LOWER(COALESCE(change_type,'')) AS change_type,
             COALESCE(amount,0)::numeric AS amount, implementation_date::date AS implementation_date
@@ -253,6 +292,26 @@ const calculateMonthlyBillBreakdown = async (
     if (!t) continue;
     if (!changesByType[t]) changesByType[t] = [];
     changesByType[t].push(c);
+  }
+
+  // Inject simulated BANDWIDTH corrections that fall within this month's range
+  for (const sim of simCorrections) {
+    if (sim.correction_type === 'rate') continue;
+    const simType = normalizeBillBwType(sim.bw_type);
+    const simEff = sim.effective_date ? String(sim.effective_date).slice(0, 10) : '';
+    const simAmt = parseAmount(sim.amount, 0);
+    if (!simType || !simEff || simAmt <= 0) continue;
+    if (simEff >= info.monthStartStr && simEff <= effectiveMonthEndStr) {
+      if (!changesByType[simType]) changesByType[simType] = [];
+      changesByType[simType].push({
+        bw_type: simType,
+        change_type: sim.change_type,
+        amount: simAmt,
+        implementation_date: simEff,
+        _simulated: true,
+      });
+      changesByType[simType].sort((a, b) => String(b.implementation_date).localeCompare(String(a.implementation_date)));
+    }
   }
 
   const items = [];
@@ -321,6 +380,11 @@ const calculateMonthlyBillBreakdown = async (
 
       if (duration > 0 && tempBw > 0) {
         const rateSegs = buildRateSegments(changeDay, cursorDay);
+        const isBwChange = change.change_type === "increase" || change.change_type === "decrease";
+        const changeAmt = parseAmount(change.amount, 0);
+        const prevBwForThis = isBwChange
+          ? (change.change_type === "increase" ? tempBw - changeAmt : tempBw + changeAmt)
+          : tempBw;
         for (const rs of rateSegs) {
           const segDuration = rs.toDay - rs.fromDay + 1;
           const cost =
@@ -328,10 +392,31 @@ const calculateMonthlyBillBreakdown = async (
               (rs.segRate / info.daysInMonth) * tempBw * segDuration * 100,
             ) / 100;
           grandTotal += cost;
+          // Build human-readable change notes
+          const notes = [];
+          if (isBwChange && changeAmt > 0) {
+            const isUp = change.change_type === "increase";
+            const sign = isUp ? "+" : "-";
+            const fmtDate = fmtDayMon(new Date(info.monthStart.getFullYear(), info.monthStart.getMonth(), changeDay));
+            notes.push(`BW ${prevBwForThis} ${sign} ${changeAmt} = ${tempBw} Mbps (${fmtDate})`);
+          }
+          if (rateSegs.length > 1) {
+            const segIdx = rateSegs.indexOf(rs);
+            if (segIdx > 0) {
+              const prevRate = rateSegs[segIdx - 1].segRate;
+              notes.push(`Rate: ${prevRate.toLocaleString()} → ${rs.segRate.toLocaleString()} Tk/Mo`);
+            }
+          }
+          const changeNote = notes.length > 0 ? notes.join(" | ") : null;
           items.push({
             desc: bwType,
             bw: tempBw,
+            prev_bw: prevBwForThis !== tempBw ? prevBwForThis : undefined,
+            change_amount: isBwChange && changeAmt > 0 ? changeAmt : undefined,
+            change_note: changeNote || undefined,
             rate: rs.segRate,
+            from_day_num: rs.fromDay,
+            to_day_num: rs.toDay,
             days: segDuration,
             total: cost,
             date_range: `${fmtDayMon(new Date(info.monthStart.getFullYear(), info.monthStart.getMonth(), rs.fromDay))} - ${fmtDayMon(new Date(info.monthStart.getFullYear(), info.monthStart.getMonth(), rs.toDay))}`,
@@ -362,14 +447,25 @@ const calculateMonthlyBillBreakdown = async (
             (rs.segRate / info.daysInMonth) * tempBw * segDuration * 100,
           ) / 100;
         grandTotal += cost;
+        // For rate-change splits within the initial (earliest) segment, note the rate transition
+        let changeNote = null;
+        const isRateChangedSeg = rateSegs.length > 1 && rateSegs.indexOf(rs) > 0;
+        if (isRateChangedSeg) {
+          const segIdx = rateSegs.indexOf(rs);
+          const prevRate = rateSegs[segIdx - 1].segRate;
+          changeNote = `Rate: ${prevRate.toLocaleString()} → ${rs.segRate.toLocaleString()} Tk/Mo`;
+        }
         items.push({
           desc: bwType,
           bw: tempBw,
+          change_note: changeNote || undefined,
           rate: rs.segRate,
+          from_day_num: rs.fromDay,
+          to_day_num: rs.toDay,
           days: segDuration,
           total: cost,
           date_range: `${fmtDayMon(new Date(info.monthStart.getFullYear(), info.monthStart.getMonth(), rs.fromDay))} - ${fmtDayMon(new Date(info.monthStart.getFullYear(), info.monthStart.getMonth(), rs.toDay))}`,
-          change_type: rateSegs.length > 1 ? "rate_change" : "standard",
+          change_type: isRateChangedSeg ? "rate_change" : "standard",
         });
       }
     }
@@ -411,7 +507,11 @@ const calculateMonthlyBillBreakdown = async (
     });
   }
 
-  items.sort((a, b) => String(a.desc).localeCompare(String(b.desc)));
+  items.sort((a, b) => {
+    const descCmp = String(a.desc).localeCompare(String(b.desc));
+    if (descCmp !== 0) return descCmp;
+    return (Number(a.from_day_num) || 0) - (Number(b.from_day_num) || 0);
+  });
   grandTotal = Math.round(grandTotal * 100) / 100;
   return { items, total: grandTotal };
 };
