@@ -6,6 +6,12 @@ const ProfileHeader = ({ reseller, can, isChannel, onPaymentClick, onDiscountCli
     const navigate = useNavigate();
     const location = useLocation();
 
+    // Warm the Invoice lazy chunk (JS + CSS) on hover/focus so SPA navigation
+    // to /invoice never paints the toolbar before its CSS arrives (FOUC fix).
+    const prefetchInvoice = () => {
+        import('../../pages/Invoice').catch(() => {});
+    };
+
     const handleBack = () => {
         if (location.state?.from === '/reseller-list' && window.history.length > 1 && location.key !== 'default') {
             navigate(-1);
@@ -55,7 +61,7 @@ const ProfileHeader = ({ reseller, can, isChannel, onPaymentClick, onDiscountCli
                     </button>
                 )}
                 {((!isChannel && can.can_view_invoice) || (isChannel && can.can_view_financials)) && (
-                    <Link to={`/invoice?resellerId=${reseller.id}`} className="btn btn-sm btn-primary rounded-pill px-3 shadow-sm fw-semibold">
+                    <Link to={`/invoice?resellerId=${reseller.id}`} className="btn btn-sm btn-primary rounded-pill px-3 shadow-sm fw-semibold" onMouseEnter={prefetchInvoice} onFocus={prefetchInvoice}>
                         <i className="fas fa-file-invoice me-1.5 d-none d-sm-inline" />
                         <span>Invoice</span>
                     </Link>
