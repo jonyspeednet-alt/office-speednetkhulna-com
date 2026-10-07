@@ -265,3 +265,52 @@
     print-color-adjust: exact;
   }
 }
+/* Current saved-invoice layout uses the shared inv-* components. */
+.static-invoice-page .static-invoice-balance {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 20px;
+  padding: 16px 20px;
+  margin-bottom: 24px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+.static-invoice-page .static-invoice-balance strong { font-size: 24px; }
+.static-invoice-page .static-invoice-balance small { flex-basis: 100%; color: #475569; }
+.static-invoice-page .static-invoice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+.static-invoice-page .static-invoice-actions .btn { margin: 0 !important; }
+.static-invoice-page .static-invoice-scroll-hint { display: none; color: #475569; font-size: 12px; }
+.static-invoice-page .static-invoice-table:focus-visible { outline: 2px solid #2563eb; outline-offset: 3px; }
+.static-invoice-page .inv-info-text { overflow-wrap: anywhere; }
+.static-invoice-page .inv-summary td:last-child { white-space: nowrap; }
+@media screen and (max-width: 768px) {
+  .static-invoice-page .inv-header,
+  .static-invoice-page .inv-body,
+  .static-invoice-page .inv-footer { padding: 20px 16px; }
+  .static-invoice-page .inv-table { min-width: 760px; }
+  .static-invoice-page .static-invoice-scroll-hint { display: block; margin-bottom: 8px; }
+  .static-invoice-page .inv-meta { row-gap: 12px; padding: 14px 4px; }
+  .static-invoice-page .inv-meta-val { font-size: 13px; overflow-wrap: anywhere; }
+  .static-invoice-page .static-invoice-actions .btn { flex: 1 1 145px; padding: 10px !important; }
+}
+@media print {
+  .static-invoice-page .static-invoice-table { overflow: visible; }
+  .static-invoice-page .inv-table { width: 100%; min-width: 0; table-layout: fixed; }
+  .static-invoice-page .inv-table th,
+  .static-invoice-page .inv-table td { padding: 5px 3px; font-size: 9px; overflow-wrap: anywhere; }
+  .static-invoice-page .inv-table th { position: static; min-width: 0 !important; }
+  .static-invoice-page .inv-table th:nth-child(4) { width: 22%; }
+  .static-invoice-page .inv-table thead { display: table-header-group; }
+  .static-invoice-page .inv-table tr,
+  .static-invoice-page .inv-summary,
+  .static-invoice-page .static-invoice-balance { break-inside: avoid; }
+  .static-invoice-page .inv-change-note { white-space: normal; font-size: 9px; }
+}

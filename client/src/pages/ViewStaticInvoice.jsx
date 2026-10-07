@@ -5,29 +5,28 @@ import { getInvoiceByBillId, sendInvoiceEmailByBillId } from '../services/resell
 import BrandLogo from '../components/BrandLogo';
 import { notify } from '../utils/notify';
 import '../styles/Invoice.css';
+import '../styles/ViewStaticInvoice.css';
 
 const CURRENCY = '৳';
+
+// Capture the complete table using a readable layout on narrow screens too.
+const snapshotOptions = {
+  scale: 2,
+  useCORS: true,
+  backgroundColor: '#ffffff',
+  windowWidth: 1200,
+  onclone: (documentClone) => {
+    const invoice = documentClone.getElementById('invoiceContent');
+    if (invoice) {
+      invoice.style.width = '1000px';
+      invoice.style.maxWidth = 'none';
+    }
+  }
+};
 
 const fmt = (n, decimals = 2) => {
   const num = Number(n || 0);
   return num.toFixed(decimals).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-};
-
-const changeTypeDisplay = (type) => {
-  if (!type) return '-';
-  if (type === 'increase' || type === 'প্যাকেজ বৃদ্ধি') return 'Package Upgrade';
-  if (type === 'decrease' || type === 'প্যাকেজ হ্রাস') return 'Package Downgrade';
-  if (type === 'standard') return 'Current Package';
-  if (type === 'rate_change') return 'Rate Change';
-  return type;
-};
-
-const StatusBadge = ({ type }) => {
-  if (type === 'increase' || type === 'প্যাকেজ বৃদ্ধি') return <span className="inv-badge badge-increase">Package Upgrade</span>;
-  if (type === 'decrease' || type === 'প্যাকেজ হ্রাস') return <span className="inv-badge badge-decrease">Package Downgrade</span>;
-  if (type === 'standard') return <span className="inv-badge badge-standard">Current Package</span>;
-  if (type === 'rate_change') return <span className="inv-badge badge-rate-change">Rate Change</span>;
-  return <span className="inv-badge badge-standard">{type || '-'}</span>;
 };
 
 const toMonthName = (monthStr) => {
@@ -45,12 +44,22 @@ const toInvoiceDate = (isoDate) => {
 
 const padInvoiceId = (id) => String(id || '').padStart(5, '0');
 
+const parseStartDayNum = (item) => {
+  if (item?.from_day_num != null && !isNaN(Number(item.from_day_num))) {
+    return Number(item.from_day_num);
+  }
+  const dateRange = String(item?.date_range || '');
+  const match = dateRange.match(/^\s*(\d{1,2})/);
+  if (match) return parseInt(match[1], 10);
+  return 0;
+};
+
 const ViewStaticInvoice = () => {
   const [searchParams] = useSearchParams();
   const billId = searchParams.get('id') || searchParams.get('billId') || searchParams.get('invoice_id') || '';
 
   const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [downloading, setDownloading] = useState(false);
   const [sendingEmail, setSendingEmail] = useState(false);
@@ -58,7 +67,8 @@ const ViewStaticInvoice = () => {
 
   const loadStaticInvoice = useCallback(async () => {
     if (!billId) {
-      setError('Invalid request: Invoice ID not found.');
+      setError('This invoice link is missing its invoice ID. Open the invoice again from billing history.');
+      setLoading(false);
       return;
     }
     setLoading(true);
@@ -82,7 +92,7 @@ const ViewStaticInvoice = () => {
     if (!invoiceRef.current || downloading || !data) return;
     setDownloading(true);
     try {
-      const canvas = await html2canvas(invoiceRef.current, { scale: 2, useCORS: true });
+      const canvas = await html2canvas(invoiceRef.current, snapshotOptions);
       const link = document.createElement('a');
       const resellerName = data?.reseller?.name || data?.reseller?.reseller_name || 'reseller';
       link.download = `Invoice_${resellerName}_${String(data?.month || '').slice(0, 7)}.png`;
@@ -90,6 +100,7 @@ const ViewStaticInvoice = () => {
       link.click();
     } catch (e) {
       console.error('[ViewStaticInvoice] html2canvas:', e);
+      notify.error('Could not download the invoice. Please try again.');
     } finally {
       setDownloading(false);
     }
@@ -97,23 +108,27 @@ const ViewStaticInvoice = () => {
 
   const captureInvoiceDataUrl = async () => {
     if (!invoiceRef.current) throw new Error('Invoice content not ready');
-    const canvas = await html2canvas(invoiceRef.current, { scale: 2, useCORS: true, backgroundColor: '#ffffff' });
+    const canvas = await html2canvas(invoiceRef.current, snapshotOptions);
     return canvas.toDataURL('image/png');
   };
 
   const handleSendEmail = async () => {
-    const target = window.prompt('Enter email address (to send static invoice):');
+    const target = window.prompt('Send this invoice to which email address?');
     if (!target) return;
     const toEmail = target.trim();
     if (!toEmail) return;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(toEmail)) {
+      notify.error('Enter a valid email address.');
+      return;
+    }
 
     setSendingEmail(true);
     try {
       const snapshotDataUrl = await captureInvoiceDataUrl();
       await sendInvoiceEmailByBillId(billId, { to_email: toEmail, snapshot_data_url: snapshotDataUrl });
-      notify.success('Static invoice email sent successfully.');
+      notify.success('Invoice email sent successfully.');
     } catch (e) {
-      notify.error(e?.response?.data?.message || 'Failed to send static invoice email');
+      notify.error(e?.response?.data?.message || 'Could not send the invoice email. Please try again.');
     } finally {
       setSendingEmail(false);
     }
@@ -139,7 +154,7 @@ const ViewStaticInvoice = () => {
       window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
       notify.info('Direct file share not supported in your browser. Invoice link opened in WhatsApp.');
     } catch (e) {
-      notify.error('WhatsApp share failed');
+      if (e?.name !== 'AbortError') notify.error('Could not share the invoice. Please try again.');
     }
   };
 
@@ -150,12 +165,13 @@ const ViewStaticInvoice = () => {
     const items = Array.isArray(data.items) ? data.items : [];
     const totalPaid = Number(data.total_paid || 0);
     const totalDiscount = Number(data.total_discount || 0);
+    const otherCharges = Number(data.total_product_charges || 0);
     const totalAmount = Number(bill.final_amount ?? bill.amount ?? 0);
     const prevDue = Number(bill.previous_due ?? reseller.due_amount ?? 0);
     const adjustment = Number(bill.adjustment ?? 0);
     const adjustmentNote = bill.adjustment_note || '';
     const hasLegacyAdjustment = Math.abs(adjustment) > 0.0001;
-    const netPayable = Number((prevDue + totalAmount + adjustment - totalPaid - totalDiscount).toFixed(2));
+    const netPayable = Number((prevDue + totalAmount + otherCharges + adjustment - totalPaid - totalDiscount).toFixed(2));
 
     const otcItems = Array.isArray(items) ? items.filter((item) => item?.desc === 'OTC') : [];
     const displayItems = Array.isArray(items) ? items.filter((item) => item?.desc !== 'OTC') : [];
@@ -169,6 +185,7 @@ const ViewStaticInvoice = () => {
       runningBillAmount,
       totalPaid,
       totalDiscount,
+      otherCharges,
       totalAmount,
       prevDue,
       adjustment,
@@ -178,17 +195,24 @@ const ViewStaticInvoice = () => {
     };
   }, [data]);
 
-  if (loading) return <div className="container py-5 text-center">Loading...</div>;
-  if (error || !normalized) return <div className="container py-5 text-center text-danger">{error || 'Invoice not found.'}</div>;
+  if (loading) return <div className="container py-5 text-center" role="status">Loading invoice...</div>;
+  if (error || !normalized) return (
+    <div className="container py-5 text-center">
+      <h1 className="h4">Invoice unavailable</h1>
+      <p role="alert">{error || 'No invoice was found for this link.'}</p>
+      {billId && <button type="button" className="btn btn-primary me-2" onClick={loadStaticInvoice}>Try again</button>}
+      <a href="/invoice" className="btn btn-outline-secondary">Back to invoices</a>
+    </div>
+  );
 
-  const { reseller, bill, items, otcAmount, runningBillAmount, totalPaid, totalDiscount, totalAmount, prevDue, adjustment, adjustmentNote, hasLegacyAdjustment, netPayable } = normalized;
+  const { reseller, bill, items, otcAmount, runningBillAmount, totalPaid, totalDiscount, totalAmount, otherCharges, prevDue, adjustment, adjustmentNote, hasLegacyAdjustment, netPayable } = normalized;
   const monthName = toMonthName(data?.month || bill?.bill_month);
   const invoiceDate = toInvoiceDate(bill?.created_at || data?.created_at);
 
   return (
-    <div className="container-fluid py-3 reseller-page">
+    <div className="container-fluid py-3 reseller-page static-invoice-page">
       <div className={`inv-container ${netPayable <= 0 ? 'status-paid' : 'status-due'}`} id="invoiceContent" ref={invoiceRef} style={{ maxWidth: 850, margin: '0 auto' }}>
-        <div className={`inv-watermark${netPayable <= 0 ? ' paid' : ''}`}>{netPayable <= 0 ? 'PAID' : 'DUE'}</div>
+        <div className={`inv-watermark${netPayable <= 0 ? ' paid' : ''}`}>{netPayable < 0 ? 'CREDIT' : netPayable === 0 ? 'PAID' : 'DUE'}</div>
 
         <div className="inv-header d-flex justify-content-between align-items-center">
           <div className="inv-brand">
@@ -228,22 +252,31 @@ const ViewStaticInvoice = () => {
             <div className="col-4 text-end"><small>Total Bill</small><div className="inv-meta-val">{fmt(totalAmount)} {CURRENCY}</div></div>
           </div>
 
-          <div className="table-responsive">
+          <div className="static-invoice-balance" aria-label="Invoice balance">
+            <span>{netPayable < 0 ? 'Credit balance' : netPayable === 0 ? 'Fully paid' : 'Amount due'}</span>
+            <strong>{fmt(Math.abs(netPayable))} {CURRENCY}</strong>
+            <small>{netPayable < 0 ? 'Credit remaining after this invoice.' : netPayable === 0 ? 'No payment outstanding for this invoice.' : 'Balance after payments, discounts and adjustments.'}</small>
+          </div>
+          <h2 className="h6 mb-1">Service charges</h2>
+          <p className="text-muted small mb-2">Package changes appear as separate billing periods.</p>
+          <p className="static-invoice-scroll-hint no-print">Swipe across the table to see all charges.</p>
+          <div className="table-responsive static-invoice-table" role="region" aria-label="Service charges" tabIndex={0}>
             <table className="inv-table">
               <thead>
                 <tr>
-                  <th>Description</th>
-                  <th className="text-center">Status</th>
-                  <th>Date Range</th>
-                  <th className="text-center">Bandwidth (Mbps)</th>
-                  <th className="text-center">Rate (Tk/Month)</th>
-                  <th className="text-center">Days</th>
-                  <th className="text-end">Total (Tk)</th>
+                  <th scope="col">Service</th>
+                  <th scope="col">Billing period</th>
+                  <th scope="col" style={{ minWidth: 170 }}>Change Details</th>
+                  <th scope="col" className="text-center">Quantity</th>
+                  <th scope="col" className="text-center">Monthly unit rate (Tk)</th>
+                  <th scope="col" className="text-center">Days</th>
+                  <th scope="col" className="text-end">Total (Tk)</th>
                 </tr>
               </thead>
               <tbody>
+                {items.length === 0 && <tr><td colSpan={7} className="text-center text-muted py-4">No recurring service charges on this invoice. See the summary for other charges.</td></tr>}
                 {(() => {
-                  const groups = {};
+                  const groups = Object.create(null);
                   items.forEach((item) => {
                     if (!groups[item.desc]) groups[item.desc] = [];
                     groups[item.desc].push(item);
@@ -254,29 +287,114 @@ const ViewStaticInvoice = () => {
                     const isMulti = segItems.length > 1;
                     const subtotal = segItems.reduce((sum, item) => sum + Number(item.total || 0), 0);
 
+                    // Sort segments chronologically by day
+                    segItems.sort((a, b) => parseStartDayNum(a) - parseStartDayNum(b));
+
                     segItems.forEach((item, segmentIndex) => {
                       const isFirst = segmentIndex === 0;
+
+                      // Chronological previous segment within the same service
+                      const prevSeg = isMulti && segmentIndex > 0 ? segItems[segmentIndex - 1] : null;
+
+                      // Build the change details cell content
+                      const changeDetails = (() => {
+                        const badges = [];
+
+                        // 1. Explicit note from backend (if present)
+                        if (item.change_note) {
+                          const noteParts = String(item.change_note).split(" | ");
+                          noteParts.forEach((part, pIdx) => {
+                            const isRate = part.startsWith('Rate') || part.includes('Tk/Mo');
+                            const isUp = part.includes('increased') || part.includes('+') || part.includes('↑');
+                            const cls = isRate ? 'note-rate' : (isUp ? 'note-bw-up' : 'note-bw-down');
+                            const arrowIcon = isRate ? '→' : (isUp ? '↑' : '↓');
+
+                            let displayNote = part;
+                            // Normalize verbose rate notes: "Rate changed from X → Y Tk/Month" to "Rate: X → Y Tk/Mo"
+                            const rateMatch = part.match(/Rate(?: changed)? from ([\d,]+) → ([\d,]+) Tk\/(?:Month|Mo)/i);
+                            if (rateMatch) {
+                              displayNote = `Rate: ${rateMatch[1]} → ${rateMatch[2]} Tk/Mo`;
+                            }
+
+                            const verboseMatch = part.match(/BW\s+(increased|decreased)\s+from\s+(\d+)\s*→\s*(\d+)\s*Mbps(?:\s+on\s+([0-9a-zA-Z\s]+))?/i);
+                            if (verboseMatch) {
+                              const action = verboseMatch[1].toLowerCase();
+                              const fromBw = Number(verboseMatch[2]);
+                              const toBw = Number(verboseMatch[3]);
+                              const diff = Math.abs(toBw - fromBw);
+                              const datePart = verboseMatch[4] ? ` (${verboseMatch[4].trim()})` : '';
+                              const sign = action === 'increased' ? '+' : '-';
+                              displayNote = `BW ${fromBw} ${sign} ${diff} = ${toBw} Mbps${datePart}`;
+                            }
+
+                            badges.push(
+                              <span key={`note-${pIdx}`} className={`inv-change-note ${cls}`}>
+                                <span className="inv-arrow-icon me-1">{arrowIcon}</span>
+                                {displayNote}
+                              </span>
+                            );
+                          });
+                        }
+
+                        // 2. Dynamic Bandwidth Change detection between consecutive segments
+                        if (badges.length === 0 || !badges.some(b => !String(b.props?.children?.[1] || '').includes('Tk/Mo'))) {
+                          let prevBw = null;
+                          if (prevSeg) {
+                            prevBw = Number(prevSeg.bw);
+                          } else if (item.prev_bw !== undefined) {
+                            prevBw = Number(item.prev_bw);
+                          }
+
+                          const currBw = Number(item.bw);
+                          if (prevBw !== null && !isNaN(prevBw) && !isNaN(currBw) && prevBw !== currBw) {
+                            const isUp = currBw > prevBw;
+                            const diff = Math.abs(currBw - prevBw);
+                            const sign = isUp ? '+' : '-';
+                            const arrow = isUp ? '↑' : '↓';
+                            badges.unshift(
+                              <span key="dyn-bw" className={`inv-change-note ${isUp ? 'note-bw-up' : 'note-bw-down'}`}>
+                                <span className="inv-arrow-icon me-1">{arrow}</span>
+                                BW {prevBw} {sign} {diff} = {currBw} Mbps
+                              </span>
+                            );
+                          }
+                        }
+
+                        // 3. Dynamic Rate Change detection between consecutive segments
+                        if (prevSeg) {
+                          const prevRate = Number(prevSeg.rate);
+                          const currRate = Number(item.rate);
+                          if (prevRate !== currRate && !badges.some(b => String(b.props?.className || '').includes('note-rate'))) {
+                            const isRateUp = currRate > prevRate;
+                            const rateDiff = Math.abs(currRate - prevRate);
+                            const rateSign = isRateUp ? '+' : '-';
+                            badges.push(
+                              <span key="dyn-rate" className="inv-change-note note-rate">
+                                <span className="inv-arrow-icon me-1">→</span>
+                                Rate: {fmt(prevRate)} → {fmt(currRate)} Tk/Mo ({rateSign}{fmt(rateDiff)})
+                              </span>
+                            );
+                          }
+                        }
+
+                        if (badges.length > 0) {
+                          return <div className="d-flex flex-column gap-1 align-items-start">{badges}</div>;
+                        }
+
+                        return <span className="text-muted" style={{ fontSize: 11 }}>—</span>;
+                      })();
+
                       rows.push(
                         <tr key={`${desc}-${segmentIndex}`} className={isMulti ? 'inv-segment-row' : ''}>
                           {isFirst && (
                             <td rowSpan={isMulti ? segItems.length + 1 : 1} className="fw-bold align-middle">{desc}</td>
                           )}
-                          <td className="text-center"><StatusBadge type={item.change_type} /></td>
                           <td><small className="text-muted">{item.date_range}</small></td>
-                          <td className="text-center">{item.bw}</td>
+                          <td>{changeDetails}</td>
+                          <td className="text-center fw-semibold">{item.bw}<small className="d-block text-muted">{item.desc === 'Real IP' ? 'IPs' : 'Mbps'}</small></td>
                           <td className="text-center">
                             {fmt(item.rate)}
-                            {isMulti && segmentIndex > 0 && (() => {
-                              const prevRate = segItems[segmentIndex - 1].rate;
-                              if (Number(item.rate) !== Number(prevRate)) {
-                                return (
-                                  <span className={`ms-1 small ${Number(item.rate) > Number(prevRate) ? 'text-danger' : 'text-success'}`}>
-                                    {Number(item.rate) > Number(prevRate) ? '▲' : '▼'}
-                                  </span>
-                                );
-                              }
-                              return null;
-                            })()}
+
                           </td>
                           <td className="text-center">{item.days}</td>
                           <td className="text-end fw-bold">{fmt(item.total)}</td>
@@ -310,9 +428,10 @@ const ViewStaticInvoice = () => {
               <table className="table table-borderless inv-summary mb-0">
                 <tbody>
                   <tr><td className="text-end text-muted">Previous Due</td><td className="text-end text-muted fw-semibold">{fmt(prevDue)} {CURRENCY}</td></tr>
-                  <tr><td className="text-end">Current Bill</td><td className="text-end fw-bold">{fmt(runningBillAmount)} {CURRENCY}</td></tr>
-                  {otcAmount > 0 && <tr><td className="text-end text-warning-emphasis">OTC Charge</td><td className="text-end fw-bold text-warning-emphasis">{fmt(otcAmount)} {CURRENCY}</td></tr>}
-                  <tr><td className="text-end fw-bold" style={{ borderTop: '1px solid #e2e8f0', paddingTop: 12 }}>Sub Total (Before Adj.)</td><td className="text-end fw-bold" style={{ borderTop: '1px solid #e2e8f0', paddingTop: 12 }}>{fmt(prevDue + totalAmount)} {CURRENCY}</td></tr>
+                  <tr><td className="text-end">Current month Bill ({monthName})</td><td className="text-end fw-bold">{fmt(runningBillAmount)} {CURRENCY}</td></tr>
+                  {otcAmount > 0 && <tr><td className="text-end text-warning-emphasis">One-time charge</td><td className="text-end fw-bold text-warning-emphasis">{fmt(otcAmount)} {CURRENCY}</td></tr>}
+                  {otherCharges !== 0 && <tr><td className="text-end">Equipment / other charges</td><td className="text-end fw-bold">{fmt(otherCharges)} {CURRENCY}</td></tr>}
+                  <tr><td className="text-end fw-bold" style={{ borderTop: '1px solid #e2e8f0', paddingTop: 12 }}>Subtotal before adjustments</td><td className="text-end fw-bold" style={{ borderTop: '1px solid #e2e8f0', paddingTop: 12 }}>{fmt(prevDue + totalAmount + otherCharges)} {CURRENCY}</td></tr>
                   {hasLegacyAdjustment && (
                     <tr>
                       <td className="text-end text-muted">
@@ -322,9 +441,9 @@ const ViewStaticInvoice = () => {
                       <td className="text-end text-muted">{fmt(adjustment)} {CURRENCY}</td>
                     </tr>
                   )}
-                  <tr><td className="text-end text-success">Paid (This Month)</td><td className="text-end fw-bold text-success">(-) {fmt(totalPaid)} {CURRENCY}</td></tr>
+                  <tr><td className="text-end text-success">Payments received</td><td className="text-end fw-bold text-success">(-) {fmt(totalPaid)} {CURRENCY}</td></tr>
                   {totalDiscount > 0 && <tr><td className="text-end text-info">Discount</td><td className="text-end fw-bold text-info">(-) {fmt(totalDiscount)} {CURRENCY}</td></tr>}
-                  <tr className="inv-total-row"><td className="text-end">{netPayable < 0 ? 'Net Payable (Advance Balance)' : 'Net Due (End of Month)'}</td><td className="text-end">{fmt(Math.abs(netPayable))} {CURRENCY}</td></tr>
+                  <tr className="inv-total-row"><td className="text-end">{netPayable < 0 ? 'Credit balance' : 'Amount due'}</td><td className="text-end"><span className="inv-summary-amount">{fmt(Math.abs(netPayable))} {CURRENCY}</span></td></tr>
                 </tbody>
               </table>
             </div>
@@ -337,7 +456,7 @@ const ViewStaticInvoice = () => {
         </div>
       </div>
 
-      <div className="text-center mt-4 mb-5 no-print">
+      <div className="static-invoice-actions mt-4 mb-5 no-print">
         <button onClick={() => window.print()} className="btn btn-dark px-4 rounded-pill shadow-sm me-2"><i className="fas fa-print me-2" /> Print Invoice</button>
         <button onClick={downloadPNG} disabled={downloading} className="btn btn-outline-dark px-4 rounded-pill shadow-sm me-2">
           <i className={`fas ${downloading ? 'fa-spinner fa-spin' : 'fa-download'} me-2`} />
@@ -345,13 +464,13 @@ const ViewStaticInvoice = () => {
         </button>
         <button onClick={handleSendEmail} disabled={sendingEmail} className="btn btn-primary px-4 rounded-pill shadow-sm me-2">
           <i className={`fas ${sendingEmail ? 'fa-spinner fa-spin' : 'fa-envelope'} me-2`} />
-          Email
+          {sendingEmail ? 'Sending...' : 'Email invoice'}
         </button>
         <button onClick={handleShareWhatsApp} className="btn btn-success px-4 rounded-pill shadow-sm me-2">
           <i className="fab fa-whatsapp me-2" />
           WhatsApp
         </button>
-        <button onClick={() => window.close()} className="btn btn-light border px-4 rounded-pill">Close Window</button>
+        <a href="/invoice" className="btn btn-light border px-4 rounded-pill">Back to invoices</a>
       </div>
     </div>
   );

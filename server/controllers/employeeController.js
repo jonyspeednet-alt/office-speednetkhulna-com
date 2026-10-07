@@ -204,13 +204,14 @@ const getEmployees = async (req, res) => {
       }
     }
     const where = conditions.length > 0 ? ' WHERE ' + conditions.join(' AND ') : '';
+    const statusOrder = ` ORDER BY CASE WHEN LOWER(TRIM(COALESCE(status, ''))) = 'active' THEN 0 ELSE 1 END, id DESC`;
     const currentUserId = Number(req.user?.id || 0);
     const viewerIsManager = canManageUsers(req.user);
     // BACKWARD COMPAT: no page/limit params → legacy plain array capped at 500.
     // With page/limit present → paginated { rows, total, page, limit }.
     const paginated = req.query.page !== undefined || req.query.limit !== undefined;
     if (!paginated) {
-      const result = await pool.query(baseCols + where + ' ORDER BY id DESC LIMIT 500', params);
+      const result = await pool.query(baseCols + where + statusOrder + ' LIMIT 500', params);
       res.json(result.rows.map(user => maskEmployeeRow(user, currentUserId, viewerIsManager)));
       return;
     }
@@ -223,7 +224,7 @@ const getEmployees = async (req, res) => {
     const countRes = await pool.query('SELECT COUNT(*)::int AS total FROM users' + where, params);
     const total = countRes.rows[0]?.total ?? 0;
     const dataRes = await pool.query(
-      baseCols + where + ` ORDER BY id DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+      baseCols + where + statusOrder + ` LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
       [...params, limit, offset]
     );
     res.json({ rows: dataRes.rows.map(user => maskEmployeeRow(user, currentUserId, viewerIsManager)), total, page, limit });
