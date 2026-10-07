@@ -46,12 +46,6 @@ body {
   transition: margin-left 0.3s cubic-bezier(0.4, 0, 0.2, 1), width 0.3s cubic-bezier(0.4, 0, 0.2, 1), background 0.2s ease;
 }
 
-.sidebar.collapsed+.main-content.admin-dashboard-page,
-.admin-wrapper.is-collapsed .main-content.admin-dashboard-page {
-  margin-left: var(--side-collapsed-width, 72px);
-  width: calc(100% - var(--side-collapsed-width, 72px));
-}
-
 @media (max-width: 991.98px) {
   .main-content.admin-dashboard-page {
     margin-left: 0;

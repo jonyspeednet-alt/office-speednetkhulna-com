@@ -180,6 +180,31 @@ const getInvoice = async (req, res) => {
             return t === 'discount' || (String(r.note || '').toLowerCase().startsWith('discount:'));
         });
 
+        // Retroactive correction audit log entries for this billing month
+        let retroactiveCorrections = [];
+        try {
+            const retroResult = await pool.query(
+                `SELECT id, action_type, created_at, actor_user_name, actor_role,
+                        note, field_changes, amount_before, amount_after, amount_delta
+                 FROM reseller_financial_audit_logs
+                 WHERE reseller_id = $1
+                   AND action_type IN ('RETROACTIVE_CORRECTION', 'RETROACTIVE_CORRECTION_SUMMARY')
+                   AND (
+                     -- Per-bill entries: filter by the bill month recorded in field_changes
+                     (action_type = 'RETROACTIVE_CORRECTION'
+                       AND field_changes->>'affected_month' = $2)
+                     OR
+                     -- Summary entries: filter by the calendar month the correction was applied
+                     (action_type = 'RETROACTIVE_CORRECTION_SUMMARY'
+                       AND DATE_TRUNC('month', created_at) = DATE_TRUNC('month', $3::date))
+                   )
+                 ORDER BY created_at ASC`,
+                [resellerId, effectiveYM, monthStart]
+            );
+            retroactiveCorrections = retroResult.rows || [];
+        } catch (_) { /* optional table may not exist */ }
+
+
         res.json({
             reseller,
             month: monthStart,
@@ -191,6 +216,7 @@ const getInvoice = async (req, res) => {
             payments,
             discounts,
             logs: logResult.rows,
+            retroactive_corrections: retroactiveCorrections,
             meta: { item_source: itemSource },
             billing_period: fromDay || toDay ? {
                 from_day: fromDay || null,
@@ -312,6 +338,29 @@ const getInvoiceByBillId = async (req, res) => {
             return t === 'discount' || (String(r.note || '').toLowerCase().startsWith('discount:'));
         });
 
+        // Retroactive correction audit log entries for this billing month
+        let retroactiveCorrections = [];
+        try {
+            const retroResult = await pool.query(
+                `SELECT id, action_type, created_at, actor_user_name, actor_role,
+                        note, field_changes, amount_before, amount_after, amount_delta
+                 FROM reseller_financial_audit_logs
+                 WHERE reseller_id = $1
+                   AND action_type IN ('RETROACTIVE_CORRECTION', 'RETROACTIVE_CORRECTION_SUMMARY')
+                   AND (
+                     (action_type = 'RETROACTIVE_CORRECTION'
+                       AND field_changes->>'affected_month' = $2)
+                     OR
+                     (action_type = 'RETROACTIVE_CORRECTION_SUMMARY'
+                       AND DATE_TRUNC('month', created_at) = DATE_TRUNC('month', $3::date))
+                   )
+                 ORDER BY created_at ASC`,
+                [resellerId, monthYM, monthStart]
+            );
+            retroactiveCorrections = retroResult.rows || [];
+        } catch (_) { /* optional table may not exist */ }
+
+
         res.json({
             reseller: resellerResult.rows[0],
             month: monthStart,
@@ -323,6 +372,7 @@ const getInvoiceByBillId = async (req, res) => {
             payments,
             discounts,
             logs: logResult.rows,
+            retroactive_corrections: retroactiveCorrections,
             meta: { item_source: itemSource },
         });
     } catch (error) {

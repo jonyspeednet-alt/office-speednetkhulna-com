@@ -292,12 +292,6 @@ const Employees = () => {
     return { rows: [], total: 0, paginated: false };
   }, [employeesPayload]);
 
-  // Server is the source of truth for status; keep a client fallback only for legacy arrays
-  const employees = useMemo(() => {
-    if (normalized.paginated) return normalized.rows;
-    if (filters.status === 'all') return normalized.rows;
-    return normalized.rows.filter((emp) => String(emp.status || 'Active').toLowerCase() === filters.status);
-  }, [normalized, filters.status]);
   const totalCount = normalized.total;
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -319,8 +313,31 @@ const Employees = () => {
   const statsRows = useMemo(() => {
     if (Array.isArray(statsPayload)) return statsPayload;
     if (statsPayload && Array.isArray(statsPayload.rows)) return statsPayload.rows;
-    return employees;
-  }, [statsPayload, employees]);
+    return normalized.rows;
+  }, [statsPayload, normalized.rows]);
+
+  const employees = useMemo(() => {
+    const statusMatches = (employee) => (
+      filters.status === 'all' ||
+      String(employee.status || 'Active').trim().toLowerCase() === filters.status
+    );
+    const completeRows = statsRows.filter(statusMatches);
+    const hasCompleteResultSet = !statsLoading && completeRows.length === totalCount;
+    // Sort the complete unpaginated result before slicing so old API ordering
+    // cannot place inactive employees above active employees on another page.
+    const rows = hasCompleteResultSet
+      ? completeRows
+      : (normalized.paginated ? normalized.rows : normalized.rows.filter(statusMatches));
+    const orderedRows = [...rows].sort((a, b) => {
+      const aInactive = String(a.status || 'Active').trim().toLowerCase() === 'active' ? 0 : 1;
+      const bInactive = String(b.status || 'Active').trim().toLowerCase() === 'active' ? 0 : 1;
+      return aInactive - bInactive;
+    });
+
+    if (!hasCompleteResultSet) return orderedRows;
+    const start = (safePage - 1) * pageSize;
+    return orderedRows.slice(start, start + pageSize);
+  }, [filters.status, normalized, pageSize, safePage, statsLoading, statsRows, totalCount]);
 
   const fileInputRef = useRef(null);
   const [photoPreview, setPhotoPreview] = useState(null);
@@ -801,7 +818,10 @@ const Employees = () => {
               <tr>
                 <th scope="col">{t('employees.memberDetails')}</th>
                 <th scope="col">{t('employees.contact')}</th>
-                <th scope="col">{t('employees.officeInfo')}</th>
+                <th scope="col">{t('employees.department')}</th>
+                <th scope="col">{t('employees.role')}</th>
+                <th scope="col">{t('employees.workLocation')}</th>
+                <th scope="col">{t('employees.bloodGroup')}</th>
                 <th scope="col">{t('employees.status')}</th>
                 <th scope="col">{t('employees.actions')}</th>
               </tr>
@@ -809,13 +829,13 @@ const Employees = () => {
             <tbody>
               {loading && [...Array(5)].map((_, i) => (
                 <tr key={`sk-${i}`}>
-                  {[...Array(5)].map((__, c) => (
+                  {[...Array(8)].map((__, c) => (
                     <td key={c}><span className="ui-skeleton ui-skeleton-line" /></td>
                   ))}
                 </tr>
               ))}
               {!loading && employees.length === 0 && (
-                <tr><td colSpan="5">
+                <tr><td colSpan="8">
                   <div className="ui-empty">
                     <i className="fas fa-users-slash ui-empty-icon"></i>
                     <span className="ui-empty-title">{t('employees.noEmployees')}</span>
@@ -855,7 +875,7 @@ const Employees = () => {
                       transition: 'background 0.3s',
                     }}
                   >
-                    <td>
+                    <td data-label={t('employees.memberDetails')}>
                       <Link to={`/profile/${user.id}`} state={{ from: '/employees' }} onClick={gotoWithScroll} className="text-decoration-none emp-user-cell">
                         <div style={{ position: 'relative', display: 'inline-block' }} title={user.blood_group ? `${t('employees.bloodLabel')}: ${user.blood_group}` : t('employees.bloodUnknown')}>
                           <ImageWithFallback
@@ -872,7 +892,7 @@ const Employees = () => {
                         </div>
                       </Link>
                     </td>
-                    <td>
+                    <td data-label={t('employees.contact')}>
                       <div className="emp-contact">
                         <div>
                           <i className="fas fa-phone"></i>
@@ -894,19 +914,24 @@ const Employees = () => {
                         </div>
                       </div>
                     </td>
-                    <td>
-                      <div className="emp-office">
-                        <strong>{user.department || t('employees.general')}</strong>
-                        <span>{user.role || t('employees.staff')}</span>
-                        <span><i className="fas fa-location-dot me-1"></i>{normalizeOfficeName(user.work_location) || t('employees.na')}</span>
-                      </div>
+                    <td data-label={t('employees.department')}>
+                      <strong className="emp-department-name">{user.department || t('employees.general')}</strong>
                     </td>
-                    <td>
+                    <td data-label={t('employees.role')}>
+                      <span className="emp-info-pill">{user.role || t('employees.staff')}</span>
+                    </td>
+                    <td data-label={t('employees.workLocation')}>
+                      <span className="emp-info-pill"><i className="fas fa-location-dot me-1"></i>{normalizeOfficeName(user.work_location) || t('employees.na')}</span>
+                    </td>
+                    <td data-label={t('employees.bloodGroup')}>
+                      <span className="emp-blood-group">{user.blood_group || t('employees.bloodUnknown')}</span>
+                    </td>
+                    <td data-label={t('employees.status')}>
                       <span className={`emp-status ${isActive ? 'active' : 'inactive'}`} title={t('employees.inactiveLegend')}>
                         {isActive ? t('employees.active') : t('employees.inactive')}
                       </span>
                     </td>
-                    <td>
+                    <td data-label={t('employees.actions')}>
                       <div className="emp-actions">
                         {canViewEmployees && (
                           <Link title={t('employees.viewProfile')} aria-label={`${t('employees.viewProfile')}: ${user.full_name}`} to={`/profile/${user.id}`} state={{ from: '/employees' }} onClick={gotoWithScroll}>
