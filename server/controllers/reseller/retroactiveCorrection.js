@@ -509,6 +509,26 @@ const applyRetroactiveCorrection = async (req, res) => {
         toDay: customToDay,
       });
 
+      // Diagnostic (permanent): if a bandwidth correction targets this month but no
+      // segment carries a change_note, warn server-side so the miss is traceable
+      // (seen once: GGC Aug-2026 produced a flat segment with no note).
+      try {
+        const effTypes = new Set(
+          normalized
+            .filter((c) => c.correction_type === "bandwidth" && String(c.effective_date || "").slice(0, 7) === monthYm)
+            .map((c) => String(c.bw_type || "").toUpperCase()),
+        );
+        if (effTypes.size > 0) {
+          const noted = new Set(
+            recalculated.items.filter((i) => i.change_note).map((i) => String(i.desc || "").toUpperCase()),
+          );
+          const missing = [...effTypes].filter((t) => !noted.has(t));
+          if (missing.length > 0) {
+            console.warn(`[retroactive-correction] reseller ${resellerId} month ${monthYm}: no change_note for ${missing.join(",")} despite in-month corrections`);
+          }
+        }
+      } catch (_) { /* diagnostic only */ }
+
       const newAmount = parseAmount(recalculated.total, 0);
       if (i === 0) runningPrevDue = parseAmount(b.previous_due, 0);
       const assignedPrevDue = runningPrevDue;
@@ -574,7 +594,7 @@ const applyRetroactiveCorrection = async (req, res) => {
             corrections: normalized,
             affected_month: ub.month,
           },
-          note: `Retroactive correction for ${ub.month}: bill changed from ${ub.old_amount.toFixed(2)} → ${ub.new_amount.toFixed(2)} Tk (Δ ${billDelta >= 0 ? '+' : ''}${billDelta.toFixed(2)}). ${normalized.length} correction(s): ${normalized.map(c => c.correction_type === 'rate' ? `Rate ${c.bw_type} → ${c.new_rate} Tk/Mo` : `BW ${c.change_type} ${c.amount} Mbps ${c.bw_type}`).join('; ')}. Admin note: ${note}`,
+          note: `Retroactive correction for ${ub.month}: bill changed from ${ub.old_amount.toFixed(2)} → ${ub.new_amount.toFixed(2)} Tk (Δ ${billDelta >= 0 ? '+' : ''}${billDelta.toFixed(2)}). ${normalized.length} correction(s): ${normalized.map(c => c.correction_type === 'rate' ? `Rate ${c.bw_type} → ${c.new_rate} Tk/Mo${c.effective_date ? ` (eff. ${String(c.effective_date).slice(0, 10)})` : ''}` : `BW ${c.change_type} ${c.amount} Mbps ${c.bw_type}${c.effective_date ? ` (eff. ${String(c.effective_date).slice(0, 10)})` : ''}`).join('; ')}. Admin note: ${note}`,
           request_payload: { corrections: normalized, refs: appliedRefs },
           route_path: reqMeta.route_path,
           http_method: reqMeta.http_method,
