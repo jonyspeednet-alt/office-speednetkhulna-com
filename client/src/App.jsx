@@ -9,66 +9,85 @@ import { canManagePermissions, currentUserFromStorage, isSuperAdminUser } from "
 import { t } from "./i18n";
 import { Toaster } from "react-hot-toast";
 
-const Login = lazy(() => import("./pages/Login"));
-const Dashboard = lazy(() => import("./pages/Dashboard"));
-const AdminDashboard = lazy(() => import("./components/AdminDashboard"));
-const Employees = lazy(() => import("./pages/Employees"));
-const MyLeaves = lazy(() => import("./pages/MyLeaves"));
-const ManageLeaves = lazy(() => import("./pages/ManageLeaves"));
-const ManageEntitlements = lazy(() => import("./pages/ManageEntitlements"));
-const ManageMenus = lazy(() => import("./pages/ManageMenus"));
-const ManagePermissions = lazy(() => import("./pages/ManagePermissions"));
-const Profile = lazy(() => import("./pages/Profile"));
-const PhoneDirectory = lazy(() => import("./pages/PhoneDirectory"));
-const LeaveReport = lazy(() => import("./pages/LeaveReport"));
-const UserDashboard = lazy(() => import("./pages/UserDashboard"));
-const ApprovalLetter = lazy(() => import("./pages/ApprovalLetter"));
-const Logout = lazy(() => import("./components/Logout"));
-const ApplyLeave = lazy(() => import("./components/ApplyLeave"));
-const LeaveCalendar = lazy(() => import("./components/LeaveCalendar"));
-const EditEmployee = lazy(() => import("./components/EditEmployee"));
-const ResellerStatusNoc = lazy(() => import("./pages/ResellerStatusNoc"));
-const ResellerList = lazy(() => import("./pages/ResellerList"));
-const ResellerProfile = lazy(() => import("./pages/ResellerProfile"));
-const TasksEngineer = lazy(() => import("./pages/TasksEngineer"));
-const BillingLogs = lazy(() => import("./pages/BillingLogs"));
-const RequestBw = lazy(() => import("./pages/RequestBw"));
-const RequestsAdmin = lazy(() => import("./pages/RequestsAdmin"));
-const MonthlySummary = lazy(() => import("./pages/MonthlySummary"));
-const Invoice = lazy(() => import("./pages/Invoice"));
-const ViewStaticInvoice = lazy(() => import("./pages/ViewStaticInvoice"));
-const AddReseller = lazy(() => import("./pages/AddReseller"));
-const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
-const SystemLogs = lazy(() => import("./pages/SystemLogs"));
-const OfficeWorkTracker = lazy(() => import("./pages/OfficeWorkTracker"));
-const AssetManagementV2 = lazy(() => import("./pages/AssetManagementV2"));
-const InternetRegistration = lazy(() => import("./pages/InternetRegistration"));
-const FreeInternetIds = lazy(() => import("./pages/FreeInternetIds"));
-const SupportTickets = lazy(() => import("./pages/SupportTickets"));
-const SupportHistory = lazy(() => import("./pages/SupportHistory"));
-const SupportRouters = lazy(() => import("./pages/SupportRouters"));
-const CreatePO = lazy(() => import("./pages/CreatePO"));
-const ViewPOs = lazy(() => import("./pages/ViewPOs"));
-const PartnerReport = lazy(() => import("./pages/PartnerReport"));
-const EmployeePublicProfile = lazy(() => import("./pages/EmployeePublicProfile"));
-const AppointmentGenerator = lazy(() => import("./pages/AppointmentGenerator"));
-const NocGenerator = lazy(() => import("./pages/NocGenerator"));
-const TerminationGenerator = lazy(() => import("./pages/TerminationGenerator"));
-const DepartmentChangeGenerator = lazy(() => import("./pages/DepartmentChangeGenerator"));
-const DeviceHandoverForm = lazy(() => import("./pages/DeviceHandoverForm"));
-const EmployeeOfTheMonthGenerator = lazy(() => import("./pages/EmployeeOfTheMonthGenerator"));
-const EmployeeOfTheYearGenerator = lazy(() => import("./pages/EmployeeOfTheYearGenerator"));
-const EmployeeIssueSuggestionForm = lazy(() => import("./pages/EmployeeIssueSuggestionForm"));
-const ExperienceCertificateGenerator = lazy(() => import("./pages/ExperienceCertificateGenerator"));
-const MonthlyAllEmployeeMeetingForm = lazy(() => import("./pages/MonthlyAllEmployeeMeetingForm"));
-const NoDuesCertificateGenerator = lazy(() => import("./pages/NoDuesCertificateGenerator"));
-const SalaryIncrementLetterGenerator = lazy(() => import("./pages/SalaryIncrementLetterGenerator"));
-const PromotionLetterGenerator = lazy(() => import("./pages/PromotionLetterGenerator"));
-const PerformanceImprovementPlanGenerator = lazy(() => import("./pages/PerformanceImprovementPlanGenerator"));
-const PunishmentLetterGenerator = lazy(() => import("./pages/PunishmentLetterGenerator"));
-const PartnerOnboardingForm = lazy(() => import("./pages/PartnerOnboardingForm"));
-const HrDocumentsLandingPage = lazy(() => import("./pages/HrDocumentsLandingPage"));
-const ImplementationApprovalForm = lazy(() => import("./pages/ImplementationApprovalForm"));
+// Chunk-load retry: after a deploy, an old tab may request a deleted hashed
+// chunk (JS/CSS 404) and render a broken page until hard refresh. Retry once,
+// then reload once to pick up the fresh shell (guarded to avoid loops).
+const lazyWithRetry = (factory) => lazy(async () => {
+  try {
+    const mod = await factory();
+    try { sessionStorage.removeItem("chunk-retry"); } catch (e) {}
+    return mod;
+  } catch (err) {
+    let retried = false;
+    try { retried = sessionStorage.getItem("chunk-retry") === "1"; } catch (e) {}
+    if (!retried) {
+      try { sessionStorage.setItem("chunk-retry", "1"); } catch (e) {}
+      window.location.reload();
+    }
+    throw err;
+  }
+});
+
+const Login = lazyWithRetry(() => import("./pages/Login"));
+const Dashboard = lazyWithRetry(() => import("./pages/Dashboard"));
+const AdminDashboard = lazyWithRetry(() => import("./components/AdminDashboard"));
+const Employees = lazyWithRetry(() => import("./pages/Employees"));
+const MyLeaves = lazyWithRetry(() => import("./pages/MyLeaves"));
+const ManageLeaves = lazyWithRetry(() => import("./pages/ManageLeaves"));
+const ManageEntitlements = lazyWithRetry(() => import("./pages/ManageEntitlements"));
+const ManageMenus = lazyWithRetry(() => import("./pages/ManageMenus"));
+const ManagePermissions = lazyWithRetry(() => import("./pages/ManagePermissions"));
+const Profile = lazyWithRetry(() => import("./pages/Profile"));
+const PhoneDirectory = lazyWithRetry(() => import("./pages/PhoneDirectory"));
+const LeaveReport = lazyWithRetry(() => import("./pages/LeaveReport"));
+const UserDashboard = lazyWithRetry(() => import("./pages/UserDashboard"));
+const ApprovalLetter = lazyWithRetry(() => import("./pages/ApprovalLetter"));
+const Logout = lazyWithRetry(() => import("./components/Logout"));
+const ApplyLeave = lazyWithRetry(() => import("./components/ApplyLeave"));
+const LeaveCalendar = lazyWithRetry(() => import("./components/LeaveCalendar"));
+const EditEmployee = lazyWithRetry(() => import("./components/EditEmployee"));
+const ResellerStatusNoc = lazyWithRetry(() => import("./pages/ResellerStatusNoc"));
+const ResellerList = lazyWithRetry(() => import("./pages/ResellerList"));
+const ResellerProfile = lazyWithRetry(() => import("./pages/ResellerProfile"));
+const TasksEngineer = lazyWithRetry(() => import("./pages/TasksEngineer"));
+const BillingLogs = lazyWithRetry(() => import("./pages/BillingLogs"));
+const RequestBw = lazyWithRetry(() => import("./pages/RequestBw"));
+const RequestsAdmin = lazyWithRetry(() => import("./pages/RequestsAdmin"));
+const MonthlySummary = lazyWithRetry(() => import("./pages/MonthlySummary"));
+const Invoice = lazyWithRetry(() => import("./pages/Invoice"));
+const ViewStaticInvoice = lazyWithRetry(() => import("./pages/ViewStaticInvoice"));
+const AddReseller = lazyWithRetry(() => import("./pages/AddReseller"));
+const ForgotPassword = lazyWithRetry(() => import("./pages/ForgotPassword"));
+const SystemLogs = lazyWithRetry(() => import("./pages/SystemLogs"));
+const OfficeWorkTracker = lazyWithRetry(() => import("./pages/OfficeWorkTracker"));
+const AssetManagementV2 = lazyWithRetry(() => import("./pages/AssetManagementV2"));
+const InternetRegistration = lazyWithRetry(() => import("./pages/InternetRegistration"));
+const FreeInternetIds = lazyWithRetry(() => import("./pages/FreeInternetIds"));
+const SupportTickets = lazyWithRetry(() => import("./pages/SupportTickets"));
+const SupportHistory = lazyWithRetry(() => import("./pages/SupportHistory"));
+const SupportRouters = lazyWithRetry(() => import("./pages/SupportRouters"));
+const CreatePO = lazyWithRetry(() => import("./pages/CreatePO"));
+const ViewPOs = lazyWithRetry(() => import("./pages/ViewPOs"));
+const PartnerReport = lazyWithRetry(() => import("./pages/PartnerReport"));
+const EmployeePublicProfile = lazyWithRetry(() => import("./pages/EmployeePublicProfile"));
+const AppointmentGenerator = lazyWithRetry(() => import("./pages/AppointmentGenerator"));
+const NocGenerator = lazyWithRetry(() => import("./pages/NocGenerator"));
+const TerminationGenerator = lazyWithRetry(() => import("./pages/TerminationGenerator"));
+const DepartmentChangeGenerator = lazyWithRetry(() => import("./pages/DepartmentChangeGenerator"));
+const DeviceHandoverForm = lazyWithRetry(() => import("./pages/DeviceHandoverForm"));
+const EmployeeOfTheMonthGenerator = lazyWithRetry(() => import("./pages/EmployeeOfTheMonthGenerator"));
+const EmployeeOfTheYearGenerator = lazyWithRetry(() => import("./pages/EmployeeOfTheYearGenerator"));
+const EmployeeIssueSuggestionForm = lazyWithRetry(() => import("./pages/EmployeeIssueSuggestionForm"));
+const ExperienceCertificateGenerator = lazyWithRetry(() => import("./pages/ExperienceCertificateGenerator"));
+const MonthlyAllEmployeeMeetingForm = lazyWithRetry(() => import("./pages/MonthlyAllEmployeeMeetingForm"));
+const NoDuesCertificateGenerator = lazyWithRetry(() => import("./pages/NoDuesCertificateGenerator"));
+const SalaryIncrementLetterGenerator = lazyWithRetry(() => import("./pages/SalaryIncrementLetterGenerator"));
+const PromotionLetterGenerator = lazyWithRetry(() => import("./pages/PromotionLetterGenerator"));
+const PerformanceImprovementPlanGenerator = lazyWithRetry(() => import("./pages/PerformanceImprovementPlanGenerator"));
+const PunishmentLetterGenerator = lazyWithRetry(() => import("./pages/PunishmentLetterGenerator"));
+const PartnerOnboardingForm = lazyWithRetry(() => import("./pages/PartnerOnboardingForm"));
+const HrDocumentsLandingPage = lazyWithRetry(() => import("./pages/HrDocumentsLandingPage"));
+const ImplementationApprovalForm = lazyWithRetry(() => import("./pages/ImplementationApprovalForm"));
 
 const LoadingSpinner = () => (
   <div className="d-flex justify-content-center align-items-center vh-100">

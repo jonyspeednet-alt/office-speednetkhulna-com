@@ -417,3 +417,43 @@
   justify-content: center;
   background: rgba(255, 255, 255, 0.2);
 }
+
+/* Permanent FOUC guard: action buttons must keep pill shape even if a lazy
+   chunk's CSS arrives after first paint. These rules live in the global
+   bundle (imported by index.jsx) so they apply before any lazy chunk CSS. */
+.reseller-page .rp-profile-header .rp-actions .btn,
+.reseller-page .invoice-page .no-print .btn,
+.reseller-page .invoice-page .no-print .badge {
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Desktop: never wrap the profile actions into stretched full-width rows.
+   (Below lg the mobile stacked layout still applies.) */
+@media (min-width: 992px) {
+  .reseller-page .rp-profile-header .rp-actions {
+    flex-wrap: nowrap;
+    width: auto;
+  }
+  .reseller-page .rp-profile-header .rp-actions .btn {
+    flex: 0 0 auto;
+  }
+}
+
+/* Invoice toolbar: buttons keep natural pill size, never stretch. */
+.reseller-page .invoice-page .no-print .btn,
+.reseller-page .invoice-page .no-print .badge {
+  flex: 0 0 auto;
+}
+
+/* btn-white fallback: Bootstrap 5.3 has no btn-white; without this the
+   CommissionTab icon buttons render transparent. */
+.btn-white {
+  background-color: #fff;
+  color: #212529;
+}
+.btn-white:hover {
+  background-color: #f8f9fa;
+  color: #212529;
+}
