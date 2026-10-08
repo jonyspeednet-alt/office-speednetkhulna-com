@@ -1,0 +1,240 @@
+import { useState } from 'react';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  getRoutes, addRoute, getVisits, addVisit, verifyVisit,
+  getDailyReport, getMonthlyReport,
+} from '../services/routeVisitService';
+import '../styles/RouteVisits.css';
+
+const VISIT_TYPES = [
+  'prospect', 'survey', 'close', 'form',
+  'bill_submit', 'bill_collect', 'corporate', 'branding', 'competitor',
+];
+const OUTCOMES = ['pending', 'interested', 'hot', 'closed', 'lost', 'done'];
+const PURPOSES = ['sales', 'branding', 'collection', 'corporate', 'other'];
+
+const todayDhaka = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
+const currentMonth = () => todayDhaka().slice(0, 7);
+
+const currentUserFromStorage = () => {
+  try {
+    const raw = localStorage.getItem('user');
+    return raw ? JSON.parse(raw) : {};
+  } catch { return {}; }
+};
+
+const emptyVisit = () => ({
+  area: '', shop_name: '', owner_name: '', phone: '', address: '',
+  visit_type: 'prospect', outcome: 'pending', package_discussed: '',
+  leaflet_qty: 0, banner_qty: 0, forms_filled: 0, day_sale: 0,
+  collection_amount: 0, followup_date: '', lost_reason: '', competitor_note: '',
+  gps_lat: '', gps_lng: '',
+});
+
+export default function RouteVisits() {
+  const qc = useQueryClient();
+  const me = currentUserFromStorage();
+  const perms = me?.permissions || me || {};
+  const canVerify = !!(perms['route_visit.verify'] || perms['route_visit.manage'] || perms['p_route_visit_verify'] || perms['all_access']);
+
+  const [tab, setTab] = useState('visits');
+  const [filter, setFilter] = useState({ from: todayDhaka(), to: todayDhaka(), status: '' });
+  const [reportDate, setReportDate] = useState(todayDhaka());
+  const [reportMonth, setReportMonth] = useState(currentMonth());
+  const [form, setForm] = useState(emptyVisit());
+  const [photo, setPhoto] = useState(null);
+  const [plan, setPlan] = useState({ route_date: todayDhaka(), area: '', purpose: 'sales', target_visits: 10, plan_text: '' });
+  const [msg, setMsg] = useState('');
+
+  const visitsQ = useQuery({ queryKey: ['rvVisits', filter], queryFn: () => getVisits(filter), staleTime: 15000 });
+  const routesQ = useQuery({ queryKey: ['rvRoutes', filter.from], queryFn: () => getRoutes({ from: filter.from, to: filter.to }), staleTime: 30000 });
+  const dailyQ = useQuery({ queryKey: ['rvDaily', reportDate], queryFn: () => getDailyReport({ date: reportDate }), enabled: tab === 'report' });
+  const monthlyQ = useQuery({ queryKey: ['rvMonthly', reportMonth], queryFn: () => getMonthlyReport({ month: reportMonth }), enabled: tab === 'report' });
+
+  const addMut = useMutation({
+    mutationFn: addVisit,
+    onSuccess: (d) => {
+      qc.invalidateQueries(['rvVisits']);
+      setForm(emptyVisit()); setPhoto(null); setMsg(d?.warning?.duplicate_phone ? 'Saved with warning: duplicate phone' : 'Visit saved');
+    },
+    onError: (e) => setMsg(e?.response?.data?.message || 'Save failed'),
+  });
+  const planMut = useMutation({
+    mutationFn: addRoute,
+    onSuccess: () => { qc.invalidateQueries(['rvRoutes']); setMsg('Route plan saved'); },
+    onError: (e) => setMsg(e?.response?.data?.message || 'Plan save failed'),
+  });
+  const verifyMut = useMutation({
+    mutationFn: verifyVisit,
+    onSuccess: () => qc.invalidateQueries(['rvVisits']),
+  });
+
+  const captureGps = () => {
+    if (!navigator.geolocation) { setMsg('GPS not supported'); return; }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => setForm((f) => ({ ...f, gps_lat: pos.coords.latitude.toFixed(6), gps_lng: pos.coords.longitude.toFixed(6) })),
+      () => setMsg('GPS capture failed'),
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
+  };
+
+  const submitVisit = (e) => {
+    e.preventDefault();
+    const fd = new FormData();
+    Object.entries(form).forEach(([k, v]) => fd.append(k, v ?? ''));
+    fd.append('visit_date', filter.from || todayDhaka());
+    if (photo) fd.append('photo', photo);
+    addMut.mutate(fd);
+  };
+
+  const visits = visitsQ.data || [];
+  const routes = routesQ.data || [];
+
+  return (
+    <div className="rv-wrap">
+      <div className="rv-header">
+        <h3><i className="fas fa-route me-2"></i>Route Visits</h3>
+        <div className="rv-tabs">
+          {['visits', 'plans', 'report'].map((t) => (
+            <button key={t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>{t.toUpperCase()}</button>
+          ))}
+        </div>
+      </div>
+      {msg && <div className="rv-msg">{msg}</div>}
+
+      {tab === 'visits' && (
+        <>
+          <form className="rv-form" onSubmit={submitVisit}>
+            <input placeholder="Area *" value={form.area} onChange={(e) => setForm({ ...form, area: e.target.value })} required />
+            <select value={form.visit_type} onChange={(e) => setForm({ ...form, visit_type: e.target.value })}>
+              {VISIT_TYPES.map((v) => <option key={v} value={v}>{v}</option>)}
+            </select>
+            <select value={form.outcome} onChange={(e) => setForm({ ...form, outcome: e.target.value })}>
+              {OUTCOMES.map((v) => <option key={v} value={v}>{v}</option>)}
+            </select>
+            <input placeholder="Shop / Party name" value={form.shop_name} onChange={(e) => setForm({ ...form, shop_name: e.target.value })} />
+            <input placeholder="Owner" value={form.owner_name} onChange={(e) => setForm({ ...form, owner_name: e.target.value })} />
+            <input placeholder="Phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+            <input placeholder="Address" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
+            <input placeholder="Package discussed" value={form.package_discussed} onChange={(e) => setForm({ ...form, package_discussed: e.target.value })} />
+            <input type="number" min="0" placeholder="Leaflets" value={form.leaflet_qty} onChange={(e) => setForm({ ...form, leaflet_qty: e.target.value })} />
+            <input type="number" min="0" placeholder="Banners" value={form.banner_qty} onChange={(e) => setForm({ ...form, banner_qty: e.target.value })} />
+            <input type="number" min="0" placeholder="Forms filled" value={form.forms_filled} onChange={(e) => setForm({ ...form, forms_filled: e.target.value })} />
+            <input type="number" min="0" placeholder="Day sale" value={form.day_sale} onChange={(e) => setForm({ ...form, day_sale: e.target.value })} />
+            <input type="number" min="0" step="0.01" placeholder="Collection Tk" value={form.collection_amount} onChange={(e) => setForm({ ...form, collection_amount: e.target.value })} />
+            <input type="date" value={form.followup_date} onChange={(e) => setForm({ ...form, followup_date: e.target.value })} title="Follow-up date" />
+            <input placeholder="Lost reason" value={form.lost_reason} onChange={(e) => setForm({ ...form, lost_reason: e.target.value })} />
+            <input placeholder="Competitor note" value={form.competitor_note} onChange={(e) => setForm({ ...form, competitor_note: e.target.value })} />
+            <div className="rv-row">
+              <button type="button" onClick={captureGps}>Capture GPS</button>
+              <span>{form.gps_lat && `${form.gps_lat}, ${form.gps_lng}`}</span>
+            </div>
+            <div className="rv-row">
+              <input type="file" accept="image/*" capture="environment" onChange={(e) => setPhoto(e.target.files?.[0] || null)} />
+            </div>
+            <button type="submit" disabled={addMut.isPending}>{addMut.isPending ? 'Saving...' : 'Save Visit'}</button>
+          </form>
+
+          <div className="rv-filters">
+            <input type="date" value={filter.from} onChange={(e) => setFilter({ ...filter, from: e.target.value })} />
+            <input type="date" value={filter.to} onChange={(e) => setFilter({ ...filter, to: e.target.value })} />
+            <select value={filter.status} onChange={(e) => setFilter({ ...filter, status: e.target.value })}>
+              <option value="">All status</option>
+              <option value="pending">Pending</option>
+              <option value="verified">Verified</option>
+              <option value="rejected">Rejected</option>
+            </select>
+          </div>
+
+          <div className="table-responsive">
+            <table className="rv-table">
+              <thead><tr><th>Date</th><th>Area</th><th>Type</th><th>Party</th><th>Outcome</th><th>Status</th><th>Sale/Coll</th><th>Action</th></tr></thead>
+              <tbody>
+                {visits.map((v) => (
+                  <tr key={v.id}>
+                    <td>{v.visit_date?.slice(0, 10)}</td>
+                    <td>{v.area}</td>
+                    <td>{v.visit_type}</td>
+                    <td>{v.shop_name || v.owner_name}<br /><small>{v.phone}</small></td>
+                    <td>{v.outcome}</td>
+                    <td>{v.status}</td>
+                    <td>{v.day_sale}/{v.collection_amount}</td>
+                    <td>
+                      {canVerify && v.status === 'pending' && (
+                        <>
+                          <button onClick={() => verifyMut.mutate({ id: v.id, action: 'verify' })}>Verify</button>
+                          <button onClick={() => verifyMut.mutate({ id: v.id, action: 'reject' })}>Reject</button>
+                        </>
+                      )}
+                      {v.gps_lat && <a target="_blank" rel="noreferrer" href={`https://maps.google.com/?q=${v.gps_lat},${v.gps_lng}`}>Map</a>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      {tab === 'plans' && (
+        <>
+          <form className="rv-form" onSubmit={(e) => { e.preventDefault(); planMut.mutate(plan); }}>
+            <input type="date" value={plan.route_date} onChange={(e) => setPlan({ ...plan, route_date: e.target.value })} required />
+            <input placeholder="Area *" value={plan.area} onChange={(e) => setPlan({ ...plan, area: e.target.value })} required />
+            <select value={plan.purpose} onChange={(e) => setPlan({ ...plan, purpose: e.target.value })}>
+              {PURPOSES.map((p) => <option key={p} value={p}>{p}</option>)}
+            </select>
+            <input type="number" min="0" value={plan.target_visits} onChange={(e) => setPlan({ ...plan, target_visits: e.target.value })} title="Target visits" />
+            <input placeholder="Plan note" value={plan.plan_text} onChange={(e) => setPlan({ ...plan, plan_text: e.target.value })} />
+            <button type="submit">Save Plan</button>
+          </form>
+          <div className="table-responsive">
+            <table className="rv-table">
+              <thead><tr><th>Date</th><th>Area</th><th>Purpose</th><th>Target</th><th>Staff</th></tr></thead>
+              <tbody>{routes.map((r) => (
+                <tr key={r.id}><td>{r.route_date?.slice(0, 10)}</td><td>{r.area}</td><td>{r.purpose}</td><td>{r.target_visits}</td><td>{r.staff_name}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      {tab === 'report' && (
+        <>
+          <div className="rv-filters">
+            <input type="date" value={reportDate} onChange={(e) => setReportDate(e.target.value)} />
+            <input type="month" value={reportMonth} onChange={(e) => setReportMonth(e.target.value)} />
+          </div>
+          <h5>Daily — {dailyQ.data?.date}</h5>
+          <div className="table-responsive">
+            <table className="rv-table">
+              <thead><tr><th>Staff</th><th>Visits</th><th>Verified</th><th>Leads/Hot</th><th>Closes</th><th>Forms</th><th>Coll (n/Tk)</th><th>Due FU</th></tr></thead>
+              <tbody>{(dailyQ.data?.rows || []).map((r) => (
+                <tr key={r.staff_id}><td>{r.staff_name}</td><td>{r.visits}</td><td>{r.verified}</td><td>{r.leads}/{r.hot}</td><td>{r.closes} ({r.day_sale})</td><td>{r.forms}</td><td>{r.coll_n}/{r.coll_amt}</td><td>{r.due_followups}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+          <h5>Monthly — {monthlyQ.data?.month} (funnel)</h5>
+          {monthlyQ.data && (
+            <div className="rv-cards">
+              <span>Visits {monthlyQ.data.funnel.visits}</span>
+              <span>Leads {monthlyQ.data.funnel.leads} ({monthlyQ.data.funnel.lead_rate}%)</span>
+              <span>Surveys {monthlyQ.data.funnel.surveys}</span>
+              <span>Closes {monthlyQ.data.funnel.closes} ({monthlyQ.data.funnel.close_rate}%)</span>
+              <span>Collection {monthlyQ.data.funnel.collection}</span>
+            </div>
+          )}
+          <h6>Area coverage</h6>
+          <div className="table-responsive">
+            <table className="rv-table">
+              <thead><tr><th>Area</th><th>Visits</th><th>Closes</th></tr></thead>
+              <tbody>{(monthlyQ.data?.byArea || []).map((a) => (
+                <tr key={a.area}><td>{a.area}</td><td>{a.visits}</td><td>{a.closes}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
