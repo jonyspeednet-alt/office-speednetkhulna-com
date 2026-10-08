@@ -141,6 +141,8 @@ const assignRoleToUser = async (req, res) => {
   }
 
   try {
+    const beforeRes = await pool.query('SELECT role, role_id FROM users WHERE id = $1', [user_id]);
+    const before = beforeRes.rows[0] || {};
     let roleName = null;
     if (role_id) {
       const roleCheck = await pool.query('SELECT id, name FROM roles WHERE id = $1', [role_id]);
@@ -167,6 +169,23 @@ const assignRoleToUser = async (req, res) => {
     try {
       require('../middleware/auth').evictAuthCache(user_id);
     } catch (_) {}
+    try {
+      const { diffProfile, logProfileHistory: logHist3 } = require('../utilities/profileHistory');
+      const afterRes = await pool.query('SELECT role, role_id FROM users WHERE id = $1', [user_id]);
+      const changes = diffProfile(before, afterRes.rows[0] || {});
+      if (changes.length > 0) {
+        await pool.query('UPDATE users SET updated_at = NOW(), updated_by = $2 WHERE id = $1', [user_id, Number(req.user?.id || 0)]);
+        logHist3({
+          employeeId: Number(user_id),
+          actorId: Number(req.user?.id || 0) || null,
+          actorName: req.user?.full_name || req.user?.name || null,
+          source: 'role_assign',
+          changes,
+        });
+      }
+    } catch (histErr) {
+      console.error('[ProfileHistory] assignRole hook failed:', histErr.message);
+    }
 
     res.json({ message: 'Role assigned successfully', role: roleName || 'Staff', role_id: role_id || null });
   } catch (error) {

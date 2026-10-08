@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
-import { getUserProfile } from "../services/profileService";
+import { getUserProfile, getProfileHistory } from "../services/profileService";
 import { changePassword } from "../services/authService";
 import ImageWithFallback from "../components/ImageWithFallback";
 import EmployeeQRModal from "../components/EmployeeQRModal";
@@ -47,6 +47,8 @@ const Profile = () => {
   const [pwError, setPwError] = useState("");
   const [pwSuccess, setPwSuccess] = useState("");
   const [showQRModal, setShowQRModal] = useState(false);
+  const [historyData, setHistoryData] = useState(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [nidRevealed, setNidRevealed] = useState(false);
   const [copiedField, setCopiedField] = useState("");
   const [pwShow, setPwShow] = useState({ current: false, newPass: false, confirm: false });
@@ -105,6 +107,17 @@ const Profile = () => {
       fetchProfile();
     }
   }, [location.state?.updated]);
+
+  useEffect(() => {
+    if (activeTab !== "history" || historyData) return;
+    const pid = id || profileData?.user?.id;
+    if (!pid) return;
+    setHistoryLoading(true);
+    getProfileHistory(pid)
+      .then((d) => setHistoryData(d))
+      .catch(() => setHistoryData({ history: [], audit: [] }))
+      .finally(() => setHistoryLoading(false));
+  }, [activeTab, id, profileData]);
 
   // Deep-link: /profile/:id#password opens the Security tab directly (owner only).
   useEffect(() => {
@@ -179,6 +192,7 @@ const Profile = () => {
 
   const canGenerateAppointment = hasPermission('appointment_letters.generate') || hasPermission('p_appointment_letter');
   const canCreateEditEmployee = hasPermission('employees.create_edit') || hasPermission('p_employee_create_edit') || hasPermission('users.manage') || hasPermission('p_manage_users');
+  const canViewHistory = canEditOwnProfile || canCreateEditEmployee || hasPermission('users.edit.any') || hasPermission('p_edit_any_profile') || hasPermission('p_employees');
 
   const canViewEmployeeId =
     canEditOwnProfile ||
@@ -490,6 +504,17 @@ const Profile = () => {
             <i className="fas fa-calendar-check me-2"></i>
             {t("profile.tabLeaves")}
           </button>
+          {canViewHistory && (
+            <button
+              role="tab"
+              aria-selected={activeTab === "history"}
+              className={`nav-link profile-tab-link ${activeTab === "history" ? "active" : ""}`}
+              onClick={() => setActiveTab("history")}
+            >
+              <i className="fas fa-history me-2"></i>
+              Change History
+            </button>
+          )}
           {canEditOwnProfile && (
             <button
               role="tab"
@@ -966,6 +991,80 @@ const Profile = () => {
                   </tbody>
                 </table>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* HISTORY TAB — who changed what, old -> new */}
+        {activeTab === "history" && canViewHistory && (
+          <div className="fade-in">
+            <div className="modern-card p-3 p-sm-4">
+              <div className="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3 border-bottom pb-3">
+                <div>
+                  <h5 className="section-title mb-1">
+                    <i className="fas fa-history text-primary me-2"></i>
+                    Change History
+                  </h5>
+                  <span className="text-muted small">Who changed this profile, when, and old → new values</span>
+                </div>
+              </div>
+              {historyLoading ? (
+                <div className="text-center py-5 text-muted">
+                  <div className="spinner-border text-primary" role="status"></div>
+                  <p className="mt-2 mb-0">Loading history…</p>
+                </div>
+              ) : (historyData?.history || []).length === 0 ? (
+                <div className="text-center py-5 text-muted">
+                  <i className="fas fa-clipboard-list fa-2x mb-2 d-block text-secondary opacity-50"></i>
+                  No tracked changes yet. Edits from now on will appear here with old → new values.
+                </div>
+              ) : (
+                <div className="table-responsive">
+                  <table className="table align-middle modern-table mb-0">
+                    <thead className="table-light">
+                      <tr>
+                        <th className="ps-3">When</th>
+                        <th>Changed By</th>
+                        <th>Source</th>
+                        <th className="pe-3">Changes (old → new)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {historyData.history.map((h) => (
+                        <tr key={h.id}>
+                          <td className="ps-3">
+                            <div className="fw-bold text-dark small">
+                              {moment(h.created_at).format("DD MMM, YYYY hh:mm A")}
+                            </div>
+                          </td>
+                          <td className="small">{h.changed_by_name || `#${h.changed_by || "?"}`}</td>
+                          <td>
+                            <span className="badge bg-light text-dark border px-2 py-1 rounded-pill small">
+                              {h.change_source}
+                            </span>
+                          </td>
+                          <td className="pe-3 small" style={{ maxWidth: "420px" }}>
+                            {(h.changes || []).map((c, i) => (
+                              <div key={i} className="mb-1">
+                                <span className="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1 rounded-pill me-1">
+                                  {c.field}
+                                </span>
+                                <span className="text-danger text-decoration-line-through me-1">
+                                  {c.old == null || c.old === "" ? "—" : String(c.old).slice(0, 80)}
+                                </span>
+                                <i className="fas fa-arrow-right text-muted mx-1"></i>
+                                <span className="text-success fw-bold">
+                                  {c.new == null || c.new === "" ? "—" : String(c.new).slice(0, 80)}
+                                </span>
+                              </div>
+                            ))}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </div>
         )}

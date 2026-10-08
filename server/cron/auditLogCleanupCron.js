@@ -1,7 +1,7 @@
 const cron = require('node-cron');
 const db = require('../utilities/db');
 
-const RETENTION_DAYS = 30;
+const RETENTION_DAYS = 365;
 const DB_SIZE_WARN_BYTES = 1 * 1024 * 1024 * 1024; // 1 GB
 
 function startAuditLogCleanupCron() {
