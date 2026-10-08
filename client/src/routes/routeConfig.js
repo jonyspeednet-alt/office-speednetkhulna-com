@@ -31,6 +31,7 @@ export const protectedRouteConfig = [
   { path: '/add-reseller', key: 'AddReseller' },
   { path: '/system-logs', key: 'SystemLogs' },
   { path: '/office-work-tracker', key: 'OfficeWorkTracker' },
+  { path: '/route-visits', key: 'RouteVisits' },
   { path: '/asset-management', key: 'AssetManagementV2' },
   { path: '/create-po', key: 'CreatePO', permission: 'procurement.manage', legacy: 'p_manage_procurement' },
   { path: '/view-pos', key: 'ViewPOs', permission: 'procurement.manage', legacy: 'p_manage_procurement' },

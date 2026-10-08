@@ -52,6 +52,7 @@ router.use('/appointment-letters', require('./appointmentLetterRoutes'));
 router.use('/termination-letters', require('./terminationLetterRoutes'));
 router.use('/procurement', require('./procurementRoutes'));
 router.use('/office-work', require('./officeWorkRoutes'));
+router.use('/route-visits', require('./routeVisitRoutes'));
 router.use('/internet-registrations', require('./internetRegistrationRoutes'));
 router.use('/support', require('./supportRoutes'));
 
