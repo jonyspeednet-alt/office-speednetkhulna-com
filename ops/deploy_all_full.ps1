@@ -148,6 +148,22 @@ function Require-Path([string]$path, [string]$label) {
   }
 }
 
+# NOTE (2026-10-08): same SSH-login throttle as Invoke-Remote applies to
+# pscp uploads. Retry with backoff.
+function Invoke-Upload([string]$localPath, [string]$remotePath, [string]$label) {
+  $attempt = 0
+  $code = 1
+  while ($attempt -lt 4) {
+    $attempt++
+    & $pscp -batch -hostkey "$SshHostkey" -P $Port -pw $Password $localPath $remotePath
+    $code = $LASTEXITCODE
+    if ($code -eq 0) { break }
+    Write-Host "Upload $label attempt $attempt failed (exit $code), retrying..."
+    if ($attempt -lt 4) { Start-Sleep -Seconds (15 * $attempt) }
+  }
+  if ($code -ne 0) { throw "Failed to upload $label" }
+}
+
 function Write-Utf8NoBom([string]$path, [string]$content) {
   $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
   [System.IO.File]::WriteAllText($path, $content, $utf8NoBom)
@@ -759,8 +775,7 @@ if ($shouldDeployFrontend) {
   if ($LASTEXITCODE -ne 0) { throw 'Failed to create frontend bundle.' }
 
   Write-Host "Uploading frontend archive..."
-  & $pscp -batch -hostkey "$SshHostkey" -P $Port -pw $Password $frontendBundlePath "${Server}:$remoteTmp/frontend_bundle.tgz"
-  if ($LASTEXITCODE -ne 0) { throw 'Failed to upload frontend bundle' }
+  Invoke-Upload $frontendBundlePath "${Server}:$remoteTmp/frontend_bundle.tgz" 'frontend bundle'
 
   Write-Host "Extracting frontend on remote server..."
   Invoke-Remote "rm -rf $remoteFrontendStage && mkdir -p $remoteFrontendStage && cd $remoteFrontendStage && tar -xzf $remoteTmp/frontend_bundle.tgz && rm -f $remoteTmp/frontend_bundle.tgz"
@@ -778,8 +793,7 @@ if ($shouldDeployFrontend) {
 
 Write-Host '[7/14] Uploading + extracting backend...'
 if ($shouldDeployBackend) {
-  & $pscp -batch -hostkey "$SshHostkey" -P $Port -pw $Password $bundlePath "${Server}:$remoteTmp/server_bundle.tgz"
-  if ($LASTEXITCODE -ne 0) { throw 'Failed to upload backend bundle' }
+  Invoke-Upload $bundlePath "${Server}:$remoteTmp/server_bundle.tgz" 'backend bundle'
   Invoke-Remote "cd $RemoteRoot && tar --warning=no-unknown-keyword -xzf $remoteTmp/server_bundle.tgz --no-same-owner --no-same-permissions --no-overwrite-dir && rm -f $remoteTmp/server_bundle.tgz"
 Invoke-Remote "find $RemoteRoot/server -type d -exec chmod u+rwx {} \; && find $RemoteRoot/server -type f -exec chmod u+rw {} \;"
 Invoke-Remote "mkdir -p $RemoteRoot/secrets && chmod 700 $RemoteRoot/secrets && chmod 600 $remoteEnvPath"
