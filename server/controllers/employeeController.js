@@ -1,4 +1,5 @@
 const pool = require('../utilities/db');
+const { diffProfile, logProfileHistory } = require('../utilities/profileHistory');
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
@@ -312,6 +313,18 @@ const addEmployee = async (req, res) => {
     }
     res.locals.auditAction = "EMPLOYEE_CREATED";
     res.locals.auditUserId = result.rows[0].id;
+    try {
+      const { logProfileHistory: logHist2 } = require('../utilities/profileHistory');
+      logHist2({
+        employeeId: result.rows[0].id,
+        actorId: Number(req.user?.id || 0) || null,
+        actorName: req.user?.full_name || req.user?.name || null,
+        source: 'employee_created',
+        changes: [{ field: 'profile', old: null, new: `Created: ${full_name} (${employee_id})` }],
+      });
+    } catch (histErr) {
+      console.error('[ProfileHistory] addEmployee hook failed:', histErr.message);
+    }
     res.status(201).json({ message: 'Employee added successfully', employee_id: result.rows[0].employee_id });
   } catch (error) {
     if (error.code === '23505') {
@@ -550,6 +563,27 @@ const updateEmployee = async (req, res) => {
     if (updated.rowCount === 0) {
       return res.status(409).json({ message: 'Employee security settings changed. Please reload and retry.' });
     }
+    // Profile change history: old->new diff + updated_at/by stamp (never fails the request).
+    try {
+      const afterRes = await pool.query(
+        'SELECT employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, joining_date, department, role, role_id, status, reporting_manager, work_location, employment_type, profile_pic, nid_pic FROM users WHERE id = $1',
+        [id],
+      );
+      const after = afterRes.rows[0] || {};
+      const changes = diffProfile(currentUserData, after);
+      if (changes.length > 0) {
+        await pool.query('UPDATE users SET updated_at = NOW(), updated_by = $2 WHERE id = $1', [id, currentUserId]);
+        logProfileHistory({
+          employeeId: targetUserId,
+          actorId: currentUserId,
+          actorName: req.user?.full_name || req.user?.name || null,
+          source: 'profile_update',
+          changes,
+        });
+      }
+    } catch (histErr) {
+      console.error('[ProfileHistory] updateEmployee hook failed:', histErr.message);
+    }
     if (tokenVersionInc) {
       try {
         require('../middleware/auth').evictAuthCache(id);
@@ -611,6 +645,19 @@ const toggleEmployeeStatus = async (req, res) => {
       return res.status(409).json({ message: 'Employee security settings changed. Please reload and retry.' });
     }
     require('../middleware/auth').evictAuthCache(id);
+    try {
+      const { logProfileHistory: logHist } = require('../utilities/profileHistory');
+      logHist({
+        employeeId: targetUserId,
+        actorId: Number(req.user?.id || 0) || null,
+        actorName: req.user?.full_name || req.user?.name || null,
+        source: 'status_toggle',
+        changes: [{ field: 'status', old: currentStatus === 'active' ? 'Active' : 'Inactive', new: newStatus }],
+      });
+      await pool.query('UPDATE users SET updated_at = NOW(), updated_by = $2 WHERE id = $1', [id, Number(req.user?.id || 0)]);
+    } catch (histErr) {
+      console.error('[ProfileHistory] toggleStatus hook failed:', histErr.message);
+    }
     res.json({ message: `Employee status updated to ${newStatus}`, id: targetUserId, name: currentRes.rows[0].full_name, old_status: currentStatus === 'active' ? 'Active' : 'Inactive', new_status: newStatus });
   } catch (error) {
     console.error('toggleEmployeeStatus Error:', error);
@@ -618,4 +665,42 @@ const toggleEmployeeStatus = async (req, res) => {
   }
 };
 
-module.exports = { getEmployees, getDepartments, getNextEmployeeId, addEmployee, getEmployeeById, updateEmployee, toggleEmployeeStatus };
+// Profile change history: old->new diff per edit (permanent, unlike 30d audit).
+// Visible to self, user managers, and anyone who can edit profiles.
+const getProfileHistory = async (req, res) => {
+  try {
+    const targetUserId = parseInt(req.params.id, 10);
+    if (Number.isNaN(targetUserId)) return res.status(400).json({ message: 'Invalid employee ID' });
+    const isSelf = targetUserId === Number(req.user?.id);
+    const canView = isSelf || canManageUsers(req.user) || canEditAnyProfile(req.user)
+      || resolvePermission(req.user, 'employees.create_edit');
+    if (!canView) return res.status(403).json({ message: 'Unauthorized' });
+    const { ensureProfileHistoryTable } = require('../utilities/profileHistory');
+    await ensureProfileHistoryTable();
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 50, 1), 200);
+    const hist = await pool.query(
+      `SELECT id, employee_id, changed_by, changed_by_name, change_source, changes, created_at
+       FROM employee_profile_history WHERE employee_id = $1 ORDER BY id DESC LIMIT $2`,
+      [targetUserId, limit],
+    );
+    // Companion: API audit rows that touched this profile (mutations only).
+    let auditRows = [];
+    try {
+      const audit = await pool.query(
+        `SELECT id, created_at, user_id, user_name, action_type, http_method, route_path,
+                request_body, response_status, success
+         FROM audit_logs
+         WHERE route_path LIKE $1 OR route_path LIKE $2
+         ORDER BY id DESC LIMIT $3`,
+        [`%/api/employees/${targetUserId}`, `%/api/employees/${targetUserId}?%`, Math.min(limit, 50)],
+      );
+      auditRows = audit.rows;
+    } catch (_) { auditRows = []; }
+    res.json({ history: hist.rows, audit: auditRows });
+  } catch (error) {
+    console.error('getProfileHistory Error:', error.message);
+    res.status(500).json({ message: 'Database Error' });
+  }
+};
+
+module.exports = { getEmployees, getDepartments, getNextEmployeeId, addEmployee, getEmployeeById, updateEmployee, toggleEmployeeStatus, getProfileHistory };

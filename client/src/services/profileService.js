@@ -13,3 +13,12 @@ export const getUserProfile = async (id = null, month = '', year = '') => {
     throw error;
   }
 };
+
+export const getProfileHistory = async (id, limit = 50) => {
+  try {
+    const response = await apiClient.get(`/api/employees/${id}/history`, { params: { limit } });
+    return response.data;
+  } catch (error) {
+    throw error;
+  }
+};
