@@ -83,6 +83,8 @@ router.post('/', authMiddleware, requireAnyPermission(['users.manage', 'employee
 // NEW: Toggle employee status (Active <-> Inactive)
 router.patch('/:id/status', authMiddleware, requireAnyPermission(['users.manage', 'employees.create_edit']), employeeController.toggleEmployeeStatus);
 
+router.get('/:id/history', authMiddleware, employeeController.getProfileHistory);
+
 router.get('/:id', requireFreshAuth, authMiddleware, employeeController.getEmployeeById);
 router.put('/:id', authMiddleware, requireAnyPermission(['users.manage', 'users.edit.any', 'employees.create_edit']), handleEmployeeUpload, employeeController.updateEmployee);
 // Route lists users.edit.any to match the controller's canEditAnyProfile gate above.
