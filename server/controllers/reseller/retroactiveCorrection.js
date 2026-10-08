@@ -132,26 +132,50 @@ async function fetchResellerForCalc(client, resellerId, forUpdate = false) {
 
 /** Extract custom fromDay/toDay from an existing bill_details JSON (to preserve partial-month billing) */
 function extractCustomDayRange(billDetailsRaw, monthYm) {
-  try {
-    const details = typeof billDetailsRaw === "string" ? JSON.parse(billDetailsRaw) : billDetailsRaw;
-    if (Array.isArray(details) && details.length > 0) {
-      const firstItem = details[0];
-      if (firstItem?.date_range && typeof firstItem.date_range === "string") {
-        const rangeParts = firstItem.date_range.split("-").map((s) => s.trim());
-        if (rangeParts.length === 2) {
-          const d1 = parseInt(rangeParts[0].split(" ")[0], 10);
-          const d2 = parseInt(rangeParts[1].split(" ")[0], 10);
-          if (Number.isInteger(d1) && Number.isInteger(d2) && d1 > 0 && d2 >= d1) {
-            const info = monthInfo(monthYm);
-            if (d1 > 1 || d2 < info.daysInMonth) {
-              return { customFromDay: d1, customToDay: d2 };
+  const fallbackFirstItem = () => {
+    try {
+      const details = typeof billDetailsRaw === "string" ? JSON.parse(billDetailsRaw) : billDetailsRaw;
+      if (Array.isArray(details) && details.length > 0) {
+        const firstItem = details[0];
+        if (firstItem?.date_range && typeof firstItem.date_range === "string") {
+          const rangeParts = firstItem.date_range.split("-").map((s) => s.trim());
+          if (rangeParts.length === 2) {
+            const d1 = parseInt(rangeParts[0].split(" ")[0], 10);
+            const d2 = parseInt(rangeParts[1].split(" ")[0], 10);
+            if (Number.isInteger(d1) && Number.isInteger(d2) && d1 > 0 && d2 >= d1) {
+              const info = monthInfo(monthYm);
+              if (d1 > 1 || d2 < info.daysInMonth) {
+                return { customFromDay: d1, customToDay: d2 };
+              }
             }
           }
         }
       }
+    } catch (_) { /* ignore */ }
+    return { customFromDay: undefined, customToDay: undefined };
+  };
+  // Prefer min/max across ALL segments: the first stored item may be a partial
+  // mid-month segment (e.g. "15 Aug - 19 Aug"), which must not truncate the recalc.
+  try {
+    const details = typeof billDetailsRaw === "string" ? JSON.parse(billDetailsRaw) : billDetailsRaw;
+    if (Array.isArray(details) && details.length > 0) {
+      let minFrom = Infinity;
+      let maxTo = -Infinity;
+      for (const it of details) {
+        const f = Number(it?.from_day_num);
+        const t = Number(it?.to_day_num);
+        if (Number.isInteger(f) && f > 0 && f < minFrom) minFrom = f;
+        if (Number.isInteger(t) && t > 0 && t > maxTo) maxTo = t;
+      }
+      if (minFrom !== Infinity && maxTo !== -Infinity && maxTo >= minFrom) {
+        const info = monthInfo(monthYm);
+        if (minFrom > 1 || maxTo < info.daysInMonth) {
+          return { customFromDay: minFrom, customToDay: maxTo };
+        }
+      }
     }
-  } catch (_) { /* ignore */ }
-  return { customFromDay: undefined, customToDay: undefined };
+  } catch (_) { /* fall through */ }
+  return fallbackFirstItem();
 }
 
 /**
@@ -478,6 +502,19 @@ const applyRetroactiveCorrection = async (req, res) => {
       }
     }
 
+    // ─── Two-phase commit (permanent fix) ─────────────────────────────────────
+    // calculateMonthlyBillBreakdown reads bandwidth_requests / rate history via the
+    // GLOBAL pool, which under READ COMMITTED cannot see this transaction's
+    // uncommitted inserts. Recalculating before commit therefore silently missed the
+    // just-applied rows (flat segment at the new BW, no split, no change_note —
+    // seen live: GGC Aug-2026 billed 600 Mbps for the whole period instead of
+    // prorating from the effective date). Commit the correction writes first so the
+    // cascade below recalculates against fully visible state.
+    await client.query("COMMIT");
+
+    // Phase 2 runs in a fresh transaction: recalculate bills + audit.
+    await client.query("BEGIN");
+
     // ─── Cascade Recalculate all finalized monthly_bills from earliest affected month ───
     const startMonthYm = earliestEffDate.slice(0, 7);
 
@@ -637,8 +674,9 @@ const applyRetroactiveCorrection = async (req, res) => {
       updated_bills: updatedBills,
     });
   } catch (error) {
-    await client.query("ROLLBACK");
+    try { await client.query("ROLLBACK"); } catch (_) { /* no active txn (e.g. phase-1 already committed) */ }
     console.error("applyRetroactiveCorrection error:", error);
+    console.error("applyRetroactiveCorrection: phase-1 correction rows may already be committed while the bill cascade failed — verify bills before retrying to avoid double-apply.");
     res.status(500).json({ message: "Failed to apply retroactive correction: " + error.message });
   } finally {
     client.release();
