@@ -60,6 +60,7 @@ const AddReseller = lazyWithRetry(() => import("./pages/AddReseller"));
 const ForgotPassword = lazyWithRetry(() => import("./pages/ForgotPassword"));
 const SystemLogs = lazyWithRetry(() => import("./pages/SystemLogs"));
 const OfficeWorkTracker = lazyWithRetry(() => import("./pages/OfficeWorkTracker"));
+const RouteVisits = lazyWithRetry(() => import("./pages/RouteVisits"));
 const AssetManagementV2 = lazyWithRetry(() => import("./pages/AssetManagementV2"));
 const InternetRegistration = lazyWithRetry(() => import("./pages/InternetRegistration"));
 const FreeInternetIds = lazyWithRetry(() => import("./pages/FreeInternetIds"));
@@ -140,6 +141,7 @@ const routeComponentByKey = {
   AddReseller,
   SystemLogs,
   OfficeWorkTracker,
+  RouteVisits,
   AssetManagementV2,
   InternetRegistration,
   FreeInternetIds,

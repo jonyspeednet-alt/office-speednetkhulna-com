@@ -34,6 +34,8 @@ const ALL_MENU_PERMISSIONS = [
   "p_support_assign",
   "p_support_mikrotik_sync",
   "p_support_router_manage",
+  "p_route_visit",
+  "p_route_visit_verify",
 ];
 
 const LEGACY_TO_CANONICAL = {
@@ -84,6 +86,8 @@ const LEGACY_TO_CANONICAL = {
   p_support_assign: "support.ticket.assign",
   p_support_mikrotik_sync: "support.mikrotik.sync",
   p_support_router_manage: "support.router.manage",
+  p_route_visit: "route_visit.manage",
+  p_route_visit_verify: "route_visit.verify",
 };
 
 const CANONICAL_TO_LEGACY = Object.entries(LEGACY_TO_CANONICAL).reduce(
