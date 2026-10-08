@@ -115,17 +115,29 @@ function Invoke-Remote([string]$cmd) {
   try {
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     [System.IO.File]::WriteAllText($tmpCmd, $cmd + "`n", $utf8NoBom)
-    $output = & $plink -batch -hostkey "$SshHostkey" -ssh -P $Port -pw $Password -m $tmpCmd $Server 2>&1
+    # NOTE (2026-10-08): server/ISP throttles rapid successive SSH logins
+    # (plink "Connection timed out" after ~3 quick connects). Retry with
+    # backoff instead of failing the whole deploy on one throttled call.
+    $attempt = 0
+    $output = $null
+    $code = 1
+    while ($attempt -lt 4) {
+      $attempt++
+      $output = & $plink -batch -hostkey "$SshHostkey" -ssh -P $Port -pw $Password -m $tmpCmd $Server 2>&1
+      $code = $LASTEXITCODE
+      if ($code -eq 0) { break }
+      if ($attempt -lt 4) { Start-Sleep -Seconds (15 * $attempt) }
+    }
   } finally {
     Remove-Item -Path $tmpCmd -Force -ErrorAction SilentlyContinue
   }
   $ErrorActionPreference = $oldEAP
-  if ($LASTEXITCODE -ne 0) {
+  if ($code -ne 0) {
     $txt = ($output | Out-String).Trim()
     $txtMasked = ($txt -replace ('(?i)(API_' + 'KEY=)(\S+)'),'$1***')
     if ($txtMasked.Length -gt 4000) { $txtMasked = $txtMasked.Substring(0,4000) + '... [truncated]' }
-    if ($txtMasked) { throw "Remote command failed (exit $LASTEXITCODE):`n$txtMasked" }
-    throw "Remote command failed with exit $LASTEXITCODE and empty output."
+    if ($txtMasked) { throw "Remote command failed (exit $code):`n$txtMasked" }
+    throw "Remote command failed with exit $code and empty output."
   }
   return ($output | Out-String)
 }
