@@ -73,7 +73,7 @@ const getSidebarData = async (req, res) => {
           'Work & Assets': [
             { id: 1011, menu_name: 'Office Work Tracker', link: '/office-work-tracker', icon: 'fa-clipboard-list', children: [] },
             { id: 1013, menu_name: 'Asset Management', link: '/asset-management', icon: 'fa-boxes-stacked', children: [] },
-            { id: 1017, menu_name: 'Route Visits', link: '/route-visits', icon: 'fa-route', children: [] },
+            { id: 1017, menu_name: 'Sales & Marketing', link: '/route-visits', icon: 'fa-route', children: [] },
           ],
           'Internet': [
             { id: 1012, menu_name: 'Internet Registration', link: '/internet-registration', icon: 'fa-wifi', children: [] },
@@ -163,7 +163,7 @@ const getSidebarData = async (req, res) => {
     if (!hasRouteVisits) {
       visibleMenus.push({
         id: 1017,
-        menu_name: 'Route Visits',
+        menu_name: 'Sales & Marketing',
         link: '/route-visits',
         icon: 'fa-route',
         category: 'Work & Assets',
