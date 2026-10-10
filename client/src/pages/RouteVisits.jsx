@@ -69,21 +69,30 @@ export default function RouteVisits() {
     onSuccess: () => qc.invalidateQueries(['rvVisits']),
   });
 
-  const captureGps = () => {
+  const tryGps = (high, timeout) => new Promise((res, rej) => {
+    navigator.geolocation.getCurrentPosition(res, rej, { enableHighAccuracy: high, timeout, maximumAge: 60000 });
+  });
+  const captureGps = async () => {
     if (!navigator.geolocation) { setMsg('GPS not supported on this browser'); return; }
+    if (!window.isSecureContext) { setMsg('GPS needs HTTPS — open https://office.speednetkhulna.com (not IP/HTTP), then retry'); return; }
     setMsg('Capturing GPS...');
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setForm((f) => ({ ...f, gps_lat: pos.coords.latitude.toFixed(6), gps_lng: pos.coords.longitude.toFixed(6) }));
-        setMsg('GPS captured');
-      },
-      (e) => {
-        if (e.code === 1) setMsg('Location permission blocked — click the lock icon in address bar > Site settings > Location Allow, then retry');
-        else if (e.code === 2) setMsg('No location on this device (office PC has no GPS) — GPS is optional, save works without it; capture from field phone');
-        else setMsg('GPS timed out — retry, or type lat/lng manually below');
-      },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 },
-    );
+    const done = (pos) => {
+      setForm((f) => ({ ...f, gps_lat: pos.coords.latitude.toFixed(6), gps_lng: pos.coords.longitude.toFixed(6) }));
+      setMsg(`GPS captured (+/-${Math.round(pos.coords.accuracy || 0)}m)`);
+    };
+    const failMsg = (e) => {
+      const code = ` (code ${e.code}: ${e.message || 'no detail'})`;
+      if (e.code === 1) setMsg(`Location permission blocked — phone Settings > Location ON, browser site permission Allow, then retry${code}`);
+      else if (e.code === 2) setMsg(`No location fix — go outside/open sky, turn Location+WiFi ON, then retry. Save works without GPS${code}`);
+      else setMsg(`GPS timed out indoors — retry outside, or type lat/lng manually below${code}`);
+    };
+    try {
+      done(await tryGps(false, 12000)); // fast network fix first
+    } catch (e1) {
+      try {
+        done(await tryGps(true, 30000)); // precise GPS fix fallback
+      } catch (e2) { failMsg(e2); }
+    }
   };
 
   const submitVisit = (e) => {
