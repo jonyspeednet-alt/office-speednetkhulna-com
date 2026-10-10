@@ -59,6 +59,11 @@ const canVerify = (user) =>
 
 // Convert Bengali digits to ASCII for phone/numbers (rule 10).
 const bnToEn = (v) => String(v ?? '').replace(/[০-৯]/g, (d) => '০১২৩৪৫৬৭৮৯'.indexOf(d));
+const toCoord = (v) => {
+  if (v === null || v === undefined || String(v).trim() === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
 const toInt = (v, d = 0) => { const n = parseInt(bnToEn(v), 10); return Number.isFinite(n) && n >= 0 ? n : d; };
 const toNum = (v, d = 0) => { const n = parseFloat(bnToEn(v)); return Number.isFinite(n) && n >= 0 ? n : d; };
 
@@ -167,7 +172,7 @@ const createVisit = async (req, res) => {
         String(b.shop_name || '').trim(), String(b.owner_name || '').trim(), bnToEn(b.phone || '').trim(),
         String(b.address || '').trim(), b.visit_type, b.outcome || 'pending', String(b.package_discussed || ''),
         toInt(b.leaflet_qty), toInt(b.banner_qty), toInt(b.forms_filled), toInt(b.day_sale),
-        collection, photoUrl, b.gps_lat != null ? Number(b.gps_lat) : null, b.gps_lng != null ? Number(b.gps_lng) : null,
+        collection, photoUrl, toCoord(b.gps_lat), toCoord(b.gps_lng),
         b.followup_date || null, b.lost_reason ? String(b.lost_reason).trim() : null,
         String(b.competitor_note || '').trim(), req.user.id]);
     // Rule 8: duplicate phone warning (non-blocking).
@@ -203,7 +208,7 @@ const updateVisit = async (req, res) => {
         String(b.shop_name || ''), String(b.owner_name || ''), bnToEn(b.phone || '').trim(), String(b.address || ''),
         b.visit_type, b.outcome || 'pending', String(b.package_discussed || ''), toInt(b.leaflet_qty),
         toInt(b.banner_qty), toInt(b.forms_filled), toInt(b.day_sale), toNum(b.collection_amount), photoUrl,
-        b.gps_lat != null ? Number(b.gps_lat) : null, b.gps_lng != null ? Number(b.gps_lng) : null,
+        toCoord(b.gps_lat), toCoord(b.gps_lng),
         b.followup_date || null, b.lost_reason ? String(b.lost_reason).trim() : null, String(b.competitor_note || '')]);
     res.json(rows[0]);
   } catch (e) { res.status(500).json({ message: 'Server Error' }); }
