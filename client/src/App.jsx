@@ -1,7 +1,7 @@
 import React, { lazy, Suspense } from "react";
 import ErrorBoundary from "./components/ErrorBoundary";
 import SessionWarning from "./components/SessionWarning";
-import { BrowserRouter as Router, Routes, Route } from "react-router-dom";
+import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom";
 import PrivateRoute from "./components/PrivateRoute";
 import Layout from "./components/Layout";
 import { protectedRouteConfig } from "./routes/routeConfig";
@@ -90,6 +90,8 @@ const PartnerOnboardingForm = lazyWithRetry(() => import("./pages/PartnerOnboard
 const HrDocumentsLandingPage = lazyWithRetry(() => import("./pages/HrDocumentsLandingPage"));
 const ImplementationApprovalForm = lazyWithRetry(() => import("./pages/ImplementationApprovalForm"));
 
+const RouteVisitsRedirect = () => <Navigate to="/sales-marketing" replace />;
+
 const LoadingSpinner = () => (
   <div className="d-flex justify-content-center align-items-center vh-100">
     <div className="spinner-border text-primary" role="status">
@@ -142,6 +144,7 @@ const routeComponentByKey = {
   SystemLogs,
   OfficeWorkTracker,
   RouteVisits,
+  RouteVisitsRedirect,
   AssetManagementV2,
   InternetRegistration,
   FreeInternetIds,
