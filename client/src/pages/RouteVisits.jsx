@@ -146,7 +146,16 @@ export default function RouteVisits() {
               <button type="button" onClick={captureGps}>Capture GPS</button>
               <input placeholder="Lat (optional)" title="Latitude" value={form.gps_lat} onChange={(e) => setForm({ ...form, gps_lat: e.target.value })} />
               <input placeholder="Lng (optional)" title="Longitude" value={form.gps_lng} onChange={(e) => setForm({ ...form, gps_lng: e.target.value })} />
+              {form.gps_lat && form.gps_lng && (
+                <a target="_blank" rel="noreferrer" href={`https://maps.google.com/?q=${form.gps_lat},${form.gps_lng}`}>Open in Maps</a>
+              )}
             </div>
+            {form.gps_lat && form.gps_lng && (
+              <div className="rv-map">
+                <iframe title="visit-location" width="100%" height="220" loading="lazy"
+                  src={`https://maps.google.com/maps?q=${form.gps_lat},${form.gps_lng}&z=16&output=embed`} />
+              </div>
+            )}
             <div className="rv-row">
               <input type="file" accept="image/*" capture="environment" onChange={(e) => setPhoto(e.target.files?.[0] || null)} />
             </div>
