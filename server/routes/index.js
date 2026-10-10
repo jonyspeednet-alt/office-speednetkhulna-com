@@ -49,6 +49,7 @@ router.use('/partner-onboardings', require('./partnerOnboardingRoutes'));
 router.use('/partner', require('./partnerRoutes'));
 router.use('/assets', require('./assetManagementRoutes'));
 router.use('/appointment-letters', require('./appointmentLetterRoutes'));
+router.use('/no-dues-certificates', require('./noDuesCertificateRoutes'));
 router.use('/termination-letters', require('./terminationLetterRoutes'));
 router.use('/procurement', require('./procurementRoutes'));
 router.use('/office-work', require('./officeWorkRoutes'));
