@@ -20,6 +20,8 @@ exports.saveLetter = async (req, res) => {
     const { employee_name, employee_id, form_data } = req.body;
     const created_by = req.user?.id;
     if (!form_data) return res.status(400).json({ error: 'form_data is required' });
+    if (!employee_name || !String(employee_name).trim()) return res.status(400).json({ error: 'Employee name is required' });
+    if (form_data && Object.prototype.hasOwnProperty.call(form_data, 'lastWorkingDate') && !String(form_data.lastWorkingDate || '').trim()) return res.status(400).json({ error: 'Last working date is required' });
     const result = await pool.query(
       `INSERT INTO termination_letters (employee_name, employee_id, form_data, created_by)
        VALUES ($1, $2, $3, $4) RETURNING *`,
@@ -68,6 +70,8 @@ exports.updateLetter = async (req, res) => {
     const { id } = req.params;
     const { employee_name, employee_id, form_data } = req.body;
     const created_by = req.user?.id;
+    if (employee_name !== undefined && !String(employee_name).trim()) return res.status(400).json({ error: 'Employee name is required' });
+    if (form_data && Object.prototype.hasOwnProperty.call(form_data, 'lastWorkingDate') && !String(form_data.lastWorkingDate || '').trim()) return res.status(400).json({ error: 'Last working date is required' });
     const result = await pool.query(
       `UPDATE termination_letters
        SET employee_name = COALESCE($1, employee_name),
@@ -98,5 +102,28 @@ exports.deleteLetter = async (req, res) => {
   } catch (err) {
     console.error('[terminationLetters] delete error:', err.message);
     res.status(500).json({ error: 'Failed to delete letter' });
+  }
+};
+
+// Next serial per year. No UNIQUE constraint on this legacy table
+// (duplicates may exist) — race-tolerant count+1 is fine.
+// NOTE: route wiring (GET /next-numbers BEFORE GET /:id) must be added
+// centrally in server/routes/terminationLetterRoutes.js (not owned here).
+exports.getNextNumbers = async (req, res) => {
+  try {
+    const year = new Date().getFullYear();
+    const countResult = await pool.query(
+      `SELECT COUNT(*)::int AS c FROM termination_letters WHERE EXTRACT(YEAR FROM created_at) = $1`,
+      [year]
+    );
+    const serial = String((countResult.rows[0]?.c || 0) + 1).padStart(3, '0');
+    res.json({
+      refNo: serial,
+      year: String(year),
+      ref: `SN/HR/TERM/${year}/${serial}`,
+    });
+  } catch (err) {
+    console.error('[terminationLetters] next-numbers error:', err.message);
+    res.status(500).json({ error: 'Failed to generate numbers' });
   }
 };

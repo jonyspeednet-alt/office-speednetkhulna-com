@@ -21,6 +21,7 @@ exports.saveLetter = async (req, res) => {
     const { employee_name, employee_id, letter_type, form_data } = req.body;
     const created_by = req.user?.id;
     if (!form_data) return res.status(400).json({ error: 'form_data is required' });
+    if (!employee_name || !String(employee_name).trim()) return res.status(400).json({ error: 'Employee name is required' });
     const result = await pool.query(
       `INSERT INTO appointment_letters (employee_name, employee_id, letter_type, form_data, created_by)
        VALUES ($1, $2, $3, $4, $5) RETURNING *`,
@@ -67,6 +68,7 @@ exports.updateLetter = async (req, res) => {
   try {
     const { id } = req.params;
     const { employee_name, employee_id, letter_type, form_data } = req.body;
+    if (employee_name !== undefined && !String(employee_name).trim()) return res.status(400).json({ error: 'Employee name is required' });
     const result = await pool.query(
       `UPDATE appointment_letters
        SET employee_name = COALESCE($1, employee_name),
@@ -97,5 +99,29 @@ exports.deleteLetter = async (req, res) => {
   } catch (err) {
     console.error('[appointmentLetters] delete error:', err.message);
     res.status(500).json({ error: 'Failed to delete letter' });
+  }
+};
+
+// Next serial per (letter_type, year). No UNIQUE constraint on this legacy
+// table (duplicates may exist) — race-tolerant count+1 is fine.
+// NOTE: route wiring (GET /next-numbers BEFORE GET /:id) must be added
+// centrally in server/routes/appointmentLetterRoutes.js (not owned here).
+exports.getNextNumbers = async (req, res) => {
+  try {
+    const year = new Date().getFullYear();
+    const letterType = req.query.letter_type || 'probationary';
+    const countResult = await pool.query(
+      `SELECT COUNT(*)::int AS c FROM appointment_letters WHERE letter_type = $1 AND EXTRACT(YEAR FROM created_at) = $2`,
+      [letterType, year]
+    );
+    const serial = String((countResult.rows[0]?.c || 0) + 1).padStart(3, '0');
+    res.json({
+      refNo: serial,
+      year: String(year),
+      ref: `SN/HR/APPT/${year}/${serial}`,
+    });
+  } catch (err) {
+    console.error('[appointmentLetters] next-numbers error:', err.message);
+    res.status(500).json({ error: 'Failed to generate numbers' });
   }
 };
