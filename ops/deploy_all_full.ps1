@@ -103,6 +103,20 @@ function Assert-Tool([string]$path, [string]$name) {
   }
 }
 
+# NOTE (2026-10-10): the server/ISP throttles rapid successive SSH logins
+# (plink "Connection timed out" after ~3 quick connects). Every SSH session
+# (plink or pscp) must pace itself: minimum gap between session starts.
+$script:LastSshStart = $null
+$script:SshMinGapSeconds = 6
+function Wait-SshPace() {
+  if ($script:LastSshStart) {
+    $elapsed = ((Get-Date) - $script:LastSshStart).TotalSeconds
+    $wait = $script:SshMinGapSeconds - $elapsed
+    if ($wait -gt 0) { Start-Sleep -Seconds ([math]::Ceiling($wait)) }
+  }
+  $script:LastSshStart = Get-Date
+}
+
 function Invoke-Remote([string]$cmd) {
   $cmd = $cmd -replace "`r", ""
   $oldEAP = $ErrorActionPreference
@@ -123,6 +137,7 @@ function Invoke-Remote([string]$cmd) {
     $code = 1
     while ($attempt -lt 4) {
       $attempt++
+      Wait-SshPace
       $output = & $plink -batch -hostkey "$SshHostkey" -ssh -P $Port -pw $Password -m $tmpCmd $Server 2>&1
       $code = $LASTEXITCODE
       if ($code -eq 0) { break }
@@ -155,6 +170,7 @@ function Invoke-Upload([string]$localPath, [string]$remotePath, [string]$label) 
   $code = 1
   while ($attempt -lt 4) {
     $attempt++
+    Wait-SshPace
     & $pscp -batch -hostkey "$SshHostkey" -P $Port -pw $Password $localPath $remotePath
     $code = $LASTEXITCODE
     if ($code -eq 0) { break }
@@ -734,16 +750,20 @@ if ($shouldDeployBackend) {
 }
 
 Write-Host '[4/14] Remote preflight (paths + permissions)...'
-Invoke-Remote "mkdir -p $RemoteRoot/client/dist/assets $remoteTmp $RemoteRoot/server/controllers $RemoteRoot/server/routes $RemoteRoot/server/middleware $RemoteRoot/server/utilities $RemoteRoot/server/migrations $RemoteRoot/scripts $RemoteRoot/logs"
-Invoke-Remote "chmod u+rwx $RemoteRoot/server $RemoteRoot/scripts $RemoteRoot/logs $remoteTmp $RemoteRoot/client/dist $RemoteRoot/client/dist/assets"
-Invoke-Remote "find $RemoteRoot/server -type d -exec chmod u+rwx {} \; && find $RemoteRoot/server -type f -exec chmod u+rw {} \;"
-Invoke-Remote "grep -q '^WHATSAPP_GROUP_NOTIFICATIONS_ENABLED=' $remoteEnvPath || echo 'WHATSAPP_GROUP_NOTIFICATIONS_ENABLED=true' >> $remoteEnvPath"
-Invoke-Remote "grep -q '^WHATSAPP_GROUP_NAME=' $remoteEnvPath || echo 'WHATSAPP_GROUP_NAME=Speed Net | Leave Updates' >> $remoteEnvPath"
-Invoke-Remote "grep -q '^WHATSAPP_APPROVAL_BASE_URL=' $remoteEnvPath || echo 'WHATSAPP_APPROVAL_BASE_URL=https://office.speednetkhulna.com' >> $remoteEnvPath"
-Invoke-Remote "grep -q '^WHATSAPP_WORKER_BASE_URL=' $remoteEnvPath || echo 'WHATSAPP_WORKER_BASE_URL=http://127.0.0.1:4010' >> $remoteEnvPath"
-Invoke-Remote "grep -q '^WHATSAPP_WORKER_API_KEY=' $remoteEnvPath || echo 'WHATSAPP_WORKER_API_KEY=$WhatsAppApiKey' >> $remoteEnvPath"
-Invoke-Remote "grep -q '^WHATSAPP_WORKER_PULL_MODE=' $remoteEnvPath || echo 'WHATSAPP_WORKER_PULL_MODE=true' >> $remoteEnvPath"
-Invoke-Remote "grep -q '^PUPPETEER_EXECUTABLE_PATH=' $remoteEnvPath || echo 'PUPPETEER_EXECUTABLE_PATH=/usr/bin/google-chrome-stable' >> $remoteEnvPath"
+# NOTE (2026-10-10): batched into ONE SSH session (was 10 logins) to avoid
+# the rapid-login throttle. Same for the other step batches below.
+Invoke-Remote @"
+mkdir -p $RemoteRoot/client/dist/assets $remoteTmp $RemoteRoot/server/controllers $RemoteRoot/server/routes $RemoteRoot/server/middleware $RemoteRoot/server/utilities $RemoteRoot/server/migrations $RemoteRoot/scripts $RemoteRoot/logs
+chmod u+rwx $RemoteRoot/server $RemoteRoot/scripts $RemoteRoot/logs $remoteTmp $RemoteRoot/client/dist $RemoteRoot/client/dist/assets
+find $RemoteRoot/server -type d -exec chmod u+rwx {} \; && find $RemoteRoot/server -type f -exec chmod u+rw {} \;
+grep -q '^WHATSAPP_GROUP_NOTIFICATIONS_ENABLED=' $remoteEnvPath || echo 'WHATSAPP_GROUP_NOTIFICATIONS_ENABLED=true' >> $remoteEnvPath
+grep -q '^WHATSAPP_GROUP_NAME=' $remoteEnvPath || echo 'WHATSAPP_GROUP_NAME=Speed Net | Leave Updates' >> $remoteEnvPath
+grep -q '^WHATSAPP_APPROVAL_BASE_URL=' $remoteEnvPath || echo 'WHATSAPP_APPROVAL_BASE_URL=https://office.speednetkhulna.com' >> $remoteEnvPath
+grep -q '^WHATSAPP_WORKER_BASE_URL=' $remoteEnvPath || echo 'WHATSAPP_WORKER_BASE_URL=http://127.0.0.1:4010' >> $remoteEnvPath
+grep -q '^WHATSAPP_WORKER_API_KEY=' $remoteEnvPath || echo 'WHATSAPP_WORKER_API_KEY=${WhatsAppApiKey}' >> $remoteEnvPath
+grep -q '^WHATSAPP_WORKER_PULL_MODE=' $remoteEnvPath || echo 'WHATSAPP_WORKER_PULL_MODE=true' >> $remoteEnvPath
+grep -q '^PUPPETEER_EXECUTABLE_PATH=' $remoteEnvPath || echo 'PUPPETEER_EXECUTABLE_PATH=/usr/bin/google-chrome-stable' >> $remoteEnvPath
+"@
 Invoke-Remote @"
 mkdir -p $RemoteRoot/whatsapp-worker
 if [ ! -f "$RemoteRoot/whatsapp-worker/.env" ]; then
@@ -795,17 +815,21 @@ Write-Host '[7/14] Uploading + extracting backend...'
 if ($shouldDeployBackend) {
   Invoke-Upload $bundlePath "${Server}:$remoteTmp/server_bundle.tgz" 'backend bundle'
   Invoke-Remote "cd $RemoteRoot && tar --warning=no-unknown-keyword -xzf $remoteTmp/server_bundle.tgz --no-same-owner --no-same-permissions --no-overwrite-dir && rm -f $remoteTmp/server_bundle.tgz"
-Invoke-Remote "find $RemoteRoot/server -type d -exec chmod u+rwx {} \; && find $RemoteRoot/server -type f -exec chmod u+rw {} \;"
-Invoke-Remote "mkdir -p $RemoteRoot/secrets && chmod 700 $RemoteRoot/secrets && chmod 600 $remoteEnvPath"
-  Invoke-Remote "mkdir -p $RemoteRoot/backups/db && chmod 755 $backupScriptRemotePath && sed -i 's/\r$//' $backupScriptRemotePath"
-  Invoke-Remote "mkdir -p $RemoteRoot/backups/files && chmod 755 $filesBackupScriptRemotePath && sed -i 's/\r$//' $filesBackupScriptRemotePath"
+Invoke-Remote @"
+find $RemoteRoot/server -type d -exec chmod u+rwx {} \; && find $RemoteRoot/server -type f -exec chmod u+rw {} \;
+mkdir -p $RemoteRoot/secrets && chmod 700 $RemoteRoot/secrets && chmod 600 $remoteEnvPath
+echo 'ok' > $RemoteRoot/uploads/health-check.txt && chmod 664 $RemoteRoot/uploads/health-check.txt
+"@
+  Invoke-Remote @"
+mkdir -p $RemoteRoot/backups/db && chmod 755 $backupScriptRemotePath && sed -i 's/\r$//' $backupScriptRemotePath
+mkdir -p $RemoteRoot/backups/files && chmod 755 $filesBackupScriptRemotePath && sed -i 's/\r$//' $filesBackupScriptRemotePath
+"@
   Set-RemoteMeta 'backend.sha256' $backendInputHash
 } else {
   Write-Host 'Skipped backend upload/extract (unchanged source).'
 }
 
-Write-Host '[8/14] Uploads health marker (nginx aliases /uploads/ from $RemoteRoot/uploads)...'
-Invoke-Remote "echo 'ok' > $RemoteRoot/uploads/health-check.txt && chmod 664 $RemoteRoot/uploads/health-check.txt"
+Write-Host '[8/14] Uploads health marker (nginx aliases /uploads/ from $RemoteRoot/uploads)... (done in post-extract batch above)'
 
 if ($shouldRunNpmInstall) {
   Write-Host '[9/14] Installing backend dependencies...'
@@ -896,11 +920,12 @@ if ($shouldDeployBrowser) {
 
   Write-Host '[9.2/14] Uploading Linux Chrome bundle...'
   Invoke-Remote "mkdir -p $browserRemoteRoot"
-  & $pscp -batch -hostkey "$SshHostkey" -P $Port -pw $Password $browserBundlePath "${Server}:$browserRemoteRoot/browser_bundle.tgz"
-  if ($LASTEXITCODE -ne 0) { throw 'Failed to upload browser bundle' }
-  Invoke-Remote "rm -rf $browserRemoteExtract && mkdir -p $browserRemoteExtract && tar --warning=no-unknown-keyword -xzf $browserRemoteRoot/browser_bundle.tgz -C $browserRemoteExtract --no-same-owner --no-same-permissions --no-overwrite-dir && rm -f $browserRemoteRoot/browser_bundle.tgz"
-  Invoke-Remote "chmod +x $browserRemoteExecutable"
-  Invoke-Remote "if ! grep -q '^PUPPETEER_EXECUTABLE_PATH=' $remoteEnvPath; then echo 'PUPPETEER_EXECUTABLE_PATH=$browserRemoteExecutable' >> $remoteEnvPath; else sed -i 's#^PUPPETEER_EXECUTABLE_PATH=.*#PUPPETEER_EXECUTABLE_PATH=$browserRemoteExecutable#' $remoteEnvPath; fi"
+  Invoke-Upload $browserBundlePath "${Server}:$browserRemoteRoot/browser_bundle.tgz" 'browser bundle'
+  Invoke-Remote @"
+rm -rf $browserRemoteExtract && mkdir -p $browserRemoteExtract && tar --warning=no-unknown-keyword -xzf $browserRemoteRoot/browser_bundle.tgz -C $browserRemoteExtract --no-same-owner --no-same-permissions --no-overwrite-dir && rm -f $browserRemoteRoot/browser_bundle.tgz
+chmod +x $browserRemoteExecutable
+if ! grep -q '^PUPPETEER_EXECUTABLE_PATH=' $remoteEnvPath; then echo 'PUPPETEER_EXECUTABLE_PATH=$browserRemoteExecutable' >> $remoteEnvPath; else sed -i 's#^PUPPETEER_EXECUTABLE_PATH=.*#PUPPETEER_EXECUTABLE_PATH=$browserRemoteExecutable#' $remoteEnvPath; fi
+"@
 
   Write-Host '[9.3/14] Packaging browser shared libraries...'
   if (Test-Path $browserLibsDir) {
@@ -925,10 +950,11 @@ if ($shouldDeployBrowser) {
     if ($LASTEXITCODE -ne 0) {
       throw 'Failed to create browser libs bundle.'
     }
-    & $pscp -batch -hostkey "$SshHostkey" -P $Port -pw $Password $browserLibBundlePath "${Server}:$browserRemoteRoot/browser_libs.tgz"
-    if ($LASTEXITCODE -ne 0) { throw 'Failed to upload browser libs bundle' }
-    Invoke-Remote "rm -rf $browserRemoteLibs && mkdir -p $browserRemoteLibs && tar --warning=no-unknown-keyword -xzf $browserRemoteRoot/browser_libs.tgz -C $browserRemoteLibs --no-same-owner --no-same-permissions --no-overwrite-dir && rm -f $browserRemoteRoot/browser_libs.tgz"
-    Invoke-Remote "if ! grep -q '^WHATSAPP_LD_LIBRARY_PATH=' $remoteEnvPath; then echo 'WHATSAPP_LD_LIBRARY_PATH=$browserRemoteLibs/at-spi2-atk:$browserRemoteLibs/at-spi2-core' >> $remoteEnvPath; else sed -i 's#^WHATSAPP_LD_LIBRARY_PATH=.*#WHATSAPP_LD_LIBRARY_PATH=$browserRemoteLibs/at-spi2-atk:$browserRemoteLibs/at-spi2-core#' $remoteEnvPath; fi"
+    Invoke-Upload $browserLibBundlePath "${Server}:$browserRemoteRoot/browser_libs.tgz" 'browser libs bundle'
+    Invoke-Remote @"
+rm -rf $browserRemoteLibs && mkdir -p $browserRemoteLibs && tar --warning=no-unknown-keyword -xzf $browserRemoteRoot/browser_libs.tgz -C $browserRemoteLibs --no-same-owner --no-same-permissions --no-overwrite-dir && rm -f $browserRemoteRoot/browser_libs.tgz
+if ! grep -q '^WHATSAPP_LD_LIBRARY_PATH=' $remoteEnvPath; then echo 'WHATSAPP_LD_LIBRARY_PATH=$browserRemoteLibs/at-spi2-atk:$browserRemoteLibs/at-spi2-core' >> $remoteEnvPath; else sed -i 's#^WHATSAPP_LD_LIBRARY_PATH=.*#WHATSAPP_LD_LIBRARY_PATH=$browserRemoteLibs/at-spi2-atk:$browserRemoteLibs/at-spi2-core#' $remoteEnvPath; fi
+"@
   } else {
     Write-Warning 'Browser shared-library bundle not found locally; WhatsApp browser may still fail if host lacks GTK accessibility libs.'
   }
@@ -1022,31 +1048,32 @@ if ($shouldDeployScripts) {
   if ($LASTEXITCODE -ne 0) { throw 'Failed to create scripts bundle.' }
 
   Write-Host "Uploading scripts archive..."
-  & $pscp -batch -hostkey "$SshHostkey" -P $Port -pw $Password $scriptsBundlePath "${Server}:$remoteTmp/scripts_bundle.tgz"
-  if ($LASTEXITCODE -ne 0) { throw 'Failed to upload scripts bundle' }
+  Invoke-Upload $scriptsBundlePath "${Server}:$remoteTmp/scripts_bundle.tgz" 'scripts bundle'
 
   Write-Host "Extracting scripts on remote server..."
-  Invoke-Remote "cd $RemoteRoot && tar -xzf $remoteTmp/scripts_bundle.tgz -C $RemoteRoot/scripts/ && rm -f $remoteTmp/scripts_bundle.tgz"
-
-  Invoke-Remote "[ -f $monitorEnvRemotePath ] || cat > $monitorEnvRemotePath <<'EOF'
+  Invoke-Remote @"
+cd $RemoteRoot && tar -xzf $remoteTmp/scripts_bundle.tgz -C $RemoteRoot/scripts/ && rm -f $remoteTmp/scripts_bundle.tgz
+[ -f $monitorEnvRemotePath ] || cat > $monitorEnvRemotePath <<'EOF'
 $monitorEnv
-EOF"
-  Invoke-Remote "chmod +x $switchRemotePath $watchdogRemotePath $syntheticRemotePath $dailyReportRemotePath && chmod 600 $monitorEnvRemotePath"
-  Invoke-Remote "mkdir -p $RemoteRoot/backups && crontab -l > $RemoteRoot/backups/crontab-`$(date +%F).bak 2>/dev/null || true"
-  Invoke-Remote "(crontab -l 2>/dev/null | sed '/# BEGIN office-deploy/,/# END office-deploy/d'; echo '# BEGIN office-deploy'; echo '* * * * * for i in 0 10 20 30 40 50; do (sleep `$i; $watchdogRemotePath) & done; wait'; echo '* * * * * $syntheticRemotePath'; echo '* * * * * sleep 30; $syntheticRemotePath'; echo '5 0 * * * $dailyReportRemotePath'; echo '30 2 * * * bash $backupScriptRemotePath >> $RemoteRoot/backups/backup.log 2>&1'; echo '45 2 * * * bash $filesBackupScriptRemotePath >> $RemoteRoot/backups/backup.log 2>&1'; echo '@reboot sleep 10 && cd /home/officemgt/office_app && $remoteNodeBin/pm2 resurrect > /dev/null 2>&1'; echo '# END office-deploy') | crontab -"
+EOF
+chmod +x $switchRemotePath $watchdogRemotePath $syntheticRemotePath $dailyReportRemotePath && chmod 600 $monitorEnvRemotePath
+mkdir -p $RemoteRoot/backups && crontab -l > $RemoteRoot/backups/crontab-`$(date +%F).bak 2>/dev/null || true
+(crontab -l 2>/dev/null | sed '/# BEGIN office-deploy/,/# END office-deploy/d'; echo '# BEGIN office-deploy'; echo '* * * * * for i in 0 10 20 30 40 50; do (sleep `$i; $watchdogRemotePath) & done; wait'; echo '* * * * * $syntheticRemotePath'; echo '* * * * * sleep 30; $syntheticRemotePath'; echo '5 0 * * * $dailyReportRemotePath'; echo '30 2 * * * bash $backupScriptRemotePath >> $RemoteRoot/backups/backup.log 2>&1'; echo '45 2 * * * bash $filesBackupScriptRemotePath >> $RemoteRoot/backups/backup.log 2>&1'; echo '@reboot sleep 10 && cd /home/officemgt/office_app && $remoteNodeBin/pm2 resurrect > /dev/null 2>&1'; echo '# END office-deploy') | crontab -
+"@
   Set-RemoteMeta 'scripts.sha256' $scriptsInputHash
 } else {
   Write-Host 'Skipped failover/watchdog/synthetic script upload (unchanged generated content).'
 }
 
 Write-Host '[12/14] Post-deploy health gate (dual backend + nginx reverse proxy)...'
-$health5002 = (Invoke-Remote "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5002/api/health/ready || true").Trim()
-$health5003 = (Invoke-Remote "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5003/api/health/ready || true").Trim()
-$healthNginx = (Invoke-Remote "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/health/ready || true").Trim()
+$healthOut = Invoke-Remote "echo H5002=`$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5002/api/health/ready || true); echo H5003=`$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5003/api/health/ready || true); echo HNGX=`$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/health/ready || true); curl -sS -m 12 http://127.0.0.1:5002/api/health"
+$health5002 = ([regex]::Match($healthOut, 'H5002=(\S+)').Groups[1].Value).Trim()
+$health5003 = ([regex]::Match($healthOut, 'H5003=(\S+)').Groups[1].Value).Trim()
+$healthNginx = ([regex]::Match($healthOut, 'HNGX=(\S+)').Groups[1].Value).Trim()
 if ($health5002 -ne '200' -or $health5003 -ne '200' -or $healthNginx -ne '200') {
   throw "Post-deploy health gate failed. 5002=$health5002 5003=$health5003 nginx=$healthNginx"
 }
-$healthPayload = Invoke-Remote "curl -sS -m 12 http://127.0.0.1:5002/api/health"
+$healthPayload = $healthOut
 if ($healthPayload -notmatch '"status"\s*:\s*"OK"') {
   throw "Unexpected API health after deploy: $healthPayload"
 }
