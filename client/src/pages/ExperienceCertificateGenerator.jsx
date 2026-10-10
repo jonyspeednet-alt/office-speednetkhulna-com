@@ -1,6 +1,16 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import moment from 'moment';
+import 'moment/locale/bn';
 import BrandLogo from '../components/BrandLogo';
+import { getEmployees } from '../services/employeeService';
+import { saveExperienceCertificate, getMyExperienceCertificates, getExperienceCertificateById, updateExperienceCertificate, deleteExperienceCertificate, getNextExperienceCertificateNumbers } from '../services/experienceCertificateService';
+import { confirmAction } from '../utils/confirm';
+import { notify } from '../utils/notify';
+
+const isSuperAdminRole = (role) => {
+  const r = String(role || '').trim().toLowerCase();
+  return r === 'super admin' || r === 'superadmin';
+};
 
 const ExperienceCertificateGenerator = () => {
   const user = useMemo(() => {
@@ -11,8 +21,20 @@ const ExperienceCertificateGenerator = () => {
     }
   }, []);
 
-  const [formData, setFormData] = useState({
-    refNo: 'SNKHL/HR/EC/' + moment().year() + '/042',
+  const isSuperAdmin = isSuperAdminRole(user?.role);
+  const hasPermission = (perm) => {
+    if (isSuperAdmin) return true;
+    return Boolean(
+      user?.all_access ||
+      user?.permissions?.all_access ||
+      user?.permissions?.[perm] ||
+      user?.[perm]
+    );
+  };
+  const canAccess = hasPermission('appointment_letters.generate') || hasPermission('p_appointment_letter');
+
+  const defaultForm = () => ({
+    refNo: 'SNKHL/HR/EC/' + moment().year() + '/01',
     date: moment().format('DD/MM/YYYY'),
     certificateNo: 'SN/HR/EC/' + moment().format('YYMM') + '/01',
     certificateDate: moment().format('DD/MM/YYYY'),
@@ -27,27 +49,168 @@ const ExperienceCertificateGenerator = () => {
     signerDate: moment().format('DD/MM/YYYY'),
   });
 
+  const [formData, setFormData] = useState(defaultForm);
+
+  const [employees, setEmployees] = useState([]);
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
+  const [savedCerts, setSavedCerts] = useState([]);
+  const [editingId, setEditingId] = useState(null);
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [saveMsg, setSaveMsg] = useState('');
+
+  useEffect(() => {
+    const loadEmployees = async () => {
+      try {
+        const data = await getEmployees();
+        setEmployees(Array.isArray(data) ? data : []);
+      } catch {
+        // silent fallback
+      }
+    };
+    loadEmployees();
+  }, []);
+
+  // Auto serial: running ref/cert numbers for the current year (server count).
+  const applyNextNumbers = async () => {
+    try {
+      const n = await getNextExperienceCertificateNumbers();
+      if (n?.refNo || n?.certificateNo) {
+        setFormData((prev) => ({
+          ...prev,
+          refNo: n.refNo || prev.refNo,
+          certificateNo: n.certificateNo || prev.certificateNo,
+        }));
+      }
+    } catch {
+      // keep manual defaults
+    }
+  };
+
+  useEffect(() => {
+    if (!canAccess) return;
+    applyNextNumbers();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
+  // Native date inputs work with ISO values; formData keeps DD/MM/YYYY shape
+  // so the certificate preview and server payload stay unchanged.
+  const toISODate = (d) => {
+    const m = moment(d, 'DD/MM/YYYY', true);
+    return m.isValid() ? m.format('YYYY-MM-DD') : '';
+  };
+  const fromISODate = (iso) => (iso ? moment(iso).format('DD/MM/YYYY') : '');
+  const handleDateChange = (e) => {
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: fromISODate(value) }));
+  };
+
   const handleReset = () => {
-    setFormData({
-      refNo: 'SNKHL/HR/EC/' + moment().year() + '/042',
-      date: moment().format('DD/MM/YYYY'),
-      certificateNo: 'SN/HR/EC/' + moment().format('YYMM') + '/01',
-      certificateDate: moment().format('DD/MM/YYYY'),
-      employeeName: '',
-      employeeId: '',
-      joiningDate: '',
-      lastWorkingDay: '',
-      designation: '',
-      department: '',
-      signerName: user?.full_name || 'ম্যানেজিং ডিরেক্টর',
-      signerDesignation: user?.role || 'ব্যবস্থাপনা কর্তৃপক্ষ',
-      signerDate: moment().format('DD/MM/YYYY'),
-    });
+    setFormData(defaultForm());
+    setEditingId(null);
+    setSelectedEmployeeId('');
+    applyNextNumbers();
+  };
+
+  const handleEmployeeSelect = (employeeId) => {
+    setSelectedEmployeeId(employeeId);
+    if (!employeeId) return;
+    const found = employees.find((emp) => emp.employee_id === employeeId);
+    if (found) {
+      setFormData((prev) => ({
+        ...prev,
+        employeeName: found.full_name || '',
+        employeeId: found.employee_id || '',
+        designation: found.designation || '',
+      }));
+    }
+  };
+
+  const handleSaveToServer = async () => {
+    if (!formData.employeeName?.trim()) {
+      notify.error('Employee name is required');
+      return;
+    }
+    if (!formData.certificateNo?.trim()) {
+      notify.error('Certificate no is required');
+      return;
+    }
+    try {
+      const payload = {
+        employee_name: formData.employeeName,
+        employee_id: formData.employeeId,
+        ref_no: formData.refNo,
+        certificate_no: formData.certificateNo,
+        form_data: formData,
+      };
+      if (editingId) {
+        await updateExperienceCertificate(editingId, payload);
+        setSaveMsg('Update successful!');
+        notify.success('Update successful');
+      } else {
+        const saved = await saveExperienceCertificate(payload);
+        if (saved?.id) setEditingId(saved.id);
+        setSaveMsg('Saved successfully!');
+        notify.success('Saved successfully');
+      }
+      setTimeout(() => setSaveMsg(''), 3000);
+    } catch (err) {
+      setSaveMsg('Save failed!');
+      notify.error(err?.response?.data?.message || 'Save failed');
+      setTimeout(() => setSaveMsg(''), 3000);
+    }
+  };
+
+  const loadMyCerts = async () => {
+    try {
+      const data = await getMyExperienceCertificates();
+      setSavedCerts(data);
+      setShowEditModal(true);
+    } catch (err) {
+      notify.error(err?.response?.data?.message || err?.message || 'Failed to load certificates');
+    }
+  };
+
+  const handleLoadCert = async (id) => {
+    try {
+      const cert = await getExperienceCertificateById(id);
+      if (cert?.form_data) {
+        const def = defaultForm();
+        const loaded = cert.form_data;
+        setFormData({ ...def, ...loaded });
+        setSelectedEmployeeId(loaded.employeeId || '');
+        setEditingId(cert.id);
+        setShowEditModal(false);
+        setSaveMsg('Certificate loaded — edit mode');
+        notify.success('Certificate loaded');
+        setTimeout(() => setSaveMsg(''), 3000);
+      }
+    } catch (err) {
+      notify.error(err?.response?.data?.message || err?.message || 'Failed to load certificate');
+    }
+  };
+
+  const handleDeleteCert = async (id) => {
+    if (!(await confirmAction({ title: 'Delete this certificate?', danger: true }))) return;
+    try {
+      await deleteExperienceCertificate(id);
+      setSavedCerts(prev => prev.filter(c => c.id !== id));
+      if (editingId === id) setEditingId(null);
+      notify.success('Deleted successfully');
+    } catch (err) {
+      notify.error(err?.response?.data?.message || err?.message || 'Delete failed');
+    }
+  };
+
+  const handleNewCert = () => {
+    setEditingId(null);
+    setSelectedEmployeeId('');
+    setFormData(defaultForm());
+    applyNextNumbers();
   };
 
   const formatBanglaDate = (value) => {
@@ -56,6 +219,14 @@ const ExperienceCertificateGenerator = () => {
     if (!parsed.isValid()) return value;
     return parsed.locale('bn').format('D MMMM, YYYY [ইং]');
   };
+
+  if (!canAccess) {
+    return (
+      <div className="container-fluid p-3">
+        <div className="alert alert-danger mb-0">No permission to generate Experience Certificate. (Permission: appointment_letters.generate)</div>
+      </div>
+    );
+  }
 
   return (
     <div className="appointment-generator-wrapper d-flex" style={{ minHeight: 'calc(100vh - 70px)', background: '#f4f6f9' }}>
@@ -114,6 +285,8 @@ const ExperienceCertificateGenerator = () => {
           font-size: 12px;
           margin-bottom: 8px;
         }
+
+        .admin-sidebar-form input[type="date"] { color-scheme: dark; }
 
         .preview-pane {
           flex: 1;
@@ -196,18 +369,22 @@ const ExperienceCertificateGenerator = () => {
           color: #64748b;
         }
 
+        @media (max-width: 991.98px) {
+          .appointment-generator-wrapper { flex-direction: column !important; }
+          .admin-sidebar-form { width: 100% !important; min-width: 0 !important; max-height: none !important; border-right: none !important; border-bottom: 3px solid #2563eb; }
+          .preview-pane { padding: 12px !important; overflow-x: auto; }
+          .letter-page { width: 100% !important; max-width: 210mm; }
+        }
         @media print {
-          body { background: white !important; padding: 0 !important; }
-          .admin-sidebar-form, .no-print { display: none !important; }
-          .preview-pane { padding: 0 !important; background: transparent !important; }
-          .letter-page {
-            box-shadow: none !important;
-            border: none !important;
-            width: 100% !important;
-            margin: 0 !important;
-            padding: 12mm 15mm !important;
-          }
-          @page { size: A4 portrait; margin: 10mm 12mm; }
+          html, body { background: #fff !important; margin: 0 !important; padding: 0 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; color-adjust: exact !important; }
+          .admin-sidebar-form, .no-print, nav, header, button, .app-sidebar, .sidebar, .sidebar-toggle, .btn-hamburger, .hamburger, .navbar, [class*="sidebar"], [class*="toggle"], [class*="navbar"] { display: none !important; visibility: hidden !important; }
+          .admin-wrapper { display: block !important; min-height: auto !important; width: 100% !important; }
+          .main-content, #main-content, .main-content.admin-dashboard-page { margin-left: 0 !important; width: 100% !important; max-width: 100% !important; min-height: auto !important; padding: 0 !important; }
+          .appointment-generator-wrapper { display: block !important; min-height: auto !important; height: auto !important; background: #fff !important; }
+          .preview-pane { padding: 0 !important; margin: 0 !important; background: #fff !important; overflow: visible !important; max-height: none !important; height: auto !important; }
+          .letter-page { box-shadow: none !important; border: none !important; width: 100% !important; max-width: 100% !important; margin: 0 !important; padding: 0 !important; min-height: 255mm !important; height: auto !important; display: flex !important; flex-direction: column !important; page-break-after: avoid !important; overflow: hidden !important; }
+          .clearance-table, .clearance-table tr, .clearance-table thead, .clearance-table tbody { break-inside: avoid !important; page-break-inside: avoid !important; }
+          @page { size: A4 portrait; margin: 12mm 12mm; }
           * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         }
       `}</style>
@@ -223,6 +400,23 @@ const ExperienceCertificateGenerator = () => {
         <button className="btn btn-primary w-100 fw-bold mb-2 shadow-sm" onClick={() => window.print()}>
           <i className="fas fa-print me-2"></i>Print / Save as PDF
         </button>
+        <div className="mb-2" style={{ fontSize: '11px', color: '#8ab0d8' }}>
+          Tip: প্রিন্ট ডায়ালগে Headers and footers অফ করুন।
+        </div>
+        <div className="d-flex gap-2 mb-2">
+          <button className="btn btn-primary fw-bold shadow-sm flex-fill" onClick={handleSaveToServer}>
+            <i className="fas fa-save me-1"></i>{editingId ? 'Update' : 'Save'}
+          </button>
+          <button className="btn btn-warning fw-bold shadow-sm flex-fill" onClick={loadMyCerts}>
+            <i className="fas fa-edit me-1"></i>Edit
+          </button>
+        </div>
+        {editingId && (
+          <button className="btn btn-outline-light w-100 mb-2 shadow-sm" onClick={handleNewCert} style={{ fontSize: '12px' }}>
+            <i className="fas fa-plus me-1"></i>New Certificate
+          </button>
+        )}
+        {saveMsg && <div className="alert alert-info py-1 px-2 mb-2" style={{ fontSize: '12px' }}>{saveMsg}</div>}
         <button className="btn btn-outline-light w-100 fw-bold mb-3 shadow-sm" onClick={handleReset} style={{ fontSize: '12px' }}>
           <i className="fas fa-undo me-2"></i>Reset
         </button>
@@ -230,17 +424,27 @@ const ExperienceCertificateGenerator = () => {
         <div className="sec">
           <div className="sec-title">Certificate Info</div>
           <div className="sec-body">
+            <label htmlFor="exp-emp-select">Select Employee (auto-fill)</label>
+            <select id="exp-emp-select" value={selectedEmployeeId} onChange={(e) => handleEmployeeSelect(e.target.value)}>
+              <option value="">-- Select employee --</option>
+              {employees.map(emp => (
+                <option key={emp.id} value={emp.employee_id}>
+                  {emp.full_name} ({emp.employee_id}){emp.designation ? ` — ${emp.designation}` : ''}
+                </option>
+              ))}
+            </select>
+
             <label>Reference No</label>
             <input name="refNo" value={formData.refNo} onChange={handleChange} />
 
-            <label>Issue Date</label>
-            <input name="date" value={formData.date} onChange={handleChange} />
+            <label htmlFor="exp-date">Issue Date</label>
+            <input id="exp-date" type="date" name="date" value={toISODate(formData.date)} onChange={handleDateChange} />
 
             <label>Certificate No</label>
             <input name="certificateNo" value={formData.certificateNo} onChange={handleChange} />
 
-            <label>Certificate Date</label>
-            <input name="certificateDate" value={formData.certificateDate} onChange={handleChange} placeholder="DD/MM/YYYY" />
+            <label htmlFor="exp-cert-date">Certificate Date</label>
+            <input id="exp-cert-date" type="date" name="certificateDate" value={toISODate(formData.certificateDate)} onChange={handleDateChange} />
 
             <label>Employee ID</label>
             <input name="employeeId" value={formData.employeeId} onChange={handleChange} placeholder="SN-1004" />
@@ -254,20 +458,60 @@ const ExperienceCertificateGenerator = () => {
             <label>Department</label>
             <input name="department" value={formData.department} onChange={handleChange} placeholder="Network Operations" />
 
-            <label>Joining Date</label>
-            <input name="joiningDate" value={formData.joiningDate} onChange={handleChange} placeholder="01/01/2022" />
+            <label htmlFor="exp-joining">Joining Date</label>
+            <input id="exp-joining" type="date" name="joiningDate" value={toISODate(formData.joiningDate)} onChange={handleDateChange} />
 
-            <label>Last Working Day</label>
-            <input name="lastWorkingDay" value={formData.lastWorkingDay} onChange={handleChange} placeholder="31/12/2024" />
+            <label htmlFor="exp-lastday">Last Working Day</label>
+            <input id="exp-lastday" type="date" name="lastWorkingDay" value={toISODate(formData.lastWorkingDay)} onChange={handleDateChange} />
 
             <label>Signer Name</label>
             <input name="signerName" value={formData.signerName} onChange={handleChange} />
 
             <label>Signer Designation</label>
             <input name="signerDesignation" value={formData.signerDesignation} onChange={handleChange} />
+
+            <label htmlFor="exp-signer-date">Signer Date</label>
+            <input id="exp-signer-date" type="date" name="signerDate" value={toISODate(formData.signerDate)} onChange={handleDateChange} />
           </div>
         </div>
       </div>
+
+      {showEditModal && (
+        <div className="no-print" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.6)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div style={{ background: '#fff', borderRadius: '12px', width: '90%', maxWidth: '600px', maxHeight: '80vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+            <div className="d-flex justify-content-between align-items-center p-3" style={{ background: '#0d1f3c', color: '#fff' }}>
+              <h6 className="m-0 fw-bold"><i className="fas fa-edit me-2"></i>My Saved Certificates</h6>
+              <button className="btn btn-sm btn-outline-light" onClick={() => setShowEditModal(false)}><i className="fas fa-times"></i></button>
+            </div>
+            <div style={{ overflowY: 'auto', padding: '12px' }}>
+              {savedCerts.length === 0 ? (
+                <p className="text-muted text-center py-4">No saved certificates.</p>
+              ) : (
+                <table className="table table-hover table-sm mb-0" style={{ fontSize: '12px' }}>
+                  <thead>
+                    <tr><th>Name</th><th>Employee ID</th><th>Cert No</th><th>Date</th><th>By</th><th>Action</th></tr>
+                  </thead>
+                  <tbody>
+                    {savedCerts.map(cert => (
+                      <tr key={cert.id} style={{ cursor: 'pointer' }} onClick={() => handleLoadCert(cert.id)}>
+                        <td>{cert.employee_name || '-'}</td>
+                        <td>{cert.employee_id || '-'}</td>
+                        <td>{cert.certificate_no || '-'}</td>
+                        <td>{cert.updated_at ? new Date(cert.updated_at).toLocaleDateString('bn-BD') : '-'}</td>
+                        <td>{cert.created_by_name || '-'}</td>
+                        <td>
+                          <button className="btn btn-sm btn-outline-primary me-1 py-0" onClick={(e) => { e.stopPropagation(); handleLoadCert(cert.id); }}><i className="fas fa-edit"></i></button>
+                          <button className="btn btn-sm btn-outline-danger py-0" onClick={(e) => { e.stopPropagation(); handleDeleteCert(cert.id); }}><i className="fas fa-trash"></i></button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Preview Pane */}
       <div className="preview-pane">
@@ -311,8 +555,8 @@ const ExperienceCertificateGenerator = () => {
             <p>
               এতদ্বারা প্রত্যয়ন করা যাচ্ছে যে, <strong>{formData.employeeName || 'জনাব/জনাবা [কর্মচারীর নাম]'}</strong>, কর্মী আইডি{' '}
               <strong>{formData.employeeId || '[Employee ID]'}</strong>, গত{' '}
-              <strong>{formData.joiningDate || '[যোগদানের তারিখ]'}</strong> হতে{' '}
-              <strong>{formData.lastWorkingDay || '[শেষ কর্মদিবস]'}</strong> তারিখ পর্যন্ত{' '}
+              <strong>{formData.joiningDate ? formatBanglaDate(formData.joiningDate) : '[যোগদানের তারিখ]'}</strong> হতে{' '}
+              <strong>{formData.lastWorkingDay ? formatBanglaDate(formData.lastWorkingDay) : '[শেষ কর্মদিবস]'}</strong> তারিখ পর্যন্ত{' '}
               <strong>স্পিড নেট খুলনা (Speed Net Khulna)</strong>-এ{' '}
               <strong>{formData.designation || '[পদবী]'}</strong> হিসেবে{' '}
               <strong>{formData.department || '[বিভাগের নাম]'}</strong> বিভাগে সততা, নিষ্ঠা ও পেশাদারিত্বের সঙ্গে সফলভাবে কর্মরত ছিলেন।
@@ -336,6 +580,7 @@ const ExperienceCertificateGenerator = () => {
             <div style={{ fontWeight: 700, fontSize: '14px', color: '#0f172a' }}>{formData.signerName}</div>
             <div style={{ fontSize: '12px', color: '#475569' }}>{formData.signerDesignation}</div>
             <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>স্পিড নেট খুলনা</div>
+            <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>তারিখ: {formatBanglaDate(formData.signerDate)}</div>
           </div>
 
           <div className="bottom-text">

@@ -1,6 +1,16 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import moment from 'moment';
+import 'moment/locale/bn';
 import BrandLogo from '../components/BrandLogo';
+import { getEmployees } from '../services/employeeService';
+import { saveEmployeeOfTheYear, getMyEmployeeOfTheYear, getNextEmployeeOfTheYearNumbers, getEmployeeOfTheYearById, updateEmployeeOfTheYear, deleteEmployeeOfTheYear } from '../services/employeeOfTheYearService';
+import { confirmAction } from '../utils/confirm';
+import { notify } from '../utils/notify';
+
+const isSuperAdminRole = (role) => {
+  const r = String(role || '').trim().toLowerCase();
+  return r === 'super admin' || r === 'superadmin';
+};
 
 const EmployeeOfTheYearGenerator = () => {
   const user = useMemo(() => {
@@ -11,7 +21,19 @@ const EmployeeOfTheYearGenerator = () => {
     }
   }, []);
 
-  const [formData, setFormData] = useState({
+  const isSuperAdmin = isSuperAdminRole(user?.role);
+  const hasPermission = (perm) => {
+    if (isSuperAdmin) return true;
+    return Boolean(
+      user?.all_access ||
+      user?.permissions?.all_access ||
+      user?.permissions?.[perm] ||
+      user?.[perm]
+    );
+  };
+  const canAccess = hasPermission('appointment_letters.generate') || hasPermission('p_appointment_letter');
+
+  const defaultForm = () => ({
     refNo: 'SNKHL/HR/EOY/' + moment().year() + '/01',
     date: moment().format('DD/MM/YYYY'),
     employeeName: '',
@@ -25,25 +47,155 @@ const EmployeeOfTheYearGenerator = () => {
     signerDate: moment().format('DD/MM/YYYY'),
   });
 
+  const [formData, setFormData] = useState(defaultForm);
+
+  const [employees, setEmployees] = useState([]);
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
+  const [savedRecords, setSavedRecords] = useState([]);
+  const [editingId, setEditingId] = useState(null);
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [saveMsg, setSaveMsg] = useState('');
+
+  useEffect(() => {
+    const loadEmployees = async () => {
+      try {
+        const data = await getEmployees();
+        setEmployees(Array.isArray(data) ? data : []);
+      } catch {
+        // silent fallback
+      }
+    };
+    loadEmployees();
+  }, []);
+
+  const applyNextNumbers = async () => {
+    try {
+      const n = await getNextEmployeeOfTheYearNumbers();
+      if (n?.refNo) {
+        setFormData((prev) => ({ ...prev, refNo: n.refNo }));
+      }
+    } catch {
+      // keep manual defaults
+    }
+  };
+
+  useEffect(() => {
+    if (!canAccess) return;
+    applyNextNumbers();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
+  const toISODate = (d) => {
+    const m = moment(d, 'DD/MM/YYYY', true);
+    return m.isValid() ? m.format('YYYY-MM-DD') : '';
+  };
+  const fromISODate = (iso) => (iso ? moment(iso).format('DD/MM/YYYY') : '');
+  const handleDateChange = (e) => {
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: fromISODate(value) }));
+  };
+
+  const handleEmployeeSelect = (employeeId) => {
+    setSelectedEmployeeId(employeeId);
+    if (!employeeId) return;
+    const found = employees.find((emp) => emp.employee_id === employeeId);
+    if (found) {
+      setFormData((prev) => ({
+        ...prev,
+        employeeName: found.full_name || '',
+        employeeId: found.employee_id || '',
+        designation: found.designation || '',
+        department: found.department || '',
+      }));
+    }
+  };
+
   const handleReset = () => {
-    setFormData({
-      refNo: 'SNKHL/HR/EOY/' + moment().year() + '/01',
-      date: moment().format('DD/MM/YYYY'),
-      employeeName: '',
-      employeeId: '',
-      designation: '',
-      department: '',
-      year: moment().year().toString(),
-      achievements: 'সারা বছর অসাধারণ পেশাদারিত্ব, নিষ্ঠা এবং কার্যকর দলনেতৃত্বের মাধ্যমে প্রতিষ্ঠানের লক্ষ্য অর্জনে অগ্রণী ভূমিকা পালন করেছেন।',
-      signerName: user?.full_name || 'ম্যানেজিং ডিরেক্টর',
-      signerDesignation: user?.role || 'ব্যবস্থাপনা কর্তৃপক্ষ',
-      signerDate: moment().format('DD/MM/YYYY'),
-    });
+    setFormData(defaultForm());
+    setEditingId(null);
+    setSelectedEmployeeId('');
+    applyNextNumbers();
+  };
+
+  const handleSaveToServer = async () => {
+    if (!formData.employeeName?.trim()) {
+      notify.error('Employee name is required');
+      return;
+    }
+    try {
+      const payload = {
+        employee_name: formData.employeeName,
+        employee_id: formData.employeeId,
+        ref_no: formData.refNo,
+        form_data: formData,
+      };
+      if (editingId) {
+        await updateEmployeeOfTheYear(editingId, payload);
+        setSaveMsg('Update successful!');
+        notify.success('Update successful');
+      } else {
+        const saved = await saveEmployeeOfTheYear(payload);
+        if (saved?.id) setEditingId(saved.id);
+        setSaveMsg('Saved successfully!');
+        notify.success('Saved successfully');
+      }
+      setTimeout(() => setSaveMsg(''), 3000);
+    } catch (err) {
+      setSaveMsg('Save failed!');
+      notify.error(err?.response?.data?.message || 'Save failed');
+      setTimeout(() => setSaveMsg(''), 3000);
+    }
+  };
+
+  const loadMyRecords = async () => {
+    try {
+      const data = await getMyEmployeeOfTheYear();
+      setSavedRecords(data);
+      setShowEditModal(true);
+    } catch (err) {
+      notify.error(err?.response?.data?.message || err?.message || 'Failed to load records');
+    }
+  };
+
+  const handleLoadRecord = async (id) => {
+    try {
+      const rec = await getEmployeeOfTheYearById(id);
+      if (rec?.form_data) {
+        setFormData({ ...defaultForm(), ...rec.form_data });
+        setSelectedEmployeeId(rec.form_data.employeeId || '');
+        setEditingId(rec.id);
+        setShowEditModal(false);
+        setSaveMsg('Record loaded — edit mode');
+        notify.success('Record loaded');
+        setTimeout(() => setSaveMsg(''), 3000);
+      }
+    } catch (err) {
+      notify.error(err?.response?.data?.message || err?.message || 'Failed to load record');
+    }
+  };
+
+  const handleDeleteRecord = async (id) => {
+    if (!(await confirmAction({ title: 'Delete this record?', danger: true }))) return;
+    try {
+      await deleteEmployeeOfTheYear(id);
+      setSavedRecords(prev => prev.filter(r => r.id !== id));
+      if (editingId === id) setEditingId(null);
+      notify.success('Deleted successfully');
+    } catch (err) {
+      notify.error(err?.response?.data?.message || err?.message || 'Delete failed');
+    }
+  };
+
+  const handleNewRecord = () => {
+    setEditingId(null);
+    setSelectedEmployeeId('');
+    setFormData(defaultForm());
+    applyNextNumbers();
   };
 
   const formatBanglaDate = (value) => {
@@ -52,6 +204,14 @@ const EmployeeOfTheYearGenerator = () => {
     if (!date.isValid()) return value;
     return date.locale('bn').format('D MMMM, YYYY [ইং]');
   };
+
+  if (!canAccess) {
+    return (
+      <div className="container-fluid p-3">
+        <div className="alert alert-danger mb-0">No permission to generate Employee of the Year certificate. (Permission: appointment_letters.generate)</div>
+      </div>
+    );
+  }
 
   return (
     <div className="appointment-generator-wrapper d-flex" style={{ minHeight: 'calc(100vh - 70px)', background: '#f4f6f9' }}>
@@ -67,6 +227,8 @@ const EmployeeOfTheYearGenerator = () => {
         .admin-sidebar-form .sec-body { padding: 10px; }
         .admin-sidebar-form label { font-size: 10px; color: #8ab0d8; text-transform: uppercase; font-weight: 600; margin-bottom: 4px; display: block; }
         .admin-sidebar-form input, .admin-sidebar-form textarea { width: 100%; background: #162d50; border: 1px solid #2a4a7a; border-radius: 4px; color: #fff; padding: 6px 10px; font-size: 12px; margin-bottom: 8px; }
+        .admin-sidebar-form input[type="date"] { color-scheme: dark; }
+        .admin-sidebar-form select { width: 100%; background: #162d50; border: 1px solid #2a4a7a; border-radius: 4px; color: #fff; padding: 6px 10px; font-size: 12px; margin-bottom: 8px; }
         .preview-pane { flex: 1; padding: 24px; overflow-y: auto; background: #e2e8f0; }
         .letter-page {
           width: 210mm; min-height: 297mm; margin: 0 auto; background: #ffffff;
@@ -74,12 +236,21 @@ const EmployeeOfTheYearGenerator = () => {
           font-family: 'Hind Siliguri', 'Inter', sans-serif; color: #1e293b;
           position: relative; display: flex; flex-direction: column;
         }
+        @media (max-width: 991.98px) {
+          .appointment-generator-wrapper { flex-direction: column !important; }
+          .admin-sidebar-form { width: 100% !important; min-width: 0 !important; max-height: none !important; border-right: none !important; border-bottom: 3px solid #eab308; }
+          .preview-pane { padding: 12px !important; overflow-x: auto; }
+          .letter-page { width: 100% !important; max-width: 210mm; }
+        }
         @media print {
-          body { background: white !important; padding: 0 !important; }
-          .admin-sidebar-form, .no-print { display: none !important; }
-          .preview-pane { padding: 0 !important; background: transparent !important; }
-          .letter-page { box-shadow: none !important; border: none !important; width: 100% !important; margin: 0 !important; padding: 8mm !important; }
-          @page { size: A4 portrait; margin: 10mm; }
+          html, body { background: #fff !important; margin: 0 !important; padding: 0 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; color-adjust: exact !important; }
+          .admin-sidebar-form, .no-print, nav, header, button, .app-sidebar, .sidebar, .sidebar-toggle, .btn-hamburger, .hamburger, .navbar, [class*="sidebar"], [class*="toggle"], [class*="navbar"] { display: none !important; visibility: hidden !important; }
+          .admin-wrapper { display: block !important; min-height: auto !important; width: 100% !important; }
+          .main-content, #main-content, .main-content.admin-dashboard-page { margin-left: 0 !important; width: 100% !important; max-width: 100% !important; min-height: auto !important; padding: 0 !important; }
+          .appointment-generator-wrapper { display: block !important; min-height: auto !important; height: auto !important; background: #fff !important; }
+          .preview-pane { padding: 0 !important; margin: 0 !important; background: #fff !important; overflow: visible !important; max-height: none !important; height: auto !important; }
+          .letter-page { box-shadow: none !important; border: none !important; width: 100% !important; max-width: 100% !important; margin: 0 !important; padding: 0 !important; min-height: 255mm !important; height: auto !important; display: flex !important; flex-direction: column !important; page-break-after: avoid !important; overflow: hidden !important; }
+          @page { size: A4 portrait; margin: 12mm 12mm; }
           * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         }
       `}</style>
@@ -94,16 +265,42 @@ const EmployeeOfTheYearGenerator = () => {
         <button className="btn btn-warning w-100 fw-bold mb-2 text-dark shadow-sm" onClick={() => window.print()}>
           <i className="fas fa-print me-2"></i>Print / Save as PDF
         </button>
+        <div className="mb-2" style={{ fontSize: '11px', color: '#8ab0d8' }}>
+          Tip: প্রিন্ট ডায়ালগে Headers and footers অফ করুন।
+        </div>
+        <div className="d-flex gap-2 mb-2">
+          <button className="btn btn-primary fw-bold shadow-sm flex-fill" onClick={handleSaveToServer}>
+            <i className="fas fa-save me-1"></i>{editingId ? 'Update' : 'Save'}
+          </button>
+          <button className="btn btn-warning fw-bold shadow-sm flex-fill" onClick={loadMyRecords}>
+            <i className="fas fa-edit me-1"></i>Edit
+          </button>
+        </div>
+        {editingId && (
+          <button className="btn btn-outline-light w-100 mb-2 shadow-sm" onClick={handleNewRecord} style={{ fontSize: '12px' }}>
+            <i className="fas fa-plus me-1"></i>New Record
+          </button>
+        )}
+        {saveMsg && <div className="alert alert-info py-1 px-2 mb-2" style={{ fontSize: '12px' }}>{saveMsg}</div>}
         <button className="btn btn-outline-light w-100 fw-bold mb-3 shadow-sm" onClick={handleReset} style={{ fontSize: '12px' }}>
           <i className="fas fa-undo me-2"></i>Reset
         </button>
         <div className="sec">
           <div className="sec-title">Certificate Info</div>
           <div className="sec-body">
+            <label>Select Employee (auto-fill)</label>
+            <select value={selectedEmployeeId} onChange={(e) => handleEmployeeSelect(e.target.value)}>
+              <option value="">-- Select employee --</option>
+              {employees.map(emp => (
+                <option key={emp.id} value={emp.employee_id}>
+                  {emp.full_name} ({emp.employee_id}){emp.designation ? ` — ${emp.designation}` : ''}
+                </option>
+              ))}
+            </select>
             <label>Reference No</label>
             <input name="refNo" value={formData.refNo} onChange={handleChange} />
             <label>Date</label>
-            <input name="date" value={formData.date} onChange={handleChange} />
+            <input type="date" name="date" value={toISODate(formData.date)} onChange={handleDateChange} />
             <label>Year</label>
             <input name="year" value={formData.year} onChange={handleChange} />
             <label>Employee ID</label>
@@ -120,9 +317,48 @@ const EmployeeOfTheYearGenerator = () => {
             <input name="signerName" value={formData.signerName} onChange={handleChange} />
             <label>Signer Designation</label>
             <input name="signerDesignation" value={formData.signerDesignation} onChange={handleChange} />
+            <label>Signer Date</label>
+            <input type="date" name="signerDate" value={toISODate(formData.signerDate)} onChange={handleDateChange} />
           </div>
         </div>
       </div>
+
+      {showEditModal && (
+        <div className="no-print" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.6)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div style={{ background: '#fff', borderRadius: '12px', width: '90%', maxWidth: '600px', maxHeight: '80vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+            <div className="d-flex justify-content-between align-items-center p-3" style={{ background: '#0d1f3c', color: '#fff' }}>
+              <h6 className="m-0 fw-bold"><i className="fas fa-edit me-2"></i>My Saved Records</h6>
+              <button className="btn btn-sm btn-outline-light" onClick={() => setShowEditModal(false)}><i className="fas fa-times"></i></button>
+            </div>
+            <div style={{ overflowY: 'auto', padding: '12px' }}>
+              {savedRecords.length === 0 ? (
+                <p className="text-muted text-center py-4">No saved records.</p>
+              ) : (
+                <table className="table table-hover table-sm mb-0" style={{ fontSize: '12px' }}>
+                  <thead>
+                    <tr><th>Name</th><th>Employee ID</th><th>Ref No</th><th>Date</th><th>By</th><th>Action</th></tr>
+                  </thead>
+                  <tbody>
+                    {savedRecords.map(rec => (
+                      <tr key={rec.id} style={{ cursor: 'pointer' }} onClick={() => handleLoadRecord(rec.id)}>
+                        <td>{rec.employee_name || '-'}</td>
+                        <td>{rec.employee_id || '-'}</td>
+                        <td>{rec.ref_no || '-'}</td>
+                        <td>{rec.updated_at ? new Date(rec.updated_at).toLocaleDateString('bn-BD') : '-'}</td>
+                        <td>{rec.created_by_name || '-'}</td>
+                        <td>
+                          <button className="btn btn-sm btn-outline-primary me-1 py-0" onClick={(e) => { e.stopPropagation(); handleLoadRecord(rec.id); }}><i className="fas fa-edit"></i></button>
+                          <button className="btn btn-sm btn-outline-danger py-0" onClick={(e) => { e.stopPropagation(); handleDeleteRecord(rec.id); }}><i className="fas fa-trash"></i></button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Preview */}
       <div className="preview-pane">
@@ -188,6 +424,7 @@ const EmployeeOfTheYearGenerator = () => {
                 <div style={{ fontWeight: 700, fontSize: '14px', color: '#0f172a' }}>{formData.signerName}</div>
                 <div style={{ fontSize: '12px', color: '#475569' }}>{formData.signerDesignation}</div>
                 <div style={{ fontSize: '12px', color: '#64748b' }}>স্পিড নেট খুলনা</div>
+                <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>তারিখ: {formatBanglaDate(formData.signerDate)}</div>
               </div>
             </div>
 
