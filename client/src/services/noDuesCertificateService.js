@@ -12,6 +12,11 @@ export const getMyNoDuesCertificates = async () => {
   return response.data;
 };
 
+export const getNextNoDuesNumbers = async () => {
+  const response = await apiClient.get(`${API_URL}/next-numbers`);
+  return response.data;
+};
+
 export const getNoDuesCertificateById = async (id) => {
   const response = await apiClient.get(`${API_URL}/${id}`);
   return response.data;

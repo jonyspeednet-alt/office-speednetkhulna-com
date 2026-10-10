@@ -8,6 +8,7 @@ router.use(authMiddleware);
 router.use(requirePermission('appointment_letters.generate'));
 
 router.post('/', ctrl.saveCertificate);
+router.get('/next-numbers', ctrl.getNextNumbers);
 router.get('/', ctrl.getMyCertificates);
 router.get('/:id', ctrl.getCertificateById);
 router.put('/:id', ctrl.updateCertificate);
