@@ -70,11 +70,19 @@ export default function RouteVisits() {
   });
 
   const captureGps = () => {
-    if (!navigator.geolocation) { setMsg('GPS not supported'); return; }
+    if (!navigator.geolocation) { setMsg('GPS not supported on this browser'); return; }
+    setMsg('Capturing GPS...');
     navigator.geolocation.getCurrentPosition(
-      (pos) => setForm((f) => ({ ...f, gps_lat: pos.coords.latitude.toFixed(6), gps_lng: pos.coords.longitude.toFixed(6) })),
-      () => setMsg('GPS capture failed'),
-      { enableHighAccuracy: true, timeout: 10000 },
+      (pos) => {
+        setForm((f) => ({ ...f, gps_lat: pos.coords.latitude.toFixed(6), gps_lng: pos.coords.longitude.toFixed(6) }));
+        setMsg('GPS captured');
+      },
+      (e) => {
+        if (e.code === 1) setMsg('Location permission blocked — click the lock icon in address bar > Site settings > Location Allow, then retry');
+        else if (e.code === 2) setMsg('No location on this device (office PC has no GPS) — GPS is optional, save works without it; capture from field phone');
+        else setMsg('GPS timed out — retry, or type lat/lng manually below');
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 },
     );
   };
 
@@ -117,17 +125,18 @@ export default function RouteVisits() {
             <input placeholder="Phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
             <input placeholder="Address" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
             <input placeholder="Package discussed" value={form.package_discussed} onChange={(e) => setForm({ ...form, package_discussed: e.target.value })} />
-            <input type="number" min="0" placeholder="Leaflets" value={form.leaflet_qty} onChange={(e) => setForm({ ...form, leaflet_qty: e.target.value })} />
-            <input type="number" min="0" placeholder="Banners" value={form.banner_qty} onChange={(e) => setForm({ ...form, banner_qty: e.target.value })} />
-            <input type="number" min="0" placeholder="Forms filled" value={form.forms_filled} onChange={(e) => setForm({ ...form, forms_filled: e.target.value })} />
-            <input type="number" min="0" placeholder="Day sale" value={form.day_sale} onChange={(e) => setForm({ ...form, day_sale: e.target.value })} />
-            <input type="number" min="0" step="0.01" placeholder="Collection Tk" value={form.collection_amount} onChange={(e) => setForm({ ...form, collection_amount: e.target.value })} />
+            <input type="number" min="0" placeholder="Leaflets" title="Leaflets" value={form.leaflet_qty} onChange={(e) => setForm({ ...form, leaflet_qty: e.target.value })} />
+            <input type="number" min="0" placeholder="Banners" title="Banners" value={form.banner_qty} onChange={(e) => setForm({ ...form, banner_qty: e.target.value })} />
+            <input type="number" min="0" placeholder="Forms filled" title="Forms filled" value={form.forms_filled} onChange={(e) => setForm({ ...form, forms_filled: e.target.value })} />
+            <input type="number" min="0" placeholder="Day sale" title="Day sale" value={form.day_sale} onChange={(e) => setForm({ ...form, day_sale: e.target.value })} />
+            <input type="number" min="0" step="0.01" placeholder="Collection Tk" title="Collection Tk" value={form.collection_amount} onChange={(e) => setForm({ ...form, collection_amount: e.target.value })} />
             <input type="date" value={form.followup_date} onChange={(e) => setForm({ ...form, followup_date: e.target.value })} title="Follow-up date" />
             <input placeholder="Lost reason" value={form.lost_reason} onChange={(e) => setForm({ ...form, lost_reason: e.target.value })} />
             <input placeholder="Competitor note" value={form.competitor_note} onChange={(e) => setForm({ ...form, competitor_note: e.target.value })} />
             <div className="rv-row">
               <button type="button" onClick={captureGps}>Capture GPS</button>
-              <span>{form.gps_lat && `${form.gps_lat}, ${form.gps_lng}`}</span>
+              <input placeholder="Lat (optional)" title="Latitude" value={form.gps_lat} onChange={(e) => setForm({ ...form, gps_lat: e.target.value })} />
+              <input placeholder="Lng (optional)" title="Longitude" value={form.gps_lng} onChange={(e) => setForm({ ...form, gps_lng: e.target.value })} />
             </div>
             <div className="rv-row">
               <input type="file" accept="image/*" capture="environment" onChange={(e) => setPhoto(e.target.files?.[0] || null)} />
