@@ -3,9 +3,14 @@ import moment from 'moment';
 import 'moment/locale/bn';
 import BrandLogo from '../components/BrandLogo';
 import { getEmployees } from '../services/employeeService';
-import { saveNoDuesCertificate, getMyNoDuesCertificates, getNoDuesCertificateById, updateNoDuesCertificate, deleteNoDuesCertificate } from '../services/noDuesCertificateService';
+import { saveNoDuesCertificate, getMyNoDuesCertificates, getNoDuesCertificateById, updateNoDuesCertificate, deleteNoDuesCertificate, getNextNoDuesNumbers } from '../services/noDuesCertificateService';
 import { confirmAction } from '../utils/confirm';
 import { notify } from '../utils/notify';
+
+const isSuperAdminRole = (role) => {
+  const r = String(role || '').trim().toLowerCase();
+  return r === 'super admin' || r === 'superadmin';
+};
 
 const NoDuesCertificateGenerator = () => {
   const user = useMemo(() => {
@@ -15,6 +20,28 @@ const NoDuesCertificateGenerator = () => {
       return {};
     }
   }, []);
+
+  const isSuperAdmin = isSuperAdminRole(user?.role);
+  const hasPermission = (perm) => {
+    if (isSuperAdmin) return true;
+    return Boolean(
+      user?.all_access ||
+      user?.permissions?.all_access ||
+      user?.permissions?.[perm] ||
+      user?.[perm]
+    );
+  };
+  const canAccess = hasPermission('appointment_letters.generate') || hasPermission('p_appointment_letter');
+
+  const departments = [
+    'রিপোর্টিং ম্যানেজার',
+    'মানবসম্পদ (HR) বিভাগ',
+    'হিসাব ও অর্থ বিভাগ',
+    'আইটি বিভাগ',
+    'নেটওয়ার্ক অপারেশন (NOC)',
+    'প্রশাসন বিভাগ',
+    'স্টোর / ইনভেন্টরি',
+  ];
 
   const defaultForm = () => ({
     refNo: 'SNKHL/HR/NDC/' + moment().year() + '/01',
@@ -28,12 +55,13 @@ const NoDuesCertificateGenerator = () => {
     authName: user?.full_name || '',
     authDesignation: user?.role || 'ব্যবস্থাপনা কর্তৃপক্ষ',
     authDate: moment().format('DD/MM/YYYY'),
+    clearances: departments.map((dept) => ({ dept, status: 'clear', sign: '' })),
   });
 
   const [formData, setFormData] = useState(defaultForm);
 
   const [employees, setEmployees] = useState([]);
-  const [selectedEmployeeSearch, setSelectedEmployeeSearch] = useState('');
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
   const [savedCerts, setSavedCerts] = useState([]);
   const [editingId, setEditingId] = useState(null);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -43,12 +71,34 @@ const NoDuesCertificateGenerator = () => {
     const loadEmployees = async () => {
       try {
         const data = await getEmployees();
-        setEmployees(data);
+        setEmployees(Array.isArray(data) ? data : []);
       } catch {
         // silent fallback
       }
     };
     loadEmployees();
+  }, []);
+
+  // Auto serial: running ref/cert numbers for the current year (server count).
+  const applyNextNumbers = async () => {
+    try {
+      const n = await getNextNoDuesNumbers();
+      if (n?.refNo || n?.certificateNo) {
+        setFormData((prev) => ({
+          ...prev,
+          refNo: n.refNo || prev.refNo,
+          certificateNo: n.certificateNo || prev.certificateNo,
+        }));
+      }
+    } catch {
+      // keep manual defaults
+    }
+  };
+
+  useEffect(() => {
+    if (!canAccess) return;
+    applyNextNumbers();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleChange = (e) => {
@@ -71,9 +121,40 @@ const NoDuesCertificateGenerator = () => {
   const handleReset = () => {
     setFormData(defaultForm());
     setEditingId(null);
+    setSelectedEmployeeId('');
+    applyNextNumbers();
+  };
+
+  const handleEmployeeSelect = (employeeId) => {
+    setSelectedEmployeeId(employeeId);
+    if (!employeeId) return;
+    const found = employees.find((emp) => emp.employee_id === employeeId);
+    if (found) {
+      setFormData((prev) => ({
+        ...prev,
+        employeeName: found.full_name || '',
+        employeeId: found.employee_id || '',
+        designation: found.designation || '',
+      }));
+    }
+  };
+
+  const handleClearanceChange = (idx, field, value) => {
+    setFormData((prev) => ({
+      ...prev,
+      clearances: prev.clearances.map((c, i) => (i === idx ? { ...c, [field]: value } : c)),
+    }));
   };
 
   const handleSaveToServer = async () => {
+    if (!formData.employeeName?.trim()) {
+      notify.error('Employee name is required');
+      return;
+    }
+    if (!formData.certificateNo?.trim()) {
+      notify.error('Certificate no is required');
+      return;
+    }
     try {
       const payload = {
         employee_name: formData.employeeName,
@@ -113,7 +194,16 @@ const NoDuesCertificateGenerator = () => {
     try {
       const cert = await getNoDuesCertificateById(id);
       if (cert?.form_data) {
-        setFormData({ ...defaultForm(), ...cert.form_data });
+        const def = defaultForm();
+        const loaded = cert.form_data;
+        const clearances = def.clearances.map((c) => {
+          const found = (loaded.clearances || []).find((x) => x && x.dept === c.dept);
+          return found
+            ? { dept: c.dept, status: found.status === 'pending' ? 'pending' : 'clear', sign: found.sign || '' }
+            : c;
+        });
+        setFormData({ ...def, ...loaded, clearances });
+        setSelectedEmployeeId(loaded.employeeId || '');
         setEditingId(cert.id);
         setShowEditModal(false);
         setSaveMsg('Certificate loaded — edit mode');
@@ -139,7 +229,9 @@ const NoDuesCertificateGenerator = () => {
 
   const handleNewCert = () => {
     setEditingId(null);
+    setSelectedEmployeeId('');
     setFormData(defaultForm());
+    applyNextNumbers();
   };
 
   const formatBanglaDate = (value) => {
@@ -149,15 +241,13 @@ const NoDuesCertificateGenerator = () => {
     return parsed.locale('bn').format('D MMMM, YYYY [ইং]');
   };
 
-  const departments = [
-    'রিপোর্টিং ম্যানেজার',
-    'মানবসম্পদ (HR) বিভাগ',
-    'হিসাব ও অর্থ বিভাগ',
-    'আইটি বিভাগ',
-    'নেটওয়ার্ক অপারেশন (NOC)',
-    'প্রশাসন বিভাগ',
-    'স্টোর / ইনভেন্টরি',
-  ];
+  if (!canAccess) {
+    return (
+      <div className="container-fluid p-3">
+        <div className="alert alert-danger mb-0">No permission to generate No-Dues Certificate. (Permission: appointment_letters.generate)</div>
+      </div>
+    );
+  }
 
   return (
     <div className="appointment-generator-wrapper d-flex" style={{ minHeight: 'calc(100vh - 70px)', background: '#f4f6f9' }}>
@@ -195,6 +285,16 @@ const NoDuesCertificateGenerator = () => {
           padding: 2px 10px; border-radius: 20px; font-size: 11px; font-weight: 700;
           -webkit-print-color-adjust: exact; print-color-adjust: exact;
         }
+        .status-badge.status-pending {
+          background: #fef3c7; color: #92400e;
+          -webkit-print-color-adjust: exact; print-color-adjust: exact;
+        }
+        @media (max-width: 991.98px) {
+          .appointment-generator-wrapper { flex-direction: column !important; }
+          .admin-sidebar-form { width: 100% !important; min-width: 0 !important; max-height: none !important; border-right: none !important; border-bottom: 3px solid #059669; }
+          .preview-pane { padding: 12px !important; overflow-x: auto; }
+          .letter-page { width: 100% !important; max-width: 210mm; }
+        }
         @media print {
           html, body { background: #fff !important; margin: 0 !important; padding: 0 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; color-adjust: exact !important; }
           .admin-sidebar-form, .no-print, nav, header, button, .app-sidebar, .sidebar, .sidebar-toggle, .btn-hamburger, .hamburger, .navbar, [class*="sidebar"], [class*="toggle"], [class*="navbar"] { display: none !important; visibility: hidden !important; }
@@ -219,6 +319,9 @@ const NoDuesCertificateGenerator = () => {
         <button className="btn btn-success w-100 fw-bold mb-2 shadow-sm" onClick={() => window.print()}>
           <i className="fas fa-print me-2"></i>Print / Save as PDF
         </button>
+        <div className="mb-2" style={{ fontSize: '11px', color: '#8ab0d8' }}>
+          Tip: প্রিন্ট ডায়ালগে Headers and footers অফ করুন।
+        </div>
         <div className="d-flex gap-2 mb-2">
           <button className="btn btn-primary fw-bold shadow-sm flex-fill" onClick={handleSaveToServer}>
             <i className="fas fa-save me-1"></i>{editingId ? 'Update' : 'Save'}
@@ -240,32 +343,14 @@ const NoDuesCertificateGenerator = () => {
           <div className="sec-title">Certificate Info</div>
           <div className="sec-body">
             <label>Select Employee (auto-fill)</label>
-            <input
-              type="text"
-              list="emp-list-nodues"
-              placeholder="Search by name or ID..."
-              value={selectedEmployeeSearch}
-              onChange={(e) => {
-                setSelectedEmployeeSearch(e.target.value);
-                const found = employees.find(
-                  emp => emp.full_name === e.target.value || emp.employee_id === e.target.value
-                );
-                if (found) {
-                  setFormData(prev => ({
-                    ...prev,
-                    employeeName: found.full_name || '',
-                    employeeId: found.employee_id || '',
-                    designation: found.designation || '',
-                  }));
-                  setSelectedEmployeeSearch('');
-                }
-              }}
-            />
-            <datalist id="emp-list-nodues">
+            <select value={selectedEmployeeId} onChange={(e) => handleEmployeeSelect(e.target.value)}>
+              <option value="">-- Select employee --</option>
               {employees.map(emp => (
-                <option key={emp.id} value={emp.full_name}>{emp.employee_id}</option>
+                <option key={emp.id} value={emp.employee_id}>
+                  {emp.full_name} ({emp.employee_id}){emp.designation ? ` — ${emp.designation}` : ''}
+                </option>
               ))}
-            </datalist>
+            </select>
             <label>Reference No</label>
             <input name="refNo" value={formData.refNo} onChange={handleChange} />
             <label>Issue Date</label>
@@ -290,6 +375,21 @@ const NoDuesCertificateGenerator = () => {
             <input type="date" name="authDate" value={toISODate(formData.authDate)} onChange={handleDateChange} />
           </div>
         </div>
+        <div className="sec">
+          <div className="sec-title">Department Clearance</div>
+          <div className="sec-body">
+            {formData.clearances.map((c, idx) => (
+              <div key={c.dept} style={{ marginBottom: '10px', paddingBottom: '10px', borderBottom: '1px solid #2a4a7a' }}>
+                <label>{c.dept}</label>
+                <select value={c.status} onChange={(e) => handleClearanceChange(idx, 'status', e.target.value)}>
+                  <option value="clear">✓ Cleared</option>
+                  <option value="pending">⏳ Pending</option>
+                </select>
+                <input value={c.sign} onChange={(e) => handleClearanceChange(idx, 'sign', e.target.value)} placeholder="Sign & date" style={{ marginBottom: 0 }} />
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
 
       {showEditModal && (
@@ -305,7 +405,7 @@ const NoDuesCertificateGenerator = () => {
               ) : (
                 <table className="table table-hover table-sm mb-0" style={{ fontSize: '12px' }}>
                   <thead>
-                    <tr><th>Name</th><th>Employee ID</th><th>Cert No</th><th>Date</th><th>Action</th></tr>
+                    <tr><th>Name</th><th>Employee ID</th><th>Cert No</th><th>Date</th><th>By</th><th>Action</th></tr>
                   </thead>
                   <tbody>
                     {savedCerts.map(cert => (
@@ -314,6 +414,7 @@ const NoDuesCertificateGenerator = () => {
                         <td>{cert.employee_id || '-'}</td>
                         <td>{cert.certificate_no || '-'}</td>
                         <td>{cert.updated_at ? new Date(cert.updated_at).toLocaleDateString('bn-BD') : '-'}</td>
+                        <td>{cert.created_by_name || '-'}</td>
                         <td>
                           <button className="btn btn-sm btn-outline-primary me-1 py-0" onClick={(e) => { e.stopPropagation(); handleLoadCert(cert.id); }}><i className="fas fa-edit"></i></button>
                           <button className="btn btn-sm btn-outline-danger py-0" onClick={(e) => { e.stopPropagation(); handleDeleteCert(cert.id); }}><i className="fas fa-trash"></i></button>
@@ -376,11 +477,13 @@ const NoDuesCertificateGenerator = () => {
                 </tr>
               </thead>
               <tbody>
-                {departments.map((dept) => (
-                  <tr key={dept}>
-                    <td>{dept}</td>
-                    <td><span className="status-badge">✓ ক্লিয়ার</span></td>
-                    <td></td>
+                {formData.clearances.map((c) => (
+                  <tr key={c.dept}>
+                    <td>{c.dept}</td>
+                    <td>{c.status === 'pending'
+                      ? <span className="status-badge status-pending">⏳ বাকি</span>
+                      : <span className="status-badge">✓ ক্লিয়ার</span>}</td>
+                    <td>{c.sign}</td>
                   </tr>
                 ))}
               </tbody>

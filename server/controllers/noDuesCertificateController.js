@@ -13,6 +13,14 @@ async function ensureTable() {
       updated_at TIMESTAMP DEFAULT NOW()
     )
   `);
+  // Unique serial per certificate (NULLs allowed, duplicates rejected)
+  await pool.query(`
+    DO $$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'no_dues_certificates_certificate_no_key') THEN
+        ALTER TABLE no_dues_certificates ADD CONSTRAINT no_dues_certificates_certificate_no_key UNIQUE (certificate_no);
+      END IF;
+    END $$;
+  `);
 }
 ensureTable().catch(err => console.error('[noDuesCertificates] Table init error:', err.message));
 
@@ -21,6 +29,8 @@ exports.saveCertificate = async (req, res) => {
     const { employee_name, employee_id, certificate_no, form_data } = req.body;
     const created_by = req.user?.id;
     if (!form_data) return res.status(400).json({ error: 'form_data is required' });
+    if (!employee_name || !String(employee_name).trim()) return res.status(400).json({ error: 'Employee name is required' });
+    if (!certificate_no || !String(certificate_no).trim()) return res.status(400).json({ error: 'Certificate no is required' });
     const result = await pool.query(
       `INSERT INTO no_dues_certificates (employee_name, employee_id, certificate_no, form_data, created_by)
        VALUES ($1, $2, $3, $4, $5) RETURNING *`,
@@ -28,6 +38,7 @@ exports.saveCertificate = async (req, res) => {
     );
     res.json(result.rows[0]);
   } catch (err) {
+    if (err?.code === '23505') return res.status(409).json({ error: 'Certificate no already exists — please use the next serial' });
     console.error('[noDuesCertificates] save error:', err.message);
     res.status(500).json({ error: 'Failed to save certificate' });
   }
@@ -65,6 +76,8 @@ exports.updateCertificate = async (req, res) => {
   try {
     const { id } = req.params;
     const { employee_name, employee_id, certificate_no, form_data } = req.body;
+    if (employee_name !== undefined && !String(employee_name).trim()) return res.status(400).json({ error: 'Employee name is required' });
+    if (certificate_no !== undefined && !String(certificate_no).trim()) return res.status(400).json({ error: 'Certificate no is required' });
     const result = await pool.query(
       `UPDATE no_dues_certificates
        SET employee_name = COALESCE($1, employee_name),
@@ -78,8 +91,29 @@ exports.updateCertificate = async (req, res) => {
     if (!result.rows.length) return res.status(404).json({ error: 'Certificate not found' });
     res.json(result.rows[0]);
   } catch (err) {
+    if (err?.code === '23505') return res.status(409).json({ error: 'Certificate no already exists — please use the next serial' });
     console.error('[noDuesCertificates] update error:', err.message);
     res.status(500).json({ error: 'Failed to update certificate' });
+  }
+};
+
+exports.getNextNumbers = async (req, res) => {
+  try {
+    const now = new Date();
+    const year = now.getFullYear();
+    const yymm = String(year).slice(2) + String(now.getMonth() + 1).padStart(2, '0');
+    const countResult = await pool.query(
+      `SELECT COUNT(*)::int AS c FROM no_dues_certificates WHERE EXTRACT(YEAR FROM created_at) = $1`,
+      [year]
+    );
+    const serial = String((countResult.rows[0]?.c || 0) + 1).padStart(2, '0');
+    res.json({
+      refNo: `SNKHL/HR/NDC/${year}/${serial}`,
+      certificateNo: `SN/HR/NDC/${yymm}/${serial}`,
+    });
+  } catch (err) {
+    console.error('[noDuesCertificates] next-numbers error:', err.message);
+    res.status(500).json({ error: 'Failed to generate numbers' });
   }
 };
 
