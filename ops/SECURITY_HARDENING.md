@@ -24,7 +24,7 @@ Scope: 3 Medium Risks from passive check
   X-Frame-Options: SAMEORIGIN
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
-  Permissions-Policy: geolocation=(), microphone=(), camera=()
+  Permissions-Policy: geolocation=(self), microphone=(), camera=()
   Cross-Origin-Opener-Policy: same-origin
   Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src ...; font-src ...; img-src ...; connect-src 'self'; frame-src 'none'
   ServerSignature Off + Header unset X-Powered-By
