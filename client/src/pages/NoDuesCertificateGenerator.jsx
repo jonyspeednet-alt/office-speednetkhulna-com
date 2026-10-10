@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import moment from 'moment';
+import 'moment/locale/bn';
 import BrandLogo from '../components/BrandLogo';
 import { getEmployees } from '../services/employeeService';
 import { saveNoDuesCertificate, getMyNoDuesCertificates, getNoDuesCertificateById, updateNoDuesCertificate, deleteNoDuesCertificate } from '../services/noDuesCertificateService';
