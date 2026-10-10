@@ -259,7 +259,7 @@ export default function RouteVisits() {
   return (
     <div className="rv-wrap">
       <div className="rv-header">
-        <h3><i className="fas fa-route me-2"></i>Route Visits</h3>
+        <h3><i className="fas fa-route me-2"></i>Sales & Marketing</h3>
         <div className="rv-tabs">
           {['visits', 'plans', 'report'].map((t) => (
             <button key={t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>{t.toUpperCase()}</button>
