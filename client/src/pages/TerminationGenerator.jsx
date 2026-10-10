@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import moment from 'moment';
 import { getEmployees } from '../services/employeeService';
 import { saveTerminationLetter, getMyTerminationLetters, getTerminationLetterById, updateTerminationLetter, deleteTerminationLetter } from '../services/terminationLetterService';
+import apiClient from '../config/axiosConfig';
 import { BRANCH_OFFICES, EMPLOYMENT_TYPES } from '../constants/workLocations';
 import html2canvas from 'html2canvas';
 import { confirmAction } from '../utils/confirm';
@@ -54,7 +55,7 @@ const TerminationGenerator = () => {
   });
 
   const [employees, setEmployees] = useState([]);
-  const [selectedEmployeeSearch, setSelectedEmployeeSearch] = useState('');
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
   const [savedLetters, setSavedLetters] = useState([]);
   const [editingId, setEditingId] = useState(null);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -64,12 +65,34 @@ const TerminationGenerator = () => {
     const loadEmployees = async () => {
       try {
         const data = await getEmployees();
-        setEmployees(data);
+        setEmployees(Array.isArray(data) ? data : []);
       } catch {
         // silent fallback
       }
     };
     loadEmployees();
+  }, []);
+
+  // Auto serial: running ref number for the current year (server count).
+  const applyNextNumbers = async () => {
+    try {
+      const { data: n } = await apiClient.get('/api/termination-letters/next-numbers');
+      if (n?.refNo || n?.year) {
+        setFormData((prev) => ({
+          ...prev,
+          refNo: n.refNo || prev.refNo,
+          year: n.year || prev.year,
+        }));
+      }
+    } catch {
+      // keep manual defaults (route wires up centrally)
+    }
+  };
+
+  useEffect(() => {
+    if (!canAccess) return;
+    applyNextNumbers();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (!canAccess) {
@@ -83,6 +106,43 @@ const TerminationGenerator = () => {
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
+  };
+
+  // Native date inputs work with ISO values; formData keeps DD/MM/YYYY shape
+  // so the letter preview and server payload stay unchanged.
+  const toISODate = (d) => {
+    const m = moment(d, 'DD/MM/YYYY', true);
+    return m.isValid() ? m.format('YYYY-MM-DD') : '';
+  };
+  const fromISODate = (iso) => (iso ? moment(iso).format('DD/MM/YYYY') : '');
+  const handleDateChange = (e) => {
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: fromISODate(value) }));
+  };
+
+  const handleEmployeeSelect = (employeeId) => {
+    setSelectedEmployeeId(employeeId);
+    if (!employeeId) return;
+    const found = employees.find((emp) => emp.employee_id === employeeId);
+    if (found) {
+      const strictJoining = found.joining_date
+        ? (() => {
+            const m = moment(found.joining_date, [moment.ISO_8601, 'DD/MM/YYYY', 'YYYY-MM-DD'], true);
+            return m.isValid() ? m.format('DD/MM/YYYY') : '';
+          })()
+        : '';
+      setFormData((prev) => ({
+        ...prev,
+        name: found.full_name || '',
+        empid: found.employee_id || '',
+        designation: found.designation || '',
+        dept: found.department || '',
+        joining: strictJoining || prev.joining,
+        reporting: found.reporting_manager || prev.reporting,
+        location: found.work_location || prev.location,
+        employmentType: found.employment_type || prev.employmentType,
+      }));
+    }
   };
 
   const handleReset = () => {
@@ -106,6 +166,8 @@ const TerminationGenerator = () => {
       employmentType: '',
     });
     setEditingId(null);
+    setSelectedEmployeeId('');
+    applyNextNumbers();
   };
 
   const handleSave = async () => {
@@ -123,6 +185,14 @@ const TerminationGenerator = () => {
   };
 
   const handleSaveToServer = async () => {
+    if (!formData.name?.trim()) {
+      notify.error('Employee name is required');
+      return;
+    }
+    if (!formData.lastWorkingDate?.trim()) {
+      notify.error('Last working date is required');
+      return;
+    }
     try {
       const payload = {
         employee_name: formData.name,
@@ -161,6 +231,7 @@ const TerminationGenerator = () => {
       const letter = await getTerminationLetterById(id);
       if (letter?.form_data) {
         setFormData(letter.form_data);
+        setSelectedEmployeeId(letter.form_data.empid || '');
         setEditingId(letter.id);
         setShowEditModal(false);
         setSaveMsg('Letter loaded — edit mode');
@@ -186,6 +257,7 @@ const TerminationGenerator = () => {
 
   const handleNewLetter = () => {
     setEditingId(null);
+    setSelectedEmployeeId('');
     setFormData({
       refNo: '001',
       year: moment().year().toString(),
@@ -205,9 +277,10 @@ const TerminationGenerator = () => {
       location: '',
       employmentType: '',
     });
+    applyNextNumbers();
   };
 
-  const salutation = formData.gender === 'মহিলা' ? 'জনাবা' : 'জনাব';
+  const salutation = formData.gender === 'পুরুষ' ? 'জনাব' : formData.gender === 'মহিলা' ? 'জনাবা' : 'জনাব/জনাবা';
 
   return (
     <div className="appointment-generator-wrapper d-flex" style={{ minHeight: 'calc(100vh - 70px)', background: '#f4f6f9' }}>
@@ -261,6 +334,7 @@ const TerminationGenerator = () => {
           border-color: #3498db;
           outline: none;
         }
+        .admin-sidebar-form input[type="date"] { color-scheme: dark; }
         .admin-sidebar-form select option { background: #162d50; color: #fff; }
         .preview-pane {
           flex: 1;
@@ -326,6 +400,9 @@ const TerminationGenerator = () => {
             display: none !important;
             visibility: hidden !important;
           }
+          .admin-wrapper { display: block !important; min-height: auto !important; width: 100% !important; }
+          .main-content, #main-content, .main-content.admin-dashboard-page { margin-left: 0 !important; width: 100% !important; max-width: 100% !important; min-height: auto !important; padding: 0 !important; }
+          .appointment-generator-wrapper { display: block !important; min-height: auto !important; height: auto !important; background: #fff !important; }
           .preview-pane {
             padding: 0 !important;
             margin: 0 !important;
@@ -342,8 +419,10 @@ const TerminationGenerator = () => {
             padding: 0 !important;
             border: none !important;
             background: #fff !important;
+            min-height: auto !important;
+            height: auto !important;
           }
-          .sec-hdr, .ig, .sig-block, .hr-box, .subject-line, .ref-bar, .ack-box, .warning-box, p, table {
+          .ref-bar, .sig-block, .hr-box, .ack-box, .footer {
             break-inside: avoid !important;
             page-break-inside: avoid !important;
           }
@@ -399,8 +478,8 @@ const TerminationGenerator = () => {
                 <input type="text" name="year" value={formData.year} onChange={handleChange} placeholder="2026" />
               </div>
             </div>
-            <label>Issue Date</label>
-            <input type="text" name="issueDate" value={formData.issueDate} onChange={handleChange} placeholder="DD/MM/YYYY" />
+            <label htmlFor="termination-issue-date">Issue Date</label>
+            <input id="termination-issue-date" type="date" name="issueDate" value={toISODate(formData.issueDate)} onChange={handleDateChange} />
           </div>
         </div>
 
@@ -408,38 +487,15 @@ const TerminationGenerator = () => {
         <div className="sec">
           <div className="sec-title"><i className="fas fa-user me-1"></i> Employee Information</div>
           <div className="sec-body">
-            <label>Select Employee</label>
-            <input
-              type="text"
-              list="emp-list-termination"
-              placeholder="Search by name or ID..."
-              value={selectedEmployeeSearch}
-              onChange={(e) => {
-                setSelectedEmployeeSearch(e.target.value);
-                const found = employees.find(
-                  emp => emp.full_name === e.target.value || emp.employee_id === e.target.value
-                );
-                if (found) {
-                  setFormData(prev => ({
-                    ...prev,
-                    name: found.full_name || '',
-                    empid: found.employee_id || '',
-                    designation: found.designation || '',
-                    dept: found.department || '',
-                    joining: found.joining_date ? moment(found.joining_date).format('DD/MM/YYYY') : prev.joining,
-                    reporting: found.reporting_manager || prev.reporting,
-                    location: found.work_location || prev.location,
-                    employmentType: found.employment_type || prev.employmentType,
-                  }));
-                  setSelectedEmployeeSearch('');
-                }
-              }}
-            />
-            <datalist id="emp-list-termination">
+            <label htmlFor="termination-employee-select">Select Employee (auto-fill)</label>
+            <select id="termination-employee-select" value={selectedEmployeeId} onChange={(e) => handleEmployeeSelect(e.target.value)}>
+              <option value="">-- Select employee --</option>
               {employees.map(emp => (
-                <option key={emp.id} value={emp.full_name}>{emp.employee_id}</option>
+                <option key={emp.id} value={emp.employee_id}>
+                  {emp.full_name} ({emp.employee_id}){emp.designation ? ` — ${emp.designation}` : ''}
+                </option>
               ))}
-            </datalist>
+            </select>
             <label>Employee Name</label>
             <input type="text" name="name" value={formData.name} onChange={handleChange} placeholder="Enter name" />
             <label>Employee ID</label>
@@ -467,10 +523,10 @@ const TerminationGenerator = () => {
                 <input type="text" name="dept" value={formData.dept} onChange={handleChange} placeholder="Department" />
               </div>
             </div>
-            <label>Joining Date</label>
-            <input type="text" name="joining" value={formData.joining} onChange={handleChange} placeholder="DD/MM/YYYY" />
-            <label>Last Working Date</label>
-            <input type="text" name="lastWorkingDate" value={formData.lastWorkingDate} onChange={handleChange} placeholder="DD/MM/YYYY" />
+            <label htmlFor="termination-joining">Joining Date</label>
+            <input id="termination-joining" type="date" name="joining" value={toISODate(formData.joining)} onChange={handleDateChange} />
+            <label htmlFor="termination-last-working">Last Working Date</label>
+            <input id="termination-last-working" type="date" name="lastWorkingDate" value={toISODate(formData.lastWorkingDate)} onChange={handleDateChange} />
             <label>Reporting Manager</label>
             <select name="reporting" value={formData.reporting} onChange={handleChange}>
               <option value="">{'Select manager'}</option>
@@ -541,7 +597,7 @@ const TerminationGenerator = () => {
               ) : (
                 <table className="table table-hover table-sm mb-0" style={{ fontSize: '12px' }}>
                   <thead>
-                    <tr><th>Name</th><th>ID</th><th>Date</th><th>Action</th></tr>
+                    <tr><th>Name</th><th>ID</th><th>Date</th><th>By</th><th>Action</th></tr>
                   </thead>
                   <tbody>
                     {savedLetters.map(letter => (
@@ -549,6 +605,7 @@ const TerminationGenerator = () => {
                         <td>{letter.employee_name || '-'}</td>
                         <td>{letter.employee_id || '-'}</td>
                         <td>{letter.updated_at ? new Date(letter.updated_at).toLocaleDateString('bn-BD') : '-'}</td>
+                        <td>{letter.created_by_name || '-'}</td>
                         <td>
                           <button className="btn btn-sm btn-outline-primary me-1 py-0" onClick={(e) => { e.stopPropagation(); handleLoadLetter(letter.id); }}><i className="fas fa-edit"></i></button>
                           <button className="btn btn-sm btn-outline-danger py-0" onClick={(e) => { e.stopPropagation(); handleDeleteLetter(letter.id); }}><i className="fas fa-trash"></i></button>

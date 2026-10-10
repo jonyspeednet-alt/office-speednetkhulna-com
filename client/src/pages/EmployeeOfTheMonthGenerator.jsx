@@ -10,6 +10,11 @@ const formatAwardMonth = (value) => {
   return parsed.isValid() ? parsed.format('MMMM, YYYY').toUpperCase() : '';
 };
 
+const isSuperAdminRole = (role) => {
+  const r = String(role || '').trim().toLowerCase();
+  return r === 'super admin' || r === 'superadmin';
+};
+
 const EmployeeOfTheMonthGenerator = () => {
   const user = useMemo(() => {
     try {
@@ -18,6 +23,18 @@ const EmployeeOfTheMonthGenerator = () => {
       return {};
     }
   }, []);
+
+  const isSuperAdmin = isSuperAdminRole(user?.role);
+  const hasPermission = (perm) => {
+    if (isSuperAdmin) return true;
+    return Boolean(
+      user?.all_access ||
+      user?.permissions?.all_access ||
+      user?.permissions?.[perm] ||
+      user?.[perm]
+    );
+  };
+  const canAccess = hasPermission('appointment_letters.generate') || hasPermission('p_appointment_letter');
 
   // Template Mode: 'certificate' (Landscape) | 'photo_frame' (Portrait)
   const [templateMode, setTemplateMode] = useState('photo_frame');
@@ -62,6 +79,8 @@ const EmployeeOfTheMonthGenerator = () => {
 
   const [zoomLevel, setZoomLevel] = useState(1);
   const certificateRef = useRef(null);
+  const posterRef = useRef(null);
+  const [refNoDirty, setRefNoDirty] = useState(false);
 
   useEffect(() => {
     document.body.classList.add('certificate-generator-active');
@@ -165,6 +184,7 @@ const EmployeeOfTheMonthGenerator = () => {
   const handleCertChange = (e) => {
     const { name, value } = e.target;
     if (name === 'employeeName') setSelectedEmpId(null);
+    if (name === 'refNo') setRefNoDirty(true);
     setCertData((prev) => ({ ...prev, [name]: value }));
   };
 
@@ -174,7 +194,8 @@ const EmployeeOfTheMonthGenerator = () => {
     setCertData((prev) => ({
       ...prev,
       monthYear: formatAwardMonth(value),
-      refNo: `SNKHL/HR/EOM/${value.replace('-', '')}/01`,
+      // Don't clobber a manually edited refNo.
+      ...(refNoDirty ? {} : { refNo: `SNKHL/HR/EOM/${value.replace('-', '')}/01` }),
     }));
   };
 
@@ -195,6 +216,7 @@ const EmployeeOfTheMonthGenerator = () => {
       monthYear: formatAwardMonth(month),
       employeeName: record.employee_name || savedCertificate.employeeName || '',
     }));
+    setRefNoDirty(false);
     setSelectedEmpId(record.employee_id ? Number(record.employee_id) : null);
     setTemplateMode('certificate');
     setEditingAwardMonth('');
@@ -216,6 +238,10 @@ const EmployeeOfTheMonthGenerator = () => {
     }
     if (!employeeName) {
       setAwardMessage('Enter or select the employee name first.');
+      return;
+    }
+    if (selectedEmpId == null) {
+      setAwardMessage('Select the employee from the DB list so employee_id is saved.');
       return;
     }
     const existing = monthlyAwards.find((record) => record.award_month === awardMonth);
@@ -287,15 +313,18 @@ const EmployeeOfTheMonthGenerator = () => {
   };
 
   const downloadCertificatePng = async () => {
-    if (!certificateRef.current) return;
-    const canvas = await html2canvas(certificateRef.current, {
+    const target = templateMode === 'certificate' ? certificateRef.current : posterRef.current;
+    if (!target) return;
+    const canvas = await html2canvas(target, {
       scale: 2,
       useCORS: true,
       backgroundColor: null,
       logging: false,
     });
     const link = document.createElement('a');
-    link.download = `employee-of-the-month-${certData.employeeName || 'certificate'}.png`;
+    link.download = templateMode === 'certificate'
+      ? `employee-of-the-month-${certData.employeeName || 'certificate'}.png`
+      : `employee-of-the-month-poster-${photoData.employeeName || 'poster'}.png`;
     link.href = canvas.toDataURL('image/png');
     link.click();
   };
@@ -320,6 +349,7 @@ const EmployeeOfTheMonthGenerator = () => {
       });
       setAwardMonth(moment().format('YYYY-MM'));
       setAwardMessage('');
+      setRefNoDirty(false);
     } else {
       setPhotoData({
         year: '2026',
@@ -337,6 +367,14 @@ const EmployeeOfTheMonthGenerator = () => {
     // keep selected employee after reset? clear to allow fresh pick
     // Do NOT auto-clear selectedEmpId here — user can click "Clear" manually
   };
+
+  if (!canAccess) {
+    return (
+      <div className="container-fluid p-3">
+        <div className="alert alert-danger mb-0">No permission to generate Employee Of The Month. (Permission: appointment_letters.generate)</div>
+      </div>
+    );
+  }
 
   return (
     <div className="certificate-generator-wrapper d-flex" style={{ minHeight: 'calc(100vh - 70px)', background: '#0b1320' }}>
@@ -1222,7 +1260,6 @@ const EmployeeOfTheMonthGenerator = () => {
             <div className="sec">
               <div className="sec-title">Certificate Info</div>
               <div className="sec-body">
-                <label>Header Title (Header Prefix)</label>
                 <label>Reference No.</label>
                 <input name="refNo" value={certData.refNo} onChange={handleCertChange} />
                 <label>Issue Date</label>
@@ -1384,7 +1421,7 @@ const EmployeeOfTheMonthGenerator = () => {
           {/* TEMPLATE 1: PHOTO FRAME POSTER (PORTRAIT)                                 */}
           {/* ========================================================================= */}
           {templateMode === 'photo_frame' && (
-            <div className="photo-poster-page">
+            <div ref={posterRef} className="photo-poster-page">
               {/* Background Geometric Vector Patterns */}
               <svg className="photo-poster-bg" viewBox="0 0 620 877" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
                 {/* Top Right Dotted Matrix Grid */}

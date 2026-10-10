@@ -3,6 +3,7 @@ import moment from 'moment';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { getEmployees } from '../services/employeeService';
 import { saveAppointmentLetter, getMyAppointmentLetters, getAppointmentLetterById, updateAppointmentLetter, deleteAppointmentLetter } from '../services/appointmentLetterService';
+import apiClient from '../config/axiosConfig';
 import html2canvas from 'html2canvas';
 import { confirmAction } from '../utils/confirm';
 import { notify } from '../utils/notify';
@@ -84,7 +85,7 @@ const AppointmentGenerator = () => {
   });
 
   const [employees, setEmployees] = useState([]);
-  const [selectedEmployeeSearch, setSelectedEmployeeSearch] = useState('');
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
   const [savedLetters, setSavedLetters] = useState([]);
   const [editingId, setEditingId] = useState(null);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -96,12 +97,36 @@ const AppointmentGenerator = () => {
     const loadEmployees = async () => {
       try {
         const data = await getEmployees();
-        setEmployees(data);
+        setEmployees(Array.isArray(data) ? data : []);
       } catch {
         // silent fallback
       }
     };
     loadEmployees();
+  }, []);
+
+  // Auto serial: running ref number for the current year + letter type (server count).
+  const applyNextNumbers = async (letterType) => {
+    try {
+      const { data: n } = await apiClient.get('/api/appointment-letters/next-numbers', {
+        params: { letter_type: letterType || formData.letterType },
+      });
+      if (n?.refNo || n?.year) {
+        setFormData((prev) => ({
+          ...prev,
+          refno: n.refNo || prev.refno,
+          year: n.year || prev.year,
+        }));
+      }
+    } catch {
+      // keep manual defaults (route wires up centrally)
+    }
+  };
+
+  useEffect(() => {
+    if (!canAccess) return;
+    applyNextNumbers(formData.letterType);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (!canAccess) {
@@ -133,6 +158,36 @@ const AppointmentGenerator = () => {
     setFormData((prev) => ({ ...prev, [name]: fromISODate(value) }));
   };
 
+  const handleEmployeeSelect = (employeeId) => {
+    setSelectedEmployeeId(employeeId);
+    if (!employeeId) return;
+    const found = employees.find((emp) => emp.employee_id === employeeId);
+    if (found) {
+      // Strict parse guard: only accept known date shapes, never jatuh to "now".
+      const strictJoining = found.joining_date
+        ? (() => {
+            const m = moment(found.joining_date, [moment.ISO_8601, 'DD/MM/YYYY', 'YYYY-MM-DD'], true);
+            return m.isValid() ? m.format('DD/MM/YYYY') : '';
+          })()
+        : '';
+      setFormData((prev) => ({
+        ...prev,
+        name: found.full_name || '',
+        empid: found.employee_id || '',
+        designation: found.designation || '',
+        dept: found.department || '',
+        father: found.father_name || '',
+        present: found.present_address || '',
+        perm: found.permanent_address || '',
+        nid: found.nid_number || '',
+        joining: strictJoining || prev.joining,
+        reporting: found.reporting_manager || prev.reporting,
+        location: found.work_location || prev.location,
+        employmentType: found.employment_type || prev.employmentType,
+      }));
+    }
+  };
+
   const defaultForm = () => ({
     refno: '001',
     year: moment().year().toString(),
@@ -161,6 +216,9 @@ const AppointmentGenerator = () => {
   const handleReset = async () => {
     if (isPrefilled && !(await confirmAction({ title: 'Prefilled data will be cleared. Reset the form?', danger: true }))) return;
     setFormData(defaultForm());
+    setEditingId(null);
+    setSelectedEmployeeId('');
+    applyNextNumbers();
   };
 
   const handleClearPrefill = () => {
@@ -199,6 +257,10 @@ const AppointmentGenerator = () => {
   };
 
   const handleSaveToServer = async () => {
+    if (!formData.name?.trim()) {
+      notify.error('Employee name is required');
+      return;
+    }
     try {
       const payload = {
         employee_name: formData.name,
@@ -238,6 +300,7 @@ const AppointmentGenerator = () => {
       const letter = await getAppointmentLetterById(id);
       if (letter?.form_data) {
         setFormData(letter.form_data);
+        setSelectedEmployeeId(letter.form_data.empid || '');
         setEditingId(letter.id);
         setShowEditModal(false);
         setSaveMsg('Letter loaded — edit mode');
@@ -263,6 +326,7 @@ const AppointmentGenerator = () => {
 
   const handleNewLetter = () => {
     setEditingId(null);
+    setSelectedEmployeeId('');
     setFormData({
       refno: '001',
       year: moment().year().toString(),
@@ -287,6 +351,7 @@ const AppointmentGenerator = () => {
       gross: '12000',
       signdate: moment().format('DD/MM/YYYY'),
     });
+    applyNextNumbers('probationary');
   };
 
   return (
@@ -466,6 +531,9 @@ const AppointmentGenerator = () => {
             visibility: hidden !important;
           }
 
+          .admin-wrapper { display: block !important; min-height: auto !important; width: 100% !important; }
+          .main-content, #main-content, .main-content.admin-dashboard-page { margin-left: 0 !important; width: 100% !important; max-width: 100% !important; min-height: auto !important; padding: 0 !important; }
+          .appointment-generator-wrapper { display: block !important; min-height: auto !important; height: auto !important; background: #fff !important; }
           .preview-pane {
             padding: 0 !important;
             margin: 0 !important;
@@ -483,9 +551,11 @@ const AppointmentGenerator = () => {
             padding: 0 !important;
             border: none !important;
             background: #fff !important;
+            min-height: auto !important;
+            height: auto !important;
           }
 
-          .sec-hdr, .sal-tbl, .ig, .sig-block, .hr-box, .subject-line, .ref-bar, p, table {
+          .ref-bar, .sig-block, .hr-box {
             break-inside: avoid !important;
             page-break-inside: avoid !important;
           }
@@ -572,7 +642,7 @@ const AppointmentGenerator = () => {
           <div className="sec-title"><i className="fas fa-file-alt me-1"></i> Letter Type</div>
           <div className="sec-body">
             <label>Letter Type</label>
-            <select name="letterType" value={formData.letterType} onChange={handleChange}>
+            <select name="letterType" value={formData.letterType} onChange={(e) => { handleChange(e); if (!editingId) applyNextNumbers(e.target.value); }}>
               <option value="probationary">Probationary Appointment Letter</option>
               <option value="confirmation">Confirmation Letter</option>
             </select>
@@ -589,42 +659,15 @@ const AppointmentGenerator = () => {
         <div className="sec">
           <div className="sec-title"><i className="fas fa-user me-1"></i> Employee Information</div>
           <div className="sec-body">
-            <label>Select Employee</label>
-            <input
-              type="text"
-              list="emp-list-appointment"
-              placeholder="Search by name or ID..."
-              value={selectedEmployeeSearch}
-              onChange={(e) => {
-                setSelectedEmployeeSearch(e.target.value);
-                const found = employees.find(
-                  emp => emp.full_name === e.target.value || emp.employee_id === e.target.value
-                );
-                if (found) {
-                  setFormData(prev => ({
-                    ...prev,
-                    name: found.full_name || '',
-                    empid: found.employee_id || '',
-                    designation: found.designation || '',
-                    dept: found.department || '',
-                    father: found.father_name || '',
-                    present: found.present_address || '',
-                    perm: found.permanent_address || '',
-                    nid: found.nid_number || '',
-                    joining: found.joining_date ? moment(found.joining_date).format('DD/MM/YYYY') : prev.joining,
-                    reporting: found.reporting_manager || prev.reporting,
-                    location: found.work_location || prev.location,
-                    employmentType: found.employment_type || prev.employmentType,
-                  }));
-                  setSelectedEmployeeSearch('');
-                }
-              }}
-            />
-            <datalist id="emp-list-appointment">
+            <label htmlFor="appointment-employee-select">Select Employee (auto-fill)</label>
+            <select id="appointment-employee-select" value={selectedEmployeeId} onChange={(e) => handleEmployeeSelect(e.target.value)}>
+              <option value="">-- Select employee --</option>
               {employees.map(emp => (
-                <option key={emp.id} value={emp.full_name}>{emp.employee_id}</option>
+                <option key={emp.id} value={emp.employee_id}>
+                  {emp.full_name} ({emp.employee_id}){emp.designation ? ` — ${emp.designation}` : ''}
+                </option>
               ))}
-            </datalist>
+            </select>
             <label>Employee Name</label>
             <input type="text" name="name" value={formData.name} onChange={handleChange} placeholder="Enter name" />
             <label>Father / Husband Name</label>
@@ -737,7 +780,7 @@ const AppointmentGenerator = () => {
               ) : (
                 <table className="table table-hover table-sm mb-0" style={{ fontSize: '12px' }}>
                   <thead>
-                    <tr><th>Name</th><th>Position</th><th>Type</th><th>Date</th><th>Action</th></tr>
+                    <tr><th>Name</th><th>Position</th><th>Type</th><th>Date</th><th>By</th><th>Action</th></tr>
                   </thead>
                   <tbody>
                     {savedLetters.map(letter => (
@@ -746,6 +789,7 @@ const AppointmentGenerator = () => {
                         <td>{letter.employee_id || '-'}</td>
                         <td>{letter.letter_type === 'confirmation' ? 'Confirmation' : 'Probationary'}</td>
                         <td>{letter.updated_at ? new Date(letter.updated_at).toLocaleDateString('bn-BD') : '-'}</td>
+                        <td>{letter.created_by_name || '-'}</td>
                         <td>
                           <button className="btn btn-sm btn-outline-primary me-1 py-0" onClick={(e) => { e.stopPropagation(); handleLoadLetter(letter.id); }}><i className="fas fa-edit"></i></button>
                           <button className="btn btn-sm btn-outline-danger py-0" onClick={(e) => { e.stopPropagation(); handleDeleteLetter(letter.id); }}><i className="fas fa-trash"></i></button>

@@ -1,9 +1,40 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import moment from 'moment';
+import 'moment/locale/bn';
 import BrandLogo from '../components/BrandLogo';
+import { getEmployees } from '../services/employeeService';
+import { savePip, getMyPips, getPipById, updatePip, deletePip, getNextPipNumbers } from '../services/pipService';
+import { confirmAction } from '../utils/confirm';
+import { notify } from '../utils/notify';
+
+const isSuperAdminRole = (role) => {
+  const r = String(role || '').trim().toLowerCase();
+  return r === 'super admin' || r === 'superadmin';
+};
 
 const PerformanceImprovementPlanGenerator = () => {
-  const [formData, setFormData] = useState({
+  const user = useMemo(() => {
+    try {
+      return JSON.parse(localStorage.getItem('user') || '{}');
+    } catch {
+      return {};
+    }
+  }, []);
+
+  const isSuperAdmin = isSuperAdminRole(user?.role);
+  const hasPermission = (perm) => {
+    if (isSuperAdmin) return true;
+    return Boolean(
+      user?.all_access ||
+      user?.permissions?.all_access ||
+      user?.permissions?.[perm] ||
+      user?.[perm]
+    );
+  };
+  const canAccess = hasPermission('appointment_letters.generate') || hasPermission('p_appointment_letter');
+
+  const defaultForm = () => ({
+    refNo: 'SNKHL/HR/PIP/' + moment().year() + '/01',
     companyName: '',
     department: '',
     employeeName: '',
@@ -40,6 +71,45 @@ const PerformanceImprovementPlanGenerator = () => {
     approvalDate: '',
   });
 
+  const [formData, setFormData] = useState(defaultForm);
+
+  const [employees, setEmployees] = useState([]);
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
+  const [savedPips, setSavedPips] = useState([]);
+  const [editingId, setEditingId] = useState(null);
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [saveMsg, setSaveMsg] = useState('');
+
+  useEffect(() => {
+    const loadEmployees = async () => {
+      try {
+        const data = await getEmployees();
+        setEmployees(Array.isArray(data) ? data : []);
+      } catch {
+        // silent fallback
+      }
+    };
+    loadEmployees();
+  }, []);
+
+  // Auto serial: running ref number for the current year (server count).
+  const applyNextNumbers = async () => {
+    try {
+      const n = await getNextPipNumbers();
+      if (n?.refNo) {
+        setFormData((prev) => ({ ...prev, refNo: n.refNo }));
+      }
+    } catch {
+      // keep manual defaults
+    }
+  };
+
+  useEffect(() => {
+    if (!canAccess) return;
+    applyNextNumbers();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleChange = (e) => {
     const { name, type, value, checked } = e.target;
     setFormData((prev) => ({
@@ -48,47 +118,118 @@ const PerformanceImprovementPlanGenerator = () => {
     }));
   };
 
+  // Native date inputs work with ISO values; formData keeps DD/MM/YYYY shape
+  // so the PIP preview and server payload stay unchanged.
+  const toISODate = (d) => {
+    const m = moment(d, 'DD/MM/YYYY', true);
+    return m.isValid() ? m.format('YYYY-MM-DD') : '';
+  };
+  const fromISODate = (iso) => (iso ? moment(iso).format('DD/MM/YYYY') : '');
+  const handleDateChange = (e) => {
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: fromISODate(value) }));
+  };
+
   const handleReset = () => {
-    setFormData({
-      companyName: '',
-      department: '',
-      employeeName: '',
-      supervisor: '',
-      employeeId: '',
-      pipStartDate: '',
-      designation: '',
-      pipEndDate: '',
-      reasonLateArrival: false,
-      reasonMissedDeadline: false,
-      reasonQualityIssue: false,
-      reasonPolicyViolation: false,
-      reasonInstructionFailure: false,
-      reasonOther: '',
-      review1Date: '',
-      review1Comment: '',
-      review2Date: '',
-      review2Comment: '',
-      finalReviewDate: '',
-      finalReviewComment: '',
-      employeeComment: '',
-      employeeSignatureName: '',
-      employeeSignature: '',
-      employeeSignatureDate: '',
-      supervisorSignatureName: '',
-      supervisorSignature: '',
-      supervisorSignatureDate: '',
-      hrSignatureName: '',
-      hrSignature: '',
-      hrSignatureDate: '',
-      finalDecision: '',
-      finalDecisionComment: '',
-      approverName: '',
-      approvalDate: '',
-    });
+    setFormData(defaultForm());
+    setEditingId(null);
+    setSelectedEmployeeId('');
+    applyNextNumbers();
+  };
+
+  const handleEmployeeSelect = (employeeId) => {
+    setSelectedEmployeeId(employeeId);
+    if (!employeeId) return;
+    const found = employees.find((emp) => emp.employee_id === employeeId);
+    if (found) {
+      setFormData((prev) => ({
+        ...prev,
+        employeeName: found.full_name || '',
+        employeeId: found.employee_id || '',
+        designation: found.designation || '',
+      }));
+    }
+  };
+
+  const handleSaveToServer = async () => {
+    if (!formData.employeeName?.trim()) {
+      notify.error('Employee name is required');
+      return;
+    }
+    try {
+      const payload = {
+        employee_name: formData.employeeName,
+        employee_id: formData.employeeId,
+        ref_no: formData.refNo,
+        form_data: formData,
+      };
+      if (editingId) {
+        await updatePip(editingId, payload);
+        setSaveMsg('Update successful!');
+        notify.success('Update successful');
+      } else {
+        const saved = await savePip(payload);
+        if (saved?.id) setEditingId(saved.id);
+        setSaveMsg('Saved successfully!');
+        notify.success('Saved successfully');
+      }
+      setTimeout(() => setSaveMsg(''), 3000);
+    } catch (err) {
+      setSaveMsg('Save failed!');
+      notify.error(err?.response?.data?.message || err?.response?.data?.error || 'Save failed');
+      setTimeout(() => setSaveMsg(''), 3000);
+    }
+  };
+
+  const loadMyPips = async () => {
+    try {
+      const data = await getMyPips();
+      setSavedPips(data);
+      setShowEditModal(true);
+    } catch (err) {
+      notify.error(err?.response?.data?.message || err?.message || 'Failed to load PIPs');
+    }
+  };
+
+  const handleLoadPip = async (id) => {
+    try {
+      const pip = await getPipById(id);
+      if (pip?.form_data) {
+        const def = defaultForm();
+        setFormData({ ...def, ...pip.form_data });
+        setSelectedEmployeeId(pip.form_data.employeeId || '');
+        setEditingId(pip.id);
+        setShowEditModal(false);
+        setSaveMsg('PIP loaded — edit mode');
+        notify.success('PIP loaded');
+        setTimeout(() => setSaveMsg(''), 3000);
+      }
+    } catch (err) {
+      notify.error(err?.response?.data?.message || err?.message || 'Failed to load PIP');
+    }
+  };
+
+  const handleDeletePip = async (id) => {
+    if (!(await confirmAction({ title: 'Delete this PIP?', danger: true }))) return;
+    try {
+      await deletePip(id);
+      setSavedPips(prev => prev.filter(c => c.id !== id));
+      if (editingId === id) setEditingId(null);
+      notify.success('Deleted successfully');
+    } catch (err) {
+      notify.error(err?.response?.data?.message || err?.message || 'Delete failed');
+    }
+  };
+
+  const handleNewPip = () => {
+    setEditingId(null);
+    setSelectedEmployeeId('');
+    setFormData(defaultForm());
+    applyNextNumbers();
   };
 
   const formatBanglaDate = (value) => {
-    if (!value) return 'DD / MM / YYYY';
+    if (!value) return '________________';
     const parsed = moment(value, ['DD/MM/YYYY', 'YYYY-MM-DD'], true);
     if (!parsed.isValid()) return value;
     return parsed.locale('bn').format('D MMMM, YYYY [ইং]');
@@ -104,6 +245,14 @@ const PerformanceImprovementPlanGenerator = () => {
     if (formData.reasonOther) reasons.push(formData.reasonOther);
     return reasons.length ? reasons : ['—'];
   };
+
+  if (!canAccess) {
+    return (
+      <div className="container-fluid p-3">
+        <div className="alert alert-danger mb-0">No permission to generate Performance Improvement Plan. (Permission: appointment_letters.generate)</div>
+      </div>
+    );
+  }
 
   return (
     <div className="appointment-generator-wrapper d-flex" style={{ minHeight: 'calc(100vh - 70px)', background: '#f4f6f9' }}>
@@ -156,6 +305,7 @@ const PerformanceImprovementPlanGenerator = () => {
           font-size: 12px;
           margin-bottom: 8px;
         }
+        .admin-sidebar-form input[type="date"] { color-scheme: dark; }
         .admin-sidebar-form input:focus, .admin-sidebar-form textarea:focus, .admin-sidebar-form select:focus {
           border-color: #3498db;
           outline: none;
@@ -176,6 +326,7 @@ const PerformanceImprovementPlanGenerator = () => {
           flex: 1;
           padding: 24px;
           overflow: auto;
+          background: #e2e8f0;
         }
         .letter-page {
           width: 210mm; min-height: 297mm; margin: 0 auto;
@@ -278,12 +429,23 @@ const PerformanceImprovementPlanGenerator = () => {
           line-height: 1.7;
           color: #334155;
         }
+        @media (max-width: 991.98px) {
+          .appointment-generator-wrapper { flex-direction: column !important; }
+          .admin-sidebar-form { width: 100% !important; min-width: 0 !important; max-height: none !important; border-right: none !important; border-bottom: 3px solid #dc2626; }
+          .preview-pane { padding: 12px !important; overflow-x: auto; }
+          .letter-page { width: 100% !important; max-width: 210mm; }
+        }
         @media print {
-          body { background: white !important; padding: 0 !important; }
-          .admin-sidebar-form, .no-print { display: none !important; }
-          .preview-pane { padding: 0 !important; background: transparent !important; }
-          .letter-page { box-shadow: none !important; border: none !important; width: 100% !important; margin: 0 !important; padding: 10mm 14mm !important; }
-          @page { size: A4 portrait; margin: 8mm; }
+          html, body { background: #fff !important; margin: 0 !important; padding: 0 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; color-adjust: exact !important; }
+          .admin-sidebar-form, .no-print, nav, header, button, .app-sidebar, .sidebar, .sidebar-toggle, .btn-hamburger, .hamburger, .navbar, [class*="sidebar"], [class*="toggle"], [class*="navbar"] { display: none !important; visibility: hidden !important; }
+          .admin-wrapper { display: block !important; min-height: auto !important; width: 100% !important; }
+          .main-content, #main-content, .main-content.admin-dashboard-page { margin-left: 0 !important; width: 100% !important; max-width: 100% !important; min-height: auto !important; padding: 0 !important; }
+          .appointment-generator-wrapper { display: block !important; min-height: auto !important; height: auto !important; background: #fff !important; }
+          .preview-pane { padding: 0 !important; margin: 0 !important; background: #fff !important; overflow: visible !important; max-height: none !important; height: auto !important; }
+          .letter-page { box-shadow: none !important; border: none !important; width: 100% !important; max-width: 100% !important; margin: 0 !important; padding: 0 !important; min-height: auto !important; height: auto !important; display: flex !important; flex-direction: column !important; page-break-after: avoid !important; overflow: hidden !important; }
+          .table-main, .table-main tr, .table-main thead, .table-main tbody, .review-table, .review-table tr, .review-table thead, .review-table tbody, .signature-grid, .signature-box { break-inside: avoid !important; page-break-inside: avoid !important; }
+          .signature-grid { grid-template-columns: 1fr !important; gap: 12px !important; }
+          @page { size: A4 portrait; margin: 12mm 12mm; }
           * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         }
       `}</style>
@@ -297,85 +459,160 @@ const PerformanceImprovementPlanGenerator = () => {
         <button className="btn w-100 fw-bold mb-2 shadow-sm" style={{ background: '#dc2626', color: '#fff' }} onClick={() => window.print()}>
           <i className="fas fa-print me-2"></i>Print / Save as PDF
         </button>
+        <div className="mb-2" style={{ fontSize: '11px', color: '#8ab0d8' }}>
+          Tip: প্রিন্ট ডায়ালগে Headers and footers অফ করুন।
+        </div>
+        <div className="d-flex gap-2 mb-2">
+          <button className="btn btn-primary fw-bold shadow-sm flex-fill" onClick={handleSaveToServer}>
+            <i className="fas fa-save me-1"></i>{editingId ? 'Update' : 'Save'}
+          </button>
+          <button className="btn btn-warning fw-bold shadow-sm flex-fill" onClick={loadMyPips}>
+            <i className="fas fa-edit me-1"></i>Edit
+          </button>
+        </div>
+        {editingId && (
+          <button className="btn btn-outline-light w-100 mb-2 shadow-sm" onClick={handleNewPip} style={{ fontSize: '12px' }}>
+            <i className="fas fa-plus me-1"></i>New PIP
+          </button>
+        )}
+        {saveMsg && <div className="alert alert-info py-1 px-2 mb-2" style={{ fontSize: '12px' }}>{saveMsg}</div>}
         <button className="btn btn-outline-light w-100 fw-bold mb-3 shadow-sm" onClick={handleReset} style={{ fontSize: '12px' }}>
           <i className="fas fa-undo me-2"></i>Reset
         </button>
         <div className="sec">
           <div className="sec-title">PIP Generator</div>
           <div className="sec-body">
-            <label>Company Name</label>
-            <input name="companyName" value={formData.companyName} onChange={handleChange} />
+            <label htmlFor="pip-employee-select">Select Employee (auto-fill)</label>
+            <select id="pip-employee-select" value={selectedEmployeeId} onChange={(e) => handleEmployeeSelect(e.target.value)}>
+              <option value="">-- Select employee --</option>
+              {employees.map(emp => (
+                <option key={emp.id} value={emp.employee_id}>
+                  {emp.full_name} ({emp.employee_id}){emp.designation ? ` — ${emp.designation}` : ''}
+                </option>
+              ))}
+            </select>
+            <label htmlFor="pip-refNo">Reference No</label>
+            <input id="pip-refNo" name="refNo" value={formData.refNo} onChange={handleChange} />
 
-            <label>Department</label>
-            <input name="department" value={formData.department} onChange={handleChange} />
+            <label htmlFor="pip-companyName">Company Name</label>
+            <input id="pip-companyName" name="companyName" value={formData.companyName} onChange={handleChange} />
 
-            <label>Employee Name</label>
-            <input name="employeeName" value={formData.employeeName} onChange={handleChange} />
+            <label htmlFor="pip-department">Department</label>
+            <input id="pip-department" name="department" value={formData.department} onChange={handleChange} />
 
-            <label>Supervisor</label>
-            <input name="supervisor" value={formData.supervisor} onChange={handleChange} />
+            <label htmlFor="pip-employeeName">Employee Name</label>
+            <input id="pip-employeeName" name="employeeName" value={formData.employeeName} onChange={handleChange} />
 
-            <label>Employee ID</label>
-            <input name="employeeId" value={formData.employeeId} onChange={handleChange} />
+            <label htmlFor="pip-supervisor">Supervisor</label>
+            <input id="pip-supervisor" name="supervisor" value={formData.supervisor} onChange={handleChange} />
 
-            <label>PIP Start Date</label>
-            <input name="pipStartDate" value={formData.pipStartDate} onChange={handleChange} placeholder="DD/MM/YYYY" />
+            <label htmlFor="pip-employeeId">Employee ID</label>
+            <input id="pip-employeeId" name="employeeId" value={formData.employeeId} onChange={handleChange} />
 
-            <label>Designation</label>
-            <input name="designation" value={formData.designation} onChange={handleChange} />
+            <label htmlFor="pip-startDate">PIP Start Date</label>
+            <input id="pip-startDate" type="date" name="pipStartDate" value={toISODate(formData.pipStartDate)} onChange={handleDateChange} />
 
-            <label>PIP End Date</label>
-            <input name="pipEndDate" value={formData.pipEndDate} onChange={handleChange} placeholder="DD/MM/YYYY" />
+            <label htmlFor="pip-designation">Designation</label>
+            <input id="pip-designation" name="designation" value={formData.designation} onChange={handleChange} />
+
+            <label htmlFor="pip-endDate">PIP End Date</label>
+            <input id="pip-endDate" type="date" name="pipEndDate" value={toISODate(formData.pipEndDate)} onChange={handleDateChange} />
 
             <label>Reasons for PIP</label>
-            <div className="checkbox-row"><input type="checkbox" name="reasonLateArrival" checked={formData.reasonLateArrival} onChange={handleChange} /> নিয়মিত দেরিতে অফিসে উপস্থিত হওয়া</div>
-            <div className="checkbox-row"><input type="checkbox" name="reasonMissedDeadline" checked={formData.reasonMissedDeadline} onChange={handleChange} /> নির্ধারিত সময়ে কাজ সম্পন্ন না করা</div>
-            <div className="checkbox-row"><input type="checkbox" name="reasonQualityIssue" checked={formData.reasonQualityIssue} onChange={handleChange} /> কাজের মান প্রতিষ্ঠানের প্রত্যাশা অনুযায়ী না হওয়া</div>
-            <div className="checkbox-row"><input type="checkbox" name="reasonPolicyViolation" checked={formData.reasonPolicyViolation} onChange={handleChange} /> অফিসের নীতিমালা ও নির্দেশনা যথাযথভাবে অনুসরণ না করা</div>
-            <div className="checkbox-row"><input type="checkbox" name="reasonInstructionFailure" checked={formData.reasonInstructionFailure} onChange={handleChange} /> ঊর্ধ্বতন কর্মকর্তার নির্দেশনা যথাযথভাবে পালন না করা</div>
-            <input name="reasonOther" value={formData.reasonOther} onChange={handleChange} placeholder="Other" />
+            <label className="checkbox-row" htmlFor="pip-reasonLateArrival"><input id="pip-reasonLateArrival" type="checkbox" name="reasonLateArrival" checked={formData.reasonLateArrival} onChange={handleChange} /> নিয়মিত দেরিতে অফিসে উপস্থিত হওয়া</label>
+            <label className="checkbox-row" htmlFor="pip-reasonMissedDeadline"><input id="pip-reasonMissedDeadline" type="checkbox" name="reasonMissedDeadline" checked={formData.reasonMissedDeadline} onChange={handleChange} /> নির্ধারিত সময়ে কাজ সম্পন্ন না করা</label>
+            <label className="checkbox-row" htmlFor="pip-reasonQualityIssue"><input id="pip-reasonQualityIssue" type="checkbox" name="reasonQualityIssue" checked={formData.reasonQualityIssue} onChange={handleChange} /> কাজের মান প্রতিষ্ঠানের প্রত্যাশা অনুযায়ী না হওয়া</label>
+            <label className="checkbox-row" htmlFor="pip-reasonPolicyViolation"><input id="pip-reasonPolicyViolation" type="checkbox" name="reasonPolicyViolation" checked={formData.reasonPolicyViolation} onChange={handleChange} /> অফিসের নীতিমালা ও নির্দেশনা যথাযথভাবে অনুসরণ না করা</label>
+            <label className="checkbox-row" htmlFor="pip-reasonInstructionFailure"><input id="pip-reasonInstructionFailure" type="checkbox" name="reasonInstructionFailure" checked={formData.reasonInstructionFailure} onChange={handleChange} /> ঊর্ধ্বতন কর্মকর্তার নির্দেশনা যথাযথভাবে পালন না করা</label>
+            <input id="pip-reasonOther" name="reasonOther" value={formData.reasonOther} onChange={handleChange} placeholder="Other" />
 
-            <label>Review 1 Date</label>
-            <input name="review1Date" value={formData.review1Date} onChange={handleChange} />
-            <label>Review 1 Comment</label>
-            <textarea name="review1Comment" value={formData.review1Comment} onChange={handleChange} rows={2} />
+            <label htmlFor="pip-review1Date">Review 1 Date</label>
+            <input id="pip-review1Date" type="date" name="review1Date" value={toISODate(formData.review1Date)} onChange={handleDateChange} />
+            <label htmlFor="pip-review1Comment">Review 1 Comment</label>
+            <textarea id="pip-review1Comment" name="review1Comment" value={formData.review1Comment} onChange={handleChange} rows={2} />
 
-            <label>Review 2 Date</label>
-            <input name="review2Date" value={formData.review2Date} onChange={handleChange} />
-            <label>Review 2 Comment</label>
-            <textarea name="review2Comment" value={formData.review2Comment} onChange={handleChange} rows={2} />
+            <label htmlFor="pip-review2Date">Review 2 Date</label>
+            <input id="pip-review2Date" type="date" name="review2Date" value={toISODate(formData.review2Date)} onChange={handleDateChange} />
+            <label htmlFor="pip-review2Comment">Review 2 Comment</label>
+            <textarea id="pip-review2Comment" name="review2Comment" value={formData.review2Comment} onChange={handleChange} rows={2} />
 
-            <label>Final Review Date</label>
-            <input name="finalReviewDate" value={formData.finalReviewDate} onChange={handleChange} />
-            <label>Final Review Comment</label>
-            <textarea name="finalReviewComment" value={formData.finalReviewComment} onChange={handleChange} rows={2} />
+            <label htmlFor="pip-finalReviewDate">Final Review Date</label>
+            <input id="pip-finalReviewDate" type="date" name="finalReviewDate" value={toISODate(formData.finalReviewDate)} onChange={handleDateChange} />
+            <label htmlFor="pip-finalReviewComment">Final Review Comment</label>
+            <textarea id="pip-finalReviewComment" name="finalReviewComment" value={formData.finalReviewComment} onChange={handleChange} rows={2} />
 
-            <label>Employee Comment</label>
-            <textarea name="employeeComment" value={formData.employeeComment} onChange={handleChange} rows={3} />
+            <label htmlFor="pip-employeeComment">Employee Comment</label>
+            <textarea id="pip-employeeComment" name="employeeComment" value={formData.employeeComment} onChange={handleChange} rows={3} />
 
-            <label>Employee Signature Name</label>
-            <input name="employeeSignatureName" value={formData.employeeSignatureName} onChange={handleChange} />
+            <label htmlFor="pip-employeeSignatureName">Employee Signature Name</label>
+            <input id="pip-employeeSignatureName" name="employeeSignatureName" value={formData.employeeSignatureName} onChange={handleChange} />
 
-            <label>Supervisor Signature Name</label>
-            <input name="supervisorSignatureName" value={formData.supervisorSignatureName} onChange={handleChange} />
+            <label htmlFor="pip-employeeSignatureDate">Employee Signature Date</label>
+            <input id="pip-employeeSignatureDate" type="date" name="employeeSignatureDate" value={toISODate(formData.employeeSignatureDate)} onChange={handleDateChange} />
 
-            <label>HR Signature Name</label>
-            <input name="hrSignatureName" value={formData.hrSignatureName} onChange={handleChange} />
+            <label htmlFor="pip-supervisorSignatureName">Supervisor Signature Name</label>
+            <input id="pip-supervisorSignatureName" name="supervisorSignatureName" value={formData.supervisorSignatureName} onChange={handleChange} />
 
-            <label>Final Decision</label>
-            <input name="finalDecision" value={formData.finalDecision} onChange={handleChange} />
+            <label htmlFor="pip-supervisorSignatureDate">Supervisor Signature Date</label>
+            <input id="pip-supervisorSignatureDate" type="date" name="supervisorSignatureDate" value={toISODate(formData.supervisorSignatureDate)} onChange={handleDateChange} />
 
-            <label>Decision Comment</label>
-            <textarea name="finalDecisionComment" value={formData.finalDecisionComment} onChange={handleChange} rows={2} />
+            <label htmlFor="pip-hrSignatureName">HR Signature Name</label>
+            <input id="pip-hrSignatureName" name="hrSignatureName" value={formData.hrSignatureName} onChange={handleChange} />
 
-            <label>Approver Name</label>
-            <input name="approverName" value={formData.approverName} onChange={handleChange} />
+            <label htmlFor="pip-hrSignatureDate">HR Signature Date</label>
+            <input id="pip-hrSignatureDate" type="date" name="hrSignatureDate" value={toISODate(formData.hrSignatureDate)} onChange={handleDateChange} />
 
-            <label>HR Approval</label>
-            <input name="approvalDate" value={formData.approvalDate} onChange={handleChange} placeholder="DD/MM/YYYY" />
+            <label htmlFor="pip-finalDecision">Final Decision</label>
+            <input id="pip-finalDecision" name="finalDecision" value={formData.finalDecision} onChange={handleChange} />
+
+            <label htmlFor="pip-finalDecisionComment">Decision Comment</label>
+            <textarea id="pip-finalDecisionComment" name="finalDecisionComment" value={formData.finalDecisionComment} onChange={handleChange} rows={2} />
+
+            <label htmlFor="pip-approverName">Approver Name</label>
+            <input id="pip-approverName" name="approverName" value={formData.approverName} onChange={handleChange} />
+
+            <label htmlFor="pip-approvalDate">Approval Date</label>
+            <input id="pip-approvalDate" type="date" name="approvalDate" value={toISODate(formData.approvalDate)} onChange={handleDateChange} />
           </div>
         </div>
       </div>
+
+      {showEditModal && (
+        <div className="no-print" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.6)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div style={{ background: '#fff', borderRadius: '12px', width: '90%', maxWidth: '600px', maxHeight: '80vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+            <div className="d-flex justify-content-between align-items-center p-3" style={{ background: '#0d1f3c', color: '#fff' }}>
+              <h6 className="m-0 fw-bold"><i className="fas fa-edit me-2"></i>My Saved PIPs</h6>
+              <button className="btn btn-sm btn-outline-light" onClick={() => setShowEditModal(false)}><i className="fas fa-times"></i></button>
+            </div>
+            <div style={{ overflowY: 'auto', padding: '12px' }}>
+              {savedPips.length === 0 ? (
+                <p className="text-muted text-center py-4">No saved PIPs.</p>
+              ) : (
+                <table className="table table-hover table-sm mb-0" style={{ fontSize: '12px' }}>
+                  <thead>
+                    <tr><th>Name</th><th>Employee ID</th><th>Ref No</th><th>Date</th><th>By</th><th>Action</th></tr>
+                  </thead>
+                  <tbody>
+                    {savedPips.map(pip => (
+                      <tr key={pip.id} style={{ cursor: 'pointer' }} onClick={() => handleLoadPip(pip.id)}>
+                        <td>{pip.employee_name || '-'}</td>
+                        <td>{pip.employee_id || '-'}</td>
+                        <td>{pip.ref_no || '-'}</td>
+                        <td>{pip.updated_at ? new Date(pip.updated_at).toLocaleDateString('bn-BD') : '-'}</td>
+                        <td>{pip.created_by_name || '-'}</td>
+                        <td>
+                          <button className="btn btn-sm btn-outline-primary me-1 py-0" onClick={(e) => { e.stopPropagation(); handleLoadPip(pip.id); }}><i className="fas fa-edit"></i></button>
+                          <button className="btn btn-sm btn-outline-danger py-0" onClick={(e) => { e.stopPropagation(); handleDeletePip(pip.id); }}><i className="fas fa-trash"></i></button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="preview-pane">
         <div className="letter-page">
@@ -384,6 +621,7 @@ const PerformanceImprovementPlanGenerator = () => {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '2px solid #dc2626', paddingBottom: '14px', marginBottom: '16px' }}>
             <BrandLogo alt="Logo" style={{ height: '60px', width: 'auto', objectFit: 'contain' }} />
             <div style={{ textAlign: 'right', fontSize: '13px', color: '#475569', lineHeight: 1.8 }}>
+              <div><strong>সূত্র:</strong> {formData.refNo}</div>
               <div><strong>প্রতিষ্ঠান:</strong> {formData.companyName || 'স্পিড নেট খুলনা'}</div>
               <div><strong>বিভাগ:</strong> {formData.department || '—'}</div>
             </div>
@@ -414,17 +652,17 @@ const PerformanceImprovementPlanGenerator = () => {
             <thead>
               <tr>
                 <th style={{ width: '8%' }}>ক্রম</th>
-                <th style={{ width: '22%' }}>বিষয়</th>
+                <th style={{ width: '22%' }}>বিষয়</th>
                 <th style={{ width: '25%' }}>বর্তমান অবস্থা (সমস্যা)</th>
                 <th style={{ width: '25%' }}>প্রত্যাশিত অবস্থা (লক্ষ্যমাত্রা)</th>
-                <th style={{ width: '20%' }}>প্রয়োজনীয় সহায়তা/রিসোর্স</th>
+                <th style={{ width: '20%' }}>প্রয়োজনীয় সহায়তা/রিসোর্স</th>
               </tr>
             </thead>
             <tbody>
               <tr>
                 <td>১</td>
                 <td>সময়ানুবর্তিতা</td>
-                <td>নিয়মিত দেরি করা</td>
+                <td>নিয়মিত দেরি করা</td>
                 <td>৯:৩০ AM-এর মধ্যে উপস্থিতি নিশ্চিত করা</td>
                 <td>—</td>
               </tr>
@@ -439,7 +677,7 @@ const PerformanceImprovementPlanGenerator = () => {
                 <td>৩</td>
                 <td>ডেলিভারি</td>
                 <td>ডেডলাইন মিস করা</td>
-                <td>শতভাগ কাজ নির্ধারিত সময়ে জমা দেওয়া</td>
+                <td>শতভাগ কাজ নির্ধারিত সময়ে জমা দেওয়া</td>
                 <td>কাজের অগ্রাধিকার তালিকা</td>
               </tr>
               <tr>

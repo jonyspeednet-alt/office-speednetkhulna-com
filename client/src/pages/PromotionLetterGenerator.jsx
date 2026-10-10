@@ -1,6 +1,16 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import moment from 'moment';
+import 'moment/locale/bn';
 import BrandLogo from '../components/BrandLogo';
+import { getEmployees } from '../services/employeeService';
+import { savePromotionLetter, getMyPromotionLetters, getPromotionLetterById, updatePromotionLetter, deletePromotionLetter, getNextPromotionNumbers } from '../services/promotionLetterService';
+import { confirmAction } from '../utils/confirm';
+import { notify } from '../utils/notify';
+
+const isSuperAdminRole = (role) => {
+  const r = String(role || '').trim().toLowerCase();
+  return r === 'super admin' || r === 'superadmin';
+};
 
 const PromotionLetterGenerator = () => {
   const user = useMemo(() => {
@@ -10,9 +20,22 @@ const PromotionLetterGenerator = () => {
       return {};
     }
   }, []);
-  const [formData, setFormData] = useState({
-    refNo: 'SN/HR/PRO/2026/042',
-    issueDate: '27/07/2026',
+
+  const isSuperAdmin = isSuperAdminRole(user?.role);
+  const hasPermission = (perm) => {
+    if (isSuperAdmin) return true;
+    return Boolean(
+      user?.all_access ||
+      user?.permissions?.all_access ||
+      user?.permissions?.[perm] ||
+      user?.[perm]
+    );
+  };
+  const canAccess = hasPermission('appointment_letters.generate') || hasPermission('p_appointment_letter');
+
+  const defaultForm = () => ({
+    refNo: 'SN/HR/PRO/' + moment().year() + '/01',
+    issueDate: moment().format('DD/MM/YYYY'),
     employeeName: '',
     fatherHusbandName: '',
     nidNumber: '',
@@ -22,57 +45,175 @@ const PromotionLetterGenerator = () => {
     employeeId: '',
     reportingManager: '',
     workLocation: '',
-    effectiveDate: '01/08/2026',
-    previousBasic: '৮,০০০/-',
-    previousGross: '১২,০০০/-',
-    newBasic: '১০,০০০/-',
-    newGross: '১৫,০০০/-',
+    effectiveDate: moment().add(1, 'month').startOf('month').format('DD/MM/YYYY'),
+    previousBasic: '',
+    previousGross: '',
+    newBasic: '',
+    newGross: '',
     overtimePolicy: 'বাংলাদেশ শ্রম আইন অনুযায়ী (দ্বিগুণ)',
     pfPolicy: 'নবনির্ধারিত মূল বেতনের ৫% (পাঁচ শতাংশ)',
     festivalBonus: 'প্রতি বছর দুইটি প্রধান ঈদে নবনির্ধারিত মূল বেতনের ৫০%',
     signerName: '',
     signerDesignation: '',
     signerDate: moment().format('DD/MM/YYYY'),
-    agreementDate: '',
+    agreementDate: moment().format('DD/MM/YYYY'),
     fileNo: '',
     ehrId: '',
     hrApproval: '',
   });
+
+  const [formData, setFormData] = useState(defaultForm);
+
+  const [employees, setEmployees] = useState([]);
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
+  const [savedLetters, setSavedLetters] = useState([]);
+  const [editingId, setEditingId] = useState(null);
+  const [showEditModal, setShowEditModal] = useState(false);
+  const [saveMsg, setSaveMsg] = useState('');
+
+  useEffect(() => {
+    const loadEmployees = async () => {
+      try {
+        const data = await getEmployees();
+        setEmployees(Array.isArray(data) ? data : []);
+      } catch {
+        // silent fallback
+      }
+    };
+    loadEmployees();
+  }, []);
+
+  // Auto serial: running ref number for the current year (server count).
+  const applyNextNumbers = async () => {
+    try {
+      const n = await getNextPromotionNumbers();
+      if (n?.refNo) {
+        setFormData((prev) => ({ ...prev, refNo: n.refNo }));
+      }
+    } catch {
+      // keep manual defaults
+    }
+  };
+
+  useEffect(() => {
+    if (!canAccess) return;
+    applyNextNumbers();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
+  // Native date inputs work with ISO values; formData keeps DD/MM/YYYY shape
+  // so the letter preview and server payload stay unchanged.
+  const toISODate = (d) => {
+    const m = moment(d, 'DD/MM/YYYY', true);
+    return m.isValid() ? m.format('YYYY-MM-DD') : '';
+  };
+  const fromISODate = (iso) => (iso ? moment(iso).format('DD/MM/YYYY') : '');
+  const handleDateChange = (e) => {
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: fromISODate(value) }));
+  };
+
   const handleReset = () => {
-    setFormData({
-      refNo: 'SN/HR/PRO/2026/042',
-      issueDate: moment().format('DD/MM/YYYY'),
-      employeeName: '',
-      fatherHusbandName: '',
-      nidNumber: '',
-      designation: '',
-      newDesignation: '',
-      department: '',
-      employeeId: '',
-      reportingManager: '',
-      workLocation: '',
-      effectiveDate: '01/08/2026',
-      previousBasic: '৮,০০০/-',
-      previousGross: '১২,০০০/-',
-      newBasic: '১০,০০০/-',
-      newGross: '১৫,০০০/-',
-      overtimePolicy: 'বাংলাদেশ শ্রম আইন অনুযায়ী (দ্বিগুণ)',
-      pfPolicy: 'নবনির্ধারিত মূল বেতনের ৫% (পাঁচ শতাংশ)',
-      festivalBonus: 'প্রতি বছর দুইটি প্রধান ঈদে নবনির্ধারিত মূল বেতনের ৫০%',
-      signerName: '',
-      signerDesignation: '',
-      signerDate: moment().format('DD/MM/YYYY'),
-      agreementDate: '',
-      fileNo: '',
-      ehrId: '',
-      hrApproval: '',
-    });
+    setFormData(defaultForm());
+    setEditingId(null);
+    setSelectedEmployeeId('');
+    applyNextNumbers();
+  };
+
+  const handleEmployeeSelect = (employeeId) => {
+    setSelectedEmployeeId(employeeId);
+    if (!employeeId) return;
+    const found = employees.find((emp) => emp.employee_id === employeeId);
+    if (found) {
+      setFormData((prev) => ({
+        ...prev,
+        employeeName: found.full_name || '',
+        employeeId: found.employee_id || '',
+        designation: found.designation || '',
+      }));
+    }
+  };
+
+  const handleSaveToServer = async () => {
+    if (!formData.employeeName?.trim()) {
+      notify.error('Employee name is required');
+      return;
+    }
+    try {
+      const payload = {
+        employee_name: formData.employeeName,
+        employee_id: formData.employeeId,
+        ref_no: formData.refNo,
+        form_data: formData,
+      };
+      if (editingId) {
+        await updatePromotionLetter(editingId, payload);
+        setSaveMsg('Update successful!');
+        notify.success('Update successful');
+      } else {
+        const saved = await savePromotionLetter(payload);
+        if (saved?.id) setEditingId(saved.id);
+        setSaveMsg('Saved successfully!');
+        notify.success('Saved successfully');
+      }
+      setTimeout(() => setSaveMsg(''), 3000);
+    } catch (err) {
+      setSaveMsg('Save failed!');
+      notify.error(err?.response?.data?.message || err?.response?.data?.error || 'Save failed');
+      setTimeout(() => setSaveMsg(''), 3000);
+    }
+  };
+
+  const loadMyLetters = async () => {
+    try {
+      const data = await getMyPromotionLetters();
+      setSavedLetters(data);
+      setShowEditModal(true);
+    } catch (err) {
+      notify.error(err?.response?.data?.message || err?.message || 'Failed to load letters');
+    }
+  };
+
+  const handleLoadLetter = async (id) => {
+    try {
+      const letter = await getPromotionLetterById(id);
+      if (letter?.form_data) {
+        const def = defaultForm();
+        setFormData({ ...def, ...letter.form_data });
+        setSelectedEmployeeId(letter.form_data.employeeId || '');
+        setEditingId(letter.id);
+        setShowEditModal(false);
+        setSaveMsg('Letter loaded — edit mode');
+        notify.success('Letter loaded');
+        setTimeout(() => setSaveMsg(''), 3000);
+      }
+    } catch (err) {
+      notify.error(err?.response?.data?.message || err?.message || 'Failed to load letter');
+    }
+  };
+
+  const handleDeleteLetter = async (id) => {
+    if (!(await confirmAction({ title: 'Delete this letter?', danger: true }))) return;
+    try {
+      await deletePromotionLetter(id);
+      setSavedLetters(prev => prev.filter(c => c.id !== id));
+      if (editingId === id) setEditingId(null);
+      notify.success('Deleted successfully');
+    } catch (err) {
+      notify.error(err?.response?.data?.message || err?.message || 'Delete failed');
+    }
+  };
+
+  const handleNewLetter = () => {
+    setEditingId(null);
+    setSelectedEmployeeId('');
+    setFormData(defaultForm());
+    applyNextNumbers();
   };
 
   const formatBanglaDate = (value) => {
@@ -81,6 +222,14 @@ const PromotionLetterGenerator = () => {
     if (!parsed.isValid()) return String(value);
     return parsed.locale('bn').format('D MMMM, YYYY [ইং]');
   };
+
+  if (!canAccess) {
+    return (
+      <div className="container-fluid p-3">
+        <div className="alert alert-danger mb-0">No permission to generate Promotion Letter. (Permission: appointment_letters.generate)</div>
+      </div>
+    );
+  }
 
   return (
     <div className="appointment-generator-wrapper d-flex" style={{ minHeight: 'calc(100vh - 70px)', background: '#f4f6f9' }}>
@@ -133,6 +282,7 @@ const PromotionLetterGenerator = () => {
           font-size: 12px;
           margin-bottom: 8px;
         }
+        .admin-sidebar-form input[type="date"] { color-scheme: dark; }
         .admin-sidebar-form input:focus, .admin-sidebar-form textarea:focus, .admin-sidebar-form select:focus {
           border-color: #3498db;
           outline: none;
@@ -253,12 +403,22 @@ const PromotionLetterGenerator = () => {
           line-height: 1.7;
           color: #334155;
         }
+        @media (max-width: 991.98px) {
+          .appointment-generator-wrapper { flex-direction: column !important; }
+          .admin-sidebar-form { width: 100% !important; min-width: 0 !important; max-height: none !important; border-right: none !important; border-bottom: 3px solid #f59e0b; }
+          .preview-pane { padding: 12px !important; overflow-x: auto; }
+          .letter-page { width: 100% !important; max-width: 210mm; }
+        }
         @media print {
-          body { background: white !important; padding: 0 !important; }
-          .admin-sidebar-form, .no-print { display: none !important; }
-          .preview-pane { padding: 0 !important; background: transparent !important; }
-          .letter-page { box-shadow: none !important; border: none !important; width: 100% !important; margin: 0 !important; padding: 10mm 14mm !important; }
-          @page { size: A4 portrait; margin: 8mm; }
+          html, body { background: #fff !important; margin: 0 !important; padding: 0 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; color-adjust: exact !important; }
+          .admin-sidebar-form, .no-print, nav, header, button, .app-sidebar, .sidebar, .sidebar-toggle, .btn-hamburger, .hamburger, .navbar, [class*="sidebar"], [class*="toggle"], [class*="navbar"] { display: none !important; visibility: hidden !important; }
+          .admin-wrapper { display: block !important; min-height: auto !important; width: 100% !important; }
+          .main-content, #main-content, .main-content.admin-dashboard-page { margin-left: 0 !important; width: 100% !important; max-width: 100% !important; min-height: auto !important; padding: 0 !important; }
+          .appointment-generator-wrapper { display: block !important; min-height: auto !important; height: auto !important; background: #fff !important; }
+          .preview-pane { padding: 0 !important; margin: 0 !important; background: #fff !important; overflow: visible !important; max-height: none !important; height: auto !important; }
+          .letter-page { box-shadow: none !important; border: none !important; width: 100% !important; max-width: 100% !important; margin: 0 !important; padding: 0 !important; min-height: auto !important; height: auto !important; display: flex !important; flex-direction: column !important; page-break-after: avoid !important; overflow: hidden !important; }
+          .salary-table, .salary-table tr, .salary-table thead, .salary-table tbody, .signature-row { break-inside: avoid !important; page-break-inside: avoid !important; }
+          @page { size: A4 portrait; margin: 12mm 12mm; }
           * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
         }
       `}</style>
@@ -272,83 +432,146 @@ const PromotionLetterGenerator = () => {
         <button className="btn w-100 fw-bold mb-2 shadow-sm" style={{ background: '#f59e0b', color: '#1c1917' }} onClick={() => window.print()}>
           <i className="fas fa-print me-2"></i>Print / Save as PDF
         </button>
+        <div className="mb-2" style={{ fontSize: '11px', color: '#8ab0d8' }}>
+          Tip: প্রিন্ট ডায়ালগে Headers and footers অফ করুন।
+        </div>
+        <div className="d-flex gap-2 mb-2">
+          <button className="btn btn-primary fw-bold shadow-sm flex-fill" onClick={handleSaveToServer}>
+            <i className="fas fa-save me-1"></i>{editingId ? 'Update' : 'Save'}
+          </button>
+          <button className="btn btn-warning fw-bold shadow-sm flex-fill" onClick={loadMyLetters}>
+            <i className="fas fa-edit me-1"></i>Edit
+          </button>
+        </div>
+        {editingId && (
+          <button className="btn btn-outline-light w-100 mb-2 shadow-sm" onClick={handleNewLetter} style={{ fontSize: '12px' }}>
+            <i className="fas fa-plus me-1"></i>New Letter
+          </button>
+        )}
+        {saveMsg && <div className="alert alert-info py-1 px-2 mb-2" style={{ fontSize: '12px' }}>{saveMsg}</div>}
         <button className="btn btn-outline-light w-100 fw-bold mb-3 shadow-sm" onClick={handleReset} style={{ fontSize: '12px' }}>
           <i className="fas fa-undo me-2"></i>Reset
         </button>
         <div className="sec">
           <div className="sec-title">Promotion Letter</div>
           <div className="sec-body">
-            <label>Reference No</label>
-            <input name="refNo" value={formData.refNo} onChange={handleChange} />
+            <label htmlFor="pro-employee-select">Select Employee (auto-fill)</label>
+            <select id="pro-employee-select" value={selectedEmployeeId} onChange={(e) => handleEmployeeSelect(e.target.value)}>
+              <option value="">-- Select employee --</option>
+              {employees.map(emp => (
+                <option key={emp.id} value={emp.employee_id}>
+                  {emp.full_name} ({emp.employee_id}){emp.designation ? ` — ${emp.designation}` : ''}
+                </option>
+              ))}
+            </select>
+            <label htmlFor="pro-refNo">Reference No</label>
+            <input id="pro-refNo" name="refNo" value={formData.refNo} onChange={handleChange} />
 
-            <label>Issue Date</label>
-            <input name="issueDate" value={formData.issueDate} onChange={handleChange} />
+            <label htmlFor="pro-issueDate">Issue Date</label>
+            <input id="pro-issueDate" type="date" name="issueDate" value={toISODate(formData.issueDate)} onChange={handleDateChange} />
 
-            <label>Employee Name</label>
-            <input name="employeeName" value={formData.employeeName} onChange={handleChange} />
+            <label htmlFor="pro-employeeName">Employee Name</label>
+            <input id="pro-employeeName" name="employeeName" value={formData.employeeName} onChange={handleChange} />
 
-            <label>Father/Husband Name</label>
-            <input name="fatherHusbandName" value={formData.fatherHusbandName} onChange={handleChange} />
+            <label htmlFor="pro-fatherHusbandName">Father/Husband Name</label>
+            <input id="pro-fatherHusbandName" name="fatherHusbandName" value={formData.fatherHusbandName} onChange={handleChange} />
 
-            <label>NID Number</label>
-            <input name="nidNumber" value={formData.nidNumber} onChange={handleChange} />
+            <label htmlFor="pro-nidNumber">NID Number</label>
+            <input id="pro-nidNumber" name="nidNumber" value={formData.nidNumber} onChange={handleChange} />
 
-            <label>Current Designation</label>
-            <input name="designation" value={formData.designation} onChange={handleChange} />
+            <label htmlFor="pro-designation">Current Designation</label>
+            <input id="pro-designation" name="designation" value={formData.designation} onChange={handleChange} />
 
-            <label>New Designation</label>
-            <input name="newDesignation" value={formData.newDesignation} onChange={handleChange} />
+            <label htmlFor="pro-newDesignation">New Designation</label>
+            <input id="pro-newDesignation" name="newDesignation" value={formData.newDesignation} onChange={handleChange} />
 
-            <label>Department</label>
-            <input name="department" value={formData.department} onChange={handleChange} />
+            <label htmlFor="pro-department">Department</label>
+            <input id="pro-department" name="department" value={formData.department} onChange={handleChange} />
 
-            <label>Employee ID</label>
-            <input name="employeeId" value={formData.employeeId} onChange={handleChange} />
+            <label htmlFor="pro-employeeId">Employee ID</label>
+            <input id="pro-employeeId" name="employeeId" value={formData.employeeId} onChange={handleChange} />
 
-            <label>Reporting Manager</label>
-            <input name="reportingManager" value={formData.reportingManager} onChange={handleChange} />
+            <label htmlFor="pro-reportingManager">Reporting Manager</label>
+            <input id="pro-reportingManager" name="reportingManager" value={formData.reportingManager} onChange={handleChange} />
 
-            <label>Work Location</label>
-            <input name="workLocation" value={formData.workLocation} onChange={handleChange} />
+            <label htmlFor="pro-workLocation">Work Location</label>
+            <input id="pro-workLocation" name="workLocation" value={formData.workLocation} onChange={handleChange} />
 
-            <label>Effective Date</label>
-            <input name="effectiveDate" value={formData.effectiveDate} onChange={handleChange} />
+            <label htmlFor="pro-effectiveDate">Effective Date</label>
+            <input id="pro-effectiveDate" type="date" name="effectiveDate" value={toISODate(formData.effectiveDate)} onChange={handleDateChange} />
 
-            <label>Previous Basic Salary</label>
-            <input name="previousBasic" value={formData.previousBasic} onChange={handleChange} />
+            <label htmlFor="pro-previousBasic">Previous Basic Salary</label>
+            <input id="pro-previousBasic" name="previousBasic" value={formData.previousBasic} onChange={handleChange} placeholder="৮,০০০/-" />
 
-            <label>New Basic Salary</label>
-            <input name="newBasic" value={formData.newBasic} onChange={handleChange} />
+            <label htmlFor="pro-newBasic">New Basic Salary</label>
+            <input id="pro-newBasic" name="newBasic" value={formData.newBasic} onChange={handleChange} placeholder="১০,০০০/-" />
 
-            <label>Previous Gross Salary</label>
-            <input name="previousGross" value={formData.previousGross} onChange={handleChange} />
+            <label htmlFor="pro-previousGross">Previous Gross Salary</label>
+            <input id="pro-previousGross" name="previousGross" value={formData.previousGross} onChange={handleChange} placeholder="১২,০০০/-" />
 
-            <label>New Gross Salary</label>
-            <input name="newGross" value={formData.newGross} onChange={handleChange} />
+            <label htmlFor="pro-newGross">New Gross Salary</label>
+            <input id="pro-newGross" name="newGross" value={formData.newGross} onChange={handleChange} placeholder="১৫,০০০/-" />
 
-            <label>Authorized Name</label>
-            <input name="signerName" value={formData.signerName} onChange={handleChange} />
+            <label htmlFor="pro-signerName">Authorized Name</label>
+            <input id="pro-signerName" name="signerName" value={formData.signerName} onChange={handleChange} />
 
-            <label>Authorized Designation</label>
-            <input name="signerDesignation" value={formData.signerDesignation} onChange={handleChange} />
+            <label htmlFor="pro-signerDesignation">Authorized Designation</label>
+            <input id="pro-signerDesignation" name="signerDesignation" value={formData.signerDesignation} onChange={handleChange} />
 
-            <label>Authorized Date</label>
-            <input name="signerDate" value={formData.signerDate} onChange={handleChange} />
+            <label htmlFor="pro-signerDate">Authorized Date</label>
+            <input id="pro-signerDate" type="date" name="signerDate" value={toISODate(formData.signerDate)} onChange={handleDateChange} />
 
-            <label>Acceptance Date</label>
-            <input name="agreementDate" value={formData.agreementDate} onChange={handleChange} />
+            <label htmlFor="pro-agreementDate">Acceptance Date</label>
+            <input id="pro-agreementDate" type="date" name="agreementDate" value={toISODate(formData.agreementDate)} onChange={handleDateChange} />
 
-            <label>File No</label>
-            <input name="fileNo" value={formData.fileNo} onChange={handleChange} />
+            <label htmlFor="pro-fileNo">File No</label>
+            <input id="pro-fileNo" name="fileNo" value={formData.fileNo} onChange={handleChange} />
 
-            <label>EHR ID</label>
-            <input name="ehrId" value={formData.ehrId} onChange={handleChange} />
+            <label htmlFor="pro-ehrId">EHR ID</label>
+            <input id="pro-ehrId" name="ehrId" value={formData.ehrId} onChange={handleChange} />
 
-            <label>HR Approval</label>
-            <input name="hrApproval" value={formData.hrApproval} onChange={handleChange} />
+            <label htmlFor="pro-hrApproval">HR Approval</label>
+            <input id="pro-hrApproval" name="hrApproval" value={formData.hrApproval} onChange={handleChange} />
           </div>
         </div>
       </div>
+
+      {showEditModal && (
+        <div className="no-print" style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.6)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div style={{ background: '#fff', borderRadius: '12px', width: '90%', maxWidth: '600px', maxHeight: '80vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+            <div className="d-flex justify-content-between align-items-center p-3" style={{ background: '#0d1f3c', color: '#fff' }}>
+              <h6 className="m-0 fw-bold"><i className="fas fa-edit me-2"></i>My Saved Letters</h6>
+              <button className="btn btn-sm btn-outline-light" onClick={() => setShowEditModal(false)}><i className="fas fa-times"></i></button>
+            </div>
+            <div style={{ overflowY: 'auto', padding: '12px' }}>
+              {savedLetters.length === 0 ? (
+                <p className="text-muted text-center py-4">No saved letters.</p>
+              ) : (
+                <table className="table table-hover table-sm mb-0" style={{ fontSize: '12px' }}>
+                  <thead>
+                    <tr><th>Name</th><th>Employee ID</th><th>Ref No</th><th>Date</th><th>By</th><th>Action</th></tr>
+                  </thead>
+                  <tbody>
+                    {savedLetters.map(letter => (
+                      <tr key={letter.id} style={{ cursor: 'pointer' }} onClick={() => handleLoadLetter(letter.id)}>
+                        <td>{letter.employee_name || '-'}</td>
+                        <td>{letter.employee_id || '-'}</td>
+                        <td>{letter.ref_no || '-'}</td>
+                        <td>{letter.updated_at ? new Date(letter.updated_at).toLocaleDateString('bn-BD') : '-'}</td>
+                        <td>{letter.created_by_name || '-'}</td>
+                        <td>
+                          <button className="btn btn-sm btn-outline-primary me-1 py-0" onClick={(e) => { e.stopPropagation(); handleLoadLetter(letter.id); }}><i className="fas fa-edit"></i></button>
+                          <button className="btn btn-sm btn-outline-danger py-0" onClick={(e) => { e.stopPropagation(); handleDeleteLetter(letter.id); }}><i className="fas fa-trash"></i></button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="preview-pane">
         <div className="letter-page">
@@ -412,8 +635,8 @@ const PromotionLetterGenerator = () => {
               <tbody>
                 <tr>
                   <td>মূল বেতন (Basic Salary)</td>
-                  <td>{formData.previousBasic || '৮,০০০/-'}</td>
-                  <td>{formData.newBasic || '১০,০০০/-'}</td>
+                  <td>{formData.previousBasic || '—'}</td>
+                  <td>{formData.newBasic || '—'}</td>
                 </tr>
                 <tr>
                   <td>ওভারটাইম ভাতা (Overtime Rate)</td>
@@ -422,8 +645,8 @@ const PromotionLetterGenerator = () => {
                 </tr>
                 <tr>
                   <td><strong>মোট মাসিক বেতন (Gross Monthly Salary)</strong></td>
-                  <td><strong>{formData.previousGross || '১২,০০০/-'}</strong></td>
-                  <td><strong>{formData.newGross || '১৫,০০০/-'}</strong></td>
+                  <td><strong>{formData.previousGross || '—'}</strong></td>
+                  <td><strong>{formData.newGross || '—'}</strong></td>
                 </tr>
               </tbody>
             </table>
@@ -461,13 +684,13 @@ const PromotionLetterGenerator = () => {
                 <div className="sig-line"></div>
                 <div>নাম: {formData.employeeName || '[Employee Name]'}</div>
                 <div>পদবী: {formData.newDesignation || '[New Designation]'}</div>
-                <div>তারিখ: {formatBanglaDate(formData.issueDate)}</div>
+                <div>তারিখ: {formatBanglaDate(formData.agreementDate)}</div>
               </div>
             </div>
 
             <div className="bottom-note">
               <p style={{ margin: '0 0 8px' }}><strong>⚠</strong> এই পদোন্নতি পত্রটি বাংলাদেশ শ্রম আইন ২০০৬ (সংশোধনী ২০১৩, ২০১৮) এবং কোম্পানির এইচআর নীতি অনুযায়ী প্রস্তুতকৃত। উভয় পক্ষের স্বাক্ষর সাপেক্ষে এটি কার্যকর হবে।</p>
-              <p style={{ margin: '0 0 4px' }}><strong>✦ গ্রহণের তারিখ:</strong> {formData.agreementDate || '________________'}</p>
+              <p style={{ margin: '0 0 4px' }}><strong>✦ গ্রহণের তারিখ:</strong> {formData.agreementDate ? formatBanglaDate(formData.agreementDate) : '________________'}</p>
               <p style={{ margin: '0 0 4px' }}><strong>✦ ফাইল নং:</strong> {formData.fileNo || '________________'}</p>
               <p style={{ margin: '0 0 4px' }}><strong>✦ ইএইচআর আইডি:</strong> {formData.ehrId || '________________'}</p>
               <p style={{ margin: '0' }}><strong>✦ এইচআর অনুমোদন:</strong> {formData.hrApproval || '________________'}</p>

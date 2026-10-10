@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import moment from 'moment';
 import { useLocation } from 'react-router-dom';
 import { getEmployees } from '../services/employeeService';
-import { saveAppointmentLetter, getMyAppointmentLetters, getAppointmentLetterById, updateAppointmentLetter, deleteAppointmentLetter } from '../services/appointmentLetterService';
+import { saveNocLetter, getMyNocLetters, getNocLetterById, updateNocLetter, deleteNocLetter, getNextNocNumbers } from '../services/nocLetterService';
 import html2canvas from 'html2canvas';
 import { confirmAction } from '../utils/confirm';
 import { notify } from '../utils/notify';
@@ -10,14 +10,6 @@ import { notify } from '../utils/notify';
 const isSuperAdminRole = (role) => {
   const r = String(role || '').trim().toLowerCase();
   return r === 'super admin' || r === 'superadmin';
-};
-
-const bnDate = (v) => {
-  if (!v) return '';
-  const m = moment(v, 'DD/MM/YYYY', true);
-  if (!m.isValid()) return String(v);
-  const parts = m.toDate().toLocaleDateString('bn-BD', { day: 'numeric', month: 'long', year: 'numeric' }).split(' ');
-  return parts.length === 3 ? `${parts[0]} ${parts[1]}, ${parts[2]}` : parts.join(' ');
 };
 
 const NocGenerator = () => {
@@ -44,8 +36,8 @@ const NocGenerator = () => {
   };
   const canAccess = hasPermission('appointment_letters.generate') || hasPermission('p_appointment_letter');
 
-  const [formData, setFormData] = useState({
-    refno: initialData.refno || '042',
+  const defaultForm = () => ({
+    refno: '001',
     year: moment().year().toString(),
     date: moment().format('DD/MM/YYYY'),
     name: initialData.full_name || initialData.name || '',
@@ -65,8 +57,10 @@ const NocGenerator = () => {
     signerdate: moment().format('DD/MM/YYYY'),
   });
 
+  const [formData, setFormData] = useState(defaultForm);
+
   const [employees, setEmployees] = useState([]);
-  const [selectedEmployeeSearch, setSelectedEmployeeSearch] = useState('');
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
   const [savedLetters, setSavedLetters] = useState([]);
   const [editingId, setEditingId] = useState(null);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -76,12 +70,34 @@ const NocGenerator = () => {
     const loadEmployees = async () => {
       try {
         const data = await getEmployees();
-        setEmployees(data);
+        setEmployees(Array.isArray(data) ? data : []);
       } catch {
         // silent fallback
       }
     };
     loadEmployees();
+  }, []);
+
+  // Auto serial: running ref number for the current year (server count).
+  const applyNextNumbers = async () => {
+    try {
+      const n = await getNextNocNumbers();
+      if (n?.refNo || n?.year) {
+        setFormData((prev) => ({
+          ...prev,
+          refno: n.refNo || prev.refno,
+          year: n.year || prev.year,
+        }));
+      }
+    } catch {
+      // keep manual defaults
+    }
+  };
+
+  useEffect(() => {
+    if (!canAccess) return;
+    applyNextNumbers();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (!canAccess) {
@@ -97,29 +113,47 @@ const NocGenerator = () => {
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
+  // Native date inputs work with ISO values; formData keeps DD/MM/YYYY shape
+  // so the letter preview and server payload stay unchanged.
+  const toISODate = (d) => {
+    const m = moment(d, 'DD/MM/YYYY', true);
+    return m.isValid() ? m.format('YYYY-MM-DD') : '';
+  };
+  const fromISODate = (iso) => (iso ? moment(iso).format('DD/MM/YYYY') : '');
+  const handleDateChange = (e) => {
+    const { name, value } = e.target;
+    setFormData((prev) => ({ ...prev, [name]: fromISODate(value) }));
+  };
+
+  const handleEmployeeSelect = (employeeId) => {
+    setSelectedEmployeeId(employeeId);
+    if (!employeeId) return;
+    const found = employees.find((emp) => emp.employee_id === employeeId);
+    if (found) {
+      const strictJoining = found.joining_date
+        ? (() => {
+            const m = moment(found.joining_date, [moment.ISO_8601, 'DD/MM/YYYY', 'YYYY-MM-DD'], true);
+            return m.isValid() ? m.format('DD/MM/YYYY') : '';
+          })()
+        : '';
+      setFormData((prev) => ({
+        ...prev,
+        name: found.full_name || '',
+        empid: found.employee_id || '',
+        designation: found.designation || '',
+        fatherName: found.father_name || prev.fatherName,
+        joining: strictJoining || prev.joining,
+      }));
+    }
+  };
+
   const genderPrefix = formData.gender === 'পুরুষ' ? 'Mr.' : formData.gender === 'মহিলা' ? 'Ms.' : 'Mr./Ms.';
 
   const handleReset = () => {
-    setFormData({
-      refno: '042',
-      year: moment().year().toString(),
-      date: moment().format('DD/MM/YYYY'),
-      name: '',
-      gender: '',
-      empid: '',
-      fatherName: '',
-      designation: '',
-      joining: '',
-      accountNumber: '',
-      accountType: 'সঞ্চয়',
-      accountPurpose: 'প্রতিষ্ঠানে কর্মরত থাকাকালীন খোলা হয়েছিল',
-      bankName: 'পূর্বালী ব্যাংক',
-      bankBranch: 'কেডিএ এভিনিউ রোড, খুলনা-৯১০০',
-      hrContactNumber: '',
-      signername: '',
-      signerdesignation: '',
-      signerdate: moment().format('DD/MM/YYYY'),
-    });
+    setFormData(defaultForm());
+    setEditingId(null);
+    setSelectedEmployeeId('');
+    applyNextNumbers();
   };
 
   const handleSave = async () => {
@@ -137,19 +171,28 @@ const NocGenerator = () => {
   };
 
   const handleSaveToServer = async () => {
+    if (!formData.name?.trim()) {
+      notify.error('Employee name is required');
+      return;
+    }
+    if (!formData.accountNumber?.trim()) {
+      notify.error('Bank account number is required');
+      return;
+    }
     try {
       const payload = {
         employee_name: formData.name,
         employee_id: formData.empid,
-        letter_type: 'noc',
+        ref_no: `SN/NOC/${formData.year || moment().year()}/${formData.refno || '001'}`,
         form_data: formData,
       };
       if (editingId) {
-        await updateAppointmentLetter(editingId, payload);
+        await updateNocLetter(editingId, payload);
         setSaveMsg('Update successful!');
         notify.success('Update successful');
       } else {
-        await saveAppointmentLetter(payload);
+        const saved = await saveNocLetter(payload);
+        if (saved?.id) setEditingId(saved.id);
         setSaveMsg('Saved successfully!');
         notify.success('Saved successfully');
       }
@@ -163,8 +206,8 @@ const NocGenerator = () => {
 
   const loadMyLetters = async () => {
     try {
-      const data = await getMyAppointmentLetters();
-      setSavedLetters((data || []).filter((l) => l.letter_type === 'noc'));
+      const data = await getMyNocLetters();
+      setSavedLetters(data || []);
       setShowEditModal(true);
     } catch (err) {
       notify.error(err?.response?.data?.message || err?.message || 'Failed to load letters');
@@ -173,9 +216,10 @@ const NocGenerator = () => {
 
   const handleLoadLetter = async (id) => {
     try {
-      const letter = await getAppointmentLetterById(id);
+      const letter = await getNocLetterById(id);
       if (letter?.form_data) {
-        setFormData(letter.form_data);
+        setFormData({ ...defaultForm(), ...letter.form_data });
+        setSelectedEmployeeId(letter.form_data.empid || '');
         setEditingId(letter.id);
         setShowEditModal(false);
         setSaveMsg('Letter loaded — edit mode');
@@ -190,7 +234,7 @@ const NocGenerator = () => {
   const handleDeleteLetter = async (id) => {
     if (!(await confirmAction({ title: 'Delete this letter?', danger: true }))) return;
     try {
-      await deleteAppointmentLetter(id);
+      await deleteNocLetter(id);
       setSavedLetters(prev => prev.filter(l => l.id !== id));
       if (editingId === id) setEditingId(null);
       notify.success('Deleted successfully');
@@ -201,7 +245,9 @@ const NocGenerator = () => {
 
   const handleNewLetter = () => {
     setEditingId(null);
-    handleReset();
+    setSelectedEmployeeId('');
+    setFormData(defaultForm());
+    applyNextNumbers();
   };
 
   return (
@@ -263,6 +309,10 @@ const NocGenerator = () => {
         .admin-sidebar-form input:focus, .admin-sidebar-form textarea:focus, .admin-sidebar-form select:focus {
           border-color: #3498db;
           outline: none;
+        }
+
+        .admin-sidebar-form input[type="date"] {
+          color-scheme: dark;
         }
 
         .admin-sidebar-form select option {
@@ -359,6 +409,9 @@ const NocGenerator = () => {
             visibility: hidden !important;
           }
 
+          .admin-wrapper { display: block !important; min-height: auto !important; width: 100% !important; }
+          .main-content, #main-content, .main-content.admin-dashboard-page { margin-left: 0 !important; width: 100% !important; max-width: 100% !important; min-height: auto !important; padding: 0 !important; }
+          .appointment-generator-wrapper { display: block !important; min-height: auto !important; height: auto !important; background: #fff !important; }
           .preview-pane {
             padding: 0 !important;
             margin: 0 !important;
@@ -376,9 +429,11 @@ const NocGenerator = () => {
             padding: 0 !important;
             border: none !important;
             background: #fff !important;
+            min-height: auto !important;
+            height: auto !important;
           }
 
-          .ref-bar, .noc-title, .noc-subtitle, p, table {
+          .ref-bar, .sig-block, .footer {
             break-inside: avoid !important;
             page-break-inside: avoid !important;
           }
@@ -398,8 +453,10 @@ const NocGenerator = () => {
           </h5>
         </div>
 
-        <button className="btn btn-danger w-100 fw-bold mb-3 shadow-sm" onClick={() => window.print()}>
-          <i className="fas fa-print me-2"></i>Print
+        <button className="btn btn-danger w-100 fw-bold mb-2 shadow-sm" onClick={() => window.print()}>
+          <i className="fas fa-print me-2"></i>Print / Save as PDF
+        </button>
+        <button className="btn btn-success w-100 fw-bold mb-3 shadow-sm" onClick={handleSave}>
           <i className="fas fa-download me-2"></i>Save as Image
         </button>
 
@@ -432,8 +489,8 @@ const NocGenerator = () => {
                 <input type="text" name="year" value={formData.year} onChange={handleChange} placeholder="2026" />
               </div>
             </div>
-            <label>Issue Date</label>
-            <input type="text" name="date" value={formData.date} onChange={handleChange} placeholder="DD/MM/YYYY" />
+            <label htmlFor="noc-date">Issue Date</label>
+            <input id="noc-date" type="date" name="date" value={toISODate(formData.date)} onChange={handleDateChange} />
           </div>
         </div>
 
@@ -441,34 +498,15 @@ const NocGenerator = () => {
         <div className="sec">
           <div className="sec-title"><i className="fas fa-user me-1"></i> Employee Information</div>
           <div className="sec-body">
-            <label>Select Employee</label>
-            <input
-              type="text"
-              list="emp-list-noc"
-              placeholder="Search by name or ID..."
-              value={selectedEmployeeSearch}
-              onChange={(e) => {
-                setSelectedEmployeeSearch(e.target.value);
-                const found = employees.find(
-                  emp => emp.full_name === e.target.value || emp.employee_id === e.target.value
-                );
-                if (found) {
-                  setFormData(prev => ({
-                    ...prev,
-                    name: found.full_name || '',
-                    empid: found.employee_id || '',
-                    designation: found.designation || '',
-                    joining: found.joining_date ? moment(found.joining_date).format('DD/MM/YYYY') : prev.joining,
-                  }));
-                  setSelectedEmployeeSearch('');
-                }
-              }}
-            />
-            <datalist id="emp-list-noc">
+            <label htmlFor="noc-employee-select">Select Employee (auto-fill)</label>
+            <select id="noc-employee-select" value={selectedEmployeeId} onChange={(e) => handleEmployeeSelect(e.target.value)}>
+              <option value="">-- Select employee --</option>
               {employees.map(emp => (
-                <option key={emp.id} value={emp.full_name}>{emp.employee_id}</option>
+                <option key={emp.id} value={emp.employee_id}>
+                  {emp.full_name} ({emp.employee_id}){emp.designation ? ` — ${emp.designation}` : ''}
+                </option>
               ))}
-            </datalist>
+            </select>
             <label>Employee Name</label>
             <input type="text" name="name" value={formData.name} onChange={handleChange} placeholder="Enter name" />
             <label>Gender</label>
@@ -483,8 +521,8 @@ const NocGenerator = () => {
                 <input type="text" name="empid" value={formData.empid} onChange={handleChange} placeholder="SN-2024-001" />
               </div>
               <div className="col-6">
-                <label>Joining Date</label>
-                <input type="text" name="joining" value={formData.joining} onChange={handleChange} placeholder="DD/MM/YYYY" />
+                <label htmlFor="noc-joining">Joining Date</label>
+                <input id="noc-joining" type="date" name="joining" value={toISODate(formData.joining)} onChange={handleDateChange} />
               </div>
             </div>
             <label>Designation</label>
@@ -525,8 +563,8 @@ const NocGenerator = () => {
             <input type="text" name="signername" value={formData.signername} onChange={handleChange} placeholder="Signer name" />
             <label>Designation</label>
             <input type="text" name="signerdesignation" value={formData.signerdesignation} onChange={handleChange} placeholder="Designation" />
-            <label>Date</label>
-            <input type="text" name="signerdate" value={formData.signerdate} onChange={handleChange} placeholder="DD/MM/YYYY" />
+            <label htmlFor="noc-signerdate">Date</label>
+            <input id="noc-signerdate" type="date" name="signerdate" value={toISODate(formData.signerdate)} onChange={handleDateChange} />
           </div>
         </div>
 
@@ -548,14 +586,16 @@ const NocGenerator = () => {
               ) : (
                 <table className="table table-hover table-sm mb-0" style={{ fontSize: '12px' }}>
                   <thead>
-                    <tr><th>Name</th><th>Employee ID</th><th>Date</th><th>Action</th></tr>
+                    <tr><th>Name</th><th>Employee ID</th><th>Ref No</th><th>Date</th><th>By</th><th>Action</th></tr>
                   </thead>
                   <tbody>
                     {savedLetters.map(letter => (
                       <tr key={letter.id} style={{ cursor: 'pointer' }} onClick={() => handleLoadLetter(letter.id)}>
                         <td>{letter.employee_name || '-'}</td>
                         <td>{letter.employee_id || '-'}</td>
+                        <td>{letter.ref_no || '-'}</td>
                         <td>{letter.updated_at ? new Date(letter.updated_at).toLocaleDateString('bn-BD') : '-'}</td>
+                        <td>{letter.created_by_name || '-'}</td>
                         <td>
                           <button className="btn btn-sm btn-outline-primary me-1 py-0" onClick={(e) => { e.stopPropagation(); handleLoadLetter(letter.id); }}><i className="fas fa-edit"></i></button>
                           <button className="btn btn-sm btn-outline-danger py-0" onClick={(e) => { e.stopPropagation(); handleDeleteLetter(letter.id); }}><i className="fas fa-trash"></i></button>
