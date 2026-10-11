@@ -191,10 +191,12 @@ const getSidebarData = async (req, res) => {
       visibleMenus.push({ id: 1015, menu_name: 'Support Tickets', link: '/support', icon: 'fa-headset', category: 'Internet', parent_id: null, sort_order: 51 });
     }
 
-    // MikroTik Routers — standalone module, separate permission from tickets.
+    // MikroTik Routers — manage-only UI (mirrors the strict filter above and the
+    // SupportRouters page gate): sync-only users get "No access" on the page,
+    // so the menu stays hidden for them instead of leading to a dead page.
+    // The sync API itself still accepts support.mikrotik.sync.
     const canAccessRouters = isSuperAdmin
-      || resolvePermission(req.user, 'support.router.manage')
-      || resolvePermission(req.user, 'support.mikrotik.sync');
+      || resolvePermission(req.user, 'support.router.manage');
     const hasRouters = visibleMenus.some((m) => normalizeMenuLink(m.link) === '/support/routers');
     if (canAccessRouters && !hasRouters) {
       visibleMenus.push({ id: 1016, menu_name: 'MikroTik Routers', link: '/support/routers', icon: 'fa-network-wired', category: 'Internet', parent_id: null, sort_order: 52 });

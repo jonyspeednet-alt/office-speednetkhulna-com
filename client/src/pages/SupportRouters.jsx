@@ -11,6 +11,7 @@ import {
   syncMikrotikCustomers,
 } from '../services/supportService';
 import RouterFormModal from '../components/support/RouterFormModal';
+import apiClient from '../config/axiosConfig';
 import '../styles/SupportRouters.css';
 import { Modal } from 'react-bootstrap';
 import { confirmAction } from '../utils/confirm';
@@ -67,14 +68,36 @@ const SupportRouters = () => {
     }
   }, []);
 
-  const isSuperAdmin = isSuperAdminRole(user?.role);
+  // Server is the source of truth for permissions (/api/auth/me). A grant
+  // issued after login would otherwise keep showing "No access" until the
+  // user logs out and back in (cached localStorage user is stale).
+  const [serverUser, setServerUser] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const { data } = await apiClient.get('/api/auth/me');
+        if (!cancelled && data?.user) {
+          setServerUser(data.user);
+          try {
+            const cached = JSON.parse(localStorage.getItem('user') || '{}');
+            localStorage.setItem('user', JSON.stringify({ ...cached, ...data.user, permissions: data.user.permissions || cached.permissions }));
+          } catch { /* ignore */ }
+        }
+      } catch { /* non-blocking: fall back to cached user */ }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  const effectiveUser = serverUser || user;
+  const isSuperAdmin = isSuperAdminRole(effectiveUser?.role);
   const hasPermission = (perm) => {
     if (isSuperAdmin) return true;
     return Boolean(
-      user?.all_access ||
-      user?.permissions?.all_access ||
-      user?.permissions?.[perm] ||
-      user?.[perm]
+      effectiveUser?.all_access ||
+      effectiveUser?.permissions?.all_access ||
+      effectiveUser?.permissions?.[perm] ||
+      effectiveUser?.[perm]
     );
   };
   const canManage =
