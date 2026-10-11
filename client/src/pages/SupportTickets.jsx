@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState, useRef } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { 
   createSupportTicket, getSupportDashboard, getSupportTickets, searchSupportCustomers, 
   syncMikrotikCustomers, updateSupportTicket, deleteSupportTicket, getTicketComments, addTicketComment, getCustomerComments, saveVerificationCall, getSmsTemplates, 
@@ -578,7 +578,7 @@ const SupportTickets = () => {
   const tickets = useQuery({
     queryKey: ['supportTickets', queryParams],
     queryFn: () => getSupportTickets(queryParams),
-    keepPreviousData: true
+    placeholderData: keepPreviousData
   });
 
   // My Tickets card: real server count with the SAME definition as the My tab
@@ -1000,7 +1000,9 @@ const SupportTickets = () => {
   const totalItems = serverTotal;
   const totalPages = isPaginated ? (ticketsPayload.totalPages || Math.ceil(totalItems / pageSize) || 1) : Math.ceil(totalItems / pageSize) || 1;
   // Clamp: if filters shrink totalPages below currentPage, jump back into range.
-  useEffect(() => { if (currentPage > totalPages) setCurrentPage(totalPages); }, [totalPages]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!tickets.isPlaceholderData && currentPage > totalPages) setCurrentPage(totalPages);
+  }, [tickets.isPlaceholderData, currentPage, totalPages]);
 
   // On view open, fetch full ticket (fields + attachments) and merge into viewingTicket.
   useEffect(() => {
@@ -1407,7 +1409,7 @@ const SupportTickets = () => {
                 </tr>
               </thead>
               <tbody>
-                {tickets.isLoading ? (
+                {tickets.isLoading || tickets.isPlaceholderData ? (
                   <tr><td colSpan={11} className="text-center py-5">Loading tickets...</td></tr>
                 ) : tickets.isError ? (
                   <tr><td colSpan={11} className="text-center py-5">
