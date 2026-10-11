@@ -57,6 +57,19 @@ export const getResellerRateChangeLogs = async (id) => (await apiClient.get(`/ap
 
 export const finalizeInvoice = async (resellerId, payload) => (await apiClient.post(`/api/resellers/invoice/${resellerId}/finalize`, payload)).data;
 
+export const listBillingRules = async (resellerId, month = '') => (
+  await apiClient.get(`/api/resellers/resellers/${resellerId}/billing-rules`, { params: month ? { month } : {} })
+).data;
+export const createBillingRule = async (resellerId, payload) => (
+  await apiClient.post(`/api/resellers/resellers/${resellerId}/billing-rules`, payload)
+).data;
+export const updateBillingRule = async (resellerId, ruleId, payload) => (
+  await apiClient.patch(`/api/resellers/resellers/${resellerId}/billing-rules/${ruleId}`, payload)
+).data;
+export const deactivateBillingRule = async (resellerId, ruleId, payload = {}) => (
+  await apiClient.delete(`/api/resellers/resellers/${resellerId}/billing-rules/${ruleId}`, { data: payload })
+).data;
+
 export const getPartnerReport = async (params = {}) => (await apiClient.get('/api/resellers/partner-report', { params, timeout: 60000 })).data;
 export const getPartnerTrends = async (params = {}) => (await apiClient.get('/api/resellers/partner-report/trends', { params, timeout: 60000 })).data;
 export const getPartnerDetailReport = async (id, params = {}) => (await apiClient.get(`/api/resellers/partner-report/${id}`, { params, timeout: 60000 })).data;

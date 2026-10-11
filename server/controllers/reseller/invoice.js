@@ -153,6 +153,10 @@ const getInvoice = async (req, res) => {
 
         let items = [];
         let itemSource = "calculated_fallback";
+        // NOTE: recurring billing-rule discounts/adjustments live ONLY in the
+        // items[] snapshot below (written by calculateMonthlyBillBreakdown).
+        // Rules must never create billing_logs rows — the aggregates above
+        // would double-count them (plan §3, risk #1).
         if (bill) {
             const snapshot = parseBillDetailsSnapshot(bill.bill_details, `bill_id=${bill.id}`);
             if (snapshot.valid) {
@@ -319,6 +323,8 @@ const getInvoiceByBillId = async (req, res) => {
         const snapshot = parseBillDetailsSnapshot(bill.bill_details, `bill_id=${bill.id}`);
         let items = snapshot.items;
         let itemSource = "snapshot";
+        // NOTE: rule lines (rule_id/rule_type) ride the snapshot as-is; rules
+        // never create billing_logs rows, so the aggregates above stay clean.
         if (!snapshot.valid) {
             const recalculated = await calculateMonthlyBillBreakdown(resellerId, monthYM, resellerResult.rows[0]);
             items = recalculated.items || [];

@@ -2,7 +2,7 @@
 // Replaces payment_history.php and view_invoice.php (data side only; the
 // print/PNG rendering happens client-side in the React SPA).
 const pool = require("../../utilities/db");
-const { parseAmount, toDateOnlyString } = require("../reseller/utils");
+const { parseAmount, toDateOnlyString, LOG_TYPE_EXPR } = require("../reseller/utils");
 
 const round2 = (n) => Math.round(Number(n || 0) * 100) / 100;
 
@@ -58,17 +58,39 @@ const getInvoice = async (req, res) => {
     // B8: pg DATE arrives as a local-midnight Date — toISOString() would shift
     // it a day back under Asia/Dhaka. Slice the calendar date instead.
     const ym = toDateOnlyString(bill.bill_month).slice(0, 7);
+    // Office parity: bucket by canonical log_type (LOG_TYPE_EXPR, same as the
+    // office invoice). Summing every row inflated total_paid with discounts
+    // and product charges; rule discounts live in bill items, never here.
+    const logTypeExpr = LOG_TYPE_EXPR();
     const paidRes = await pool.query(
-      `SELECT COALESCE(SUM(transaction_amount),0) AS total
+      `SELECT
+         COALESCE(SUM(transaction_amount) FILTER (WHERE ${logTypeExpr} = 'payment'), 0) AS paid,
+         COALESCE(SUM(transaction_amount) FILTER (WHERE ${logTypeExpr} = 'discount'), 0) AS discount,
+         COALESCE(SUM(transaction_amount) FILTER (WHERE ${logTypeExpr} IN ('product', 'product_charge', 'charge')), 0) AS product_charges
        FROM billing_logs
-       WHERE reseller_id = $1 AND TO_CHAR(COALESCE(effective_date, created_at),'YYYY-MM') = $2`,
+       WHERE reseller_id = $1 AND TO_CHAR(COALESCE(effective_date, created_at),'YYYY-MM') = $2
+         AND ${logTypeExpr} IN ('payment', 'discount', 'product', 'product_charge', 'charge')`,
       [resellerId, ym],
     );
-    const totalPaid = parseAmount(paidRes.rows[0]?.total, 0);
+    const totalPaid = parseAmount(paidRes.rows[0]?.paid, 0);
+    const totalDiscount = parseAmount(paidRes.rows[0]?.discount, 0);
+    const totalProductCharges = parseAmount(paidRes.rows[0]?.product_charges, 0);
+    const discountRows = await pool.query(
+      `SELECT id, transaction_amount AS amount, change_desc AS note,
+              effective_date, created_at, ${logTypeExpr} AS log_type
+       FROM billing_logs
+       WHERE reseller_id = $1 AND TO_CHAR(COALESCE(effective_date, created_at),'YYYY-MM') = $2
+         AND ${logTypeExpr} = 'discount'
+       ORDER BY effective_date ASC, created_at ASC`,
+      [resellerId, ym],
+    );
+    // Rule lines from the frozen bill snapshot (single source of truth).
+    const ruleItems = items.filter((it) => it && it.rule_id != null);
     const prevDue = parseAmount(bill.previous_due, 0);
     const amount = parseAmount(bill.amount, 0);
     const adjustment = parseAmount(bill.adjustment, 0);
-    const netPayable = round2(prevDue + amount + adjustment - totalPaid);
+    // Office formula (Invoice netPayable): prev + amount + adj + product - paid - discount
+    const netPayable = round2(prevDue + amount + adjustment + totalProductCharges - totalPaid - totalDiscount);
 
     res.json({
       invoice: {
@@ -81,11 +103,15 @@ const getInvoice = async (req, res) => {
         pop_location: bill.pop_location,
         contact_no: bill.contact_no,
         items,
+        rule_items: ruleItems,
+        discounts: discountRows.rows || [],
         previous_due: prevDue,
         amount,
         adjustment,
         adjustment_note: bill.adjustment_note || "",
         total_paid: totalPaid,
+        total_discount: totalDiscount,
+        total_product_charges: totalProductCharges,
         net_payable: netPayable,
       },
     });

@@ -6,6 +6,7 @@ import { getCommissionSummary, getUserPayments } from '../services/channelPartne
 import BrandLogo from '../components/BrandLogo';
 import CPCommissionTable from '../components/ResellerProfile/ChannelPartner/CPCommissionTable';
 import RetroactiveCorrectionModal from '../components/Billing/RetroactiveCorrectionModal';
+import BillingRulesPanel from '../components/Billing/BillingRulesPanel';
 import { confirmAction } from '../utils/confirm';
 import { notify } from '../utils/notify';
 import '../styles/Invoice.css';
@@ -88,6 +89,7 @@ const Invoice = () => {
   const [fromDay, setFromDay] = useState('');
   const [toDay, setToDay] = useState('');
   const [finalizing, setFinalizing] = useState(false);
+  const [rulesRefetching, setRulesRefetching] = useState(false);
   const [showRetroactiveModal, setShowRetroactiveModal] = useState(false);
   const invoiceRef = useRef(null);
   const requestSequence = useRef(0);
@@ -98,7 +100,7 @@ const Invoice = () => {
     : !validDay(fromDay) || !validDay(toDay) ? `Enter whole days between 1 and ${monthDays}.`
     : fromDay && toDay && Number(fromDay) > Number(toDay) ? 'The end day must be on or after the start day.' : '';
   const invoiceMonth = String(data?.month || month).slice(0, 7);
-  const actionsDisabled = loading || Boolean(loadError) || Boolean(periodError) || finalizing;
+  const actionsDisabled = loading || rulesRefetching || Boolean(loadError) || Boolean(periodError) || finalizing;
   const resetInvoice = () => {
     requestSequence.current += 1;
     setData(null);
@@ -221,6 +223,21 @@ const Invoice = () => {
     loadInvoice();
     return () => { requestSequence.current += 1; };
   }, [billId, resellerId, month, loadInvoice]);
+
+  const handleRulesChanged = useCallback(async () => {
+    setRulesRefetching(true);
+    try {
+      await loadInvoice();
+      const rid = resellerId || data?.reseller?.id;
+      if (rid) {
+        try {
+          setRateChangeLogs(await getResellerRateChangeLogs(rid));
+        } catch (_) { /* rate-log refresh is best-effort */ }
+      }
+    } finally {
+      setRulesRefetching(false);
+    }
+  }, [loadInvoice, resellerId, data?.reseller?.id]);
 
   useEffect(() => {
     const rid = resellerId || data?.reseller?.id;
@@ -697,6 +714,16 @@ const Invoice = () => {
         </div>
         );
       })()}
+
+      {/* Recurring billing rules (hidden for channel partners inside the panel) */}
+      {!bill && (
+        <BillingRulesPanel
+          resellerId={resellerId || data?.reseller?.id}
+          monthYm={invoiceMonth}
+          partnerType={data?.reseller?.partner_type}
+          onChanged={handleRulesChanged}
+        />
+      )}
 
       {periodError && <div className="alert alert-warning no-print" role="alert">{periodError}</div>}
       {loadError && <div className="alert alert-danger no-print" role="alert">{loadError} <button className="btn btn-sm btn-outline-danger ms-2" onClick={loadInvoice}>Retry</button></div>}
