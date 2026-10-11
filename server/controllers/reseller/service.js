@@ -33,9 +33,254 @@ const getResellerRecurringMonthlyTotal = (reseller = {}) => {
   return bandwidthTotal + realIpTotal;
 };
 
+const round2 = (n) => Math.round(Number(n || 0) * 100) / 100;
+
+// --- Recurring billing rules (reseller_billing_rules) ---
+// Single source of truth: rules apply ONLY as breakdown items[] lines.
+// They must NEVER create billing_logs rows (that would double-count against
+// the billing_logs aggregates in billing.js/invoice.js).
+// Unknown rule_type values are ignored by the engine.
+const BILLING_RULE_TYPES = [
+  "discount_pct",
+  "discount_fixed",
+  "recurring_adjustment",
+  "otc_override",
+];
+
+// Application order: base_total -> discount_pct (on base) -> discount_fixed
+// -> recurring_adjustment (+/-) -> otc_override (precedence over column OTC).
+const RULE_TYPE_ORDER = {
+  discount_pct: 0,
+  discount_fixed: 1,
+  recurring_adjustment: 2,
+  otc_override: 3,
+};
+
+const sortBillingRules = (rules) =>
+  [...(rules || [])].sort(
+    (a, b) =>
+      (RULE_TYPE_ORDER[a?.rule_type] ?? 99) -
+        (RULE_TYPE_ORDER[b?.rule_type] ?? 99) ||
+      String(toDateOnlyString(a?.effective_month) || "").localeCompare(
+        String(toDateOnlyString(b?.effective_month) || ""),
+      ) ||
+      Number(a?.id || 0) - Number(b?.id || 0),
+  );
+
+// Pure in-memory filter: active rules for one reseller+month.
+// Active = is_active AND deleted_at IS NULL AND effective_month <= ym-01
+// AND (end_month IS NULL OR end_month >= ym-01).
+const filterBillingRulesForMonth = (allRules, resellerId, ym) => {
+  const monthYm = String(ym || "").slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(monthYm)) return [];
+  const monthStart = `${monthYm}-01`;
+  const targetId = Number(resellerId);
+  if (!Number.isFinite(targetId)) return [];
+  return sortBillingRules(
+    (allRules || []).filter((r) => {
+      if (!r || typeof r !== "object") return false;
+      if (Number(r.reseller_id) !== targetId) return false;
+      if (r.deleted_at != null && String(r.deleted_at).trim() !== "")
+        return false;
+      const act = r.is_active;
+      if (
+        act === false ||
+        act === 0 ||
+        act === "0" ||
+        act === "f" ||
+        act === "false" ||
+        act === "FALSE"
+      )
+        return false;
+      if (!BILLING_RULE_TYPES.includes(String(r.rule_type))) return false;
+      const eff = toDateOnlyString(r.effective_month);
+      if (!eff || eff > monthStart) return false;
+      if (r.end_month != null && String(r.end_month).trim() !== "") {
+        const end = toDateOnlyString(r.end_month);
+        if (!end || end < monthStart) return false;
+      }
+      return true;
+    }),
+  );
+};
+
+// Active billing rules for one reseller+month. Pure read (no writes).
+// clientOrPool: pg pool or txn client (both expose .query).
+// preloadedRules: optional array -> filtered in-memory, no query (batch path).
+// Returns [] when the table does not exist yet (pre-migration) or on any error.
+const getActiveBillingRules = async (
+  resellerId,
+  ym,
+  clientOrPool = pool,
+  preloadedRules = null,
+) => {
+  if (Array.isArray(preloadedRules))
+    return filterBillingRulesForMonth(preloadedRules, resellerId, ym);
+  const monthYm = String(ym || "").slice(0, 7);
+  if (!/^\d{4}-\d{2}$/.test(monthYm)) return [];
+  if (!Number.isFinite(Number(resellerId))) return [];
+  const monthStart = `${monthYm}-01`;
+  try {
+    const db = clientOrPool || pool;
+    const res = await db.query(
+      `SELECT id, reseller_id, rule_type, effective_month, end_month,
+              COALESCE(amount, 0)::numeric AS amount, note, is_active, deleted_at
+       FROM reseller_billing_rules
+       WHERE reseller_id = $1 AND is_active = TRUE AND deleted_at IS NULL
+         AND effective_month <= $2::date
+         AND (end_month IS NULL OR end_month >= $2::date)
+       ORDER BY id ASC`,
+      [Number(resellerId), monthStart],
+    );
+    return filterBillingRulesForMonth(res.rows, resellerId, ym);
+  } catch (e) {
+    return [];
+  }
+};
+
+// Batch variant: one query for many resellers -> { resellerId: [rules] }.
+// Used by getMonthlySummary so row tasks apply rules in-memory (no N+1).
+const getActiveBillingRulesForResellers = async (
+  resellerIds,
+  ym,
+  clientOrPool = pool,
+) => {
+  const map = {};
+  const ids = (resellerIds || []).map(Number).filter(Number.isFinite);
+  const monthYm = String(ym || "").slice(0, 7);
+  if (!ids.length || !/^\d{4}-\d{2}$/.test(monthYm)) return map;
+  const monthStart = `${monthYm}-01`;
+  try {
+    const db = clientOrPool || pool;
+    const res = await db.query(
+      `SELECT id, reseller_id, rule_type, effective_month, end_month,
+              COALESCE(amount, 0)::numeric AS amount, note, is_active, deleted_at
+       FROM reseller_billing_rules
+       WHERE reseller_id = ANY($1::int[]) AND is_active = TRUE AND deleted_at IS NULL
+         AND effective_month <= $2::date
+         AND (end_month IS NULL OR end_month >= $2::date)
+       ORDER BY reseller_id ASC, id ASC`,
+      [ids, monthStart],
+    );
+    for (const r of res.rows || []) {
+      const key = Number(r.reseller_id);
+      if (!map[key]) map[key] = [];
+      map[key].push(r);
+    }
+    for (const key of Object.keys(map))
+      map[key] = filterBillingRulesForMonth(map[key], Number(key), ym);
+  } catch (e) {
+    return {};
+  }
+  return map;
+};
+
+const billingRuleLabel = (r) =>
+  `Rule: ${(String(r?.note ?? "").trim() || String(r?.rule_type || "")).slice(0, 120)}`;
+
+// Pure rule math shared by the breakdown and the projected total.
+// baseTotal: already-prorated bw + ip + effective OTC.
+// factor: prorate for fixed amounts (activeDays/daysInMonth in joining month,
+// clipped to the from_day/to_day window). discount_pct needs no scaling —
+// it applies to the already-prorated base.
+// otc_override is NOT applied here; the caller handles OTC precedence first.
+const applyBillingRulesToTotal = (baseTotal, rules, factor, itemMeta = {}) => {
+  const items = [];
+  let total = round2(baseTotal);
+  const base = total;
+  const f = Number.isFinite(Number(factor)) ? Number(factor) : 1;
+  for (const r of sortBillingRules(rules || [])) {
+    const type = String(r?.rule_type || "");
+    const amt = Number(r?.amount);
+    if (!Number.isFinite(amt)) continue;
+    const label = billingRuleLabel(r);
+    if (type === "discount_pct") {
+      const pct = Math.min(100, Math.max(0, amt));
+      if (!(pct > 0)) continue;
+      const off = round2((base * pct) / 100);
+      if (!(off > 0)) continue;
+      total = round2(total - off);
+      items.push({
+        desc: label,
+        rule_id: r.id,
+        rule_type: type,
+        total: -off,
+        change_type: "rule",
+        change_note: `${pct}% off`,
+        ...itemMeta,
+      });
+    } else if (type === "discount_fixed") {
+      const off = round2(Math.abs(amt) * f);
+      if (!(off > 0)) continue;
+      total = round2(total - off);
+      items.push({
+        desc: label,
+        rule_id: r.id,
+        rule_type: type,
+        total: -off,
+        change_type: "rule",
+        ...(f !== 1
+          ? { change_note: `Prorated x${round2(f)}` }
+          : {}),
+        ...itemMeta,
+      });
+    } else if (type === "recurring_adjustment") {
+      if (amt === 0) continue;
+      const delta = round2(amt * f);
+      if (delta === 0) continue;
+      total = round2(total + delta);
+      items.push({
+        desc: label,
+        rule_id: r.id,
+        rule_type: type,
+        total: delta,
+        change_type: "rule",
+        ...(f !== 1
+          ? { change_note: `Prorated x${round2(f)}` }
+          : {}),
+        ...itemMeta,
+      });
+    }
+  }
+  return { items, total: round2(total) };
+};
+
+// Effective OTC for a month: otc_override rule(s) win over the otc_charge
+// column for that ym. One-shot (not prorated, mirrors the column OTC).
+// Returns { charge, items, overridden } — items carry the rule lines.
+const resolveEffectiveOtc = (reseller, rules, ym, dateRange) => {
+  const items = [];
+  const overrides = sortBillingRules(rules || []).filter(
+    (r) =>
+      String(r?.rule_type) === "otc_override" &&
+      Number.isFinite(Number(r?.amount)) &&
+      Number(r?.amount) !== 0,
+  );
+  if (overrides.length > 0) {
+    let charge = 0;
+    for (const r of overrides) {
+      const c = round2(r.amount);
+      charge = round2(charge + c);
+      items.push({
+        desc: billingRuleLabel(r),
+        rule_id: r.id,
+        rule_type: "otc_override",
+        rate: c,
+        days: 1,
+        total: c,
+        date_range: dateRange,
+        change_type: "rule",
+      });
+    }
+    return { charge, items, overridden: true };
+  }
+  return { charge: 0, items, overridden: false };
+};
+
 const calculateResellerMonthProjectedTotal = (
   reseller = {},
   targetMonthStr = getDhakaMonthYm(),
+  preloadedRules = null,
 ) => {
   const info = monthInfo(targetMonthStr);
   const created = parseYMD(reseller.joining_date || reseller.created_at);
@@ -51,11 +296,24 @@ const calculateResellerMonthProjectedTotal = (
       : info.daysInMonth;
   const proratedRecurring =
     info.daysInMonth > 0 ? (recurringTotal / info.daysInMonth) * activeDays : 0;
-  const otcCharge =
+  const columnOtc =
     info.ym === getOtcAppliedMonthYm(reseller)
       ? parseAmount(reseller.otc_charge, 0)
       : 0;
-  return Math.round((proratedRecurring + otcCharge) * 100) / 100;
+
+  // Recurring billing rules (sync path: only from preloaded array, no I/O).
+  const rules = Array.isArray(preloadedRules)
+    ? filterBillingRulesForMonth(preloadedRules, reseller?.id, info.ym)
+    : [];
+  let otcCharge = columnOtc;
+  const otcRes = resolveEffectiveOtc(reseller, rules, info.ym);
+  if (otcRes.overridden) otcCharge = otcRes.charge;
+
+  const base = proratedRecurring + otcCharge;
+  const factor =
+    info.daysInMonth > 0 ? activeDays / info.daysInMonth : 1;
+  const applied = applyBillingRulesToTotal(base, rules, factor);
+  return Math.round(Number(applied.total || 0) * 100) / 100;
 };
 
 const shouldPauseProjectedBilling = (reseller, targetMonthYm) => {
@@ -493,8 +751,31 @@ const calculateMonthlyBillBreakdown = async (
     }
   }
 
+  // Recurring billing rules: pure read (no writes, never billing_logs).
+  // options.preloadedRules (array) -> in-memory filter, no extra query.
+  const billingRules = await getActiveBillingRules(
+    resellerId,
+    info.ym,
+    pool,
+    Array.isArray(options.preloadedRules) ? options.preloadedRules : null,
+  );
+
   const otcCharge = parseAmount(reseller.otc_charge, 0);
-  if (otcCharge > 0 && info.ym === getOtcAppliedMonthYm(reseller)) {
+  const otcDateRange = fmtDayMon(info.monthStart);
+  const otcRes = resolveEffectiveOtc(
+    reseller,
+    billingRules,
+    info.ym,
+    otcDateRange,
+  );
+  if (otcRes.overridden) {
+    // otc_override rule wins over the otc_charge column for this ym
+    // (precedence only — getOtcAppliedMonthYm fallback order untouched).
+    for (const it of otcRes.items) {
+      grandTotal += it.total;
+      items.push(it);
+    }
+  } else if (otcCharge > 0 && info.ym === getOtcAppliedMonthYm(reseller)) {
     grandTotal += otcCharge;
     items.push({
       desc: "OTC",
@@ -502,10 +783,27 @@ const calculateMonthlyBillBreakdown = async (
       rate: otcCharge,
       days: 1,
       total: Math.round(otcCharge * 100) / 100,
-      date_range: fmtDayMon(info.monthStart),
+      date_range: otcDateRange,
       change_type: "standard",
     });
   }
+
+  // Apply rules in order: discount_pct (on base_total incl. effective OTC)
+  // -> discount_fixed -> recurring_adjustment (+/-). Fixed amounts prorate by
+  // the effective window (joining-month + from_day/to_day clipping), mirroring
+  // the proratedRecurring pattern above.
+  const ruleDuration = Math.max(0, effectiveToDay - effectiveFromDay + 1);
+  const ruleFactor =
+    info.daysInMonth > 0 ? ruleDuration / info.daysInMonth : 1;
+  const ruleDateRange = `${fmtDayMon(new Date(info.monthStart.getFullYear(), info.monthStart.getMonth(), effectiveFromDay))} - ${fmtDayMon(new Date(info.monthStart.getFullYear(), info.monthStart.getMonth(), effectiveToDay))}`;
+  const appliedRules = applyBillingRulesToTotal(
+    grandTotal,
+    billingRules,
+    ruleFactor,
+    { days: ruleDuration, date_range: ruleDateRange },
+  );
+  grandTotal = appliedRules.total;
+  for (const it of appliedRules.items) items.push(it);
 
   items.sort((a, b) => {
     const descCmp = String(a.desc).localeCompare(String(b.desc));
@@ -521,4 +819,10 @@ module.exports = {
   calculateResellerMonthProjectedTotal,
   calculateMonthlyBillBreakdown,
   refreshProjectedBillForCurrentMonth,
+  getActiveBillingRules,
+  getActiveBillingRulesForResellers,
+  filterBillingRulesForMonth,
+  applyBillingRulesToTotal,
+  resolveEffectiveOtc,
+  BILLING_RULE_TYPES,
 };

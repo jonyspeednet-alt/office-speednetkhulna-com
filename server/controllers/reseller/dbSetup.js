@@ -227,6 +227,68 @@ const initRateChangeLogTable = async () => {
   rateChangeLogTableReady = true;
 };
 
+let hasResellerBillingRulesTable = false;
+let billingRulesTableChecked = false;
+
+const initResellerBillingRules = async () => {
+  await pool.query(
+    `CREATE TABLE IF NOT EXISTS reseller_billing_rules (
+      id BIGSERIAL PRIMARY KEY,
+      reseller_id INTEGER NOT NULL REFERENCES resellers(id) ON DELETE CASCADE,
+      rule_type VARCHAR(40) NOT NULL,
+      effective_month DATE NOT NULL,
+      end_month DATE NULL,
+      amount NUMERIC(14,2) NOT NULL DEFAULT 0,
+      is_active BOOLEAN NOT NULL DEFAULT TRUE,
+      note TEXT NULL,
+      idempotency_key VARCHAR(128) NULL,
+      created_by INTEGER NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      deleted_at TIMESTAMPTZ NULL
+    )`,
+  );
+  await pool.query(
+    `ALTER TABLE reseller_billing_rules ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(128)`,
+  );
+  try {
+    await pool.query(
+      `ALTER TABLE reseller_billing_rules ADD CONSTRAINT chk_rbr_month_trunc
+         CHECK (effective_month = DATE_TRUNC('month', effective_month)::date)`,
+    );
+  } catch (_) {}
+  try {
+    await pool.query(
+      `ALTER TABLE reseller_billing_rules ADD CONSTRAINT chk_rbr_end_after_start
+         CHECK (end_month IS NULL OR end_month >= effective_month)`,
+    );
+  } catch (_) {}
+  try {
+    await pool.query(
+      `ALTER TABLE reseller_billing_rules ADD CONSTRAINT chk_rbr_rule_type
+         CHECK (rule_type IN ('discount_pct','discount_fixed','recurring_adjustment','otc_override'))`,
+    );
+  } catch (_) {}
+  await pool.query(
+    `CREATE UNIQUE INDEX IF NOT EXISTS uq_rbr_active_reseller_type_month
+       ON reseller_billing_rules (reseller_id, rule_type, effective_month)
+       WHERE deleted_at IS NULL AND is_active = TRUE`,
+  );
+  await pool.query(
+    `CREATE INDEX IF NOT EXISTS idx_rbr_reseller_month ON reseller_billing_rules (reseller_id, effective_month DESC) WHERE deleted_at IS NULL`,
+  );
+  await pool.query(
+    `CREATE INDEX IF NOT EXISTS idx_rbr_lookup ON reseller_billing_rules (reseller_id, rule_type, is_active) WHERE deleted_at IS NULL`,
+  );
+  await pool.query(
+    `CREATE UNIQUE INDEX IF NOT EXISTS uq_rbr_idempotency_reseller
+       ON reseller_billing_rules (reseller_id, idempotency_key)
+       WHERE deleted_at IS NULL AND idempotency_key IS NOT NULL`,
+  );
+  hasResellerBillingRulesTable = true;
+  billingRulesTableChecked = true;
+};
+
 const initialize = async () => {
   if (!initPromise) {
     initPromise = (async () => {
@@ -380,6 +442,12 @@ const initialize = async () => {
         console.warn("initRateChangeLogTable warning:", err.message);
       }
 
+      try {
+        await initResellerBillingRules();
+      } catch (err) {
+        console.warn("initResellerBillingRules warning:", err.message);
+      }
+
       // reseller_partners table: multiple partner names + contact numbers per reseller
       try {
         await pool.query(`
@@ -433,9 +501,11 @@ module.exports = {
   detectMaximSuffixColumn,
   joiningDateExpr,
   initRateChangeLogTable,
+  initResellerBillingRules,
   hasResellerJoiningDateColumn: () => hasResellerJoiningDateColumn,
   hasResellerPartnerTypeColumn: () => hasResellerPartnerTypeColumn,
   hasResellerOtcAppliedMonthColumn: () => hasResellerOtcAppliedMonthColumn,
   hasChannelPartnerColumns: () => hasChannelPartnerColumns,
   hasMaximSuffixColumn: () => hasMaximSuffixColumn,
+  hasResellerBillingRulesTable: () => hasResellerBillingRulesTable,
 };

@@ -52,6 +52,11 @@ router.get('/financial-audit-logs', requireAnyPermission(['billing.logs.view', '
 router.post('/billing-logs', requirePermission('billing.generate_bill'), controller.addBillingLog);
 router.post('/resellers/:id/discounts', requirePermission('billing.discount.add'), controller.addDiscount);
 
+router.get('/resellers/:id/billing-rules', requireAnyPermission(['billing.invoice.view', 'billing.generate_bill']), controller.listRules);
+router.post('/resellers/:id/billing-rules', requirePermission('billing.generate_bill'), controller.createRule);
+router.patch('/resellers/:id/billing-rules/:ruleId', requirePermission('billing.generate_bill'), controller.updateRule);
+router.delete('/resellers/:id/billing-rules/:ruleId', requirePermission('billing.generate_bill'), controller.deactivateRule);
+
 router.get('/monthly-summary', requirePermission('billing.monthly_summary.view'), controller.getMonthlySummary);
 router.patch('/monthly-summary/next-pay-date', requirePermission('billing.generate_bill'), controller.updateMonthlySummaryPayDate);
 router.post('/generate-bills', requirePermission('billing.generate_bill'), controller.generateMonthlyBills);
