@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useNavigate, useLocation } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { getSupportDashboard, getSupportTickets } from '../services/supportService';
 import { BRANCHES } from '../constants/branches';
 import { getLoggedInSupportOffice } from '../utils/supportOffice';
@@ -131,10 +131,10 @@ const SupportHistory = () => {
     return p;
   }, [filter, cfg.status, page, limit, selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, complaintNo, fromDate, toDate, solvedFrom, solvedTo]);
 
-  const { data, isLoading, isError, error } = useQuery({
+  const { data, isLoading, isPlaceholderData, isError, error } = useQuery({
     queryKey: ['supportHistory', filter, page, selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, complaintNo, fromDate, toDate, solvedFrom, solvedTo],
     queryFn: () => getSupportTickets(params),
-    keepPreviousData: true,
+    placeholderData: keepPreviousData,
   });
 
   useEffect(() => {
@@ -349,7 +349,7 @@ const SupportHistory = () => {
         </div>
       )}
 
-      {isLoading ? (
+      {isLoading || isPlaceholderData ? (
         <div className="history-state">Loading history...</div>
       ) : isError ? (
         <div className="history-state error">
