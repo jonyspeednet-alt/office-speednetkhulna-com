@@ -30,55 +30,7 @@ const queueTicketWhatsApp = async (to, body, kind) => {
   }
 };
 
-// SMS cost-bomb guard: per-user 10/hour + 50/day (DB-backed so it survives
-// restarts and is shared across fork/cluster instances).
-const SMS_HOURLY_LIMIT = 10;
-const SMS_DAILY_LIMIT = 50;
-const smsRateWindowKeys = () => {
-  const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
-  const hour = new Date().toLocaleString('en-GB', { timeZone: 'Asia/Dhaka', hour: '2-digit', hourCycle: 'h23' });
-  return { hourWindow: `${day}-${hour}`, dayWindow: day };
-};
-const peekSmsQuota = async (userId) => {
-  const key = String(userId ?? 'anon');
-  try {
-    const { hourWindow, dayWindow } = smsRateWindowKeys();
-    const r = await pool.query('SELECT hour_window, hour_count, day_window, day_count FROM sms_rate_counters WHERE user_id=$1', [key]);
-    if (!r.rowCount) return { allowed: true };
-    const row = r.rows[0];
-    const hourCount = row.hour_window === hourWindow ? Number(row.hour_count || 0) : 0;
-    const dayCount = row.day_window === dayWindow ? Number(row.day_count || 0) : 0;
-    if (hourCount >= SMS_HOURLY_LIMIT) {
-      return { allowed: false, message: 'SMS rate limit exceeded (10/hour). Try again later.' };
-    }
-    if (dayCount >= SMS_DAILY_LIMIT) {
-      return { allowed: false, message: 'Daily SMS limit exceeded (50/day). Try again tomorrow.' };
-    }
-    return { allowed: true };
-  } catch (e) {
-    console.error('[SMS quota] peek failed (fail-closed):', e.message);
-    // Fail closed: without the DB we cannot enforce the cost cap, so deny.
-    return { allowed: false, message: 'SMS service temporarily unavailable. Please try again later.' };
-  }
-};
-const consumeSmsQuota = async (userId) => {
-  const key = String(userId ?? 'anon');
-  try {
-    const { hourWindow, dayWindow } = smsRateWindowKeys();
-    await pool.query(
-      `INSERT INTO sms_rate_counters (user_id, hour_window, hour_count, day_window, day_count)
-       VALUES ($1, $2, 1, $3, 1)
-       ON CONFLICT (user_id) DO UPDATE SET
-         hour_count = CASE WHEN sms_rate_counters.hour_window = $2 THEN sms_rate_counters.hour_count + 1 ELSE 1 END,
-         hour_window = $2,
-         day_count = CASE WHEN sms_rate_counters.day_window = $3 THEN sms_rate_counters.day_count + 1 ELSE 1 END,
-         day_window = $3`,
-      [key, hourWindow, dayWindow]
-    );
-  } catch (e) {
-    console.error('[SMS quota] consume failed:', e.message);
-  }
-};
+// SMS guard removed per owner request — no per-user rate limit.
 const STATUS_TRANSITIONS = {
   new: ['assigned','in_progress','waiting_customer','waiting_vendor','verification_pending','resolved','closed','cancelled'],
   assigned: ['in_progress','waiting_customer','waiting_vendor','verification_pending','resolved','closed','cancelled'],
@@ -511,27 +463,14 @@ const createTicket = async (req, res) => {
         smsSkipped = true;
         if (destPhone) console.warn('[SMS create] skipped: invalid BD mobile format');
       } else if (send_sms) {
-        const rl = await peekSmsQuota(req.user?.id);
-        if (!rl.allowed) {
-          smsSkipped = true;
-          console.warn('[SMS create] skipped:', rl.message);
-          (async () => {
-            try {
-              const { logSms } = require('../utilities/smsService');
-              await logSms({ recipient_phone: destPhone, message_body: `Ticket ${ticketNo} created`, status: 'Skipped: rate limited', sent_by: req.user?.id || null });
-            } catch (e) { console.error('[SMS create] log failed:', e.message); }
-          })();
-        } else {
-          (async () => {
-            try {
-              const { sendSms, logSms } = require('../utilities/smsService');
-              const createdText = await renderSystemSms('ticket_created_customer', { ticket_no: ticketNo });
-              const r = await sendSms({ msisdn: destPhone, sms: createdText });
-              if (r.success) await consumeSmsQuota(req.user?.id);
-              await logSms({ recipient_phone: destPhone, message_body: `Ticket ${ticketNo} created`, status: (r.success ? 'Sent' : `Failed: ${r.data?.error_message || r.error}`).substring(0,50), sent_by: req.user?.id || null });
-            } catch (e) { console.error('[SMS create] failed:', e.message); }
-          })();
-        }
+        (async () => {
+          try {
+            const { sendSms, logSms } = require('../utilities/smsService');
+            const createdText = await renderSystemSms('ticket_created_customer', { ticket_no: ticketNo });
+            const r = await sendSms({ msisdn: destPhone, sms: createdText });
+            await logSms({ recipient_phone: destPhone, message_body: `Ticket ${ticketNo} created`, status: (r.success ? 'Sent' : `Failed: ${r.data?.error_message || r.error}`).substring(0,50), sent_by: req.user?.id || null });
+          } catch (e) { console.error('[SMS create] failed:', e.message); }
+        })();
       }
       if (send_whatsapp) {
         (async () => {
@@ -1115,28 +1054,16 @@ if (isFieldTechnician(req.user)) {
               zone: updated.rows[0].zone || row.zone || updated.rows[0].office_name || '',
             });
             if (send_sms !== false) {
-              const quota = await peekSmsQuota(cleanUserId);
-              if (!quota.allowed) {
-                await logSms({ recipient_phone: techPhone, message_body: `Assigned ${row.ticket_no}`, status: 'Skipped: rate limited', sent_by: cleanUserId });
-              } else {
-                const r = await sendSms({ msisdn: techPhone, sms: assignedText });
-                if (r.success) await consumeSmsQuota(cleanUserId);
-                await logSms({ recipient_phone: techPhone, message_body: `Assigned ${row.ticket_no}`, status: (r.success ? 'Sent' : `Failed: ${r.data?.error_message || r.error}`).substring(0,50), sent_by: cleanUserId });
-              }
+              const r = await sendSms({ msisdn: techPhone, sms: assignedText });
+              await logSms({ recipient_phone: techPhone, message_body: `Assigned ${row.ticket_no}`, status: (r.success ? 'Sent' : `Failed: ${r.data?.error_message || r.error}`).substring(0,50), sent_by: cleanUserId });
             }
             if (waTechOn) await queueTicketWhatsApp(techPhone, assignedText, 'ticket_assigned');
           }
           if ((isCloseTransition || send_sms === true || send_whatsapp === true) && (send_sms !== false || waCustOn) && customerPhone && isValidBdMobile(customerPhone)) {
             const statusText = await renderSystemSms('ticket_status_customer', { ticket_no: row.ticket_no, status: newStatus });
             if (send_sms !== false) {
-              const quota = await peekSmsQuota(cleanUserId);
-              if (!quota.allowed) {
-                await logSms({ recipient_phone: customerPhone, message_body: `Ticket ${row.ticket_no} ${newStatus}`, status: 'Skipped: rate limited', sent_by: cleanUserId });
-              } else {
-                const r2 = await sendSms({ msisdn: customerPhone, sms: statusText });
-                if (r2.success) await consumeSmsQuota(cleanUserId);
-                await logSms({ recipient_phone: customerPhone, message_body: `Ticket ${row.ticket_no} ${newStatus}`, status: (r2.success ? 'Sent' : `Failed: ${r2.data?.error_message || r2.error}`).substring(0,50), sent_by: cleanUserId });
-              }
+              const r2 = await sendSms({ msisdn: customerPhone, sms: statusText });
+              await logSms({ recipient_phone: customerPhone, message_body: `Ticket ${row.ticket_no} ${newStatus}`, status: (r2.success ? 'Sent' : `Failed: ${r2.data?.error_message || r2.error}`).substring(0,50), sent_by: cleanUserId });
             }
             if (waCustOn) await queueTicketWhatsApp(customerPhone, statusText, 'ticket_status');
           }
@@ -1540,11 +1467,8 @@ const sendSmsPortal = async (req, res) => {
     const dest = String(send_to).trim();
     if (!isValidBdMobile(dest)) return fail(res, 'Invalid BD mobile number. Use 01XXXXXXXXX format.', 400);
     if (String(message_body).trim().length > 1000) return fail(res, 'Message body must be <= 1000 chars.', 400);
-    const rl = await peekSmsQuota(req.user?.id);
-    if (!rl.allowed) return fail(res, rl.message, 429);
     const { sendSms } = require('../utilities/smsService');
     const result = await sendSms({ msisdn: dest, sms: String(message_body).trim() });
-    if (result.success) await consumeSmsQuota(req.user?.id);
     const status = (result.success ? 'Sent' : `Failed: ${result.data?.error_message || result.error || 'Unknown'}`).substring(0, 50);
     const log = await pool.query(`INSERT INTO sms_logs (recipient_phone, message_body, status, sent_by)
       VALUES ($1, $2, $3, $4) RETURNING *`, [dest, String(message_body).trim(), status, req.user?.id || null]);
