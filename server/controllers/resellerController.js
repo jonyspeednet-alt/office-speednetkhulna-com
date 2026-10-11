@@ -13,6 +13,7 @@ const { initialize } = require("./reseller/dbSetup");
 const { getDhakaMonthYm, parseAmount } = require("./reseller/utils");
 const { getPartnerReport, getPartnerTrends, getPartnerDetailReport, getPartnerLifetimeReport } = require("./reseller/partnerReport");
 const { previewRetroactiveCorrection, applyRetroactiveCorrection } = require("./reseller/retroactiveCorrection");
+const { listRules, createRule, updateRule, deactivateRule } = require("./reseller/billingRules");
 
 const runFinalize = async (req, res) => {
     try {
@@ -151,5 +152,9 @@ module.exports = {
     getPartnerLifetimeReport,
     previewRetroactiveCorrection,
     applyRetroactiveCorrection,
+    listRules,
+    createRule,
+    updateRule,
+    deactivateRule,
     initialize,
 };

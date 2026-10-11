@@ -496,8 +496,16 @@ const getMonthlySummary = async (req, res) => {
         }, {});
 
         // 4. Process each reseller in parallel
-        const { calculateMonthlyBillBreakdown } = require("./service");
+        const { calculateMonthlyBillBreakdown, getActiveBillingRulesForResellers } = require("./service");
         const isCurrentMonth = targetMonthYm === getDhakaMonthYm();
+
+        // 4.1 Batch-load active billing rules once for all resellers; row
+        // tasks apply them in-memory via preloadedRules (no per-row queries).
+        // Finalized bills already froze their rule lines in bill_details.
+        const billingRulesMap = await getActiveBillingRulesForResellers(
+            resellers.map((r) => r.id),
+            targetMonthYm,
+        );
 
         const rowTasks = resellers.map((r) => async () => {
             const bill = billsMap[r.id];
@@ -520,7 +528,9 @@ const getMonthlySummary = async (req, res) => {
                     }
                 } else if (isCurrentMonth) {
                     try {
-                        const breakdown = await calculateMonthlyBillBreakdown(r.id, targetMonthYm, r);
+                        const breakdown = await calculateMonthlyBillBreakdown(r.id, targetMonthYm, r, {
+                            preloadedRules: billingRulesMap[r.id] || [],
+                        });
                         projected = Number(breakdown.total || 0);
                     } catch (e) {
                         projected = 0;
