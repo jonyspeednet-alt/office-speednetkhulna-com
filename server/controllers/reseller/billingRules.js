@@ -9,13 +9,13 @@ const {
   isSuperAdmin,
 } = require("../../utilities/permissionRegistry");
 const { initialize } = require("./dbSetup");
+const { normalizeBillBwType, BILL_BW_MAP } = require("./utils");
 
-const RULE_TYPES = [
-  "discount_pct",
-  "discount_fixed",
-  "recurring_adjustment",
-  "otc_override",
-];
+// Only two rule kinds exist:
+// - discount_fixed: flat Tk off the monthly total (amount = Tk, >= 0).
+// - bw_billable: bill only `amount` Mbps of `bw_type` for the month; the rest
+//   is waived and shown as a "<TYPE> discount" line (amount = Mbps, >= 0).
+const RULE_TYPES = ["discount_fixed", "bw_billable"];
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])(-01)?$/;
 
@@ -55,17 +55,25 @@ const requiredWritePermission = (ruleType) =>
     ? "billing.discount.add"
     : "billing.generate_bill";
 
-const validateAmount = (ruleType, amount) => {
+const validateAmount = (ruleType, amount, bwType) => {
   const n = Number(amount);
   if (!Number.isFinite(n)) return "amount must be a finite number";
-  if (ruleType === "discount_pct") {
-    if (!(n > 0 && n <= 100)) return "percent must satisfy 0 < p <= 100";
-  } else if (ruleType === "recurring_adjustment") {
-    if (n === 0) return "adjustment amount must be non-zero";
+  if (ruleType === "bw_billable") {
+    const t = normalizeBillBwType(bwType);
+    if (!t || !BILL_BW_MAP[t])
+      return "bw_type must be one of IIG, BDIX, GGC, FNA, CDN, BCDN, NTTN";
+    if (n < 0) return "billable bandwidth must be >= 0 Mbps";
   } else if (n < 0) {
     return "amount must be >= 0";
   }
   return null;
+};
+
+// bw_type is immutable after create (it is part of the uniqueness scope);
+// amount / end_month / note are editable.
+const normalizeRuleBwType = (ruleType, bwType) => {
+  if (ruleType !== "bw_billable") return null;
+  return normalizeBillBwType(bwType) || null;
 };
 
 const validateIdempotencyKey = (key) => {
@@ -129,10 +137,10 @@ const createRule = async (req, res) => {
     const resellerId = parseResellerId(req);
     if (!resellerId) return res.status(400).json({ message: "Valid reseller id is required" });
 
-    const { rule_type, effective_month, end_month, amount, note, idempotency_key } = req.body || {};
+    const { rule_type, bw_type, effective_month, end_month, amount, note, idempotency_key } = req.body || {};
 
     if (!RULE_TYPES.includes(rule_type)) {
-      return res.status(400).json({ message: "rule_type must be discount_pct, discount_fixed, recurring_adjustment, or otc_override" });
+      return res.status(400).json({ message: "rule_type must be discount_fixed or bw_billable" });
     }
     if (!canWriteRule(req.user, rule_type)) {
       return res.status(403).json({ message: `Unauthorized: missing permission (${requiredWritePermission(rule_type)})` });
@@ -150,8 +158,9 @@ const createRule = async (req, res) => {
       return res.status(400).json({ message: "end_month must be >= effective_month" });
     }
 
-    const amountError = validateAmount(rule_type, amount);
+    const amountError = validateAmount(rule_type, amount, bw_type);
     if (amountError) return res.status(400).json({ message: amountError });
+    const normBw = normalizeRuleBwType(rule_type, bw_type);
 
     const keyStr = validateIdempotencyKey(idempotency_key);
     if (keyStr === undefined) return res.status(400).json({ message: "Invalid idempotency_key" });
@@ -187,12 +196,13 @@ const createRule = async (req, res) => {
     try {
       const inserted = await client.query(
         `INSERT INTO reseller_billing_rules
-           (reseller_id, rule_type, effective_month, end_month, amount, note, idempotency_key, created_by)
-         VALUES ($1, $2, $3::date, $4::date, $5, $6, $7, $8)
+           (reseller_id, rule_type, bw_type, effective_month, end_month, amount, note, idempotency_key, created_by)
+         VALUES ($1, $2, $3, $4::date, $5::date, $6, $7, $8, $9)
          RETURNING *`,
         [
           resellerId,
           rule_type,
+          normBw,
           effStart,
           endStart,
           Number(amount),
@@ -247,7 +257,7 @@ const updateRule = async (req, res) => {
       return res.status(400).json({ message: "Valid reseller id and rule id are required" });
     }
 
-    const { amount, end_month, note } = req.body || {};
+    const { amount, end_month, note, rule_type, bw_type } = req.body || {};
     if (amount === undefined && end_month === undefined && note === undefined) {
       return res.status(400).json({ message: "Nothing to update" });
     }
@@ -279,6 +289,20 @@ const updateRule = async (req, res) => {
     }
     const before = current.rows[0];
 
+    // rule_type / bw_type define the uniqueness scope — they cannot change.
+    if (rule_type !== undefined && rule_type !== before.rule_type) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ message: "rule_type cannot be changed. Stop this rule and create a new one." });
+    }
+    if (bw_type !== undefined) {
+      const normBefore = normalizeRuleBwType(before.rule_type, before.bw_type);
+      const normReq = normalizeRuleBwType(before.rule_type, bw_type);
+      if (normReq !== normBefore) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ message: "bw_type cannot be changed. Stop this rule and create a new one." });
+      }
+    }
+
     if (!canWriteRule(req.user, before.rule_type)) {
       await client.query("ROLLBACK");
       return res.status(403).json({ message: `Unauthorized: missing permission (${requiredWritePermission(before.rule_type)})` });
@@ -286,7 +310,7 @@ const updateRule = async (req, res) => {
 
     let nextAmount = before.amount;
     if (amount !== undefined) {
-      const amountError = validateAmount(before.rule_type, amount);
+      const amountError = validateAmount(before.rule_type, amount, before.bw_type);
       if (amountError) {
         await client.query("ROLLBACK");
         return res.status(400).json({ message: amountError });
