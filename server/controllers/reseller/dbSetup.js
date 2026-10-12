@@ -239,6 +239,7 @@ const initResellerBillingRules = async () => {
       effective_month DATE NOT NULL,
       end_month DATE NULL,
       amount NUMERIC(14,2) NOT NULL DEFAULT 0,
+      bw_type VARCHAR(10) NULL,
       is_active BOOLEAN NOT NULL DEFAULT TRUE,
       note TEXT NULL,
       idempotency_key VARCHAR(128) NULL,
@@ -250,6 +251,9 @@ const initResellerBillingRules = async () => {
   );
   await pool.query(
     `ALTER TABLE reseller_billing_rules ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(128)`,
+  );
+  await pool.query(
+    `ALTER TABLE reseller_billing_rules ADD COLUMN IF NOT EXISTS bw_type VARCHAR(10)`,
   );
   try {
     await pool.query(
@@ -263,15 +267,25 @@ const initResellerBillingRules = async () => {
          CHECK (end_month IS NULL OR end_month >= effective_month)`,
     );
   } catch (_) {}
+  // Retired 2026-10-12: discount_pct / recurring_adjustment / otc_override
+  // removed. Drop the old CHECK so legacy deployments can adopt the new
+  // 2-type set; legacy rows (if any) are ignored by the engine filter and
+  // deactivated by the manual migration.
+  try {
+    await pool.query(
+      `ALTER TABLE reseller_billing_rules DROP CONSTRAINT IF EXISTS chk_rbr_rule_type`,
+    );
+  } catch (_) {}
   try {
     await pool.query(
       `ALTER TABLE reseller_billing_rules ADD CONSTRAINT chk_rbr_rule_type
-         CHECK (rule_type IN ('discount_pct','discount_fixed','recurring_adjustment','otc_override'))`,
+         CHECK (rule_type IN ('discount_fixed','bw_billable'))`,
     );
   } catch (_) {}
+  await pool.query(`DROP INDEX IF EXISTS uq_rbr_active_reseller_type_month`);
   await pool.query(
     `CREATE UNIQUE INDEX IF NOT EXISTS uq_rbr_active_reseller_type_month
-       ON reseller_billing_rules (reseller_id, rule_type, effective_month)
+       ON reseller_billing_rules (reseller_id, rule_type, COALESCE(bw_type, ''), effective_month)
        WHERE deleted_at IS NULL AND is_active = TRUE`,
   );
   await pool.query(

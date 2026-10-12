@@ -95,6 +95,13 @@ function loadController(env) {
     if (name.includes('resellerFinancialAudit')) return auditHelper;
     if (name.includes('permissionRegistry')) return registry;
     if (name.endsWith('dbSetup')) return { initialize: async () => {} };
+    if (name === './utils' || name.endsWith('reseller/utils')) {
+      const bwMap = { IIG: 'IIG', BDIX: 'BDIX', GGC: 'GGC', FNA: 'FNA', CDN: 'CDN', BCDN: 'BCDN', NTTN: 'NTTN' };
+      return {
+        normalizeBillBwType: (raw) => bwMap[String(raw || '').toUpperCase().trim()] || '',
+        BILL_BW_MAP: { IIG: {}, BDIX: {}, GGC: {}, FNA: {}, CDN: {}, BCDN: {}, NTTN: {} },
+      };
+    }
     if (name.endsWith('/service') || name.endsWith('reseller/service')) {
       return { calculateMonthlyBillBreakdown: async () => ({ total: 0, items: [] }) };
     }
@@ -125,7 +132,8 @@ function reqFor({ user, body, params, query, method }) {
   };
 }
 
-const validRule = () => ({ rule_type: 'discount_pct', effective_month: '2026-11-01', amount: 10, note: 'test rule' });
+const validRule = () => ({ rule_type: 'discount_fixed', effective_month: '2026-11-01', amount: 1000, note: 'test rule' });
+const validBwRule = () => ({ rule_type: 'bw_billable', bw_type: 'GGC', effective_month: '2026-11-01', amount: 50, note: 'bill 50 of GGC' });
 const hadRuleInsert = (queries) => queries.some((q) => /INSERT\s+INTO\s+reseller_billing_rules/i.test(q.sql));
 
 test('POST rule without permission → 403 with no INSERT', async () => {
@@ -137,13 +145,51 @@ test('POST rule without permission → 403 with no INSERT', async () => {
   assert.ok(!hadRuleInsert(env.queries), 'no reseller_billing_rules INSERT on 403');
 });
 
-test('percent 150 → 400 with no INSERT', async () => {
+test('retired rule_type (discount_pct) → 400 with no INSERT', async () => {
   const env = mockEnv();
   const create = requireHandler(loadController(env), CREATE_NAMES, 'create');
   const res = response();
-  await create.fn(reqFor({ user: ADMIN, body: { ...validRule(), amount: 150 } }), res);
+  await create.fn(reqFor({ user: ADMIN, body: { rule_type: 'discount_pct', effective_month: '2026-11-01', amount: 10 } }), res);
   assert.equal(res.code, 400);
-  assert.ok(!hadRuleInsert(env.queries), 'no reseller_billing_rules INSERT on invalid percent');
+  assert.ok(!hadRuleInsert(env.queries), 'no reseller_billing_rules INSERT on retired type');
+});
+
+test('bw_billable without bw_type → 400 with no INSERT', async () => {
+  const env = mockEnv();
+  const create = requireHandler(loadController(env), CREATE_NAMES, 'create');
+  const res = response();
+  await create.fn(reqFor({ user: ADMIN, body: { ...validBwRule(), bw_type: undefined } }), res);
+  assert.equal(res.code, 400);
+  assert.ok(!hadRuleInsert(env.queries), 'no reseller_billing_rules INSERT without bw_type');
+});
+
+test('bw_billable with invalid bw_type → 400 with no INSERT', async () => {
+  const env = mockEnv();
+  const create = requireHandler(loadController(env), CREATE_NAMES, 'create');
+  const res = response();
+  await create.fn(reqFor({ user: ADMIN, body: { ...validBwRule(), bw_type: 'XYZ' } }), res);
+  assert.equal(res.code, 400);
+  assert.ok(!hadRuleInsert(env.queries), 'no reseller_billing_rules INSERT on invalid bw_type');
+});
+
+test('bw_billable with negative billable → 400 with no INSERT', async () => {
+  const env = mockEnv();
+  const create = requireHandler(loadController(env), CREATE_NAMES, 'create');
+  const res = response();
+  await create.fn(reqFor({ user: ADMIN, body: { ...validBwRule(), amount: -5 } }), res);
+  assert.equal(res.code, 400);
+  assert.ok(!hadRuleInsert(env.queries), 'no reseller_billing_rules INSERT on negative billable');
+});
+
+test('bw_billable create stores bw_type', async () => {
+  const env = mockEnv();
+  const create = requireHandler(loadController(env), CREATE_NAMES, 'create');
+  const res = response();
+  await create.fn(reqFor({ user: ADMIN, body: validBwRule() }), res);
+  assert.ok(res.code === 200 || res.code === 201, `create should succeed, got ${res.code}`);
+  const insert = env.queries.find((q) => /INSERT\s+INTO\s+reseller_billing_rules/i.test(q.sql));
+  assert.ok(insert, 'expected a reseller_billing_rules INSERT');
+  assert.ok(/bw_type/i.test(insert.sql), 'INSERT must include bw_type column');
 });
 
 test('non-01 effective_month → 400 with no INSERT', async () => {
@@ -179,7 +225,7 @@ test('channel_partner reseller → 400 with no INSERT', async () => {
 });
 
 test('deactivate is soft-delete and subsequent calc excludes the rule', async () => {
-  const current = { id: 1, reseller_id: 42, rule_type: 'discount_pct', effective_month: '2026-11-01', end_month: null, amount: 10, note: 'x', is_active: true, deleted_at: null };
+  const current = { id: 1, reseller_id: 42, rule_type: 'bw_billable', bw_type: 'GGC', effective_month: '2026-11-01', end_month: null, amount: 50, note: 'x', is_active: true, deleted_at: null };
   const env = mockEnv({ selectRules: [current] });
   const mod = loadController(env);
   const deact = requireHandler(mod, DEACTIVATE_NAMES, 'deactivate');
@@ -204,7 +250,7 @@ test('deactivate is soft-delete and subsequent calc excludes the rule', async ()
   const apply = APPLY_NAMES.map((n) => (typeof mod[n] === 'function' ? { name: n, fn: mod[n] } : null)).find(Boolean);
   if (apply) {
     const out = await apply.fn(42, '2026-11', [
-      { id: 1, rule_type: 'discount_pct', amount: 10, is_active: false, deleted_at: '2026-11-02T00:00:00Z' },
+      { id: 1, rule_type: 'bw_billable', bw_type: 'GGC', amount: 50, is_active: false, deleted_at: '2026-11-02T00:00:00Z' },
       { id: 2, rule_type: 'discount_fixed', amount: 5, is_active: true, deleted_at: null },
     ]);
     const text = JSON.stringify(out);
@@ -225,8 +271,18 @@ test('deactivate is soft-delete and subsequent calc excludes the rule', async ()
   }
 });
 
-test('audit row written on create', async () => {
-  const env = mockEnv();
+test('update cannot change bw_type → 400 with no UPDATE', async () => {
+  const current = { id: 1, reseller_id: 42, rule_type: 'bw_billable', bw_type: 'GGC', effective_month: '2026-11-01', end_month: null, amount: 50, note: 'x', is_active: true, deleted_at: null };
+  const env = mockEnv({ selectRules: [current] });
+  const mod = loadController(env);
+  const update = requireHandler(mod, ['updateRule', 'updateBillingRule', 'patchBillingRule'], 'update');
+  const res = response();
+  await update.fn(reqFor({ user: ADMIN, method: 'PATCH', body: { amount: 60, bw_type: 'BDIX' } }), res);
+  assert.equal(res.code, 400);
+  assert.ok(!env.queries.some((q) => /UPDATE\s+reseller_billing_rules/i.test(q.sql)), 'no UPDATE on bw_type change attempt');
+});
+
+test('audit row written on create', async () => {  const env = mockEnv();
   const create = requireHandler(loadController(env), CREATE_NAMES, 'create');
   const res = response();
   await create.fn(reqFor({ user: ADMIN, body: validRule() }), res);

@@ -20,7 +20,8 @@ URL: `/invoice?resellerId=17&month=2026-10` — প্রতি মাসে হ
 CREATE TABLE IF NOT EXISTS reseller_billing_rules (
   id BIGSERIAL PRIMARY KEY,
   reseller_id INTEGER NOT NULL REFERENCES resellers(id) ON DELETE CASCADE,
-  rule_type VARCHAR(40) NOT NULL, -- 'discount_pct' | 'discount_fixed' | 'recurring_adjustment' | 'otc_override'
+  rule_type VARCHAR(40) NOT NULL, -- 'discount_fixed' (flat Tk) | 'bw_billable' (bill only X Mbps of bw_type)
+  bw_type VARCHAR(10) NULL, -- bw_billable only: IIG|BDIX|GGC|FNA|CDN|BCDN|NTTN
   effective_month DATE NOT NULL,   -- YYYY-MM-01 (month-truncated)
   end_month DATE NULL,             -- NULL = চলমান
   amount NUMERIC(14,2) NOT NULL DEFAULT 0, -- pct হলে 0-100
@@ -32,7 +33,13 @@ CREATE TABLE IF NOT EXISTS reseller_billing_rules (
   deleted_at TIMESTAMPTZ NULL,
   CONSTRAINT chk_rbr_month_trunc CHECK (effective_month = DATE_TRUNC('month', effective_month)::date),
   CONSTRAINT chk_rbr_end_after_start CHECK (end_month IS NULL OR end_month >= effective_month),
-  CONSTRAINT chk_rbr_rule_type CHECK (rule_type IN ('discount_pct','discount_fixed','recurring_adjustment','otc_override'))
+  CONSTRAINT chk_rbr_rule_type CHECK (rule_type IN ('discount_fixed','bw_billable'))
+
+> 2026-10-12 update: `discount_pct`, `recurring_adjustment`, `otc_override`
+> retired. Only `discount_fixed` + `bw_billable` remain. `bw_billable` bills
+> only `amount` Mbps of `bw_type` (e.g. GGC 400 → billable 50, rest shows as
+> a "GGC discount" line: `net = typeTotal × billable/avgBw`). Unique scope is
+> `(reseller_id, rule_type, COALESCE(bw_type,''), effective_month)`.
 );
 CREATE UNIQUE INDEX IF NOT EXISTS uq_rbr_active_reseller_type_month
   ON reseller_billing_rules (reseller_id, rule_type, effective_month)
