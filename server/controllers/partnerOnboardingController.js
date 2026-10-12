@@ -110,7 +110,9 @@ const createResellerForOnboarding = async (client, formData, onboardingRow) => {
   let onboardMustChange = true;
   if (suppliedOnboardPw) {
     if (suppliedOnboardPw.length < 8 || onboardIds.includes(suppliedOnboardPw)) {
-      return res.status(400).json({ message: "Password must be at least 8 characters and not the phone number or user ID" });
+      const err = new Error("Password must be at least 8 characters and not the phone number or user ID");
+      err.code = 'INVALID_PASSWORD';
+      throw err;
     }
     passwordRaw = suppliedOnboardPw;
     onboardMustChange = false;
@@ -197,6 +199,18 @@ const parseDateDDMMYYYY = (str) => {
   const dt = new Date(iso);
   if (isNaN(dt.getTime())) return null;
   return iso;
+};
+
+// Agent commission: strict — rejects negatives, garbage, out-of-range.
+// Returns { ok:true, value } or { ok:false, error }. Empty/absent => { ok:true, value:null }.
+const parseAgentCommission = (raw) => {
+  if (raw === undefined || raw === null) return { ok: true, value: null };
+  const s = String(raw).replace(/%/g, '').trim();
+  if (s === '') return { ok: true, value: null };
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) return { ok: false, error: 'Agent Commission must be a number between 0 and 100 (e.g. 5 or 7.5)' };
+  const n = parseFloat(s);
+  if (isNaN(n) || n < 0 || n > 100) return { ok: false, error: 'Agent Commission must be between 0 and 100' };
+  return { ok: true, value: n };
 };
 
 const buildApprovalsFromForm = (formData) => {
@@ -302,6 +316,14 @@ const createOnboarding = async (req, res) => {
     const latitude = formData.latitude ? parseFloat(formData.latitude) : null;
     const longitude = formData.longitude ? parseFloat(formData.longitude) : null;
     const revenueSharing = String(formData.revenueSharing || formData.revenue_sharing || '').trim() || null;
+    const commRaw = (formData.agentCommissionPct !== undefined) ? formData.agentCommissionPct : formData.agent_commission;
+    const commParsed = parseAgentCommission(commRaw);
+    if (!commParsed.ok) {
+      await client.query('ROLLBACK');
+      if (req.file) try { fs.unlinkSync(req.file.path); } catch(e){}
+      return res.status(400).json({ message: commParsed.error });
+    }
+    const agentCommission = commParsed.value;
     const distTotalCapacity = formData.distTotalCapacity ? parseFloat(String(formData.distTotalCapacity).replace(/[^0-9.]/g,'')) || null : null;
     const distReqRate = formData.distReqRate ? parseFloat(String(formData.distReqRate).replace(/[^0-9.]/g,'')) || null : null;
     const popDeclared = formData.popDeclared ? true : false;
@@ -382,8 +404,8 @@ const createOnboarding = async (req, res) => {
             (ref_number, status, reseller_id, reseller_code, partner_name, partner_type, contact_number, address, onboarding_date,
              latitude, longitude, photo_path, revenue_sharing, dist_total_capacity, dist_req_rate, pop_declared, pop_address, pop_type,
              agreement_duration, agreement_start_date, agreement_expiry_date, current_customers, previous_isp, has_due, due_amount,
-             form_data, submitted_by)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26::jsonb,$27)
+             agent_commission, form_data, submitted_by)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27::jsonb,$28)
             RETURNING *`,
           [
             finalRefToUse, finalStatus, resellerId, resellerCode, partnerName, partnerType, contactNumber, address, onboardingDate,
@@ -392,6 +414,7 @@ const createOnboarding = async (req, res) => {
             popDeclared, popAddress, popType,
             agreementDuration, agreementStartDate, agreementExpiryDate,
             isNaN(currentCustomers)?null:currentCustomers, previousIsp, hasDue, isNaN(dueAmount)?null:dueAmount,
+            (agentCommission === null || isNaN(agentCommission)) ? null : agentCommission,
             JSON.stringify(formData), submittedBy
           ]
         );
@@ -429,6 +452,11 @@ const createOnboarding = async (req, res) => {
           await client.query('ROLLBACK');
           if (req.file) try { fs.unlinkSync(req.file.path); } catch(_){}
           return res.status(409).json({ message: 'Reseller code already taken' });
+        }
+        if (e.code === 'INVALID_PASSWORD') {
+          await client.query('ROLLBACK');
+          if (req.file) try { fs.unlinkSync(req.file.path); } catch(_){}
+          return res.status(400).json({ message: e.message });
         }
         throw e;
       }
@@ -557,6 +585,45 @@ const updateOnboarding = async (req, res) => {
     const onboardingDate = parseDateDDMMYYYY(mergedForm.onboardingDate || mergedForm.onboarding_date) || row.onboarding_date;
     const latitude = mergedForm.latitude ? parseFloat(mergedForm.latitude) : row.latitude;
     const longitude = mergedForm.longitude ? parseFloat(mergedForm.longitude) : row.longitude;
+    // Fix 6: mirror create-time columns so edits don't leave top-level fields stale
+    const numOrNull = (v, fb) => {
+      const s = String(v ?? fb ?? '').replace(/[^0-9.]/g, '').trim();
+      if (!s) return null;
+      const n = parseFloat(s);
+      return isNaN(n) ? null : n;
+    };
+    const revenueSharingU = String(mergedForm.revenueSharing ?? mergedForm.revenue_sharing ?? row.revenue_sharing ?? '').trim() || null;
+    const distTotalCapacityU = numOrNull(mergedForm.distTotalCapacity, null);
+    const distReqRateU = numOrNull(mergedForm.distReqRate, null);
+    const popDeclaredU = mergedForm.popDeclared ? true : false;
+    const popAddressU = String(mergedForm.popAddress ?? row.pop_address ?? '').trim() || null;
+    const popTypeU = String(mergedForm.popType ?? row.pop_type ?? '').trim() || null;
+    const agreementDurationU = String(mergedForm.agreementDuration ?? row.agreement_duration ?? '').trim() || null;
+    const agreementStartDateU = parseDateDDMMYYYY(mergedForm.agreementStartDate) || row.agreement_start_date;
+    const agreementExpiryDateU = parseDateDDMMYYYY(mergedForm.agreementExpiryDate) || row.agreement_expiry_date;
+    const currentCustomersU = (() => {
+      const raw = String(mergedForm.currentCustomers ?? '').replace(/[^0-9]/g, '').trim();
+      if (raw) { const n = parseInt(raw, 10); return isNaN(n) ? null : n; }
+      return row.current_customers;
+    })();
+    const previousIspU = String(mergedForm.previousIsp ?? row.previous_isp ?? '').trim() || null;
+    const hasDueU = !!mergedForm.hasDue;
+    const dueAmountU = numOrNull(mergedForm.dueAmount, null);
+    // Commission: only re-validate when the client sent the key (don't punish old rows);
+    // otherwise preserve the stored column value.
+    const commProvidedU = formData.agentCommissionPct !== undefined || formData.agent_commission !== undefined;
+    let agentCommissionU = row.agent_commission;
+    if (commProvidedU) {
+      const rawU = (formData.agentCommissionPct !== undefined) ? formData.agentCommissionPct : formData.agent_commission;
+      const parsedU = parseAgentCommission(rawU);
+      if (!parsedU.ok) {
+        await client.query('ROLLBACK');
+        if (req.file) try { fs.unlinkSync(req.file.path); } catch(e){}
+        return res.status(400).json({ message: parsedU.error });
+      }
+      agentCommissionU = parsedU.value;
+      mergedForm.agentCommissionPct = rawU === undefined || rawU === null ? '' : String(rawU);
+    }
 
     let photoPath = row.photo_path;
     let previousPhotoToRemove = null;
@@ -612,9 +679,17 @@ const updateOnboarding = async (req, res) => {
     const updated = await client.query(
       `UPDATE partner_onboardings SET
         partner_name=$1, partner_type=$2, contact_number=$3, address=$4, reseller_code=$5, onboarding_date=$6,
-        latitude=$7, longitude=$8, photo_path=$9, form_data=$10::jsonb, status=$11, updated_at=NOW()
-       WHERE id=$12 RETURNING *`,
-      [partnerName, partnerType, contactNumber, address, resellerCode, onboardingDate, isNaN(latitude)?null:latitude, isNaN(longitude)?null:longitude, photoPath, JSON.stringify(mergedForm), effectiveStatus, parseInt(id,10)]
+        latitude=$7, longitude=$8, photo_path=$9, revenue_sharing=$10, dist_total_capacity=$11, dist_req_rate=$12,
+        pop_declared=$13, pop_address=$14, pop_type=$15, agreement_duration=$16, agreement_start_date=$17,
+        agreement_expiry_date=$18, current_customers=$19, previous_isp=$20, has_due=$21, due_amount=$22,
+        agent_commission=$23, form_data=$24::jsonb, status=$25, updated_at=NOW()
+       WHERE id=$26 RETURNING *`,
+      [partnerName, partnerType, contactNumber, address, resellerCode, onboardingDate, isNaN(latitude)?null:latitude, isNaN(longitude)?null:longitude, photoPath,
+       revenueSharingU, isNaN(distTotalCapacityU)?null:distTotalCapacityU, isNaN(distReqRateU)?null:distReqRateU,
+       popDeclaredU, popAddressU, popTypeU, agreementDurationU, agreementStartDateU, agreementExpiryDateU,
+       (currentCustomersU === null || isNaN(currentCustomersU))?null:currentCustomersU, previousIspU, hasDueU, isNaN(dueAmountU)?null:dueAmountU,
+       (agentCommissionU === null || agentCommissionU === undefined || isNaN(agentCommissionU)) ? null : agentCommissionU,
+       JSON.stringify(mergedForm), effectiveStatus, parseInt(id,10)]
     );
     // Sync approvals if provided
     if (mergedForm.approvals && Array.isArray(mergedForm.approvals)) {
@@ -636,6 +711,11 @@ const updateOnboarding = async (req, res) => {
           await client.query('ROLLBACK');
           if (req.file) try { fs.unlinkSync(req.file.path); } catch(_){}
           return res.status(409).json({ message: 'Reseller code already taken' });
+        }
+        if (e.code === 'INVALID_PASSWORD') {
+          await client.query('ROLLBACK');
+          if (req.file) try { fs.unlinkSync(req.file.path); } catch(_){}
+          return res.status(400).json({ message: e.message });
         }
         throw e;
       }
@@ -788,6 +868,7 @@ const convertToReseller = async (req, res) => {
       newReseller = await createResellerForOnboarding(client, fd, row);
     } catch (e) {
       if (e.code === 'DUPLICATE_RESSELLER') { await client.query('ROLLBACK'); return res.status(409).json({ message: 'Reseller code already taken' }); }
+      if (e.code === 'INVALID_PASSWORD') { await client.query('ROLLBACK'); return res.status(400).json({ message: e.message }); }
       throw e;
     }
     const newResellerId = newReseller.id;

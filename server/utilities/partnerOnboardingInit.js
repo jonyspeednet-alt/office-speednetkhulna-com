@@ -45,6 +45,7 @@ const initPartnerOnboardingTables = async () => {
         longitude NUMERIC(10,7),
         photo_path TEXT,
         revenue_sharing VARCHAR(20),
+        agent_commission NUMERIC(5,2),
         dist_total_capacity NUMERIC,
         dist_req_rate NUMERIC,
         pop_declared BOOLEAN,
@@ -76,6 +77,9 @@ const initPartnerOnboardingTables = async () => {
     await runQuery(`ALTER TABLE partner_onboardings ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()`);
     await runQuery(`ALTER TABLE partner_onboardings ADD COLUMN IF NOT EXISTS photo_path TEXT`);
     await runQuery(`ALTER TABLE partner_onboardings ADD COLUMN IF NOT EXISTS reseller_code VARCHAR(100)`);
+    await runQuery(`ALTER TABLE partner_onboardings ADD COLUMN IF NOT EXISTS agent_commission NUMERIC(5,2)`);
+    // Backfill rows saved before the column existed (best-effort, idempotent, never aborts init)
+    await runQuery(`UPDATE partner_onboardings SET agent_commission = CASE WHEN btrim(regexp_replace(COALESCE(form_data->>'agentCommissionPct', form_data->>'agent_commission'),'%','','g')) ~ '^[0-9]+(\\.[0-9]+)?$' THEN btrim(regexp_replace(COALESCE(form_data->>'agentCommissionPct', form_data->>'agent_commission'),'%','','g'))::numeric ELSE NULL END WHERE agent_commission IS NULL AND COALESCE(form_data->>'agentCommissionPct', form_data->>'agent_commission') IS NOT NULL`);
 
     // Approvals child table
     await runQuery(`
