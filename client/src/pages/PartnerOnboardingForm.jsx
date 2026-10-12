@@ -28,6 +28,7 @@ const defaultFormData = (user = {}) => ({
   owners: [emptyRow(), emptyRow(), emptyRow()],
   partnerType: 'mac',
   revenueSharing: '50:50',
+  agentCommissionPct: '',
   // MAC-specific
   macSoftwarePortal: false,
   macLoginCredential: false,
@@ -146,17 +147,26 @@ const PartnerOnboardingForm = () => {
   const [myOnboardings, setMyOnboardings] = useState([]);
   const [showMyModal, setShowMyModal] = useState(false);
   const [pendingPhotoFile, setPendingPhotoFile] = useState(null);
+  // One-time temp password — stays visible until dismissed / new form (never auto-hides)
+  const [tempPasswordInfo, setTempPasswordInfo] = useState(null);
   const [searchParamsQ] = useSearchParams();
+  // Deep-links apply once — never clobber the user's own edits afterwards
+  const appliedPartnerTypeRef = useRef(false);
+  const appliedResellerRef = useRef(false);
+  const appliedOnboardingRef = useRef(false);
 
-  // Honor ?partner_type=... from /add-reseller redirect or direct link (only on initial load)
+  // Honor ?partner_type=... from /add-reseller redirect or direct link (same value applies once)
   useEffect(() => {
-    if (editingId) return;
     const raw = String(searchParamsQ.get('partner_type') || '').trim().toLowerCase();
+    if (editingId || !raw || appliedPartnerTypeRef.current === raw) return;
     let mapped = null;
     if (['mac', 'mac_partner'].includes(raw)) mapped = 'mac';
     else if (['distribution', 'distribution_partner', 'dist'].includes(raw)) mapped = 'distribution';
     else if (['channel', 'channel_partner', 'chanel', 'chanel_partner'].includes(raw)) mapped = 'channel';
-    if (mapped) setFormData((prev) => (prev.partnerType === mapped ? prev : { ...prev, partnerType: mapped }));
+    if (mapped) {
+      appliedPartnerTypeRef.current = raw;
+      setFormData((prev) => (prev.partnerType === mapped ? prev : { ...prev, partnerType: mapped }));
+    }
   }, [searchParamsQ, editingId]);
 
   useEffect(() => {
@@ -258,10 +268,12 @@ const PartnerOnboardingForm = () => {
     if (!file) return;
     if (file.size > 2 * 1024 * 1024) {
       notify.error('Image must be under 2MB.');
+      e.target.value = '';
       return;
     }
     if (file.type && !file.type.startsWith('image/')) {
       notify.error('Please upload an image file only');
+      e.target.value = '';
       return;
     }
     setPendingPhotoFile(file);
@@ -278,17 +290,28 @@ const PartnerOnboardingForm = () => {
     setSelectedPartnerId('');
     setPartnerSearch('');
     setPendingPhotoFile(null);
+    setTempPasswordInfo(null);
     setEditingId(null);
     setEditingStatus('draft');
     setEditingResellerId(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
+  const handleResetConfirm = async () => {
+    if (!(await confirmAction({ title: 'Reset form? All unsaved changes will be lost', danger: true }))) return;
+    handleReset();
+  };
+
   const saveMsgTimerRef = useRef(null);
+  const submittingRef = useRef(false);
   const showTempMsg = (msg, isError = false) => {
     if (saveMsgTimerRef.current) clearTimeout(saveMsgTimerRef.current);
     setSaveMsg(msg);
-    if (isError) notify.error(msg);
+    if (isError) {
+      notify.error(msg);
+      // Errors show at the top — bring the sidebar back into view
+      try { document.querySelector('.admin-sidebar-form')?.scrollTo({ top: 0, behavior: 'smooth' }); } catch(_) {}
+    }
     else if (msg) notify.success(msg);
     saveMsgTimerRef.current = setTimeout(() => setSaveMsg(''), 4000);
   };
@@ -298,6 +321,16 @@ const PartnerOnboardingForm = () => {
     if (!formData.partnerName || !String(formData.partnerName).trim()) {
       showTempMsg('Partner name is required', true);
       return;
+    }
+    // Agent commission — invalid is invalid even in drafts (never persist garbage %)
+    const commRaw = String(formData.agentCommissionPct ?? '').trim();
+    if (commRaw !== '' && !/^\d+(\.\d{1,2})?$/.test(commRaw.replace(/%/g, '').trim())) {
+      showTempMsg('Agent Commission must be a number (e.g. 5 or 7.5)', true);
+      return;
+    }
+    if (commRaw !== '') {
+      const commNum = parseFloat(commRaw.replace(/%/g, '').trim());
+      if (isNaN(commNum) || commNum < 0 || commNum > 100) { showTempMsg('Agent Commission must be between 0 and 100', true); return; }
     }
     if (targetStatus !== 'draft') {
       if (!String(formData.contactNumber || '').trim()) { showTempMsg('Contact number is required', true); return; }
@@ -309,6 +342,8 @@ const PartnerOnboardingForm = () => {
       if (formData.latitude && isNaN(parseFloat(formData.latitude))) { showTempMsg('Please enter a valid Latitude', true); return; }
       if (formData.longitude && isNaN(parseFloat(formData.longitude))) { showTempMsg('Please enter a valid Longitude', true); return; }
     }
+    if (submittingRef.current) return;
+    submittingRef.current = true;
     setSaving(true);
     try {
       // S1: editing approved should not downgrade to draft
@@ -331,7 +366,10 @@ const PartnerOnboardingForm = () => {
         result = await createPartnerOnboarding(payload, pendingPhotoFile);
         setEditingId(result.id);
         if (result.reseller_created || result.reseller_id) {
-          showTempMsg(`✓ Partner created — Reseller #${result.reseller_id} (${result.reseller_code}) — Pending, view in reseller list${result.tempPassword ? ` — TEMP PASSWORD (copy now, shown once): ${result.tempPassword}` : ''}`);
+          if (result.tempPassword) {
+            setTempPasswordInfo({ password: result.tempPassword, resellerId: result.reseller_id, resellerCode: result.reseller_code });
+          }
+          showTempMsg(`✓ Partner created — Reseller #${result.reseller_id} (${result.reseller_code}) — Pending, view in reseller list${result.tempPassword ? ' — TEMP PASSWORD shown below (copy now, shown once)' : ''}`);
         } else if (targetStatus === 'draft') {
           showTempMsg('Draft saved — reseller not yet created, click "Save & Create Partner"');
         } else {
@@ -349,7 +387,7 @@ const PartnerOnboardingForm = () => {
     } catch (err) {
       const msg = err?.response?.data?.message || err.message || 'Save failed';
       showTempMsg(msg, true);
-    } finally { setSaving(false); }
+    } finally { submittingRef.current = false; setSaving(false); }
   };
 
   const handleLoadMy = async () => {
@@ -367,12 +405,15 @@ const PartnerOnboardingForm = () => {
       const row = await getPartnerOnboarding(id);
       const fd = row.form_data || {};
       const photoFallback = fd.partnerPhoto || fd.partner_photo || fd._uploadedPhotoPath || row.photo_path || '';
-      setFormData({ ...defaultFormData(user), ...fd, partnerPhoto: photoFallback });
+      // Preserve persisted ref — old/migrated rows may not have refNumber inside form_data
+      const loadedRef = fd.refNumber || fd.ref_number || row.ref_number || defaultFormData(user).refNumber;
+      setFormData({ ...defaultFormData(user), ...fd, refNumber: loadedRef, partnerPhoto: photoFallback });
       setEditingId(row.id);
       setEditingStatus(row.status || 'draft');
       setEditingResellerId(row.reseller_id || null);
       setSelectedPartnerId(row.reseller_id ? String(row.reseller_code || row.reseller_id) : '');
       setPendingPhotoFile(null);
+      setTempPasswordInfo(null);
       setShowMyModal(false);
       showTempMsg('Loaded — edit mode');
     } catch (err) {
@@ -413,8 +454,11 @@ const PartnerOnboardingForm = () => {
     setSaving(true);
     try {
       const res = await convertOnboardingToReseller(editingId);
+      if (res.tempPassword) {
+        setTempPasswordInfo({ password: res.tempPassword, resellerId: res.reseller_id, resellerCode: res.reseller_code });
+      }
       notify.success(`Partner created — Reseller #${res.reseller_id}${res.tempPassword ? ' — temp password shown below (copy now)' : ''}`);
-      showTempMsg(`Partner created successfully — ID ${res.reseller_id} (${res.reseller_code})${res.tempPassword ? ` — TEMP PASSWORD (copy now, shown once): ${res.tempPassword}` : ''}`);
+      showTempMsg(`Partner created successfully — ID ${res.reseller_id} (${res.reseller_code})${res.tempPassword ? ' — TEMP PASSWORD shown below (copy now, shown once)' : ''}`);
       setEditingStatus('converted');
       setEditingResellerId(res.reseller_id || null);
       try {
@@ -428,14 +472,16 @@ const PartnerOnboardingForm = () => {
     } finally { setSaving(false); }
   };
 
-  // Deep-link: ?onboarding_id=XX auto-load, ?reseller_id=YY pre-select
+  // Deep-link: ?onboarding_id=XX auto-load, ?reseller_id=YY pre-select (same value applies once)
   useEffect(() => {
     const oid = searchParamsQ.get('onboarding_id');
-    if (oid && !editingId) {
+    if (oid && !editingId && appliedOnboardingRef.current !== oid) {
+      appliedOnboardingRef.current = oid;
       handleLoadOne(oid);
     }
     const rid = searchParamsQ.get('reseller_id');
-    if (rid && !editingId && !oid) {
+    if (rid && !editingId && !oid && appliedResellerRef.current !== rid) {
+      appliedResellerRef.current = rid;
       setSelectedPartnerId(String(rid));
       // If partners already loaded, try to autofill
       const p = partners.find((x) => String(x.id) === String(rid) || String(x.reseller_code) === String(rid));
@@ -472,8 +518,9 @@ const PartnerOnboardingForm = () => {
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap');
         .admin-sidebar-form {
-          width: 400px; min-width: 360px; background: #0d1f3c; color: #e0e8f5;
-          padding: 14px; overflow-y: auto; max-height: calc(100vh - 70px);
+          flex: 0 0 540px; width: 540px; min-width: 540px; max-width: 540px; flex-shrink: 0;
+          background: #0d1f3c; color: #e0e8f5;
+          padding: 14px 16px; overflow-y: auto; overflow-x: hidden; max-height: calc(100vh - 70px);
           border-right: 3px solid #6366f1;
         }
         .admin-sidebar-form .sec { background: rgba(22,45,80,0.6); border: 1px solid #2a4a7a; border-radius: 8px; margin-bottom: 12px; overflow: hidden; }
@@ -481,23 +528,26 @@ const PartnerOnboardingForm = () => {
         .admin-sidebar-form .sec-body { padding: 10px; }
         .admin-sidebar-form label { font-size: 10px; color: #8ab0d8; text-transform: uppercase; font-weight: 600; margin-bottom: 3px; display: block; }
         .admin-sidebar-form input, .admin-sidebar-form select, .admin-sidebar-form textarea { width: 100%; background: #162d50; border: 1px solid #2a4a7a; border-radius: 4px; color: #fff; padding: 6px 10px; font-size: 12px; margin-bottom: 7px; box-sizing: border-box; }
+        .admin-sidebar-form select option { background: #162d50; color: #fff; }
         .admin-sidebar-form textarea { resize: vertical; min-height: 50px; }
         .admin-sidebar-form .chk-row { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; font-size: 12px; color: #e0e8f5; }
         .admin-sidebar-form .chk-row input[type="checkbox"] { width: 14px; height: 14px; margin: 0; }
         .admin-sidebar-form .photo-upload-area {
-          display: flex; flex-direction: column; align-items: center; justify-content: center;
-          border: 2px dashed #2a4a7a; border-radius: 8px; padding: 12px; margin-bottom: 10px;
+          display: flex; flex-direction: row; align-items: center; gap: 12px;
+          border: 2px dashed #2a4a7a; border-radius: 8px; padding: 8px 10px; margin-bottom: 10px;
           cursor: pointer; transition: border-color 0.2s;
         }
         .admin-sidebar-form .photo-upload-area:hover { border-color: #6366f1; }
-        .admin-sidebar-form .photo-upload-area img { width: 70px; height: 90px; object-fit: cover; border-radius: 4px; }
-        .admin-sidebar-form .photo-upload-area .upload-hint { font-size: 10px; color: #8ab0d8; margin-top: 6px; }
-        .preview-pane { flex: 1; padding: 24px; overflow-y: auto; background: #e2e8f0; }
+        .admin-sidebar-form .photo-upload-area img { width: 50px; height: 60px; object-fit: cover; border-radius: 4px; flex-shrink: 0; }
+        .admin-sidebar-form .photo-upload-area .upload-hint { font-size: 10px; color: #8ab0d8; margin-top: 0; line-height: 1.5; }
+        .po-sticky-bar { position: sticky; bottom: 0; background: #0d1f3c; padding: 10px 0 6px; border-top: 1px solid #2a4a7a; margin-top: 4px; z-index: 5; }
+        .preview-pane { flex: 1 1 auto; min-width: 0; padding: 12px; overflow-y: auto; overflow-x: auto; background: #e2e8f0; display: flex; justify-content: center; align-items: flex-start; }
         .letter-page {
-          width: 210mm; min-height: 297mm; margin: 0 auto; background: #ffffff;
+          width: 210mm; max-width: 100%; min-height: 297mm; margin: 0 auto; background: #ffffff;
           box-shadow: 0 10px 30px rgba(0,0,0,0.1); padding: 12mm 16mm; box-sizing: border-box;
           font-family: 'Hind Siliguri', 'Inter', sans-serif; color: #1e293b;
           position: relative; display: flex; flex-direction: column;
+          flex-shrink: 0;
         }
         .section-heading {
           font-weight: 800; color: #4f46e5;
@@ -534,6 +584,24 @@ const PartnerOnboardingForm = () => {
         .po-hdr-rule { height: 0; border: 0; border-top: 5px solid #c0392b; margin: 0 0 5px; }
         .po-ref-bar { background: #d6e4f7; margin: 5px 0 10px; }
         .po-ref-bar td { padding: 4px 10px; font-size: 10.5pt; color: #1a3a6b; font-weight: 600; }
+        @media screen and (max-width: 1400px) {
+          .admin-sidebar-form { flex-basis: 480px; width: 480px; min-width: 480px; max-width: 480px; }
+        }
+        @media screen and (max-width: 1200px) {
+          .admin-sidebar-form { flex-basis: 400px; width: 400px; min-width: 360px; max-width: 400px; }
+          .preview-pane { padding: 8px; }
+          .letter-page { zoom: 0.9; }
+        }
+        @media screen and (max-width: 992px) {
+          .preview-pane { padding: 8px; }
+          .letter-page { zoom: 0.75; }
+        }
+        @media screen and (max-width: 768px) {
+          .appointment-generator-wrapper { flex-direction: column !important; }
+          .admin-sidebar-form { flex: none; width: 100%; min-width: 0; max-width: none; max-height: none; border-right: 0; border-bottom: 3px solid #6366f1; }
+          .preview-pane { padding: 6px; }
+          .letter-page { zoom: 0.65; padding: 8mm 8mm; }
+        }
         @media print {
           body { background: white !important; padding: 0 !important; }
           .admin-sidebar-form, .no-print { display: none !important; }
@@ -552,11 +620,8 @@ const PartnerOnboardingForm = () => {
           </h5>
           <div style={{ fontSize: '10px', color: '#a5b4fc' }}>MAC / Distribution / Channel Partner</div>
         </div>
-        <button className="btn w-100 fw-bold mb-2 shadow-sm" style={{ background: '#6366f1', color: '#fff' }} onClick={() => window.print()}>
+        <button className="btn w-100 fw-bold mb-3 shadow-sm" style={{ background: '#6366f1', color: '#fff' }} onClick={() => window.print()}>
           <i className="fas fa-print me-2"></i>Print / Save PDF
-        </button>
-        <button className="btn btn-outline-light w-100 fw-bold mb-2 shadow-sm" onClick={handleReset} style={{ fontSize: '12px' }}>
-          <i className="fas fa-undo me-2"></i>Reset
         </button>
 
         {/* DB save/load — new backend wired */}
@@ -567,7 +632,7 @@ const PartnerOnboardingForm = () => {
               <div style={{ fontSize: '11px', background: editingStatus === 'converted' ? 'rgba(34,197,94,0.15)' : 'rgba(245,158,11,0.12)', border: `1px solid ${editingStatus === 'converted' ? '#22c55e' : '#f59e0b'}`, borderRadius: '4px', padding: '6px 8px', marginBottom: '8px', color: editingStatus === 'converted' ? '#86efac' : '#fde68a' }}>
                 <i className={`fas ${editingStatus === 'converted' ? 'fa-circle-check' : 'fa-pen-to-square'} me-1`}></i>
                 {editingStatus === 'converted' ? 'Converted — reseller has been created' : `Edit mode — ID ${editingId} (${editingStatus})`}
-                {editingId && <button onClick={handleReset} style={{ float: 'right', background: 'none', border: 'none', color: '#fff', fontSize: '10px', cursor: 'pointer' }}>New Form</button>}
+                {editingId && <button onClick={handleResetConfirm} style={{ float: 'right', background: 'none', border: 'none', color: '#fff', fontSize: '10px', cursor: 'pointer' }}>New Form</button>}
               </div>
             )}
             {editingResellerId && (
@@ -579,6 +644,26 @@ const PartnerOnboardingForm = () => {
             )}
             {saveMsg && (
               <div style={{ fontSize: '11px', background: '#1e3a5f', border: '1px solid #38bdf8', borderRadius: '4px', padding: '6px 8px', marginBottom: '8px', color: '#bae6fd' }}>{saveMsg}</div>
+            )}
+            {tempPasswordInfo && (
+              <div style={{ fontSize: '12px', background: 'rgba(34,197,94,0.12)', border: '1px solid #22c55e', borderRadius: '4px', padding: '8px', marginBottom: '8px', color: '#bbf7d0' }}>
+                <div style={{ fontWeight: 700, marginBottom: '4px' }}>
+                  <i className="fas fa-key me-1"></i>TEMP PASSWORD — Reseller #{tempPasswordInfo.resellerId} ({tempPasswordInfo.resellerCode})
+                </div>
+                <div className="d-flex align-items-center gap-2">
+                  <code style={{ flex: 1, background: '#052e16', color: '#fff', padding: '4px 8px', borderRadius: '4px', fontSize: '13px', wordBreak: 'break-all' }}>{tempPasswordInfo.password}</code>
+                  <button
+                    className="btn btn-sm btn-outline-success"
+                    onClick={() => { try { navigator.clipboard.writeText(tempPasswordInfo.password); notify.success('Password copied'); } catch(_) { notify.error('Copy failed — select manually'); } }}
+                  >
+                    <i className="fas fa-copy me-1"></i>Copy
+                  </button>
+                  <button className="btn btn-sm btn-outline-light" onClick={() => setTempPasswordInfo(null)} title="Dismiss — password will not be shown again">
+                    <i className="fas fa-times"></i>
+                  </button>
+                </div>
+                <div style={{ fontSize: '10px', color: '#86efac', marginTop: '4px' }}>Shown once — copy now. Dismissing hides it forever.</div>
+              </div>
             )}
             {/* S1 simple: save vs create — editing approved shows single Update */}
             <div className="d-flex gap-2 mb-2">
@@ -604,10 +689,15 @@ const PartnerOnboardingForm = () => {
               <button className="btn btn-sm btn-outline-light flex-fill" onClick={handleLoadMy} style={{ fontSize: '11px' }}>
                 <i className="fas fa-folder-open me-1"></i>My Onboardings
               </button>
-              <button className="btn btn-sm btn-outline-light flex-fill" onClick={() => window.print()} style={{ fontSize: '11px' }}>
-                <i className="fas fa-print me-1"></i>Print
-              </button>
             </div>
+            {/* Retry path: submitted but reseller was never created (e.g. old rows) */}
+            {editingId && !editingResellerId && editingStatus !== 'draft' && (
+              <div className="mb-2">
+                <button className="btn btn-sm btn-outline-warning w-100" onClick={handleConvert} disabled={saving} style={{ fontSize: '11px' }} title="No reseller linked yet — create one now">
+                  <i className="fas fa-user-plus me-1"></i>Create Partner Now (no reseller linked)
+                </button>
+              </div>
+            )}
             {/* Approval — only show when reseller already exists (S1 flow) */}
             {editingId && editingResellerId && (
               <div style={{ borderTop: '1px solid #2a4a7a', paddingTop: '8px', marginTop: '4px' }}>
@@ -670,26 +760,46 @@ const PartnerOnboardingForm = () => {
               <div className="sec-title">{S('General Information')}</div>
               <div className="sec-body">
                 <label>Partner Photo (Passport Size)</label>
-                <div className="photo-upload-area" onClick={() => fileInputRef.current?.click()}>
+                <div
+                  className="photo-upload-area"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => fileInputRef.current?.click()}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInputRef.current?.click(); } }}
+                >
                   {formData.partnerPhoto ? (
                     <img src={formData.partnerPhoto} alt="Partner" />
                   ) : (
-                    <div style={{ width: '70px', height: '90px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px dashed #475569', borderRadius: '4px' }}>
-                      <i className="fas fa-camera" style={{ fontSize: '20px', color: '#475569' }}></i>
+                    <div style={{ width: '50px', height: '60px', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px dashed #475569', borderRadius: '4px' }}>
+                      <i className="fas fa-camera" style={{ fontSize: '16px', color: '#475569' }}></i>
                     </div>
                   )}
-                  <div className="upload-hint">Click to upload photo (max 2MB)</div>
+                  <div className="upload-hint">
+                    {formData.partnerPhoto ? 'Photo added — click to change' : 'Click to upload photo'}
+                    <br />(max 2MB)
+                    {formData.partnerPhoto && (
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        onClick={(e) => { e.stopPropagation(); setFormData((prev) => ({ ...prev, partnerPhoto: '' })); setPendingPhotoFile(null); if (fileInputRef.current) fileInputRef.current.value = ''; }}
+                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); setFormData((prev) => ({ ...prev, partnerPhoto: '' })); setPendingPhotoFile(null); } }}
+                        style={{ display: 'inline-block', marginLeft: '8px', color: '#f87171', cursor: 'pointer', fontWeight: 700 }}
+                      >
+                        <i className="fas fa-trash-alt me-1"></i>Remove
+                      </span>
+                    )}
+                  </div>
                 </div>
                 <input ref={fileInputRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={handlePhotoUpload} />
                 <label>Ref Number</label>
                 <input name="refNumber" value={formData.refNumber} onChange={handleChange} />
                 <label>Partner Code (User ID)</label>
                 <input name="partnerUserId" value={formData.partnerUserId} onChange={handleChange} placeholder="e.g. SN-KHL-D2D-B17-Molla" />
-                <label>Partner Name</label>
+                <label>Partner Name <span style={{ color: '#f87171' }}>*</span></label>
                 <input name="partnerName" value={formData.partnerName} onChange={handleChange} />
-                <label>Address</label>
+                <label>Address <span style={{ color: '#f87171' }}>*</span></label>
                 <input name="address" value={formData.address} onChange={handleChange} />
-                <label>Contact Number</label>
+                <label>Contact Number <span style={{ color: '#f87171' }}>*</span></label>
                 <input name="contactNumber" value={formData.contactNumber} onChange={handleChange} />
                 <label>Onboarding Date</label>
                 <input name="onboardingDate" value={formData.onboardingDate} onChange={handleChange} />
@@ -736,21 +846,35 @@ const PartnerOnboardingForm = () => {
               </div>
             </div>
 
-            {/* Revenue sharing — not applicable for Distribution Partner */}
-            {!isDist && (
+            {/* Revenue sharing + Agent Commission — Agent Commission for all 3 types */}
             <div className="sec">
               <div className="sec-title">{S('Revenue / Package Price Sharing')}</div>
               <div className="sec-body">
-                <label>Sharing Ratio (Speed Net : Partner)</label>
-                <select name="revenueSharing" value={formData.revenueSharing} onChange={handleChange}>
-                  <option value="50:50">50 : 50</option>
-                  <option value="45:55">45 : 55</option>
-                  <option value="40:60">40 : 60</option>
-                  <option value="35:65">35 : 65</option>
-                </select>
+                {!isDist && (
+                  <>
+                    <label>Sharing Ratio (Speed Net : Partner)</label>
+                    <select name="revenueSharing" value={formData.revenueSharing} onChange={handleChange}>
+                      <option value="50:50">50 : 50</option>
+                      <option value="45:55">45 : 55</option>
+                      <option value="40:60">40 : 60</option>
+                      <option value="35:65">35 : 65</option>
+                    </select>
+                  </>
+                )}
+                <label>Agent Commission %</label>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <input
+                    name="agentCommissionPct"
+                    value={formData.agentCommissionPct ?? ''}
+                    onChange={handleChange}
+                    placeholder="e.g. 5"
+                    inputMode="decimal"
+                    style={{ flex: 1 }}
+                  />
+                  <span style={{ fontSize: '13px', color: '#e0e8f5', fontWeight: 700 }}>%</span>
+                </div>
               </div>
             </div>
-            )}
 
             {/* MAC-specific (conditional) */}
             {isMac && (
@@ -1134,6 +1258,29 @@ const PartnerOnboardingForm = () => {
                 ))}
               </div>
             </div>
+
+            {/* Sticky save bar — always visible while scrolling */}
+            <div className="po-sticky-bar">
+              <div className="d-flex gap-2">
+                {editingId && editingStatus !== 'draft' ? (
+                  <button className="btn btn-sm flex-fill fw-bold" style={{ background: 'linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%)', color: '#fff' }} onClick={() => handleSave(editingStatus)} disabled={saving}>
+                    {saving ? <i className="fas fa-spinner fa-spin me-1"></i> : <i className="fas fa-save me-1"></i>}Update
+                  </button>
+                ) : (
+                  <>
+                    <button className="btn btn-sm flex-fill fw-bold" style={{ background: '#475569', color: '#fff', border: '1px solid #64748b' }} onClick={() => handleSave('draft')} disabled={saving}>
+                      {saving ? <i className="fas fa-spinner fa-spin me-1"></i> : <i className="fas fa-save me-1"></i>}{editingId ? 'Update Draft' : 'Save Draft'}
+                    </button>
+                    <button className="btn btn-sm flex-fill fw-bold" style={{ background: 'linear-gradient(135deg, #10b981 0%, #059669 100%)', color: '#fff' }} onClick={() => handleSave('submitted')} disabled={saving}>
+                      {saving ? <i className="fas fa-spinner fa-spin me-1"></i> : <i className="fas fa-user-plus me-1"></i>}{editingId ? 'Submit & Create' : 'Save & Create'}
+                    </button>
+                  </>
+                )}
+              </div>
+              <button onClick={handleResetConfirm} style={{ width: '100%', background: 'none', border: 'none', color: '#64748b', fontSize: '11px', cursor: 'pointer', padding: '6px 0 2px' }}>
+                <i className="fas fa-undo me-1"></i>Reset form
+              </button>
+            </div>
           </>;
         })()}
       </div>
@@ -1292,19 +1439,21 @@ const PartnerOnboardingForm = () => {
                   {formData.partnerType === 'channel' && '☐ MAC Partner      ☐ Distribution Partner      ☑ Channel Partner'}
                 </div>
 
-                {/* Revenue sharing — not applicable for Distribution Partner */}
+                {/* Revenue sharing + Agent Commission — Agent Commission for all 3 types */}
+                <div className="section-heading">{P('Revenue / Package Price Sharing')}</div>
                 {!isDist && (
-                  <>
-                    <div className="section-heading">{P('Revenue / Package Price Sharing')}</div>
-                    <div style={{ fontSize: '13px', marginBottom: '6px' }}>
-                      <span style={{ fontWeight: 700 }}>Revenue / Package Price Sharing (Speed Net : Partner):</span>{' '}
-                      {formData.revenueSharing === '50:50' && '☑ 50:50     ☐ 45:55     ☐ 40:60     ☐ 35:65'}
-                      {formData.revenueSharing === '45:55' && '☐ 50:50     ☑ 45:55     ☐ 40:60     ☐ 35:65'}
-                      {formData.revenueSharing === '40:60' && '☐ 50:50     ☐ 45:55     ☑ 40:60     ☐ 35:65'}
-                      {formData.revenueSharing === '35:65' && '☐ 50:50     ☐ 45:55     ☐ 40:60     ☑ 35:65'}
-                    </div>
-                  </>
+                  <div style={{ fontSize: '13px', marginBottom: '6px' }}>
+                    <span style={{ fontWeight: 700 }}>Revenue / Package Price Sharing (Speed Net : Partner):</span>{' '}
+                    {formData.revenueSharing === '50:50' && '☑ 50:50     ☐ 45:55     ☐ 40:60     ☐ 35:65'}
+                    {formData.revenueSharing === '45:55' && '☐ 50:50     ☑ 45:55     ☐ 40:60     ☐ 35:65'}
+                    {formData.revenueSharing === '40:60' && '☐ 50:50     ☐ 45:55     ☑ 40:60     ☐ 35:65'}
+                    {formData.revenueSharing === '35:65' && '☐ 50:50     ☐ 45:55     ☐ 40:60     ☑ 35:65'}
+                  </div>
                 )}
+                <div style={{ fontSize: '13px', marginBottom: '6px' }}>
+                  <span style={{ fontWeight: 700 }}>Agent Commission:</span>{' '}
+                  {formData.agentCommissionPct ? `${formData.agentCommissionPct} %` : '_____ %'}
+                </div>
 
                 {/* MAC-specific — ৫. MAC Partner-এর জন্য প্রযোজ্য */}
                 {isMac && (
@@ -1494,7 +1643,9 @@ const PartnerOnboardingForm = () => {
                       </thead>
                       <tbody>
                         {(isDist
-                          ? [0,1,2].map((idx) => formData.staffMembers[idx] || { name: '', nid: '', mobile: '', designation: '' })
+                          ? (formData.staffMembers.some((m) => m.name || m.nid || m.mobile || m.designation)
+                              ? formData.staffMembers
+                              : [{ name: '', nid: '', mobile: '', designation: '' }, { name: '', nid: '', mobile: '', designation: '' }, { name: '', nid: '', mobile: '', designation: '' }])
                           : formData.staffMembers.filter((m) => m.name || m.nid || m.mobile || m.designation)
                         ).map((m, i) => (
                           <tr key={i}>
