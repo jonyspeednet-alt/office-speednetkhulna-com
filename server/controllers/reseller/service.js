@@ -204,16 +204,18 @@ const applyBillingRulesToTotal = (baseTotal, rules, factor, itemMeta = {}) => {
 };
 
 // Bandwidth waiver: bill only `amount` Mbps of `bw_type` for the month.
-// typeTotals: { GGC: { total, bwDays } } summed from that type's segment
-// items (already prorated/clipped by the breakdown walk). The waived part is
-// proportional: net = typeTotal x billable/avgBw, so with no mid-month
+// typeTotals: { GGC: { total, bwDays, segs[] } } summed from that type's
+// segment items (already prorated/clipped by the breakdown walk). The waived
+// part is proportional: net = typeTotal x billable/avgBw, so with no mid-month
 // changes it is exactly billable x rate x window/daysInMonth.
+// One discount line is emitted PER SEGMENT (that period's own rate/days/
+// date-range), so the invoice shows e.g. "01-06 @0.00" and "07-31 @8.00"
+// separately instead of a single blended-rate line.
 // Returns { items, waived } — waived is subtracted from the grand total.
 const applyBwBillableRules = (typeTotals, rules, meta = {}) => {
   const items = [];
   let waived = 0;
   const windowDays = Number(meta.windowDays) || 0;
-  const daysInMonth = Number(meta.daysInMonth) || 0;
   if (!(windowDays > 0)) return { items, waived };
   for (const r of sortBillingRules(rules || [])) {
     if (String(r?.rule_type) !== "bw_billable") continue;
@@ -225,33 +227,44 @@ const applyBwBillableRules = (typeTotals, rules, meta = {}) => {
     if (!Number.isFinite(billable) || billable < 0) continue;
     const avgBw = entry.bwDays / windowDays;
     if (!(avgBw > 0) || billable >= avgBw) continue; // nothing to waive
-    const net = round2((entry.total * billable) / avgBw);
-    const off = round2(entry.total - net);
+    const waivedRatio = (avgBw - billable) / avgBw;
+    const off = round2(entry.total * waivedRatio);
     if (!(off > 0)) continue;
-    waived = round2(waived + off);
-    const waivedQty = round2(avgBw - billable);
-    const impliedRate =
-      daysInMonth > 0 ? round2((entry.total * daysInMonth) / (avgBw * windowDays)) : 0;
-    items.push({
-      desc: `${t} discount`,
-      bw: waivedQty,
-      rate: impliedRate,
-      days: windowDays,
-      total: -off,
-      date_range: meta.dateRange,
-      from_day_num: meta.fromDay,
-      to_day_num: meta.toDay,
-      rule_id: r.id,
-      rule_type: "bw_billable",
-      change_type: "rule",
-      change_note: `Billed ${billable} of ${round2(avgBw)} Mbps`,
+    // Split across this type's segments (chronological); the last line
+    // absorbs rounding so the lines sum to exactly `off`.
+    const segs = (entry.segs || [])
+      .filter((s) => Number(s?.total) > 0)
+      .sort((a, b) => Number(a.fromDay) - Number(b.fromDay));
+    if (segs.length === 0) continue;
+    let assigned = 0;
+    segs.forEach((s, idx) => {
+      const isLast = idx === segs.length - 1;
+      const segOff = isLast ? round2(off - assigned) : round2(s.total * waivedRatio);
+      if (!(segOff > 0)) return;
+      assigned = round2(assigned + segOff);
+      items.push({
+        desc: `${t} discount`,
+        bw: round2(s.bw * waivedRatio),
+        rate: Number(s.rate),
+        days: s.days,
+        total: -segOff,
+        date_range: s.dateRange,
+        from_day_num: s.fromDay,
+        to_day_num: s.toDay,
+        rule_id: r.id,
+        rule_type: "bw_billable",
+        change_type: "rule",
+        change_note: `Billed ${billable} of ${round2(avgBw)} Mbps`,
+      });
     });
+    waived = round2(waived + assigned);
   }
   return { items, waived };
 };
 
-// Sum per-type { total, bwDays } from segment items. Segment items carry
-// desc = bwType (e.g. "GGC"); rule/Real-IP/OTC lines never match a bw type.
+// Sum per-type { total, bwDays } from segment items, keeping each segment
+// so waivers can be split per period. Segment items carry desc = bwType
+// (e.g. "GGC"); rule/Real-IP/OTC lines never match a bw type.
 const sumTypeTotalsFromItems = (items) => {
   const totals = {};
   for (const it of items || []) {
@@ -262,9 +275,18 @@ const sumTypeTotalsFromItems = (items) => {
     const tot = Number(it?.total);
     const dys = Number(it?.days);
     if (!Number.isFinite(bw) || !Number.isFinite(tot) || !Number.isFinite(dys)) continue;
-    if (!totals[t]) totals[t] = { total: 0, bwDays: 0 };
+    if (!totals[t]) totals[t] = { total: 0, bwDays: 0, segs: [] };
     totals[t].total = round2(totals[t].total + tot);
     totals[t].bwDays += bw * dys;
+    totals[t].segs.push({
+      bw,
+      rate: Number(it?.rate),
+      days: dys,
+      total: tot,
+      fromDay: it?.from_day_num,
+      toDay: it?.to_day_num,
+      dateRange: it?.date_range,
+    });
   }
   return totals;
 };
