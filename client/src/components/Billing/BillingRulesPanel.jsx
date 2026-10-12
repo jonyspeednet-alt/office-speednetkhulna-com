@@ -9,11 +9,11 @@ import { notify } from '../../utils/notify';
 import { confirmAction } from '../../utils/confirm';
 
 const RULE_TYPES = [
-  { value: 'discount_pct', label: 'Discount (%)' },
+  { value: 'bw_billable', label: 'Bandwidth billable (Mbps)' },
   { value: 'discount_fixed', label: 'Discount fixed (Tk)' },
-  { value: 'recurring_adjustment', label: 'Recurring adjustment (Tk)' },
-  { value: 'otc_override', label: 'OTC override (Tk)' },
 ];
+
+const BW_TYPES = ['IIG', 'BDIX', 'GGC', 'FNA', 'CDN', 'BCDN', 'NTTN'];
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -25,7 +25,8 @@ const newIdempotencyKey = () => {
 };
 
 const emptyForm = (monthYm) => ({
-  rule_type: 'discount_fixed',
+  rule_type: 'bw_billable',
+  bw_type: 'GGC',
   amount: '',
   start_month: monthYm || '',
   end_month: '',
@@ -36,7 +37,8 @@ const ruleTypeLabel = (t) => RULE_TYPES.find((r) => r.value === t)?.label || t;
 
 const formatAmount = (rule) => {
   const n = Number(rule?.amount || 0);
-  return rule?.rule_type === 'discount_pct' ? `${n}%` : `${n} ৳`;
+  if (rule?.rule_type === 'bw_billable') return `${n} Mbps of ${rule?.bw_type || ''}`;
+  return `${n} ৳`;
 };
 
 const BillingRulesPanel = ({ resellerId, monthYm, partnerType, onChanged }) => {
@@ -76,12 +78,17 @@ const BillingRulesPanel = ({ resellerId, monthYm, partnerType, onChanged }) => {
 
   const validate = () => {
     const amount = Number(form.amount);
-    if (!Number.isFinite(amount) || amount <= 0) {
+    if (form.rule_type === 'bw_billable') {
+      if (!BW_TYPES.includes(form.bw_type)) {
+        notify.error('Select a bandwidth type (IIG, BDIX, GGC, FNA, CDN, BCDN, NTTN)');
+        return false;
+      }
+      if (!Number.isFinite(amount) || amount < 0) {
+        notify.error('Billable bandwidth must be 0 or more (Mbps)');
+        return false;
+      }
+    } else if (!Number.isFinite(amount) || amount <= 0) {
       notify.error('Amount must be a number greater than 0');
-      return false;
-    }
-    if (form.rule_type === 'discount_pct' && (amount <= 0 || amount > 100)) {
-      notify.error('Percent discount must be between 0 and 100');
       return false;
     }
     if (!MONTH_RE.test(form.start_month || '')) {
@@ -103,16 +110,20 @@ const BillingRulesPanel = ({ resellerId, monthYm, partnerType, onChanged }) => {
     return true;
   };
 
-  const buildPayload = () => ({
-    rule_type: form.rule_type,
-    amount: Number(form.amount),
-    start_month: form.start_month,
-    effective_month: `${form.start_month}-01`,
-    end_month: form.end_month ? `${form.end_month}-01` : null,
-    reason: form.reason.trim(),
-    note: form.reason.trim(),
-    idempotency_key: newIdempotencyKey(),
-  });
+  const buildPayload = () => {
+    const payload = {
+      rule_type: form.rule_type,
+      amount: Number(form.amount),
+      start_month: form.start_month,
+      effective_month: `${form.start_month}-01`,
+      end_month: form.end_month ? `${form.end_month}-01` : null,
+      reason: form.reason.trim(),
+      note: form.reason.trim(),
+      idempotency_key: newIdempotencyKey(),
+    };
+    if (form.rule_type === 'bw_billable') payload.bw_type = form.bw_type;
+    return payload;
+  };
 
   const openAdd = () => {
     setEditingId(null);
@@ -123,7 +134,8 @@ const BillingRulesPanel = ({ resellerId, monthYm, partnerType, onChanged }) => {
   const openEdit = (rule) => {
     setEditingId(rule.id);
     setForm({
-      rule_type: rule.rule_type || 'discount_fixed',
+      rule_type: rule.rule_type || 'bw_billable',
+      bw_type: rule.bw_type || 'GGC',
       amount: String(rule.amount ?? ''),
       start_month: String(rule.start_month || rule.effective_month || '').slice(0, 7),
       end_month: rule.end_month ? String(rule.end_month).slice(0, 7) : '',
@@ -234,22 +246,32 @@ const BillingRulesPanel = ({ resellerId, monthYm, partnerType, onChanged }) => {
 
       {showForm && (
         <form className="row g-2 border-top pt-2 mt-1" onSubmit={handleSave}>
-          <div className="col-md-4">
+          <div className="col-md-3">
             <label className="form-label small fw-semibold text-muted mb-1">Rule type</label>
-            <select className="form-select form-select-sm shadow-none" value={form.rule_type} onChange={(e) => setField('rule_type', e.target.value)} disabled={saving}>
+            <select className="form-select form-select-sm shadow-none" value={form.rule_type} onChange={(e) => setField('rule_type', e.target.value)} disabled={saving || !!editingId}>
               {RULE_TYPES.map((t) => (
                 <option key={t.value} value={t.value}>{t.label}</option>
               ))}
             </select>
           </div>
-          <div className="col-md-4">
+          {form.rule_type === 'bw_billable' && (
+            <div className="col-md-2">
+              <label className="form-label small fw-semibold text-muted mb-1">Bandwidth</label>
+              <select className="form-select form-select-sm shadow-none" value={form.bw_type} onChange={(e) => setField('bw_type', e.target.value)} disabled={saving || !!editingId}>
+                {BW_TYPES.map((t) => (
+                  <option key={t} value={t}>{t}</option>
+                ))}
+              </select>
+            </div>
+          )}
+          <div className={form.rule_type === 'bw_billable' ? 'col-md-3' : 'col-md-5'}>
             <label className="form-label small fw-semibold text-muted mb-1">
-              {form.rule_type === 'discount_pct' ? 'Percent (0-100)' : 'Amount (Tk)'}
+              {form.rule_type === 'bw_billable' ? 'Billable (Mbps)' : 'Amount (Tk)'}
             </label>
             <input
               type="number"
               step="0.01"
-              min="0.01"
+              min={form.rule_type === 'bw_billable' ? '0' : '0.01'}
               className="form-control form-control-sm shadow-none"
               value={form.amount}
               onChange={(e) => setForm((prev) => ({ ...prev, amount: e.target.value }))}
