@@ -230,7 +230,27 @@ const listTickets = async (req, res) => {
       } else if (searchBy === 'customer_name') {
         where.push(`(COALESCE(t.customer_snapshot->>'pppoe_username','') ILIKE $${p} ESCAPE '\\' OR c.pppoe_username ILIKE $${p} ESCAPE '\\' OR COALESCE(c.manual_address,c.address,'') ILIKE $${p} ESCAPE '\\')`);
       } else {
-        where.push(`(t.ticket_no ILIKE $${p} ESCAPE '\\' OR t.subject ILIKE $${p} ESCAPE '\\' OR t.complaint_no ILIKE $${p} ESCAPE '\\' OR c.pppoe_username ILIKE $${p} ESCAPE '\\' OR COALESCE(c.manual_phone,c.phone,'') ILIKE $${p} ESCAPE '\\')`);
+        where.push(`(
+          t.ticket_no ILIKE $${p} ESCAPE '\\'
+          OR t.subject ILIKE $${p} ESCAPE '\\'
+          OR t.description ILIKE $${p} ESCAPE '\\'
+          OR t.resolution_note ILIKE $${p} ESCAPE '\\'
+          OR t.complaint_no ILIKE $${p} ESCAPE '\\'
+          OR c.pppoe_username ILIKE $${p} ESCAPE '\\'
+          OR COALESCE(c.manual_phone,c.phone,'') ILIKE $${p} ESCAPE '\\'
+          OR COALESCE(c.manual_address,c.address,'') ILIKE $${p} ESCAPE '\\'
+          OR COALESCE(c.comment_raw,'') ILIKE $${p} ESCAPE '\\'
+          OR COALESCE(t.customer_snapshot->>'pppoe_username','') ILIKE $${p} ESCAPE '\\'
+          OR COALESCE(t.customer_snapshot->>'phone','') ILIKE $${p} ESCAPE '\\'
+          OR COALESCE(t.customer_snapshot->>'name','') ILIKE $${p} ESCAPE '\\'
+          OR COALESCE(t.customer_snapshot->>'customer_name','') ILIKE $${p} ESCAPE '\\'
+          OR COALESCE(t.customer_snapshot->>'full_name','') ILIKE $${p} ESCAPE '\\'
+          OR COALESCE(t.customer_snapshot->>'address','') ILIKE $${p} ESCAPE '\\'
+          OR cat.name ILIKE $${p} ESCAPE '\\'
+          OR cat.name_bn ILIKE $${p} ESCAPE '\\'
+          OR au.full_name ILIKE $${p} ESCAPE '\\'
+          OR cu.full_name ILIKE $${p} ESCAPE '\\'
+        )`);
       }
     }
 
@@ -247,7 +267,7 @@ const listTickets = async (req, res) => {
       LEFT JOIN users au ON au.id = t.assigned_to
       LEFT JOIN users cu ON cu.id = t.created_by
       ${whereSql} 
-      ORDER BY t.created_at DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
+      ORDER BY t.created_at DESC, t.id DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
 
     const [countRes, dataRes] = await Promise.all([
       pool.query(countSql, params),
@@ -1460,6 +1480,17 @@ const listSmsLogs = async (req, res) => {
   } catch (error) { return serverError(res, error); }
 };
 
+// Prepaid gateway credit for the configured SID (cached 5 min server-side).
+// Lets the portal surface "balance zero" BEFORE sending, since the gateway
+// answers SUCCESS even with no credit (nothing gets delivered).
+const getSmsBalance = async (req, res) => {
+  try {
+    const { getSmsBalance: fetchBalance } = require('../utilities/smsService');
+    const result = await fetchBalance({ force: req.query.refresh === '1' });
+    return success(res, result);
+  } catch (error) { return serverError(res, error); }
+};
+
 const sendSmsPortal = async (req, res) => {
   try {
     const { send_to, message_body } = req.body || {};
@@ -1467,7 +1498,17 @@ const sendSmsPortal = async (req, res) => {
     const dest = String(send_to).trim();
     if (!isValidBdMobile(dest)) return fail(res, 'Invalid BD mobile number. Use 01XXXXXXXXX format.', 400);
     if (String(message_body).trim().length > 1000) return fail(res, 'Message body must be <= 1000 chars.', 400);
-    const { sendSms } = require('../utilities/smsService');
+    const { sendSms, getSmsBalance } = require('../utilities/smsService');
+    // Fail fast on zero balance: the gateway still answers SUCCESS but
+    // delivers nothing (seen 2026-10-15), so block with a clear message.
+    try {
+      const bal = await getSmsBalance();
+      if (bal.available && Number(bal.balance) <= 0) {
+        await pool.query(`INSERT INTO sms_logs (recipient_phone, message_body, status, sent_by)
+          VALUES ($1, $2, $3, $4)`, [dest, String(message_body).trim(), 'Blocked: zero balance', req.user?.id || null]);
+        return fail(res, 'SMS balance is zero. Please recharge the SPEEDNET account, then try again.', 402);
+      }
+    } catch {}
     const result = await sendSms({ msisdn: dest, sms: String(message_body).trim() });
     const status = (result.success ? 'Sent' : `Failed: ${result.data?.error_message || result.error || 'Unknown'}`).substring(0, 50);
     const log = await pool.query(`INSERT INTO sms_logs (recipient_phone, message_body, status, sent_by)
@@ -1573,7 +1614,7 @@ module.exports = {
   addTicketComment, listTicketComments, listCustomerComments, addTicketAttachment, getTicketAttachment,
   submitWorkReport, reviewWorkReport,
   saveVerificationCall, registerDeviceToken, unregisterDeviceToken,
-  getSmsTemplates, getSmsTemplate, createSmsTemplate, updateSmsTemplate, deleteSmsTemplate, sendSmsPortal, listSmsLogs,
+  getSmsTemplates, getSmsTemplate, createSmsTemplate, updateSmsTemplate, deleteSmsTemplate, sendSmsPortal, listSmsLogs, getSmsBalance,
   getWhatsAppSessions, reconnectWhatsAppSession, disconnectWhatsAppSession,
   syncMikrotik, getSyncRuns, getAppConfig 
 };

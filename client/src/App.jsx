@@ -67,6 +67,8 @@ const FreeInternetIds = lazyWithRetry(() => import("./pages/FreeInternetIds"));
 const SupportTickets = lazyWithRetry(() => import("./pages/SupportTickets"));
 const SupportHistory = lazyWithRetry(() => import("./pages/SupportHistory"));
 const SupportRouters = lazyWithRetry(() => import("./pages/SupportRouters"));
+const SupportReports = lazyWithRetry(() => import("./pages/SupportReports"));
+const TechnicianSupportRegister = lazyWithRetry(() => import("./pages/TechnicianSupportRegister"));
 const CreatePO = lazyWithRetry(() => import("./pages/CreatePO"));
 const ViewPOs = lazyWithRetry(() => import("./pages/ViewPOs"));
 const PartnerReport = lazyWithRetry(() => import("./pages/PartnerReport"));
@@ -151,6 +153,8 @@ const routeComponentByKey = {
   SupportTickets,
   SupportHistory,
   SupportRouters,
+  SupportReports,
+  TechnicianSupportRegister,
   CreatePO,
   ViewPOs,
   PartnerReport,

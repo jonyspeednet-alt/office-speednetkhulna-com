@@ -24,6 +24,7 @@ const deviceTokenLimiter = abuseLimiter('device-token', 20);
 const appVersionGate = require('../middleware/appVersionGate');
 const { fail } = require('../utilities/apiResponse');
 const controller = require('../controllers/supportController');
+const reportController = require('../controllers/supportReportController');
 const routerController = require('../controllers/supportRouterController');
 const liveController = require('../controllers/supportLiveStatusController');
 
@@ -72,6 +73,7 @@ router.get('/app-config', controller.getAppConfig);
 // Mobile version gate: skips web clients (no X-App-Version header).
 router.use(appVersionGate);
 router.get('/dashboard', requirePermission('support.ticket.view'), requireSupportOffice, controller.getDashboard);
+router.get('/reports/technician-register', requirePermission('support.ticket.view'), requireSupportOffice, reportController.getTechnicianSupportRegister);
 router.get('/customers/search', requireAnyPermission(['support.ticket.view','support.ticket.create']), controller.searchCustomers);
 router.get('/tickets', requirePermission('support.ticket.view'), requireSupportOffice, controller.listTickets);
 router.get('/tickets/my-summary', requirePermission('support.ticket.view'), requireSupportOffice, controller.getMySummary);
@@ -107,6 +109,7 @@ router.put('/sms-templates/:id', requirePermission('support.ticket.update'), con
 router.patch('/sms-templates/:id', requirePermission('support.ticket.update'), controller.updateSmsTemplate);
 router.delete('/sms-templates/:id', requirePermission('support.ticket.update'), controller.deleteSmsTemplate);
 router.post('/send-sms', requirePermission('support.ticket.create'), controller.sendSmsPortal);
+router.get('/sms-balance', requireAnyPermission(['support.ticket.view', 'support.ticket.create']), controller.getSmsBalance);
 router.get('/sms-logs', requirePermission('support.ticket.view'), controller.listSmsLogs);
 router.get('/whatsapp/sessions', requireAnyPermission(['support.ticket.view', 'leave.manage']), controller.getWhatsAppSessions);
 router.post('/whatsapp/reconnect', requireAnyPermission(['support.ticket.create', 'support.ticket.update', 'leave.manage']), controller.reconnectWhatsAppSession);

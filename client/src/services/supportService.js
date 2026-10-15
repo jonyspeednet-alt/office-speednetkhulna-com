@@ -12,6 +12,8 @@ export const getSupportTickets = async (params = {}) => {
   if (Array.isArray(data)) return { rows: data, total: data.length, page: 1, limit: data.length, totalPages: 1 };
   return data;
 };
+export const getTechnicianSupportRegister = async (params = {}) =>
+  unwrap(await apiClient.get('/api/support/reports/technician-register', { params }));
 export const searchSupportCustomers = async (q) => unwrap(await apiClient.get('/api/support/customers/search', { params: { q } }));
 export const createSupportTicket = async (data) => unwrap(await apiClient.post('/api/support/tickets', data));
 export const updateSupportTicket = async (id, data) => unwrap(await apiClient.patch(`/api/support/tickets/${id}`, data));
@@ -42,6 +44,7 @@ export const createSmsTemplate = async (data) => unwrap(await apiClient.post('/a
 export const updateSmsTemplate = async (id, data) => unwrap(await apiClient.put(`/api/support/sms-templates/${id}`, data));
 export const deleteSmsTemplate = async (id) => unwrap(await apiClient.delete(`/api/support/sms-templates/${id}`));
 export const sendSmsPortal = async (data) => unwrap(await apiClient.post('/api/support/send-sms', data));
+export const getSmsBalance = async (params = {}) => unwrap(await apiClient.get('/api/support/sms-balance', { params }));
 
 // --- Ticket live line status (per-call timeout 12s) ---
 export const getTicketLiveStatus = async (ticketId) =>
@@ -56,4 +59,3 @@ export const getSmsLogs = async (params = {}) => unwrap(await apiClient.get('/ap
 export const getWhatsAppSessions = async () => unwrap(await apiClient.get('/api/support/whatsapp/sessions'));
 export const reconnectWhatsAppSession = async (session) => unwrap(await apiClient.post('/api/support/whatsapp/reconnect', { session }));
 export const disconnectWhatsAppSession = async (session) => unwrap(await apiClient.post('/api/support/whatsapp/disconnect', { session }));
-

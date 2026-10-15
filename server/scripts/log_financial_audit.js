@@ -43,7 +43,7 @@ async function logAudit() {
       new_nttn_capacity: 700,
       effective_date: '2026-08-29'
     }),
-    'Upgraded 100 Mbps NTTN capacity (600 -> 700 Mbps) as per instruction from Md. Sabbir Hossain (Senior Manager, Business Development - User ID: 74, Profile: https://office.speednetkhulna.com/profile/74). Executed by IT Team.',
+    'Upgraded 100 Mbps NTTN capacity (600 -> 700 Mbps) as per instruction from Md. Sabbir Hossain (Senior Manager, Marketing - User ID: 74, Profile: https://office.speednetkhulna.com/profile/74). Executed by IT Team.',
     JSON.stringify({
       reseller_id: 17,
       reseller_name: 'Mr. Shohan (Sync Online)',
