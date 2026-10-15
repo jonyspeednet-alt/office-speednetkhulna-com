@@ -41,6 +41,8 @@ export const protectedRouteConfig = [
   { path: '/support', key: 'SupportTickets' },
   { path: '/support/history/:filter', key: 'SupportHistory' },
   { path: '/support/routers', key: 'SupportRouters' },
+  { path: '/support-reports', key: 'SupportReports', permission: 'support.ticket.view' },
+  { path: '/support-reports/technician-register', key: 'TechnicianSupportRegister', permission: 'support.ticket.view' },
   { path: '/employee-of-the-month-generator', key: 'EmployeeOfTheMonthGenerator', permission: 'appointment_letters.generate' },
   { path: '/employee-of-the-year-generator', key: 'EmployeeOfTheYearGenerator', permission: 'appointment_letters.generate' },
   { path: '/employee-issue-suggestion-form', key: 'EmployeeIssueSuggestionForm', permission: 'appointment_letters.generate' },

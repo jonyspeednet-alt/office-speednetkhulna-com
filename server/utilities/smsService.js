@@ -1,6 +1,75 @@
 const pool = require('./db');
 
 const SMS_API_URL = 'https://smsplus.sslwireless.com/api/v3/send-sms';
+const BALANCE_API_URL = 'https://smsplus.sslwireless.com/api/v3/balance';
+// Balance cache: the gateway is the source of truth, but the SMS tab polls
+// this — avoid hammering the provider on every render.
+const BALANCE_TTL_MS = 5 * 60 * 1000;
+let balanceCache = { at: 0, data: null };
+
+function gatewayCreds() {
+  // Read live env (not only module-load consts) so a reloaded env file
+  // is honored without a process restart where possible.
+  return {
+    token: (process.env.SMS_API_TOKEN || API_TOKEN || '').trim(),
+    sid: process.env.SMS_SID || SID,
+  };
+}
+
+function httpsGetJson(url) {
+  return new Promise((resolve) => {
+    const https = require('https');
+    const req = https.get(
+      url,
+      { headers: { Accept: 'application/json' } },
+      (res) => {
+        let body = '';
+        res.on('data', (c) => (body += c));
+        res.on('end', () => {
+          try {
+            resolve({ data: JSON.parse(body) });
+          } catch (e) {
+            resolve({ error: `Parse error: ${e.message}` });
+          }
+        });
+      }
+    );
+    req.on('error', (err) => resolve({ error: err.message }));
+    req.setTimeout(15000, () => req.destroy(new Error('Balance request timeout')));
+  });
+}
+
+// Prepaid credit for the configured SID. Cached 5 min; on transient failure
+// serves the last good value (marked stale) so the UI doesn't flap.
+async function getSmsBalance({ force = false } = {}) {
+  const now = Date.now();
+  if (!force && balanceCache.data && now - balanceCache.at < BALANCE_TTL_MS) {
+    return { ...balanceCache.data, cached: true };
+  }
+  const { token, sid } = gatewayCreds();
+  if (!token) {
+    return { available: false, balance: null, sid, error: 'SMS gateway not configured' };
+  }
+  const url = `${BALANCE_API_URL}?api_token=${encodeURIComponent(token)}&sid=${encodeURIComponent(sid)}`;
+  const { data, error } = await httpsGetJson(url);
+  if (error || !data || data.status !== 'SUCCESS') {
+    if (balanceCache.data) return { ...balanceCache.data, cached: true, stale: true };
+    return {
+      available: false,
+      balance: null,
+      sid,
+      error: String(error || data?.error_message || 'Balance check failed').substring(0, 120),
+    };
+  }
+  const result = {
+    available: true,
+    balance: Number(data.balance),
+    sid: data.sid || sid,
+    checked_at: new Date().toISOString(),
+  };
+  balanceCache = { at: now, data: result };
+  return { ...result, cached: false };
+}
 const SID = process.env.SMS_SID || 'SPEEDNET';
 // Secret must come from env only — never hard-code a fallback (S3).
 // Set SMS_API_TOKEN in secrets/.env / production env. Fail closed if missing.
@@ -76,4 +145,4 @@ async function logSms({ recipient_phone, message_body, status, sent_by, referenc
   }
 }
 
-module.exports = { sendSms, logSms, normalizeMsisdn, SID, API_TOKEN };
+module.exports = { sendSms, logSms, normalizeMsisdn, getSmsBalance, SID, API_TOKEN };
