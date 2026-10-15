@@ -54,6 +54,7 @@ const SupportHistory = () => {
   const cfg = FILTERS[filter] || FILTERS.all;
   const [page, setPage] = useState(() => returnState.page || 1);
   const [q, setQ] = useState(() => returnState.q || '');
+  const [debouncedQ, setDebouncedQ] = useState(() => String(returnState.q || '').trim());
   const [filtersOpen, setFiltersOpen] = useState(() => returnState.filtersOpen ?? false);
   const [selectedCategory, setSelectedCategory] = useState(() => returnState.selectedCategory || '');
   const [selectedZone, setSelectedZone] = useState(() => isBranchOfficeUser ? assignedSupportOffice : (returnState.selectedZone || ''));
@@ -68,6 +69,11 @@ const SupportHistory = () => {
   const [solvedFrom, setSolvedFrom] = useState(() => returnState.solvedFrom || '');
   const [solvedTo, setSolvedTo] = useState(() => returnState.solvedTo || '');
   const limit = 15;
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedQ(q.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [q]);
 
   const { data: dashboardData } = useQuery({
     queryKey: ['supportHistoryDashboard'],
@@ -107,7 +113,7 @@ const SupportHistory = () => {
 
   const params = useMemo(() => {
     const effectiveStatus = selectedStatus || cfg.status;
-    const p = { status: effectiveStatus, page, limit, hideOldSolved: filter === 'all' ? true : undefined };
+    const p = { status: effectiveStatus, page, limit, q: debouncedQ || undefined, hideOldSolved: filter === 'all' ? true : undefined };
     if (selectedCategory) p.category_id = selectedCategory;
     if (selectedZone) p.office = selectedZone;
     if (selectedAssignee) p.assignee = selectedAssignee;
@@ -129,10 +135,10 @@ const SupportHistory = () => {
       } catch { /* ignore */ }
     }
     return p;
-  }, [filter, cfg.status, page, limit, selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, complaintNo, fromDate, toDate, solvedFrom, solvedTo]);
+  }, [filter, cfg.status, page, limit, debouncedQ, selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, complaintNo, fromDate, toDate, solvedFrom, solvedTo]);
 
   const { data, isLoading, isPlaceholderData, isError, error } = useQuery({
-    queryKey: ['supportHistory', filter, page, selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, complaintNo, fromDate, toDate, solvedFrom, solvedTo],
+    queryKey: ['supportHistory', filter, page, debouncedQ, selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, complaintNo, fromDate, toDate, solvedFrom, solvedTo],
     queryFn: () => getSupportTickets(params),
     placeholderData: keepPreviousData,
   });
@@ -174,12 +180,7 @@ const SupportHistory = () => {
   const rows = Array.isArray(data?.rows) ? data.rows : (Array.isArray(data) ? data : []);
   const total = Number(data?.total ?? rows.length) || 0;
   const totalPages = Number(data?.totalPages ?? 1) || 1;
-
-  const needle = q.trim().toLowerCase();
-  const visible = needle
-    ? rows.filter((t) => [t.ticket_no, t.complaint_no, t.pppoe_username, t.customer_snapshot?.pppoe_username, t.phone, t.category_name, t.subject, t.assigned_to_name, t.created_by_name]
-      .some((v) => String(v || '').toLowerCase().includes(needle)))
-    : rows;
+  const isSearching = q.trim() !== debouncedQ;
 
   return (
     <div className="history-page">
@@ -214,9 +215,9 @@ const SupportHistory = () => {
           <i className="fas fa-search" />
           <input
             type="text"
-            placeholder="Search this history by ticket, customer, phone..."
+            placeholder="Search tickets, customers, phones, notes..."
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => { setQ(e.target.value); setPage(1); }}
             aria-label="Search history"
           />
           {q && <button type="button" onClick={() => setQ('')} aria-label="Clear search">×</button>}
@@ -349,17 +350,17 @@ const SupportHistory = () => {
         </div>
       )}
 
-      {isLoading || isPlaceholderData ? (
+      {isSearching || isLoading || isPlaceholderData ? (
         <div className="history-state">Loading history...</div>
       ) : isError ? (
         <div className="history-state error">
           Failed to load history: {error?.response?.data?.message || error?.message || 'Unknown error.'}
         </div>
-      ) : visible.length === 0 ? (
-        <div className="history-state">No records found{needle ? ` for "${q}"` : ''}.</div>
+      ) : rows.length === 0 ? (
+        <div className="history-state">No records found{debouncedQ ? ` for "${debouncedQ}"` : ''}.</div>
       ) : (
         <div className="history-list">
-          {visible.map((t) => {
+          {rows.map((t) => {
             const pill = statusPill(t.status);
             const end = t.closed_at || t.resolved_at;
             return (

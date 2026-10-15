@@ -4,7 +4,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { 
   createSupportTicket, getSupportDashboard, getSupportTickets, searchSupportCustomers, 
   syncMikrotikCustomers, updateSupportTicket, deleteSupportTicket, getTicketComments, addTicketComment, getCustomerComments, saveVerificationCall, getSmsTemplates, 
-  createSmsTemplate, updateSmsTemplate, deleteSmsTemplate, sendSmsPortal, getTicketLiveStatus 
+  createSmsTemplate, updateSmsTemplate, deleteSmsTemplate, sendSmsPortal, getSmsBalance, getTicketLiveStatus 
 } from '../services/supportService';
 import * as supportService from '../services/supportService';
 import { notify } from '../utils/notify';
@@ -647,6 +647,20 @@ const SupportTickets = () => {
     enabled: activeTab === 'sms',
   });
 
+  // Gateway prepaid balance (SID SPEEDNET). Refreshed every minute while the
+  // SMS tab is open; warn early so a zero balance never surprises anyone.
+  const smsBalanceQ = useQuery({
+    queryKey: ['smsBalance'],
+    queryFn: () => supportService.getSmsBalance(),
+    enabled: activeTab === 'sms',
+    refetchInterval: 60000,
+    staleTime: 60000,
+  });
+  const smsBal = smsBalanceQ.data;
+  const smsBalNum = smsBal?.available ? Number(smsBal.balance) : null;
+  const smsBalEmpty = smsBal?.available && smsBalNum <= 0;
+  const smsBalLow = smsBal?.available && !smsBalEmpty && smsBalNum < 100;
+
   // Open-ticket warning for the create-modal selected customer.
   const selectedCustomerQ = useQuery({
     queryKey: ['customerComments', 'lookup', selectedCustomer?.id],
@@ -756,6 +770,8 @@ const SupportTickets = () => {
     onSuccess: () => {
       notify.success('SMS sent successfully!');
       setSmsBody(''); setSmsRecipient('');
+      qc.invalidateQueries({ queryKey: ['smsLogs'] });
+      qc.invalidateQueries({ queryKey: ['smsBalance'] });
     },
     onError: (e) => notify.error(e?.response?.data?.message || 'Failed to send SMS.')
   });
@@ -1726,6 +1742,16 @@ const SupportTickets = () => {
           <div className="col-lg-5">
             <div className="support-table-card p-4">
               <h5 className="fw-bold mb-3"><i className="fas fa-paper-plane text-primary me-2" /> Individual SMS Portal</h5>
+              {smsBal?.available ? (
+                <div className={`alert ${smsBalEmpty ? 'alert-danger' : smsBalLow ? 'alert-warning' : 'alert-success'} py-2 small mb-3`} role="status">
+                  SMS Balance ({smsBal.sid || 'SPEEDNET'}): <strong>{smsBalNum}</strong>
+                  {smsBalEmpty ? ' — Balance is zero. Recharge before sending.' : smsBalLow ? ' — Running low, recharge soon.' : ''}
+                  {smsBal.stale ? ' (last known)' : ''}
+                  <button type="button" className="btn btn-sm btn-link p-0 ms-2" disabled={smsBalanceQ.isFetching} onClick={() => smsBalanceQ.refetch()} title="Refresh balance">Refresh</button>
+                </div>
+              ) : smsBalanceQ.isError ? (
+                <div className="alert alert-secondary py-2 small mb-3" role="status">SMS balance unavailable — sends will report gateway errors directly.</div>
+              ) : null}
               <label className="form-label fw-bold small" htmlFor="sms-to">SEND TO</label>
               <input id="sms-to" className="form-control mb-3" placeholder="01970XXXXXX" value={smsRecipient} onChange={(e) => setSmsRecipient(e.target.value)} />
               
@@ -1749,8 +1775,8 @@ const SupportTickets = () => {
               <label className="form-label fw-bold small" htmlFor="sms-desc">SMS DESCRIPTION</label>
               <textarea id="sms-desc" className="form-control mb-3" rows="6" value={smsBody} onChange={(e) => setSmsBody(e.target.value)} placeholder="Type SMS text..." />
 
-              <button className="btn btn-primary w-100" disabled={sendSmsMut.isPending} onClick={() => sendSmsMut.mutate({ send_to: smsRecipient, message_body: smsBody })}>
-                {sendSmsMut.isPending ? 'Sending...' : 'Send SMS'}
+              <button className="btn btn-primary w-100" disabled={sendSmsMut.isPending || smsBalEmpty} title={smsBalEmpty ? 'SMS balance is zero — recharge first' : 'Send SMS'} onClick={() => sendSmsMut.mutate({ send_to: smsRecipient, message_body: smsBody })}>
+                {sendSmsMut.isPending ? 'Sending...' : smsBalEmpty ? 'No Balance — Recharge First' : 'Send SMS'}
               </button>
             </div>
           </div>
