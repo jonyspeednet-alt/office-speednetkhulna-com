@@ -240,3 +240,104 @@
     grid-template-columns: 1fr;
   }
 }
+
+.lr-print-range {
+  display: none;
+}
+
+@page leave-report {
+  size: A4 landscape;
+  margin: 9mm;
+}
+
+@media print {
+  body,
+  .admin-wrapper,
+  #main-content {
+    width: 100% !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #fff !important;
+  }
+
+  .sidebar,
+  .sidebar-overlay,
+  .mobile-toggle,
+  .lr-hero,
+  .lr-filter-card,
+  .lr-error {
+    display: none !important;
+  }
+
+  .lr-table-card {
+    page: leave-report;
+    width: 100%;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .lr-table-card > header {
+    padding: 0 0 5mm;
+    border-bottom: 1px solid #64748b;
+  }
+
+  .lr-table-card h2 {
+    color: #111827;
+    font-size: 15pt;
+  }
+
+  .lr-table-card p {
+    color: #374151;
+    font-size: 8pt;
+  }
+
+  .lr-print-range {
+    display: block;
+    font-weight: 700;
+  }
+
+  .table-responsive {
+    overflow: visible !important;
+  }
+
+  .lr-table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    font-size: 8pt;
+  }
+
+  .lr-table thead {
+    display: table-header-group;
+  }
+
+  .lr-table tfoot {
+    display: table-row-group;
+  }
+
+  .lr-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .lr-table th,
+  .lr-table td {
+    padding: 2mm 1.5mm !important;
+    color: #111827 !important;
+    border: 1px solid #9ca3af !important;
+    white-space: normal !important;
+    vertical-align: middle;
+  }
+
+  .lr-table thead th {
+    background: #e5e7eb !important;
+    font-size: 7.5pt;
+  }
+
+  .lr-table .total-cell,
+  .lr-table .total-footer,
+  .lr-table tfoot td {
+    background: #f3f4f6 !important;
+  }
+}
