@@ -6,6 +6,14 @@ import { t } from '../i18n';
 import '../styles/AdminDashboard.css';
 import '../styles/LeaveReport.css';
 
+const getCurrentYearRange = () => {
+  const year = new Date().getFullYear();
+  return {
+    start_date: `${year}-01-01`,
+    end_date: `${year}-12-31`
+  };
+};
+
 const LeaveReport = () => {
   const [data, setData] = useState({
     employeesList: [],
@@ -15,11 +23,10 @@ const LeaveReport = () => {
     grandTotalDays: 0
   });
 
-  const [filters, setFilters] = useState({
+  const [filters, setFilters] = useState(() => ({
     employee_id: '',
-    month: '',
-    year: String(new Date().getFullYear())
-  });
+    ...getCurrentYearRange()
+  }));
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -47,25 +54,30 @@ const LeaveReport = () => {
 
   const handleSearch = (event) => {
     event.preventDefault();
-    const { employee_id, month, year } = filters;
-    const query = { employee_id };
+    const { employee_id, start_date, end_date } = filters;
 
-    if (year && month) {
-      const start = moment(`${year}-${month}-01`, 'YYYY-M-DD').startOf('month');
-      query.start_date = start.format('YYYY-MM-DD');
-      query.end_date = start.endOf('month').format('YYYY-MM-DD');
-    } else if (year) {
-      query.start_date = moment(`${year}-01-01`, 'YYYY-MM-DD').format('YYYY-MM-DD');
-      query.end_date = moment(`${year}-12-31`, 'YYYY-MM-DD').format('YYYY-MM-DD');
+    if (!start_date || !end_date) {
+      setError(t('leaveReport.dateRangeRequired'));
+      return;
     }
 
-    fetchData(query);
+    if (end_date < start_date) {
+      setError(t('leaveReport.invalidDateRange'));
+      return;
+    }
+
+    if (moment.utc(end_date).diff(moment.utc(start_date), 'days') > 366) {
+      setError(t('leaveReport.dateRangeTooLong'));
+      return;
+    }
+
+    fetchData({ employee_id, start_date, end_date });
   };
 
   const handleReset = () => {
-    const defaultFilters = { employee_id: '', month: '', year: String(new Date().getFullYear()) };
+    const defaultFilters = { employee_id: '', ...getCurrentYearRange() };
     setFilters(defaultFilters);
-    fetchData({ employee_id: '' });
+    fetchData(defaultFilters);
   };
 
   const handleExport = () => {
@@ -104,20 +116,11 @@ const LeaveReport = () => {
   };
 
   const previewRange = useMemo(() => {
-    if (!filters.year) return t('leaveReport.allDates');
-    if (!filters.month) return `${filters.year}`;
-    return `${moment(filters.month, 'M').format('MMMM')} ${filters.year}`;
-  }, [filters.month, filters.year]);
-
-  const monthOptions = useMemo(
-    () => Array.from({ length: 12 }, (_, i) => ({ value: String(i + 1), label: moment(i + 1, 'M').format('MMMM') })),
-    []
-  );
-
-  const yearOptions = useMemo(() => {
-    const currentYear = new Date().getFullYear();
-    return Array.from({ length: 8 }, (_, i) => String(currentYear - i));
-  }, []);
+    if (!filters.start_date || !filters.end_date) return t('leaveReport.allDates');
+    const start = moment(filters.start_date).format('DD MMM YYYY');
+    const end = moment(filters.end_date).format('DD MMM YYYY');
+    return `${start} - ${end}`;
+  }, [filters.start_date, filters.end_date]);
 
   return (
     <>
@@ -165,27 +168,25 @@ const LeaveReport = () => {
           </div>
 
           <div>
-            <label>{t('leaveReport.month')}</label>
-            <select name="month" value={filters.month} onChange={handleFilterChange}>
-              <option value="">{t('leaveReport.allMonths')}</option>
-              {monthOptions.map((month) => (
-                <option key={month.value} value={month.value}>
-                  {month.label}
-                </option>
-              ))}
-            </select>
+            <label>{t('leaveReport.startDate')}</label>
+            <input
+              type="date"
+              name="start_date"
+              value={filters.start_date}
+              onChange={handleFilterChange}
+              required
+            />
           </div>
 
           <div>
-            <label>{t('leaveReport.year')}</label>
-            <select name="year" value={filters.year} onChange={handleFilterChange}>
-              <option value="">{t('leaveReport.allYears')}</option>
-              {yearOptions.map((year) => (
-                <option key={year} value={year}>
-                  {year}
-                </option>
-              ))}
-            </select>
+            <label>{t('leaveReport.endDate')}</label>
+            <input
+              type="date"
+              name="end_date"
+              value={filters.end_date}
+              onChange={handleFilterChange}
+              required
+            />
           </div>
 
           <div className="lr-actions">
