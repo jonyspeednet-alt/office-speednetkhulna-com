@@ -132,3 +132,99 @@ test('new employees must be assigned a recognized office', async () => {
     assert.equal(res.body.field, 'work_location');
   }
 });
+
+test('admin password reset hashes the temporary password and forces a change', async () => {
+  const queries = [];
+  const evicted = [];
+  const controller = load('controllers/employeeController.js', {
+    '../utilities/db': { query: async (sql, values) => {
+      queries.push({ sql, values });
+      if (sql.startsWith('SELECT id, full_name')) {
+        return { rows: [{ id: 8, full_name: 'Target', role: 'Staff', token_version: 4 }] };
+      }
+      return { rows: [], rowCount: 1 };
+    } },
+    bcrypt: { hash: async (password, rounds) => {
+      assert.equal(password, '123456');
+      assert.equal(rounds, 10);
+      return '$2b$hashed-temporary-password';
+    } },
+    '../utilities/permissionRegistry': {
+      resolvePermission: (_, permission) => permission === 'users.manage',
+      isTruthyPermission: value => value === true || value === 1,
+      getEffectivePermissions: async () => ({ isSuperAdmin: false, permissions: {} }),
+    },
+    '../middleware/auth': { evictAuthCache: id => evicted.push(id) },
+  });
+  const res = response();
+  await controller.resetEmployeePassword({ user: { id: 7 }, params: { id: '8' } }, res);
+
+  assert.equal(res.code, 200);
+  assert.match(res.body.message, /must change it after logging in/);
+  assert.equal(res.locals.auditAction, 'ADMIN_PASSWORD_RESET');
+  assert.equal(res.locals.auditUserId, 8);
+  assert.deepEqual(evicted, [8]);
+  const update = queries.find(({ sql }) => sql.startsWith('UPDATE users'));
+  assert.ok(update);
+  assert.ok(update.sql.includes('must_change_password'));
+  assert.ok(update.sql.includes('TRUE'));
+  assert.match(update.sql, /token_version = COALESCE\(token_version, 0\) \+ 1/);
+  assert.deepEqual([...update.values], ['$2b$hashed-temporary-password', 7, 8, 4]);
+});
+
+test('password reset rejects non-admins, self-reset, and delegated resets of all-access accounts', async () => {
+  const createController = ({ manager, privileged = false }) => {
+    const queries = [];
+    const controller = load('controllers/employeeController.js', {
+      '../utilities/db': { query: async sql => {
+        queries.push(sql);
+        return { rows: [{ id: 8, full_name: 'Target', role: 'Staff', token_version: 0 }] };
+      } },
+      bcrypt: { hash: async () => '$2b$hashed' },
+      '../utilities/permissionRegistry': {
+        resolvePermission: (_, permission) => permission === 'users.manage' ? manager : privileged,
+        isTruthyPermission: value => value === true || value === 1,
+        getEffectivePermissions: async () => ({ isSuperAdmin: true, permissions: {} }),
+      },
+      '../middleware/auth': { evictAuthCache() {} },
+    });
+    return { controller, queries };
+  };
+
+  const nonAdmin = createController({ manager: false });
+  const denied = response();
+  await nonAdmin.controller.resetEmployeePassword({ user: { id: 7 }, params: { id: '8' } }, denied);
+  assert.equal(denied.code, 403);
+  assert.equal(nonAdmin.queries.length, 0);
+
+  const own = createController({ manager: true });
+  const selfDenied = response();
+  await own.controller.resetEmployeePassword({ user: { id: 8 }, params: { id: '8' } }, selfDenied);
+  assert.equal(selfDenied.code, 400);
+  assert.equal(own.queries.length, 0);
+
+  const delegated = createController({ manager: true });
+  const privilegedDenied = response();
+  await delegated.controller.resetEmployeePassword({ user: { id: 7 }, params: { id: '8' } }, privilegedDenied);
+  assert.equal(privilegedDenied.code, 403);
+  assert.equal(delegated.queries.some(sql => sql.startsWith('UPDATE')), false);
+});
+
+test('concurrent password reset changes return conflict without success audit', async () => {
+  const controller = load('controllers/employeeController.js', {
+    '../utilities/db': { query: async sql => sql.startsWith('SELECT id, full_name')
+      ? { rows: [{ id: 8, full_name: 'Target', role: 'Staff', token_version: 2 }] }
+      : { rows: [], rowCount: 0 } },
+    bcrypt: { hash: async () => '$2b$hashed' },
+    '../utilities/permissionRegistry': {
+      resolvePermission: (_, permission) => permission === 'users.manage',
+      isTruthyPermission: value => value === true || value === 1,
+      getEffectivePermissions: async () => ({ isSuperAdmin: false, permissions: {} }),
+    },
+    '../middleware/auth': { evictAuthCache() { assert.fail('must not evict on failed update'); } },
+  });
+  const res = response();
+  await controller.resetEmployeePassword({ user: { id: 7 }, params: { id: '8' } }, res);
+  assert.equal(res.code, 409);
+  assert.equal(res.locals.auditAction, undefined);
+});

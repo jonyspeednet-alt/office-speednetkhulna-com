@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { getEmployeeById, updateEmployee, getDepartments, getEmployees } from '../services/employeeService';
+import { getEmployeeById, updateEmployee, getDepartments, getEmployees, resetEmployeePassword } from '../services/employeeService';
 import { getRoles } from '../services/roleService';
 import apiClient from '../config/axiosConfig';
 import ImageWithFallback from './ImageWithFallback';
@@ -31,6 +31,7 @@ const EditEmployee = () => {
     const [formData, setFormData] = useState({});
     const [initialSnapshot, setInitialSnapshot] = useState(null);
     const [saving, setSaving] = useState(false);
+    const [resettingPassword, setResettingPassword] = useState(false);
     const [preview, setPreview] = useState(null);
     // Revoke blob: preview URLs on replace/unmount (server URLs must not be revoked).
     useEffect(() => {
@@ -189,6 +190,29 @@ const EditEmployee = () => {
 
     const handleInputChange = (e) => {
         setFormData(previous => ({ ...previous, [e.target.name]: e.target.value }));
+    };
+
+    const handleResetPassword = async () => {
+        const result = await Swal.fire({
+            title: 'Reset employee password?',
+            text: `This will set ${formData.full_name}'s password to 123456. They will be required to change it after logging in.`,
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonText: 'Reset Password',
+            cancelButtonText: 'Cancel',
+            confirmButtonColor: '#d33',
+        });
+        if (!result.isConfirmed) return;
+
+        setResettingPassword(true);
+        try {
+            const response = await resetEmployeePassword(id);
+            await Swal.fire('Password reset', response.message, 'success');
+        } catch (error) {
+            Swal.fire('Error', error.response?.data?.message || 'Failed to reset employee password.', 'error');
+        } finally {
+            setResettingPassword(false);
+        }
     };
 
     const handleFileChange = (e) => {
@@ -617,6 +641,22 @@ const EditEmployee = () => {
                                                     />
                                                     <i className="fas fa-lock-keyhole input-icon-premium"></i>
                                                 </div>
+                                            </div>
+                                            <div className="alert alert-warning border-0 rounded-4 p-4 mb-4">
+                                                <h6 className="fw-bold mb-2">Reset to default password</h6>
+                                                <p className="small mb-3">The employee will be required to change this temporary password after logging in.</p>
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-danger"
+                                                    onClick={handleResetPassword}
+                                                    disabled={resettingPassword || saving}
+                                                >
+                                                    {resettingPassword ? (
+                                                        <><span className="spinner-border spinner-border-sm me-2" role="status"></span>Resetting...</>
+                                                    ) : (
+                                                        <><i className="fas fa-key me-2"></i>Reset Password</>
+                                                    )}
+                                                </button>
                                             </div>
                                         </>
                                     ) : <p className="text-muted">Password resets require user management permission.</p>}

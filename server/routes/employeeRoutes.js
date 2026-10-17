@@ -82,6 +82,7 @@ router.post('/', authMiddleware, requireAnyPermission(['users.manage', 'employee
 
 // NEW: Toggle employee status (Active <-> Inactive)
 router.patch('/:id/status', authMiddleware, requireAnyPermission(['users.manage', 'employees.create_edit']), employeeController.toggleEmployeeStatus);
+router.post('/:id/reset-password', authMiddleware, requirePermission('users.manage'), employeeController.resetEmployeePassword);
 
 router.get('/:id/history', authMiddleware, employeeController.getProfileHistory);
 
