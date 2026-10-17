@@ -1,6 +1,26 @@
 // config/cors.js — CORS configuration
 const cors = require('cors');
 
+// DNS root-trailing-dot (FQDN) form: `https://host.` is the same DNS name as
+// `https://host`, and browsers treat the two as interchangeable for cookies.
+// Bangladeshi mobile ISPs (GP/BL) silently drop any connection whose TLS SNI or
+// HTTP Host matches `(^|\.)speednetkhulna\.com(:|$)` — so on mobile data the
+// portal is ONLY reachable as `office.speednetkhulna.com.` (trailing dot).
+// Normalise on both paths: env validation and incoming Origin comparison,
+// otherwise the reachable origin fails the exact-allowlist check below and the
+// SPA gets a 403 "Origin not allowed" on every API call.
+const stripHostRootDot = (s) => String(s || '').replace(/\.$/, '');
+// Strip the DNS root dot from an ORIGIN string. Handle all three shapes the
+// client can produce — dot after the host, dot after host before an explicit
+// port, and (invalid but seen) dot after the port — without ever touching a
+// lookalike suffix such as `office.speednetkhulna.com.evil.com`.
+const stripOriginRootDot = (s) => {
+    const str = String(s || '').replace(/\.$/, '');
+    const m = /^(https?:\/\/)([^/?#:]+)(:\d+)?$/.exec(str);
+    if (!m) return str;
+    return m[1] + stripHostRootDot(m[2]) + (m[3] || '');
+};
+
 // Env-provided origins are validated: scheme + host only, no credentials in
 // URL, no wildcard. A poisoned FRONTEND_URL (attacker domain) would otherwise
 // grant credentials:true API access AND feed invoice-link phishing.
@@ -11,7 +31,9 @@ const isSaneOrigin = (v) => {
         const u = new URL(s);
         if (!['http:', 'https:'].includes(u.protocol)) return false;
         if (u.username || u.password) return false;
-        const h = u.hostname;
+        // `new URL('https://host.').hostname` keeps the root dot, so strip it
+        // before the first-party suffix check (see stripHostRootDot above).
+        const h = stripHostRootDot(u.hostname);
         const isLocal = h === 'localhost' || h === '127.0.0.1' || h === '::1';
         const isFirstParty = h.endsWith('.speednetkhulna.com');
         // IP literals (v4/v6): the portal is served over bare-IP HTTP until
@@ -60,8 +82,11 @@ if (process.env.CORS_SERVER_IP && isSaneOrigin(process.env.CORS_SERVER_IP)) {
     exactAllowedOrigins.add(process.env.CORS_SERVER_IP);
 }
 
+// Trailing slash AND trailing root dot are both dropped so that
+// `https://office.speednetkhulna.com.` resolves to the same allowlist entry as
+// `https://office.speednetkhulna.com`. See stripHostRootDot note above.
 const normalizeOrigin = (origin) =>
-    !origin ? '' : String(origin).trim().replace(/\/+$/, '').toLowerCase();
+    !origin ? '' : stripOriginRootDot(String(origin).trim().replace(/\/+$/, '').toLowerCase());
 
 // S11: NO wildcard subdomain matching. A wildcard with credentials:true lets
 // any XSS on the public marketing site (speednetkhulna.com, jQuery 1.12.4) or
