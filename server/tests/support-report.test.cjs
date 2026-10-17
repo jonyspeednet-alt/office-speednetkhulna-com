@@ -94,9 +94,13 @@ test('technician register returns monthly rows, totals and all grouped dimension
   assert.equal(calls.length, 4);
   const query = calls.find((call) => call.sql.includes('SELECT dimension, value, label'));
   assert.match(query.sql, /AT TIME ZONE 'Asia\/Dhaka'/);
+  assert.match(query.sql, /t\.status IN \('closed', 'resolved'\)/);
   assert.match(query.sql, /GROUP BY dimension, value, label/);
   assert.equal(query.params.length, 1);
   assert.equal(query.params[0], '2026-09');
+  for (const call of calls) {
+    assert.match(call.sql, /t\.status IN \('closed', 'resolved'\)/);
+  }
 });
 
 test('office and field-technician scope stay in the parameterized report query', async () => {
@@ -123,6 +127,7 @@ test('office and field-technician scope stay in the parameterized report query',
   assert.equal(res.statusCode, 200);
   const countQuery = calls.find((call) => call.sql.includes('COUNT(*)::int AS total'));
   assert.match(countQuery.sql, /t\.created_at >=/);
+  assert.match(countQuery.sql, /t\.status IN \('closed', 'resolved'\)/);
   assert.match(countQuery.sql, /LOWER\(TRIM\(COALESCE/);
   assert.match(countQuery.sql, /t\.assigned_to = \$4/);
   assert.match(countQuery.sql, /b\.category_id = \$5/);

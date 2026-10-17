@@ -1,0 +1,25 @@
+- generic [ref=e5]:
+  - img "Speed Net Khulna" [ref=e8]
+  - generic [ref=e9]:
+    - generic [ref=e10]:
+      - heading "Welcome back" [level=4] [ref=e11]
+      - paragraph [ref=e12]: Log in to the office portal
+    - generic [ref=e35]: Invalid login credentials
+    - generic [ref=e13]:
+      - generic [ref=e14]:
+        - generic [ref=e15]: Phone number or email *
+        - textbox "Phone number or email *" [ref=e20]:
+          - /placeholder: Phone number or email
+          - text: "245525094"
+      - generic [ref=e21]:
+        - generic [ref=e22]: Password *
+        - textbox "Password *" [ref=e27]:
+          - /placeholder: Enter your password
+      - generic [ref=e28]:
+        - generic [ref=e29]:
+          - checkbox "Remember me" [ref=e30] [cursor=pointer]
+          - generic [ref=e31]: Remember me
+        - link "Forgot password?" [ref=e32] [cursor=pointer]:
+          - /url: /forgot-password
+      - button "Log in" [ref=e33] [cursor=pointer]
+    - paragraph [ref=e34]: © 2026 Speed Net Khulna

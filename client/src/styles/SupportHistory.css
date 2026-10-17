@@ -13,6 +13,11 @@
   align-items: center;
   margin-bottom: 16px;
 }
+.history-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .history-back {
   display: inline-flex;
   align-items: center;
@@ -38,6 +43,24 @@
   cursor: pointer;
 }
 .history-print:hover { background: #f8fafc; }
+.history-report-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border: 1px solid #fed7aa;
+  border-radius: 999px;
+  background: #fff7ed;
+  color: #c2410c;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+}
+.history-report-link:hover {
+  border-color: #fdba74;
+  background: #ffedd5;
+  color: #9a3412;
+}
 
 .history-hero {
   display: flex;
@@ -391,6 +414,13 @@
   .history-topbar {
     flex-wrap: wrap;
     gap: 8px;
+  }
+  .history-actions {
+    gap: 6px;
+  }
+  .history-report-link,
+  .history-print {
+    padding: 8px 12px;
   }
   .history-hero {
     padding: 14px 16px;

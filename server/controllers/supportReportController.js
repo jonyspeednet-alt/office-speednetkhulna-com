@@ -36,6 +36,7 @@ const buildReportQuery = (req) => {
   const where = [
     `t.created_at >= (($1 || '-01')::date::timestamp AT TIME ZONE 'Asia/Dhaka')`,
     `t.created_at < ((($1 || '-01')::date + INTERVAL '1 month')::timestamp AT TIME ZONE 'Asia/Dhaka')`,
+    `t.status IN ('closed', 'resolved')`,
   ];
 
   appendSupportOfficeScope(where, params, req.supportOfficeScope || resolveSupportOffice(req.user), 't');
@@ -109,11 +110,12 @@ const buildReportQuery = (req) => {
     )`);
   }
 
-  // The month, office, and technician predicates are applied before any
-  // customer joins/aggregates; the remaining predicates use the stable row CTE.
+  // The month, solved status, office, and technician predicates are applied
+  // before any customer joins/aggregates; remaining filters use the stable row CTE.
   const baseWhere = [
     `t.created_at >= (($1 || '-01')::date::timestamp AT TIME ZONE 'Asia/Dhaka')`,
     `t.created_at < ((($1 || '-01')::date + INTERVAL '1 month')::timestamp AT TIME ZONE 'Asia/Dhaka')`,
+    `t.status IN ('closed', 'resolved')`,
   ];
   const baseParams = [month];
   appendSupportOfficeScope(baseWhere, baseParams, req.supportOfficeScope || resolveSupportOffice(req.user), 't');
