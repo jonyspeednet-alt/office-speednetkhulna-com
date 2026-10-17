@@ -49,3 +49,8 @@ export const toggleEmployeeStatus = async (id) => {
     const response = await apiClient.patch(`${API_URL}/${id}/status`);
     return response.data;
 };
+
+export const resetEmployeePassword = async (id) => {
+    const response = await apiClient.post(`${API_URL}/${id}/reset-password`);
+    return response.data;
+};

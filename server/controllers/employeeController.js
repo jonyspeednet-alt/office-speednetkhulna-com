@@ -11,6 +11,7 @@ const UPLOADS_DIR = path.resolve(__dirname, '../../uploads');
 const BCRYPT_RE = /^\$2[aby]\$/;
 const escapeLike = (s) => String(s).replace(/([%_\\])/g, '\\$1');
 const MIN_PASSWORD_LEN = 8;
+const DEFAULT_RESET_PASSWORD = '123456';
 
 const canManageUsers = (user) => resolvePermission(user, 'users.manage');
 // S1: fail closed — only users with users.edit.any may edit others unless
@@ -665,6 +666,49 @@ const toggleEmployeeStatus = async (req, res) => {
   }
 };
 
+const resetEmployeePassword = async (req, res) => {
+  try {
+    if (!canManageUsers(req.user)) return res.status(403).json({ message: 'Unauthorized: Only admins can reset employee passwords' });
+    const targetUserId = parseInt(req.params.id, 10);
+    if (Number.isNaN(targetUserId)) return res.status(400).json({ message: 'Invalid employee ID' });
+    if (targetUserId === Number(req.user?.id)) return res.status(400).json({ message: 'You cannot reset your own password here' });
+
+    const currentRes = await pool.query(
+      'SELECT id, full_name, role, role_id, token_version FROM users WHERE id = $1',
+      [targetUserId],
+    );
+    if (currentRes.rows.length === 0) return res.status(404).json({ message: 'Employee not found' });
+    const currentUser = currentRes.rows[0];
+    if (!canGrantAllAccess(req.user)) {
+      const targetAccess = await getEffectivePermissions(currentUser);
+      if (targetAccess.isSuperAdmin || roleGrantsAllAccess(targetAccess)) {
+        return res.status(403).json({ message: 'Only all-access admins can reset an all-access user password' });
+      }
+    }
+
+    const hashedPassword = await bcrypt.hash(DEFAULT_RESET_PASSWORD, 10);
+    const updated = await pool.query(
+      `UPDATE users
+       SET password = $1, must_change_password = TRUE,
+           token_version = COALESCE(token_version, 0) + 1,
+           updated_at = NOW(), updated_by = $2
+       WHERE id = $3 AND COALESCE(token_version, 0) = $4`,
+      [hashedPassword, Number(req.user.id), targetUserId, currentUser.token_version || 0],
+    );
+    if (updated.rowCount === 0) {
+      return res.status(409).json({ message: 'Employee security settings changed. Please reload and retry.' });
+    }
+
+    require('../middleware/auth').evictAuthCache(targetUserId);
+    res.locals.auditAction = 'ADMIN_PASSWORD_RESET';
+    res.locals.auditUserId = targetUserId;
+    return res.json({ message: 'Password reset successfully. Employee must change it after logging in.' });
+  } catch (error) {
+    console.error('resetEmployeePassword Error:', error);
+    return res.status(500).json({ message: 'Database Error' });
+  }
+};
+
 // Profile change history: old->new diff per edit (permanent, unlike 30d audit).
 // Visible to self, user managers, and anyone who can edit profiles.
 const getProfileHistory = async (req, res) => {
@@ -703,4 +747,4 @@ const getProfileHistory = async (req, res) => {
   }
 };
 
-module.exports = { getEmployees, getDepartments, getNextEmployeeId, addEmployee, getEmployeeById, updateEmployee, toggleEmployeeStatus, getProfileHistory };
+module.exports = { getEmployees, getDepartments, getNextEmployeeId, addEmployee, getEmployeeById, updateEmployee, toggleEmployeeStatus, resetEmployeePassword, getProfileHistory };
