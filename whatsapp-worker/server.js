@@ -88,16 +88,24 @@ process.on('uncaughtException', (error) => {
 app.use(compression());
 
 // Restricted CORS: only allow main portal and localhost origins
+// Root-trailing-dot form (`https://host.`) is the same DNS name as `https://host`
+// and is the only form reachable from GP/BL mobile data — those ISPs silently
+// drop any connection whose TLS SNI / HTTP Host matches `speednetkhulna.com`.
+// Normalise both sides before the exact comparison; I8 still holds because the
+// match stays exact on normalised values, so `office...attacker.tld` fails.
+const normOrigin = (o) =>
+  String(o || '').trim().replace(/\/+$/, '').toLowerCase()
+    .replace(/^(https?:\/\/[^:/]+)\.(?=(:\d+)?$)/, '$1');
 const allowedWorkerOrigins = [
   mainPortalBaseUrl,
   'http://localhost:4010',
   'http://127.0.0.1:4010',
-].filter(Boolean);
+].filter(Boolean).map(normOrigin);
 app.use(cors({
   origin: (origin, callback) => {
     if (!origin) return callback(null, true);
     // I8: exact match only — startsWith would accept office...attacker.tld
-    if (allowedWorkerOrigins.some(o => origin === o)) {
+    if (allowedWorkerOrigins.includes(normOrigin(origin))) {
       return callback(null, true);
     }
     console.error(`[Worker] CORS blocked for origin: ${origin}`);
