@@ -44,7 +44,15 @@ const isSaneOrigin = (v) => {
             console.error(`[CORS] rejecting non-first-party origin from env: ${s}`);
             return false;
         }
-        if (process.env.NODE_ENV === 'production' && u.protocol !== 'https:' && !isLocal && !isIp) {
+        // Production hardening: only HTTPS origins are trusted by default, because
+        // an http:// origin can be injected by anyone on the network path, so
+        // allowing one hands a network attacker a credentialed API. That guard is
+        // fundamentally incompatible with serving the portal over plain HTTP, so it
+        // can be lifted deliberately with CORS_ALLOW_INSECURE_ORIGINS=1 instead of
+        // being deleted: the opt-in stays visible in the environment, is a single
+        // value to remove, and local/isIP origins stay exempt either way.
+        const allowInsecureOrigins = process.env.CORS_ALLOW_INSECURE_ORIGINS === '1';
+        if (process.env.NODE_ENV === 'production' && u.protocol !== 'https:' && !isLocal && !isIp && !allowInsecureOrigins) {
             console.error(`[CORS] rejecting non-https origin in production: ${s}`);
             return false;
         }
