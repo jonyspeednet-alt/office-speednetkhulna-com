@@ -40,13 +40,23 @@ const getLeaveSummaryReport = async (req, res) => {
     const { employee_id, start_date, end_date } = req.query;
 
     // Range clamp: unbounded ranges x per-row day loops = CPU burn
-    if (start_date && end_date) {
-      const s = new Date(start_date);
-      const e = new Date(end_date);
-      if (isNaN(s.getTime()) || isNaN(e.getTime())) {
+    if (start_date || end_date) {
+      const isValidDate = (value) => {
+        if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+        const parsed = new Date(`${value}T00:00:00Z`);
+        return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+      };
+
+      if ((start_date && !isValidDate(start_date)) || (end_date && !isValidDate(end_date))) {
         return res.status(400).json({ message: 'Invalid date range.' });
       }
-      if ((e - s) / (24 * 60 * 60 * 1000) > 366) {
+
+      const s = start_date ? new Date(`${start_date}T00:00:00Z`) : null;
+      const e = end_date ? new Date(`${end_date}T00:00:00Z`) : null;
+      if (s && e && e < s) {
+        return res.status(400).json({ message: 'End date must be on or after start date.' });
+      }
+      if (s && e && (e - s) / (24 * 60 * 60 * 1000) > 366) {
         return res.status(400).json({ message: 'Date range must be within 366 days.' });
       }
     }
@@ -78,11 +88,11 @@ const getLeaveSummaryReport = async (req, res) => {
       params.push(employee_id);
     }
     if (start_date) {
-      query += ` AND lr.start_date >= $${paramCount++}`;
+      query += ` AND lr.end_date >= $${paramCount++}`;
       params.push(start_date);
     }
     if (end_date) {
-      query += ` AND lr.end_date <= $${paramCount++}`;
+      query += ` AND lr.start_date <= $${paramCount++}`;
       params.push(end_date);
     }
 
@@ -121,7 +131,9 @@ const getLeaveSummaryReport = async (req, res) => {
         dCount = 0.5;
       } else {
         const wOff = r.weekly_off || 'Friday';
-        dCount = getCleanDays(r.start_date, r.end_date, wOff);
+        const clippedStart = start_date && r.start_date < start_date ? start_date : r.start_date;
+        const clippedEnd = end_date && r.end_date > end_date ? end_date : r.end_date;
+        dCount = getCleanDays(clippedStart, clippedEnd, wOff);
       }
 
       // Update User Totals
