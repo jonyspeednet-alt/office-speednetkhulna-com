@@ -221,6 +221,7 @@ const LeaveReport = () => {
         <header>
           <div>
             <h2>{t('leaveReport.summaryTitle')}</h2>
+            <p className="lr-print-range">{t('leaveReport.range')}: {previewRange}</p>
             <p>{t('leaveReport.generatedOn')} {moment().format('DD MMMM YYYY, h:mm A')}</p>
           </div>
         </header>
