@@ -156,7 +156,7 @@ const TechnicianSupportRegister = () => {
         <div className="sr-register-title">
           <span className="sr-eyebrow">SUPPORT REPORTS <span aria-hidden="true">/</span> SERVICE ACTIVITY</span>
           <h1>Technician Support Register</h1>
-          <p>টিকিটের তারিখ, গ্রাহক, সংযোগ, সমস্যা, VLAN ও টেকনিশিয়ান অনুযায়ী বিবরণ</p>
+          <p>শুধু সমাধান হওয়া টিকিট: তারিখ, গ্রাহক, সংযোগ, সমস্যা, VLAN ও টেকনিশিয়ান অনুযায়ী বিবরণ</p>
         </div>
         <div className="sr-month-context">
           <span className="sr-month-label"><i className="fa-regular fa-calendar" aria-hidden="true" /> REPORTING MONTH</span>
@@ -240,7 +240,7 @@ const TechnicianSupportRegister = () => {
 
       <section className="sr-summary" aria-label="Monthly summary" aria-busy={loading}>
         <div className="sr-summary-heading">
-          <span className="sr-section-kicker">MONTHLY SNAPSHOT</span>
+          <span className="sr-section-kicker">SOLVED TICKETS · MONTHLY SNAPSHOT</span>
           <span className="sr-snapshot-month">{monthLabel(month)} <span>· Dhaka time</span></span>
         </div>
         <div className="sr-summary-metrics">
@@ -301,7 +301,7 @@ const TechnicianSupportRegister = () => {
           <div>
             <span className="sr-section-kicker">FULL DETAIL</span>
             <h2 id="sr-register-table-title">Technician activity ledger</h2>
-            <p>{monthLabel(month)} <span aria-hidden="true">·</span> {formatCount(report?.total)} matching tickets</p>
+            <p>{monthLabel(month)} <span aria-hidden="true">·</span> {formatCount(report?.total)} matching solved tickets</p>
           </div>
           <span className="sr-row-limit">50 rows per page</span>
         </header>

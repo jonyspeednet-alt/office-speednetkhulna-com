@@ -188,9 +188,14 @@ const SupportHistory = () => {
         <Link to="/support" className="history-back">
           <i className="fas fa-arrow-left" /> Back to Support
         </Link>
-        <button type="button" className="history-print" onClick={() => window.print()} title="Print this history">
-          <i className="fas fa-print" /> Print
-        </button>
+        <div className="history-actions">
+          <Link to="/support-reports" className="history-report-link">
+            <i className="fas fa-chart-column" /> Support Reports
+          </Link>
+          <button type="button" className="history-print" onClick={() => window.print()} title="Print this history">
+            <i className="fas fa-print" /> Print
+          </button>
+        </div>
       </div>
 
       <div className="history-hero">

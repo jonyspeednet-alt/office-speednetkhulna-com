@@ -6,8 +6,8 @@ const REPORTS = [
   {
     title: 'Technician Support Register',
     subtitle: 'টিকিটের তারিখ, গ্রাহক, সংযোগ, সমস্যা, VLAN ও টেকনিশিয়ান অনুযায়ী বিবরণ',
-    description: 'Review the month’s support activity and trace every ticket to its customer and supporting technician.',
-    scope: ['Monthly register', 'PPPoE user ID', 'Connection type', 'Problem category', 'VLAN', 'Technician'],
+    description: 'Review solved tickets for the month and trace every record to its customer and supporting technician.',
+    scope: ['Solved tickets only', 'PPPoE user ID', 'Connection type', 'Problem category', 'VLAN', 'Technician'],
     path: '/support-reports/technician-register',
     icon: 'fa-clipboard-list',
     tag: 'Available now',
