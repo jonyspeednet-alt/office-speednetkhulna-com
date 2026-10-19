@@ -5,3 +5,7 @@
 *.json text eol=lf
 *.bat text eol=crlf
 *.ps1 text eol=crlf
+# Workflows run on ubuntu runners and hooks run through sh: keep them LF too.
+*.yml text eol=lf
+*.yaml text eol=lf
+.github/hooks/* text eol=lf
