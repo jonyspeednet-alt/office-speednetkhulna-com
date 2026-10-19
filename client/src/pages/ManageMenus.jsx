@@ -34,6 +34,15 @@ const KNOWN_PERMISSION_KEYS = new Set([
   'permissions.manage', 'all_access',
 ]);
 
+const SUGGESTED_CATEGORIES = [
+  'Leave Management',
+  'HR Documents',
+  'Employees',
+  'Work & Assets',
+  'Internet',
+  'System',
+];
+
 const ManageMenus = () => {
   const [menus, setMenus] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -50,32 +59,28 @@ const ManageMenus = () => {
   const [permError, setPermError] = useState('');
 
   useEffect(() => {
-    fetchMenus();
-  }, []);
-
-  useEffect(() => {
     if (message) {
       const timer = setTimeout(() => setMessage(null), 5000);
       return () => clearTimeout(timer);
     }
   }, [message]);
 
-  const fetchMenus = async () => {
+  const fetchMenus = useCallback(async () => {
     try {
       setLoading(true);
       const data = await getMenus();
       setMenus(data || []);
-
-      setTimeout(() => {
-        initSortables();
-      }, 100);
     } catch (error) {
       console.error('Error fetching menus', error);
       setMessage({ type: 'danger', text: t('manageMenus.loadFailed') });
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    fetchMenus();
+  }, [fetchMenus]);
 
   const handleSortEnd = useCallback(async () => {
     // Backend orders menus GLOBALLY by sort_order, so per-parent 1..n indexes
@@ -109,7 +114,7 @@ const ManageMenus = () => {
     } catch (error) {
       setMessage({ type: 'danger', text: t('manageMenus.orderSaveFailed') });
     }
-  }, []);
+  }, [fetchMenus]);
 
   const initSortables = useCallback(() => {
     if (listRef.current) {
@@ -147,7 +152,7 @@ const ManageMenus = () => {
     };
   }, [menus, loading, initSortables]);
 
-  const handleDelete = async (id) => {
+  const handleDelete = useCallback(async (id) => {
     if (await confirmAction({ title: t('manageMenus.deleteConfirm'), danger: true })) {
       try {
         await deleteMenu(id);
@@ -157,9 +162,9 @@ const ManageMenus = () => {
         setMessage({ type: 'danger', text: t('manageMenus.deleteFailed') });
       }
     }
-  };
+  }, [fetchMenus]);
 
-  const toggleVisibility = async (menu) => {
+  const toggleVisibility = useCallback(async (menu) => {
     try {
       const payload = {
         ...menu,
@@ -171,7 +176,7 @@ const ManageMenus = () => {
     } catch (error) {
       setMessage({ type: 'danger', text: t('manageMenus.visibilityFailed') });
     }
-  };
+  }, [fetchMenus]);
 
   const handleModalSubmit = async (e) => {
     e.preventDefault();
@@ -324,7 +329,7 @@ const ManageMenus = () => {
         </ul>
       </li>
     ));
-  }, [menus, openModal, searchTerm]);
+  }, [handleDelete, menus, openModal, searchTerm, toggleVisibility]);
 
   const menuTree = useMemo(() => {
     if (loading) return (
@@ -334,22 +339,13 @@ const ManageMenus = () => {
       </div>
     );
     return renderMenuItems(null);
-  }, [menus, loading, renderMenuItems]);
+  }, [loading, renderMenuItems]);
 
   const parentOptions = useMemo(() => {
     return menus
       .filter((m) => !m.parent_id)
       .sort((a, b) => (a.menu_name || '').localeCompare(b.menu_name || ''));
   }, [menus]);
-
-  const SUGGESTED_CATEGORIES = [
-    'Leave Management',
-    'HR Documents',
-    'Employees',
-    'Work & Assets',
-    'Internet',
-    'System',
-  ];
 
   const uniqueCategories = useMemo(() => {
     const dbCats = menus.map((m) => m.category).filter(Boolean);

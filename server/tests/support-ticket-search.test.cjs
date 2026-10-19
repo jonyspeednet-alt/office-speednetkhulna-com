@@ -86,3 +86,66 @@ test('ticket search runs before pagination and returns matching result totals', 
     totalPages: 3,
   });
 });
+
+test('default ticket queue excludes cancelled tickets', async () => {
+  const calls = [];
+  const pool = {
+    async query(sql, values) {
+      calls.push({ sql, values: Array.from(values) });
+      return /COUNT\(\*\)/.test(sql) ? { rows: [{ total: 0 }] } : { rows: [] };
+    },
+  };
+  const { listTickets } = loadController(pool);
+  const res = response();
+
+  await listTickets({ query: {}, user: { id: 9, role: 'Super Admin' } }, res);
+
+  assert.ok(calls.every(({ sql }) => sql.includes("t.status <> 'cancelled'")));
+});
+
+test('all queue request excludes cancelled tickets even if the status list includes them, and keeps solved-at-midnight cutoff', async () => {
+  const calls = [];
+  const pool = {
+    async query(sql, values) {
+      calls.push({ sql, values: Array.from(values) });
+      return /COUNT\(\*\)/.test(sql) ? { rows: [{ total: 0 }] } : { rows: [] };
+    },
+  };
+  const { listTickets } = loadController(pool);
+  const statuses = ['new', 'assigned', 'in_progress', 'waiting_customer', 'waiting_vendor', 'resolved', 'verification_pending', 'closed', 'reopened', 'cancelled'];
+
+  await listTickets({
+    query: { status: statuses.join(','), hideOldSolved: 'true', allQueue: 'true', page: '1', limit: '10' },
+    user: { id: 9, role: 'Super Admin' },
+  }, response());
+
+  assert.ok(calls.every(({ sql }) => sql.includes('t.status = ANY($1::text[])')));
+  assert.ok(calls.every(({ values }) => JSON.stringify(values[0]) === JSON.stringify(statuses)));
+  assert.ok(calls.every(({ sql }) => sql.includes("t.status <> 'cancelled'")));
+  assert.ok(calls.every(({ sql }) => sql.includes("t.status IN ('closed', 'resolved')")));
+  assert.ok(calls.every(({ sql }) => sql.includes("DATE((NOW() AT TIME ZONE 'Asia/Dhaka'))")));
+});
+
+test('history and explicit cancelled status remain searchable', async () => {
+  const makePool = () => {
+    const calls = [];
+    return {
+      calls,
+      async query(sql, values) {
+        calls.push({ sql, values: Array.from(values) });
+        return /COUNT\(\*\)/.test(sql) ? { rows: [{ total: 0 }] } : { rows: [] };
+      },
+    };
+  };
+
+  const historyPool = makePool();
+  const { listTickets: listHistory } = loadController(historyPool);
+  await listHistory({ query: { isHistory: 'true' }, user: { id: 9, role: 'Super Admin' } }, response());
+  assert.ok(historyPool.calls.every(({ sql }) => sql.includes("t.status IN ('closed', 'resolved', 'cancelled')")));
+
+  const cancelledPool = makePool();
+  const { listTickets: listCancelled } = loadController(cancelledPool);
+  await listCancelled({ query: { status: 'cancelled', q: 'TKT-12' }, user: { id: 9, role: 'Super Admin' } }, response());
+  assert.ok(cancelledPool.calls.every(({ sql }) => !sql.includes("t.status <> 'cancelled'")));
+  assert.ok(cancelledPool.calls.every(({ sql }) => sql.includes('t.status = $1')));
+});

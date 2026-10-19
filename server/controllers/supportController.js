@@ -87,6 +87,7 @@ const listTickets = async (req, res) => {
     const toDate = String(req.query.toDate || '').trim();
     const closeDate = String(req.query.closeDate || '').trim();
     const isHistory = req.query.isHistory === 'true';
+    const isAllQueue = req.query.allQueue === 'true';
     // Hide old solved: solved tickets stay in "All" only until midnight
     // (Asia/Dhaka) of the day they were solved; next day they show only
     // in Solved views. Applies only when no explicit status filter is sent.
@@ -113,9 +114,19 @@ const listTickets = async (req, res) => {
     } else if (isHistory) {
       // only apply history filter when no explicit status filter
       where.push(`t.status IN ('closed', 'resolved', 'cancelled')`);
+    } else {
+      // The default list is the active queue; cancelled tickets remain
+      // discoverable through History or an explicit status filter.
+      where.push(`t.status <> 'cancelled'`);
     }
 
-    if (hideOldSolved && !status) {
+    // An explicit status list may be stale or broader than intended. The
+    // All queue is never an archive view, so enforce this independently.
+    if (isAllQueue && status) {
+      where.push(`t.status <> 'cancelled'`);
+    }
+
+    if (hideOldSolved && (!status || isAllQueue)) {
       // Solved before today (Dhaka date) leaves the "All" list —
       // still visible via explicit solved status / history views.
       // NULL solve-dates are kept (solve day unknown, don't hide).
@@ -386,7 +397,7 @@ const createTicket = async (req, res) => {
   try {
     const ALLOWED_SOURCES = new Set(['phone','email','walk_in','facebook','other']);
     const ALLOWED_PRIORITIES = new Set(['critical','high','medium','low']);
-    let { customer_id, category_id, subject, description, source = 'phone', priority = 'medium', office_name = 'Corporate Office', connection_type = 'Fiber', connection_subtype = null, send_sms = false, send_whatsapp = false, complaint_no = null, zone = null, technician_ids = [], is_on_call = false, resolution_type = null } = req.body || {};
+    let { customer_id, category_id, subject, description, source = 'phone', priority = 'medium', office_name = 'Corporate Office', connection_type = 'Fiber', connection_subtype = null, send_sms = false, send_whatsapp = false, complaint_no = null, zone = null, technician_ids = [], is_qc_support = false, is_on_call = false, resolution_type = null } = req.body || {};
     const officeScope = req.supportOfficeScope || resolveSupportOffice(req.user);
     if (!officeScope) return fail(res, 'Your work location is not configured for support ticket access.', 403);
     source = String(source).trim().toLowerCase();
@@ -445,10 +456,24 @@ const createTicket = async (req, res) => {
     const customer = await client.query(`SELECT id, router_id, pppoe_username, package_profile, remote_address, disabled, is_online, comment_raw, vlan_id, vlan_name, session_service, COALESCE(manual_phone,phone) AS phone, COALESCE(manual_address,address) AS address, last_synced_at FROM network_customers WHERE id=$1`, [customerIdNum]);
     if (!customer.rowCount) return fail(res, 'Customer not found.', 404);
 
+    const finalIsQcSupport = Boolean(is_qc_support === true || is_qc_support === 'true' || cleanCategoryId === 912);
     const finalIsOnCall = Boolean(is_on_call === true || is_on_call === 'true' || resolution_type === 'on_call' || cleanCategoryId === 918);
     const finalResolutionType = finalIsOnCall ? 'on_call' : (resolution_type || 'field_visit');
 
     await client.query('BEGIN');
+    await client.query('SELECT id FROM network_customers WHERE id=$1 FOR UPDATE', [customerIdNum]);
+    const activeTicket = await client.query(
+      `SELECT ticket_no, status FROM support_tickets
+       WHERE customer_id=$1 AND status NOT IN ('closed','resolved','cancelled')
+       ORDER BY created_at DESC, id DESC LIMIT 1`,
+      [customerIdNum]
+    );
+    if (activeTicket.rowCount) {
+      await client.query('ROLLBACK');
+      const { ticket_no, status } = activeTicket.rows[0];
+      return fail(res, `Customer already has unresolved ticket ${ticket_no} (${status}). Resolve or close it before opening another ticket.`, 409);
+    }
+
     // Auto-generate subject when missing/blank: "{CategoryName} - {pppoe_username}".
     // Guarantees DB `support_tickets.subject NOT NULL` — no schema change needed.
     let finalSubject = rawSubject;
@@ -460,9 +485,9 @@ const createTicket = async (req, res) => {
     const ticketId = await reserveTicketId(client);
     const ticketNo = `TKT-${ticketId}`;
     const created = await client.query(`INSERT INTO support_tickets 
-      (id, ticket_no, customer_id, customer_snapshot, category_id, subject, description, source, priority, office_name, connection_type, connection_subtype, complaint_no, zone, created_by, updated_by, due_at, assigned_to, additional_technician_ids, is_on_call, resolution_type)
-      VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15, NOW() + ($16::int * INTERVAL '1 hour'),$17,$18::jsonb,$19::boolean,$20::varchar(30)) RETURNING *`,
-      [ticketId, ticketNo, customerIdNum, JSON.stringify(customer.rows[0]), cleanCategoryId, finalSubject, String(description || '').trim() || null, source, priority, officeScope.isHeadOffice ? normalizedOffice : officeScope.office, connection_type, cleanSubtype, cleanComplaintNo, officeScope.isHeadOffice ? (String(zone || normalizedOffice).trim() || null) : officeScope.office, req.user?.id || null, slaHours, technicianIds[0] || null, JSON.stringify(technicianIds.slice(1)), finalIsOnCall, finalResolutionType]);
+      (id, ticket_no, customer_id, customer_snapshot, category_id, subject, description, source, priority, office_name, connection_type, connection_subtype, complaint_no, zone, created_by, updated_by, due_at, assigned_to, additional_technician_ids, is_qc_support, is_on_call, resolution_type)
+      VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15, NOW() + ($16::int * INTERVAL '1 hour'),$17,$18::jsonb,$19::boolean,$20::boolean,$21::varchar(30)) RETURNING *`,
+      [ticketId, ticketNo, customerIdNum, JSON.stringify(customer.rows[0]), cleanCategoryId, finalSubject, String(description || '').trim() || null, source, priority, officeScope.isHeadOffice ? normalizedOffice : officeScope.office, connection_type, cleanSubtype, cleanComplaintNo, officeScope.isHeadOffice ? (String(zone || normalizedOffice).trim() || null) : officeScope.office, req.user?.id || null, slaHours, technicianIds[0] || null, JSON.stringify(technicianIds.slice(1)), finalIsQcSupport, finalIsOnCall, finalResolutionType]);
     
     await client.query(`INSERT INTO support_ticket_events (ticket_id,event_type,message,new_status,created_by) VALUES ($1,'created',$2,'new',$3)`, [created.rows[0].id, 'Ticket created', req.user?.id || null]);
     if (technicianIds.length) await client.query(`INSERT INTO support_ticket_events (ticket_id,event_type,message,created_by) VALUES ($1,'assigned',$2,$3)`, [created.rows[0].id, `Assigned team: ${(await client.query('SELECT full_name FROM users WHERE id = ANY($1::int[]) ORDER BY array_position($1::int[], id)', [technicianIds])).rows.map(x => x.full_name).join(', ')}`, req.user?.id || null]);
@@ -535,7 +560,13 @@ const getTicket = async (req, res) => {
     if (!ticket.rowCount) return notFound(res, 'Ticket not found.');
     
     const events = await pool.query(`SELECT e.*, COALESCE(u.full_name,'') AS actor_name FROM support_ticket_events e LEFT JOIN users u ON u.id=e.created_by WHERE e.ticket_id=$1 ORDER BY e.created_at ASC`, [req.params.id]);
-    const verification = await pool.query(`SELECT * FROM support_verifications WHERE ticket_id=$1`, [req.params.id]);
+    const verification = await pool.query(`SELECT v.*, u.full_name AS verified_by_name
+      FROM support_verifications v LEFT JOIN users u ON u.id=v.verified_by WHERE v.ticket_id=$1`, [req.params.id]);
+    const verificationHistory = await pool.query(`SELECT r.*, u.full_name AS verified_by_name, ru.full_name AS revised_by_name
+      FROM support_verification_revisions r
+      LEFT JOIN users u ON u.id=r.verified_by
+      LEFT JOIN users ru ON ru.id=r.revised_by
+      WHERE r.ticket_id=$1 ORDER BY r.archived_at DESC, r.id DESC`, [req.params.id]);
     const attachments = await pool.query(
       `SELECT a.*, u.full_name AS uploaded_by_name FROM ticket_attachments a LEFT JOIN users u ON u.id=a.uploaded_by WHERE a.ticket_id=$1 ORDER BY a.created_at ASC`,
       [req.params.id]
@@ -554,7 +585,7 @@ const getTicket = async (req, res) => {
       [req.params.id]
     ).catch(() => ({ rows: [] }));
 
-    return success(res, { ticket: ticket.rows[0], events: events.rows, verification: verification.rows[0] || null, attachments: attachments.rows, comments: comments.rows, reports: reports.rows });
+    return success(res, { ticket: ticket.rows[0], events: events.rows, verification: verification.rows[0] || null, verification_history: verificationHistory.rows, attachments: attachments.rows, comments: comments.rows, reports: reports.rows });
   } catch (error) { return serverError(res, error); }
 };
 
@@ -674,7 +705,7 @@ const reviewWorkReport = async (req, res) => {
 const updateTicket = async (req, res) => {
   const client = await pool.connect();
   try {
-    let { status, assigned_to, additional_technician_ids, note, resolution_note, priority, category_id, description, send_sms, send_whatsapp, subject, complaint_no, is_on_call, resolution_type } = req.body || {};
+    let { status, assigned_to, additional_technician_ids, note, resolution_note, priority, category_id, description, send_sms, send_whatsapp, subject, complaint_no, is_qc_support, is_on_call, resolution_type } = req.body || {};
     const officeScope = req.supportOfficeScope || resolveSupportOffice(req.user);
     if (!officeScope) return fail(res, 'Your work location is not configured for support ticket access.', 403);
     if (!officeScope.isHeadOffice && req.body?.office_name &&
@@ -739,6 +770,21 @@ const updateTicket = async (req, res) => {
     const isReassigned = assignedUserId !== null && assignedUserId !== row.assigned_to;
     const isUnassignAttempt = req.body.assigned_to === '';
 
+    if (row.status === 'cancelled' && newStatus === 'reopened' && row.customer_id) {
+      await client.query('SELECT id FROM network_customers WHERE id=$1 FOR UPDATE', [row.customer_id]);
+      const activeTicket = await client.query(
+        `SELECT ticket_no, status FROM support_tickets
+         WHERE customer_id=$1 AND id<>$2 AND status NOT IN ('closed','resolved','cancelled')
+         ORDER BY created_at DESC, id DESC LIMIT 1`,
+        [row.customer_id, row.id]
+      );
+      if (activeTicket.rowCount) {
+        await client.query('ROLLBACK');
+        const { ticket_no, status: activeStatus } = activeTicket.rows[0];
+        return fail(res, `Cannot reopen this cancelled ticket: customer already has unresolved ticket ${ticket_no} (${activeStatus}). Work on that ticket or resolve it first.`, 409);
+      }
+    }
+
     // Field technicians work their own tickets only: no re-assign/unassign.
     // (Route-level requireOwnTicket already guarantees the ticket is theirs.)
     if (isFieldTechnician(req.user) && (isReassigned || isUnassignAttempt)) {
@@ -771,7 +817,7 @@ const updateTicket = async (req, res) => {
 
     // --- Terminal guard: closed/cancelled cannot be edited without reopen; resolved->closed allowed ---
     // Note: blank/missing subject counts as "no touch" (COALESCE keeps old value) — not an edit.
-    const hasEditFields = !!(priority || (category_id !== undefined && Number(category_id || 0) !== Number(row.category_id || 0)) || (description !== undefined && description !== null && String(description).trim() !== String(row.description || '').trim()) || req.body.office_name || req.body.connection_type || req.body.connection_subtype || (complaint_no !== undefined && String(complaint_no || '').trim() !== String(row.complaint_no || '').trim()) || (subject !== undefined && subject !== null && String(subject).trim() !== '') || resolution_note || wantManualPhone || wantManualAddress || is_on_call !== undefined || resolution_type !== undefined);
+    const hasEditFields = !!(priority || (category_id !== undefined && Number(category_id || 0) !== Number(row.category_id || 0)) || (description !== undefined && description !== null && String(description).trim() !== String(row.description || '').trim()) || req.body.office_name || req.body.connection_type || req.body.connection_subtype || (complaint_no !== undefined && String(complaint_no || '').trim() !== String(row.complaint_no || '').trim()) || (subject !== undefined && subject !== null && String(subject).trim() !== '') || resolution_note || wantManualPhone || wantManualAddress || is_qc_support !== undefined || is_on_call !== undefined || resolution_type !== undefined);
     if (TERMINAL_STATUSES.has(row.status)) {
       const isResolvedToClosed = row.status === 'resolved' && newStatus === 'closed';
       if (newStatus !== row.status && newStatus !== 'reopened' && !isResolvedToClosed) {
@@ -784,7 +830,7 @@ const updateTicket = async (req, res) => {
       }
       // resolved->closed is allowed with a closing report (resolution_note/note) but
       // must not carry re-assign or other field-edit side-effects
-      const hasNonReportEdits = !!(priority || (category_id !== undefined && Number(category_id || 0) !== Number(row.category_id || 0)) || (description !== undefined && description !== null && String(description).trim() !== String(row.description || '').trim()) || req.body.office_name || req.body.connection_type || req.body.connection_subtype || (complaint_no !== undefined && String(complaint_no || '').trim() !== String(row.complaint_no || '').trim()) || (subject !== undefined && subject !== null && String(subject).trim() !== '') || wantManualPhone || wantManualAddress);
+      const hasNonReportEdits = !!(priority || (category_id !== undefined && Number(category_id || 0) !== Number(row.category_id || 0)) || (description !== undefined && description !== null && String(description).trim() !== String(row.description || '').trim()) || req.body.office_name || req.body.connection_type || req.body.connection_subtype || (complaint_no !== undefined && String(complaint_no || '').trim() !== String(row.complaint_no || '').trim()) || (subject !== undefined && subject !== null && String(subject).trim() !== '') || wantManualPhone || wantManualAddress || is_qc_support !== undefined);
       if (isResolvedToClosed && (isReassigned || isUnassignAttempt || hasNonReportEdits)) {
         await client.query('ROLLBACK');
         return fail(res, `Cannot edit/re-assign while closing a resolved ticket. Close first, or reopen to edit.`, 409);
@@ -800,7 +846,7 @@ const updateTicket = async (req, res) => {
 // so the same expression is recomputed here for the non-terminal path.
 const TECH_ALLOWED_STATUSES = new Set(['in_progress', 'waiting_customer', 'resolved']);
 if (isFieldTechnician(req.user)) {
-  const techFieldEdit = !!(priority || (category_id !== undefined && Number(category_id || 0) !== Number(row.category_id || 0)) || (description !== undefined && description !== null && String(description).trim() !== String(row.description || '').trim()) || req.body.office_name || req.body.connection_type || req.body.connection_subtype || (complaint_no !== undefined && String(complaint_no || '').trim() !== String(row.complaint_no || '').trim()) || (subject !== undefined && subject !== null && String(subject).trim() !== '') || wantManualPhone || wantManualAddress);
+  const techFieldEdit = !!(priority || (category_id !== undefined && Number(category_id || 0) !== Number(row.category_id || 0)) || (description !== undefined && description !== null && String(description).trim() !== String(row.description || '').trim()) || req.body.office_name || req.body.connection_type || req.body.connection_subtype || (complaint_no !== undefined && String(complaint_no || '').trim() !== String(row.complaint_no || '').trim()) || (subject !== undefined && subject !== null && String(subject).trim() !== '') || wantManualPhone || wantManualAddress || is_qc_support !== undefined);
   if (techFieldEdit) {
     await client.query('ROLLBACK');
     return fail(res, 'Field technicians cannot edit ticket fields. Only status and notes can be updated.', 403);
@@ -862,25 +908,29 @@ if (isFieldTechnician(req.user)) {
     const cleanComplaintNo = complaint_no !== undefined && String(complaint_no).trim() !== '' ? String(complaint_no).trim() : null;
     const shouldIncrementReopen = newStatus === 'reopened' && row.status !== 'reopened' && row.status !== 'cancelled';
 
+    const effectiveCategoryId = category_id !== undefined ? cleanCatId : Number(row.category_id || 0);
+    const isOnCallCategory = effectiveCategoryId === 918;
+    const requestedResolutionType = resolution_type == null ? '' : String(resolution_type).trim().toLowerCase();
+    const currentResolutionType = String(row.resolution_type || '').trim().toLowerCase();
     let finalIsOnCall = Boolean(row.is_on_call);
-    let finalResolutionType = row.resolution_type;
-    if (is_on_call !== undefined && is_on_call !== null) {
-      finalIsOnCall = Boolean(is_on_call === true || is_on_call === 'true');
-    } else if (resolution_type !== undefined && resolution_type !== null) {
-      finalIsOnCall = String(resolution_type).trim().toLowerCase() === 'on_call';
-    } else if (cleanCatId === 918 || Number(row.category_id || 0) === 918) {
+    if (isOnCallCategory) {
       finalIsOnCall = true;
-    } else if (['closed', 'resolved'].includes(newStatus) && !row.assigned_to && !cleanAssigned && is_on_call === undefined) {
+    } else if (is_on_call !== undefined && is_on_call !== null) {
+      finalIsOnCall = is_on_call === true || is_on_call === 'true';
+    } else if (resolution_type !== undefined && resolution_type !== null) {
+      finalIsOnCall = requestedResolutionType === 'on_call';
+    } else if (is_on_call === undefined && ['closed', 'resolved'].includes(newStatus) && !row.assigned_to && !cleanAssigned) {
       finalIsOnCall = true;
     }
 
-    if (finalIsOnCall) {
-      finalResolutionType = 'on_call';
-    } else if (resolution_type) {
-      finalResolutionType = String(resolution_type).trim().toLowerCase();
-    } else if (!finalResolutionType) {
-      finalResolutionType = 'field_visit';
-    }
+    const finalResolutionType = finalIsOnCall
+      ? 'on_call'
+      : (requestedResolutionType && requestedResolutionType !== 'on_call'
+        ? requestedResolutionType
+        : (currentResolutionType && currentResolutionType !== 'on_call' ? currentResolutionType : 'field_visit'));
+    const finalIsQcSupport = is_qc_support === undefined || is_qc_support === null
+      ? Boolean(row.is_qc_support || Number(row.category_id) === 912)
+      : is_qc_support === true || is_qc_support === 'true';
 
     const updated = await client.query(`WITH p AS (
       SELECT $1::int AS id, $2::varchar(30) AS status, $3::int AS assigned_to, $9::boolean AS is_unassign,
@@ -890,7 +940,7 @@ if (isFieldTechnician(req.user)) {
              $13::varchar(200) AS subject, $14::varchar(50) AS complaint_no,
              $15::varchar(30) AS connection_subtype, $16::boolean AS clear_subtype, $17::jsonb AS additional_technician_ids,
              $18::boolean AS description_provided, $19::boolean AS complaint_no_provided, $20::boolean AS category_provided,
-             $21::boolean AS is_on_call, $22::varchar(30) AS resolution_type
+             $21::boolean AS is_on_call, $22::varchar(30) AS resolution_type, $23::boolean AS is_qc_support
     )
     UPDATE support_tickets AS t SET 
       status=p.status, 
@@ -906,6 +956,7 @@ if (isFieldTechnician(req.user)) {
       connection_type=COALESCE(p.connection_type,t.connection_type),
       connection_subtype=CASE WHEN p.clear_subtype THEN NULL ELSE COALESCE(p.connection_subtype,t.connection_subtype) END,
       additional_technician_ids=COALESCE(p.additional_technician_ids,t.additional_technician_ids),
+      is_qc_support=p.is_qc_support,
       is_on_call=p.is_on_call,
       resolution_type=p.resolution_type,
       first_response_at=CASE WHEN t.first_response_at IS NULL AND p.status <> 'new' THEN NOW() ELSE t.first_response_at END,
@@ -914,7 +965,7 @@ if (isFieldTechnician(req.user)) {
       reopen_count=CASE WHEN p.inc_reopen THEN t.reopen_count + 1 ELSE t.reopen_count END,
       updated_by=p.user_id, 
       updated_at=NOW() FROM p WHERE t.id=p.id RETURNING t.*`, 
-      [cleanId, String(newStatus), cleanAssigned, priority || null, cleanCatId, description === undefined || description === null ? null : String(description).trim(), resolution_note || null, cleanUserId, isUnassign, normalizedOffice, connType, shouldIncrementReopen, cleanSubject, cleanComplaintNo, connSubtype, clearSubtype, additionalTechnicianIds === null ? null : JSON.stringify(additionalTechnicianIds), description !== undefined && description !== null, complaint_no !== undefined && complaint_no !== null, category_id !== undefined, finalIsOnCall, finalResolutionType]);
+      [cleanId, String(newStatus), cleanAssigned, priority || null, cleanCatId, description === undefined || description === null ? null : String(description).trim(), resolution_note || null, cleanUserId, isUnassign, normalizedOffice, connType, shouldIncrementReopen, cleanSubject, cleanComplaintNo, connSubtype, clearSubtype, additionalTechnicianIds === null ? null : JSON.stringify(additionalTechnicianIds), description !== undefined && description !== null, complaint_no !== undefined && complaint_no !== null, category_id !== undefined, finalIsOnCall, finalResolutionType, finalIsQcSupport]);
 
     // Apply manual contact override to customer + refresh ticket snapshot
     if ((wantManualPhone || wantManualAddress) && row.customer_id) {
@@ -946,6 +997,9 @@ if (isFieldTechnician(req.user)) {
       track('category', row.category_id ? categoryLabels.get(Number(row.category_id)) || `Category ${row.category_id}` : null, cleanCatId ? categoryLabels.get(Number(cleanCatId)) || `Category ${cleanCatId}` : null);
     }
     if (cleanSubject && cleanSubject !== row.subject) track('subject', row.subject, cleanSubject);
+    if (finalIsQcSupport !== Boolean(row.is_qc_support || Number(row.category_id) === 912)) {
+      track('is_qc_support', Boolean(row.is_qc_support || Number(row.category_id) === 912), finalIsQcSupport);
+    }
     if (complaint_no !== undefined && String(complaint_no || '').trim() !== String(row.complaint_no || '').trim()) track('complaint_no', row.complaint_no, String(complaint_no || '').trim());
     if (description !== undefined && description !== null && String(description).trim() !== String(row.description || '').trim()) track('description', String(row.description || '').trim(), String(description).trim());
     if (resolution_note !== undefined && resolution_note !== null && String(resolution_note).trim() !== String(row.resolution_note || '').trim()) track('resolution_note', row.resolution_note, String(resolution_note).trim());
@@ -1107,78 +1161,133 @@ if (isFieldTechnician(req.user)) {
 };
 
 const deleteTicket = async (req, res) => {
+  let client;
   try {
     if (blockFieldTechnician(req, res)) return;
     const id = parseInt(req.params.id, 10);
     if (isNaN(id)) return fail(res, 'Invalid ticket ID');
-    const existing = await pool.query('SELECT id, ticket_no, status FROM support_tickets WHERE id=$1', [id]);
-    if (!existing.rowCount) return notFound(res, 'Ticket not found');
+    const reason = String(req.body?.reason || '').trim();
+    if (!reason) return fail(res, 'Cancellation reason is required.', 400);
+    if (reason.length > 500) return fail(res, 'Cancellation reason must be 500 characters or fewer.', 400);
+
+    client = await pool.connect();
+    await client.query('BEGIN');
+    const existing = await client.query('SELECT id, ticket_no, status FROM support_tickets WHERE id=$1 FOR UPDATE', [id]);
+    if (!existing.rowCount) {
+      await client.query('ROLLBACK');
+      return notFound(res, 'Ticket not found');
+    }
     const oldStatus = existing.rows[0].status;
     if (oldStatus === 'cancelled') {
+      await client.query('ROLLBACK');
       return fail(res, 'Ticket already cancelled.', 409);
     }
     if (TERMINAL_STATUSES.has(oldStatus)) {
+      await client.query('ROLLBACK');
       return fail(res, `Solved/Closed ticket (${oldStatus}) cannot be cancelled. Reopen first.`, 409);
     }
     const allowedToCancel = STATUS_TRANSITIONS[oldStatus] || [];
     if (!allowedToCancel.includes('cancelled')) {
+      await client.query('ROLLBACK');
       return fail(res, `Invalid status transition: ${oldStatus} → cancelled`, 409);
     }
-    await pool.query('UPDATE support_tickets SET status=$1, updated_by=$2, updated_at=NOW() WHERE id=$3', ['cancelled', req.user?.id || null, id]);
-    await pool.query(
-      `INSERT INTO support_ticket_events (ticket_id,event_type,message,old_status,new_status,created_by) VALUES ($1,'status_changed',$2,$3,$4,$5)`,
-      [id, `Status: ${oldStatus} → cancelled`, oldStatus, 'cancelled', req.user?.id || null]
+    await client.query('UPDATE support_tickets SET status=$1, updated_by=$2, updated_at=NOW() WHERE id=$3', ['cancelled', req.user?.id || null, id]);
+    await client.query(
+      `INSERT INTO support_ticket_events (ticket_id,event_type,message,old_status,new_status,metadata,created_by)
+       VALUES ($1,'status_changed',$2,$3,$4,$5::jsonb,$6)`,
+      [id, `Status: ${oldStatus} → cancelled — Reason: ${reason}`, oldStatus, 'cancelled', JSON.stringify({ cancellation_reason: reason }), req.user?.id || null]
     );
+    await client.query('COMMIT');
     return success(res, { message: `Ticket ${existing.rows[0].ticket_no} moved to Cancelled (history preserved)` });
-  } catch (error) { return serverError(res, error); }
+  } catch (error) {
+    if (client) {
+      try { await client.query('ROLLBACK'); } catch {}
+    }
+    return serverError(res, error);
+  } finally { if (client) client.release(); }
 };
 
 // --- Verification Call Handlers ---
 const saveVerificationCall = async (req, res) => {
+  let client;
   try {
     if (blockFieldTechnician(req, res)) return;
-    const { ticket_id, q1_technical, q2_media, q3_customercare, q4_payment, q5_service_satisfaction, q6_time_satisfaction, q7_technician_behavior, feedback_remarks } = req.body || {};
+    const { ticket_id, is_correction, q1_technical, q2_media, q3_customercare, q4_payment, q5_service_satisfaction, q6_time_satisfaction, q7_technician_behavior, feedback_remarks } = req.body || {};
     if (!ticket_id) return fail(res, 'Ticket ID required');
-    const ticketCheck = await pool.query('SELECT status FROM support_tickets WHERE id=$1', [ticket_id]);
-    if (!ticketCheck.rowCount) return notFound(res, 'Ticket not found');
+    const answerValues = [q1_technical, q2_media, q3_customercare, q4_payment, q5_service_satisfaction, q6_time_satisfaction, q7_technician_behavior];
+    if (answerValues.some((answer) => typeof answer !== 'boolean')) {
+      return fail(res, 'All verification questions require a yes/no answer.', 400);
+    }
+    client = await pool.connect();
+    await client.query('BEGIN');
+    const ticketCheck = await client.query('SELECT status FROM support_tickets WHERE id=$1 FOR UPDATE', [ticket_id]);
+    if (!ticketCheck.rowCount) {
+      await client.query('ROLLBACK');
+      return notFound(res, 'Ticket not found');
+    }
     if (!['closed','resolved'].includes(ticketCheck.rows[0].status)) {
+      await client.query('ROLLBACK');
       return fail(res, 'Verification is allowed only for Solved/Closed tickets.', 409);
+    }
+
+    const existingResult = await client.query('SELECT * FROM support_verifications WHERE ticket_id=$1 FOR UPDATE', [ticket_id]);
+    const existing = existingResult.rows[0];
+    if (existing && is_correction !== true) {
+      await client.query('ROLLBACK');
+      return fail(res, 'Verification already submitted. Explicit correction is required.', 409);
+    }
+    if (!existing && is_correction === true) {
+      await client.query('ROLLBACK');
+      return fail(res, 'No previous verification exists to correct.', 409);
     }
 
     const cleanFeedback = feedback_remarks === undefined || feedback_remarks === null
       ? null
       : String(feedback_remarks).trim().substring(0, 1000) || null;
-    const result = await pool.query(`INSERT INTO support_verifications 
-      (ticket_id, q1_technical, q2_media, q3_customercare, q4_payment, q5_service_satisfaction, q6_time_satisfaction, q7_technician_behavior, feedback_remarks, verified_by)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-      ON CONFLICT (ticket_id) DO UPDATE SET
-        q1_technical=EXCLUDED.q1_technical,
-        q2_media=EXCLUDED.q2_media,
-        q3_customercare=EXCLUDED.q3_customercare,
-        q4_payment=EXCLUDED.q4_payment,
-        q5_service_satisfaction=EXCLUDED.q5_service_satisfaction,
-        q6_time_satisfaction=EXCLUDED.q6_time_satisfaction,
-        q7_technician_behavior=EXCLUDED.q7_technician_behavior,
-        feedback_remarks=EXCLUDED.feedback_remarks,
-        verified_by=EXCLUDED.verified_by,
-        created_at=NOW()
-      RETURNING *`,
-      [ticket_id, q1_technical ?? true, q2_media ?? true, q3_customercare ?? true, q4_payment ?? true, q5_service_satisfaction ?? true, q6_time_satisfaction ?? true, q7_technician_behavior ?? true, cleanFeedback, req.user?.id || null]
-    );
+    const answers = [
+      q1_technical, q2_media, q3_customercare, q4_payment,
+      q5_service_satisfaction, q6_time_satisfaction, q7_technician_behavior,
+      cleanFeedback, req.user?.id || null,
+    ];
+    if (existing) {
+      await client.query(`INSERT INTO support_verification_revisions
+        (ticket_id, q1_technical, q2_media, q3_customercare, q4_payment, q5_service_satisfaction,
+         q6_time_satisfaction, q7_technician_behavior, feedback_remarks, verified_by, verified_at, revised_by)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+      [existing.ticket_id, existing.q1_technical, existing.q2_media, existing.q3_customercare, existing.q4_payment,
+        existing.q5_service_satisfaction, existing.q6_time_satisfaction, existing.q7_technician_behavior,
+        existing.feedback_remarks, existing.verified_by, existing.created_at, req.user?.id || null]);
+    }
+    const result = existing
+      ? await client.query(`UPDATE support_verifications SET
+          q1_technical=$2, q2_media=$3, q3_customercare=$4, q4_payment=$5,
+          q5_service_satisfaction=$6, q6_time_satisfaction=$7, q7_technician_behavior=$8,
+          feedback_remarks=$9, verified_by=$10, created_at=NOW()
+        WHERE ticket_id=$1 RETURNING *`, [ticket_id, ...answers])
+      : await client.query(`INSERT INTO support_verifications
+          (ticket_id, q1_technical, q2_media, q3_customercare, q4_payment, q5_service_satisfaction,
+           q6_time_satisfaction, q7_technician_behavior, feedback_remarks, verified_by)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`, [ticket_id, ...answers]);
 
     // History event so who/when is visible on the timeline
     const v = result.rows[0];
     const yesCount = [v.q1_technical, v.q2_media, v.q3_customercare, v.q4_payment, v.q5_service_satisfaction, v.q6_time_satisfaction, v.q7_technician_behavior].filter((x) => x === true).length;
     const fb = String(v.feedback_remarks || '').trim();
-    const vMsg = `Verification call completed (${yesCount}/7 positive)` + (fb ? ` — ${fb.substring(0, 120)}` : '');
+    const vMsg = `Verification call ${existing ? 'corrected' : 'completed'} (${yesCount}/7 positive)` + (fb ? ` — ${fb.substring(0, 120)}` : '');
     const vStatus = ticketCheck.rows[0].status;
-    await pool.query(
+    await client.query(
       `INSERT INTO support_ticket_events (ticket_id,event_type,message,old_status,new_status,metadata,created_by) VALUES ($1,'verification',$2,$3,$3,$4::jsonb,$5)`,
       [ticket_id, vMsg, vStatus, JSON.stringify({ verification_id: v.id, yes_count: yesCount, feedback: v.feedback_remarks || null }), req.user?.id || null]
     );
 
+    await client.query('COMMIT');
     return success(res, result.rows[0]);
-  } catch (error) { return serverError(res, error); }
+  } catch (error) {
+    if (client) { try { await client.query('ROLLBACK'); } catch {} }
+    return serverError(res, error);
+  } finally {
+    if (client) client.release();
+  }
 };
 
 // --- Mobile device tokens (FCM push) ---
@@ -1444,6 +1553,15 @@ const listCustomerComments = async (req, res) => {
        WHERE ${ticketWhere.join(' AND ')} ORDER BY t.created_at ASC, t.id ASC LIMIT 20`,
       ticketParams
     );
+    const openTicketParams = [customerId];
+    const openTicketWhere = ['t.customer_id=$1', `t.status NOT IN ('closed','resolved','cancelled')`];
+    appendSupportOfficeScope(openTicketWhere, openTicketParams, officeScope);
+    const openTickets = await pool.query(
+      `SELECT t.id, t.ticket_no, t.status, t.created_at, (COUNT(*) OVER ())::int AS total_count
+       FROM support_tickets t WHERE ${openTicketWhere.join(' AND ')}
+       ORDER BY t.created_at DESC, t.id DESC LIMIT 5`,
+      openTicketParams
+    );
     const eventParams = [customerId];
     const eventWhere = ['st.customer_id=$1'];
     appendSupportOfficeScope(eventWhere, eventParams, officeScope, 'st');
@@ -1454,7 +1572,7 @@ const listCustomerComments = async (req, res) => {
        WHERE e.ticket_id IN (SELECT st.id FROM support_tickets st WHERE ${eventWhere.join(' AND ')}) ORDER BY e.created_at ASC LIMIT 100`,
       eventParams
     );
-    return success(res, { comments: rows.rows, tickets: tickets.rows, events: events.rows });
+    return success(res, { comments: rows.rows, tickets: tickets.rows, open_tickets: openTickets.rows, events: events.rows });
   } catch (error) { return serverError(res, error); }
 };
 

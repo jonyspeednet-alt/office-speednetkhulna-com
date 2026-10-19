@@ -47,4 +47,4 @@ export const t = (key, params = {}, fallback = '') => {
   return fallback || key;
 };
 
-initLocale();
+initLocale(readStoredLocale());

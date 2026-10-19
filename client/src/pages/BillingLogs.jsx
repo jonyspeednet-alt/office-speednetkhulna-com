@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { getBillingLogs, getResellers } from '../services/resellerService';
 import { t } from '../i18n';
 
@@ -7,17 +7,17 @@ const BillingLogs = () => {
   const [resellers, setResellers] = useState([]);
   const [filters, setFilters] = useState({ reseller_id: '', month: new Date().toISOString().slice(0, 7) });
 
-  const load = async () => {
+  const load = useCallback(async () => {
     const data = await getBillingLogs(filters.reseller_id);
     const month = filters.month;
     const filtered = (Array.isArray(data) ? data : []).filter((x) => !month || ((x.effective_date || x.created_at || '').slice(0, 7) === month));
     setRows(filtered);
-  };
+  }, [filters.month, filters.reseller_id]);
 
   useEffect(() => {
     getResellers().then((d) => setResellers(Array.isArray(d) ? d : []));
     load();
-  }, []);
+  }, [load]);
 
   return (
     <div className="container-fluid py-3 reseller-page">

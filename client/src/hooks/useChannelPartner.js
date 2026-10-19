@@ -24,7 +24,6 @@ import {
   getReconciliations,
   downloadReconciliationReport,
   listChannelProducts,
-  importChannelProducts,
   importResellerProducts,
   getProductSummary,
   getUserProducts,

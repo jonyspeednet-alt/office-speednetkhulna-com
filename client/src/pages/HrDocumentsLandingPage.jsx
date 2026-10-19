@@ -486,7 +486,7 @@ const HrDocumentsLandingPage = () => {
               No documents found
             </h3>
             <p style={{ margin: 0, color: '#64748b', fontSize: '14px' }}>
-              "{searchQuery}" — no documents match. Try a different search.
+              &quot;{searchQuery}&quot; — no documents match. Try a different search.
             </p>
           </div>
         ) : (

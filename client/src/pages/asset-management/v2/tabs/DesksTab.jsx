@@ -2,7 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useAssets, useDesks } from '../../../../hooks/useAssetData';
 import DeskFormModal from '../modals/DeskFormModal';
 
-const DesksTab = ({ masters }) => {
+const DesksTab = () => {
   const [search, setSearch] = useState('');
   const [officeFilter, setOfficeFilter] = useState('all');
   const [floorFilter, setFloorFilter] = useState('all');

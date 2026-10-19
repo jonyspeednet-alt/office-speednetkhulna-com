@@ -60,9 +60,6 @@ const UserDashboard = () => {
     { label: 'Overdue', value: Number(myWork?.overdue || 0), icon: 'fa-triangle-exclamation', bg: '#fee2e2', fg: '#dc2626' },
   ];
   const supportCounts = supportData?.counts || {};
-  const openTickets = Object.entries(supportCounts)
-    .filter(([s]) => !['closed', 'resolved', 'cancelled'].includes(String(s).toLowerCase()))
-    .reduce((a, [, c]) => a + Number(c || 0), 0);
   // Same buckets as SupportTickets page (lines 598-600).
   const num = (k) => Number(supportCounts[k] || 0);
   const pendingTickets = num('new') + num('waiting_customer') + num('reopened');

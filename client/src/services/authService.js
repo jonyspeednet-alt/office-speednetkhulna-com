@@ -80,17 +80,13 @@ export const changePassword = async (currentPassword, newPassword) => {
  * Refreshes the current user's session token (httpOnly cookie refreshed server-side).
  */
 export const refreshSession = async () => {
-  try {
-    const response = await apiClient.post("/api/auth/refresh");
-    if (response.data?.expiresAt) {
-      localStorage.setItem("expiresAt", String(response.data.expiresAt));
-    }
-    // Do NOT store token — cookie is httpOnly
-    try { localStorage.removeItem("token"); } catch {}
-    return response.data;
-  } catch (error) {
-    throw error;
+  const response = await apiClient.post("/api/auth/refresh");
+  if (response.data?.expiresAt) {
+    localStorage.setItem("expiresAt", String(response.data.expiresAt));
   }
+  // Do NOT store token — cookie is httpOnly
+  try { localStorage.removeItem("token"); } catch {}
+  return response.data;
 };
 
 /**

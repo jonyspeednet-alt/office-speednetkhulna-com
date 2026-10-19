@@ -39,7 +39,7 @@ const RateChangeModal = ({ reseller, rateChangeForm, setRateChangeForm, rateChan
                 <div className="col-12">
                     <div className="alert alert-warning border-0 py-2 small mb-0">
                         <i className="fas fa-info-circle me-1" />
-                        The new rate will take effect from this date. The current month's projected bill will be recalculated.
+                        The new rate will take effect from this date. The current month&apos;s projected bill will be recalculated.
                     </div>
                 </div>
                 <div className="col-md-5">
@@ -51,7 +51,7 @@ const RateChangeModal = ({ reseller, rateChangeForm, setRateChangeForm, rateChan
                         onChange={(e) => setRateChangeForm({ ...rateChangeForm, effective_date: e.target.value })}
                         required
                     />
-                    <div className="form-text">Entering today's date applies it immediately.</div>
+                    <div className="form-text">Entering today&apos;s date applies it immediately.</div>
                 </div>
                 <div className="col-md-7">
                     <label className="form-label fw-bold">Reason / Note</label>

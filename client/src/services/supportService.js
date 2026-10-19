@@ -17,7 +17,7 @@ export const getTechnicianSupportRegister = async (params = {}) =>
 export const searchSupportCustomers = async (q) => unwrap(await apiClient.get('/api/support/customers/search', { params: { q } }));
 export const createSupportTicket = async (data) => unwrap(await apiClient.post('/api/support/tickets', data));
 export const updateSupportTicket = async (id, data) => unwrap(await apiClient.patch(`/api/support/tickets/${id}`, data));
-export const deleteSupportTicket = async (id) => unwrap(await apiClient.delete(`/api/support/tickets/${id}`));
+export const deleteSupportTicket = async (id, data) => unwrap(await apiClient.delete(`/api/support/tickets/${id}`, { data }));
 export const getTicketComments = async (id) => unwrap(await apiClient.get(`/api/support/tickets/${id}/comments`));
 export const addTicketComment = async (id, data) => unwrap(await apiClient.post(`/api/support/tickets/${id}/comments`, data));
 export const getCustomerComments = async (customerId) => unwrap(await apiClient.get(`/api/support/customers/${customerId}/comments`));

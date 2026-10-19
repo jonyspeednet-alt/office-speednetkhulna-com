@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { getUserProfile, getProfileHistory } from "../services/profileService";
 import { changePassword } from "../services/authService";
@@ -66,7 +66,7 @@ const Profile = () => {
     }
   };
 
-  const fetchProfile = async () => {
+  const fetchProfile = useCallback(async () => {
     const seq = ++fetchSeqRef.current;
     setLoading(true);
     setLoadError(null);
@@ -86,11 +86,11 @@ const Profile = () => {
     } finally {
       if (seq === fetchSeqRef.current) setLoading(false);
     }
-  };
+  }, [filters.month, filters.year, id]);
 
   useEffect(() => {
     fetchProfile();
-  }, [id, filters.month, filters.year]);
+  }, [fetchProfile]);
 
   useEffect(() => {
     const handleProfileUpdated = (e) => {
@@ -100,13 +100,13 @@ const Profile = () => {
     };
     window.addEventListener('profile-updated', handleProfileUpdated);
     return () => window.removeEventListener('profile-updated', handleProfileUpdated);
-  }, [id]);
+  }, [fetchProfile, id]);
 
   useEffect(() => {
     if (location.state?.updated) {
       fetchProfile();
     }
-  }, [location.state?.updated]);
+  }, [fetchProfile, location.state?.updated]);
 
   useEffect(() => {
     if (activeTab !== "history" || historyData) return;
@@ -117,7 +117,7 @@ const Profile = () => {
       .then((d) => setHistoryData(d))
       .catch(() => setHistoryData({ history: [], audit: [] }))
       .finally(() => setHistoryLoading(false));
-  }, [activeTab, id, profileData]);
+  }, [activeTab, historyData, id, profileData]);
 
   // Deep-link: /profile/:id#password opens the Security tab directly (owner only).
   useEffect(() => {
@@ -128,7 +128,7 @@ const Profile = () => {
     }
     const owner = Number(profileData.user?.id) === currentUserId;
     setActiveTab(owner ? "security" : "overview");
-  }, [id, location.hash, profileData]);
+  }, [currentUserId, id, location.hash, profileData]);
 
   if (loading)
     return (

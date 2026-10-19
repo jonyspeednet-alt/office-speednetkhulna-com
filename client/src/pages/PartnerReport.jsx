@@ -88,9 +88,9 @@ const PartnerReport = () => {
   };
 
   const summary = reportData?.summary;
-  const partners = reportData?.partners || [];
-  const trends = trendData?.trends || [];
-  const bwByType = trendData?.bandwidth_by_type || [];
+  const partners = useMemo(() => reportData?.partners || [], [reportData?.partners]);
+  const trends = useMemo(() => trendData?.trends || [], [trendData?.trends]);
+  const bwByType = useMemo(() => trendData?.bandwidth_by_type || [], [trendData?.bandwidth_by_type]);
 
   const filteredPartners = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -113,7 +113,6 @@ const PartnerReport = () => {
   const bwChartData = useMemo(() => {
     const labels = [];
     const datasets = [];
-    const types = ['distribution_partner', 'channel_partner', 'mac_partner'];
     const typeLabels = { distribution_partner: 'Distribution', channel_partner: 'Channel', mac_partner: 'MAC' };
     const bwKeys = ['iig', 'bdix', 'ggc', 'fna', 'cdn', 'bcdn'];
     const bwLabels = ['IIG', 'BDIX', 'GGC', 'FNA', 'CDN', 'Other'];
