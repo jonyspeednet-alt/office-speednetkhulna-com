@@ -8,6 +8,7 @@ import { confirmAction } from '../utils/confirm';
 import { notify } from '../utils/notify';
 import SupportOfficeShortcuts from '../components/SupportOfficeShortcuts';
 import '../styles/SupportHistory.css';
+import '../styles/SupportTickets.css';
 
 const FILTERS = {
   all: { title: 'All Tickets History', sub: 'Every ticket record', icon: 'fa-file-lines', cls: 'blue', status: '' },
@@ -443,143 +444,170 @@ const SupportHistory = () => {
       ) : rows.length === 0 ? (
         <div className="history-state">No records found{debouncedQ ? ` for "${debouncedQ}"` : ''}.</div>
       ) : (
-        <div className="history-table-wrap">
-          <table className="history-table">
-            <thead>
-              <tr>
-                <th scope="col">Ticket</th>
-                <th scope="col">Customer</th>
-                <th scope="col">Problem / Office</th>
-                <th scope="col">Created</th>
-                <th scope="col">Solved / Age</th>
-                <th scope="col">Handled by</th>
-                <th scope="col">Resolution / Remarks</th>
-                <th scope="col">Status</th>
-                <th scope="col"><span className="visually-hidden">Ticket actions</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((t) => {
-                const pill = statusPill(t.status);
-                const end = t.closed_at || t.resolved_at;
-                const handledBy = t.assigned_to_name ||
-                  (hasOnCallSupport(t) ? t.created_by_name || t.created_by_username : '') ||
-                  (t.assigned_to ? `ID:${t.assigned_to}` : 'Unassigned');
-                const note = t.resolution_note || t.description;
-                const customer = t.pppoe_username || t.customer_snapshot?.pppoe_username || '—';
-                const creator = t.created_by_name || t.created_by_username || '—';
-                const issue = getProblemCategoryLabel(t);
-                const office = t.office_name || t.zone || 'Corporate Office';
-                const priority = t.priority || 'Low';
-                const noteLabel = t.resolution_note ? 'Resolution' : 'Remarks';
-                const isSolved = ['closed', 'resolved'].includes(t.status);
-                const hasVerification = Boolean(t.verification_id);
-                const verified = isPersistedVerified(t);
-                return (
-                  <tr key={t.id} className="history-row">
-                    <td className="history-ticket-cell">
-                      <strong className="history-ticket" title={t.ticket_no || `#${t.id}`}>{t.ticket_no || `#${t.id}`}</strong>
-                      {t.complaint_no && <span className="history-complaint" title={`Complaint: ${t.complaint_no}`}>{t.complaint_no}</span>}
-                      <span className="history-support-flags">
-                        {hasQcSupport(t) && <span className="support-flag-badge qc" title="QC Support">QC</span>}
-                        {hasOnCallSupport(t) && <span className="support-flag-badge on-call" title="On-Call Support (Phone call / NOC)">On-Call</span>}
-                      </span>
-                    </td>
-                    <td>
-                      <strong title={customer}>{customer}</strong>
-                      <span className="history-cell-secondary" title={t.phone || ''}>
-                        {t.phone && <><i className="fas fa-phone-alt" aria-hidden="true" /> {t.phone}</>}
-                      </span>
-                    </td>
-                    <td>
-                      <strong title={issue}>{issue}</strong>
-                      <span className="history-cell-secondary" title={office}>
-                        <i className="fas fa-building" aria-hidden="true" /> {office}
-                      </span>
-                    </td>
-                    <td>
-                      <strong title={fmtDT(t.created_at)}>{fmtHistoryPrimaryDT(t.created_at)}</strong>
-                      <span className="history-cell-secondary" title={`Created by ${creator}`}>by {creator}</span>
-                    </td>
-                    <td>
-                      <strong title={end ? fmtDT(end) : `${fmtDur(t.created_at, null)} open`}>
-                        {end ? fmtHistoryPrimaryDT(end) : fmtDur(t.created_at, null)}
-                      </strong>
-                      <span className="history-cell-secondary" title={end ? `Resolution time ${fmtDur(t.created_at, end)}` : 'Still open'}>
-                        {end ? `took ${fmtDur(t.created_at, end)}` : 'open'}
-                      </span>
-                    </td>
-                    <td><strong title={handledBy}>{handledBy}</strong></td>
-                    <td>
-                      {note ? (
-                        <>
-                          <span className="history-note-preview" title={`${noteLabel}: ${note}`} aria-label={`${noteLabel}: ${note}`}>
-                            <span className="history-note-kind">{noteLabel}</span> {note}
+        <div className="support-table-card">
+          <div className="table-responsive">
+            <table className="ticket-management-table history-matching-table">
+              <thead>
+                <tr>
+                  <th scope="col">Ticket</th>
+                  <th scope="col">Customer</th>
+                  <th scope="col">Problem / Office</th>
+                  <th scope="col">Resolution / Remarks</th>
+                  <th scope="col">Created</th>
+                  <th scope="col">Solved / Age</th>
+                  <th scope="col">Handled By</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" className="text-center">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((t) => {
+                  const pill = statusPill(t.status);
+                  const end = t.closed_at || t.resolved_at;
+                  const handledBy = t.assigned_to_name ||
+                    (hasOnCallSupport(t) ? t.created_by_name || t.created_by_username : '') ||
+                    (t.assigned_to ? `ID:${t.assigned_to}` : 'Unassigned');
+                  const note = t.resolution_note || t.description;
+                  const customer = t.pppoe_username || t.customer_snapshot?.pppoe_username || '—';
+                  const creator = t.created_by_name || t.created_by_username || '—';
+                  const issue = getProblemCategoryLabel(t);
+                  const office = t.office_name || t.zone || 'Corporate Office';
+                  const priority = t.priority || 'Low';
+                  const noteLabel = t.resolution_note ? 'Resolution' : 'Remarks';
+                  const isSolved = ['closed', 'resolved'].includes(t.status);
+                  const hasVerification = Boolean(t.verification_id);
+                  const verified = isPersistedVerified(t);
+                  return (
+                    <tr key={t.id}>
+                      {/* 1. Ticket */}
+                      <td>
+                        <span className="fw-bold text-primary" title={t.ticket_no || `#${t.id}`}>{t.ticket_no || `#${t.id}`}</span>
+                        {t.complaint_no && (
+                          <div className="text-muted" style={{ fontSize: '11px', fontWeight: 600 }} title={`Complaint: ${t.complaint_no}`}>{t.complaint_no}</div>
+                        )}
+                        <div className="history-support-flags">
+                          {hasQcSupport(t) && <span className="support-flag-badge qc" title="QC Support">QC</span>}
+                          {hasOnCallSupport(t) && <span className="support-flag-badge on-call" title="On-Call Support">On-Call</span>}
+                        </div>
+                      </td>
+                      {/* 2. Customer */}
+                      <td>
+                        <div className="d-flex flex-column gap-1">
+                          <span className="fw-bold text-dark" style={{ textTransform: 'capitalize' }}>{customer}</span>
+                          {t.phone && (
+                            <span className="text-muted" style={{ fontSize: '12px', whiteSpace: 'nowrap' }}>
+                              <i className="fas fa-phone-alt me-1 text-secondary" style={{ fontSize: '10px' }} />{t.phone}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      {/* 3. Problem / Office */}
+                      <td>
+                        <div className="d-flex flex-column">
+                          <span className="text-dark fw-semibold">{issue}</span>
+                          {hasQcSupport(t) && (
+                            <div className="support-flag-badges mt-1">
+                              <span className="support-flag-badge qc"><i className="fas fa-clipboard-check me-1" aria-hidden="true" />QC Support</span>
+                            </div>
+                          )}
+                          <span className="text-muted small" style={{ fontSize: '11px' }}>
+                            <i className="fas fa-building me-1" style={{ fontSize: '10px' }} />{office}
                           </span>
-                          <details className="history-note-details">
-                            <summary>{noteLabel}: {note}</summary>
-                            <p>{note}</p>
-                          </details>
-                        </>
-                      ) : <span className="history-cell-secondary">—</span>}
-                    </td>
-                    <td className="history-status-cell">
-                      <span className={pill.cls}>{pill.label}</span>
-                      <span className={`hst-prio ${(priority || 'low').toLowerCase()}`}>{priority}</span>
-                    </td>
-                    <td className="history-card-actions">
-                      <div className="history-action-buttons">
-                        <button
-                          type="button"
-                          className="history-open-button"
-                          aria-label={`Open ticket ${t.ticket_no || t.id}`}
-                          onClick={() => openTicket(t.id)}
-                          title="Open Ticket"
-                        >
-                          <i className="fas fa-eye" aria-hidden="true" />
-                          <span>Open</span>
-                        </button>
-                        {filter === 'solved' && canVerifyTickets && isSolved && (
-                          <button
-                            type="button"
-                            className="history-verify-button"
-                            aria-label={`${hasVerification ? 'Review' : 'Start'} verification for ticket ${t.ticket_no || t.id}`}
-                            onClick={() => openTicket(t.id, { verification: true })}
-                            title={hasVerification ? 'Review verification call' : 'Verification call'}
-                          >
-                            <i className={`fas ${hasVerification ? 'fa-rotate' : 'fa-phone-volume'}`} aria-hidden="true" />
-                            <span className="history-verify-label">{hasVerification ? 'Review' : 'Verify'}</span>
-                          </button>
-                        )}
-                        {isSolved && historyIsAdmin && (
-                          <button
-                            type="button"
-                            className="history-revert-button"
-                            aria-label={`Revert solved ticket ${t.ticket_no || t.id} (Admin only)`}
-                            onClick={() => handleRevert(t)}
-                            disabled={revertMut.isPending}
-                            title="Undo solve — only Admin can revert"
-                          >
-                            <i className="fas fa-rotate-left" aria-hidden="true" />
-                            <span>Revert</span>
-                          </button>
-                        )}
-                      </div>
-                      {isSolved && (
-                        <span
-                          className={`history-verification-status ${verified ? 'verified' : hasVerification ? 'incomplete' : 'not-called'}`}
-                          aria-label={`Verification status: ${verified ? 'Verified' : hasVerification ? 'Not verified' : 'Not called'}`}
-                        >
-                          <i className={`fas ${verified ? 'fa-circle-check' : hasVerification ? 'fa-circle-exclamation' : 'fa-minus-circle'}`} aria-hidden="true" />
-                          {verified ? 'Verified' : hasVerification ? 'Not verified' : 'Not called'}
+                        </div>
+                      </td>
+                      {/* 4. Resolution / Remarks — moved here for visibility */}
+                      <td className="hist-resolution-cell">
+                        {note ? (
+                          <div title={`${noteLabel}: ${note}`}>
+                            <span className="hist-resolution-label">{noteLabel}</span>
+                            <span className="hist-resolution-text">{note}</span>
+                          </div>
+                        ) : <span className="text-muted">—</span>}
+                      </td>
+                      {/* 5. Created */}
+                      <td>
+                        <div className="d-flex flex-column">
+                          <span style={{ fontSize: '12px', fontWeight: 500 }}>{fmtHistoryPrimaryDT(t.created_at)}</span>
+                          <span className="text-muted small" style={{ fontSize: '11px' }}>by {creator}</span>
+                        </div>
+                      </td>
+                      {/* 6. Solved / Age */}
+                      <td>
+                        <div className="d-flex flex-column">
+                          <span style={{ fontSize: '12px', fontWeight: 500 }}>
+                            {end ? fmtHistoryPrimaryDT(end) : fmtDur(t.created_at, null)}
+                          </span>
+                          <span className="text-muted small" style={{ fontSize: '11px' }}>
+                            {end ? `took ${fmtDur(t.created_at, end)}` : 'open'}
+                          </span>
+                        </div>
+                      </td>
+                      {/* 7. Handled By */}
+                      <td>
+                        <span className="badge bg-light text-dark border" style={{ fontSize: '11.5px', fontWeight: 600 }}>
+                          <i className="fas fa-user-check me-1 text-secondary" style={{ fontSize: '10px' }} />
+                          {handledBy}
                         </span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                      </td>
+                      {/* 8. Status */}
+                      <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                        <div className="d-flex flex-column align-items-center gap-1">
+                          <span className={pill.cls}>{pill.label}</span>
+                          <span className={`hst-prio ${(priority || 'low').toLowerCase()}`}>{priority}</span>
+                          {isSolved && (
+                            <span
+                              className={`history-verification-status ${verified ? 'verified' : hasVerification ? 'incomplete' : 'not-called'}`}
+                              aria-label={`Verification: ${verified ? 'Verified' : hasVerification ? 'Not verified' : 'Not called'}`}
+                            >
+                              <i className={`fas ${verified ? 'fa-circle-check' : hasVerification ? 'fa-circle-exclamation' : 'fa-minus-circle'}`} aria-hidden="true" />
+                              {verified ? 'Verified' : hasVerification ? 'Not verified' : 'Not called'}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      {/* 9. Actions */}
+                      <td onClick={(e) => e.stopPropagation()}>
+                        <div className="table-actions-group">
+                          <button
+                            type="button"
+                            className="btn-table-action"
+                            aria-label={`Open ticket ${t.ticket_no || t.id}`}
+                            onClick={() => openTicket(t.id)}
+                            title="Open Ticket"
+                          >
+                            <i className="fas fa-eye" aria-hidden="true" />
+                          </button>
+                          {filter === 'solved' && canVerifyTickets && isSolved && (
+                            <button
+                              type="button"
+                              className="btn-table-action text-success"
+                              aria-label={`${hasVerification ? 'Review' : 'Start'} verification for ticket ${t.ticket_no || t.id}`}
+                              onClick={() => openTicket(t.id, { verification: true })}
+                              title={hasVerification ? 'Review verification call' : 'Verification Call'}
+                            >
+                              <i className={`fas ${hasVerification ? 'fa-rotate' : 'fa-phone-volume'}`} aria-hidden="true" />
+                            </button>
+                          )}
+                          {isSolved && historyIsAdmin && (
+                            <button
+                              type="button"
+                              className="btn-table-action text-danger"
+                              aria-label={`Revert solved ticket ${t.ticket_no || t.id} (Admin only)`}
+                              onClick={() => handleRevert(t)}
+                              disabled={revertMut.isPending}
+                              title="Undo solve — only Admin can revert"
+                            >
+                              <i className="fas fa-rotate-left" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

@@ -251,7 +251,6 @@ const SupportTickets = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const returnPathRef = useRef(null);
-  const pendingVerificationTicketRef = useRef(null);
   const VALID_TABS = ['all', 'pending', 'processing', 'solved', 'my', 'history', 'sms'];
   const _urlTab = searchParams.get('tab');
   const _initTab = VALID_TABS.includes(_urlTab) ? _urlTab : (initFilters.activeTab || 'all');
@@ -271,8 +270,15 @@ const SupportTickets = () => {
 
   const handleCloseVerification = useCallback(() => {
     setVerifyingTicket(null);
-    if (returnPathRef.current) handleCloseViewingTicket();
-  }, [handleCloseViewingTicket]);
+    const ret = returnPathRef.current;
+    if (ret) {
+      returnPathRef.current = null;
+      navigate(ret.path, {
+        replace: true,
+        state: { restoreSupportHistoryState: ret.historyState },
+      });
+    }
+  }, [navigate]);
 
   // Deep links (dashboard widget / sidebar): /support?tab=my&ticket=<id>.
   // ?ticket= is consumed once (modal opens), ?tab= stays in URL as the page address.
@@ -288,8 +294,14 @@ const SupportTickets = () => {
       };
     }
     if (ticket && /^\d+$/.test(ticket)) {
-      setViewingTicket({ id: Number(ticket) });
-      if (verifyTicket && canVerifyTx) pendingVerificationTicketRef.current = Number(ticket);
+      const ticketId = Number(ticket);
+      if (verifyTicket && canVerifyTx) {
+        // Direct verification modal (e.g. from Solved History):
+        // Open only the verification modal cleanly without spawning the ticket-detail modal behind it.
+        setVerifyingTicket({ id: ticketId });
+      } else {
+        setViewingTicket({ id: ticketId });
+      }
       const next = new URLSearchParams(searchParams.toString());
       next.delete('ticket');
       next.delete('return');
@@ -527,6 +539,10 @@ const SupportTickets = () => {
       try {
         const full = await supportService.getTicket(ticketId);
         if (cancelled) return;
+        const ticketObj = full?.ticket || full?.data || full;
+        if (ticketObj && typeof ticketObj === 'object') {
+          setVerifyingTicket((prev) => (prev ? { ...prev, ...ticketObj } : ticketObj));
+        }
         const saved = full?.verification || null;
         setVerificationLoadedTicketId(Number(ticketId));
         setVerificationData(saved);
@@ -1211,17 +1227,14 @@ const SupportTickets = () => {
             const clean = Object.fromEntries(Object.entries(t).filter(([, v]) => v !== undefined && v !== null));
             return { ...prev, ...clean, attachments: t.attachments ?? prev.attachments };
           });
-          if (pendingVerificationTicketRef.current === Number(id)) {
-            pendingVerificationTicketRef.current = null;
-            if (canVerifyTx && ['closed', 'resolved'].includes(t.status)) {
-              setVerifyingTicket(t);
-            }
-          }
         }
       } catch { /* keep row data; timeline queries still run */ }
     })();
     return () => { cancelled = true; };
   }, [viewingTicket?.id, canVerifyTx]);
+
+  const verificationContactNumber = String(verifyingTicket?.complaint_no || '').trim()
+    || String(verifyingTicket?.phone || '').trim();
 
   return (
     <div className="support-page px-3 py-2">
@@ -3342,34 +3355,47 @@ const SupportTickets = () => {
       )}
 
       {/* --- MODAL 3: VERIFICATION CALL AFTER SUPPORT (Page 6 of PDF) --- */}
-      {verifyingTicket && (
-        <div className="support-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) handleCloseVerification(); }}>
-          <div className="support-modal p-4" style={{ width: 'min(640px, 95%)' }} role="dialog" aria-modal="true" aria-labelledby="verify-modal-title">
-            <button className="modal-close-btn" aria-label="Close dialog" onClick={handleCloseVerification}>×</button>
-            <div className="text-center mb-3">
-              <h5 id="verify-modal-title" className="fw-bold text-success mb-1">সেবা-পরবর্তী গ্রাহক যাচাইকরণ</h5>
-              <p className="small text-muted m-0">গ্রাহক: {verifyingTicket.pppoe_username} ({verifyingTicket.phone})</p>
-              {verifyingTicket.phone && (
-                <a
-                  className="btn btn-outline-success btn-sm mt-2"
-                  href={get3cxCallUri(verifyingTicket.phone)}
-                  aria-label={`${verifyingTicket.phone} নম্বরে কল করুন`}
-                  onClick={() => {
-                    const ticketId = verifyingTicket.id;
-                    supportService.log3cxCallHandoff(ticketId, 'verification')
-                      .then(() => qc.invalidateQueries({ queryKey: ['ticketComments', ticketId] }))
-                      .catch((error) => {
-                        notify.error(error?.response?.data?.message || '3CX opened, but the call attempt could not be saved.');
-                      });
-                  }}
-                >
-                  <i className="fas fa-phone me-1" aria-hidden="true" /> কল করুন
-                </a>
-              )}
-            </div>
+      {verifyingTicket && (() => {
+        // True while the API fetch hasn't returned yet, OR while ticket meta isn't loaded
+        const isVerifLoading = verificationLoading ||
+          (!verificationLoadError && verificationLoadedTicketId !== Number(verifyingTicket.id));
+        const hasTicketMeta = Boolean(verifyingTicket.pppoe_username);
+        return (
+          <div className="support-modal-backdrop support-modal-backdrop-verification" onMouseDown={(e) => { if (e.target === e.currentTarget) handleCloseVerification(); }}>
+            <div className="support-modal p-4" style={{ width: 'min(640px, 95%)' }} role="dialog" aria-modal="true" aria-labelledby="verify-modal-title">
+              <button className="modal-close-btn" aria-label="Close dialog" onClick={handleCloseVerification}>×</button>
+              <div className="text-center mb-3">
+                <h5 id="verify-modal-title" className="fw-bold text-success mb-1">সেবা-পরবর্তী গ্রাহক যাচাইকরণ</h5>
+                {hasTicketMeta ? (
+                  <>
+                    <p className="small text-muted m-0">গ্রাহক: {verifyingTicket.pppoe_username} ({verificationContactNumber})</p>
+                    {verificationContactNumber && (
+                      <a
+                        className="btn btn-outline-success btn-sm mt-2"
+                        href={get3cxCallUri(verificationContactNumber)}
+                        aria-label={`${verificationContactNumber} নম্বরে কল করুন`}
+                        onClick={() => {
+                          const ticketId = verifyingTicket.id;
+                          supportService.log3cxCallHandoff(ticketId, 'verification')
+                            .then(() => qc.invalidateQueries({ queryKey: ['ticketComments', ticketId] }))
+                            .catch((error) => {
+                              notify.error(error?.response?.data?.message || '3CX opened, but the call attempt could not be saved.');
+                            });
+                        }}
+                      >
+                        <i className="fas fa-phone me-1" aria-hidden="true" /> কল করুন
+                      </a>
+                    )}
+                  </>
+                ) : (
+                  <p className="small text-muted m-0" style={{ minHeight: '20px' }}>
+                    <span style={{ display: 'inline-block', width: 140, height: 14, background: '#e2e8f0', borderRadius: 4, verticalAlign: 'middle' }} />
+                  </p>
+                )}
+              </div>
 
-            {verificationLoading || (!verificationLoadError && verificationLoadedTicketId !== Number(verifyingTicket.id)) ? (
-              <div className="text-center text-muted py-4">সংরক্ষিত যাচাইকরণ তথ্য লোড হচ্ছে...</div>
+              {isVerifLoading ? (
+                <div className="text-center text-muted py-4">সংরক্ষিত যাচাইকরণ তথ্য লোড হচ্ছে...</div>
             ) : verificationLoadError ? (
               <div className="alert alert-danger mb-0">যাচাইকরণের তথ্য লোড করা যায়নি। নিরাপত্তার জন্য এখন উত্তর জমা দেওয়া বন্ধ আছে। আবার চেষ্টা করতে ফর্মটি বন্ধ করে খুলুন।</div>
             ) : (
@@ -3486,7 +3512,8 @@ const SupportTickets = () => {
             )}
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* --- MODAL 4: CREATE SMS TEMPLATE (Page 9 of PDF) --- */}
       {showCreateTemplateModal && (
