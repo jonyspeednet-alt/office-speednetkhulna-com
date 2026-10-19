@@ -69,6 +69,10 @@ outputs/
 !client-partner/package.json
 !technician-app/package.json
 !technician-app/package-lock.json
+# Expo/EAS build configuration: required for 'expo start', 'eas build' and any
+# fresh clone — app.json holds the project/updates config, eas.json the profiles.
+!technician-app/app.json
+!technician-app/eas.json
 
 # Generated tool directories
 .kilocode/
