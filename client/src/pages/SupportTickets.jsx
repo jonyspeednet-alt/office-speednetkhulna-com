@@ -4,10 +4,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { 
   createSupportTicket, getSupportDashboard, getSupportTickets, searchSupportCustomers, 
   syncMikrotikCustomers, updateSupportTicket, deleteSupportTicket, getTicketComments, addTicketComment, getCustomerComments, saveVerificationCall, getSmsTemplates, 
-  createSmsTemplate, updateSmsTemplate, deleteSmsTemplate, sendSmsPortal, getTicketLiveStatus
+  createSmsTemplate, updateSmsTemplate, deleteSmsTemplate, sendSmsPortal, getTicketLiveStatus, revertSolvedTicket
 } from '../services/supportService';
 import * as supportService from '../services/supportService';
 import { notify } from '../utils/notify';
+import { confirmAction } from '../utils/confirm';
 import { toast } from 'react-hot-toast';
 import QRCode from 'react-qr-code';
 import { BRANCHES } from '../constants/branches';
@@ -55,6 +56,10 @@ const getProblemCategoryLabel = (ticket) => (
     ? ticket?.subject || '—'
     : ticket?.category_name || ticket?.subject || '—'
 );
+const get3cxCallUri = (phone) => {
+  const number = String(phone || '').replace(/[^\d+]/g, '');
+  return /^\+?\d+$/.test(number) ? `dial:${number}` : undefined;
+};
 
 const STATUS = { 
   new: 'Pending', 
@@ -226,6 +231,8 @@ const SupportTickets = () => {
   const isBranchOfficeUser = Boolean(assignedSupportOffice && !isHeadOfficeUser);
   const pagePerms = pageUser.permissions || {};
   const pageIsPower = Boolean(pageUser.is_super_admin || pageUser.all_access || pagePerms.all_access || pagePerms['system.all_access']);
+  // Admin-only controls (e.g. revert an accidental solve). Server re-checks.
+  const pageIsAdmin = Boolean(pageIsPower || ['admin', 'super admin', 'superadmin'].includes(String(pageUser.role_name || pageUser.role || '').trim().toLowerCase()));
   const hasTx = (...keys) => pageIsPower || keys.some((k) => pagePerms[k] || pageUser[k]);
   const canAssignTx = hasTx('support.ticket.assign', 'p_support_assign');
   const canVerifyTx = hasTx('support.ticket.assign', 'p_support_assign', 'support.ticket.update');
@@ -261,6 +268,11 @@ const SupportTickets = () => {
       });
     }
   }, [navigate]);
+
+  const handleCloseVerification = useCallback(() => {
+    setVerifyingTicket(null);
+    if (returnPathRef.current) handleCloseViewingTicket();
+  }, [handleCloseViewingTicket]);
 
   // Deep links (dashboard widget / sidebar): /support?tab=my&ticket=<id>.
   // ?ticket= is consumed once (modal opens), ?tab= stays in URL as the page address.
@@ -571,7 +583,7 @@ const SupportTickets = () => {
       if (editingTemplate) { setEditingTemplate(null); setNewTemplate({ template_name: '', template_type: 'Custom', message_body: '' }); }
       else if (viewingTemplate) setViewingTemplate(null);
       else if (showCreateTemplateModal) setShowCreateTemplateModal(false);
-      else if (verifyingTicket) setVerifyingTicket(null);
+      else if (verifyingTicket) handleCloseVerification();
       else if (closingTicket) setClosingTicket(null);
       else if (cancellingTicket) { setCancellingTicket(null); setCancellationReason(''); }
       else if (editingTicket) setEditingTicket(null);
@@ -579,7 +591,7 @@ const SupportTickets = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [showNewTicketModal, closingTicket, verifyingTicket, editingTicket, cancellingTicket, showCreateTemplateModal, viewingTemplate, editingTemplate]);
+  }, [showNewTicketModal, closingTicket, verifyingTicket, editingTicket, cancellingTicket, showCreateTemplateModal, viewingTemplate, editingTemplate, handleCloseVerification]);
   // Body scroll-lock while any modal is open (mount/unmount pattern, restores prior value).
   useEffect(() => {
     const anyOpen = !!(showNewTicketModal || viewingTicket || editingTicket || closingTicket || verifyingTicket || cancellingTicket || showCreateTemplateModal || viewingTemplate || editingTemplate);
@@ -837,14 +849,37 @@ const SupportTickets = () => {
     onError: (e) => notify.error(e?.response?.data?.message || 'Failed to reopen ticket.')
   });
 
+  // Admin-only undo for a ticket that was solved/closed by mistake.
+  const revertMut = useMutation({
+    mutationFn: ({ id }) => revertSolvedTicket(id, {}),
+    onSuccess: (ticket) => {
+      notify.success(`${ticket?.ticket_no || 'Ticket'} reverted to ${ticket?.status || 'active'}.`);
+      setViewingTicket(null);
+      qc.invalidateQueries({ queryKey: ['supportTickets'] });
+      qc.invalidateQueries({ queryKey: ['supportDashboard'] });
+      qc.invalidateQueries({ queryKey: ['supportHistory'] });
+      qc.invalidateQueries({ queryKey: ['ticketComments'] });
+      qc.invalidateQueries({ queryKey: ['customerComments'] });
+    },
+    onError: (e) => notify.error(e?.response?.data?.message || 'Failed to revert ticket.')
+  });
+  const handleRevertTicket = async (t) => {
+    const ok = await confirmAction({
+      title: 'Revert solved ticket?',
+      text: `${t.ticket_no || 'This ticket'} will return to its previous active status. Resolution note and solved/closed timestamps will be cleared.`,
+      confirmText: 'Revert ticket',
+      danger: true,
+    });
+    if (ok) revertMut.mutate({ id: t.id });
+  };
+
   const verifyMut = useMutation({
     mutationFn: saveVerificationCall,
     onSuccess: (_data, variables) => {
       notify.success(variables?.is_correction ? 'যাচাইকরণের সংশোধন সংরক্ষিত হয়েছে।' : 'যাচাইকরণের তথ্য সংরক্ষিত হয়েছে।');
-      setVerifyingTicket(null);
+      handleCloseVerification();
       qc.invalidateQueries({ queryKey: ['supportTickets'] });
       qc.invalidateQueries({ queryKey: ['supportHistory'] });
-      if (returnPathRef.current) handleCloseViewingTicket();
     },
     onError: (e) => notify.error(e?.response?.data?.message || 'Failed to save verification.')
   });
@@ -853,6 +888,7 @@ const SupportTickets = () => {
     queryKey: ['ticketComments', viewingTicket?.id],
     queryFn: () => getTicketComments(viewingTicket.id),
     enabled: !!viewingTicket?.id,
+    refetchInterval: 15000,
   });
   useEffect(() => {
     if (timelineRef.current && ticketCommentsQ.data?.timeline) {
@@ -2384,7 +2420,19 @@ const SupportTickets = () => {
                         <button type="button" className="ticket-premium-iconBtn" title="Copy customer ID" aria-label="Copy customer ID" onClick={(e) => { e.preventDefault(); try { navigator.clipboard?.writeText(viewingTicket.pppoe_username || ''); notify.success('Copied ID'); } catch {} }} style={{ cursor: 'pointer' }}><i className="fas fa-copy" aria-hidden="true" /></button>
                         {viewingTicket.phone ? (
                           <>
-                            <a className="ticket-premium-iconBtn" title={`Call ${viewingTicket.phone}`} href={`tel:${viewingTicket.phone}`}><i className="fas fa-phone" /></a>
+                            <a
+                              className="ticket-premium-iconBtn"
+                              title={`Call ${viewingTicket.phone} with 3CX`}
+                              href={get3cxCallUri(viewingTicket.phone)}
+                              onClick={() => {
+                                const ticketId = viewingTicket.id;
+                                supportService.log3cxCallHandoff(ticketId, 'ticket')
+                                  .then(() => qc.invalidateQueries({ queryKey: ['ticketComments', ticketId] }))
+                                  .catch((error) => {
+                                    notify.error(error?.response?.data?.message || '3CX opened, but the call attempt could not be saved.');
+                                  });
+                              }}
+                            ><i className="fas fa-phone" /></a>
                             <a
                               className="ticket-premium-iconBtn text-success"
                               title={`WhatsApp Chat ${viewingTicket.phone}`}
@@ -2904,11 +2952,12 @@ const SupportTickets = () => {
                     const counts = {
                       all: tl.length,
                       comments: tl.filter(e => e.kind === 'comment' || e.event_type === 'verification').length,
+                      calls: tl.filter(e => e.event_type === 'call_handoff').length,
                       assignments: tl.filter(e => ['assigned','reassigned','unassigned','team_updated'].includes(e.event_type)).length,
                       edits: tl.filter(e => e.event_type === 'edited').length,
                       status: tl.filter(e => e.event_type === 'status_changed' || e.event_type === 'created').length,
                     };
-                    return [{ v: 'all', l: 'All' }, { v: 'comments', l: 'Notes', icon: 'fa-comment' }, { v: 'assignments', l: 'Assignment', icon: 'fa-user' }, { v: 'edits', l: 'Edits', icon: 'fa-pen' }, { v: 'status', l: 'Status', icon: 'fa-rotate' }].map(({ v, l, icon }) => (
+                    return [{ v: 'all', l: 'All' }, { v: 'comments', l: 'Notes', icon: 'fa-comment' }, { v: 'calls', l: 'Calls', icon: 'fa-phone' }, { v: 'assignments', l: 'Assignment', icon: 'fa-user' }, { v: 'edits', l: 'Edits', icon: 'fa-pen' }, { v: 'status', l: 'Status', icon: 'fa-rotate' }].map(({ v, l, icon }) => (
                       <button key={v} className={`tl-filter-btn ${timelineFilter===v?'active':''}`} aria-pressed={timelineFilter===v} onClick={() => setTimelineFilter(v)}>
                         {icon && <i className={`fas ${icon} me-1`} aria-hidden="true" />}{l}<span className="tl-filter-count">{counts[v] ?? 0}</span>
                       </button>
@@ -2930,6 +2979,7 @@ const SupportTickets = () => {
                     const filteredCurrent = ticketTimeline.filter(entry => {
                       if (timelineFilter === 'all') return true;
                       if (timelineFilter === 'comments') return entry.kind === 'comment' || entry.event_type === 'verification';
+                      if (timelineFilter === 'calls') return entry.event_type === 'call_handoff';
                       if (timelineFilter === 'assignments') return ['assigned','reassigned','unassigned','team_updated'].includes(entry.event_type);
                       if (timelineFilter === 'edits') return entry.event_type === 'edited' || Object.keys(entry.metadata?.changes || {}).some((field) => !['assigned_to', 'additional_technicians', 'status'].includes(field));
                       if (timelineFilter === 'status') return entry.event_type === 'status_changed' || entry.event_type === 'created';
@@ -2944,6 +2994,14 @@ const SupportTickets = () => {
                       if (entry.event_type === 'team_updated') return entry.message || 'Team updated';
                       if (entry.event_type === 'note') return entry.message || entry.comment || 'Note';
                       if (entry.event_type === 'verification') return entry.message || 'Verification call';
+                      if (entry.event_type === 'call_handoff') {
+                        const call = entry.metadata || {};
+                        if (!call.cdr_call_id) return `3CX dialer opened for ${call.phone || 'customer'}; call outcome not verified`;
+                        const duration = Number.isFinite(Number(call.duration_seconds))
+                          ? ` · ${Math.floor(Number(call.duration_seconds) / 60)}m ${Number(call.duration_seconds) % 60}s`
+                          : '';
+                        return `3CX ${call.call_status === 'answered' ? 'answered' : 'not answered'} · ${call.extension ? `Ext. ${call.extension}` : 'extension unknown'}${duration}`;
+                      }
                       if (entry.event_type === 'status_changed') return entry.message.replace(/^Status:/, 'Status updated:').replace(/\s+—\s+Report:\s+.+$/, '');
                       if (entry.event_type === 'edited') {
                         const changes = entry.metadata?.changes || {};
@@ -2967,6 +3025,7 @@ const SupportTickets = () => {
                       if (entry.event_type === 'status_changed') return { icon: 'fa-circle-check', color: '#065f46', bg: '#ecfdf5', border: '#6ee7b7', dot: '#10b981', label: 'Status' };
                       if (entry.event_type === 'note') return { icon: 'fa-sticky-note', color: '#b45309', bg: '#fffbeb', border: '#fde68a', dot: '#f59e0b', label: 'Note' };
                       if (entry.event_type === 'verification') return { icon: 'fa-phone-volume', color: '#0d6efd', bg: '#eff6ff', border: '#93c5fd', dot: '#0d6efd', label: 'Verification call' };
+                      if (entry.event_type === 'call_handoff') return { icon: 'fa-phone', color: '#0f766e', bg: '#f0fdfa', border: '#99f6e4', dot: '#14b8a6', label: '3CX call attempt' };
                       return { icon: 'fa-dot-circle', color: '#475569', bg: '#f8fafc', border: '#e2e8f0', dot: '#94a3b8', label: '' };
                     };
                     const editFieldLabel = (field) => ({ description: 'Remarks', resolution_note: 'Resolution note', priority: 'Priority', category: 'Category', subject: 'Subject', complaint_no: 'Complaint number', office: 'Office', connection_type: 'Connection type', connection_subtype: 'Connection subtype', mobile: 'Mobile', address: 'Address', assigned_to: 'Lead technician', additional_technicians: 'Team members', status: 'Status' }[field] || field.replace(/_/g, ' '));
@@ -3126,6 +3185,17 @@ const SupportTickets = () => {
                   {viewingTicket.status === 'resolved' && canAssignTx && (
                     <button className="btn btn-success btn-sm" onClick={() => { const t = viewingTicket; setViewingTicket(null); openClosingModal(t); }}><i className="fas fa-check-circle me-1" /> Close with report</button>
                   )}
+                  {['closed','resolved'].includes(viewingTicket.status) && pageIsAdmin && (
+                    <button
+                      className="btn btn-outline-danger btn-sm"
+                      onClick={() => handleRevertTicket(viewingTicket)}
+                      disabled={revertMut.isPending}
+                      title="Undo an accidental solve/close (Admin only)"
+                    >
+                      <i className="fas fa-rotate-left me-1" />
+                      {revertMut.isPending ? 'Reverting...' : 'Revert solve (Admin)'}
+                    </button>
+                  )}
                   {['closed','resolved'].includes(viewingTicket.status) && canVerifyTx && (
                     <button className="btn btn-outline-success btn-sm" onClick={() => { const t = viewingTicket; setViewingTicket(null); setVerifyingTicket(t); }}><i className="fas fa-phone-volume me-1" /> Verify</button>
                   )}
@@ -3273,17 +3343,25 @@ const SupportTickets = () => {
 
       {/* --- MODAL 3: VERIFICATION CALL AFTER SUPPORT (Page 6 of PDF) --- */}
       {verifyingTicket && (
-        <div className="support-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setVerifyingTicket(null); }}>
+        <div className="support-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) handleCloseVerification(); }}>
           <div className="support-modal p-4" style={{ width: 'min(640px, 95%)' }} role="dialog" aria-modal="true" aria-labelledby="verify-modal-title">
-            <button className="modal-close-btn" aria-label="Close dialog" onClick={() => setVerifyingTicket(null)}>×</button>
+            <button className="modal-close-btn" aria-label="Close dialog" onClick={handleCloseVerification}>×</button>
             <div className="text-center mb-3">
               <h5 id="verify-modal-title" className="fw-bold text-success mb-1">সেবা-পরবর্তী গ্রাহক যাচাইকরণ</h5>
               <p className="small text-muted m-0">গ্রাহক: {verifyingTicket.pppoe_username} ({verifyingTicket.phone})</p>
               {verifyingTicket.phone && (
                 <a
                   className="btn btn-outline-success btn-sm mt-2"
-                  href={`tel:${String(verifyingTicket.phone).replace(/[^\d+]/g, '')}`}
+                  href={get3cxCallUri(verifyingTicket.phone)}
                   aria-label={`${verifyingTicket.phone} নম্বরে কল করুন`}
+                  onClick={() => {
+                    const ticketId = verifyingTicket.id;
+                    supportService.log3cxCallHandoff(ticketId, 'verification')
+                      .then(() => qc.invalidateQueries({ queryKey: ['ticketComments', ticketId] }))
+                      .catch((error) => {
+                        notify.error(error?.response?.data?.message || '3CX opened, but the call attempt could not be saved.');
+                      });
+                  }}
                 >
                   <i className="fas fa-phone me-1" aria-hidden="true" /> কল করুন
                 </a>

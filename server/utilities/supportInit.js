@@ -133,6 +133,28 @@ const initSupportTables = async () => {
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )`,
       `CREATE INDEX IF NOT EXISTS idx_support_ticket_events_ticket ON support_ticket_events (ticket_id, created_at ASC)`,
+      `CREATE INDEX IF NOT EXISTS idx_support_ticket_events_call_handoff_time ON support_ticket_events (created_at DESC) WHERE event_type = 'call_handoff'`,
+      `CREATE TABLE IF NOT EXISTS support_3cx_calls (
+        id BIGSERIAL PRIMARY KEY,
+        call_id TEXT NOT NULL,
+        history_id TEXT NOT NULL,
+        ticket_id BIGINT NULL REFERENCES support_tickets(id) ON DELETE SET NULL,
+        ticket_event_id BIGINT NULL REFERENCES support_ticket_events(id) ON DELETE SET NULL,
+        portal_user_id INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
+        extension TEXT NULL,
+        caller_number TEXT NULL,
+        callee_number TEXT NULL,
+        dialed_number TEXT NULL,
+        duration_seconds INTEGER NULL CHECK (duration_seconds IS NULL OR duration_seconds >= 0),
+        started_at TIMESTAMPTZ NOT NULL,
+        answered_at TIMESTAMPTZ NULL,
+        ended_at TIMESTAMPTZ NULL,
+        termination_reason TEXT NULL,
+        received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        UNIQUE (call_id, history_id)
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_support_3cx_calls_ticket_started ON support_3cx_calls (ticket_id, started_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_support_3cx_calls_user_started ON support_3cx_calls (portal_user_id, started_at DESC)`,
       `CREATE TABLE IF NOT EXISTS support_verifications (
         id SERIAL PRIMARY KEY,
         ticket_id BIGINT UNIQUE REFERENCES support_tickets(id) ON DELETE CASCADE,
