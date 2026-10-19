@@ -15,8 +15,8 @@
     "expo-secure-store": "~14.2.0",
     "expo-status-bar": "~2.2.0",
     "expo-updates": "~0.28.18",
-    "react": "19.0.0",
-    "react-native": "0.79.6"
+    "react": "19.3.1",
+    "react-native": "0.88.0"
   },
   "private": true
 }
