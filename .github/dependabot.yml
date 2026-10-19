@@ -109,14 +109,14 @@ updates:
         patterns: ["*"]
         update-types: ["minor", "patch"]
     ignore:
-      - dependency-name: "react"
-        update-types: ["version-update:semver-major"]
       # This directory is NOT built or tested by CI (deploy.yml only covers
-      # server/client/client-partner), so the Expo SDK, its expo-* packages and
-      # react-native must be upgraded together by hand instead of automatically.
+      # server/client/client-partner). The Expo SDK, its expo-* packages, react
+      # and react-native are version-locked to each other and must be moved
+      # together by hand (npx expo install --fix, SDK upgrade). ALL update types
+      # are ignored for them, because Dependabot classifies react-native
+      # 0.79.6 -> 0.88.0 as a *minor* bump and it would silently break the app
+      # with no CI to catch it.
       - dependency-name: "expo"
-        update-types: ["version-update:semver-major"]
       - dependency-name: "expo-*"
-        update-types: ["version-update:semver-major"]
+      - dependency-name: "react"
       - dependency-name: "react-native"
-        update-types: ["version-update:semver-major"]
