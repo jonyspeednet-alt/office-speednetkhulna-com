@@ -67,6 +67,8 @@ exports/reports/
 outputs/
 *.json
 !client-partner/package.json
+!technician-app/package.json
+!technician-app/package-lock.json
 
 # Generated tool directories
 .kilocode/
