@@ -1,4 +1,5 @@
 name: CI/CD Deploy
+run-name: ${{ github.event_name == 'pull_request' && 'PR validation (build only)' || 'Deploy main revision' }}
 
 on:
   push:
@@ -137,22 +138,34 @@ jobs:
           const publicUrl = process.env.DEPLOY_PUBLIC_URL;
           if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error('Invalid revision identifier');
 
-          const deadline = Date.now() + 20 * 60 * 1000;
+          const started = Date.now();
+          const deadline = started + 20 * 60 * 1000;
           let lastStatus = 0;
+          let lastError = null;
+          let attempt = 0;
           while (Date.now() < deadline) {
-            const page = await fetch(`${publicUrl}/`, { cache: 'no-store' });
-            lastStatus = page.status;
-            const html = await page.text();
-            if (page.ok && html.includes(`<meta name="app-release" content="${sha}"`)) {
-              const ready = await fetch(`${publicUrl}/api/health/ready`, { cache: 'no-store' });
-              if (ready.ok) {
-                console.log(`Live revision ${sha} is serving pages and the API is ready`);
-                process.exit(0);
+            attempt += 1;
+            try {
+              const page = await fetch(`${publicUrl}/`, { cache: 'no-store' });
+              lastStatus = page.status;
+              const html = await page.text();
+              if (page.ok && html.includes(`<meta name="app-release" content="${sha}"`)) {
+                const ready = await fetch(`${publicUrl}/api/health/ready`, { cache: 'no-store' });
+                if (ready.ok) {
+                  console.log(`Live revision ${sha} is serving pages and the API is ready`);
+                  process.exit(0);
+                }
+                lastError = `API readiness endpoint returned HTTP ${ready.status}`;
+              } else {
+                lastError = page.ok ? 'page HTML is missing the expected release marker' : `page returned HTTP ${page.status}`;
               }
+            } catch (error) {
+              lastError = error instanceof Error ? error.message : String(error);
             }
+            console.log(`Attempt ${attempt} at ${Math.round((Date.now() - started) / 1000)}s not verified yet: ${lastError}`);
             await new Promise(resolve => setTimeout(resolve, 5000));
           }
-          throw new Error(`Deployment revision was not verified before timeout (last page HTTP ${lastStatus})`);
+          throw new Error(`Deployment revision was not verified before timeout (last page HTTP ${lastStatus}${lastError ? `, last error: ${lastError}` : ''})`);
           NODE
         env:
           DEPLOY_PUBLIC_URL: https://office.speednetkhulna.com
