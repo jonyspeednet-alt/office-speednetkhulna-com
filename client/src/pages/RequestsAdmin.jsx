@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getBandwidthRequests, reviewBandwidthRequest } from '../services/resellerService';
 import { confirmAction } from '../utils/confirm';
@@ -39,18 +39,18 @@ const RequestsAdmin = () => {
   const [busyKey, setBusyKey] = useState('');
   const [statusFilter, setStatusFilter] = useState('pending');
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
       const data = await getBandwidthRequests(statusFilter);
       setRows(Array.isArray(data) ? data : []);
     } catch (err) {
       notify.error(err?.response?.data?.message || err?.message || 'Failed to load bandwidth requests');
     }
-  };
+  }, [statusFilter]);
 
   useEffect(() => {
     load();
-  }, [statusFilter]);
+  }, [load]);
 
   const groups = useMemo(() => {
     const map = new Map();

@@ -731,7 +731,7 @@ const TerminationGenerator = () => {
             ৪.২ সম্পদ হস্তান্তর না করলে বা ক্ষতিগ্রস্ত অবস্থায় ফেরত দিলে সমপরিমাণ মূল্য পূর্ণ ও চূড়ান্ত নিষ্পত্তি থেকে কর্তন করা হবে।
           </p>
           <p style={{ textAlign: 'justify', margin: '4px 0', lineHeight: 1.8 }}>
-            ৪.৩ এইচআর বিভাগ হতে নির্ধারিত 'Clearance and No Dues Form'-এ সংশ্লিষ্ট সকল বিভাগের ছাড়পত্র গ্রহণ করতে হবে।
+            ৪.৩ এইচআর বিভাগ হতে নির্ধারিত &apos;Clearance and No Dues Form&apos;-এ সংশ্লিষ্ট সকল বিভাগের ছাড়পত্র গ্রহণ করতে হবে।
           </p>
 
           {/* Section 5: Full & Final Settlement */}

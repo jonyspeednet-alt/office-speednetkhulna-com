@@ -99,7 +99,7 @@ const ManageEntitlements = () => {
     <div className="container-fluid p-4">
       <div className="mb-4">
         <h3 className="fw-bold text-dark mb-1">Leave Quota Management</h3>
-        <p className="text-muted small">Set and update employees' annual leave quotas</p>
+        <p className="text-muted small">Set and update employees&apos; annual leave quotas</p>
       </div>
 
       {/* Add Form */}

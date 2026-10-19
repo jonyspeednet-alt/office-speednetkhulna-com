@@ -656,7 +656,7 @@ const NocGenerator = () => {
               This is to certify that <span className="dyn-val">{genderPrefix}</span> <span className="dyn-val">{formData.name || '[Employee Name]'}</span>, Employee ID <span className="dyn-val">{formData.empid || '[Employee ID]'}</span>, has been employed with <strong>Speed Net</strong> as <span className="dyn-val">{formData.designation || '[Job Title]'}</span> since <span className="dyn-val">{formData.joining || '[Joining Date]'}</span> and is currently serving the organization.
             </p>
             <p>
-              This certificate is issued upon the employee's request for submission to the concerned authority for any lawful purpose. <strong>Speed Net</strong> has no objection to the employee using this certificate in connection with visa processing, passport application or renewal, higher education, employment application, travel, immigration, banking, or any other legitimate official purpose, as applicable.
+              This certificate is issued upon the employee&apos;s request for submission to the concerned authority for any lawful purpose. <strong>Speed Net</strong> has no objection to the employee using this certificate in connection with visa processing, passport application or renewal, higher education, employment application, travel, immigration, banking, or any other legitimate official purpose, as applicable.
             </p>
             <p>
               To the best of our knowledge, the employee has been performing assigned duties with sincerity and professionalism and has no known record of misconduct or disciplinary action during the course of employment.

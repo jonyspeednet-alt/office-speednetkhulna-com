@@ -1,9 +1,9 @@
 import React, { useMemo } from 'react';
 import { useAssets, useHistory } from '@hooks/useAssetData';
 
-const DashboardTab = ({ activeTab, setActiveTab }) => {
-  const { items: assets, loading: assetsLoading } = useAssets();
-  const { items, issues, loading: historyLoading } = useHistory();
+const DashboardTab = ({ setActiveTab }) => {
+  const { items: assets } = useAssets();
+  const { items, issues } = useHistory();
 
   const stats = useMemo(() => {
     const activeAssets = assets.filter(a => a.status === 'active').length;

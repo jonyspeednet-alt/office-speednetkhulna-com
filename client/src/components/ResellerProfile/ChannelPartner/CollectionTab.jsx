@@ -3,8 +3,6 @@ import { money } from "../../../utils/formatters";
 
 const CollectionTab = ({
   cpUserPayments,
-  cpMonth,
-  setCpMonth,
   onInitPayments,
   onRecordPayment,
   onBulkFullPaid,
@@ -35,7 +33,6 @@ const CollectionTab = ({
   );
   const totalPending = cpUserPayments.reduce((s, p) => s + getPending(p), 0);
   const pendingUsers = cpUserPayments.filter((p) => getPending(p) > 0).length;
-  const payingUsers = cpUserPayments.filter((p) => Number(p.amount_paid || 0) > 0).length;
   const partialUsers = cpUserPayments.filter((p) => Number(p.amount_paid || 0) > 0 && getPending(p) > 0).length;
   const collectionRate = Math.round((totalCollection / (totalDue || 1)) * 100);
 

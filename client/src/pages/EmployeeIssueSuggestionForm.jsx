@@ -73,7 +73,7 @@ const EmployeeIssueSuggestionForm = () => {
   }, []);
 
   const handleChange = (e) => {
-    const { name, value, type, checked } = e.target;
+    const { name, value, checked } = e.target;
     if (name.startsWith('category_')) {
       const key = name.replace('category_', '');
       setFormData((prev) => ({ ...prev, categories: { ...prev.categories, [key]: checked } }));

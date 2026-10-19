@@ -63,7 +63,7 @@ const UserProductsModal = ({
       <form onSubmit={handleSubmit} className="d-flex flex-column" style={{ maxHeight: "80vh" }}>
         <section className="alert alert-info py-2 small mb-2">
           Total Product Charge: <strong>{money(lineTotal)}</strong> — this amount
-          will be deducted from the partner's monthly commission.
+          will be deducted from the partner&apos;s monthly commission.
         </section>
         {!hasCatalog ? (
           <section className="alert alert-warning py-2 small mb-0">

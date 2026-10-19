@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import moment from 'moment';
 import { getLeaveSummaryReport } from '../services/reportService';
@@ -31,7 +31,7 @@ const LeaveReport = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const fetchData = async (overrideFilters = null) => {
+  const fetchData = useCallback(async (overrideFilters = null) => {
     setLoading(true);
     setError('');
     try {
@@ -42,11 +42,11 @@ const LeaveReport = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [filters]);
 
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [fetchData]);
 
   const handleFilterChange = (event) => {
     setFilters((prev) => ({ ...prev, [event.target.name]: event.target.value }));

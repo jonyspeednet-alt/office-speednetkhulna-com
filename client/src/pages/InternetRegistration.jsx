@@ -90,7 +90,7 @@ const InternetRegistration = () => {
     mutationFn: createInternetRegistration,
     onSuccess: () => {
       setMessage({ type: 'success', text: 'Registration submitted successfully.' });
-      setForm((prev) => ({
+      setForm(() => ({
         ...defaultForm,
         user_id_ip: selectedFreeIdPoolId ? (selectedUserIdIp || '') : ''
       }));
@@ -110,7 +110,10 @@ const InternetRegistration = () => {
     staleTime: 5 * 60 * 1000
   });
 
-  const packages = Array.isArray(packagesQuery.data) ? packagesQuery.data : [];
+  const packages = useMemo(
+    () => Array.isArray(packagesQuery.data) ? packagesQuery.data : [],
+    [packagesQuery.data]
+  );
   const packageById = useMemo(() => {
     const map = new Map();
     packages.forEach((item) => {

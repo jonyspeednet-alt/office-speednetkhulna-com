@@ -30,7 +30,7 @@ const RequestBw = () => {
   useEffect(() => {
     const q = searchParams.get('reseller_id') || '';
     if (q && q !== selectedId) setSelectedId(q);
-  }, [searchParams]);
+  }, [searchParams, selectedId]);
 
   const selected = useMemo(
     () => resellers.find((r) => String(r.id) === String(selectedId)),

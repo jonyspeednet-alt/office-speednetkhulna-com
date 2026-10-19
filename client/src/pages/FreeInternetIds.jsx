@@ -177,7 +177,7 @@ const FreeInternetIds = () => {
       <div className="free-ids-header">
         <div>
           <h2>Internet Free ID List</h2>
-          <p>Select a branch from the dropdown to view only that branch's available IDs.</p>
+          <p>Select a branch from the dropdown to view only that branch&apos;s available IDs.</p>
         </div>
         <div className="free-ids-header-actions">
           <select

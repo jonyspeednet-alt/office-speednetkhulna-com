@@ -305,7 +305,7 @@ const AddReseller = () => {
     const onboardingType = mapToOnboarding(norm);
     const qs = onboardingType ? `?partner_type=${onboardingType}` : raw ? `?partner_type=${raw}` : "";
     navigate(`/partner-onboarding-form${qs}`, { replace: true });
-  }, []);
+  }, [searchParams, navigate]);
   const [form, setForm] = useState(() => ({
     ...init,
     partner_type: requestedPartnerType || init.partner_type,
@@ -1696,7 +1696,7 @@ const AddReseller = () => {
             </div>
             {savedPartnerName && (
               <div style={{ color: "#047857", fontSize: "0.82rem", marginTop: 2 }}>
-                "{savedPartnerName}" has been added as {activeType.label}
+                &quot;{savedPartnerName}&quot; has been added as {activeType.label}
               </div>
             )}
           </div>

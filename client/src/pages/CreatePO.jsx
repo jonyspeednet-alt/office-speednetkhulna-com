@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { toast } from 'react-hot-toast';
-import { Link, useNavigate } from 'react-router-dom';
 import BrandLogo from '../components/BrandLogo';
 import { getAssetMasters } from '../services/assetService';
 import { createPurchaseOrder } from '../services/procurementService';
@@ -15,7 +14,6 @@ const DEFAULT_LINE_ITEM = {
 };
 
 const CreatePO = () => {
-  const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [vendors, setVendors] = useState([]);
   const [vendorSearch, setVendorSearch] = useState('');

@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { Bar, Doughnut } from 'react-chartjs-2';
-import { bw, money } from '../../../utils/formatters';
+import { bw } from '../../../utils/formatters';
 
 const BandwidthTab = ({ reseller, can, rateChangeLogs, onRateChangeClick }) => {
     const activePackages = useMemo(() => {

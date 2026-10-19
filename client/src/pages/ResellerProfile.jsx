@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from "react";
-import { useParams, useSearchParams, Link } from "react-router-dom";
+import React, { useCallback, useState, useEffect } from "react";
+import { useParams, useSearchParams } from "react-router-dom";
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -63,7 +63,7 @@ const ResellerProfile = () => {
   const profileId = id || searchParams.get("id");
 
   const [activeTab, setActiveTab] = useState(searchParams.get('tab') || 'profile');
-  const switchTab = (tab) => { setActiveTab(tab); setSearchParams({ tab }, { replace: true }); };
+  const switchTab = useCallback((tab) => { setActiveTab(tab); setSearchParams({ tab }, { replace: true }); }, [setSearchParams]);
 
   // Use custom hooks
   const {
@@ -133,8 +133,6 @@ const ResellerProfile = () => {
     cpLoading,
     cpUserSearch,
     setCpUserSearch,
-    loadChannelData,
-    loadUserPayments,
     showAddUser,
     setShowAddUser,
     showEditUser,
@@ -214,7 +212,7 @@ const ResellerProfile = () => {
       // Non-channel partner landed on a CP-only tab (e.g. from a copied URL) — redirect to profile
       switchTab("profile");
     }
-  }, [data, activeTab]);
+  }, [data, activeTab, switchTab]);
 
   if (loadError) {
     return (
@@ -236,7 +234,6 @@ const ResellerProfile = () => {
   const reseller = data?.reseller || {};
   const partners = data?.partners || [];
   const stats = data?.stats || {};
-  const requests = data?.recent_requests || [];
   const statementItems = data?.statement_items || [];
   const billHistory = data?.bill_history || [];
 

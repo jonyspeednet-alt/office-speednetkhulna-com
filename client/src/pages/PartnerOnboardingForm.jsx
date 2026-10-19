@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useCallback, useState, useMemo, useRef, useEffect } from 'react';
 import moment from 'moment';
 import { useSearchParams, Link } from 'react-router-dom';
 import BrandLogo from '../components/BrandLogo';
@@ -304,7 +304,7 @@ const PartnerOnboardingForm = () => {
 
   const saveMsgTimerRef = useRef(null);
   const submittingRef = useRef(false);
-  const showTempMsg = (msg, isError = false) => {
+  const showTempMsg = useCallback((msg, isError = false) => {
     if (saveMsgTimerRef.current) clearTimeout(saveMsgTimerRef.current);
     setSaveMsg(msg);
     if (isError) {
@@ -314,7 +314,7 @@ const PartnerOnboardingForm = () => {
     }
     else if (msg) notify.success(msg);
     saveMsgTimerRef.current = setTimeout(() => setSaveMsg(''), 4000);
-  };
+  }, []);
   useEffect(() => () => { if (saveMsgTimerRef.current) clearTimeout(saveMsgTimerRef.current); }, []);
 
   const handleSave = async (targetStatus = 'draft') => {
@@ -400,7 +400,7 @@ const PartnerOnboardingForm = () => {
     }
   };
 
-  const handleLoadOne = async (id) => {
+  const handleLoadOne = useCallback(async (id) => {
     try {
       const row = await getPartnerOnboarding(id);
       const fd = row.form_data || {};
@@ -419,7 +419,7 @@ const PartnerOnboardingForm = () => {
     } catch (err) {
       showTempMsg('Load failed', true);
     }
-  };
+  }, [showTempMsg, user]);
 
   const handleDeleteOne = async (id) => {
     if (!(await confirmAction({ title: 'Delete this onboarding?', danger: true }))) return;
@@ -498,7 +498,7 @@ const PartnerOnboardingForm = () => {
         }));
       }
     }
-  }, [searchParamsQ, partners]);
+  }, [editingId, handleLoadOne, searchParamsQ, partners]);
 
   const isMac = formData.partnerType === 'mac';
   const isDist = formData.partnerType === 'distribution';

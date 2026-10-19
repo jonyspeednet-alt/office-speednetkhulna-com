@@ -41,6 +41,14 @@ const SUPPORT_OFFICES = BRANCHES.map((b) => ({
   ...b,
   displayName: b.code === 'CO' ? 'Head Office (Corporate Office)' : b.name,
 }));
+const REMOVED_PROBLEM_CATEGORY_IDS = new Set([909, 912, 918]);
+const hasQcSupport = (ticket) => Boolean(ticket?.is_qc_support || Number(ticket?.category_id) === 912);
+const hasOnCallSupport = (ticket) => Boolean(ticket?.is_on_call || ticket?.resolution_type === 'on_call' || Number(ticket?.category_id) === 918);
+const getProblemCategoryLabel = (ticket) => (
+  [912, 918].includes(Number(ticket?.category_id))
+    ? ticket?.subject || '—'
+    : ticket?.category_name || ticket?.subject || '—'
+);
 
 const SupportHistory = () => {
   const { filter = 'all' } = useParams();
@@ -51,12 +59,28 @@ const SupportHistory = () => {
   const assignedSupportOffice = getLoggedInSupportOffice();
   const isHeadOfficeUser = assignedSupportOffice === 'Corporate Office';
   const isBranchOfficeUser = Boolean(assignedSupportOffice && !isHeadOfficeUser);
+  const historyUser = (() => { try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; } })();
+  const historyPerms = historyUser.permissions || {};
+  const canVerifyTickets = Boolean(
+    historyUser.is_super_admin ||
+    historyUser.all_access ||
+    historyPerms.all_access ||
+    historyPerms['system.all_access'] ||
+    historyPerms['support.ticket.assign'] ||
+    historyUser['support.ticket.assign'] ||
+    historyPerms.p_support_assign ||
+    historyUser.p_support_assign ||
+    historyPerms['support.ticket.update'] ||
+    historyUser['support.ticket.update']
+  );
   const cfg = FILTERS[filter] || FILTERS.all;
   const [page, setPage] = useState(() => returnState.page || 1);
   const [q, setQ] = useState(() => returnState.q || '');
   const [debouncedQ, setDebouncedQ] = useState(() => String(returnState.q || '').trim());
   const [filtersOpen, setFiltersOpen] = useState(() => returnState.filtersOpen ?? false);
-  const [selectedCategory, setSelectedCategory] = useState(() => returnState.selectedCategory || '');
+  const [selectedCategory, setSelectedCategory] = useState(() =>
+    REMOVED_PROBLEM_CATEGORY_IDS.has(Number(returnState.selectedCategory)) ? '' : (returnState.selectedCategory || '')
+  );
   const [selectedZone, setSelectedZone] = useState(() => isBranchOfficeUser ? assignedSupportOffice : (returnState.selectedZone || ''));
   const [selectedAssignee, setSelectedAssignee] = useState(() => returnState.selectedAssignee || '');
   const [selectedCreator, setSelectedCreator] = useState(() => returnState.selectedCreator || '');
@@ -80,7 +104,10 @@ const SupportHistory = () => {
     queryFn: getSupportDashboard,
   });
 
-  const categories = dashboardData?.categories || [];
+  const categories = (dashboardData?.categories || []).filter((category) =>
+    !REMOVED_PROBLEM_CATEGORY_IDS.has(Number(category.id)) &&
+    !['others', 'qc_support', 'on_call_support'].includes(String(category.name || '').trim().toLowerCase().replace(/\s+/g, '_'))
+  );
   const technicians = dashboardData?.technicians || [];
 
   const activeFilterCount = [selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, complaintNo, fromDate, toDate, solvedFrom, solvedTo].filter((v) => String(v || '').trim() !== '').length;
@@ -153,8 +180,13 @@ const SupportHistory = () => {
     return () => cancelAnimationFrame(frame);
   }, [location.key, returnState.scrollY, isLoading, data]);
 
-  const openTicket = (ticketId) => {
-    navigate(`/support?ticket=${ticketId}&return=${encodeURIComponent(`/support/history/${filter}`)}`, {
+  const openTicket = (ticketId, { verification = false } = {}) => {
+    const params = new URLSearchParams({
+      ticket: String(ticketId),
+      return: `/support/history/${filter}`,
+    });
+    if (verification) params.set('verify', '1');
+    navigate(`/support?${params.toString()}`, {
       state: {
         supportHistoryReturnState: {
           scrollY: window.scrollY,
@@ -244,7 +276,7 @@ const SupportHistory = () => {
         <div className="history-filter-grid">
           <div className="history-filter-group">
             <label className="history-filter-label" htmlFor="hist-category">
-              <i className="fas fa-layer-group text-primary me-1" /> Support Category
+              <i className="fas fa-layer-group text-primary me-1" /> Problem Category
             </label>
             <select id="hist-category" className="history-filter-control" value={selectedCategory} onChange={(e) => { setSelectedCategory(e.target.value); setPage(1); }}>
               <option value="">All Categories</option>
@@ -373,7 +405,12 @@ const SupportHistory = () => {
                 <div className="history-card-head">
                   <span className="history-ticket">{t.ticket_no || `#${t.id}`}</span>
                   {t.complaint_no && <span className="history-complaint">Complaint: {t.complaint_no}</span>}
-                  {(t.is_on_call || t.resolution_type === 'on_call' || t.category_id === 918) && (
+                  {hasQcSupport(t) && (
+                    <span className="support-flag-badge qc" title="QC Support">
+                      <i className="fas fa-clipboard-check me-1" aria-hidden="true" />QC Support
+                    </span>
+                  )}
+                  {hasOnCallSupport(t) && (
                     <span className="badge bg-info text-dark" style={{ fontSize: '10.5px', padding: '2px 6px', fontWeight: 600 }} title="On-Call Support (Phone call / NOC)">
                       <i className="fas fa-headset me-1" />On-Call Support
                     </span>
@@ -390,7 +427,7 @@ const SupportHistory = () => {
                   </div>
                   <div>
                     <small>Problem</small>
-                    <strong>{t.category_name || t.subject || '—'}</strong>
+                    <strong>{getProblemCategoryLabel(t)}</strong>
                     <span className="history-muted"><i className="fas fa-building" /> {t.office_name || t.zone || 'Corporate Office'}</span>
                   </div>
                   <div>
@@ -412,6 +449,22 @@ const SupportHistory = () => {
                   <div className="history-note">
                     <small>{t.resolution_note ? 'Resolution' : 'Remarks'}</small>
                     <p>{t.resolution_note || t.description}</p>
+                  </div>
+                )}
+                {filter === 'solved' && canVerifyTickets && ['closed', 'resolved'].includes(t.status) && (
+                  <div className="history-card-actions">
+                    <button
+                      type="button"
+                      className="history-verify-button"
+                      aria-label={`Verification call for ticket ${t.ticket_no || t.id}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openTicket(t.id, { verification: true });
+                      }}
+                    >
+                      <i className="fas fa-phone-volume" aria-hidden="true" />
+                      Verification Call
+                    </button>
                   </div>
                 )}
               </article>

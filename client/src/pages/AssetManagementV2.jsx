@@ -1,89 +1,11 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState } from 'react';
 import { useAssetOverview } from '@/hooks/useAssetData';
 import { DashboardTab, AssetsTab, DesksTab, StockTab, HistoryTab } from './asset-management/v2/tabs';
-import { AssetFormModal, DeskFormModal, StockItemModal, DeskDetailDrawer } from './asset-management/v2/modals';
 import '@styles/AssetManagementV2.css';
 
 const AssetManagementV2 = () => {
   const [activeTab, setActiveTab] = useState('dashboard');
-  const [toast, setToast] = useState(null);
-  const toastTimerRef = useRef(null);
-
-  const { masters, summary, loading: overviewLoading, error: overviewError, refetch: refetchOverview } = useAssetOverview();
-
-  const showToast = (type, message) => {
-    setToast({ type, message });
-    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setToast(null), 3500);
-  };
-
-  useEffect(() => () => {
-    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-  }, []);
-
-  const handleAssetSubmit = async (formData) => {
-    try {
-      const url = `/api/assets${formData.id ? `/${formData.id}` : ''}`;
-      const method = formData.id ? 'PUT' : 'POST';
-      await fetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
-      });
-      showToast('success', formData.id ? 'Asset updated' : 'Asset created');
-      refetchOverview();
-    } catch (e) {
-      showToast('error', 'Failed to save asset');
-    }
-  };
-
-  const handleDeskSubmit = async (formData) => {
-    try {
-      const url = `/api/assets/desks${formData.id ? `/${formData.id}` : ''}`;
-      const method = formData.id ? 'PUT' : 'POST';
-      await fetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
-      });
-      showToast('success', formData.id ? 'Desk updated' : 'Desk created');
-      refetchOverview();
-    } catch (e) {
-      showToast('error', 'Failed to save desk');
-    }
-  };
-
-  const handleStockSubmit = async (formData) => {
-    try {
-      const url = `/api/assets/stock-items${formData.id ? `/${formData.id}` : ''}`;
-      const method = formData.id ? 'PUT' : 'POST';
-      await fetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
-      });
-      showToast('success', formData.id ? 'Stock item updated' : 'Stock item created');
-      refetchOverview();
-    } catch (e) {
-      showToast('error', 'Failed to save stock item');
-    }
-  };
-
-  const handleDeskSave = async (formData) => {
-    try {
-      const url = `/api/assets/desks${formData.id ? `/${formData.id}` : ''}`;
-      const method = formData.id ? 'PUT' : 'POST';
-      await fetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
-      });
-      showToast('success', formData.id ? 'Desk updated' : 'Desk created');
-      refetchOverview();
-    } catch (e) {
-      showToast('error', 'Failed to save desk');
-    }
-  };
+  const { masters, summary, loading: overviewLoading, error: overviewError } = useAssetOverview();
 
   const tabs = [
     { key: 'dashboard', label: 'Dashboard', icon: 'fa-chart-pie' },
@@ -154,29 +76,21 @@ const AssetManagementV2 = () => {
       </div>
 
       {activeTab === 'dashboard' && (
-        <DashboardTab activeTab={activeTab} setActiveTab={setActiveTab} />
+        <DashboardTab setActiveTab={setActiveTab} />
       )}
       {activeTab === 'assets' && (
         <AssetsTab masters={masters} />
       )}
       {activeTab === 'desks' && (
-        <DesksTab masters={masters} />
+        <DesksTab />
       )}
       {activeTab === 'stock' && (
-        <StockTab masters={masters} />
+        <StockTab />
       )}
       {activeTab === 'history' && (
         <HistoryTab />
       )}
 
-      {toast && (
-        <div className="toast-container">
-          <div className={`toast ${toast.type}`}>
-            <i className={`fa-solid ${toast.type === 'error' ? 'fa-circle-exclamation' : 'fa-circle-check'}`} />
-            <span>{toast.message}</span>
-          </div>
-        </div>
-      )}
     </div>
   );
 };

@@ -139,7 +139,6 @@ const AppointmentGenerator = () => {
 
   const grossAmount = Number(formData.gross || 0);
   const basicSalary = Math.round(grossAmount * (2 / 3));
-  const overtimePay = Math.round(grossAmount - basicSalary);
 
   const handleChange = (e) => {
     const { name, value } = e.target;

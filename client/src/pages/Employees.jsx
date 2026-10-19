@@ -574,7 +574,7 @@ const Employees = () => {
     // wait a tick for table render
     const raf = requestAnimationFrame(() => setTimeout(doRestore, 60));
     return () => cancelAnimationFrame(raf);
-  }, [loading, employees.length]);
+  }, [loading, employees.length, highlightId, location.pathname, navigate]);
 
   // Return focus to the Add button when the modal closes (a11y); guarded no-op on first mount.
   useEffect(() => {
@@ -820,7 +820,7 @@ const Employees = () => {
                 <th scope="col">{t('employees.contact')}</th>
                 <th scope="col">{t('employees.department')}</th>
                 <th scope="col">{t('employees.role')}</th>
-                <th scope="col">{t('employees.workLocation')}</th>
+                <th scope="col">{t('employees.officeLabel')}</th>
                 <th scope="col">{t('employees.bloodGroup')}</th>
                 <th scope="col">{t('employees.status')}</th>
                 <th scope="col">{t('employees.actions')}</th>
@@ -920,7 +920,7 @@ const Employees = () => {
                     <td data-label={t('employees.role')}>
                       <span className="emp-info-pill">{user.role || t('employees.staff')}</span>
                     </td>
-                    <td data-label={t('employees.workLocation')}>
+                    <td data-label={t('employees.officeLabel')}>
                       <span className="emp-info-pill"><i className="fas fa-location-dot me-1"></i>{normalizeOfficeName(user.work_location) || t('employees.na')}</span>
                     </td>
                     <td data-label={t('employees.bloodGroup')}>
