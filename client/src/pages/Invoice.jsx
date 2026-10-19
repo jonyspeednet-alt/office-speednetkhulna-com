@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import html2canvas from 'html2canvas';
-import { getInvoice, getInvoiceByBillId, getResellers, sendInvoiceEmail, sendInvoiceEmailByBillId, getResellerRateChangeLogs, finalizeInvoice } from '../services/resellerService';
+import { getInvoice, getInvoiceByBillId, getResellers, sendInvoiceEmail, sendInvoiceEmailByBillId, finalizeInvoice } from '../services/resellerService';
 import { getCommissionSummary, getUserPayments } from '../services/channelPartnerService';
 import BrandLogo from '../components/BrandLogo';
 import CPCommissionTable from '../components/ResellerProfile/ChannelPartner/CPCommissionTable';
@@ -85,7 +85,6 @@ const Invoice = () => {
   const [loadError, setLoadError] = useState('');
   const [downloading, setDownloading] = useState(false);
   const [sendingEmail, setSendingEmail] = useState(false);
-  const [rateChangeLogs, setRateChangeLogs] = useState([]);
   const [fromDay, setFromDay] = useState('');
   const [toDay, setToDay] = useState('');
   const [finalizing, setFinalizing] = useState(false);
@@ -228,21 +227,14 @@ const Invoice = () => {
     setRulesRefetching(true);
     try {
       await loadInvoice();
-      const rid = resellerId || data?.reseller?.id;
-      if (rid) {
-        try {
-          setRateChangeLogs(await getResellerRateChangeLogs(rid));
-        } catch (_) { /* rate-log refresh is best-effort */ }
-      }
     } finally {
       setRulesRefetching(false);
     }
-  }, [loadInvoice, resellerId, data?.reseller?.id]);
+  }, [loadInvoice]);
 
   useEffect(() => {
     const rid = resellerId || data?.reseller?.id;
     if (!rid) return;
-    getResellerRateChangeLogs(rid).then(setRateChangeLogs).catch(() => { });
   }, [resellerId, data?.reseller?.id]);
 
   const downloadPNG = async () => {
@@ -404,7 +396,7 @@ const Invoice = () => {
     );
   }
 
-  const { reseller, bill, items = [], total_paid = 0, total_discount = 0, total_product_charges = 0, payments = [], discounts = [], retroactive_corrections = [] } = data;
+  const { reseller, bill, items = [], total_paid = 0, total_discount = 0, total_product_charges = 0, discounts = [], retroactive_corrections = [] } = data;
 
   const dynamicTotal = Array.isArray(items) ? items.reduce((sum, row) => sum + Number(row?.total || 0), 0) : 0;
   const totalAmount = parseFloat(bill?.final_amount ?? (dynamicTotal > 0 ? dynamicTotal : (reseller?.projected_bill ?? 0)));
@@ -1107,7 +1099,7 @@ const Invoice = () => {
             </div>
             <div className="inv-retro-footer">
               <i className="fas fa-info-circle me-1 text-primary" />
-              Bill amounts above have been recalculated to reflect back-dated changes. Each correction entry shows the net impact on this month's bill.
+              Bill amounts above have been recalculated to reflect back-dated changes.               Each correction entry shows the net impact on this month&apos;s bill.
             </div>
           </div>
         )}

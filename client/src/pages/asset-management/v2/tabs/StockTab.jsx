@@ -2,14 +2,14 @@ import React, { useState, useMemo } from 'react';
 import { useStock } from '../../../../hooks/useAssetData';
 import StockItemModal from '../modals/StockItemModal';
 
-const StockTab = ({ masters }) => {
+const StockTab = () => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [officeFilter, setOfficeFilter] = useState('all');
   const [showModal, setShowModal] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
 
-  const { items, movements, categories, offices, desks, vendors, loading, refetch, createItem, updateItem } = useStock();
+  const { items, movements, categories, offices, desks, vendors, loading, createItem, updateItem } = useStock();
 
   const filteredItems = useMemo(() => {
     return items.filter(item => {

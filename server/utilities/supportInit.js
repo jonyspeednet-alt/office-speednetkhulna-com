@@ -114,6 +114,7 @@ const initSupportTables = async () => {
       `ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS subzone VARCHAR(100)`,
       `ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS box_area VARCHAR(100)`,
       `ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS additional_technician_ids JSONB NOT NULL DEFAULT '[]'::jsonb`,
+      `ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS is_qc_support BOOLEAN NOT NULL DEFAULT FALSE`,
       `ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS is_on_call BOOLEAN NOT NULL DEFAULT FALSE`,
       `ALTER TABLE support_tickets ADD COLUMN IF NOT EXISTS resolution_type VARCHAR(30) NULL`,
       `CREATE INDEX IF NOT EXISTS idx_support_tickets_status_created ON support_tickets (status, created_at DESC)`,
@@ -147,6 +148,23 @@ const initSupportTables = async () => {
         is_verified BOOLEAN DEFAULT true,
         created_at TIMESTAMPTZ DEFAULT NOW()
       )`,
+      `CREATE TABLE IF NOT EXISTS support_verification_revisions (
+        id BIGSERIAL PRIMARY KEY,
+        ticket_id BIGINT NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
+        q1_technical BOOLEAN,
+        q2_media BOOLEAN,
+        q3_customercare BOOLEAN,
+        q4_payment BOOLEAN,
+        q5_service_satisfaction BOOLEAN,
+        q6_time_satisfaction BOOLEAN,
+        q7_technician_behavior BOOLEAN,
+        feedback_remarks TEXT,
+        verified_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        verified_at TIMESTAMPTZ,
+        revised_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        archived_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_support_verification_revisions_ticket ON support_verification_revisions (ticket_id, archived_at DESC)`,
       `ALTER TABLE support_verifications ALTER COLUMN ticket_id TYPE BIGINT USING ticket_id::bigint` ,
       `CREATE TABLE IF NOT EXISTS sms_templates (
         id SERIAL PRIMARY KEY,

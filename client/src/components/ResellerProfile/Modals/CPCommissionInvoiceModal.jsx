@@ -100,7 +100,7 @@ const CPCommissionInvoiceModal = ({ reseller, summary, onClose }) => {
                 <BrandLogo className="inv-logo" alt="Speed Net Khulna" />
               </div>
               <p className="text-muted small mb-0 mt-1">
-                Khulna's Leading Internet Service Provider
+                Khulna&apos;s Leading Internet Service Provider
               </p>
             </div>
             <div className="text-end">

@@ -4,8 +4,6 @@ import ModalWrap from "../ModalWrap";
 
 const ProductsTab = ({
   cpUsers,
-  cpMonth,
-  setCpMonth,
   cpProductSummary,
   cpProductCatalog,
   onEditUserProducts,
@@ -27,19 +25,6 @@ const ProductsTab = ({
   const handleFileChange = (e) => {
     const file = e.target.files?.[0];
     if (file) setSelectedFile(file);
-  };
-
-  const handleImportClick = () => {
-    if (selectedFile) {
-      onImportCatalog(selectedFile);
-      // Reset after trigger
-      setTimeout(() => {
-        setSelectedFile(null);
-        if (fileInputRef.current) fileInputRef.current.value = '';
-      }, 500);
-    } else {
-      fileInputRef.current?.click();
-    }
   };
 
   useEffect(() => {
@@ -230,7 +215,7 @@ const ProductsTab = ({
                 Catalog import successful! {lastImportResult.created} new, {lastImportResult.updated} updated
                 {lastImportResult.skipped > 0 && `, ${lastImportResult.skipped} skipped`}
                 {lastImportResult.created > 0 && (
-                  <span className="ms-3">— now click the "<strong>Product</strong>" button on a user to assign</span>
+                  <span className="ms-3">— now click the &quot;<strong>Product</strong>&quot; button on a user to assign</span>
                 )}
               </>
             )}

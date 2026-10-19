@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 
-const DeskDetailDrawer = ({ desk, offices, users, onClose, onEdit, onSave }) => {
+const DeskDetailDrawer = ({ desk, offices, users, onClose, onSave }) => {
   const [form, setForm] = useState({
     office_id: desk.office_id,
     desk_label: desk.desk_label || '',

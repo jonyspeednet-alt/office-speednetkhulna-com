@@ -103,8 +103,6 @@ const EditEmployee = () => {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [serverUser, isOwnProfile, isPowerUser]);
     // Self password via PUT is rejected by the server — always use change-password for own account.
-    const showPasswordField = !isOwnProfile;
-
     // Back-এ গেলে employees list আগের জায়গাতেই থাকবে (scroll + filter preserve)
     // Unsaved changes trigger a confirm first (dirty-guard).
     const isDirty = (() => {

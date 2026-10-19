@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import html2canvas from 'html2canvas';
 import { getMonthlySummary, updateMonthlySummaryPayDate } from '../services/resellerService';
@@ -41,7 +41,7 @@ const MonthlySummary = () => {
   const snapshotRef = useRef(null);
   const tableWrapRef = useRef(null);
 
-  const load = async (targetMonth = month) => {
+  const load = useCallback(async (targetMonth = month) => {
     try {
       setLoading(true);
       setError('');
@@ -83,11 +83,11 @@ const MonthlySummary = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [activePartnerType, month]);
 
   useEffect(() => {
     load(month);
-  }, [month, activePartnerType]);
+  }, [load, month]);
 
   useEffect(() => {
     const beforePrint = () => {

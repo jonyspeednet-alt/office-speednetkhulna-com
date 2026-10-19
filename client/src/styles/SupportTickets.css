@@ -1702,6 +1702,22 @@ button.ticket-premium-iconBtn {
 .reassign-team-total { flex: 0 0 auto; padding: 4px 8px; border-radius: 20px; background: #f1f5f9; color: #475569; font-size: 10px; font-weight: 700; }
 .reassign-field-label { display: block; margin: 0 0 4px; color: #475569; font-size: 11px; font-weight: 700; }
 .reassign-label-spaced { margin-top: 10px; }
+.support-flags-fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.support-flags-fieldset legend { float: none; width: auto; }
+.support-flag-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.support-flag-option { display: inline-flex; min-height: 38px; align-items: center; gap: 8px; margin: 0; padding: 7px 12px; border: 1px solid #d8e1ec; border-radius: 8px; background: #fff; color: #334155; cursor: pointer; font-size: 12px; font-weight: 600; transition: border-color .15s ease, background-color .15s ease, color .15s ease; }
+.support-flag-option:hover { border-color: #93c5fd; background: #f8fbff; }
+.support-flag-option.qc.active { border-color: #fbbf24; background: #fffbeb; color: #92400e; }
+.support-flag-option.on-call.active { border-color: #22d3ee; background: #ecfeff; color: #0e7490; }
+.support-flag-option input { width: 15px; height: 15px; margin: 0; accent-color: #2563eb; }
+.support-flag-option:focus-within { outline: 3px solid rgba(59,130,246,.2); outline-offset: 1px; }
+.support-flag-options.compact { gap: 5px; }
+.support-flag-options.compact .support-flag-option { min-height: 30px; gap: 6px; padding: 4px 7px; font-size: 10.5px; }
+.support-flag-options.compact .support-flag-option input { width: 13px; height: 13px; }
+.support-flag-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.support-flag-badge { display: inline-flex; align-items: center; padding: 2px 6px; border: 1px solid transparent; border-radius: 5px; font-size: 10.5px; line-height: 1.35; font-weight: 700; white-space: nowrap; }
+.support-flag-badge.qc { border-color: #fde68a; background: #fffbeb; color: #92400e; }
+.support-flag-badge.on-call { border-color: #a5f3fc; background: #cffafe; color: #155e75; }
 .reassign-search-wrap { position: relative; }
 .reassign-search-wrap > i { position: absolute; z-index: 1; top: 50%; left: 12px; transform: translateY(-50%); color: #94a3b8; font-size: 12px; }
 .reassign-search-wrap input { height: 36px; padding-left: 32px; border-color: #d8e1ec; border-radius: 8px; font-size: 12.5px; }
@@ -1916,4 +1932,3 @@ button.topact-history-link:hover {
 .live-skeleton span:nth-child(3) { width: 64%; }
 @keyframes live-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .live-skeleton span { animation: none; } }
-

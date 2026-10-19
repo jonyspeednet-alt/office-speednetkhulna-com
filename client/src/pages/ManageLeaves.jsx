@@ -113,7 +113,7 @@ const ManageLeaves = () => {
   // Inline progress after Connect: worker boots a browser first, QR follows.
   const waConnecting = waLeaveMut.isPending
     || (Date.now() - waConnectAt.current < 90000 && !waLeave.connected && !waLeave.hasQr);
-  const requests = data?.items || [];
+  const requests = useMemo(() => data?.items || [], [data?.items]);
   const pagination = data?.pagination || { page: 1, total_pages: 1, total_items: requests.length };
 
   const statusMutation = useMutation({

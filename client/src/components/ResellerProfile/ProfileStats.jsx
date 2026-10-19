@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { money } from '../../utils/formatters';
 
 const formatMonthLabel = (ym) => {
@@ -78,10 +78,6 @@ const ProfileStats = ({ isChannel, can, stats, reseller, cpCommission, cpLoading
         : 'Partner Payable';
     const balanceColor = closingIsPositive ? 'text-success' : 'text-danger';
     const balanceIcon  = closingIsPositive ? 'fas fa-arrow-up text-success' : 'fas fa-arrow-down text-danger';
-    const balanceBadgeClass = closingIsPositive
-        ? 'bg-success bg-opacity-10 text-success border border-success border-opacity-25'
-        : 'bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25';
-
     const prevLabel = prevIsPositive ? '↑ Prev Receivable' : '↓ Prev Payable';
 
     return (

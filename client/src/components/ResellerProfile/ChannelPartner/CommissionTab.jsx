@@ -121,7 +121,6 @@ const CommissionBreakdown = ({ summary }) => {
 
 const CommissionTab = ({
   cpMonth,
-  setCpMonth,
   cpCommission,
   cpHistory,
   onGenerateCommission,
@@ -131,10 +130,6 @@ const CommissionTab = ({
   onUnfinalize,
   onDownloadReport,
 }) => {
-  const payableLogs = (cpHistory || []).filter(
-    (h) => h.status === "finalized" && Number(h.closing_balance || 0) > 0,
-  );
-  const latestPayable = payableLogs[0] || null;
   const showMonthSummary =
     cpCommission && String(cpCommission.month || "") === String(cpMonth || "");
 
@@ -189,7 +184,6 @@ const CommissionTab = ({
             ) : (
               cpHistory.map((h) => {
                 const bal = Number(h.closing_balance || 0);
-                const balIsPos = bal >= 0;
                 const prevBal = Number(h.previous_balance || 0);
                 return (
                   <tr key={h.id}>
@@ -345,7 +339,6 @@ const CommissionTab = ({
         ) : (
           cpHistory.map((h) => {
             const bal = Number(h.closing_balance || 0);
-            const balIsPos = bal >= 0;
             return (
               <div key={h.id} className="rp-mobile-card">
                 <div className="rp-mobile-card-head">

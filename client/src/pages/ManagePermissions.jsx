@@ -164,7 +164,7 @@ const ManagePermissions = () => {
   const roleModalInputRef = useRef(null);
   const roleModalBoxRef = useRef(null);
 
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     // No access → no API calls (avoids 2×403 + misleading loadFailed toast).
     if (!canAccessPage) {
       setLoading(false);
@@ -200,11 +200,11 @@ const ManagePermissions = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [canAccessPage]);
 
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [fetchData]);
 
   useEffect(() => {
     if (overrideGroupFilter !== null || columns.length === 0) return;
@@ -260,7 +260,7 @@ const ManagePermissions = () => {
   }, [roles, users]);
 
   const getColName = (k) => colNameMap.get(k) || titleize(k);
-  const getGroup = (pk) => groupMap.get(pk) || "other";
+  const getGroup = useCallback((pk) => groupMap.get(pk) || "other", [groupMap]);
 
   const extraKeys = useMemo(() => {
     const grouped = new Set(Object.values(permissionGroups).flat());
@@ -337,7 +337,7 @@ const ManagePermissions = () => {
       const gb = groupOrder.indexOf(getGroup(b.permission_column));
       return ga - gb;
     });
-  }, [columns, overrideGroupFilter, overrideColSearch, colNameMap]);
+  }, [columns, getGroup, overrideGroupFilter, overrideColSearch, colNameMap]);
 
   const overrideHeaderGroups = useMemo(() => {
     const out = [];
@@ -348,14 +348,14 @@ const ManagePermissions = () => {
       else out.push({ group: g, cols: [col] });
     });
     return out;
-  }, [overrideColumns]);
+  }, [getGroup, overrideColumns]);
 
   const overrideGroupOptions = useMemo(
     () => [
       "all",
       ...Array.from(new Set(columns.map((c) => getGroup(c.permission_column)))),
     ],
-    [columns],
+    [columns, getGroup],
   );
 
   const overrideCount = useMemo(

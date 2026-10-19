@@ -28,7 +28,7 @@ const Login = () => {
     const [loading, setLoading] = useState(false);
     // 429 lockout countdown — prevents hammering (which would extend the window)
     const [lockSeconds, setLockSeconds] = useState(0);
-    const [lockScope, setLockScope] = useState(""); // 'account' | 'ip' | ''
+    const [, setLockScope] = useState(""); // 'account' | 'ip' | ''
     const navigate = useNavigate();
     const queryClient = useQueryClient();
 
@@ -44,11 +44,12 @@ const Login = () => {
     }, []);
 
     // Countdown timer for 429 lockout
+    const isLockActive = lockSeconds > 0;
     useEffect(() => {
-        if (lockSeconds <= 0) return;
+        if (!isLockActive) return;
         const tId = setInterval(() => setLockSeconds((s) => (s > 0 ? s - 1 : 0)), 1000);
         return () => clearInterval(tId);
-    }, [lockSeconds > 0]);
+    }, [isLockActive]);
 
     const fmtLock = (s) => {
         const m = Math.floor(s / 60);

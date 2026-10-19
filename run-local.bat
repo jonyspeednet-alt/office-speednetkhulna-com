@@ -95,8 +95,8 @@ if not exist "server\node_modules\express" (
 netstat -ano | findstr ":5000 " | findstr "LISTENING" >nul 2>&1
 if not errorlevel 1 goto backend_already
 
-echo  [2/4] Starting API server (node index.js)...
-start "Backend" /min cmd /c "cd /d "%~dp0server" && node index.js"
+echo  [2/4] Starting API server (node --watch index.js)...
+start "Backend" /min cmd /c "cd /d "%~dp0server" && node --watch index.js"
 echo  Waiting for backend on port 5000...
 set /a _tries=0
 :wait_backend

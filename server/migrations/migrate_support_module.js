@@ -35,6 +35,24 @@ async function migrate() {
       created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
     );
 
+    CREATE TABLE IF NOT EXISTS support_verification_revisions (
+      id BIGSERIAL PRIMARY KEY,
+      ticket_id BIGINT NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
+      q1_technical BOOLEAN,
+      q2_media BOOLEAN,
+      q3_customercare BOOLEAN,
+      q4_payment BOOLEAN,
+      q5_service_satisfaction BOOLEAN,
+      q6_time_satisfaction BOOLEAN,
+      q7_technician_behavior BOOLEAN,
+      feedback_remarks TEXT,
+      verified_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      verified_at TIMESTAMPTZ,
+      revised_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      archived_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_support_verification_revisions_ticket ON support_verification_revisions (ticket_id, archived_at DESC);
+
     CREATE TABLE IF NOT EXISTS sms_templates (
       id SERIAL PRIMARY KEY,
       template_name VARCHAR(255) NOT NULL,

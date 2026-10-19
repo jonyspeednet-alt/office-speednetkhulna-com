@@ -2,7 +2,7 @@ import React from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { partnerTypeLabel } from '../../utils/formatters';
 
-const ProfileHeader = ({ reseller, can, isChannel, onPaymentClick, onDiscountClick, onProductChargeClick, onCommissionPayClick }) => {
+const ProfileHeader = ({ reseller, can, isChannel, onPaymentClick, onDiscountClick, onCommissionPayClick }) => {
     const navigate = useNavigate();
     const location = useLocation();
 

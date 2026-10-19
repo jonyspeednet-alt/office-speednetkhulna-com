@@ -1,10 +1,10 @@
-import React, { useEffect, useMemo, useState, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { 
   createSupportTicket, getSupportDashboard, getSupportTickets, searchSupportCustomers, 
   syncMikrotikCustomers, updateSupportTicket, deleteSupportTicket, getTicketComments, addTicketComment, getCustomerComments, saveVerificationCall, getSmsTemplates, 
-  createSmsTemplate, updateSmsTemplate, deleteSmsTemplate, sendSmsPortal, getSmsBalance, getTicketLiveStatus 
+  createSmsTemplate, updateSmsTemplate, deleteSmsTemplate, sendSmsPortal, getTicketLiveStatus
 } from '../services/supportService';
 import * as supportService from '../services/supportService';
 import { notify } from '../utils/notify';
@@ -40,8 +40,21 @@ const DEFAULT_CATEGORIES = [
   { id: 915, name: 'shifting_connection', name_bn: 'Shifting Connection', default_priority: 'low' },
   { id: 916, name: 'tv_issue', name_bn: 'TV issue', default_priority: 'medium' },
   { id: 917, name: 'slow_connection', name_bn: 'Slow Connection', default_priority: 'medium' },
-  { id: 918, name: 'on_call_support', name_bn: 'On Call Support', default_priority: 'medium' },
 ];
+
+const REMOVED_SUPPORT_CATEGORY_LABELS = {
+  909: 'Others',
+  912: 'QC Support',
+  918: 'On-Call Support',
+};
+const SPECIAL_SUPPORT_CATEGORY_IDS = new Set([912, 918]);
+const hasQcSupport = (ticket) => Boolean(ticket?.is_qc_support || Number(ticket?.category_id) === 912);
+const hasOnCallSupport = (ticket) => Boolean(ticket?.is_on_call || ticket?.resolution_type === 'on_call' || Number(ticket?.category_id) === 918);
+const getProblemCategoryLabel = (ticket) => (
+  SPECIAL_SUPPORT_CATEGORY_IDS.has(Number(ticket?.category_id))
+    ? ticket?.subject || '—'
+    : ticket?.category_name || ticket?.subject || '—'
+);
 
 const STATUS = { 
   new: 'Pending', 
@@ -57,7 +70,27 @@ const STATUS = {
 };
 
 const TERMINAL_STATUSES = ['closed','resolved','cancelled'];
+const ALL_QUEUE_STATUSES = ['new', 'assigned', 'in_progress', 'waiting_customer', 'waiting_vendor', 'resolved', 'verification_pending', 'closed', 'reopened'];
 const isTerminalStatus = (s) => TERMINAL_STATUSES.includes(s);
+const VERIFICATION_QUESTIONS = [
+  { key: 'q1_technical', text: '১. আপনি কি যথাযথ কারিগরি সহায়তা পেয়েছেন?' },
+  { key: 'q2_media', text: '২. FTP সার্ভার, YouTube, Facebook ও Live TV স্ট্রিমিং কি ঠিকভাবে ব্যবহার করতে পেরেছেন?' },
+  { key: 'q3_customercare', text: '৩. কাস্টমার কেয়ার নম্বর ও পেমেন্ট পদ্ধতি কি বুঝতে পেরেছেন?' },
+  { key: 'q4_payment', text: '৪. সেবার বিল কি পরিশোধ করেছেন?' },
+  { key: 'q5_service_satisfaction', text: '৫. আমাদের সেবায় কি আপনি সন্তুষ্ট?' },
+  { key: 'q6_time_satisfaction', text: '৬. সেবা পেতে যে সময় লেগেছে, তাতে কি আপনি সন্তুষ্ট?' },
+  { key: 'q7_technician_behavior', text: '৭. সার্ভিস ম্যান/টেকনিশিয়ানের আচরণে কি আপনি সন্তুষ্ট?' },
+];
+const createEmptyVerificationForm = () => ({
+  q1_technical: null,
+  q2_media: null,
+  q3_customercare: null,
+  q4_payment: null,
+  q5_service_satisfaction: null,
+  q6_time_satisfaction: null,
+  q7_technician_behavior: null,
+  feedback_remarks: '',
+});
 
 const TechnicianAvatar = ({ technician }) => {
   const [imageFailed, setImageFailed] = useState(false);
@@ -118,7 +151,6 @@ const timeAgoUx = (v) => {
   if (day < 30) return `${day}d ago`;
   return fmt(v);
 };
-const fmtDateOnly = (v) => v ? new Date(v).toISOString().split('T')[0] : '';
 const getCustomerShortName = (pppoe) => {
   const raw = String(pppoe || '').trim();
   if (!raw) return 'Unknown';
@@ -196,6 +228,7 @@ const SupportTickets = () => {
   const pageIsPower = Boolean(pageUser.is_super_admin || pageUser.all_access || pagePerms.all_access || pagePerms['system.all_access']);
   const hasTx = (...keys) => pageIsPower || keys.some((k) => pagePerms[k] || pageUser[k]);
   const canAssignTx = hasTx('support.ticket.assign', 'p_support_assign');
+  const canVerifyTx = hasTx('support.ticket.assign', 'p_support_assign', 'support.ticket.update');
   const canCreateTx = hasTx('support.ticket.create', 'p_support_create');
   const canSyncTx = hasTx('support.mikrotik.sync', 'p_support_mikrotik_sync');
   // Field techs (update without assign): view + status-forward + notes +
@@ -211,12 +244,13 @@ const SupportTickets = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const returnPathRef = useRef(null);
+  const pendingVerificationTicketRef = useRef(null);
   const VALID_TABS = ['all', 'pending', 'processing', 'solved', 'my', 'history', 'sms'];
   const _urlTab = searchParams.get('tab');
   const _initTab = VALID_TABS.includes(_urlTab) ? _urlTab : (initFilters.activeTab || 'all');
   const [activeTab, setActiveTab] = useState(_initTab);
 
-  const handleCloseViewingTicket = () => {
+  const handleCloseViewingTicket = useCallback(() => {
     setViewingTicket(null);
     const ret = returnPathRef.current;
     if (ret) {
@@ -226,7 +260,7 @@ const SupportTickets = () => {
         state: { restoreSupportHistoryState: ret.historyState },
       });
     }
-  };
+  }, [navigate]);
 
   // Deep links (dashboard widget / sidebar): /support?tab=my&ticket=<id>.
   // ?ticket= is consumed once (modal opens), ?tab= stays in URL as the page address.
@@ -234,6 +268,7 @@ const SupportTickets = () => {
     const sp = new URLSearchParams(window.location.search);
     const ticket = sp.get('ticket');
     const returnPath = sp.get('return');
+    const verifyTicket = sp.get('verify') === '1';
     if (returnPath?.startsWith('/support/history/')) {
       returnPathRef.current = {
         path: returnPath,
@@ -242,9 +277,11 @@ const SupportTickets = () => {
     }
     if (ticket && /^\d+$/.test(ticket)) {
       setViewingTicket({ id: Number(ticket) });
+      if (verifyTicket && canVerifyTx) pendingVerificationTicketRef.current = Number(ticket);
       const next = new URLSearchParams(searchParams.toString());
       next.delete('ticket');
       next.delete('return');
+      next.delete('verify');
       setSearchParams(next, { replace: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -271,11 +308,17 @@ const SupportTickets = () => {
   }, [activeTab]);
 
   // Filter Bar State (matching screenshot inputs) — persisted
-  const [selectedCategory, setSelectedCategory] = useState(initFilters.selectedCategory || '');
+  const [selectedCategory, setSelectedCategory] = useState(
+    REMOVED_SUPPORT_CATEGORY_LABELS[Number(initFilters.selectedCategory)] ? '' : (initFilters.selectedCategory || '')
+  );
   const [selectedZone, setSelectedZone] = useState(isBranchOfficeUser ? assignedSupportOffice : (initFilters.selectedZone || ''));
   const [selectedAssignee, setSelectedAssignee] = useState(initFilters.selectedAssignee || '');
   const [selectedCreator, setSelectedCreator] = useState(initFilters.selectedCreator || '');
-  const [selectedStatus, setSelectedStatus] = useState(initFilters.selectedStatus || '');
+  const [selectedStatus, setSelectedStatus] = useState(
+    _initTab === 'all' && initFilters.selectedStatus === 'cancelled'
+      ? ''
+      : (initFilters.selectedStatus || '')
+  );
   const [selectedPriority, setSelectedPriority] = useState(initFilters.selectedPriority || '');
   const [searchByOption, setSearchByOption] = useState(initFilters.searchByOption || 'username');
   const [fromDate, setFromDate] = useState(initFilters.fromDate || '');
@@ -301,6 +344,8 @@ const SupportTickets = () => {
   const [showNewTicketModal, setShowNewTicketModal] = useState(false);
   const [editingTicket, setEditingTicket] = useState(null);
   const [verifyingTicket, setVerifyingTicket] = useState(null);
+  const [cancellingTicket, setCancellingTicket] = useState(null);
+  const [cancellationReason, setCancellationReason] = useState('');
 
   // New Ticket State
   const [lookup, setLookup] = useState('');
@@ -316,7 +361,7 @@ const SupportTickets = () => {
   const [connMenuOpen, setConnMenuOpen] = useState(false);
   const [connSubOpen, setConnSubOpen] = useState(false);
   const [form, setForm] = useState({
-    category_id: '', description: '', priority: 'medium',
+    category_id: '', is_qc_support: false, is_on_call: false, description: '', priority: 'medium',
     source: 'phone', connection_type: 'Fiber', connection_subtype: '', office_name: isBranchOfficeUser ? assignedSupportOffice : '', send_sms: true, send_whatsapp: true,
     complaint_no: '', technician_ids: []
   });
@@ -325,6 +370,7 @@ const SupportTickets = () => {
   const [viewingTicket, setViewingTicket] = useState(null);
   const [viewEditing, setViewEditing] = useState(false);
   const [viewForm, setViewForm] = useState({});
+  const viewingTicketSaveVersionRef = useRef({});
   // LIVE LINE status (MODAL 3 left column only; manual refresh, no auto-fetch on open)
   const [liveStatus, setLiveStatus] = useState(null);
   const [liveLoading, setLiveLoading] = useState(false);
@@ -349,7 +395,7 @@ const SupportTickets = () => {
       setLiveLoading(false);
     }
   };
-  const [commentTab, setCommentTab] = useState('ticket');
+  const [commentTab] = useState('ticket');
   const [newComment, setNewComment] = useState('');
 
   // Work reports (Phase 1): technician submit + reviewer approve/reject.
@@ -441,19 +487,55 @@ const SupportTickets = () => {
     window.addEventListener('keydown', onKey);
     const t = setTimeout(() => { viewCloseRef.current?.focus(); }, 50);
     return () => { window.removeEventListener('keydown', onKey); clearTimeout(t); };
-  }, [viewingTicket]);
+  }, [viewingTicket, handleCloseViewingTicket]);
   const [editForm, setEditForm] = useState({
-    status: '', assigned_to: '', priority: '', category_id: '', description: '', note: '', send_sms: true, send_whatsapp: true
+    status: '', assigned_to: '', priority: '', category_id: '', is_qc_support: false, is_on_call: false, description: '', note: '', send_sms: true, send_whatsapp: true
   });
   const [reassignError, setReassignError] = useState('');
   const [reassignPickerOpen, setReassignPickerOpen] = useState(false);
 
   // Verification Form State
-  const [verifyForm, setVerifyForm] = useState({
-    q1_technical: true, q2_media: true, q3_customercare: true, q4_payment: true,
-    q5_service_satisfaction: true, q6_time_satisfaction: true, q7_technician_behavior: true,
-    feedback_remarks: ''
-  });
+  const [verifyForm, setVerifyForm] = useState(createEmptyVerificationForm);
+  const [verificationData, setVerificationData] = useState(null);
+  const [verificationHistory, setVerificationHistory] = useState([]);
+  const [verificationLoading, setVerificationLoading] = useState(false);
+  const [verificationLoadError, setVerificationLoadError] = useState(false);
+  const [verificationLoadedTicketId, setVerificationLoadedTicketId] = useState(null);
+  const [verificationEditMode, setVerificationEditMode] = useState(false);
+
+  useEffect(() => {
+    const ticketId = verifyingTicket?.id;
+    if (!ticketId) return undefined;
+    let cancelled = false;
+    setVerificationLoading(true);
+    setVerificationLoadError(false);
+    setVerificationLoadedTicketId(null);
+    setVerificationEditMode(false);
+    (async () => {
+      try {
+        const full = await supportService.getTicket(ticketId);
+        if (cancelled) return;
+        const saved = full?.verification || null;
+        setVerificationLoadedTicketId(Number(ticketId));
+        setVerificationData(saved);
+        setVerificationHistory(Array.isArray(full?.verification_history) ? full.verification_history : []);
+        setVerifyForm(saved ? {
+          ...createEmptyVerificationForm(),
+          ...Object.fromEntries(VERIFICATION_QUESTIONS.map(({ key }) => [key, saved[key] ?? null])),
+          feedback_remarks: saved.feedback_remarks || '',
+        } : createEmptyVerificationForm());
+        setVerificationEditMode(!saved);
+      } catch (error) {
+        if (!cancelled) {
+          setVerificationLoadError(true);
+          notify.error(error?.response?.data?.message || 'যাচাইকরণের তথ্য লোড করা যায়নি।');
+        }
+      } finally {
+        if (!cancelled) setVerificationLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [verifyingTicket?.id]);
 
   // SMS Portal & Template Creator State
   // Auto SMS formats sent by the system on ticket events — editable below.
@@ -483,7 +565,7 @@ const SupportTickets = () => {
   // Escape-to-close for other modals (same pattern as viewingTicket above).
   // NOTE: must stay BELOW all modal state declarations (TDZ guard — see 9a58a1f).
   useEffect(() => {
-    if (!showNewTicketModal && !closingTicket && !verifyingTicket && !editingTicket && !showCreateTemplateModal && !viewingTemplate && !editingTemplate) return;
+    if (!showNewTicketModal && !closingTicket && !verifyingTicket && !editingTicket && !cancellingTicket && !showCreateTemplateModal && !viewingTemplate && !editingTemplate) return;
     const onKey = (e) => {
       if (e.key !== 'Escape') return;
       if (editingTemplate) { setEditingTemplate(null); setNewTemplate({ template_name: '', template_type: 'Custom', message_body: '' }); }
@@ -491,20 +573,21 @@ const SupportTickets = () => {
       else if (showCreateTemplateModal) setShowCreateTemplateModal(false);
       else if (verifyingTicket) setVerifyingTicket(null);
       else if (closingTicket) setClosingTicket(null);
+      else if (cancellingTicket) { setCancellingTicket(null); setCancellationReason(''); }
       else if (editingTicket) setEditingTicket(null);
       else if (showNewTicketModal) setShowNewTicketModal(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [showNewTicketModal, closingTicket, verifyingTicket, editingTicket, showCreateTemplateModal, viewingTemplate, editingTemplate]);
+  }, [showNewTicketModal, closingTicket, verifyingTicket, editingTicket, cancellingTicket, showCreateTemplateModal, viewingTemplate, editingTemplate]);
   // Body scroll-lock while any modal is open (mount/unmount pattern, restores prior value).
   useEffect(() => {
-    const anyOpen = !!(showNewTicketModal || viewingTicket || editingTicket || closingTicket || verifyingTicket || showCreateTemplateModal || viewingTemplate || editingTemplate);
+    const anyOpen = !!(showNewTicketModal || viewingTicket || editingTicket || closingTicket || verifyingTicket || cancellingTicket || showCreateTemplateModal || viewingTemplate || editingTemplate);
     if (!anyOpen) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => { document.body.style.overflow = prev; };
-  }, [showNewTicketModal, viewingTicket, editingTicket, closingTicket, verifyingTicket, showCreateTemplateModal, viewingTemplate, editingTemplate]);
+  }, [showNewTicketModal, viewingTicket, editingTicket, closingTicket, verifyingTicket, cancellingTicket, showCreateTemplateModal, viewingTemplate, editingTemplate]);
 
   // Queries
   const dashboard = useQuery({
@@ -515,20 +598,18 @@ const SupportTickets = () => {
   const filterParams = useMemo(() => {
     // Tab overwrites status dropdown (dropdown disabled while tab is active — see Status select below).
     let statusFilter = selectedStatus || '';
+    const allQueue = activeTab === 'all';
+    if (allQueue) {
+      // All is the active queue, not the archive. Never let a persisted or
+      // stale Cancelled filter pull archived tickets back into this list.
+      if (statusFilter === 'cancelled') statusFilter = '';
+      if (!statusFilter) statusFilter = ALL_QUEUE_STATUSES.join(',');
+    }
     // Back-compat: legacy single 'closed' value maps to Solved group.
     if (statusFilter === 'closed') statusFilter = 'closed,resolved';
     if (activeTab === 'pending') statusFilter = 'new,waiting_customer,reopened';
     else if (activeTab === 'processing') statusFilter = 'assigned,in_progress,waiting_vendor,verification_pending';
     else if (activeTab === 'solved') statusFilter = 'closed,resolved';
-    else if (activeTab === 'my') {
-      try {
-        const u = JSON.parse(localStorage.getItem('user') || 'null');
-        const uid = u?.id || u?.userId || u?.user_id;
-        const uname = u?.full_name || u?.name || '';
-        // prefer exact id match via assignee numeric, fallback to name
-        if (uid) statusFilter = statusFilter; // keep status, assignee handled below
-      } catch {}
-    }
     // History tab: backend includes closed/resolved/cancelled via isHistory flag; don't force a status group.
     const isHistory = activeTab === 'history';
 
@@ -552,7 +633,8 @@ const SupportTickets = () => {
       status: isHistory ? (statusFilter || undefined) : statusFilter,
       isHistory: isHistory ? true : undefined,
       // All tab: solved-before-today leaves the list at midnight (Dhaka)
-      hideOldSolved: activeTab === 'all' ? true : undefined,
+      hideOldSolved: allQueue ? true : undefined,
+      allQueue: allQueue ? true : undefined,
       category_id: selectedCategory,
       office: selectedZone,
       assignee: assigneeFilter,
@@ -570,15 +652,22 @@ const SupportTickets = () => {
   }, [activeTab, selectedStatus, selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedPriority, searchByOption, searchQuery, complaintNo, fromDate, toDate, closeDate]);
 
   const queryParams = useMemo(() => ({ ...filterParams, page: currentPage, limit: pageSize }), [filterParams, currentPage, pageSize]);
+  const filterKey = JSON.stringify(filterParams);
 
   // reset to page 1 only when filters (not pagination) change
-  const filterKey = JSON.stringify(filterParams);
   useEffect(() => { setCurrentPage(1); }, [filterKey]);
 
   const tickets = useQuery({
     queryKey: ['supportTickets', queryParams],
     queryFn: () => getSupportTickets(queryParams),
-    placeholderData: keepPreviousData
+    placeholderData: (previousData, previousQuery) => {
+      const previousParams = previousQuery?.queryKey?.[1];
+      if (!previousParams) return undefined;
+      const previousFilters = { ...previousParams };
+      delete previousFilters.page;
+      delete previousFilters.limit;
+      return JSON.stringify(previousFilters) === filterKey ? previousData : undefined;
+    }
   });
 
   // My Tickets card: real server count with the SAME definition as the My tab
@@ -667,6 +756,9 @@ const SupportTickets = () => {
     queryFn: () => getCustomerComments(selectedCustomer.id),
     enabled: !!selectedCustomer?.id,
   });
+  const selectedCustomerOpenTickets = selectedCustomerQ.data?.open_tickets
+    || (selectedCustomerQ.data?.tickets || []).filter((ticket) => !['closed', 'resolved', 'cancelled'].includes(ticket.status));
+  const hasSelectedCustomerOpenTickets = selectedCustomerOpenTickets.length > 0;
 
   // Mutations
   const createMut = useMutation({
@@ -699,7 +791,7 @@ const SupportTickets = () => {
       setSelectedCustomer(null); setLookup(''); setMatches([]);
       setActiveIndex(-1); setSearching(false);
       setConnMenuOpen(false); setConnSubOpen(false);
-      setForm({ category_id: '', description: '', priority: 'medium', source: 'phone', connection_type: 'Fiber', connection_subtype: '', office_name: isBranchOfficeUser ? assignedSupportOffice : '', send_sms: true, send_whatsapp: true, complaint_no: '' });
+      setForm({ category_id: '', is_qc_support: false, is_on_call: false, description: '', priority: 'medium', source: 'phone', connection_type: 'Fiber', connection_subtype: '', office_name: isBranchOfficeUser ? assignedSupportOffice : '', send_sms: true, send_whatsapp: true, complaint_no: '' });
       qc.invalidateQueries({ queryKey: ['supportTickets'] });
       qc.invalidateQueries({ queryKey: ['supportDashboard'] });
     },
@@ -720,21 +812,39 @@ const SupportTickets = () => {
   });
 
   const deleteMut = useMutation({
-    mutationFn: deleteSupportTicket,
+    mutationFn: ({ id, reason }) => deleteSupportTicket(id, { reason }),
     onSuccess: () => {
       notify.success('Ticket moved to Cancelled (history preserved).');
+      setCancellingTicket(null);
+      setCancellationReason('');
       qc.invalidateQueries({ queryKey: ['supportTickets'] });
       qc.invalidateQueries({ queryKey: ['supportDashboard'] });
+      qc.invalidateQueries({ queryKey: ['ticketComments'] });
+      qc.invalidateQueries({ queryKey: ['customerComments'] });
     },
     onError: (e) => notify.error(e?.response?.data?.message || 'Failed to delete ticket.')
+  });
+  const reopenMut = useMutation({
+    mutationFn: (id) => updateSupportTicket(id, { status: 'reopened' }),
+    onSuccess: () => {
+      notify.success('Cancelled ticket reopened.');
+      setViewingTicket(null);
+      qc.invalidateQueries({ queryKey: ['supportTickets'] });
+      qc.invalidateQueries({ queryKey: ['supportDashboard'] });
+      qc.invalidateQueries({ queryKey: ['ticketComments'] });
+      qc.invalidateQueries({ queryKey: ['customerComments'] });
+    },
+    onError: (e) => notify.error(e?.response?.data?.message || 'Failed to reopen ticket.')
   });
 
   const verifyMut = useMutation({
     mutationFn: saveVerificationCall,
-    onSuccess: () => {
-      notify.success('Verification call saved successfully.');
+    onSuccess: (_data, variables) => {
+      notify.success(variables?.is_correction ? 'যাচাইকরণের সংশোধন সংরক্ষিত হয়েছে।' : 'যাচাইকরণের তথ্য সংরক্ষিত হয়েছে।');
       setVerifyingTicket(null);
       qc.invalidateQueries({ queryKey: ['supportTickets'] });
+      qc.invalidateQueries({ queryKey: ['supportHistory'] });
+      if (returnPathRef.current) handleCloseViewingTicket();
     },
     onError: (e) => notify.error(e?.response?.data?.message || 'Failed to save verification.')
   });
@@ -831,9 +941,13 @@ const SupportTickets = () => {
     if (activeIndex >= 0) resultRefs.current[activeIndex]?.scrollIntoView({ block: 'nearest' });
   }, [activeIndex]);
 
-  const categories = (dashboard.data?.categories && dashboard.data.categories.length > 0) 
+  const availableCategories = (dashboard.data?.categories && dashboard.data.categories.length > 0)
     ? dashboard.data.categories 
     : DEFAULT_CATEGORIES;
+  const categories = availableCategories.filter((category) =>
+    !REMOVED_SUPPORT_CATEGORY_LABELS[Number(category.id)] &&
+    !['others', 'qc_support', 'on_call_support'].includes(String(category.name || '').trim().toLowerCase().replace(/\s+/g, '_'))
+  );
   const technicians = dashboard.data?.technicians || [];
 
   // server pagination: support both legacy array and new {rows,total} shape
@@ -844,11 +958,11 @@ const SupportTickets = () => {
   const counts = dashboard.data?.counts || {};
   // Old solved (solved before today) no longer belongs to Total/All.
   const oldSolved = Number(dashboard.data?.oldSolved || 0);
-  const totalTickets = Math.max(0, (Number(dashboard.data?.totalTickets) || serverTotal || 0) - oldSolved);
+  const cancelledTickets = Number(counts.cancelled || 0);
+  const totalTickets = Math.max(0, (Number(dashboard.data?.totalTickets) || serverTotal || 0) - oldSolved - cancelledTickets);
   const pendingTickets = (Number(counts.new || 0) + Number(counts.waiting_customer || 0) + Number(counts.reopened || 0)) || rawTicketsList.filter(t => ['new','waiting_customer','reopened'].includes(t.status)).length;
   const processingTickets = (Number(counts.in_progress || 0) + Number(counts.assigned || 0) + Number(counts.verification_pending || 0) + Number(counts.waiting_vendor || 0)) || rawTicketsList.filter(t => ['in_progress','assigned','verification_pending','waiting_vendor'].includes(t.status)).length;
   const solvedTickets = (Number(counts.closed || 0) + Number(counts.resolved || 0)) || rawTicketsList.filter(t => ['closed','resolved'].includes(t.status)).length;
-  const overdueTickets = Number(dashboard.data?.overdue ?? dashboard.data?.counts?.overdue ?? 0) || 0;
 
   // My Tickets card uses the server count (same assigned-OR-created definition
   // as the My tab), so the number matches before and after clicking the card.
@@ -899,7 +1013,12 @@ const SupportTickets = () => {
     if (form.connection_type === 'Conseal' && !form.connection_subtype) return notify.error('Please select Conseal subtype (Fiber Conseal / CAT Conseal).');
     // CONTRACT: subject is backend auto-generated — never send from frontend.
     // CONTRACT: connection_subtype is required iff connection_type === 'Conseal', omitted otherwise.
-    const { subject: _omitted, connection_subtype: _sub, ...rest } = form;
+    const rest = { ...form };
+    rest.is_qc_support = Boolean(form.is_qc_support);
+    rest.is_on_call = Boolean(form.is_on_call);
+    rest.resolution_type = rest.is_on_call ? 'on_call' : 'field_visit';
+    delete rest.subject;
+    delete rest.connection_subtype;
     const payload = form.connection_type === 'Conseal'
       ? { ...rest, connection_subtype: form.connection_subtype }
       : rest;
@@ -930,7 +1049,9 @@ const SupportTickets = () => {
       assigned_to: _backendAssign,
       assigned_to_name: _displayAssign,
       priority: t.priority || 'medium',
-      category_id: t.category_id || '',
+      category_id: SPECIAL_SUPPORT_CATEGORY_IDS.has(Number(t.category_id)) ? '' : (t.category_id || ''),
+      is_qc_support: hasQcSupport(t),
+      is_on_call: hasOnCallSupport(t),
       complaint_no: t.complaint_no || '',
       description: t.description || '',
       manual_phone: t.phone || '',
@@ -947,7 +1068,9 @@ const SupportTickets = () => {
     const _m = technicians.find((x) => String(x.id) === String(_r).trim() || String(x.full_name || x.name || '').trim().toLowerCase() === String(_r || '').trim().toLowerCase());
     setViewForm({
       office_name: t.office_name || '',
-      category_id: t.category_id || '',
+      category_id: SPECIAL_SUPPORT_CATEGORY_IDS.has(Number(t.category_id)) ? '' : (t.category_id || ''),
+      is_qc_support: hasQcSupport(t),
+      is_on_call: hasOnCallSupport(t),
       priority: t.priority || 'medium',
       connection_type: t.connection_type || 'Fiber',
       connection_subtype: t.connection_subtype || '',
@@ -965,7 +1088,16 @@ const SupportTickets = () => {
     const data = {};
     const vf = viewForm;
     if (vf.office_name && vf.office_name !== viewingTicket.office_name) data.office_name = vf.office_name;
+    if (!vf.category_id && !SPECIAL_SUPPORT_CATEGORY_IDS.has(Number(viewingTicket.category_id))) {
+      notify.error('Please select a problem category.');
+      return;
+    }
     if (vf.category_id && String(vf.category_id) !== String(viewingTicket.category_id || '')) data.category_id = vf.category_id;
+    if (Boolean(vf.is_qc_support) !== hasQcSupport(viewingTicket)) data.is_qc_support = Boolean(vf.is_qc_support);
+    if (Boolean(vf.is_on_call) !== hasOnCallSupport(viewingTicket)) {
+      data.is_on_call = Boolean(vf.is_on_call);
+      data.resolution_type = data.is_on_call ? 'on_call' : 'field_visit';
+    }
     if (vf.priority && vf.priority !== viewingTicket.priority) data.priority = vf.priority;
     if (vf.connection_type && vf.connection_type !== viewingTicket.connection_type) data.connection_type = vf.connection_type;
     if (vf.connection_type === 'Conseal') {
@@ -985,6 +1117,8 @@ const SupportTickets = () => {
     if (!Object.keys(data).length) { setViewEditing(false); return; }
     updateMut.mutate({ id: viewingTicket.id, data }, {
       onSuccess: (res) => {
+        const ticketId = String(viewingTicket.id);
+        viewingTicketSaveVersionRef.current[ticketId] = (viewingTicketSaveVersionRef.current[ticketId] || 0) + 1;
         const updated = res?.ticket || res?.data || null;
         setViewingTicket((prev) => (updated && typeof updated === 'object' ? { ...prev, ...updated } : { ...prev, ...data, phone: data.manual_phone ?? prev.phone, address: data.manual_address ?? prev.address }));
         setViewEditing(false);
@@ -994,20 +1128,23 @@ const SupportTickets = () => {
 
   React.useEffect(() => { if (!viewingTicket) setViewEditing(false); }, [viewingTicket]);
 
-  const handleReopen = (t) => {
-    if (!window.confirm(`Reopen ticket ${t.ticket_no}? It will become Pending and can be re-assigned.`)) return;
-    updateMut.mutate({ id: t.id, data: { status: 'reopened', note: 'Reopened from UI' } });
-  };
-
   const handleEditSubmit = () => {
     if (!editingTicket) return;
     // Unassign allowed: empty lead sends assigned_to:'' (backend logs as Unassigned). Team-without-lead allowed.
     setReassignError('');
     // assigned_to_name is display-only; backend reads assigned_to (numeric ID or '')
-    const { assigned_to_name: _drop, ..._payload } = editForm;
+    const _payload = { ...editForm };
+    delete _payload.assigned_to_name;
+    if (!editForm.category_id && !SPECIAL_SUPPORT_CATEGORY_IDS.has(Number(editingTicket.category_id))) {
+      notify.error('Please select a problem category.');
+      return;
+    }
     if (!_payload.assigned_to) _payload.assigned_to = '';
     // Don't send category_id when '' (prevents accidental NULL-clear).
     if (_payload.category_id === '') delete _payload.category_id;
+    _payload.is_qc_support = Boolean(editForm.is_qc_support);
+    _payload.is_on_call = Boolean(editForm.is_on_call);
+    _payload.resolution_type = _payload.is_on_call ? 'on_call' : 'field_visit';
     updateMut.mutate({ id: editingTicket.id, data: _payload });
   };
 
@@ -1025,87 +1162,30 @@ const SupportTickets = () => {
     const id = viewingTicket?.id;
     if (!id) return;
     let cancelled = false;
+    const ticketId = String(id);
+    const saveVersionAtRequest = viewingTicketSaveVersionRef.current[ticketId] || 0;
     (async () => {
       try {
         const full = await supportService.getTicket(id);
         const t = full?.ticket || full?.data || full;
-        if (!cancelled && t && typeof t === 'object') {
+        if (!cancelled && saveVersionAtRequest === (viewingTicketSaveVersionRef.current[ticketId] || 0) && t && typeof t === 'object') {
           setViewingTicket((prev) => {
             if (!prev || prev.id !== id) return prev;
             // Strip undefined/null so enriched API data never clobbers existing list-row values
             const clean = Object.fromEntries(Object.entries(t).filter(([, v]) => v !== undefined && v !== null));
             return { ...prev, ...clean, attachments: t.attachments ?? prev.attachments };
           });
+          if (pendingVerificationTicketRef.current === Number(id)) {
+            pendingVerificationTicketRef.current = null;
+            if (canVerifyTx && ['closed', 'resolved'].includes(t.status)) {
+              setVerifyingTicket(t);
+            }
+          }
         }
       } catch { /* keep row data; timeline queries still run */ }
     })();
     return () => { cancelled = true; };
-  }, [viewingTicket?.id]);
-
-  // Latest-activity data selectors for the ticket view modal (logic only, no JSX).
-  // Sources: ticketCommentsQ.data.timeline (current ticket) + customerCommentsQ.data (tickets/comments/events).
-  const latestActivity = useMemo(() => {
-    const timeline = ticketCommentsQ.data?.timeline || [];
-    const cTickets = customerCommentsQ.data?.tickets || [];
-    const cComments = customerCommentsQ.data?.comments || [];
-    const cEvents = customerCommentsQ.data?.events || [];
-    const empty = { latest: null, recent3: [], prevCount: 0, updateCount: 0, lastUpdateAt: null, lastActor: '' };
-    if (!viewingTicket?.id && !timeline.length && !cComments.length && !cEvents.length && !cTickets.length) return empty;
-    const ticketNoById = new Map((cTickets || []).map((t) => [Number(t.id), t.ticket_no]));
-    if (viewingTicket?.id != null) ticketNoById.set(Number(viewingTicket.id), viewingTicket.ticket_no);
-    // Mirror the in-modal activityLabel semantics (comment -> comment text, assigned/reassigned/status/edited/created messages).
-    const labelFor = (kind, eventType, message, comment) => {
-      if (kind === 'comment') return comment;
-      if (eventType === 'created') return 'Ticket opened';
-      const msg = message || '';
-      if (eventType === 'assigned') return cleanWasSuffix(String(msg).replace(/^Assigned technician:/, 'Assigned to:'));
-      if (eventType === 'reassigned') return cleanWasSuffix(String(msg).replace(/^Re-assigned technician:/, 'Re-assigned to:'));
-      if (eventType === 'unassigned') return msg || 'Technician unassigned';
-      if (eventType === 'team_updated') return msg || 'Team updated';
-      if (eventType === 'note') return msg || comment || 'Note';
-      if (eventType === 'verification') return msg || 'Verification call';
-      if (eventType === 'status_changed') return String(msg).replace(/^Status:/, 'Status updated:').replace(/\s+—\s+Report:\s+.+$/, '');
-      if (eventType === 'edited') return String(msg).replace(/^Edited:/, 'Updated:');
-      return msg || 'Activity recorded';
-    };
-    const normalize = (raw, fallbackKind, fallbackTicketNo) => {
-      const kind = raw?.kind || fallbackKind || 'event';
-      const event_type = raw?.event_type ?? (kind === 'comment' ? 'comment' : null);
-      const comment = raw?.comment ?? null;
-      const created_at = raw?.created_at ?? null;
-      const created_by_name = raw?.created_by_name ?? '';
-      const rawTicketId = raw?.ticket_id ?? null;
-      const ticket_no = (rawTicketId != null && ticketNoById.has(Number(rawTicketId)))
-        ? ticketNoById.get(Number(rawTicketId))
-        : (raw?.ticket_no ?? fallbackTicketNo ?? '');
-      const message = labelFor(kind, event_type, raw?.message, comment);
-      return { kind, event_type, message, comment, created_at, created_by_name, ticket_no };
-    };
-    const viewingNo = viewingTicket?.ticket_no ?? '';
-    const combined = [
-      ...timeline.map((e) => normalize(e, e?.kind || 'event', viewingNo)),
-      ...cComments.map((c) => normalize(c, 'comment', viewingNo)),
-      ...cEvents.map((e) => normalize(e, 'event', viewingNo)),
-    ];
-    const ts = (v) => { const t = new Date(v).getTime(); return Number.isNaN(t) ? -Infinity : t; };
-    combined.sort((a, b) => ts(b.created_at) - ts(a.created_at));
-    const recent3 = combined.slice(0, 3);
-    const latest = recent3[0] || null;
-    const prevCount = viewingTicket?.id != null
-      ? cTickets.filter((t) => Number(t.id) !== Number(viewingTicket.id)).length
-      : cTickets.length;
-    const updateCount = timeline.length + (viewingTicket?.id != null
-      ? cComments.filter((c) => Number(c.ticket_id) !== Number(viewingTicket.id)).length
-      : cComments.length);
-    return {
-      latest,
-      recent3,
-      prevCount,
-      updateCount,
-      lastUpdateAt: latest?.created_at ?? null,
-      lastActor: latest?.created_by_name ?? '',
-    };
-  }, [ticketCommentsQ.data, customerCommentsQ.data, viewingTicket]);
+  }, [viewingTicket?.id, canVerifyTx]);
 
   return (
     <div className="support-page px-3 py-2">
@@ -1147,7 +1227,7 @@ const SupportTickets = () => {
       )}
       <div className="row g-2 mb-2">
         <div className="col-6 col-sm-6 col-md-4 col-xl">
-          <button type="button" onClick={() => setActiveTab('all')}
+          <button type="button" onClick={() => { setSelectedStatus(''); setActiveTab('all'); }}
             className={`support-stat-card clickable w-100 text-start ${activeTab === 'all' ? 'active' : ''}`}>
             <div className="stat-icon-wrapper blue">
               <i className="fas fa-file-lines" />
@@ -1298,10 +1378,10 @@ const SupportTickets = () => {
         {/* Structured Filter Controls Grid (collapsible — 4 equal columns on desktop) */}
         {filtersOpen && (
         <div className="row g-2">
-          {/* Col 1: Category */}
+          {/* Col 1: Problem Category */}
           <div className="col-12 col-sm-6 col-lg-3">
             <label className="filter-group-label" htmlFor="flt-category">
-              <i className="fas fa-layer-group text-primary me-1" /> Support Category
+              <i className="fas fa-layer-group text-primary me-1" /> Problem Category
             </label>
             <select id="flt-category" className="form-select filter-select" value={selectedCategory} onChange={(e) => setSelectedCategory(e.target.value)}>
               <option value="">All Categories</option>
@@ -1340,7 +1420,11 @@ const SupportTickets = () => {
             <label className="filter-group-label" htmlFor="flt-status">
               <i className="fas fa-traffic-light text-primary me-1" /> Status
             </label>
-            <select id="flt-status" className="form-select filter-select" value={selectedStatus} onChange={(e) => setSelectedStatus(e.target.value)} disabled={['pending','processing','solved'].includes(activeTab)} title={['pending','processing','solved'].includes(activeTab) ? `Status is controlled by the "${activeTab}" tab.` : 'Filter by status'}>
+            <select id="flt-status" className="form-select filter-select" value={selectedStatus} onChange={(e) => {
+              const nextStatus = e.target.value;
+              setSelectedStatus(nextStatus);
+              if (nextStatus === 'cancelled') setActiveTab('history');
+            }} disabled={['pending','processing','solved'].includes(activeTab)} title={['pending','processing','solved'].includes(activeTab) ? `Status is controlled by the "${activeTab}" tab.` : 'Filter by status'}>
               <option value="">All Statuses</option>
               <option value="new,waiting_customer,reopened">Pending (new / waiting_customer / reopened)</option>
               <option value="assigned,in_progress,waiting_vendor,verification_pending">Processing (assigned / in_progress / waiting_vendor)</option>
@@ -1415,7 +1499,7 @@ const SupportTickets = () => {
                   <th>Complaint No.</th>
                   <th>Customer Info</th>
                   <th>Address</th>
-                  <th>Problem / Office</th>
+                  <th>Problem Category / Office</th>
                   <th>Priority</th>
                   <th>Timeline</th>
                   <th>Created By</th>
@@ -1484,17 +1568,19 @@ const SupportTickets = () => {
                       {/* 3. Problem & Office */}
                       <td>
                         <div className="d-flex flex-column">
-                          <span className="text-dark fw-semibold">{t.category_name || t.subject || '—'}</span>
+                          <span className="text-dark fw-semibold">
+                            {getProblemCategoryLabel(t)}
+                          </span>
+                          {hasQcSupport(t) && (
+                            <div className="support-flag-badges mt-1">
+                              <span className="support-flag-badge qc"><i className="fas fa-clipboard-check me-1" aria-hidden="true" />QC Support</span>
+                            </div>
+                          )}
                           <div className="d-flex align-items-center gap-1 flex-wrap">
                             <span className="text-muted small" style={{ fontSize: '11px' }}>
                               <i className="fas fa-building me-1" style={{ fontSize: '10px' }} />
                               {t.office_name || t.zone || 'Corporate Office'}
                             </span>
-                            {(t.is_on_call || t.resolution_type === 'on_call' || t.category_id === 918) && (
-                              <span className="badge bg-info text-dark" style={{ fontSize: '10px', padding: '2px 5px' }} title="On-Call Support (Phone call / NOC)">
-                                <i className="fas fa-headset me-1" />On-Call
-                              </span>
-                            )}
                           </div>
                         </div>
                       </td>
@@ -1545,10 +1631,17 @@ const SupportTickets = () => {
                         {(() => {
                           const isAssigned = !!(t.assigned_to_name || t.assigned_to);
                           const locked = isTerminalStatus(t.status);
+                          const isOnCall = hasOnCallSupport(t);
                           const team = resolveTeamNames(t.additional_technician_ids, technicians)
                             .filter((m) => Number(m.id) !== Number(t.assigned_to));
-                          if (locked) {
-                            return (
+                          return (
+                            <>
+                              {isOnCall && (
+                                <span className="badge bg-info text-dark" style={{ fontSize: '10px', padding: '2px 5px' }} title="On-Call Support (Phone call / NOC)">
+                                  <i className="fas fa-headset me-1" aria-hidden="true" />On-Call
+                                </span>
+                              )}
+                              {locked ? (
                               <div className="d-flex flex-column align-items-center">
                                 <span className="fw-semibold text-secondary" style={{ fontSize: '12px' }}>
                                   <i className="fas fa-user-check me-1 text-success" />
@@ -1560,20 +1653,20 @@ const SupportTickets = () => {
                                   </span>
                                 )}
                               </div>
-                            );
-                          }
-                          return (
-                            canAssignTx ? (
-                            <button className="btn-reassign-tag" title={isAssigned ? `Re-Assign technician${team.length ? ` (Team: ${team.map((m) => m.name).join(', ')})` : ''}` : 'Assign technician'} onClick={(e) => { e.stopPropagation(); openEditModal(t); }}>
-                              <span><i className="fas fa-user-plus me-1" /> {isAssigned ? 'Re-Assign' : 'Assign'}</span>
-                              <span style={{ fontSize: '11px', opacity: 0.9 }}>{t.assigned_to_name || (t.assigned_to ? `ID:${t.assigned_to}` : 'Unassigned')}{team.length > 0 && <span className="badge bg-info text-dark ms-1" style={{ fontSize: '10px' }} title={`Team: ${team.map((m) => m.name).join(', ')}`}>+{team.length}</span>}</span>
-                            </button>
-                            ) : (
-                            <span className="btn-reassign-tag" style={{ cursor: 'default' }} title={isAssigned ? `Assigned: ${t.assigned_to_name || `ID:${t.assigned_to}`}${team.length ? ` (Team: ${team.map((m) => m.name).join(', ')})` : ''}` : 'Unassigned'}>
-                              <span><i className="fas fa-user me-1" /> {isAssigned ? 'Assigned' : 'Unassigned'}</span>
-                              <span style={{ fontSize: '11px', opacity: 0.9 }}>{t.assigned_to_name || (t.assigned_to ? `ID:${t.assigned_to}` : '—')}{team.length > 0 && <span className="badge bg-info text-dark ms-1" style={{ fontSize: '10px' }} title={`Team: ${team.map((m) => m.name).join(', ')}`}>+{team.length}</span>}</span>
-                            </span>
-                            )
+                              ) : (
+                                canAssignTx ? (
+                                  <button className="btn-reassign-tag" title={isAssigned ? `Re-Assign technician${team.length ? ` (Team: ${team.map((m) => m.name).join(', ')})` : ''}` : 'Assign technician'} onClick={(e) => { e.stopPropagation(); openEditModal(t); }}>
+                                    <span><i className="fas fa-user-plus me-1" /> {isAssigned ? 'Re-Assign' : 'Assign'}</span>
+                                    <span style={{ fontSize: '11px', opacity: 0.9 }}>{t.assigned_to_name || (t.assigned_to ? `ID:${t.assigned_to}` : 'Unassigned')}{team.length > 0 && <span className="badge bg-info text-dark ms-1" style={{ fontSize: '10px' }} title={`Team: ${team.map((m) => m.name).join(', ')}`}>+{team.length}</span>}</span>
+                                  </button>
+                                ) : (
+                                  <span className="btn-reassign-tag" style={{ cursor: 'default' }} title={isAssigned ? `Assigned: ${t.assigned_to_name || `ID:${t.assigned_to}`}${team.length ? ` (Team: ${team.map((m) => m.name).join(', ')})` : ''}` : 'Unassigned'}>
+                                    <span><i className="fas fa-user me-1" /> {isAssigned ? 'Assigned' : 'Unassigned'}</span>
+                                    <span style={{ fontSize: '11px', opacity: 0.9 }}>{t.assigned_to_name || (t.assigned_to ? `ID:${t.assigned_to}` : '—')}{team.length > 0 && <span className="badge bg-info text-dark ms-1" style={{ fontSize: '10px' }} title={`Team: ${team.map((m) => m.name).join(', ')}`}>+{team.length}</span>}</span>
+                                  </span>
+                                )
+                              )}
+                            </>
                           );
                         })()}
                       </td>
@@ -1581,7 +1674,7 @@ const SupportTickets = () => {
                         <div className="table-actions-group">
                           {isTerminalStatus(t.status) ? (
                             <>
-                              {['closed','resolved'].includes(t.status) && canAssignTx && (
+                              {['closed','resolved'].includes(t.status) && canVerifyTx && (
                                 <button className="btn-table-action" title="Verification call" aria-label={`Verification call for ticket ${t.ticket_no || t.id}`} onClick={(e) => { e.stopPropagation(); setVerifyingTicket(t); }}>
                                   <i className="fas fa-phone-volume" aria-hidden="true" />
                                 </button>
@@ -1605,12 +1698,11 @@ const SupportTickets = () => {
                             </button>
                           )}
                           {canAssignTx && (
-                          <button className={`btn-table-action ${isTerminalStatus(t.status) ? 'text-muted' : 'text-danger'}`} title={isTerminalStatus(t.status) ? 'Solved ticket cannot be deleted' : 'Delete ticket'} aria-label={`Delete ticket ${t.ticket_no || t.id}`} disabled={isTerminalStatus(t.status)} style={{ cursor: isTerminalStatus(t.status) ? 'not-allowed' : 'pointer' }} onClick={(e) => {
+                          <button className={`btn-table-action ${isTerminalStatus(t.status) ? 'text-muted' : 'text-danger'}`} title={isTerminalStatus(t.status) ? 'Only active tickets can be cancelled' : 'Cancel ticket'} aria-label={`Cancel ticket ${t.ticket_no || t.id}`} disabled={isTerminalStatus(t.status)} style={{ cursor: isTerminalStatus(t.status) ? 'not-allowed' : 'pointer' }} onClick={(e) => {
                             e.stopPropagation();
-                            if (isTerminalStatus(t.status)) { notify.error(`Solved/Closed ticket cannot be deleted. Reopen first.`); return; }
-                            if (window.confirm(`Cancel ticket ${t.ticket_no}? It will move to Cancelled history (history preserved). Continue?`)) {
-                              deleteMut.mutate(t.id);
-                            }
+                            if (isTerminalStatus(t.status)) { notify.error('Only active tickets can be cancelled.'); return; }
+                            setCancellationReason('');
+                            setCancellingTicket(t);
                           }}>
                             <i className="fas fa-trash" aria-hidden="true" />
                           </button>
@@ -1978,10 +2070,17 @@ const SupportTickets = () => {
                     })()}
                     <div className="col-12"><strong>Address:</strong> {selectedCustomer.address || selectedCustomer.comment_raw || 'N/A'}</div>
                     {(() => {
-                      const rows = selectedCustomerQ.data?.tickets || [];
-                      const open = rows.filter((x) => !['closed','resolved','cancelled'].includes(x.status)).length;
-                      if (!selectedCustomer?.id || selectedCustomerQ.isLoading || open === 0) return null;
-                      return <div className="col-12"><span className="badge bg-warning text-dark">⚠ Customer has {open} open ticket(s)</span></div>;
+                      if (!selectedCustomer?.id || selectedCustomerQ.isLoading || !hasSelectedCustomerOpenTickets) return null;
+                      const latest = selectedCustomerOpenTickets[0];
+                      return (
+                        <div className="col-12">
+                          <div className="alert alert-warning py-2 mb-0">
+                            <strong>Unresolved ticket exists:</strong> {latest.ticket_no} ({latest.status})
+                            {Number(latest.total_count) > 1 ? ` + ${Number(latest.total_count) - 1} more` : ''}.
+                            Resolve or close it before opening another ticket.
+                          </div>
+                        </div>
+                      );
                     })()}
                   </div>
                 </div>
@@ -1996,11 +2095,26 @@ const SupportTickets = () => {
                   </select>
                 </div>
                 <div className="col-12 col-sm-6">
-                  <label className="form-label fw-bold small">PROBLEM CATEGORY *</label>
-                  <select className="form-select" value={form.category_id} onChange={(e) => setForm({ ...form, category_id: e.target.value })} required>
+                  <label className="form-label fw-bold small" htmlFor="new-ticket-problem-category">PROBLEM CATEGORY *</label>
+                  <select id="new-ticket-problem-category" className="form-select" value={form.category_id} onChange={(e) => setForm({ ...form, category_id: e.target.value })} required>
                     <option value="">Select Category</option>
                     {categories.map((c) => <option key={c.id} value={c.id}>{c.name_bn || c.name}</option>)}
                   </select>
+                </div>
+                <div className="col-12">
+                  <fieldset className="support-flags-fieldset">
+                    <legend className="form-label fw-bold small mb-2">ADDITIONAL SUPPORT (OPTIONAL)</legend>
+                    <div className="support-flag-options">
+                      <label className={`support-flag-option qc${form.is_qc_support ? ' active' : ''}`}>
+                        <input type="checkbox" checked={Boolean(form.is_qc_support)} onChange={(e) => setForm((prev) => ({ ...prev, is_qc_support: e.target.checked }))} />
+                        <span><i className="fas fa-clipboard-check me-2" aria-hidden="true" />QC Support</span>
+                      </label>
+                      <label className={`support-flag-option on-call${form.is_on_call ? ' active' : ''}`}>
+                        <input type="checkbox" checked={Boolean(form.is_on_call)} onChange={(e) => setForm((prev) => ({ ...prev, is_on_call: e.target.checked }))} />
+                        <span><i className="fas fa-headset me-2" aria-hidden="true" />On-Call Support</span>
+                      </label>
+                    </div>
+                  </fieldset>
                 </div>
                 <div className="col-12 col-sm-6">
                   <label className="form-label fw-bold small">PROBLEM PRIORITY *</label>
@@ -2090,8 +2204,8 @@ const SupportTickets = () => {
 
               <div className="support-modal-footer d-flex justify-content-end gap-2 flex-wrap">
                 <button type="button" className="btn btn-light border" onClick={() => setShowNewTicketModal(false)}>Cancel</button>
-                <button type="submit" className="btn btn-primary px-4" disabled={createMut.isPending}>
-                  {createMut.isPending ? 'Submitting...' : 'Submit Ticket'}
+                <button type="submit" className="btn btn-primary px-4" disabled={createMut.isPending || selectedCustomerQ.isLoading || hasSelectedCustomerOpenTickets}>
+                  {createMut.isPending ? 'Submitting...' : hasSelectedCustomerOpenTickets ? 'Resolve Existing Ticket First' : 'Submit Ticket'}
                 </button>
               </div>
             </form>
@@ -2142,6 +2256,11 @@ const SupportTickets = () => {
                       <label className="reassign-field-label" htmlFor="reassign-category">Problem category</label>
                       <select id="reassign-category" className="form-select reassign-control" value={editForm.category_id} onChange={(e) => setEditForm({ ...editForm, category_id: e.target.value })}>
                         <option value="">Select category</option>
+                        {editForm.category_id && !categories.some((category) => String(category.id) === String(editForm.category_id)) && (
+                          <option value={editForm.category_id} disabled>
+                            Legacy category ({editingTicket.category_name || REMOVED_SUPPORT_CATEGORY_LABELS[Number(editForm.category_id)] || `ID:${editForm.category_id}`})
+                          </option>
+                        )}
                         {categories.map(c => <option key={c.id} value={c.id}>{c.name_bn || c.name}</option>)}
                       </select>
                     </div>
@@ -2156,6 +2275,19 @@ const SupportTickets = () => {
                     <label className="reassign-field-label" htmlFor="reassign-complaint">Complaint number</label>
                     <input id="reassign-complaint" className="form-control reassign-control" value={editForm.complaint_no || ''} maxLength={50} onChange={(e) => setEditForm({ ...editForm, complaint_no: e.target.value })} placeholder="Complaint number (optional)" />
                   </div>
+                  <fieldset className="support-flags-fieldset mt-3">
+                    <legend className="reassign-field-label">Additional support (optional)</legend>
+                    <div className="support-flag-options">
+                      <label className={`support-flag-option qc${editForm.is_qc_support ? ' active' : ''}`}>
+                        <input type="checkbox" checked={Boolean(editForm.is_qc_support)} onChange={(e) => setEditForm((prev) => ({ ...prev, is_qc_support: e.target.checked }))} />
+                        <span><i className="fas fa-clipboard-check me-2" aria-hidden="true" />QC Support</span>
+                      </label>
+                      <label className={`support-flag-option on-call${editForm.is_on_call ? ' active' : ''}`}>
+                        <input type="checkbox" checked={Boolean(editForm.is_on_call)} onChange={(e) => setEditForm((prev) => ({ ...prev, is_on_call: e.target.checked }))} />
+                        <span><i className="fas fa-headset me-2" aria-hidden="true" />On-Call Support</span>
+                      </label>
+                    </div>
+                  </fieldset>
                 </section>
                 <section className="reassign-section">
                   <div className="reassign-section-heading"><div><span className="reassign-step">03</span><div><h6>Customer contact</h6><p>Correct contact details for this ticket.</p></div></div></div>
@@ -2522,14 +2654,40 @@ const SupportTickets = () => {
                     })()}
                   </div>
                   <div className="ticket-premium-field">
-                    <small className="ticket-premium-fLabel">Category</small>
+                    <small className="ticket-premium-fLabel">Problem Category</small>
                     {viewEditing ? (
-                      <select className="form-select form-select-sm" value={viewForm.category_id} onChange={(e) => setViewForm({ ...viewForm, category_id: e.target.value })}>
-                        <option value="">Select Category</option>
-                        {categories.map(c => <option key={c.id} value={c.id}>{c.name_bn || c.name}</option>)}
-                      </select>
+                      <>
+                        <select className="form-select form-select-sm" aria-label="Problem category" value={viewForm.category_id} onChange={(e) => setViewForm({ ...viewForm, category_id: e.target.value })}>
+                          <option value="">Select Category</option>
+                          {viewForm.category_id && !categories.some((category) => String(category.id) === String(viewForm.category_id)) && (
+                            <option value={viewForm.category_id} disabled>
+                              Legacy category ({viewingTicket.category_name || REMOVED_SUPPORT_CATEGORY_LABELS[Number(viewForm.category_id)] || `ID:${viewForm.category_id}`})
+                            </option>
+                          )}
+                          {categories.map(c => <option key={c.id} value={c.id}>{c.name_bn || c.name}</option>)}
+                        </select>
+                        <fieldset className="support-flags-fieldset mt-2">
+                          <legend className="ticket-premium-fLabel">Additional support</legend>
+                          <div className="support-flag-options compact">
+                            <label className={`support-flag-option qc${viewForm.is_qc_support ? ' active' : ''}`}>
+                              <input type="checkbox" checked={Boolean(viewForm.is_qc_support)} onChange={(e) => setViewForm((prev) => ({ ...prev, is_qc_support: e.target.checked }))} />
+                              <span>QC Support</span>
+                            </label>
+                            <label className={`support-flag-option on-call${viewForm.is_on_call ? ' active' : ''}`}>
+                              <input type="checkbox" checked={Boolean(viewForm.is_on_call)} onChange={(e) => setViewForm((prev) => ({ ...prev, is_on_call: e.target.checked }))} />
+                              <span>On-Call Support</span>
+                            </label>
+                          </div>
+                        </fieldset>
+                      </>
                     ) : (
-                      <span className="ticket-premium-fValue">{viewingTicket.category_name || viewingTicket.subject || '-'}</span>
+                      <>
+                        <span className="ticket-premium-fValue">{getProblemCategoryLabel(viewingTicket)}</span>
+                        <div className="support-flag-badges mt-1">
+                          {hasQcSupport(viewingTicket) && <span className="support-flag-badge qc"><i className="fas fa-clipboard-check me-1" aria-hidden="true" />QC Support</span>}
+                          {hasOnCallSupport(viewingTicket) && <span className="support-flag-badge on-call"><i className="fas fa-headset me-1" aria-hidden="true" />On-Call Support</span>}
+                        </div>
+                      </>
                     )}
                   </div>
                   <div className="ticket-premium-field">
@@ -2899,7 +3057,12 @@ const SupportTickets = () => {
                 <div className="p-2 border-top comment-composer">
                   {isTerminalStatus(viewingTicket.status) ? (
                     <div className="d-flex align-items-center justify-content-between p-2 rounded bg-light border text-muted small">
-                      <span><i className="fas fa-lock me-2 text-secondary" />This ticket is closed/solved. Reopen the ticket to add new comments.</span>
+                      <span>
+                        <i className="fas fa-lock me-2 text-secondary" />
+                        {viewingTicket.status === 'cancelled'
+                          ? 'This ticket is cancelled. Reopen is allowed only when the customer has no other unresolved ticket.'
+                          : 'This ticket is closed/solved. Reopen the ticket to add new comments.'}
+                      </span>
                       <span className="badge bg-secondary">Read Only</span>
                     </div>
                   ) : (
@@ -2947,11 +3110,23 @@ const SupportTickets = () => {
             <div className="ticket-detail-actions ticket-premium-actions">
               {isTerminalStatus(viewingTicket.status) ? (
                 <>
-                  <span className="badge bg-secondary align-self-center">Locked — Solved/Closed</span>
+                  <span className="badge bg-secondary align-self-center">
+                    {viewingTicket.status === 'cancelled' ? 'Cancelled — Read Only' : 'Locked — Solved/Closed'}
+                  </span>
+                  {viewingTicket.status === 'cancelled' && canAssignTx && (
+                    <button
+                      className="btn btn-outline-warning btn-sm"
+                      onClick={() => reopenMut.mutate(viewingTicket.id)}
+                      disabled={reopenMut.isPending}
+                    >
+                      <i className="fas fa-rotate-left me-1" />
+                      {reopenMut.isPending ? 'Reopening...' : 'Reopen cancelled ticket'}
+                    </button>
+                  )}
                   {viewingTicket.status === 'resolved' && canAssignTx && (
                     <button className="btn btn-success btn-sm" onClick={() => { const t = viewingTicket; setViewingTicket(null); openClosingModal(t); }}><i className="fas fa-check-circle me-1" /> Close with report</button>
                   )}
-                  {['closed','resolved'].includes(viewingTicket.status) && canAssignTx && (
+                  {['closed','resolved'].includes(viewingTicket.status) && canVerifyTx && (
                     <button className="btn btn-outline-success btn-sm" onClick={() => { const t = viewingTicket; setViewingTicket(null); setVerifyingTicket(t); }}><i className="fas fa-phone-volume me-1" /> Verify</button>
                   )}
                 </>
@@ -2973,6 +3148,44 @@ const SupportTickets = () => {
               <button className="btn btn-light border btn-sm" onClick={() => window.print()}><i className="fas fa-print me-1" /> Print</button>
               <button className="btn btn-light border btn-sm" onClick={handleCloseViewingTicket}>Close</button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {cancellingTicket && (
+        <div className="support-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) { setCancellingTicket(null); setCancellationReason(''); } }}>
+          <div className="support-modal p-4" style={{ width: 'min(520px, 95%)' }} role="dialog" aria-modal="true" aria-labelledby="cancel-ticket-title">
+            <button className="modal-close-btn" aria-label="Close dialog" onClick={() => { setCancellingTicket(null); setCancellationReason(''); }}>×</button>
+            <h5 id="cancel-ticket-title" className="fw-bold text-danger mb-2">Cancel Ticket {cancellingTicket.ticket_no}</h5>
+            <p className="text-muted small mb-3">This keeps the ticket in history and records the reason.</p>
+            <form onSubmit={(e) => {
+              e.preventDefault();
+              const reason = cancellationReason.trim();
+              if (!reason) return;
+              deleteMut.mutate({ id: cancellingTicket.id, reason });
+            }}>
+              <div className="mb-3">
+                <label className="form-label fw-semibold" htmlFor="ticket-cancellation-reason">Cancellation reason <span className="text-danger">*</span></label>
+                <textarea
+                  id="ticket-cancellation-reason"
+                  className="form-control"
+                  rows="3"
+                  maxLength={500}
+                  required
+                  autoFocus
+                  value={cancellationReason}
+                  onChange={(e) => setCancellationReason(e.target.value)}
+                  placeholder="For example: duplicate ticket, created by mistake, or customer no longer needs support."
+                />
+                <div className="form-text">Up to 500 characters. This will be saved in the ticket activity history.</div>
+              </div>
+              <div className="support-modal-footer d-flex justify-content-end gap-2">
+                <button type="button" className="btn btn-light border" onClick={() => { setCancellingTicket(null); setCancellationReason(''); }}>Keep ticket</button>
+                <button type="submit" className="btn btn-danger" disabled={deleteMut.isPending || !cancellationReason.trim()}>
+                  {deleteMut.isPending ? 'Cancelling...' : 'Cancel ticket'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
@@ -3064,62 +3277,135 @@ const SupportTickets = () => {
           <div className="support-modal p-4" style={{ width: 'min(640px, 95%)' }} role="dialog" aria-modal="true" aria-labelledby="verify-modal-title">
             <button className="modal-close-btn" aria-label="Close dialog" onClick={() => setVerifyingTicket(null)}>×</button>
             <div className="text-center mb-3">
-              <h5 id="verify-modal-title" className="fw-bold text-success mb-1">Support Verification Call After Support</h5>
-              <p className="small text-muted m-0">Customer: {verifyingTicket.pppoe_username} ({verifyingTicket.phone})</p>
+              <h5 id="verify-modal-title" className="fw-bold text-success mb-1">সেবা-পরবর্তী গ্রাহক যাচাইকরণ</h5>
+              <p className="small text-muted m-0">গ্রাহক: {verifyingTicket.pppoe_username} ({verifyingTicket.phone})</p>
+              {verifyingTicket.phone && (
+                <a
+                  className="btn btn-outline-success btn-sm mt-2"
+                  href={`tel:${String(verifyingTicket.phone).replace(/[^\d+]/g, '')}`}
+                  aria-label={`${verifyingTicket.phone} নম্বরে কল করুন`}
+                >
+                  <i className="fas fa-phone me-1" aria-hidden="true" /> কল করুন
+                </a>
+              )}
             </div>
 
-            <div className="verification-questions mb-3">
-              <p className="fw-bold small text-primary mb-2">Please answer the following questions:</p>
-
-              {[
-                { key: 'q1_technical', text: '1. Did you receive proper technical support?' },
-                { key: 'q2_media', text: '2. Did you get FTP Server, YouTube, Facebook, Live TV Streaming properly?' },
-                { key: 'q3_customercare', text: '3. Did you understand Customer Care Number, Payment System?' },
-                { key: 'q4_payment', text: '4. Has payment for the service been made?' },
-                { text: '5. Are you satisfied with our service?', key: 'q5_service_satisfaction' },
-                { text: '6. Are you satisfied with service delivery time?', key: 'q6_time_satisfaction' },
-                { text: '7. Are you satisfied with the behavior of the service man / technician?', key: 'q7_technician_behavior' }
-              ].map((q) => (
-                <div key={q.key} className="d-flex justify-content-between align-items-center flex-wrap py-2 border-bottom">
-                  <span className="small fw-semibold" style={{ flex: '1 1 200px' }}>{q.text}</span>
-                  <div className="btn-group btn-group-sm">
-                    <button 
-                      type="button" 
-                      className={`btn ${verifyForm[q.key] ? 'btn-success' : 'btn-outline-secondary'}`}
-                      onClick={() => setVerifyForm({ ...verifyForm, [q.key]: true })}
-                    >
-                      ✓ Yes
-                    </button>
-                    <button 
-                      type="button" 
-                      className={`btn ${!verifyForm[q.key] ? 'btn-danger' : 'btn-outline-secondary'}`}
-                      onClick={() => setVerifyForm({ ...verifyForm, [q.key]: false })}
-                    >
-                      ✗ No
-                    </button>
+            {verificationLoading || (!verificationLoadError && verificationLoadedTicketId !== Number(verifyingTicket.id)) ? (
+              <div className="text-center text-muted py-4">সংরক্ষিত যাচাইকরণ তথ্য লোড হচ্ছে...</div>
+            ) : verificationLoadError ? (
+              <div className="alert alert-danger mb-0">যাচাইকরণের তথ্য লোড করা যায়নি। নিরাপত্তার জন্য এখন উত্তর জমা দেওয়া বন্ধ আছে। আবার চেষ্টা করতে ফর্মটি বন্ধ করে খুলুন।</div>
+            ) : (
+              <>
+                {verificationData && (
+                  <div className="alert alert-info py-2 small">
+                    <div>আগে জমা হয়েছে: {fmt(verificationData.created_at)}{verificationData.verified_by_name ? ` · ${verificationData.verified_by_name}` : ''}</div>
+                    {!verificationEditMode && <div>এটি সংরক্ষিত যাচাইকরণ। পরিবর্তনের জন্য “সংশোধন” নির্বাচন করুন।</div>}
                   </div>
+                )}
+                <div className="verification-questions mb-3">
+                  <p className="fw-bold small text-primary mb-2">
+                    {verificationEditMode ? 'অনুগ্রহ করে নিচের প্রশ্নগুলোর উত্তর দিন:' : 'সংরক্ষিত উত্তর:'}
+                  </p>
+                  {VERIFICATION_QUESTIONS.map((q) => (
+                    <div key={q.key} className="d-flex justify-content-between align-items-center flex-wrap py-2 border-bottom">
+                      <span className="small fw-semibold" style={{ flex: '1 1 200px' }}>{q.text}</span>
+                      <div className="btn-group btn-group-sm">
+                        <button
+                          type="button"
+                          disabled={!verificationEditMode}
+                          className={`btn ${verifyForm[q.key] === true ? 'btn-success' : 'btn-outline-secondary'}`}
+                          onClick={() => setVerifyForm({ ...verifyForm, [q.key]: true })}
+                        >
+                          ✓ হ্যাঁ
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!verificationEditMode}
+                          className={`btn ${verifyForm[q.key] === false ? 'btn-danger' : 'btn-outline-secondary'}`}
+                          onClick={() => setVerifyForm({ ...verifyForm, [q.key]: false })}
+                        >
+                          ✗ না
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
 
-            <label className="form-label fw-bold small">Your feedback / suggestion (optional)</label>
-            <textarea 
-              className="form-control mb-1" 
-              rows="2" 
-              value={verifyForm.feedback_remarks} 
-              maxLength={1000}
-              onChange={(e) => setVerifyForm({ ...verifyForm, feedback_remarks: e.target.value })} 
-              placeholder="Write here..." 
-            />
-            <small className="text-muted d-block mb-3">{String(verifyForm.feedback_remarks || '').length}/1000</small>
+                <label className="form-label fw-bold small">আপনার মতামত / পরামর্শ (ঐচ্ছিক)</label>
+                <textarea
+                  className="form-control mb-1"
+                  rows="2"
+                  value={verifyForm.feedback_remarks}
+                  maxLength={1000}
+                  disabled={!verificationEditMode}
+                  onChange={(e) => setVerifyForm({ ...verifyForm, feedback_remarks: e.target.value })}
+                  placeholder="এখানে লিখুন..."
+                />
+                <small className="text-muted d-block mb-3">{String(verifyForm.feedback_remarks || '').length}/1000</small>
 
-            <button 
-              className="btn btn-success w-100" 
-              onClick={() => verifyMut.mutate({ ticket_id: verifyingTicket.id, ...verifyForm })}
-              disabled={verifyMut.isPending}
-            >
-              {verifyMut.isPending ? 'Submitting...' : 'Submit Feedback'}
-            </button>
+                {verificationHistory.length > 0 && (
+                  <details className="border rounded p-2 mb-3">
+                    <summary className="small fw-bold">আগের সংশোধনের ইতিহাস ({verificationHistory.length})</summary>
+                    <div className="pt-2">
+                      {verificationHistory.map((revision) => (
+                        <div key={revision.id} className="border-top py-2 small">
+                          <div className="fw-semibold">
+                            জমার সময়: {fmt(revision.verified_at || revision.archived_at)}
+                            {revision.verified_by_name ? ` · ${revision.verified_by_name}` : ''}
+                            {revision.revised_by_name ? ` · সংশোধনের সময়: ${fmt(revision.archived_at)} · সংশোধন করেছেন: ${revision.revised_by_name}` : ''}
+                          </div>
+                          {VERIFICATION_QUESTIONS.map((q) => (
+                            <div key={q.key} className="text-muted">
+                              {q.text} — {revision[q.key] === true ? 'হ্যাঁ' : revision[q.key] === false ? 'না' : 'উত্তর নেই'}
+                            </div>
+                          ))}
+                          {revision.feedback_remarks && <div className="mt-1">মতামত: {revision.feedback_remarks}</div>}
+                        </div>
+                      ))}
+                    </div>
+                  </details>
+                )}
+
+                <div className="d-flex gap-2">
+                  {verificationData && !verificationEditMode ? (
+                    <button className="btn btn-outline-primary w-100" type="button" onClick={() => setVerificationEditMode(true)}>
+                      <i className="fas fa-pen me-1" /> সংশোধন
+                    </button>
+                  ) : (
+                    <>
+                      {verificationData && (
+                        <button
+                          className="btn btn-light border"
+                          type="button"
+                          onClick={() => {
+                            setVerifyForm({
+                              ...createEmptyVerificationForm(),
+                              ...Object.fromEntries(VERIFICATION_QUESTIONS.map(({ key }) => [key, verificationData[key] ?? null])),
+                              feedback_remarks: verificationData.feedback_remarks || '',
+                            });
+                            setVerificationEditMode(false);
+                          }}
+                        >
+                          বাতিল
+                        </button>
+                      )}
+                      <button
+                        className="btn btn-success flex-grow-1"
+                        type="button"
+                        onClick={() => verifyMut.mutate({
+                          ticket_id: verifyingTicket.id,
+                          ...(verificationData ? { is_correction: true } : {}),
+                          ...verifyForm,
+                        })}
+                        disabled={verifyMut.isPending || VERIFICATION_QUESTIONS.some(({ key }) => typeof verifyForm[key] !== 'boolean')}
+                      >
+                        {verifyMut.isPending ? 'জমা হচ্ছে...' : verificationData ? 'সংশোধন সংরক্ষণ' : 'মতামত জমা দিন'}
+                      </button>
+                    </>
+                  )}
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

@@ -142,11 +142,13 @@ const SupportRouters = () => {
     queryFn: () => getMikrotikSyncRuns({ limit: 100 }),
     enabled: canView,
   });
-  const syncRuns = Array.isArray(syncRunsPayload?.rows)
-    ? syncRunsPayload.rows
-    : Array.isArray(syncRunsPayload)
-      ? syncRunsPayload
-      : [];
+  const syncRuns = useMemo(() => (
+    Array.isArray(syncRunsPayload?.rows)
+      ? syncRunsPayload.rows
+      : Array.isArray(syncRunsPayload)
+        ? syncRunsPayload
+        : []
+  ), [syncRunsPayload]);
   const latestByRouter = useMemo(() => {
     const map = {};
     for (const run of syncRuns) {

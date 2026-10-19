@@ -217,7 +217,7 @@ const EditProfileModal = ({ editForm, setEditForm, saving, onSubmit, onClose }) 
                         <div className="col-12">
                             <div className="alert alert-info border-0 py-2 small mb-2">
                                 <i className="fas fa-info-circle me-1" />
-                                <strong>To change rates</strong> close this form and use the <strong>"Change Bandwidth Rate"</strong> button on the Bandwidth tab — rates can be changed there with an effective date and log.
+                                <strong>To change rates</strong> close this form and use the <strong>&quot;Change Bandwidth Rate&quot;</strong> button on the Bandwidth tab — rates can be changed there with an effective date and log.
                             </div>
                         </div>
 

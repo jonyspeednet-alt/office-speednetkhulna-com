@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { getSidebarMenus } from '../services/sidebarService';
@@ -40,7 +40,7 @@ const Sidebar = () => {
   const toastTimerRef = useRef(null);
   const location = useLocation();
 
-  const user = (() => {
+  const user = useMemo(() => {
     const storedUser = localStorage.getItem('user');
     if (storedUser) {
       try {
@@ -60,13 +60,13 @@ const Sidebar = () => {
       }
     }
     return { id: null, name: t('sidebar.defaultUser'), role: t('sidebar.defaultRole') };
-  })();
+  }, []);
 
-  const hasPerm = (key) => Boolean(
+  const hasPerm = useCallback((key) => Boolean(
     user?.is_super_admin || user?.all_access ||
     user?.permissions?.all_access || user?.permissions?.['system.all_access'] ||
     user?.permissions?.[key]
-  );
+  ), [user]);
   const isPowerRole = (() => {
     const r = String(user?.role || '').trim().toLowerCase();
     return r === 'super admin' || r === 'superadmin' || hasPerm('audit.system_logs.view');
@@ -92,7 +92,10 @@ const Sidebar = () => {
     userRoleFromStorage !== userRoleFromApi
   );
 
-  const rawMenuData = isRoleMismatch ? {} : (sidebarData?.menuData || {});
+  const rawMenuData = useMemo(
+    () => isRoleMismatch ? {} : (sidebarData?.menuData || {}),
+    [isRoleMismatch, sidebarData?.menuData]
+  );
   const userRole = isRoleMismatch ? user.role : (sidebarData?.role || '');
 
   // Body scroll lock on mobile drawer open
@@ -199,7 +202,7 @@ const Sidebar = () => {
     };
   }, [user?.id, sidebarData]);
 
-  const getCleanLink = (link) => {
+  const getCleanLink = useCallback((link) => {
     if (!link) return '#!';
     if (link.startsWith('http')) return link;
 
@@ -214,9 +217,9 @@ const Sidebar = () => {
     if (cleanPath === '/dashboard' || cleanPath === '/index' || cleanPath === '/') return '/dashboard';
 
     return cleanPath;
-  };
+  }, []);
 
-  const dedupeMenus = (menus = []) => {
+  const dedupeMenus = useCallback((menus = []) => {
     const seen = new Set();
     const out = [];
     for (const menu of menus) {
@@ -245,7 +248,7 @@ const Sidebar = () => {
     }
 
     return out;
-  };
+  }, [getCleanLink, isPowerRole]);
 
   const menuData = useMemo(() => {
     const normalized = {};
@@ -337,7 +340,7 @@ const Sidebar = () => {
     }
 
     return normalized;
-  }, [rawMenuData, user?.role, userRole, isPowerRole]);
+  }, [dedupeMenus, getCleanLink, hasPerm, isPowerRole, rawMenuData]);
 
   // Pre-calculate all known menu links for precise isActive matching
   const allKnownLinks = useMemo(() => {
@@ -351,9 +354,9 @@ const Sidebar = () => {
       });
     });
     return links;
-  }, [menuData]);
+  }, [getCleanLink, menuData]);
 
-  const isActive = (path) => {
+  const isActive = useCallback((path) => {
     if (!path) return false;
     const currentPath = location.pathname.toLowerCase();
     const currentQuery = (location.search || '').toLowerCase();
@@ -375,7 +378,7 @@ const Sidebar = () => {
     }
 
     return false;
-  };
+  }, [allKnownLinks, getCleanLink, location.pathname, location.search]);
 
   const toggleSidebar = () => setIsOpen(!isOpen);
 
@@ -443,7 +446,7 @@ const Sidebar = () => {
       });
       return changed ? next : prev;
     });
-  }, [location.pathname, menuData]);
+  }, [isActive, location.pathname, menuData]);
 
   useEffect(() => {
     setIsOpen(false);
