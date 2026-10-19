@@ -1,4 +1,10 @@
 # Dependabot: weekly security updates for all Node surfaces
+#
+# `ignore` blocks below suppress automatic MAJOR version bumps for packages whose
+# major upgrades break peer-dependency resolution (e.g. react vs react-dom,
+# eslint vs eslint-plugin-*, vite vs @vitejs/plugin-react) and therefore need a
+# coordinated migration with manual testing. Minor/patch updates are batched into
+# one PR per directory via the `groups` blocks.
 version: 2
 updates:
   - package-ecosystem: "npm"
@@ -10,6 +16,17 @@ updates:
       timezone: "Asia/Dhaka"
     open-pull-requests-limit: 5
     labels: ["dependencies", "security"]
+    groups:
+      server-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "express"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "body-parser"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "ejs"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "npm"
     directory: "/client"
     schedule:
@@ -19,6 +36,19 @@ updates:
       timezone: "Asia/Dhaka"
     open-pull-requests-limit: 5
     labels: ["dependencies", "security"]
+    groups:
+      client-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react-dom"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "eslint"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "vite"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "npm"
     directory: "/whatsapp-worker"
     schedule:
@@ -28,6 +58,17 @@ updates:
       timezone: "Asia/Dhaka"
     open-pull-requests-limit: 3
     labels: ["dependencies", "security"]
+    groups:
+      whatsapp-worker-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "express"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "body-parser"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "ejs"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "npm"
     directory: "/client-partner"
     schedule:
@@ -37,6 +78,17 @@ updates:
       timezone: "Asia/Dhaka"
     open-pull-requests-limit: 3
     labels: ["dependencies", "security"]
+    groups:
+      client-partner-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react-dom"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "vite"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "npm"
     directory: "/technician-app"
     schedule:
@@ -46,3 +98,10 @@ updates:
       timezone: "Asia/Dhaka"
     open-pull-requests-limit: 3
     labels: ["dependencies", "security"]
+    groups:
+      technician-app-minor-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "react"
+        update-types: ["version-update:semver-major"]
