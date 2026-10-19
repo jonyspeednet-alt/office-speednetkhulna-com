@@ -25,6 +25,7 @@ const { initPartnerOnboardingTables } = require('./utilities/partnerOnboardingIn
 const { initResellerFinancialAuditTable } = require('./utilities/resellerFinancialAudit');
 const { initAppErrorsTable, logAppError } = require('./utilities/errorLogger');
 const { initSupportTables } = require('./utilities/supportInit');
+const { start3cxCdrReceiver } = require('./utilities/threecxCdrReceiver');
 const { ensureClient: ensureWhatsAppClient } = require('./services/whatsappNotificationService');
 const { applyMiddleware } = require('./middleware/index');
 const apiRoutes = require('./routes/index');
@@ -75,7 +76,7 @@ initChannelPartnerTables();
 initPartnerOnboardingTables();
 initResellerFinancialAuditTable();
 initAppErrorsTable();
-initSupportTables();
+const supportTablesReady = initSupportTables();
 
 // Auto-migration: add token_version column if missing (best-effort)
 (async () => {
@@ -345,6 +346,10 @@ const server = app.listen(PORT, BIND_HOST, () => {
     console.log(`\n✅ Express API Server running on http://localhost:${PORT}`);
     console.log(`📊 Health Check: http://localhost:${PORT}/api/health`);
     console.log(`⚛️  React Frontend: http://localhost:5173\n`);
+});
+
+supportTablesReady.then(() => start3cxCdrReceiver()).catch((error) => {
+    console.error('[3CX CDR] receiver was not started:', error.message);
 });
 
 server.keepAliveTimeout = serverKeepAliveTimeoutMs;
