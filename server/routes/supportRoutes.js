@@ -19,6 +19,7 @@ const abuseLimiter = (prefix, limit, windowMs = 15 * 60 * 1000) => rateLimit({
   handler: (req, res) => res.status(429).json({ success: false, message: 'Too many requests. Please try again later.' }),
 });
 const commentLimiter = abuseLimiter('support-comment', 60);
+const callHandoffLimiter = abuseLimiter('support-call-handoff', 30);
 const attachmentLimiter = abuseLimiter('support-attach', 20);
 const deviceTokenLimiter = abuseLimiter('device-token', 20);
 const appVersionGate = require('../middleware/appVersionGate');
@@ -79,9 +80,12 @@ router.get('/tickets', requirePermission('support.ticket.view'), requireSupportO
 router.get('/tickets/my-summary', requirePermission('support.ticket.view'), requireSupportOffice, controller.getMySummary);
 router.post('/tickets', requirePermission('support.ticket.create'), requireSupportOffice, controller.createTicket);
 router.get('/tickets/:id', requirePermission('support.ticket.view'), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, controller.getTicket);
+router.post('/tickets/:id/call-handoffs', requirePermission('support.ticket.view'), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, callHandoffLimiter, controller.log3cxCallHandoff);
 router.get('/tickets/:id/live-status', requirePermission('support.ticket.view'), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, liveController.getTicketLiveStatus);
 router.patch('/tickets/:id', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, controller.updateTicket);
 router.delete('/tickets/:id', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, controller.deleteTicket);
+// Admin-only undo of an accidental solve/close (controller enforces admin).
+router.post('/tickets/:id/revert', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, controller.revertSolvedTicket);
 router.get('/tickets/:id/comments', requirePermission('support.ticket.view'), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, controller.listTicketComments);
 router.post('/tickets/:id/comments', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, commentLimiter, controller.addTicketComment);
 router.get('/customers/:customerId/comments', requirePermission('support.ticket.view'), requireSupportOffice, controller.listCustomerComments);

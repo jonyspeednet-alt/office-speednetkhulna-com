@@ -18,6 +18,8 @@ export const searchSupportCustomers = async (q) => unwrap(await apiClient.get('/
 export const createSupportTicket = async (data) => unwrap(await apiClient.post('/api/support/tickets', data));
 export const updateSupportTicket = async (id, data) => unwrap(await apiClient.patch(`/api/support/tickets/${id}`, data));
 export const deleteSupportTicket = async (id, data) => unwrap(await apiClient.delete(`/api/support/tickets/${id}`, { data }));
+// Admin-only undo for an accidental solve/close.
+export const revertSolvedTicket = async (id, data) => unwrap(await apiClient.post(`/api/support/tickets/${id}/revert`, data));
 export const getTicketComments = async (id) => unwrap(await apiClient.get(`/api/support/tickets/${id}/comments`));
 export const addTicketComment = async (id, data) => unwrap(await apiClient.post(`/api/support/tickets/${id}/comments`, data));
 export const getCustomerComments = async (customerId) => unwrap(await apiClient.get(`/api/support/customers/${customerId}/comments`));
@@ -50,6 +52,8 @@ export const getSmsBalance = async (params = {}) => unwrap(await apiClient.get('
 export const getTicketLiveStatus = async (ticketId) =>
   unwrap(await apiClient.get(`/api/support/tickets/${ticketId}/live-status`, { timeout: 12000 }));
 export const getTicket = async (id) => unwrap(await apiClient.get(`/api/support/tickets/${id}`));
+export const log3cxCallHandoff = async (id, source) =>
+  unwrap(await apiClient.post(`/api/support/tickets/${id}/call-handoffs`, { source }));
 export const getMyTicketSummary = async () => unwrap(await apiClient.get('/api/support/tickets/my-summary'));
 export const submitWorkReport = async (id, formData) =>
   unwrap(await apiClient.post(`/api/support/tickets/${id}/reports`, formData));

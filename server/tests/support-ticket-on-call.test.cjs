@@ -26,6 +26,7 @@ function loadController(pool) {
       if (name.endsWith('/supportOfficeScope')) {
         return { resolveSupportOffice: () => null, appendSupportOfficeScope: () => {} };
       }
+      if (name.endsWith('/permissionRegistry')) return { isSuperAdmin: () => false, resolvePermission: () => true };
       throw new Error(`Unexpected dependency ${name}`);
     },
   });

@@ -589,6 +589,49 @@ const getTicket = async (req, res) => {
   } catch (error) { return serverError(res, error); }
 };
 
+const log3cxCallHandoff = async (req, res) => {
+  try {
+    const ticketId = Number.parseInt(req.params.id, 10);
+    const source = String(req.body?.source || '');
+    if (!Number.isSafeInteger(ticketId) || ticketId <= 0) return fail(res, 'Invalid ticket ID', 400);
+    if (!['ticket', 'verification'].includes(source)) return fail(res, 'Invalid call source', 400);
+
+    const ticket = await pool.query(
+      `SELECT t.id,
+              COALESCE(NULLIF(TRIM(c.manual_phone), ''), NULLIF(TRIM(c.phone), ''),
+                       NULLIF(TRIM(t.customer_snapshot->>'phone'), '')) AS phone
+       FROM support_tickets t
+       LEFT JOIN network_customers c ON c.id = t.customer_id
+       WHERE t.id = $1`,
+      [ticketId]
+    );
+    if (!ticket.rowCount) return notFound(res, 'Ticket not found');
+    const phone = String(ticket.rows[0].phone || '').replace(/[^\d+]/g, '');
+    if (!/^\+?\d{6,20}$/.test(phone)) return fail(res, 'Ticket does not have a valid customer phone number', 409);
+
+    const phoneExtension = await pool.query(
+      `SELECT extension FROM office_phones
+       WHERE assign_to::text = $1 AND NULLIF(TRIM(extension), '') IS NOT NULL
+       ORDER BY id DESC
+       LIMIT 1`,
+      [String(req.user?.id || '')]
+    );
+    const event = await pool.query(
+      `INSERT INTO support_ticket_events (ticket_id, event_type, message, metadata, created_by)
+       VALUES ($1, 'call_handoff', '3CX dialer opened; call outcome not verified', $2::jsonb, $3)
+       RETURNING id, ticket_id, event_type, message, metadata, created_at`,
+      [ticketId, JSON.stringify({
+        provider: '3cxphone',
+        phone,
+        source,
+        outcome: 'not_verified',
+        extension: phoneExtension.rows[0]?.extension || null,
+      }), req.user?.id || null]
+    );
+    return success(res, event.rows[0], 201);
+  } catch (error) { return serverError(res, error); }
+};
+
 // Structured technician work report (Standard fields: work done, materials,
 // time spent + optional site photo). Append-only: rejected reports stay in
 // history, technician submits a new one. Route-level requireOwnTicket scopes
@@ -1207,6 +1250,93 @@ const deleteTicket = async (req, res) => {
   } finally { if (client) client.release(); }
 };
 
+// Admin-only undo for a wrongly solved/closed ticket. Restores the status the
+// ticket had immediately before it was resolved/closed (from the event log),
+// clears resolution/solved timestamps and logs a 'reverted' audit event.
+const SUPPORT_ADMIN_ROLES = new Set(['admin', 'super admin', 'superadmin']);
+const isSupportAdmin = (user) => {
+  if (!user) return false;
+  if (user.is_super_admin === true) return true;
+  if (user.all_access === true || user['system.all_access'] === true) return true;
+  const perms = user.permissions || {};
+  if (perms.all_access === true || perms['system.all_access'] === true) return true;
+  return SUPPORT_ADMIN_ROLES.has(String(user.role_name || user.role || '').trim().toLowerCase());
+};
+
+const revertSolvedTicket = async (req, res) => {
+  if (!isSupportAdmin(req.user)) {
+    return fail(res, 'Only an admin can revert a solved/closed ticket.', 403);
+  }
+  const id = parseInt(req.params.id, 10);
+  if (isNaN(id)) return fail(res, 'Invalid ticket ID', 400);
+  const reason = String(req.body?.reason || '').trim();
+  if (reason.length > 300) return fail(res, 'Reason must be 300 characters or fewer.', 400);
+
+  let client;
+  try {
+    client = await pool.connect();
+    await client.query('BEGIN');
+    const found = await client.query('SELECT * FROM support_tickets WHERE id=$1 FOR UPDATE', [id]);
+    if (!found.rowCount) {
+      await client.query('ROLLBACK');
+      return notFound(res, 'Ticket not found.');
+    }
+    const row = found.rows[0];
+    if (!['resolved', 'closed'].includes(row.status)) {
+      await client.query('ROLLBACK');
+      return fail(res, `Only solved/closed tickets can be reverted (current: ${row.status}).`, 409);
+    }
+
+    const prev = await client.query(
+      `SELECT old_status FROM support_ticket_events
+        WHERE ticket_id=$1 AND event_type='status_changed'
+          AND new_status = ANY($2::text[])
+          AND old_status IS NOT NULL
+          AND old_status NOT IN ('resolved','closed','cancelled')
+        ORDER BY created_at DESC, id DESC LIMIT 1`,
+      [id, ['resolved', 'closed']]
+    );
+    let revertStatus = prev.rows[0]?.old_status;
+    if (!revertStatus || !allowedStatuses.has(revertStatus) || TERMINAL_STATUSES.has(revertStatus)) {
+      revertStatus = row.assigned_to ? 'assigned' : 'new';
+    }
+
+    const updated = await client.query(
+      `UPDATE support_tickets
+          SET status=$1, resolved_at=NULL, closed_at=NULL, resolution_note=NULL,
+              updated_by=$2, updated_at=NOW()
+        WHERE id=$3
+        RETURNING *`,
+      [revertStatus, req.user?.id || null, id]
+    );
+
+    await client.query(
+      `INSERT INTO support_ticket_events
+         (ticket_id, event_type, message, old_status, new_status, metadata, created_by)
+       VALUES ($1,'reverted',$2,$3,$4,$5::jsonb,$6)`,
+      [
+        id,
+        `Admin reverted solved ticket: ${row.status} → ${revertStatus}${reason ? ` — ${reason}` : ''}`,
+        row.status,
+        revertStatus,
+        JSON.stringify({
+          reverted_by_admin: true,
+          reason: reason || null,
+          changes: { status: { from: row.status, to: revertStatus } },
+          cleared: ['resolved_at', 'closed_at', 'resolution_note'],
+        }),
+        req.user?.id || null,
+      ]
+    );
+
+    await client.query('COMMIT');
+    return success(res, updated.rows[0]);
+  } catch (error) {
+    if (client) { try { await client.query('ROLLBACK'); } catch {} }
+    return serverError(res, error);
+  } finally { if (client) client.release(); }
+};
+
 // --- Verification Call Handlers ---
 const saveVerificationCall = async (req, res) => {
   let client;
@@ -1729,6 +1859,8 @@ const getAppConfig = async (req, res) => {
 
 module.exports = { 
   searchCustomers, listTickets, getDashboard, getMySummary, createTicket, getTicket, updateTicket, deleteTicket,
+  revertSolvedTicket,
+  log3cxCallHandoff,
   addTicketComment, listTicketComments, listCustomerComments, addTicketAttachment, getTicketAttachment,
   submitWorkReport, reviewWorkReport,
   saveVerificationCall, registerDeviceToken, unregisterDeviceToken,
