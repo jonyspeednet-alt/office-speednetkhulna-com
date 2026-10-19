@@ -681,3 +681,122 @@
   .history-table-wrap { display: block; flex: none; }
   .history-table { flex: none; }
 }
+
+/* ===================================================================
+   History page — shared ticket-management-table (9-column override)
+   New column order:
+   1. Ticket  2. Customer  3. Problem/Office  4. Resolution(wide)
+   5. Created  6. Solved/Age  7. Handled By  8. Status  9. Actions
+   =================================================================== */
+
+.history-page .support-table-card { margin-top: 8px; }
+
+/* Use !important to guarantee these override the 11-col SupportTickets rules */
+
+/* 1. Ticket */
+.history-matching-table:not(.sms-table) thead th:nth-child(1),
+.history-matching-table:not(.sms-table) tbody td:nth-child(1) {
+  width: 100px !important; min-width: 88px !important; white-space: nowrap !important;
+}
+/* 2. Customer */
+.history-matching-table:not(.sms-table) thead th:nth-child(2),
+.history-matching-table:not(.sms-table) tbody td:nth-child(2) {
+  width: 155px !important; min-width: 130px !important;
+}
+/* 3. Problem / Office */
+.history-matching-table:not(.sms-table) thead th:nth-child(3),
+.history-matching-table:not(.sms-table) tbody td:nth-child(3) {
+  width: 150px !important; min-width: 130px !important;
+}
+/* 4. Resolution / Remarks — WIDE so text is readable */
+.history-matching-table:not(.sms-table) thead th:nth-child(4),
+.history-matching-table:not(.sms-table) tbody td:nth-child(4) {
+  width: 280px !important; min-width: 220px !important;
+}
+/* 5. Created */
+.history-matching-table:not(.sms-table) thead th:nth-child(5),
+.history-matching-table:not(.sms-table) tbody td:nth-child(5) {
+  width: 115px !important; min-width: 105px !important; white-space: nowrap !important;
+}
+/* 6. Solved / Age */
+.history-matching-table:not(.sms-table) thead th:nth-child(6),
+.history-matching-table:not(.sms-table) tbody td:nth-child(6) {
+  width: 115px !important; min-width: 105px !important; white-space: nowrap !important;
+}
+/* 7. Handled By */
+.history-matching-table:not(.sms-table) thead th:nth-child(7),
+.history-matching-table:not(.sms-table) tbody td:nth-child(7) {
+  width: 130px !important; min-width: 110px !important; white-space: nowrap !important;
+}
+/* 8. Status */
+.history-matching-table:not(.sms-table) thead th:nth-child(8),
+.history-matching-table:not(.sms-table) tbody td:nth-child(8) {
+  width: 110px !important; text-align: center !important; white-space: nowrap !important;
+}
+/* 9. Actions */
+.history-matching-table:not(.sms-table) thead th:nth-child(9),
+.history-matching-table:not(.sms-table) tbody td:nth-child(9) {
+  width: 76px !important; text-align: center !important;
+}
+
+/* Resolution cell — 2-line clamp so more text is visible */
+.hist-resolution-cell {
+  max-width: 280px;
+  vertical-align: top;
+  padding-top: 8px !important;
+}
+.hist-resolution-label {
+  display: block;
+  color: #26714a;
+  font-size: 9.5px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 2px;
+}
+.hist-resolution-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  font-size: 12px;
+  color: #334155;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+/* Status badges in the matching table */
+.history-matching-table .hst {
+  display: inline-block; padding: 3px 8px; border-radius: 999px;
+  font-size: 10px; font-weight: 700; color: #fff; white-space: nowrap;
+}
+.history-matching-table .hst.solved     { background: #16a34a; }
+.history-matching-table .hst.pending    { background: #ef4444; }
+.history-matching-table .hst.processing { background: #f97316; }
+.history-matching-table .hst.cancelled  { background: #6b7280; }
+
+/* Priority badges */
+.history-matching-table .hst-prio {
+  display: inline-block; padding: 2px 7px; border-radius: 999px;
+  font-size: 10px; font-weight: 700; text-transform: capitalize; white-space: nowrap;
+}
+.history-matching-table .hst-prio.low      { background: #fef08a; color: #854d0e; }
+.history-matching-table .hst-prio.medium   { background: #fed7aa; color: #c2410c; }
+.history-matching-table .hst-prio.high     { background: #fee2e2; color: #dc2626; }
+.history-matching-table .hst-prio.critical { background: #fecaca; color: #991b1b; }
+
+/* Verification status badge */
+.history-matching-table .history-verification-status {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 2px 6px; border: 1px solid transparent; border-radius: 999px;
+  font-size: 9px; font-weight: 700; white-space: nowrap;
+}
+.history-matching-table .history-verification-status.verified   { border-color: #b7ddc2; background: #e8f5ec; color: #216438; }
+.history-matching-table .history-verification-status.not-called { border-color: #e2c99d; background: #fff7e8; color: #76520e; }
+.history-matching-table .history-verification-status.incomplete { border-color: #e4c2a7; background: #fff2e8; color: #804319; }
+
+/* Print: hide action column */
+@media print {
+  .history-matching-table tbody td:nth-child(9),
+  .history-matching-table thead th:nth-child(9) { display: none; }
+}
