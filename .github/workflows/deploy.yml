@@ -73,6 +73,10 @@ jobs:
         working-directory: client
         run: npm audit --omit=dev --audit-level=high
 
+      - name: Lint client sources
+        working-directory: client
+        run: npm run lint
+
       - name: Build client
         working-directory: client
         run: npm run build
