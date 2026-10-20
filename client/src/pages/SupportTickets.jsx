@@ -44,7 +44,6 @@ const DEFAULT_CATEGORIES = [
 ];
 
 const REMOVED_SUPPORT_CATEGORY_LABELS = {
-  909: 'Others',
   912: 'QC Support',
   918: 'On-Call Support',
 };
@@ -998,7 +997,7 @@ const SupportTickets = () => {
     : DEFAULT_CATEGORIES;
   const categories = availableCategories.filter((category) =>
     !REMOVED_SUPPORT_CATEGORY_LABELS[Number(category.id)] &&
-    !['others', 'qc_support', 'on_call_support'].includes(String(category.name || '').trim().toLowerCase().replace(/\s+/g, '_'))
+    !['qc_support', 'on_call_support'].includes(String(category.name || '').trim().toLowerCase().replace(/\s+/g, '_'))
   );
   const technicians = dashboard.data?.technicians || [];
 
