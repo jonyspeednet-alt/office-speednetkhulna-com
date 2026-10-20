@@ -67,6 +67,98 @@ const getProblemCategoryLabel = (ticket) => (
     : ticket?.category_name || ticket?.subject || '—'
 );
 
+const CategoryMultiSelect = ({ categories, selected, onChange }) => {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const rootRef = useRef(null);
+  const selectedSet = useMemo(() => new Set(selected), [selected]);
+  const visibleCategories = categories.filter((category) =>
+    String(category.name_bn || category.name || '').toLowerCase().includes(search.trim().toLowerCase())
+  );
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const closeOnOutsideClick = (event) => {
+      if (!rootRef.current?.contains(event.target)) setOpen(false);
+    };
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('mousedown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [open]);
+
+  const toggleCategory = (id) => {
+    onChange(selectedSet.has(String(id))
+      ? selected.filter((selectedId) => selectedId !== String(id))
+      : [...selected, String(id)]);
+  };
+  const visibleIds = visibleCategories.map((category) => String(category.id));
+  const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedSet.has(id));
+  const toggleVisibleCategories = () => {
+    if (allVisibleSelected) {
+      onChange(selected.filter((id) => !visibleIds.includes(id)));
+      return;
+    }
+    onChange([...new Set([...selected, ...visibleIds])]);
+  };
+
+  return (
+    <div className="history-category-select" ref={rootRef}>
+      <button
+        id="hist-category"
+        type="button"
+        className="history-filter-control history-category-trigger"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span>{selected.length ? `${selected.length} selected` : 'All Categories'}</span>
+        <i className={`fas ${open ? 'fa-chevron-up' : 'fa-chevron-down'}`} aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="history-category-menu">
+          <input
+            type="search"
+            className="history-category-search"
+            placeholder="Search categories..."
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            aria-label="Search categories"
+          />
+          <button type="button" className="history-category-bulk" onClick={toggleVisibleCategories} disabled={!visibleIds.length}>
+            {allVisibleSelected ? 'Uncheck all' : 'Check all'}{search.trim() ? ' shown' : ''}
+          </button>
+          <div className="history-category-options" role="group" aria-label="Problem categories">
+            <label className="history-category-option history-category-all">
+              <input type="checkbox" checked={selected.length === 0} onChange={() => onChange([])} />
+              <span>All Categories</span>
+            </label>
+            {visibleCategories.length ? visibleCategories.map((category) => {
+              const id = String(category.id);
+              return (
+                <label className="history-category-option" key={id}>
+                  <input type="checkbox" checked={selectedSet.has(id)} onChange={() => toggleCategory(id)} />
+                  <span>{category.name_bn || category.name}</span>
+                </label>
+              );
+            }) : <div className="history-category-empty">No categories found.</div>}
+          </div>
+          <div className="history-category-footer">
+            <span>{selected.length} selected</span>
+            <button type="button" onClick={() => onChange([])} disabled={!selected.length}>Clear</button>
+            <button type="button" onClick={() => setOpen(false)}>Done</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
 const SupportHistory = () => {
   const { filter = 'all' } = useParams();
   const navigate = useNavigate();
@@ -123,9 +215,12 @@ const SupportHistory = () => {
   const [q, setQ] = useState(() => returnState.q || '');
   const [debouncedQ, setDebouncedQ] = useState(() => String(returnState.q || '').trim());
   const [filtersOpen, setFiltersOpen] = useState(() => returnState.filtersOpen ?? false);
-  const [selectedCategory, setSelectedCategory] = useState(() =>
-    REMOVED_PROBLEM_CATEGORY_IDS.has(Number(returnState.selectedCategory)) ? '' : (returnState.selectedCategory || '')
-  );
+  const [selectedCategory, setSelectedCategory] = useState(() => {
+    const saved = Array.isArray(returnState.selectedCategory)
+      ? returnState.selectedCategory
+      : String(returnState.selectedCategory || '').split(',').filter(Boolean);
+    return saved.filter((id) => !REMOVED_PROBLEM_CATEGORY_IDS.has(Number(id)));
+  });
   const [selectedZone, setSelectedZone] = useState(() => isBranchOfficeUser ? assignedSupportOffice : (returnState.selectedZone || ''));
   const [selectedAssignee, setSelectedAssignee] = useState(() => returnState.selectedAssignee || '');
   const [selectedCreator, setSelectedCreator] = useState(() => returnState.selectedCreator || '');
@@ -155,7 +250,7 @@ const SupportHistory = () => {
   );
   const technicians = dashboardData?.technicians || [];
 
-  const activeFilterCount = [selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, complaintNo, fromDate, toDate, solvedFrom, solvedTo].filter((v) => String(v || '').trim() !== '').length;
+  const activeFilterCount = [selectedCategory.length ? selectedCategory : '', selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, complaintNo, fromDate, toDate, solvedFrom, solvedTo].filter((v) => String(v || '').trim() !== '').length;
 
   const applyPreset = (preset) => {
     const today = dayStr(new Date());
@@ -169,7 +264,7 @@ const SupportHistory = () => {
   const dateActive = solvedFrom || solvedTo;
 
   const resetFilters = () => {
-    setSelectedCategory('');
+    setSelectedCategory([]);
     setSelectedZone(isBranchOfficeUser ? assignedSupportOffice : '');
     setSelectedAssignee('');
     setSelectedCreator('');
@@ -186,7 +281,7 @@ const SupportHistory = () => {
   const params = useMemo(() => {
     const effectiveStatus = selectedStatus || cfg.status;
     const p = { status: effectiveStatus, page, limit, q: debouncedQ || undefined, hideOldSolved: filter === 'all' ? true : undefined };
-    if (selectedCategory) p.category_id = selectedCategory;
+    if (selectedCategory.length) p.category_id = selectedCategory.join(',');
     if (selectedZone) p.office = selectedZone;
     if (selectedAssignee) p.assignee = selectedAssignee;
     if (selectedCreator) p.creator = selectedCreator;
@@ -335,10 +430,7 @@ const SupportHistory = () => {
             <label className="history-filter-label" htmlFor="hist-category">
               <i className="fas fa-layer-group text-primary me-1" /> Problem Category
             </label>
-            <select id="hist-category" className="history-filter-control" value={selectedCategory} onChange={(e) => { setSelectedCategory(e.target.value); setPage(1); }}>
-              <option value="">All Categories</option>
-              {categories.map((c) => <option key={c.id} value={c.id}>{c.name_bn || c.name}</option>)}
-            </select>
+            <CategoryMultiSelect categories={categories} selected={selectedCategory} onChange={(next) => { setSelectedCategory(next); setPage(1); }} />
           </div>
 
           <div className="history-filter-group">
