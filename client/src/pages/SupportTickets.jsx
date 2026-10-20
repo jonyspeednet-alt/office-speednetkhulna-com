@@ -76,7 +76,7 @@ const STATUS = {
 const TERMINAL_STATUSES = ['closed','resolved','cancelled'];
 const ALL_QUEUE_STATUSES = ['new', 'assigned', 'in_progress', 'waiting_customer', 'waiting_vendor', 'resolved', 'verification_pending', 'closed', 'reopened'];
 const isTerminalStatus = (s) => TERMINAL_STATUSES.includes(s);
-const VERIFICATION_QUESTIONS = [
+const LEGACY_VERIFICATION_QUESTIONS = [
   { key: 'q1_technical', text: '১. আপনি কি যথাযথ কারিগরি সহায়তা পেয়েছেন?' },
   { key: 'q2_media', text: '২. FTP সার্ভার, YouTube, Facebook ও Live TV স্ট্রিমিং কি ঠিকভাবে ব্যবহার করতে পেরেছেন?' },
   { key: 'q3_customercare', text: '৩. কাস্টমার কেয়ার নম্বর ও পেমেন্ট পদ্ধতি কি বুঝতে পেরেছেন?' },
@@ -85,6 +85,39 @@ const VERIFICATION_QUESTIONS = [
   { key: 'q6_time_satisfaction', text: '৬. সেবা পেতে যে সময় লেগেছে, তাতে কি আপনি সন্তুষ্ট?' },
   { key: 'q7_technician_behavior', text: '৭. সার্ভিস ম্যান/টেকনিশিয়ানের আচরণে কি আপনি সন্তুষ্ট?' },
 ];
+const VERIFICATION_QUESTION_SETS = {
+  shifting: [
+    { key: 'work_received', text: 'Shifting-এর কাজটি সঠিকভাবে বুঝে পেয়েছেন কি?' },
+    { key: 'payment_made', text: 'Shifting বাবদ কোনো payment করেছেন কি?' },
+  ],
+  new_connection: [
+    { key: 'connection_usable', text: 'আপনার নতুন connection স্বাভাবিকভাবে ব্যবহার করতে পারছেন কি?' },
+  ],
+  qc: [
+    { key: 'connection_problem', text: 'Connection ব্যবহার করতে কোনো problem পাচ্ছেন কি?' },
+    { key: 'speednet_rating', text: 'আমাদের total service অনুযায়ী ১০-এর মধ্যে Speednet-কে কত rating দেবেন?', type: 'rating' },
+  ],
+  support: [
+    { key: 'support_understood', text: 'আপনি যে support নিয়েছিলেন, সেটি বুঝে পেয়েছেন কি?' },
+    { key: 'payment_made', text: 'Support বাবদ কোনো payment করেছেন কি?' },
+    { key: 'team_satisfied', text: 'আমাদের support team-এর ব্যবহারে সন্তুষ্ট কি?' },
+  ],
+};
+const VERIFICATION_TYPE_LABELS = {
+  shifting: 'Shifting',
+  new_connection: 'New Connection',
+  qc: 'QC Support',
+  support: 'Support',
+};
+const getVerificationType = (ticket) => {
+  const categoryId = Number(ticket?.category_id);
+  const category = String(ticket?.category || ticket?.category_name || '').toLowerCase().replace(/[\s-]+/g, '_');
+  if (categoryId === 915 || category.includes('shifting')) return 'shifting';
+  if (categoryId === 904 || category.includes('new_connection')) return 'new_connection';
+  if (categoryId === 912 || ticket?.is_qc_support || category.includes('qc')) return 'qc';
+  return 'support';
+};
+const getVerificationQuestions = (ticket) => VERIFICATION_QUESTION_SETS[getVerificationType(ticket)] || VERIFICATION_QUESTION_SETS.support;
 const createEmptyVerificationForm = () => ({
   q1_technical: null,
   q2_media: null,
@@ -93,6 +126,7 @@ const createEmptyVerificationForm = () => ({
   q5_service_satisfaction: null,
   q6_time_satisfaction: null,
   q7_technician_behavior: null,
+  answers: {},
   feedback_remarks: '',
 });
 
@@ -297,7 +331,17 @@ const SupportTickets = () => {
       if (verifyTicket && canVerifyTx) {
         // Direct verification modal (e.g. from Solved History):
         // Open only the verification modal cleanly without spawning the ticket-detail modal behind it.
-        setVerifyingTicket({ id: ticketId });
+        const ticketContext = location.state?.supportVerificationTicket;
+        const hasMatchingContext = Number(ticketContext?.id) === ticketId;
+        setVerifyingTicket({
+          id: ticketId,
+          ...(hasMatchingContext ? {
+            category_id: ticketContext.category_id,
+            category: ticketContext.category,
+            category_name: ticketContext.category_name,
+            is_qc_support: ticketContext.is_qc_support,
+          } : {}),
+        });
       } else {
         setViewingTicket({ id: ticketId });
       }
@@ -540,7 +584,15 @@ const SupportTickets = () => {
         if (cancelled) return;
         const ticketObj = full?.ticket || full?.data || full;
         if (ticketObj && typeof ticketObj === 'object') {
-          setVerifyingTicket((prev) => (prev ? { ...prev, ...ticketObj } : ticketObj));
+          setVerifyingTicket((prev) => ({
+            ...prev,
+            ...ticketObj,
+            id: Number(ticketId),
+            category_id: ticketObj.category_id ?? prev?.category_id,
+            category: ticketObj.category || prev?.category,
+            category_name: ticketObj.category_name || prev?.category_name,
+            is_qc_support: ticketObj.is_qc_support ?? prev?.is_qc_support,
+          }));
         }
         const saved = full?.verification || null;
         setVerificationLoadedTicketId(Number(ticketId));
@@ -548,7 +600,8 @@ const SupportTickets = () => {
         setVerificationHistory(Array.isArray(full?.verification_history) ? full.verification_history : []);
         setVerifyForm(saved ? {
           ...createEmptyVerificationForm(),
-          ...Object.fromEntries(VERIFICATION_QUESTIONS.map(({ key }) => [key, saved[key] ?? null])),
+          ...Object.fromEntries(LEGACY_VERIFICATION_QUESTIONS.map(({ key }) => [key, saved[key] ?? null])),
+          answers: saved.answers || {},
           feedback_remarks: saved.feedback_remarks || '',
         } : createEmptyVerificationForm());
         setVerificationEditMode(!saved);
@@ -3397,6 +3450,20 @@ const SupportTickets = () => {
         const isVerifLoading = verificationLoading ||
           (!verificationLoadError && verificationLoadedTicketId !== Number(verifyingTicket.id));
         const hasTicketMeta = Boolean(verifyingTicket.pppoe_username);
+        const verificationType = getVerificationType(verifyingTicket);
+        const activeVerificationQuestions = getVerificationQuestions(verifyingTicket);
+        const customerName = verifyingTicket.customer_name || verifyingTicket.name || verifyingTicket.customer_snapshot?.name || 'গ্রাহক';
+        const customerId = verifyingTicket.pppoe_username || verifyingTicket.customer_id || '*';
+        const serviceDate = fmt(verifyingTicket.resolved_at || verifyingTicket.closed_at || verifyingTicket.created_at);
+        const serviceMonth = verifyingTicket.created_at
+          ? new Date(verifyingTicket.created_at).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
+          : '*';
+        const callScripts = {
+          shifting: `আসসালামু আলাইকুম ${customerName} স্যার, Speednet থেকে বলছি। আপনার গ্রাহক ID ${customerId}; ${serviceDate}-এ shifting করেছিলেন। Shifting-এর কাজটি সঠিকভাবে বুঝে পেয়েছেন কি? Shifting বাবদ কোনো payment করেছেন কি? ধন্যবাদ স্যার, Speednet-এর সঙ্গে থাকার জন্য।`,
+          new_connection: `আসসালামু আলাইকুম ${customerName} স্যার, Speednet থেকে বলছি। সেবা সংক্রান্ত বিষয়ে কথা বলার সময় হবে কি? স্যার, ${serviceMonth} মাসে আপনার গ্রাহক ID ${customerId}-তে নতুন connection নিয়েছিলেন। নতুন connection স্বাভাবিকভাবে ব্যবহার করতে পারছেন কি? ধন্যবাদ স্যার, Speednet-এর সঙ্গে থাকার জন্য।`,
+          qc: `আসসালামু আলাইকুম ${customerName} স্যার, Speednet থেকে বলছি। সেবা সংক্রান্ত বিষয়ে কথা বলার সময় হবে কি? স্যার, আপনার গ্রাহক ID ${customerId}; connection ব্যবহার করতে কোনো problem পাচ্ছেন কি? আমাদের service-কে ১০-এর মধ্যে কত rating দেবেন? ধন্যবাদ স্যার, Speednet-এর সঙ্গে থাকার জন্য।`,
+          support: `আসসালামু আলাইকুম ${customerName} স্যার, Speednet থেকে বলছি। সেবা সংক্রান্ত বিষয়ে কথা বলার সময় হবে কি? স্যার, ${serviceDate}-এ একটি support নিয়েছিলেন। Support-টি বুঝে পেয়েছেন কি? Support বাবদ কোনো payment করেছেন কি? আমাদের support team-এর ব্যবহারে সন্তুষ্ট কি? ধন্যবাদ স্যার, Speednet-এর সঙ্গে থাকার জন্য।`,
+        };
         return (
           <div className="support-modal-backdrop support-modal-backdrop-verification" onMouseDown={(e) => { if (e.target === e.currentTarget) handleCloseVerification(); }}>
             <div className="support-modal p-4" style={{ width: 'min(640px, 95%)' }} role="dialog" aria-modal="true" aria-labelledby="verify-modal-title">
@@ -3406,6 +3473,7 @@ const SupportTickets = () => {
                 {hasTicketMeta ? (
                   <>
                     <p className="small text-muted m-0">গ্রাহক: {verifyingTicket.pppoe_username} ({verificationContactNumber})</p>
+                    <p className="small text-muted m-0">ক্যাটাগরি: {VERIFICATION_TYPE_LABELS[verificationType]}</p>
                     {verificationContactNumber && (
                       <a
                         className="btn btn-outline-success btn-sm mt-2"
@@ -3443,34 +3511,71 @@ const SupportTickets = () => {
                     {!verificationEditMode && <div>এটি সংরক্ষিত যাচাইকরণ। পরিবর্তনের জন্য “সংশোধন” নির্বাচন করুন।</div>}
                   </div>
                 )}
+                {verificationData && !verificationData.answers && (
+                  <>
+                    <div className="alert alert-warning py-2 small">
+                      আগের যাচাইকরণটি সাধারণ প্রশ্নমালায় সংরক্ষিত; এই category-র প্রশ্নগুলোর উত্তর এখনো নেই। নতুন প্রশ্নগুলোর উত্তর দিতে “সংশোধন” নির্বাচন করুন।
+                    </div>
+                    <details className="border rounded p-2 mb-3">
+                      <summary className="small fw-bold">আগের সাধারণ প্রশ্নমালার উত্তর</summary>
+                      <div className="pt-2 small">
+                        {LEGACY_VERIFICATION_QUESTIONS.map((q) => (
+                          <div key={q.key} className="text-muted">
+                            {q.text} — {verificationData[q.key] === true ? 'হ্যাঁ' : verificationData[q.key] === false ? 'না' : 'উত্তর নেই'}
+                          </div>
+                        ))}
+                      </div>
+                    </details>
+                  </>
+                )}
                 <div className="verification-questions mb-3">
                   <p className="fw-bold small text-primary mb-2">
-                    {verificationEditMode ? 'অনুগ্রহ করে নিচের প্রশ্নগুলোর উত্তর দিন:' : 'সংরক্ষিত উত্তর:'}
+                    {verificationEditMode
+                      ? 'অনুগ্রহ করে নিচের প্রশ্নগুলোর উত্তর দিন:'
+                      : verificationData && !verificationData.answers
+                        ? 'এই category-র প্রশ্নগুলোর উত্তর এখনো সংরক্ষিত নেই:'
+                        : 'সংরক্ষিত উত্তর:'}
                   </p>
-                  {VERIFICATION_QUESTIONS.map((q) => (
-                    <div key={q.key} className="d-flex justify-content-between align-items-center flex-wrap py-2 border-bottom">
-                      <span className="small fw-semibold" style={{ flex: '1 1 200px' }}>{q.text}</span>
-                      <div className="btn-group btn-group-sm">
-                        <button
-                          type="button"
-                          disabled={!verificationEditMode}
-                          className={`btn ${verifyForm[q.key] === true ? 'btn-success' : 'btn-outline-secondary'}`}
-                          onClick={() => setVerifyForm({ ...verifyForm, [q.key]: true })}
-                        >
-                          ✓ হ্যাঁ
-                        </button>
-                        <button
-                          type="button"
-                          disabled={!verificationEditMode}
-                          className={`btn ${verifyForm[q.key] === false ? 'btn-danger' : 'btn-outline-secondary'}`}
-                          onClick={() => setVerifyForm({ ...verifyForm, [q.key]: false })}
-                        >
-                          ✗ না
-                        </button>
+                  {activeVerificationQuestions.map((q) => {
+                    const answer = verifyForm.answers?.[q.key];
+                    const updateAnswer = (value) => setVerifyForm((current) => ({
+                      ...current,
+                      answers: { ...current.answers, [q.key]: value },
+                    }));
+                    const yesButtonClass = q.key === 'connection_problem' ? 'btn-danger' : 'btn-success';
+                    const noButtonClass = q.key === 'connection_problem' ? 'btn-success' : 'btn-danger';
+                    return (
+                      <div key={q.key} className="d-flex justify-content-between align-items-center flex-wrap py-2 border-bottom">
+                        <span className="small fw-semibold" style={{ flex: '1 1 200px' }}>{q.text}</span>
+                        {q.type === 'rating' ? (
+                          <select className="form-select form-select-sm" style={{ width: 110 }} disabled={!verificationEditMode} value={verifyForm.answers?.[q.key] ?? ''} onChange={(e) => setVerifyForm((current) => ({ ...current, answers: { ...current.answers, [q.key]: e.target.value === '' ? null : Number(e.target.value) } }))}>
+                            <option value="">বাছাই করুন</option>{Array.from({ length: 11 }, (_, n) => <option key={n} value={n}>{n}/10</option>)}
+                          </select>
+                        ) : <div className="btn-group btn-group-sm">
+                          <button
+                            type="button"
+                            disabled={!verificationEditMode}
+                            className={`btn ${answer === true ? yesButtonClass : 'btn-outline-secondary'}`}
+                            onClick={() => updateAnswer(true)}
+                          >
+                            ✓ হ্যাঁ
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!verificationEditMode}
+                            className={`btn ${answer === false ? noButtonClass : 'btn-outline-secondary'}`}
+                            onClick={() => updateAnswer(false)}
+                          >
+                            ✗ না
+                          </button>
+                        </div>}
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
+
+                <label className="form-label fw-bold small">কথোপকথনের script</label>
+                <textarea className="form-control mb-3" rows="4" readOnly value={callScripts[verificationType]} />
 
                 <label className="form-label fw-bold small">আপনার মতামত / পরামর্শ (ঐচ্ছিক)</label>
                 <textarea
@@ -3495,11 +3600,14 @@ const SupportTickets = () => {
                             {revision.verified_by_name ? ` · ${revision.verified_by_name}` : ''}
                             {revision.revised_by_name ? ` · সংশোধনের সময়: ${fmt(revision.archived_at)} · সংশোধন করেছেন: ${revision.revised_by_name}` : ''}
                           </div>
-                          {VERIFICATION_QUESTIONS.map((q) => (
-                            <div key={q.key} className="text-muted">
-                              {q.text} — {revision[q.key] === true ? 'হ্যাঁ' : revision[q.key] === false ? 'না' : 'উত্তর নেই'}
-                            </div>
-                          ))}
+                          {(revision.answers ? VERIFICATION_QUESTION_SETS[verificationType] : LEGACY_VERIFICATION_QUESTIONS).map((q) => {
+                            const answer = revision.answers?.[q.key] ?? revision[q.key];
+                            return (
+                              <div key={q.key} className="text-muted">
+                                {q.text} — {q.type === 'rating' ? (answer ?? 'উত্তর নেই') : (answer === true ? 'হ্যাঁ' : answer === false ? 'না' : 'উত্তর নেই')}
+                              </div>
+                            );
+                          })}
                           {revision.feedback_remarks && <div className="mt-1">মতামত: {revision.feedback_remarks}</div>}
                         </div>
                       ))}
@@ -3521,7 +3629,8 @@ const SupportTickets = () => {
                           onClick={() => {
                             setVerifyForm({
                               ...createEmptyVerificationForm(),
-                              ...Object.fromEntries(VERIFICATION_QUESTIONS.map(({ key }) => [key, verificationData[key] ?? null])),
+                              ...Object.fromEntries(LEGACY_VERIFICATION_QUESTIONS.map(({ key }) => [key, verificationData[key] ?? null])),
+                              answers: verificationData.answers || {},
                               feedback_remarks: verificationData.feedback_remarks || '',
                             });
                             setVerificationEditMode(false);
@@ -3536,9 +3645,12 @@ const SupportTickets = () => {
                         onClick={() => verifyMut.mutate({
                           ticket_id: verifyingTicket.id,
                           ...(verificationData ? { is_correction: true } : {}),
-                          ...verifyForm,
+                          answers: verifyForm.answers,
+                          feedback_remarks: verifyForm.feedback_remarks,
                         })}
-                        disabled={verifyMut.isPending || VERIFICATION_QUESTIONS.some(({ key }) => typeof verifyForm[key] !== 'boolean')}
+                        disabled={verifyMut.isPending || activeVerificationQuestions.some((q) => q.type === 'rating'
+                          ? !Number.isInteger(verifyForm.answers?.[q.key])
+                          : typeof verifyForm.answers?.[q.key] !== 'boolean')}
                       >
                         {verifyMut.isPending ? 'জমা হচ্ছে...' : verificationData ? 'সংশোধন সংরক্ষণ' : 'মতামত জমা দিন'}
                       </button>
