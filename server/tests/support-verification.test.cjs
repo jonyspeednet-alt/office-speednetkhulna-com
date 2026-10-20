@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function makeHarness({ existing = null } = {}) {
+function makeHarness({ existing = null, category = 'other', categoryId = null, isQcSupport = false } = {}) {
   let saved = existing;
   const revisions = [];
   const queries = [];
@@ -14,6 +14,9 @@ function makeHarness({ existing = null } = {}) {
       queries.push({ sql, values: params });
       if (sql === 'SELECT status FROM support_tickets WHERE id=$1 FOR UPDATE') {
         return { rows: [{ status: 'resolved' }], rowCount: 1 };
+      }
+      if (sql.includes('SELECT cat.name AS category')) {
+        return { rows: [{ category, category_id: categoryId, is_qc_support: isQcSupport }], rowCount: 1 };
       }
       if (sql === 'SELECT * FROM support_verifications WHERE ticket_id=$1 FOR UPDATE') {
         return { rows: saved ? [saved] : [], rowCount: saved ? 1 : 0 };
@@ -35,6 +38,7 @@ function makeHarness({ existing = null } = {}) {
           q7_technician_behavior: params[7],
           feedback_remarks: params[8],
           verified_by: params[9],
+          answers: params[10] ? JSON.parse(params[10]) : null,
         };
         return { rows: [saved], rowCount: 1 };
       }
@@ -50,6 +54,7 @@ function makeHarness({ existing = null } = {}) {
           q7_technician_behavior: params[7],
           feedback_remarks: params[8],
           verified_by: params[9],
+          answers: params[10] ? JSON.parse(params[10]) : null,
         };
         return { rows: [saved], rowCount: 1 };
       }
@@ -149,4 +154,45 @@ test('explicit correction archives the old verification before updating it', asy
   assert.ok(h.queries.findIndex(({ sql }) => sql.includes('INSERT INTO support_verification_revisions')) <
     h.queries.findIndex(({ sql }) => sql.includes('UPDATE support_verifications SET')));
   assert.equal(h.queries.some(({ sql }) => sql === 'COMMIT'), true);
+});
+
+const categoryAnswers = [
+  ['shifting_connection', 915, { work_received: true, payment_made: false }],
+  ['new_connection', 904, { connection_usable: true }],
+  ['qc_support', 912, { connection_problem: false, speednet_rating: 8 }],
+  ['no_connection', 905, { support_understood: true, payment_made: false, team_satisfied: true }],
+];
+
+for (const [category, categoryId, answers] of categoryAnswers) {
+  test(`category-specific verification answers are saved for ${category}`, async () => {
+    const h = makeHarness({ category, categoryId });
+    await h.run({ ticket_id: 7, answers });
+    assert.equal(h.res.statusCode, 200);
+    assert.deepEqual(h.getSaved().answers, answers);
+    assert.equal(h.queries.some(({ sql }) => sql === 'COMMIT'), true);
+  });
+}
+
+test('QC flag selects QC answers even when the ticket category is different', async () => {
+  const h = makeHarness({ category: 'no_connection', categoryId: 905, isQcSupport: true });
+  const answers = { connection_problem: true, speednet_rating: 0 };
+  await h.run({ ticket_id: 7, answers });
+  assert.equal(h.res.statusCode, 200);
+  assert.deepEqual(h.getSaved().answers, answers);
+});
+
+test('category verification rejects missing answers without saving', async () => {
+  const h = makeHarness({ category: 'qc_support', categoryId: 912 });
+  await h.run({ ticket_id: 7, answers: { connection_problem: false } });
+  assert.equal(h.res.statusCode, 400);
+  assert.equal(h.queries.some(({ sql }) => sql.includes('INSERT INTO support_verifications')), false);
+  assert.equal(h.queries.some(({ sql }) => sql === 'ROLLBACK'), true);
+});
+
+test('category verification rejects invalid rating values without saving', async () => {
+  const h = makeHarness({ category: 'qc_support', categoryId: 912 });
+  await h.run({ ticket_id: 7, answers: { connection_problem: false, speednet_rating: 11 } });
+  assert.equal(h.res.statusCode, 400);
+  assert.equal(h.queries.some(({ sql }) => sql.includes('INSERT INTO support_verifications')), false);
+  assert.equal(h.queries.some(({ sql }) => sql === 'ROLLBACK'), true);
 });
