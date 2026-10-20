@@ -1061,6 +1061,7 @@ const SupportTickets = () => {
     if (!selectedCustomer) return notify.error('Please select a customer first.');
     if (!form.office_name) return notify.error('Please select Office / Branch.');
     if (!form.category_id) return notify.error('Please select a problem category.');
+    if (!String(form.description || '').trim()) return notify.error('Please describe the problem in detail.');
     if (form.connection_type === 'Conseal' && !form.connection_subtype) return notify.error('Please select Conseal subtype (Fiber Conseal / CAT Conseal).');
     // CONTRACT: subject is backend auto-generated — never send from frontend.
     // CONTRACT: connection_subtype is required iff connection_type === 'Conseal', omitted otherwise.
@@ -1570,7 +1571,19 @@ const SupportTickets = () => {
                   <tr><td colSpan={11} className="text-center py-5 text-muted">No support tickets found matching current filters.</td></tr>
                 ) : (
                   paginatedList.map((t) => (
-                    <tr key={t.id} onClick={() => setViewingTicket(t)} style={{ cursor: 'pointer' }} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setViewingTicket(t); } }} aria-label={`View ticket ${t.ticket_no || t.id}`}>
+                    <tr
+                      key={t.id}
+                      onClick={() => setViewingTicket(t)}
+                      style={{ cursor: 'pointer' }}
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key !== 'Enter' && e.key !== ' ') return;
+                        if (e.target.closest?.('button, a, input, select, textarea, [role="button"], [role="link"], [contenteditable="true"]')) return;
+                        e.preventDefault();
+                        setViewingTicket(t);
+                      }}
+                      aria-label={`View ticket ${t.ticket_no || t.id}`}
+                    >
                       {/* 1. Ticket No */}
                       <td>
                         <span className="fw-bold text-primary">{t.ticket_no || '—'}</span>
@@ -1655,8 +1668,8 @@ const SupportTickets = () => {
                           const durValue = t.created_at ? fmtDuration(t.created_at, end) : '-';
                           return (
                             <div className="d-flex flex-column">
-                              <span style={{ fontSize: '12px', fontWeight: 500 }}><time dateTime={t.created_at || undefined}>{fmt(t.created_at)}</time></span>
-                              <span className="text-muted small" style={{ fontSize: '11px' }}>
+                            <span className="ticket-timeline-date"><time dateTime={t.created_at || undefined}>{fmt(t.created_at)}</time></span>
+                            <span className="ticket-timeline-detail">
                                 <span className="fw-semibold">{label}:</span> {durValue}
                               </span>
                             </div>
@@ -1665,9 +1678,14 @@ const SupportTickets = () => {
                       </td>
                       {/* 6. Created By */}
                       <td>
-                        <span className="badge bg-light text-dark border" style={{ fontSize: '11.5px', fontWeight: 600 }}>
+                        <span
+                          className="ticket-created-by"
+                          title={t.created_by_name || t.created_by_username || '—'}
+                        >
                           <i className="fas fa-user-edit me-1 text-secondary" style={{ fontSize: '10px' }} />
-                          {t.created_by_name || t.created_by_username || '—'}
+                          <span className="ticket-created-by-name">
+                            {t.created_by_name || t.created_by_username || '—'}
+                          </span>
                         </span>
                       </td>
                       {/* 7. Status */}
@@ -1682,39 +1700,58 @@ const SupportTickets = () => {
                           const isOnCall = hasOnCallSupport(t);
                           const team = resolveTeamNames(t.additional_technician_ids, technicians)
                             .filter((m) => Number(m.id) !== Number(t.assigned_to));
+                          const assigneeName = t.assigned_to_name || (t.assigned_to ? `ID:${t.assigned_to}` : 'Unassigned');
+                          const teamTitle = team.length ? `Team: ${team.map((m) => m.name).join(', ')}` : '';
                           return (
-                            <>
-                              {isOnCall && (
-                                <span className="badge bg-info text-dark" style={{ fontSize: '10px', padding: '2px 5px' }} title="On-Call Support (Phone call / NOC)">
-                                  <i className="fas fa-headset me-1" aria-hidden="true" />On-Call
-                                </span>
-                              )}
-                              {locked ? (
-                              <div className="d-flex flex-column align-items-center">
-                                <span className="fw-semibold text-secondary" style={{ fontSize: '12px' }}>
-                                  <i className="fas fa-user-check me-1 text-success" />
-                                  {t.assigned_to_name || (t.assigned_to ? `ID:${t.assigned_to}` : 'Unassigned')}
-                                </span>
-                                {team.length > 0 && (
-                                  <span className="badge bg-light text-muted border mt-1" style={{ fontSize: '10px' }} title={`Team: ${team.map((m) => m.name).join(', ')}`}>
-                                    +{team.length} team
-                                  </span>
-                                )}
-                              </div>
-                              ) : (
-                                canAssignTx ? (
-                                  <button className="btn-reassign-tag" title={isAssigned ? `Re-Assign technician${team.length ? ` (Team: ${team.map((m) => m.name).join(', ')})` : ''}` : 'Assign technician'} onClick={(e) => { e.stopPropagation(); openEditModal(t); }}>
-                                    <span><i className="fas fa-user-plus me-1" /> {isAssigned ? 'Re-Assign' : 'Assign'}</span>
-                                    <span style={{ fontSize: '11px', opacity: 0.9 }}>{t.assigned_to_name || (t.assigned_to ? `ID:${t.assigned_to}` : 'Unassigned')}{team.length > 0 && <span className="badge bg-info text-dark ms-1" style={{ fontSize: '10px' }} title={`Team: ${team.map((m) => m.name).join(', ')}`}>+{team.length}</span>}</span>
+                            <div className="ticket-assignment-stack">
+                              {isOnCall && !isAssigned ? (
+                                canAssignTx && !locked ? (
+                                  <button
+                                    type="button"
+                                    className="ticket-on-call-control"
+                                    title="Assign technician"
+                                    aria-label={`Assign technician to ticket ${t.ticket_no || t.id}`}
+                                    onClick={() => openEditModal(t)}
+                                  >
+                                    <i className="fas fa-headset me-1" aria-hidden="true" />On-Call
                                   </button>
                                 ) : (
-                                  <span className="btn-reassign-tag" style={{ cursor: 'default' }} title={isAssigned ? `Assigned: ${t.assigned_to_name || `ID:${t.assigned_to}`}${team.length ? ` (Team: ${team.map((m) => m.name).join(', ')})` : ''}` : 'Unassigned'}>
-                                    <span><i className="fas fa-user me-1" /> {isAssigned ? 'Assigned' : 'Unassigned'}</span>
-                                    <span style={{ fontSize: '11px', opacity: 0.9 }}>{t.assigned_to_name || (t.assigned_to ? `ID:${t.assigned_to}` : '—')}{team.length > 0 && <span className="badge bg-info text-dark ms-1" style={{ fontSize: '10px' }} title={`Team: ${team.map((m) => m.name).join(', ')}`}>+{team.length}</span>}</span>
+                                  <span className="ticket-on-call-control is-static" title="On-Call Support (Phone call / NOC)">
+                                    <i className="fas fa-headset me-1" aria-hidden="true" />On-Call
+                                  </span>
+                                )
+                              ) : null}
+                              {(!isOnCall || isAssigned) && (
+                                canAssignTx && !locked ? (
+                                  <button
+                                    type="button"
+                                    className="ticket-assignee-control"
+                                    title={`${isOnCall ? 'On-Call Support. ' : ''}${isAssigned ? `Re-Assign technician${teamTitle ? ` (${teamTitle})` : ''}` : 'Assign technician'}`}
+                                    aria-label={`${isOnCall ? 'On-Call Support. ' : ''}${isAssigned ? 'Re-assign' : 'Assign'} technician${isAssigned ? ` ${assigneeName}` : ''} for ticket ${t.ticket_no || t.id}${teamTitle ? `. ${teamTitle}` : ''}`}
+                                    onClick={(e) => { e.stopPropagation(); openEditModal(t); }}
+                                  >
+                                    {isOnCall && <i className="fas fa-headset ticket-on-call-icon" aria-hidden="true" />}
+                                    <i className={`fas ${isAssigned ? 'fa-user-check' : 'fa-user-plus'}`} aria-hidden="true" />
+                                    <span className="ticket-assignee-name">{assigneeName}</span>
+                                    {team.length > 0 && (
+                                      <span className="ticket-team-count" title={teamTitle}>+{team.length}</span>
+                                    )}
+                                  </button>
+                                ) : (
+                                  <span
+                                    className="ticket-assignee-control is-static"
+                                    title={`${isOnCall ? 'On-Call Support. ' : ''}${isAssigned ? `Assigned: ${assigneeName}` : 'Unassigned'}${teamTitle ? ` (${teamTitle})` : ''}`}
+                                  >
+                                    {isOnCall && <i className="fas fa-headset ticket-on-call-icon" aria-hidden="true" />}
+                                    <i className={`fas ${isAssigned ? 'fa-user-check' : 'fa-user'}`} aria-hidden="true" />
+                                    <span className="ticket-assignee-name">{assigneeName}</span>
+                                    {team.length > 0 && (
+                                      <span className="ticket-team-count" title={teamTitle}>+{team.length}</span>
+                                    )}
                                   </span>
                                 )
                               )}
-                            </>
+                            </div>
                           );
                         })()}
                       </td>
@@ -2245,8 +2282,9 @@ const SupportTickets = () => {
               </div>
 
               <div className="mb-3">
-                <label className="form-label fw-bold small">REMARKS / NOTE / COMMENTS</label>
-                <textarea className="form-control support-remarks" rows="4" value={form.description} maxLength={2000} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Details here..." />
+                <label className="form-label fw-bold small" htmlFor="new-ticket-description">REMARKS / NOTE / COMMENTS *</label>
+                <textarea id="new-ticket-description" className="form-control support-remarks" rows="4" value={form.description} maxLength={2000} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="সমস্যাটি বিস্তারিত লিখুন—কী সমস্যা হচ্ছে, কখন থেকে হচ্ছে এবং কী error বা লক্ষণ দেখছেন?" required />
+                <small className="text-muted d-block">সমস্যার বিস্তারিত, কখন থেকে হচ্ছে এবং প্রাসঙ্গিক error বা লক্ষণ লিখুন—এতে support team দ্রুত সঠিকভাবে বুঝে সমাধান দিতে পারবে।</small>
                 <small className="text-muted">{String(form.description || '').length}/2000</small>
               </div>
 
