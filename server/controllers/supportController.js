@@ -77,7 +77,8 @@ const listTickets = async (req, res) => {
     const searchBy = String(req.query.searchBy || '').trim();
     const officeRaw = String(req.query.office || req.query.zone || '').trim();
     const office = officeRaw ? normalizeOfficeName(officeRaw) : '';
-    const categoryId = String(req.query.category_id || req.query.categoryId || '').trim();
+    const categoryIds = String(req.query.category_id || req.query.categoryId || '')
+      .split(',').map((id) => id.trim()).filter((id) => /^\d+$/.test(id)).map(Number);
     const priority = String(req.query.priority || '').trim();
     const assignee = String(req.query.assignee || '').trim();
     const creator = String(req.query.creator || '').trim();
@@ -138,9 +139,9 @@ const listTickets = async (req, res) => {
       where.push(`(t.office_name = $${params.length} OR t.zone = $${params.length})`);
     }
 
-    if (categoryId && /^\d+$/.test(categoryId)) {
-      params.push(Number(categoryId));
-      where.push(`t.category_id = $${params.length}`);
+    if (categoryIds.length) {
+      params.push([...new Set(categoryIds)]);
+      where.push(`t.category_id = ANY($${params.length}::int[])`);
     }
 
     if (priority && ['critical','high','medium','low'].includes(priority)) {
