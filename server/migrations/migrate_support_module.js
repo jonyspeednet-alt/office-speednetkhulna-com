@@ -52,6 +52,8 @@ async function migrate() {
       archived_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
     CREATE INDEX IF NOT EXISTS idx_support_verification_revisions_ticket ON support_verification_revisions (ticket_id, archived_at DESC);
+    ALTER TABLE support_verifications ADD COLUMN IF NOT EXISTS answers JSONB;
+    ALTER TABLE support_verification_revisions ADD COLUMN IF NOT EXISTS answers JSONB;
 
     CREATE TABLE IF NOT EXISTS sms_templates (
       id SERIAL PRIMARY KEY,

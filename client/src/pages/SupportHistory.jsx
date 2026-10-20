@@ -225,7 +225,7 @@ const SupportHistory = () => {
     return () => cancelAnimationFrame(frame);
   }, [location.key, returnState.scrollY, isLoading, data]);
 
-  const openTicket = (ticketId, { verification = false } = {}) => {
+  const openTicket = (ticketId, { verification = false, ticket = null } = {}) => {
     const params = new URLSearchParams({
       ticket: String(ticketId),
       return: `/support/history/${filter}`,
@@ -250,6 +250,15 @@ const SupportHistory = () => {
           solvedFrom,
           solvedTo,
         },
+        ...(verification ? {
+          supportVerificationTicket: {
+            id: ticketId,
+            category_id: ticket?.category_id ?? null,
+            category: ticket?.category || null,
+            category_name: ticket?.category_name || null,
+            is_qc_support: ticket?.is_qc_support ?? false,
+          },
+        } : {}),
       },
     });
   };
@@ -582,7 +591,7 @@ const SupportHistory = () => {
                               type="button"
                               className="btn-table-action text-success"
                               aria-label={`${hasVerification ? 'Review' : 'Start'} verification for ticket ${t.ticket_no || t.id}`}
-                              onClick={() => openTicket(t.id, { verification: true })}
+                              onClick={() => openTicket(t.id, { verification: true, ticket: t })}
                               title={hasVerification ? 'Review verification call' : 'Verification Call'}
                             >
                               <i className={`fas ${hasVerification ? 'fa-rotate' : 'fa-phone-volume'}`} aria-hidden="true" />

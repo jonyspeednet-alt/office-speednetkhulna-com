@@ -548,7 +548,7 @@ const createTicket = async (req, res) => {
 
 const getTicket = async (req, res) => {
   try {
-    const ticket = await pool.query(`SELECT t.*, c.pppoe_username, c.package_profile, c.vlan_id, c.vlan_name, c.session_service, COALESCE(c.manual_phone,c.phone) AS phone, COALESCE(c.manual_address,c.address) AS address, cat.name_bn AS category_name,
+    const ticket = await pool.query(`SELECT t.*, c.pppoe_username, c.package_profile, c.vlan_id, c.vlan_name, c.session_service, COALESCE(c.manual_phone,c.phone) AS phone, COALESCE(c.manual_address,c.address) AS address, cat.name AS category, cat.name_bn AS category_name,
       au.full_name AS assigned_to_name,
       cu.full_name AS created_by_name
       FROM support_tickets t 
@@ -1342,12 +1342,9 @@ const saveVerificationCall = async (req, res) => {
   let client;
   try {
     if (blockFieldTechnician(req, res)) return;
-    const { ticket_id, is_correction, q1_technical, q2_media, q3_customercare, q4_payment, q5_service_satisfaction, q6_time_satisfaction, q7_technician_behavior, feedback_remarks } = req.body || {};
+    const { ticket_id, is_correction, q1_technical, q2_media, q3_customercare, q4_payment, q5_service_satisfaction, q6_time_satisfaction, q7_technician_behavior, feedback_remarks, answers } = req.body || {};
     if (!ticket_id) return fail(res, 'Ticket ID required');
     const answerValues = [q1_technical, q2_media, q3_customercare, q4_payment, q5_service_satisfaction, q6_time_satisfaction, q7_technician_behavior];
-    if (answerValues.some((answer) => typeof answer !== 'boolean')) {
-      return fail(res, 'All verification questions require a yes/no answer.', 400);
-    }
     client = await pool.connect();
     await client.query('BEGIN');
     const ticketCheck = await client.query('SELECT status FROM support_tickets WHERE id=$1 FOR UPDATE', [ticket_id]);
@@ -1358,6 +1355,32 @@ const saveVerificationCall = async (req, res) => {
     if (!['closed','resolved'].includes(ticketCheck.rows[0].status)) {
       await client.query('ROLLBACK');
       return fail(res, 'Verification is allowed only for Solved/Closed tickets.', 409);
+    }
+
+    let expectedAnswers;
+    if (answers !== undefined) {
+      const categoryResult = await client.query(`SELECT cat.name AS category, t.category_id, t.is_qc_support FROM support_tickets t LEFT JOIN support_categories cat ON cat.id=t.category_id WHERE t.id=$1`, [ticket_id]);
+      const categoryRow = categoryResult.rows[0] || {};
+      const category = String(categoryRow.category || '').toLowerCase();
+      const questionKeys = category === 'shifting_connection' || Number(categoryRow.category_id) === 915 ? ['work_received', 'payment_made']
+        : category === 'new_connection' || Number(categoryRow.category_id) === 904 ? ['connection_usable']
+          : category === 'qc_support' || Number(categoryRow.category_id) === 912 || categoryRow.is_qc_support === true ? ['connection_problem', 'speednet_rating']
+            : ['support_understood', 'payment_made', 'team_satisfied'];
+      if (!answers || typeof answers !== 'object' || Array.isArray(answers) || Object.keys(answers).some((key) => !questionKeys.includes(key)) || questionKeys.some((key) => !Object.prototype.hasOwnProperty.call(answers, key))) {
+        await client.query('ROLLBACK');
+        return fail(res, 'Please answer every verification question for this category.', 400);
+      }
+      const invalidAnswer = questionKeys.some((key) => key === 'speednet_rating'
+        ? !Number.isInteger(answers[key]) || answers[key] < 0 || answers[key] > 10
+        : typeof answers[key] !== 'boolean');
+      if (invalidAnswer) {
+        await client.query('ROLLBACK');
+        return fail(res, 'Invalid verification answer.', 400);
+      }
+      expectedAnswers = answers;
+    } else if (answerValues.some((answer) => typeof answer !== 'boolean')) {
+      await client.query('ROLLBACK');
+      return fail(res, 'All verification questions require a yes/no answer.', 400);
     }
 
     const existingResult = await client.query('SELECT * FROM support_verifications WHERE ticket_id=$1 FOR UPDATE', [ticket_id]);
@@ -1374,7 +1397,7 @@ const saveVerificationCall = async (req, res) => {
     const cleanFeedback = feedback_remarks === undefined || feedback_remarks === null
       ? null
       : String(feedback_remarks).trim().substring(0, 1000) || null;
-    const answers = [
+    const legacyAnswerValues = [
       q1_technical, q2_media, q3_customercare, q4_payment,
       q5_service_satisfaction, q6_time_satisfaction, q7_technician_behavior,
       cleanFeedback, req.user?.id || null,
@@ -1382,32 +1405,33 @@ const saveVerificationCall = async (req, res) => {
     if (existing) {
       await client.query(`INSERT INTO support_verification_revisions
         (ticket_id, q1_technical, q2_media, q3_customercare, q4_payment, q5_service_satisfaction,
-         q6_time_satisfaction, q7_technician_behavior, feedback_remarks, verified_by, verified_at, revised_by)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+         q6_time_satisfaction, q7_technician_behavior, feedback_remarks, verified_by, verified_at, revised_by, answers)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
       [existing.ticket_id, existing.q1_technical, existing.q2_media, existing.q3_customercare, existing.q4_payment,
         existing.q5_service_satisfaction, existing.q6_time_satisfaction, existing.q7_technician_behavior,
-        existing.feedback_remarks, existing.verified_by, existing.created_at, req.user?.id || null]);
+        existing.feedback_remarks, existing.verified_by, existing.created_at, req.user?.id || null,
+        existing.answers ? JSON.stringify(existing.answers) : null]);
     }
     const result = existing
       ? await client.query(`UPDATE support_verifications SET
           q1_technical=$2, q2_media=$3, q3_customercare=$4, q4_payment=$5,
           q5_service_satisfaction=$6, q6_time_satisfaction=$7, q7_technician_behavior=$8,
-          feedback_remarks=$9, verified_by=$10, created_at=NOW()
-        WHERE ticket_id=$1 RETURNING *`, [ticket_id, ...answers])
+          feedback_remarks=$9, verified_by=$10, created_at=NOW(), answers=$11::jsonb
+        WHERE ticket_id=$1 RETURNING *`, [ticket_id, ...legacyAnswerValues, expectedAnswers ? JSON.stringify(expectedAnswers) : null])
       : await client.query(`INSERT INTO support_verifications
           (ticket_id, q1_technical, q2_media, q3_customercare, q4_payment, q5_service_satisfaction,
-           q6_time_satisfaction, q7_technician_behavior, feedback_remarks, verified_by)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`, [ticket_id, ...answers]);
+           q6_time_satisfaction, q7_technician_behavior, feedback_remarks, verified_by, answers)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb) RETURNING *`, [ticket_id, ...legacyAnswerValues, expectedAnswers ? JSON.stringify(expectedAnswers) : null]);
 
     // History event so who/when is visible on the timeline
     const v = result.rows[0];
-    const yesCount = [v.q1_technical, v.q2_media, v.q3_customercare, v.q4_payment, v.q5_service_satisfaction, v.q6_time_satisfaction, v.q7_technician_behavior].filter((x) => x === true).length;
+    const yesCount = expectedAnswers ? Object.values(expectedAnswers).filter((x) => x === true).length : answerValues.filter((x) => x === true).length;
     const fb = String(v.feedback_remarks || '').trim();
-    const vMsg = `Verification call ${existing ? 'corrected' : 'completed'} (${yesCount}/7 positive)` + (fb ? ` — ${fb.substring(0, 120)}` : '');
+    const vMsg = `Verification call ${existing ? 'corrected' : 'completed'} (${expectedAnswers ? `${Object.keys(expectedAnswers).length} category answers recorded` : `${yesCount}/7 positive`})` + (fb ? ` — ${fb.substring(0, 120)}` : '');
     const vStatus = ticketCheck.rows[0].status;
     await client.query(
       `INSERT INTO support_ticket_events (ticket_id,event_type,message,old_status,new_status,metadata,created_by) VALUES ($1,'verification',$2,$3,$3,$4::jsonb,$5)`,
-      [ticket_id, vMsg, vStatus, JSON.stringify({ verification_id: v.id, yes_count: yesCount, feedback: v.feedback_remarks || null }), req.user?.id || null]
+      [ticket_id, vMsg, vStatus, JSON.stringify({ verification_id: v.id, yes_count: yesCount, answers: expectedAnswers || null, feedback: v.feedback_remarks || null }), req.user?.id || null]
     );
 
     await client.query('COMMIT');
