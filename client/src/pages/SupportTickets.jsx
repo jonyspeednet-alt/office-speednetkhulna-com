@@ -109,6 +109,20 @@ const VERIFICATION_TYPE_LABELS = {
   qc: 'QC Support',
   support: 'Support',
 };
+const VERIFICATION_FEEDBACK_SUGGESTIONS = [
+  'First call completed successfully.',
+  'Customer ID is currently inactive.',
+  'Customer did not respond to the call.',
+  'The phone number was busy.',
+  'Customer is satisfied with the service.',
+  'The customer was unavailable; the line was busy.',
+  'Customer reported occasional service issues.',
+  'Support was provided to the customer.',
+  'Customer was unavailable during the call.',
+  'The phone number was switched off.',
+  'Customer provided no additional comments.',
+  'A follow-up call is required.',
+];
 const getVerificationType = (ticket) => {
   const categoryId = Number(ticket?.category_id);
   const category = String(ticket?.category || ticket?.category_name || '').toLowerCase().replace(/[\s-]+/g, '_');
@@ -3577,17 +3591,45 @@ const SupportTickets = () => {
                 <label className="form-label fw-bold small">কথোপকথনের script</label>
                 <textarea className="form-control mb-3" rows="4" readOnly value={callScripts[verificationType]} />
 
-                <label className="form-label fw-bold small">আপনার মতামত / পরামর্শ (ঐচ্ছিক)</label>
-                <textarea
-                  className="form-control mb-1"
-                  rows="2"
-                  value={verifyForm.feedback_remarks}
-                  maxLength={1000}
-                  disabled={!verificationEditMode}
-                  onChange={(e) => setVerifyForm({ ...verifyForm, feedback_remarks: e.target.value })}
-                  placeholder="এখানে লিখুন..."
-                />
-                <small className="text-muted d-block mb-3">{String(verifyForm.feedback_remarks || '').length}/1000</small>
+                <details className="verification-report-comments">
+                  <summary className="form-label fw-bold small">কলের ফলাফল ও রিপোর্ট নোট</summary>
+                  <div className="verification-feedback-suggestions" aria-label="কলের ফলাফলের প্রস্তাবিত মন্তব্য">
+                  {VERIFICATION_FEEDBACK_SUGGESTIONS.map((suggestion) => {
+                    const active = String(verifyForm.feedback_remarks || '').split(',').map((item) => item.trim()).includes(suggestion);
+                    return (
+                      <button
+                        key={suggestion}
+                        type="button"
+                        className={`verification-feedback-chip${active ? ' active' : ''}`}
+                        disabled={!verificationEditMode}
+                        aria-pressed={active}
+                        onClick={() => setVerifyForm((current) => {
+                          const values = String(current.feedback_remarks || '').split(',').map((item) => item.trim()).filter(Boolean);
+                          const next = values.includes(suggestion)
+                            ? values.filter((item) => item !== suggestion)
+                            : [...values, suggestion];
+                          return { ...current, feedback_remarks: next.join(', ') };
+                        })}
+                      >
+                        {suggestion}
+                      </button>
+                    );
+                  })}
+                  </div>
+                  <textarea
+                    className="form-control mb-1"
+                    rows="2"
+                    value={verifyForm.feedback_remarks}
+                    required
+                    aria-required="true"
+                    disabled={!verificationEditMode}
+                    onChange={(e) => setVerifyForm({ ...verifyForm, feedback_remarks: e.target.value })}
+                    placeholder="কলের ফলাফল ও রিপোর্ট নোট লিখুন..."
+                  />
+                  {!String(verifyForm.feedback_remarks || '').trim() && (
+                    <small className="text-danger d-block mb-3">রিপোর্ট জমা দিতে কলের ফলাফল বা নোট যোগ করুন</small>
+                  )}
+                </details>
 
                 {verificationHistory.length > 0 && (
                   <details className="border rounded p-2 mb-3">
@@ -3648,7 +3690,7 @@ const SupportTickets = () => {
                           answers: verifyForm.answers,
                           feedback_remarks: verifyForm.feedback_remarks,
                         })}
-                        disabled={verifyMut.isPending || activeVerificationQuestions.some((q) => q.type === 'rating'
+                        disabled={verifyMut.isPending || !String(verifyForm.feedback_remarks || '').trim() || activeVerificationQuestions.some((q) => q.type === 'rating'
                           ? !Number.isInteger(verifyForm.answers?.[q.key])
                           : typeof verifyForm.answers?.[q.key] !== 'boolean')}
                       >
