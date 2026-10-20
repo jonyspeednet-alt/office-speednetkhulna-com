@@ -149,7 +149,7 @@
 }
 .stat-icon-wrapper.blue { background: #2563eb; }
 .stat-icon-wrapper.orange { background: #f97316; }
-.stat-icon-wrapper.amber { background: #f59e0b; }
+.stat-icon-wrapper.amber { background: #eab308; }
 .stat-icon-wrapper.green { background: #16a34a; }
 .stat-icon-wrapper.purple { background: #7c3aed; }
 .stat-icon-wrapper.indigo { background: #6366f1; }
@@ -550,7 +550,7 @@
   color: #fff;
 }
 .badge-status-processing {
-  background: #c2410c;
+  background: #eab308;
   color: #fff;
 }
 .badge-status-solved {
