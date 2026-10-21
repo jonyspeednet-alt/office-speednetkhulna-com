@@ -156,6 +156,53 @@ test('explicit correction archives the old verification before updating it', asy
   assert.equal(h.queries.some(({ sql }) => sql === 'COMMIT'), true);
 });
 
+test('comment-only report correction saves without binding undefined legacy answers', async () => {
+  const original = {
+    id: 10,
+    ticket_id: 7,
+    q1_technical: null,
+    q2_media: null,
+    q3_customercare: null,
+    q4_payment: null,
+    q5_service_satisfaction: null,
+    q6_time_satisfaction: null,
+    q7_technician_behavior: null,
+    feedback_remarks: 'Customer did not respond to the call.',
+    verified_by: 42,
+    answers: null,
+  };
+  const h = makeHarness({ existing: original, category: 'no_connection', categoryId: 905 });
+  await h.run({ ticket_id: 7, is_correction: true, answers: {}, feedback_remarks: 'The phone number was busy.' });
+  assert.equal(h.res.statusCode, 200);
+  assert.equal(h.getSaved().feedback_remarks, 'The phone number was busy.');
+  assert.equal(h.getSaved().answers, null);
+  const update = h.queries.find(({ sql }) => sql.includes('UPDATE support_verifications SET'));
+  assert.ok(update);
+  assert.equal(update.values.slice(1, 8).every((value) => value === null), true);
+});
+
+test('correction preserves legacy yes/no answers when no category answers exist', async () => {
+  const original = {
+    id: 11,
+    ticket_id: 7,
+    q1_technical: true,
+    q2_media: false,
+    q3_customercare: true,
+    q4_payment: false,
+    q5_service_satisfaction: true,
+    q6_time_satisfaction: false,
+    q7_technician_behavior: true,
+    feedback_remarks: 'Previous note',
+    verified_by: 42,
+    answers: null,
+  };
+  const h = makeHarness({ existing: original, category: 'no_connection', categoryId: 905 });
+  await h.run({ ticket_id: 7, is_correction: true, ...validAnswers });
+  assert.equal(h.res.statusCode, 200);
+  assert.equal(h.getSaved().q1_technical, true);
+  assert.equal(h.getSaved().q2_media, false);
+});
+
 const categoryAnswers = [
   ['shifting_connection', 915, { work_received: true, payment_made: false }],
   ['new_connection', 904, { connection_usable: true }],
