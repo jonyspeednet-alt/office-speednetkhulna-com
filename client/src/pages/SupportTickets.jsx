@@ -3690,9 +3690,12 @@ const SupportTickets = () => {
                           answers: verifyForm.answers,
                           feedback_remarks: verifyForm.feedback_remarks,
                         })}
-                        disabled={verifyMut.isPending || !String(verifyForm.feedback_remarks || '').trim() || activeVerificationQuestions.some((q) => q.type === 'rating'
-                          ? !Number.isInteger(verifyForm.answers?.[q.key])
-                          : typeof verifyForm.answers?.[q.key] !== 'boolean')}
+                        disabled={verifyMut.isPending || !String(verifyForm.feedback_remarks || '').trim() || (
+                          !VERIFICATION_FEEDBACK_SUGGESTIONS.some((suggestion) => String(verifyForm.feedback_remarks || '').split(',').map((item) => item.trim()).includes(suggestion)) &&
+                          activeVerificationQuestions.some((q) => q.type === 'rating'
+                            ? !Number.isInteger(verifyForm.answers?.[q.key])
+                            : typeof verifyForm.answers?.[q.key] !== 'boolean')
+                        )}
                       >
                         {verifyMut.isPending ? 'জমা হচ্ছে...' : verificationData ? 'সংশোধন সংরক্ষণ' : 'মতামত জমা দিন'}
                       </button>
