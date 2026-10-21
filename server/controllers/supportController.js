@@ -1400,11 +1400,18 @@ const saveVerificationCall = async (req, res) => {
       return fail(res, 'No previous verification exists to correct.', 409);
     }
 
-    const legacyAnswerValues = [
-      q1_technical, q2_media, q3_customercare, q4_payment,
-      q5_service_satisfaction, q6_time_satisfaction, q7_technician_behavior,
-      cleanFeedback, req.user?.id || null,
-    ];
+    // Category verification stores its answers in JSONB. Keep the legacy columns
+    // null for comment-only reports, and preserve legacy answers during edits to
+    // an older verification that has no category-answer JSON.
+    const legacyAnswers = answers === undefined
+      ? answerValues
+      : expectedAnswers
+        ? answerValues
+        : existing && !existing.answers
+        ? [existing.q1_technical, existing.q2_media, existing.q3_customercare, existing.q4_payment,
+          existing.q5_service_satisfaction, existing.q6_time_satisfaction, existing.q7_technician_behavior]
+        : answerValues.map(() => null);
+    const legacyAnswerValues = [...legacyAnswers, cleanFeedback, req.user?.id || null];
     if (existing) {
       await client.query(`INSERT INTO support_verification_revisions
         (ticket_id, q1_technical, q2_media, q3_customercare, q4_payment, q5_service_satisfaction,
@@ -1428,7 +1435,7 @@ const saveVerificationCall = async (req, res) => {
 
     // History event so who/when is visible on the timeline
     const v = result.rows[0];
-    const yesCount = expectedAnswers ? Object.values(expectedAnswers).filter((x) => x === true).length : answerValues.filter((x) => x === true).length;
+    const yesCount = expectedAnswers ? Object.values(expectedAnswers).filter((x) => x === true).length : legacyAnswers.filter((x) => x === true).length;
     const fb = String(v.feedback_remarks || '').trim();
     const vMsg = `Verification call ${existing ? 'corrected' : 'completed'} (${expectedAnswers ? `${Object.keys(expectedAnswers).length} category answers recorded` : `${yesCount}/7 positive`})` + (fb ? ` — ${fb.substring(0, 120)}` : '');
     const vStatus = ticketCheck.rows[0].status;
