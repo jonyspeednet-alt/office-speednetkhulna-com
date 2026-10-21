@@ -1359,6 +1359,10 @@ const saveVerificationCall = async (req, res) => {
     }
 
     let expectedAnswers;
+    const cleanFeedback = feedback_remarks === undefined || feedback_remarks === null
+      ? null
+      : String(feedback_remarks).trim().substring(0, 1000) || null;
+    const hasFeedbackOnlyOutcome = Boolean(cleanFeedback);
     if (answers !== undefined) {
       const categoryResult = await client.query(`SELECT cat.name AS category, t.category_id, t.is_qc_support FROM support_tickets t LEFT JOIN support_categories cat ON cat.id=t.category_id WHERE t.id=$1`, [ticket_id]);
       const categoryRow = categoryResult.rows[0] || {};
@@ -1367,18 +1371,19 @@ const saveVerificationCall = async (req, res) => {
         : category === 'new_connection' || Number(categoryRow.category_id) === 904 ? ['connection_usable']
           : category === 'qc_support' || Number(categoryRow.category_id) === 912 || categoryRow.is_qc_support === true ? ['connection_problem', 'speednet_rating']
             : ['support_understood', 'payment_made', 'team_satisfied'];
-      if (!answers || typeof answers !== 'object' || Array.isArray(answers) || Object.keys(answers).some((key) => !questionKeys.includes(key)) || questionKeys.some((key) => !Object.prototype.hasOwnProperty.call(answers, key))) {
+      const isFeedbackOnlyReport = hasFeedbackOnlyOutcome && (!answers || typeof answers !== 'object' || Array.isArray(answers) || Object.keys(answers).length === 0);
+      if (!isFeedbackOnlyReport && (!answers || typeof answers !== 'object' || Array.isArray(answers) || Object.keys(answers).some((key) => !questionKeys.includes(key)) || questionKeys.some((key) => !Object.prototype.hasOwnProperty.call(answers, key)))) {
         await client.query('ROLLBACK');
         return fail(res, 'Please answer every verification question for this category.', 400);
       }
-      const invalidAnswer = questionKeys.some((key) => key === 'speednet_rating'
+      const invalidAnswer = !isFeedbackOnlyReport && questionKeys.some((key) => key === 'speednet_rating'
         ? !Number.isInteger(answers[key]) || answers[key] < 0 || answers[key] > 10
         : typeof answers[key] !== 'boolean');
       if (invalidAnswer) {
         await client.query('ROLLBACK');
         return fail(res, 'Invalid verification answer.', 400);
       }
-      expectedAnswers = answers;
+      expectedAnswers = isFeedbackOnlyReport ? null : answers;
     } else if (answerValues.some((answer) => typeof answer !== 'boolean')) {
       await client.query('ROLLBACK');
       return fail(res, 'All verification questions require a yes/no answer.', 400);
@@ -1395,9 +1400,6 @@ const saveVerificationCall = async (req, res) => {
       return fail(res, 'No previous verification exists to correct.', 409);
     }
 
-    const cleanFeedback = feedback_remarks === undefined || feedback_remarks === null
-      ? null
-      : String(feedback_remarks).trim().substring(0, 1000) || null;
     const legacyAnswerValues = [
       q1_technical, q2_media, q3_customercare, q4_payment,
       q5_service_satisfaction, q6_time_satisfaction, q7_technician_behavior,
