@@ -38,7 +38,7 @@ function makeHarness({ existing = null, category = 'other', categoryId = null, i
           q7_technician_behavior: params[7],
           feedback_remarks: params[8],
           verified_by: params[9],
-          answers: params[10] ? JSON.parse(params[10]) : null,
+          answers: params[10] !== null && params[10] !== undefined ? JSON.parse(params[10]) : null,
         };
         return { rows: [saved], rowCount: 1 };
       }
@@ -54,7 +54,7 @@ function makeHarness({ existing = null, category = 'other', categoryId = null, i
           q7_technician_behavior: params[7],
           feedback_remarks: params[8],
           verified_by: params[9],
-          answers: params[10] ? JSON.parse(params[10]) : null,
+          answers: params[10] !== null && params[10] !== undefined ? JSON.parse(params[10]) : null,
         };
         return { rows: [saved], rowCount: 1 };
       }
@@ -179,6 +179,23 @@ test('QC flag selects QC answers even when the ticket category is different', as
   await h.run({ ticket_id: 7, answers });
   assert.equal(h.res.statusCode, 200);
   assert.deepEqual(h.getSaved().answers, answers);
+});
+
+test('category verification can be submitted with a call outcome comment and no answers', async () => {
+  const h = makeHarness({ category: 'qc_support', categoryId: 912 });
+  await h.run({ ticket_id: 7, answers: {}, feedback_remarks: 'Customer did not respond to the call.' });
+  assert.equal(h.res.statusCode, 200);
+  assert.deepEqual(h.getSaved().answers, null);
+  assert.equal(h.getSaved().feedback_remarks, 'Customer did not respond to the call.');
+  assert.equal(h.queries.some(({ sql }) => sql === 'COMMIT'), true);
+});
+
+test('category verification still rejects missing answers without a report comment', async () => {
+  const h = makeHarness({ category: 'qc_support', categoryId: 912 });
+  await h.run({ ticket_id: 7, answers: {} });
+  assert.equal(h.res.statusCode, 400);
+  assert.equal(h.queries.some(({ sql }) => sql.includes('INSERT INTO support_verifications')), false);
+  assert.equal(h.queries.some(({ sql }) => sql === 'ROLLBACK'), true);
 });
 
 test('category verification rejects missing answers without saving', async () => {
