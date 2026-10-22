@@ -5,6 +5,7 @@ import BrandLogo from '../components/BrandLogo';
 import { saveMeetingMinutes, getMyMeetingMinutes, getMeetingMinutesById, updateMeetingMinutes, deleteMeetingMinutes, getNextMeetingMinutesNumbers } from '../services/meetingMinutesService';
 import { confirmAction } from '../utils/confirm';
 import { notify } from '../utils/notify';
+import { formatClockTime } from '../utils/formatters';
 
 const isSuperAdminRole = (role) => {
   const r = String(role || '').trim().toLowerCase();
@@ -380,7 +381,7 @@ const MonthlyAllEmployeeMeetingForm = () => {
             <div className="mom-meta" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px 20px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '12px 14px', fontSize: '14px', marginBottom: '8px' }}>
               <div><strong>সূত্র:</strong> {formData.refNo}</div>
               <div><strong>তারিখ:</strong> {formatBanglaDate(formData.meetingDate)}</div>
-              <div><strong>সময়:</strong> {formData.meetingTime}</div>
+              <div><strong>সময়:</strong> {formatClockTime(formData.meetingTime) || formData.meetingTime}</div>
               <div><strong>স্থান:</strong> {formData.venue}</div>
               <div><strong>সভাপতি:</strong> {formData.chairperson}</div>
               {formData.attendees?.trim() ? <div style={{ gridColumn: '1 / -1', whiteSpace: 'pre-wrap' }}><strong>উপস্থিতি:</strong> {formData.attendees}</div> : null}

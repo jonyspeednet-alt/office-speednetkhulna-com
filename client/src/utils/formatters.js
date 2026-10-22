@@ -8,6 +8,32 @@ export const bw = (v) => `${Number(v || 0).toLocaleString('en-US')} Mbps`;
 
 export const splitCsv = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
 
+export const formatDateTime = (value) => {
+    if (value === undefined || value === null || value === '') return '';
+    const date = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(date.getTime())) return String(value);
+    const datePart = date.toLocaleDateString('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+    });
+    const timePart = date.toLocaleTimeString('en-US', {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+    }).replace(/\b(am|pm)\b/i, (period) => period.toUpperCase());
+    return `${datePart}, ${timePart}`;
+};
+
+export const formatClockTime = (value) => {
+    const match = String(value || '').match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+    if (!match) return '';
+    const hour = Number(match[1]);
+    const minute = Number(match[2]);
+    if (hour > 23 || minute > 59) return '';
+    return `${String(hour % 12 || 12).padStart(2, '0')}:${match[2]} ${hour < 12 ? 'AM' : 'PM'}`;
+};
+
 export const fmtDate = (v) => {
     if (!v) return '-';
     const d = new Date(v);

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { formatDateTime } from '../utils/formatters';
 import { Link } from 'react-router-dom';
 import { applyBandwidthRequest, getBandwidthRequests, getResellers } from '../services/resellerService';
 import { confirmAction } from '../utils/confirm';
@@ -22,16 +23,7 @@ const num = (v) => {
 };
 
 const fmtDateTime = (v) => {
-  if (!v) return '-';
-  const d = new Date(v);
-  if (Number.isNaN(d.getTime())) return '-';
-  return d.toLocaleString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: true
-  });
+  return formatDateTime(v) || '-';
 };
 
 const fmtDate = (v) => {

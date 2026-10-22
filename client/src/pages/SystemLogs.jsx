@@ -1,13 +1,14 @@
 ﻿import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getSystemLogs } from '../services/systemLogService';
+import { formatDateTime } from '../utils/formatters';
 import { t } from '../i18n';
 
 const fmtDate = (v) => {
   if (!v) return '-';
   const d = new Date(v);
   if (Number.isNaN(d.getTime())) return String(v);
-  return d.toLocaleString();
+  return formatDateTime(d);
 };
 
 const toLabel = (value = '') =>

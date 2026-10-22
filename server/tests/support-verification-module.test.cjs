@@ -127,7 +127,44 @@ test('queue query includes all solved history, deterministic oldest-first order,
   assert.match(built.query, /ORDER BY solved_at ASC, id ASC/);
   assert.match(built.query, /verification_state IN \('pending', 'in_progress'\)/);
   assert.doesNotMatch(built.query, /AS attempt_history/);
-  assert.deepEqual(Array.from(built.params), ['qc', '%TKT-7%', 25, 0]);
+  assert.deepEqual(Array.from(built.params), ['qc', '%TKT-7%', '%TKT-7%', 25, 0]);
+  assert.match(built.query, /category_filtered AS \(\s+SELECT b\.\* FROM classified b WHERE \(\s+b\.ticket_no ILIKE \$3/);
+  assert.match(built.query, /category_stats AS \([\s\S]*FROM category_filtered/);
+});
+
+test('queue search matches mobile numbers across Bangladesh phone formats', () => {
+  const controller = makeController();
+  const query = '+880 1712-345678';
+  const built = controller.buildReportQuery(
+    headOfficeRequest({ q: query }),
+    'queue',
+    { page: 1, limit: 20, category: '', query, from: '', to: '', office: '', state: '', queueType: 'first' }
+  );
+  assert.match(built.query, /REGEXP_REPLACE\(COALESCE\(b\.phone, ''\), '\[\^0-9\]', '', 'g'\)/);
+  assert.match(built.query, /SUBSTRING\(REGEXP_REPLACE\(COALESCE\(b\.phone, ''\), '\[\^0-9\]', '', 'g'\) FROM 4\)/);
+  assert.deepEqual(Array.from(built.params), [
+    `%${query}%`,
+    '%01712345678%',
+    `%${query}%`,
+    '%01712345678%',
+    20,
+    0,
+  ]);
+
+  const localPrefixQuery = '880 01712 345678';
+  const localPrefixSearch = controller.buildReportQuery(
+    headOfficeRequest({ q: localPrefixQuery }),
+    'queue',
+    { page: 1, limit: 20, category: '', query: localPrefixQuery, from: '', to: '', office: '', state: '', queueType: 'first' }
+  );
+  assert.deepEqual(Array.from(localPrefixSearch.params), [
+    `%${localPrefixQuery}%`,
+    '%01712345678%',
+    `%${localPrefixQuery}%`,
+    '%01712345678%',
+    20,
+    0,
+  ]);
 });
 
 test('queue status filters rows server-side without changing category-wide progress', () => {
@@ -138,7 +175,7 @@ test('queue status filters rows server-side without changing category-wide progr
     { page: 1, limit: 20, category: '', query: '', from: '', to: '', state: 'pending' }
   );
   assert.match(built.query, /target_rows AS \(\s+SELECT \* FROM filtered WHERE verification_state = \$1 AND attempt_count = 0/);
-  assert.match(built.query, /FROM filtered\s*\),\s*category_stats/);
+  assert.match(built.query, /category_stats AS \([\s\S]*FROM category_filtered/);
   assert.deepEqual(Array.from(built.params), ['pending', 20, 0]);
 });
 
@@ -163,7 +200,21 @@ test('office filter applies to queue rows and returns available offices for the 
   assert.match(built.query, /LOWER\(COALESCE\(NULLIF\(BTRIM\(b\.office_name\), ''\), NULLIF\(BTRIM\(b\.zone\), ''\), 'Corporate Office'\)\) = LOWER\(BTRIM\(\$1\)\)/);
   assert.match(built.query, /office_options AS \([\s\S]*SELECT DISTINCT COALESCE\(NULLIF\(BTRIM\(b\.office_name\), ''\), NULLIF\(BTRIM\(b\.zone\), ''\), 'Corporate Office'\) AS office_name/);
   assert.match(built.query, /AND attempt_count = 0/);
-  assert.deepEqual(Array.from(built.params), ['Boyra Office', 20, 0]);
+  assert.deepEqual(Array.from(built.params), ['Boyra Office', 'Boyra Office', 20, 0]);
+});
+
+test('queue category counts ignore selected category and retain the office filter', () => {
+  const controller = makeController();
+  const built = controller.buildReportQuery(
+    headOfficeRequest({ category: 'shifting', office: 'Boyra Office' }),
+    'queue',
+    { page: 1, limit: 20, category: 'shifting', query: '', from: '', to: '', office: 'Boyra Office', state: '', queueType: 'first' }
+  );
+  assert.match(built.query, /filtered AS \(\s+SELECT b\.\* FROM classified b WHERE b\.verification_type = \$1 AND LOWER\([\s\S]*?\) = LOWER\(BTRIM\(\$2\)\)/);
+  assert.match(built.query, /category_filtered AS \(\s+SELECT b\.\* FROM classified b WHERE LOWER\([\s\S]*?\) = LOWER\(BTRIM\(\$3\)\)/);
+  assert.doesNotMatch(built.query.match(/category_filtered AS \([\s\S]*?\n    \),\s*category_stats/)[0], /verification_type =/);
+  assert.match(built.query, /category_stats AS \([\s\S]*FROM category_filtered/);
+  assert.deepEqual(Array.from(built.params), ['shifting', 'Boyra Office', 'Boyra Office', 20, 0]);
 });
 
 test('analytics filters validate Bangladesh-local daily and monthly periods', () => {

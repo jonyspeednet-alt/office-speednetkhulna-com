@@ -1,5 +1,6 @@
 import React from 'react';
 import { inputClass } from '../constants';
+import { formatDateTime } from '../../../utils/formatters';
 
 const AssetEditModal = ({
   creatingAsset,
@@ -221,7 +222,7 @@ const AssetEditModal = ({
                         <div className="fw-semibold small mb-1">Latest Component History</div>
                         {componentMovements.slice(0, 6).map((entry) => (
                           <div key={entry.id} className="small text-muted">
-                            {new Date(entry.created_at).toLocaleString()} - {entry.movement_type}
+                            {formatDateTime(entry.created_at)} - {entry.movement_type}
                             {entry.from_component_name ? ` - from ${entry.from_component_name}` : ''}
                             {entry.to_component_name ? ` to ${entry.to_component_name}` : ''}
                             {entry.reason ? ` (${entry.reason})` : ''}

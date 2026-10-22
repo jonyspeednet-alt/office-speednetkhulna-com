@@ -11,6 +11,7 @@ import {
   syncMikrotikCustomers,
 } from '../services/supportService';
 import RouterFormModal from '../components/support/RouterFormModal';
+import { formatDateTime } from '../utils/formatters';
 import apiClient from '../config/axiosConfig';
 import '../styles/SupportRouters.css';
 import { Modal } from 'react-bootstrap';
@@ -341,7 +342,7 @@ const SupportRouters = () => {
     }
     return (
       <span className="small text-muted">
-        completed{records != null ? ` · ${records} records` : ''}{age ? ` · ${age}` : ''}{date ? ` · ${new Date(date).toLocaleString()}` : ''}
+        completed{records != null ? ` · ${records} records` : ''}{age ? ` · ${age}` : ''}{date ? ` · ${formatDateTime(date)}` : ''}
         {stale && <span className="badge bg-danger ms-1">STALE</span>}
       </span>
     );
@@ -584,8 +585,8 @@ const SupportRouters = () => {
                       <td className="small" style={{ whiteSpace: 'normal', wordBreak: 'break-word', minWidth: 180 }}>
                         {run.error_message || run.last_error || run.error || run.message || '-'}
                       </td>
-                      <td className="small">{run.started_at ? new Date(run.started_at).toLocaleString() : (run.created_at ? new Date(run.created_at).toLocaleString() : '-')}</td>
-                      <td className="small">{run.completed_at ? new Date(run.completed_at).toLocaleString() : '-'}</td>
+                      <td className="small">{formatDateTime(run.started_at || run.created_at) || '-'}</td>
+                      <td className="small">{formatDateTime(run.completed_at) || '-'}</td>
                     </tr>
                   ))
                 )}

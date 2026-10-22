@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Bar } from 'react-chartjs-2';
 import { confirmAction } from '../utils/confirm';
+import { formatClockTime, formatDateTime as formatTimestamp } from '../utils/formatters';
 import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, Tooltip, Legend } from 'chart.js';
 import { t } from '../i18n';
 import { getWorkEntries, addWorkEntry, updateWorkEntry, toggleWorkEntry, deleteWorkEntry, addWorkSession, getWorkPerformanceSummary, getWorkKpiTargets, upsertWorkKpiTarget } from '../services/officeWorkService';
@@ -291,13 +292,7 @@ const OfficeWorkTracker = () => {
     if (diff < 60000) return 'Just now';
     if (diff < 3600000) return `${Math.floor(diff / 60000)} min ago`;
     if (diff < 86400000) return `${Math.floor(diff / 3600000)} hour ago`;
-    return date.toLocaleDateString('bn-BD', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    });
+    return formatTimestamp(date);
   };
 
   const formatDate = (dateStr) => {
@@ -310,20 +305,12 @@ const OfficeWorkTracker = () => {
   const formatClock = (timeStr) => {
     if (!timeStr) return '--:--';
     const hhmm = String(timeStr).slice(0, 5);
-    return /^\d{2}:\d{2}$/.test(hhmm) ? hhmm : '--:--';
+    return formatClockTime(hhmm) || '--:--';
   };
 
   const formatDateTime = (timestamp) => {
     if (!timestamp) return '-';
-    const d = new Date(timestamp);
-    if (Number.isNaN(d.getTime())) return '-';
-    return d.toLocaleString('bn-BD', {
-      year: 'numeric',
-      month: 'short',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit'
-    });
+    return formatTimestamp(timestamp) || '-';
   };
   const formatMinutes = (minutes) => {
     const total = Number(minutes || 0);
