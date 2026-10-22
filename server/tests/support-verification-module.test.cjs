@@ -104,6 +104,8 @@ test('report filters reject invalid category, date, caller, and outcome', () => 
   assert.equal(controller.parseFilters({ query: {} }, 'queue').filters.queueType, 'first');
   assert.equal(controller.parseFilters({ query: { state: 'pending' } }, 'queue').filters.state, 'pending');
   assert.equal(controller.parseFilters({ query: { queue_type: 'follow_up' } }, 'queue').filters.queueType, 'follow_up');
+  assert.equal(controller.parseFilters({ query: { office: 'Boyra Office' } }, 'queue').filters.office, 'Boyra Office');
+  assert.match(controller.parseFilters({ query: { office: 'o'.repeat(121) } }, 'queue').error, /office/i);
   assert.match(controller.parseFilters({ query: { queue_type: 'invalid' } }, 'queue').error, /queue type/i);
   assert.match(controller.parseFilters({ query: { state: 'completed' } }, 'queue').error, /state/i);
   assert.match(controller.parseFilters({ query: { from: '2026-02-30' } }, 'report').error, /date/i);
@@ -149,6 +151,19 @@ test('follow-up queue contains only previously attempted active tickets', () => 
   );
   assert.match(built.query, /target_rows AS \(\s+SELECT \* FROM filtered WHERE verification_state IN \('pending', 'in_progress'\) AND attempt_count > 0/);
   assert.deepEqual(Array.from(built.params), [20, 0]);
+});
+
+test('office filter applies to queue rows and returns available offices for the selected queue type', () => {
+  const controller = makeController();
+  const built = controller.buildReportQuery(
+    headOfficeRequest({ office: 'Boyra Office' }),
+    'queue',
+    { page: 1, limit: 20, category: '', query: '', from: '', to: '', office: 'Boyra Office', state: '', queueType: 'first' }
+  );
+  assert.match(built.query, /LOWER\(COALESCE\(NULLIF\(BTRIM\(b\.office_name\), ''\), NULLIF\(BTRIM\(b\.zone\), ''\), 'Corporate Office'\)\) = LOWER\(BTRIM\(\$1\)\)/);
+  assert.match(built.query, /office_options AS \([\s\S]*SELECT DISTINCT COALESCE\(NULLIF\(BTRIM\(b\.office_name\), ''\), NULLIF\(BTRIM\(b\.zone\), ''\), 'Corporate Office'\) AS office_name/);
+  assert.match(built.query, /AND attempt_count = 0/);
+  assert.deepEqual(Array.from(built.params), ['Boyra Office', 20, 0]);
 });
 
 test('analytics filters validate Bangladesh-local daily and monthly periods', () => {
@@ -251,6 +266,7 @@ test('queue response reports filtered progress and page metadata', async () => {
           in_progress: 1,
           completion_rate: '37.5',
           by_category: [{ verification_type: 'qc', eligible: 2 }],
+          office_options: ['Boyra Office', 'Corporate Office'],
           rows: [{ id: 7, complaint_no: 'CMP-007', verification_state: 'pending' }],
           total: 5,
         }],
@@ -267,6 +283,7 @@ test('queue response reports filtered progress and page metadata', async () => {
   assert.equal(res.body.data.page, 2);
   assert.equal(res.body.data.totalPages, 1);
   assert.equal(res.body.data.can_call, true);
+  assert.deepEqual(res.body.data.office_options, ['Boyra Office', 'Corporate Office']);
   assert.equal(res.body.data.rows[0].complaint_no, 'CMP-007');
   assert.equal(Object.hasOwn(res.body.data, 'cutoff_at'), false);
   assert.match(listQuery, /ORDER BY solved_at ASC, id ASC/);
