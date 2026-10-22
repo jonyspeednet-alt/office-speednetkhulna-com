@@ -32,6 +32,9 @@ const FINISH_OUTCOMES = new Set([
 ]);
 
 const escapeLike = (value) => String(value).replace(/([%_\\])/g, '\\$1');
+const ticketOfficeExpression = (alias) => (
+  `COALESCE(NULLIF(BTRIM(${alias}.office_name), ''), NULLIF(BTRIM(${alias}.zone), ''), 'Corporate Office')`
+);
 
 const parsePositiveInteger = (value) => {
   if (!/^\d+$/.test(String(value ?? ''))) return null;
@@ -54,14 +57,16 @@ const parseFilters = (req, mode) => {
   const query = String(req.query.q || '').trim();
   const from = String(req.query.from || '').trim();
   const to = String(req.query.to || '').trim();
+  const office = String(req.query.office || '').trim();
 
   if (category && !VERIFICATION_TYPES.has(category)) return { error: 'Invalid verification category.' };
   if (query.length > 120) return { error: 'Search must be 120 characters or fewer.' };
+  if (office.length > 120) return { error: 'Office must be 120 characters or fewer.' };
   if (from && !isValidDate(from)) return { error: 'A valid start date is required (YYYY-MM-DD).' };
   if (to && !isValidDate(to)) return { error: 'A valid end date is required (YYYY-MM-DD).' };
   if (from && to && from > to) return { error: 'Start date must be on or before end date.' };
 
-  const filters = { page, limit, category, query, from, to, state: '', callerId: null, outcome: '' };
+  const filters = { page, limit, category, query, from, to, office, state: '', callerId: null, outcome: '' };
   if (mode === 'queue') {
     const state = String(req.query.state || '').trim().toLowerCase();
     const queueType = String(req.query.queue_type || 'first').trim().toLowerCase();
@@ -404,6 +409,10 @@ const appendFilters = (req, params, filters, mode) => {
     params.push(filters.category);
     where.push(`b.verification_type = $${params.length}`);
   }
+  if (mode === 'queue' && filters.office) {
+    params.push(filters.office);
+    where.push(`LOWER(${ticketOfficeExpression('b')}) = LOWER(BTRIM($${params.length}))`);
+  }
   if (filters.query) {
     const search = `%${escapeLike(filters.query)}%`;
     params.push(search);
@@ -448,6 +457,7 @@ const buildReportQuery = (req, mode, filters) => {
   const filterSql = appendFilters(req, params, filters, mode);
   const queueMode = mode === 'queue';
   let queueStateFilter = '';
+  let officeOptionsCte = '';
   if (queueMode) {
     const queueFilters = [];
     if (filters.state) {
@@ -462,6 +472,19 @@ const buildReportQuery = (req, mode, filters) => {
       queueFilters.push('attempt_count = 0');
     }
     queueStateFilter = `WHERE ${queueFilters.join(' AND ')}`;
+    const queueAttemptFilter = (filters.queueType || 'first') === 'follow_up'
+      ? 'attempt_count > 0'
+      : 'attempt_count = 0';
+    officeOptionsCte = `,
+    office_options AS (
+      SELECT COALESCE(jsonb_agg(office_name ORDER BY office_name), '[]'::jsonb) AS offices
+      FROM (
+        SELECT DISTINCT ${ticketOfficeExpression('b')} AS office_name
+        FROM classified b
+        WHERE verification_state IN ('pending', 'in_progress')
+          AND ${queueAttemptFilter}
+      ) available_offices
+    )`;
   }
   params.push(filters.limit, (filters.page - 1) * filters.limit);
   const limitPlaceholder = `$${params.length - 1}`;
@@ -524,7 +547,7 @@ const buildReportQuery = (req, mode, filters) => {
     category_summary AS (
       SELECT COALESCE(jsonb_agg(to_jsonb(category_stats) ORDER BY category_name), '[]'::jsonb) AS by_category
       FROM category_stats
-    ),
+    )${officeOptionsCte},
     target_rows AS (
       SELECT * FROM filtered ${queueStateFilter}
     ),
@@ -545,10 +568,12 @@ const buildReportQuery = (req, mode, filters) => {
         ELSE ROUND(100.0 * summary.completed / summary.eligible, 1)
       END AS completion_rate,
       category_summary.by_category,
+      ${queueMode ? 'office_options.offices AS office_options,' : ''}
       page_json.rows,
       target_count.total
     FROM summary
     CROSS JOIN category_summary
+    ${queueMode ? 'CROSS JOIN office_options' : ''}
     CROSS JOIN page_json
     CROSS JOIN target_count`;
   return { query, params };
@@ -579,6 +604,7 @@ const listVerificationCallQueue = async (req, res) => {
     return success(res, {
       can_call: canCall,
       summary,
+      office_options: row.office_options || [],
       rows: canCall ? rows : rows.map(({ phone, ...ticket }) => ticket),
       total: Number(row.total || 0),
       page: parsed.filters.page,

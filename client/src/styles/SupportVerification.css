@@ -426,6 +426,10 @@
   margin-top: 14px;
 }
 
+.sv-queue-filters {
+  grid-template-columns: minmax(180px, 1.4fr) repeat(4, minmax(120px, .8fr)) auto;
+}
+
 .sv-report-filters {
   grid-template-columns: minmax(220px, 1.5fr) repeat(3, minmax(130px, .8fr));
 }
