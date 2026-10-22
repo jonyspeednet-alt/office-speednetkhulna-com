@@ -4,22 +4,30 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function makeHarness({ existing = null, category = 'other', categoryId = null, isQcSupport = false } = {}) {
+function makeHarness({ existing = null, category = 'other', categoryId = null, isQcSupport = false, activeAttempt = null } = {}) {
   let saved = existing;
   const revisions = [];
   const queries = [];
+  const attemptUpdates = [];
   const client = {
     async query(sql, values = []) {
       const params = Array.from(values);
       queries.push({ sql, values: params });
-      if (sql === 'SELECT status FROM support_tickets WHERE id=$1 FOR UPDATE') {
-        return { rows: [{ status: 'resolved' }], rowCount: 1 };
+      if (sql.includes('FROM support_tickets WHERE id=$1 FOR UPDATE')) {
+        return { rows: [{ status: 'resolved', office_name: 'Corporate Office', zone: 'Shonadanga Office' }], rowCount: 1 };
       }
       if (sql.includes('SELECT cat.name AS category')) {
         return { rows: [{ category, category_id: categoryId, is_qc_support: isQcSupport }], rowCount: 1 };
       }
       if (sql === 'SELECT * FROM support_verifications WHERE ticket_id=$1 FOR UPDATE') {
         return { rows: saved ? [saved] : [], rowCount: saved ? 1 : 0 };
+      }
+      if (sql.includes('SELECT id, caller_id, outcome') && sql.includes('support_verification_call_attempts')) {
+        return { rows: activeAttempt ? [activeAttempt] : [], rowCount: activeAttempt ? 1 : 0 };
+      }
+      if (sql.includes('UPDATE support_verification_call_attempts')) {
+        attemptUpdates.push({ sql, values: params });
+        return { rows: [], rowCount: 1 };
       }
       if (sql.includes('INSERT INTO support_verification_revisions')) {
         revisions.push({ values: params });
@@ -79,6 +87,7 @@ function makeHarness({ existing = null, category = 'other', categoryId = null, i
         };
       }
       if (name.endsWith('/technicianScope')) return { isFieldTechnician: () => false, blockFieldTechnician: () => false };
+      if (name.endsWith('/supportVerificationRules')) return require('../utilities/supportVerificationRules');
       if (name.endsWith('/mikrotikSupportService')) return { syncConfiguredDevices: async () => {} };
       if (name.endsWith('/branches')) return { normalizeOfficeName: (office) => office, ALLOWED_OFFICE_NAMES: new Set(['Corporate Office']) };
       if (name.endsWith('/supportOfficeScope')) return { resolveSupportOffice: () => null, appendSupportOfficeScope: () => {} };
@@ -94,7 +103,7 @@ function makeHarness({ existing = null, category = 'other', categoryId = null, i
     body,
     user: { id: 42 },
   }, res);
-  return { run, res, queries, revisions, getSaved: () => saved };
+  return { run, res, queries, revisions, attemptUpdates, getSaved: () => saved };
 }
 
 const validAnswers = {
@@ -116,6 +125,9 @@ test('first verification submission is saved once', async () => {
   assert.equal(h.getSaved().q2_media, false);
   assert.equal(h.queries.some(({ sql }) => sql === 'COMMIT'), true);
   assert.equal(h.revisions.length, 0);
+  const attempt = h.queries.find(({ sql }) => sql.includes('INSERT INTO support_verification_call_attempts'));
+  assert.equal(attempt.values[2], 'completed');
+  assert.deepEqual(attempt.values.slice(4), ['Employee #42', null, null, 'Corporate Office', 'Shonadanga Office']);
 });
 
 test('resubmission without explicit correction is rejected without overwriting', async () => {
@@ -181,6 +193,34 @@ test('comment-only report correction saves without binding undefined legacy answ
   assert.equal(update.values.slice(1, 8).every((value) => value === null), true);
 });
 
+test('comment-only correction preserves existing category answers', async () => {
+  const categoryAnswers = { connection_problem: false, speednet_rating: 9 };
+  const original = {
+    id: 12,
+    ticket_id: 7,
+    q1_technical: null,
+    q2_media: null,
+    q3_customercare: null,
+    q4_payment: null,
+    q5_service_satisfaction: null,
+    q6_time_satisfaction: null,
+    q7_technician_behavior: null,
+    feedback_remarks: 'Customer feedback',
+    verified_by: 42,
+    answers: categoryAnswers,
+  };
+  const h = makeHarness({ existing: original, category: 'qc_support', categoryId: 912 });
+  await h.run({
+    ticket_id: 7,
+    is_correction: true,
+    answers: { connection_problem: null, speednet_rating: null },
+    feedback_remarks: 'Customer requested a follow-up call.',
+  });
+  assert.equal(h.res.statusCode, 200);
+  assert.deepEqual(h.getSaved().answers, categoryAnswers);
+  assert.equal(h.res.body.verification_completed, true);
+});
+
 test('correction preserves legacy yes/no answers when no category answers exist', async () => {
   const original = {
     id: 11,
@@ -234,7 +274,56 @@ test('category verification can be submitted with a call outcome comment and no 
   assert.equal(h.res.statusCode, 200);
   assert.deepEqual(h.getSaved().answers, null);
   assert.equal(h.getSaved().feedback_remarks, 'Customer did not respond to the call.');
+  assert.equal(h.res.body.verification_completed, false);
   assert.equal(h.queries.some(({ sql }) => sql === 'COMMIT'), true);
+  const attempt = h.queries.find(({ sql }) => sql.includes('INSERT INTO support_verification_call_attempts'));
+  assert.equal(attempt.values[2], 'incomplete');
+});
+
+test('partial category answers cannot be saved as a feedback-only attempt', async () => {
+  const h = makeHarness({ category: 'qc_support', categoryId: 912 });
+  await h.run({
+    ticket_id: 7,
+    answers: { connection_problem: true },
+    feedback_remarks: 'A follow-up call is required.',
+  });
+  assert.equal(h.res.statusCode, 400);
+  assert.equal(h.queries.some(({ sql }) => sql === 'COMMIT'), false);
+});
+
+test('module attempt is completed atomically with category answers', async () => {
+  const h = makeHarness({
+    category: 'shifting_connection',
+    categoryId: 915,
+    activeAttempt: { id: 31, caller_id: 42, outcome: 'in_progress' },
+  });
+  await h.run({
+    ticket_id: 7,
+    verification_attempt_id: 31,
+    answers: { work_received: true, payment_made: false },
+  });
+  assert.equal(h.res.statusCode, 200);
+  assert.equal(h.attemptUpdates.length, 1);
+  assert.equal(h.attemptUpdates[0].values[0], 'completed');
+  assert.equal(h.attemptUpdates[0].values[2], 31);
+  assert.equal(h.queries.some(({ sql }) => sql.includes('INSERT INTO support_verification_call_attempts')), false);
+  assert.equal(h.queries.some(({ sql }) => sql === 'COMMIT'), true);
+});
+
+test('module attempt cannot be submitted by another caller', async () => {
+  const h = makeHarness({
+    category: 'shifting_connection',
+    categoryId: 915,
+    activeAttempt: { id: 31, caller_id: 99, outcome: 'in_progress' },
+  });
+  await h.run({
+    ticket_id: 7,
+    verification_attempt_id: 31,
+    answers: { work_received: true, payment_made: false },
+  });
+  assert.equal(h.res.statusCode, 403);
+  assert.equal(h.getSaved(), null);
+  assert.equal(h.queries.some(({ sql }) => sql === 'ROLLBACK'), true);
 });
 
 test('category verification still rejects missing answers without a report comment', async () => {

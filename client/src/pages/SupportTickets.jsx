@@ -109,19 +109,12 @@ const VERIFICATION_TYPE_LABELS = {
   qc: 'QC Support',
   support: 'Support',
 };
-const VERIFICATION_FEEDBACK_SUGGESTIONS = [
-  'First call completed successfully.',
-  'Customer ID is currently inactive.',
-  'Customer did not respond to the call.',
-  'The phone number was busy.',
-  'Customer is satisfied with the service.',
-  'The customer was unavailable; the line was busy.',
-  'Customer reported occasional service issues.',
-  'Support was provided to the customer.',
-  'Customer was unavailable during the call.',
-  'The phone number was switched off.',
-  'Customer provided no additional comments.',
-  'A follow-up call is required.',
+const VERIFICATION_CALL_OUTCOMES = [
+  { value: 'no_answer', label: 'No answer' },
+  { value: 'busy', label: 'Busy' },
+  { value: 'callback_requested', label: 'Callback requested' },
+  { value: 'wrong_number', label: 'Wrong number' },
+  { value: 'incomplete', label: 'Incomplete call' },
 ];
 const getVerificationType = (ticket) => {
   const categoryId = Number(ticket?.category_id);
@@ -252,7 +245,12 @@ const resolveAttachmentUrl = (a) => {
   return `${base}${p}`;
 };
 
-const SupportTickets = () => {
+const SupportTickets = ({
+  modalOnly = false,
+  initialTicketId = null,
+  initialVerificationTicket = null,
+  onModalClose,
+}) => {
   const qc = useQueryClient();
 
   const syncAllMut = useMutation({
@@ -282,7 +280,6 @@ const SupportTickets = () => {
   const pageIsAdmin = Boolean(pageIsPower || ['admin', 'super admin', 'superadmin'].includes(String(pageUser.role_name || pageUser.role || '').trim().toLowerCase()));
   const hasTx = (...keys) => pageIsPower || keys.some((k) => pagePerms[k] || pageUser[k]);
   const canAssignTx = hasTx('support.ticket.assign', 'p_support_assign');
-  const canVerifyTx = hasTx('support.ticket.assign', 'p_support_assign', 'support.ticket.update');
   const canCreateTx = hasTx('support.ticket.create', 'p_support_create');
   const canSyncTx = hasTx('support.mikrotik.sync', 'p_support_mikrotik_sync');
   // Field techs (update without assign): view + status-forward + notes +
@@ -305,36 +302,50 @@ const SupportTickets = () => {
 
   const handleCloseViewingTicket = useCallback(() => {
     setViewingTicket(null);
+    if (modalOnly) {
+      onModalClose?.();
+      return;
+    }
     const ret = returnPathRef.current;
     if (ret) {
       returnPathRef.current = null;
       navigate(ret.path, {
         replace: true,
-        state: { restoreSupportHistoryState: ret.historyState },
+        state: {
+          restoreSupportHistoryState: ret.historyState,
+          verificationCallReturn: ret.path === '/support/verification',
+        },
       });
     }
-  }, [navigate]);
+  }, [modalOnly, navigate, onModalClose]);
 
   const handleCloseVerification = useCallback(() => {
     setVerifyingTicket(null);
+    if (modalOnly) {
+      onModalClose?.();
+      return;
+    }
     const ret = returnPathRef.current;
     if (ret) {
       returnPathRef.current = null;
       navigate(ret.path, {
         replace: true,
-        state: { restoreSupportHistoryState: ret.historyState },
+        state: {
+          restoreSupportHistoryState: ret.historyState,
+          verificationCallReturn: ret.path === '/support/verification',
+        },
       });
     }
-  }, [navigate]);
+  }, [modalOnly, navigate, onModalClose]);
 
   // Deep links (dashboard widget / sidebar): /support?tab=my&ticket=<id>.
   // ?ticket= is consumed once (modal opens), ?tab= stays in URL as the page address.
   useEffect(() => {
+    if (modalOnly) return;
     const sp = new URLSearchParams(window.location.search);
     const ticket = sp.get('ticket');
     const returnPath = sp.get('return');
-    const verifyTicket = sp.get('verify') === '1';
-    if (returnPath?.startsWith('/support/history/')) {
+    if (returnPath?.startsWith('/support/history/') || returnPath === '/support/verification') {
       returnPathRef.current = {
         path: returnPath,
         historyState: location.state?.supportHistoryReturnState,
@@ -342,41 +353,40 @@ const SupportTickets = () => {
     }
     if (ticket && /^\d+$/.test(ticket)) {
       const ticketId = Number(ticket);
-      if (verifyTicket && canVerifyTx) {
-        // Direct verification modal (e.g. from Solved History):
-        // Open only the verification modal cleanly without spawning the ticket-detail modal behind it.
-        const ticketContext = location.state?.supportVerificationTicket;
-        const hasMatchingContext = Number(ticketContext?.id) === ticketId;
-        setVerifyingTicket({
-          id: ticketId,
-          ...(hasMatchingContext ? {
-            category_id: ticketContext.category_id,
-            category: ticketContext.category,
-            category_name: ticketContext.category_name,
-            is_qc_support: ticketContext.is_qc_support,
-          } : {}),
-        });
-      } else {
-        setViewingTicket({ id: ticketId });
-      }
+      setViewingTicket({ id: ticketId });
       const next = new URLSearchParams(searchParams.toString());
       next.delete('ticket');
       next.delete('return');
-      next.delete('verify');
       setSearchParams(next, { replace: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [modalOnly]);
+
+  useEffect(() => {
+    const ticketId = Number(initialTicketId);
+    if (modalOnly && Number.isSafeInteger(ticketId) && ticketId > 0) {
+      setViewingTicket({ id: ticketId });
+    }
+  }, [initialTicketId, modalOnly]);
+
+  useEffect(() => {
+    const ticketId = Number(initialVerificationTicket?.id);
+    if (modalOnly && Number.isSafeInteger(ticketId) && ticketId > 0) {
+      setVerifyingTicket({ ...initialVerificationTicket, id: ticketId });
+    }
+  }, [initialVerificationTicket, modalOnly]);
 
   // Browser back/forward: URL -> state (missing ?tab= means 'all')
   useEffect(() => {
+    if (modalOnly) return;
     const t = searchParams.get('tab') || 'all';
     if (VALID_TABS.includes(t) && t !== activeTab) setActiveTab(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+  }, [modalOnly, searchParams]);
 
   // State -> URL: restored tab (e.g. from last session) becomes the page address
   useEffect(() => {
+    if (modalOnly) return;
     // Let the deep-link effect remove ticket/return before syncing the tab.
     if (searchParams.has('ticket') || searchParams.has('return')) return;
     const cur = searchParams.get('tab') || 'all';
@@ -386,7 +396,7 @@ const SupportTickets = () => {
       setSearchParams(next, { replace: false });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab]);
+  }, [activeTab, modalOnly]);
 
   // Filter Bar State (matching screenshot inputs) — persisted
   const [selectedCategory, setSelectedCategory] = useState(
@@ -413,9 +423,10 @@ const SupportTickets = () => {
   const [filtersOpen, setFiltersOpen] = useState(hasInitFilterValues);
   const activeFilterCount = [selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, searchQuery, complaintNo, fromDate, toDate, closeDate].filter((v) => String(v || '').trim() !== '').length;
   useEffect(() => {
+    if (modalOnly) return;
     const data = { selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, searchByOption, fromDate, toDate, complaintNo, searchQuery, closeDate, activeTab };
     localStorage.setItem(FILTER_KEY, JSON.stringify(data));
-  }, [selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, searchByOption, fromDate, toDate, complaintNo, searchQuery, closeDate, activeTab]);
+  }, [selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, searchByOption, fromDate, toDate, complaintNo, searchQuery, closeDate, activeTab, modalOnly]);
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
@@ -577,6 +588,7 @@ const SupportTickets = () => {
 
   // Verification Form State
   const [verifyForm, setVerifyForm] = useState(createEmptyVerificationForm);
+  const [callOutcome, setCallOutcome] = useState('');
   const [verificationData, setVerificationData] = useState(null);
   const [verificationHistory, setVerificationHistory] = useState([]);
   const [verificationLoading, setVerificationLoading] = useState(false);
@@ -587,11 +599,13 @@ const SupportTickets = () => {
   useEffect(() => {
     const ticketId = verifyingTicket?.id;
     if (!ticketId) return undefined;
+    const attemptId = Number(verifyingTicket?.verification_attempt_id) || null;
     let cancelled = false;
     setVerificationLoading(true);
     setVerificationLoadError(false);
     setVerificationLoadedTicketId(null);
     setVerificationEditMode(false);
+    setCallOutcome('');
     (async () => {
       try {
         const full = await supportService.getTicket(ticketId);
@@ -618,7 +632,8 @@ const SupportTickets = () => {
           answers: saved.answers || {},
           feedback_remarks: saved.feedback_remarks || '',
         } : createEmptyVerificationForm());
-        setVerificationEditMode(!saved);
+        const hasLegacyAnswers = saved && LEGACY_VERIFICATION_QUESTIONS.some(({ key }) => saved[key] !== null && saved[key] !== undefined);
+        setVerificationEditMode(!saved || Boolean(attemptId && !saved.answers && !hasLegacyAnswers));
       } catch (error) {
         if (!cancelled) {
           setVerificationLoadError(true);
@@ -629,7 +644,7 @@ const SupportTickets = () => {
       }
     })();
     return () => { cancelled = true; };
-  }, [verifyingTicket?.id]);
+  }, [verifyingTicket?.id, verifyingTicket?.verification_attempt_id]);
 
   // SMS Portal & Template Creator State
   // Auto SMS formats sent by the system on ticket events — editable below.
@@ -656,24 +671,6 @@ const SupportTickets = () => {
   const [showCreateTemplateModal, setShowCreateTemplateModal] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState(null);
   const [viewingTemplate, setViewingTemplate] = useState(null);
-  // Escape-to-close for other modals (same pattern as viewingTicket above).
-  // NOTE: must stay BELOW all modal state declarations (TDZ guard — see 9a58a1f).
-  useEffect(() => {
-    if (!showNewTicketModal && !closingTicket && !verifyingTicket && !editingTicket && !cancellingTicket && !showCreateTemplateModal && !viewingTemplate && !editingTemplate) return;
-    const onKey = (e) => {
-      if (e.key !== 'Escape') return;
-      if (editingTemplate) { setEditingTemplate(null); setNewTemplate({ template_name: '', template_type: 'Custom', message_body: '' }); }
-      else if (viewingTemplate) setViewingTemplate(null);
-      else if (showCreateTemplateModal) setShowCreateTemplateModal(false);
-      else if (verifyingTicket) handleCloseVerification();
-      else if (closingTicket) setClosingTicket(null);
-      else if (cancellingTicket) { setCancellingTicket(null); setCancellationReason(''); }
-      else if (editingTicket) setEditingTicket(null);
-      else if (showNewTicketModal) setShowNewTicketModal(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [showNewTicketModal, closingTicket, verifyingTicket, editingTicket, cancellingTicket, showCreateTemplateModal, viewingTemplate, editingTemplate, handleCloseVerification]);
   // Body scroll-lock while any modal is open (mount/unmount pattern, restores prior value).
   useEffect(() => {
     const anyOpen = !!(showNewTicketModal || viewingTicket || editingTicket || closingTicket || verifyingTicket || cancellingTicket || showCreateTemplateModal || viewingTemplate || editingTemplate);
@@ -957,14 +954,152 @@ const SupportTickets = () => {
 
   const verifyMut = useMutation({
     mutationFn: saveVerificationCall,
-    onSuccess: (_data, variables) => {
-      notify.success(variables?.is_correction ? 'যাচাইকরণের সংশোধন সংরক্ষিত হয়েছে।' : 'যাচাইকরণের তথ্য সংরক্ষিত হয়েছে।');
+    onSuccess: (data, variables) => {
+      if (data?.verification_completed === true) {
+        notify.success(variables?.is_correction
+          ? 'যাচাইকরণের সংশোধন সংরক্ষিত হয়েছে এবং যাচাইকরণ সম্পন্ন।'
+          : 'যাচাইকরণ সম্পন্ন হয়েছে।');
+      } else {
+        notify.success('কলের ফলাফল সংরক্ষিত হয়েছে। যাচাইকরণ এখনো Pending—Completed করতে সব category প্রশ্নের উত্তর দিন।');
+      }
       handleCloseVerification();
       qc.invalidateQueries({ queryKey: ['supportTickets'] });
       qc.invalidateQueries({ queryKey: ['supportHistory'] });
+      qc.invalidateQueries({ queryKey: ['supportVerification', 'queue'] });
+      qc.invalidateQueries({ queryKey: ['supportVerification', 'report'] });
     },
     onError: (e) => notify.error(e?.response?.data?.message || 'Failed to save verification.')
   });
+
+  const finishVerificationCallMut = useMutation({
+    mutationFn: ({ ticketId, attemptId, outcome = 'abandoned', note }) => supportService.finishVerificationCallAttempt(
+      ticketId,
+      attemptId,
+      {
+        outcome,
+        note,
+      }
+    ),
+    onSuccess: (_data, variables) => {
+      notify.success(variables.outcome === 'abandoned'
+        ? 'কল attempt বাতিল করা হয়েছে। Verification Pending রয়েছে।'
+        : 'কলের ফলাফল সংরক্ষণ হয়েছে। Verification Pending রয়েছে।');
+      handleCloseVerification();
+      qc.invalidateQueries({ queryKey: ['supportTickets'] });
+      qc.invalidateQueries({ queryKey: ['supportVerification', 'queue'] });
+      qc.invalidateQueries({ queryKey: ['supportVerification', 'report'] });
+    },
+    onError: (e) => notify.error(e?.response?.data?.message || 'কল attempt বাতিল করা যায়নি।')
+  });
+
+  const handleCancelVerificationCall = async () => {
+    const ticketId = Number(verifyingTicket?.id);
+    const attemptId = Number(verifyingTicket?.verification_attempt_id);
+    if (!ticketId || !attemptId) {
+      notify.error('সক্রিয় কল attempt পাওয়া যায়নি।');
+      return;
+    }
+
+    const confirmed = await confirmAction({
+      title: 'এই verification call বাতিল করবেন?',
+      text: 'চলমান call attempt বন্ধ হবে; ticket Verification Pending থাকবে।',
+      confirmText: 'কল বাতিল',
+      danger: true,
+    });
+    if (confirmed) {
+      finishVerificationCallMut.mutate({
+        ticketId,
+        attemptId,
+        outcome: 'abandoned',
+        note: 'Call attempt cancelled from the verification form.',
+      });
+    }
+  };
+
+  const requestCloseVerification = useCallback(async () => {
+    const ticketId = Number(verifyingTicket?.id);
+    const attemptId = Number(verifyingTicket?.verification_attempt_id);
+    if (!ticketId || !attemptId) {
+      handleCloseVerification();
+      return;
+    }
+    if (finishVerificationCallMut.isPending) return;
+
+    const confirmed = await confirmAction({
+      title: 'চলমান verification call বন্ধ করবেন?',
+      text: 'বন্ধ করলে চলমান call attempt বাতিল হবে; ticket Verification Pending থাকবে।',
+      confirmText: 'কল বাতিল করে বন্ধ করুন',
+      danger: true,
+    });
+    if (confirmed) {
+      finishVerificationCallMut.mutate({
+        ticketId,
+        attemptId,
+        outcome: 'abandoned',
+        note: 'Call attempt cancelled by closing the verification form.',
+      });
+    }
+  }, [
+    finishVerificationCallMut,
+    handleCloseVerification,
+    verifyingTicket?.id,
+    verifyingTicket?.verification_attempt_id,
+  ]);
+
+  // Escape-to-close for other modals (same pattern as viewingTicket above).
+  // NOTE: keep below all modal state declarations (TDZ guard — see 9a58a1f).
+  useEffect(() => {
+    if (!showNewTicketModal && !closingTicket && !verifyingTicket && !editingTicket && !cancellingTicket && !showCreateTemplateModal && !viewingTemplate && !editingTemplate) return;
+    const onKey = (e) => {
+      if (e.key !== 'Escape') return;
+      if (editingTemplate) { setEditingTemplate(null); setNewTemplate({ template_name: '', template_type: 'Custom', message_body: '' }); }
+      else if (viewingTemplate) setViewingTemplate(null);
+      else if (showCreateTemplateModal) setShowCreateTemplateModal(false);
+      else if (verifyingTicket) requestCloseVerification();
+      else if (closingTicket) setClosingTicket(null);
+      else if (cancellingTicket) { setCancellingTicket(null); setCancellationReason(''); }
+      else if (editingTicket) setEditingTicket(null);
+      else if (showNewTicketModal) setShowNewTicketModal(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [showNewTicketModal, closingTicket, verifyingTicket, editingTicket, cancellingTicket, showCreateTemplateModal, viewingTemplate, editingTemplate, requestCloseVerification]);
+
+  const handleSaveVerification = () => {
+    const questions = getVerificationQuestions(verifyingTicket);
+    const hasCompleteAnswers = questions.every((question) => (
+      question.type === 'rating'
+        ? Number.isInteger(verifyForm.answers?.[question.key]) &&
+          verifyForm.answers[question.key] >= 0 &&
+          verifyForm.answers[question.key] <= 10
+        : typeof verifyForm.answers?.[question.key] === 'boolean'
+    ));
+    if (hasCompleteAnswers) {
+      verifyMut.mutate({
+        ticket_id: verifyingTicket.id,
+        ...(verifyingTicket.verification_attempt_id
+          ? { verification_attempt_id: verifyingTicket.verification_attempt_id }
+          : {}),
+        ...(verificationData ? { is_correction: true } : {}),
+        answers: verifyForm.answers,
+        feedback_remarks: verifyForm.feedback_remarks,
+      });
+      return;
+    }
+
+    const ticketId = Number(verifyingTicket?.id);
+    const attemptId = Number(verifyingTicket?.verification_attempt_id);
+    if (!ticketId || !attemptId || !callOutcome) {
+      notify.error('কলের ফলাফল নির্বাচন করুন।');
+      return;
+    }
+    finishVerificationCallMut.mutate({
+      ticketId,
+      attemptId,
+      outcome: callOutcome,
+      note: verifyForm.feedback_remarks,
+    });
+  };
 
   const ticketCommentsQ = useQuery({
     queryKey: ['ticketComments', viewingTicket?.id],
@@ -973,8 +1108,9 @@ const SupportTickets = () => {
     refetchInterval: 15000,
   });
   useEffect(() => {
-    if (timelineRef.current && ticketCommentsQ.data?.timeline) {
-      setTimeout(() => { timelineRef.current.scrollTop = timelineRef.current.scrollHeight; }, 80);
+    const timeline = timelineRef.current;
+    if (timeline && ticketCommentsQ.data?.timeline) {
+      setTimeout(() => { timeline.scrollTop = timeline.scrollHeight; }, 80);
     }
   }, [ticketCommentsQ.data?.timeline]);
   const customerCommentsQ = useQuery({
@@ -1298,13 +1434,13 @@ const SupportTickets = () => {
       } catch { /* keep row data; timeline queries still run */ }
     })();
     return () => { cancelled = true; };
-  }, [viewingTicket?.id, canVerifyTx]);
+  }, [viewingTicket?.id]);
 
   const verificationContactNumber = String(verifyingTicket?.complaint_no || '').trim()
     || String(verifyingTicket?.phone || '').trim();
 
   return (
-    <div className="support-page px-3 py-2">
+    <div className={`support-page px-3 py-2${modalOnly ? ' support-page--modal-only' : ''}`}>
       {/* 1. Header Section + Actions (same row to save vertical space) */}
       <div className="support-header-section">
         <div>
@@ -1826,11 +1962,6 @@ const SupportTickets = () => {
                         <div className="table-actions-group">
                           {isTerminalStatus(t.status) ? (
                             <>
-                              {['closed','resolved'].includes(t.status) && canVerifyTx && (
-                                <button className="btn-table-action" title="Verification call" aria-label={`Verification call for ticket ${t.ticket_no || t.id}`} onClick={(e) => { e.stopPropagation(); setVerifyingTicket(t); }}>
-                                  <i className="fas fa-phone-volume" aria-hidden="true" />
-                                </button>
-                              )}
                               {t.status === 'resolved' && canAssignTx && (
                                 <button className="btn-table-action text-success" title="Close with report" aria-label={`Close ticket ${t.ticket_no || t.id} with report`} onClick={(e) => {
                                   e.stopPropagation();
@@ -3313,9 +3444,6 @@ const SupportTickets = () => {
                       {revertMut.isPending ? 'Reverting...' : 'Revert solve (Admin)'}
                     </button>
                   )}
-                  {['closed','resolved'].includes(viewingTicket.status) && canVerifyTx && (
-                    <button className="btn btn-outline-success btn-sm" onClick={() => { const t = viewingTicket; setViewingTicket(null); setVerifyingTicket(t); }}><i className="fas fa-phone-volume me-1" /> Verify</button>
-                  )}
                 </>
               ) : viewEditing ? (
                 <>
@@ -3466,6 +3594,14 @@ const SupportTickets = () => {
         const hasTicketMeta = Boolean(verifyingTicket.pppoe_username);
         const verificationType = getVerificationType(verifyingTicket);
         const activeVerificationQuestions = getVerificationQuestions(verifyingTicket);
+        const hasCompleteVerificationAnswers = activeVerificationQuestions.every((question) => (
+          question.type === 'rating'
+            ? Number.isInteger(verifyForm.answers?.[question.key]) &&
+              verifyForm.answers[question.key] >= 0 &&
+              verifyForm.answers[question.key] <= 10
+            : typeof verifyForm.answers?.[question.key] === 'boolean'
+        ));
+        const hasActiveCallAttempt = Number(verifyingTicket.verification_attempt_id) > 0;
         const customerName = verifyingTicket.customer_name || verifyingTicket.name || verifyingTicket.customer_snapshot?.name || 'গ্রাহক';
         const customerId = verifyingTicket.pppoe_username || verifyingTicket.customer_id || '*';
         const serviceDate = fmt(verifyingTicket.resolved_at || verifyingTicket.closed_at || verifyingTicket.created_at);
@@ -3479,9 +3615,9 @@ const SupportTickets = () => {
           support: `আসসালামু আলাইকুম ${customerName} স্যার, Speednet থেকে বলছি। সেবা সংক্রান্ত বিষয়ে কথা বলার সময় হবে কি? স্যার, ${serviceDate}-এ একটি support নিয়েছিলেন। Support-টি বুঝে পেয়েছেন কি? Support বাবদ কোনো payment করেছেন কি? আমাদের support team-এর ব্যবহারে সন্তুষ্ট কি? ধন্যবাদ স্যার, Speednet-এর সঙ্গে থাকার জন্য।`,
         };
         return (
-          <div className="support-modal-backdrop support-modal-backdrop-verification" onMouseDown={(e) => { if (e.target === e.currentTarget) handleCloseVerification(); }}>
-            <div className="support-modal p-4" style={{ width: 'min(640px, 95%)' }} role="dialog" aria-modal="true" aria-labelledby="verify-modal-title">
-              <button className="modal-close-btn" aria-label="Close dialog" onClick={handleCloseVerification}>×</button>
+          <div className="support-modal-backdrop support-modal-backdrop-verification" onMouseDown={(e) => { if (e.target === e.currentTarget) requestCloseVerification(); }}>
+            <div className="support-modal p-4" style={{ width: 'min(760px, calc(100vw - 32px))' }} role="dialog" aria-modal="true" aria-labelledby="verify-modal-title">
+              <button className="modal-close-btn" aria-label="Close dialog" onClick={requestCloseVerification}>×</button>
               <div className="text-center mb-3">
                 <h5 id="verify-modal-title" className="fw-bold text-success mb-1">সেবা-পরবর্তী গ্রাহক যাচাইকরণ</h5>
                 {hasTicketMeta ? (
@@ -3519,6 +3655,9 @@ const SupportTickets = () => {
               <div className="alert alert-danger mb-0">যাচাইকরণের তথ্য লোড করা যায়নি। নিরাপত্তার জন্য এখন উত্তর জমা দেওয়া বন্ধ আছে। আবার চেষ্টা করতে ফর্মটি বন্ধ করে খুলুন।</div>
             ) : (
               <>
+                <div className="alert alert-primary py-2 small" role="note">
+                  এই ticket ইতিমধ্যে {verifyingTicket.status || 'Solved/Closed'}। এখানে ticket status বদলাবে না; সব category প্রশ্নের উত্তর দিলে verification Completed হবে, শুধু call outcome/মতামত দিলে Pending থাকবে।
+                </div>
                 {verificationData && (
                   <div className="alert alert-info py-2 small">
                     <div>আগে জমা হয়েছে: {fmt(verificationData.created_at)}{verificationData.verified_by_name ? ` · ${verificationData.verified_by_name}` : ''}</div>
@@ -3591,45 +3730,39 @@ const SupportTickets = () => {
                 <label className="form-label fw-bold small">কথোপকথনের script</label>
                 <textarea className="form-control mb-3" rows="4" readOnly value={callScripts[verificationType]} />
 
-                <details className="verification-report-comments">
-                  <summary className="form-label fw-bold small">কলের ফলাফল ও রিপোর্ট নোট</summary>
-                  <div className="verification-feedback-suggestions" aria-label="কলের ফলাফলের প্রস্তাবিত মন্তব্য">
-                  {VERIFICATION_FEEDBACK_SUGGESTIONS.map((suggestion) => {
-                    const active = String(verifyForm.feedback_remarks || '').split(',').map((item) => item.trim()).includes(suggestion);
-                    return (
-                      <button
-                        key={suggestion}
-                        type="button"
-                        className={`verification-feedback-chip${active ? ' active' : ''}`}
-                        disabled={!verificationEditMode}
-                        aria-pressed={active}
-                        onClick={() => setVerifyForm((current) => {
-                          const values = String(current.feedback_remarks || '').split(',').map((item) => item.trim()).filter(Boolean);
-                          const next = values.includes(suggestion)
-                            ? values.filter((item) => item !== suggestion)
-                            : [...values, suggestion];
-                          return { ...current, feedback_remarks: next.join(', ') };
-                        })}
-                      >
-                        {suggestion}
-                      </button>
-                    );
-                  })}
-                  </div>
+                <div className="verification-report-comments">
+                  <label className="form-label fw-bold small" htmlFor="verification-feedback">
+                    রিপোর্ট নোট <span className="text-muted fw-normal">(ঐচ্ছিক)</span>
+                  </label>
                   <textarea
+                    id="verification-feedback"
                     className="form-control mb-1"
                     rows="2"
                     value={verifyForm.feedback_remarks}
-                    required
-                    aria-required="true"
                     disabled={!verificationEditMode}
                     onChange={(e) => setVerifyForm({ ...verifyForm, feedback_remarks: e.target.value })}
-                    placeholder="কলের ফলাফল ও রিপোর্ট নোট লিখুন..."
+                    placeholder="প্রয়োজন হলে সংক্ষিপ্ত নোট লিখুন..."
                   />
-                  {!String(verifyForm.feedback_remarks || '').trim() && (
-                    <small className="text-danger d-block mb-3">রিপোর্ট জমা দিতে কলের ফলাফল বা নোট যোগ করুন</small>
-                  )}
-                </details>
+                </div>
+                {verificationEditMode && hasActiveCallAttempt && !hasCompleteVerificationAnswers && (
+                  <div className="border rounded p-2 mb-3">
+                    <label className="form-label fw-bold small" htmlFor="verification-call-outcome">কলের ফলাফল</label>
+                    <select
+                      id="verification-call-outcome"
+                      className="form-select form-select-sm"
+                      value={callOutcome}
+                      onChange={(event) => setCallOutcome(event.target.value)}
+                    >
+                      <option value="">ফলাফল নির্বাচন করুন</option>
+                      {VERIFICATION_CALL_OUTCOMES.map((outcome) => (
+                        <option key={outcome.value} value={outcome.value}>{outcome.label}</option>
+                      ))}
+                    </select>
+                    <small className="text-muted d-block mt-1">
+                      অসম্পূর্ণ উত্তর সংরক্ষণ হবে না; শুধু কলের ফলাফল ও নোট save হবে। Verification Pending থাকবে।
+                    </small>
+                  </div>
+                )}
 
                 {verificationHistory.length > 0 && (
                   <details className="border rounded p-2 mb-3">
@@ -3658,6 +3791,16 @@ const SupportTickets = () => {
                 )}
 
                 <div className="d-flex gap-2">
+                  {Number(verifyingTicket.verification_attempt_id) > 0 && (
+                    <button
+                      className="btn btn-outline-danger"
+                      type="button"
+                      onClick={handleCancelVerificationCall}
+                      disabled={finishVerificationCallMut.isPending || verifyMut.isPending}
+                    >
+                      {finishVerificationCallMut.isPending ? 'বাতিল হচ্ছে...' : 'কল বাতিল'}
+                    </button>
+                  )}
                   {verificationData && !verificationEditMode ? (
                     <button className="btn btn-outline-primary w-100" type="button" onClick={() => setVerificationEditMode(true)}>
                       <i className="fas fa-pen me-1" /> সংশোধন
@@ -3678,26 +3821,24 @@ const SupportTickets = () => {
                             setVerificationEditMode(false);
                           }}
                         >
-                          বাতিল
+                          পরিবর্তন বাতিল
                         </button>
                       )}
                       <button
-                        className="btn btn-success flex-grow-1"
                         type="button"
-                        onClick={() => verifyMut.mutate({
-                          ticket_id: verifyingTicket.id,
-                          ...(verificationData ? { is_correction: true } : {}),
-                          answers: verifyForm.answers,
-                          feedback_remarks: verifyForm.feedback_remarks,
-                        })}
-                        disabled={verifyMut.isPending || !String(verifyForm.feedback_remarks || '').trim() || (
-                          !VERIFICATION_FEEDBACK_SUGGESTIONS.some((suggestion) => String(verifyForm.feedback_remarks || '').split(',').map((item) => item.trim()).includes(suggestion)) &&
-                          activeVerificationQuestions.some((q) => q.type === 'rating'
-                            ? !Number.isInteger(verifyForm.answers?.[q.key])
-                            : typeof verifyForm.answers?.[q.key] !== 'boolean')
-                        )}
+                        className="btn btn-success flex-grow-1"
+                        onClick={handleSaveVerification}
+                        disabled={
+                          verifyMut.isPending ||
+                          finishVerificationCallMut.isPending ||
+                          (!hasCompleteVerificationAnswers && (!hasActiveCallAttempt || !callOutcome))
+                        }
                       >
-                        {verifyMut.isPending ? 'জমা হচ্ছে...' : verificationData ? 'সংশোধন সংরক্ষণ' : 'মতামত জমা দিন'}
+                        {verifyMut.isPending || finishVerificationCallMut.isPending
+                          ? 'সংরক্ষণ হচ্ছে...'
+                          : hasCompleteVerificationAnswers
+                            ? verificationData ? 'সংশোধন সংরক্ষণ' : 'যাচাইকরণ সম্পন্ন করুন'
+                            : 'কলের ফলাফল সংরক্ষণ'}
                       </button>
                     </>
                   )}

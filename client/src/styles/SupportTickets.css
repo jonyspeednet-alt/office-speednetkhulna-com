@@ -784,6 +784,21 @@ button.ticket-on-call-control:hover {
 
 /* Modals */
 
+.support-ticket-modal-route {
+  position: fixed;
+  inset: 0;
+  z-index: 1080;
+  pointer-events: none;
+}
+
+.support-page--modal-only > :not(.support-modal-backdrop) {
+  display: none !important;
+}
+
+.support-ticket-modal-route .support-modal-backdrop {
+  pointer-events: auto;
+}
+
 /* Simple opacity-only fade — no scale, no translate, no layout jump */
 @keyframes modal-fade-in {
   from { opacity: 0; }
@@ -823,15 +838,24 @@ button.ticket-on-call-control:hover {
    when the question list loads asynchronously */
 .support-modal-backdrop-verification .support-modal {
   min-height: 320px;
+  max-height: 92vh;
 }
-.verification-feedback-suggestions { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
-.verification-feedback-chip { padding: 4px 9px; border: 1px solid #d6dee8; border-radius: 999px; background: #f2f4f7; color: #465365; font-size: 11px; line-height: 1.25; cursor: pointer; }
-.verification-feedback-chip:hover:not(:disabled) { border-color: #8bb3da; background: #eaf3fb; color: #174e81; }
-.verification-feedback-chip.active { border-color: #26714a; background: #e6f5eb; color: #216438; }
-.verification-feedback-chip:disabled { opacity: .65; cursor: default; }
+.support-modal-backdrop-verification .modal-close-btn {
+  top: 12px;
+  right: 12px;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 30px;
+  font-weight: 600;
+}
+.support-modal-backdrop-verification .modal-close-btn:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
 .verification-report-comments { margin-bottom: 12px; }
-.verification-report-comments > summary { margin-bottom: 8px; cursor: pointer; }
-.verification-report-comments:not([open]) > summary { margin-bottom: 0; }
 
 @media (prefers-reduced-motion: reduce) {
   .support-modal-backdrop,
@@ -1471,6 +1495,12 @@ button.ticket-on-call-control:hover {
   body * { visibility: hidden; }
   .sidebar, .main-content, .app-sidebar, .app-main { display: none !important; }
   .support-modal-backdrop { position: static; background: none; padding: 0; }
+  .support-ticket-modal-route .support-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    padding: 8px;
+  }
   .ticket-detail-modal, .ticket-detail-modal * { visibility: visible; }
   .ticket-detail-modal, .ticket-detail-body { overflow: visible; max-height: none; height: auto; }
   .ticket-detail-modal { position: absolute; top: 0; left: 0; width: 100%; box-shadow: none; }
