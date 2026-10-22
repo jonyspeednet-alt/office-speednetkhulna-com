@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { Bar, Doughnut } from 'react-chartjs-2';
-import { bw } from '../../../utils/formatters';
+import { bw, formatDateTime } from '../../../utils/formatters';
 
 const BandwidthTab = ({ reseller, can, rateChangeLogs, onRateChangeClick }) => {
     const activePackages = useMemo(() => {
@@ -158,7 +158,7 @@ const BandwidthTab = ({ reseller, can, rateChangeLogs, onRateChangeClick }) => {
                                             <td className="fw-bold text-nowrap">
                                                 {new Date(log.effective_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
                                                 <div style={{ fontSize: 10 }} className="text-muted">
-                                                    {new Date(log.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                                                    {formatDateTime(log.created_at)}
                                                 </div>
                                             </td>
                                             {rateTypes.map(({ key }) => {

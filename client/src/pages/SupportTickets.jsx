@@ -13,6 +13,7 @@ import { toast } from 'react-hot-toast';
 import QRCode from 'react-qr-code';
 import { BRANCHES } from '../constants/branches';
 import { normalizeSupportOffice } from '../utils/supportOffice';
+import { formatDateTime } from '../utils/formatters';
 import SupportOfficeShortcuts from '../components/SupportOfficeShortcuts';
 import '../styles/SupportTickets.css';
 
@@ -161,7 +162,7 @@ const getStatusBadge = (status) => {
 };
 
 
-const fmt = (v) => v ? new Date(v).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '-';
+const fmt = (v) => formatDateTime(v) || '-';
 // Timeline hygiene: old rows stored "(was ID:20)" — strip raw-ID suffix, drop same-name noise.
 const cleanWasSuffix = (s) => {
   let out = String(s || '').replace(/\s*\(was\s+ID:\d+\)\s*/i, '');
@@ -615,6 +616,7 @@ const SupportTickets = ({
           setVerifyingTicket((prev) => ({
             ...prev,
             ...ticketObj,
+            reports: Array.isArray(full?.reports) ? full.reports : (ticketObj.reports || []),
             id: Number(ticketId),
             category_id: ticketObj.category_id ?? prev?.category_id,
             category: ticketObj.category || prev?.category,
@@ -1102,9 +1104,9 @@ const SupportTickets = ({
   };
 
   const ticketCommentsQ = useQuery({
-    queryKey: ['ticketComments', viewingTicket?.id],
-    queryFn: () => getTicketComments(viewingTicket.id),
-    enabled: !!viewingTicket?.id,
+    queryKey: ['ticketComments', viewingTicket?.id || verifyingTicket?.id],
+    queryFn: () => getTicketComments(viewingTicket?.id || verifyingTicket.id),
+    enabled: !!(viewingTicket?.id || verifyingTicket?.id),
     refetchInterval: 15000,
   });
   useEffect(() => {
@@ -2052,7 +2054,7 @@ const SupportTickets = ({
                             {s.account?.number
                               ? <span>Number: <strong>{s.account.number}</strong>{s.account?.name ? ` (${s.account.name})` : ''}</span>
                               : <span className="text-muted">Number will appear after login</span>}
-                            {s.lastSeenAt && <span className="text-muted"> • seen {new Date(s.lastSeenAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</span>}
+                            {s.lastSeenAt && <span className="text-muted"> • seen {formatDateTime(s.lastSeenAt)}</span>}
                           </div>
                           {s.error && <div className="small text-danger mb-2">{s.error}</div>}
                           {connecting && <div className="small text-muted mb-2">Starting secure session — the browser is opening WhatsApp Web, QR appears in about a minute…</div>}
@@ -3616,8 +3618,9 @@ const SupportTickets = ({
         };
         return (
           <div className="support-modal-backdrop support-modal-backdrop-verification" onMouseDown={(e) => { if (e.target === e.currentTarget) requestCloseVerification(); }}>
-            <div className="support-modal p-4" style={{ width: 'min(760px, calc(100vw - 32px))' }} role="dialog" aria-modal="true" aria-labelledby="verify-modal-title">
+            <div className="support-modal verification-call-modal p-4" role="dialog" aria-modal="true" aria-labelledby="verify-modal-title">
               <button className="modal-close-btn" aria-label="Close dialog" onClick={requestCloseVerification}>×</button>
+              <div className="verification-call-main">
               <div className="text-center mb-3">
                 <h5 id="verify-modal-title" className="fw-bold text-success mb-1">সেবা-পরবর্তী গ্রাহক যাচাইকরণ</h5>
                 {hasTicketMeta ? (
@@ -3845,6 +3848,110 @@ const SupportTickets = ({
                 </div>
               </>
             )}
+            </div>
+            <aside className="verification-history-sidebar" aria-label="Ticket history">
+              <div className="verification-history-heading">
+                <span className="verification-history-icon"><i className="fas fa-history" aria-hidden="true" /></span>
+                <div>
+                  <h6 className="mb-0">টিকিটের ইতিহাস</h6>
+                  <small>{verifyingTicket.ticket_no || `Ticket #${verifyingTicket.id}`}</small>
+                </div>
+              </div>
+
+              <section className="verification-history-section">
+                <h6><i className="fas fa-ticket-alt me-2" />টিকিট খোলার তথ্য</h6>
+                <div className="verification-history-meta">
+                  <span>খুলেছেন</span><strong>{verifyingTicket.created_by_name || 'তথ্য নেই'}</strong>
+                  <span>সময়</span><strong>{fmt(verifyingTicket.created_at)}</strong>
+                  <span>Problem category</span>
+                  <strong>
+                    {verifyingTicket.category_name
+                      || verifyingTicket.category
+                      || REMOVED_SUPPORT_CATEGORY_LABELS[Number(verifyingTicket.category_id)]
+                      || 'তথ্য নেই'}
+                  </strong>
+                  <span>সমস্যার বিবরণ</span>
+                  <strong>{verifyingTicket.subject || verifyingTicket.description || 'তথ্য নেই'}</strong>
+                  <span>বর্তমান অবস্থা</span><strong className="text-capitalize">{verifyingTicket.status || 'তথ্য নেই'}</strong>
+                </div>
+              </section>
+
+              <section className="verification-history-section">
+                <h6><i className="fas fa-clipboard-check me-2" />Resolution Summary / Report</h6>
+                <p className={verifyingTicket.resolution_note ? 'mb-0' : 'mb-0 text-muted'}>
+                  {verifyingTicket.resolution_note || 'কোনো resolution summary / report নেই।'}
+                </p>
+                {(verifyingTicket.closed_at || verifyingTicket.resolved_at) && (
+                  <small className="verification-history-subtle d-block mt-2">
+                    <i className="fas fa-clock me-1" />{fmt(verifyingTicket.closed_at || verifyingTicket.resolved_at)}
+                    {verifyingTicket.assigned_to_name ? ` · ${verifyingTicket.assigned_to_name}` : ''}
+                  </small>
+                )}
+              </section>
+
+              <section className="verification-history-section">
+                <h6><i className="fas fa-tools me-2" />Work report ({(verifyingTicket.reports || []).length})</h6>
+                {(verifyingTicket.reports || []).length ? (
+                  <div className="verification-history-reports">
+                    {verifyingTicket.reports.map((report) => (
+                      <article className="verification-history-report" key={report.id}>
+                        <div className="d-flex justify-content-between align-items-start gap-2">
+                          <strong>{report.author_name || 'Technician'}</strong>
+                          <span className={`badge ${report.status === 'approved' ? 'bg-success' : report.status === 'rejected' ? 'bg-danger' : 'bg-warning text-dark'}`}>{report.status || 'submitted'}</span>
+                        </div>
+                        <p className="mb-1 mt-2">{report.work_done || 'কাজের বিবরণ নেই।'}</p>
+                        {report.materials_used && <small className="d-block"><strong>Materials:</strong> {report.materials_used}</small>}
+                        {report.review_note && <small className="d-block mt-1"><strong>Review:</strong> {report.review_note}</small>}
+                        <small className="verification-history-subtle">{fmt(report.created_at)}</small>
+                      </article>
+                    ))}
+                  </div>
+                ) : <p className="mb-0 text-muted">কোনো work report নেই।</p>}
+              </section>
+
+              <section className="verification-history-section verification-history-activity">
+                <h6><i className="fas fa-comments me-2" />Comments ও activity</h6>
+                {ticketCommentsQ.isLoading ? (
+                  <p className="text-muted mb-0"><i className="fas fa-circle-notch fa-spin me-2" />History লোড হচ্ছে...</p>
+                ) : ticketCommentsQ.isError ? (
+                  <div className="small text-danger">
+                    <p>Ticket history লোড করা যায়নি।</p>
+                    <button type="button" className="btn btn-sm btn-outline-primary" onClick={() => ticketCommentsQ.refetch()}>আবার চেষ্টা করুন</button>
+                  </div>
+                ) : (ticketCommentsQ.data?.timeline || []).length ? (
+                  <div className="verification-history-timeline">
+                    {[...(ticketCommentsQ.data?.timeline || [])].reverse().map((entry, index) => {
+                      const isComment = entry.kind === 'comment';
+                      const eventLabels = {
+                        created: 'টিকিট খোলা হয়েছে',
+                        assigned: 'টেকনিশিয়ান assign',
+                        reassigned: 'টেকনিশিয়ান পরিবর্তন',
+                        status_changed: 'Status পরিবর্তন',
+                        edited: 'টিকিট update',
+                        note: 'নোট',
+                        verification: 'Verification',
+                        call_handoff: 'Call history',
+                        team_updated: 'Team update',
+                        unassigned: 'Assignment সরানো হয়েছে',
+                      };
+                      const body = isComment
+                        ? entry.comment
+                        : entry.message || eventLabels[entry.event_type] || 'Activity recorded';
+                      return (
+                        <article className={`verification-history-entry${isComment ? ' is-comment' : ''}`} key={`${entry.kind}-${entry.id || index}`}>
+                          <div className="verification-history-entry-top">
+                            <strong>{isComment ? (entry.is_internal ? 'Internal comment' : 'Comment') : (eventLabels[entry.event_type] || 'Activity')}</strong>
+                            <time dateTime={entry.created_at || undefined}>{fmt(entry.created_at)}</time>
+                          </div>
+                          <p>{body || 'খালি comment'}</p>
+                          <small>{entry.created_by_name || entry.actor_name || 'System'}</small>
+                        </article>
+                      );
+                    })}
+                  </div>
+                ) : <p className="mb-0 text-muted">এখনো কোনো comment বা activity নেই।</p>}
+              </section>
+            </aside>
           </div>
         </div>
         );

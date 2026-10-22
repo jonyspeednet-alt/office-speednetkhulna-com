@@ -1,6 +1,7 @@
 import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { formatDateTime as formatDateTimeValue } from '../utils/formatters';
 import {
   finishVerificationCallAttempt,
   getVerificationCallAnalytics,
@@ -118,16 +119,7 @@ const formatPercent = (value) => {
 };
 
 const formatDateTime = (value) => {
-  if (!value) return '—';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return String(value);
-  return date.toLocaleString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  return formatDateTimeValue(value) || '—';
 };
 
 const formatDate = (value) => {

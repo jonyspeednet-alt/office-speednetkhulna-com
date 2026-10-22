@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { useAssets, useHistory } from '@hooks/useAssetData';
+import { formatDateTime } from '../../../../utils/formatters';
 
 const DashboardTab = ({ setActiveTab }) => {
   const { items: assets } = useAssets();
@@ -75,7 +76,7 @@ const DashboardTab = ({ setActiveTab }) => {
                         <div className="flex-grow-1 min-width-0">
                           <div className="fw-medium">{item.title}</div>
                           <div className="small text-muted">{item.details}</div>
-                          <div className="small text-muted">{item.asset} · {item.date ? new Date(item.date).toLocaleString() : ''}</div>
+                          <div className="small text-muted">{item.asset} · {formatDateTime(item.date)}</div>
                         </div>
                         <span className="badge bg-secondary-subtle text-secondary text-uppercase small">{item.type}</span>
                       </div>

@@ -1,4 +1,19 @@
 const path = require('path');
+
+const formatDiagnosticDateTime = (value = new Date()) => {
+  const date = value instanceof Date ? value : new Date(value);
+  const datePart = date.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+  const timePart = date.toLocaleTimeString('en-US', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+  return `${datePart}, ${timePart}`;
+};
 const fs = require('fs');
 const os = require('os');
 const http = require('http');
@@ -578,7 +593,7 @@ const sendTestNotification = async () => {
   const message = [
     '*WhatsApp Connection Test*',
     'Office sender is connected and ready.',
-    `Checked at: ${new Date().toLocaleString('en-GB')}`
+    `Checked at: ${formatDiagnosticDateTime()}`
   ].join('\n');
 
   await client.sendMessage(targetChat.id._serialized, message);
@@ -615,7 +630,7 @@ const sendTestImageNotification = async () => {
   try {
     const media = MessageMedia.fromFilePath(imagePath);
     await client.sendMessage(targetChat.id._serialized, media, {
-      caption: ['*WhatsApp Image Test*', 'Image delivery is working for the office sender.', `Checked at: ${new Date().toLocaleString('en-GB')}`].join('\n')
+      caption: ['*WhatsApp Image Test*', 'Image delivery is working for the office sender.', `Checked at: ${formatDiagnosticDateTime()}`].join('\n')
     });
   } finally {
     try {
@@ -661,7 +676,7 @@ const createDiagnosticImage = async () => {
               <div style="font-size:44px;font-weight:800;margin-top:18px;">WhatsApp Image Test</div>
               <div style="font-size:20px;line-height:1.6;opacity:0.82;margin-top:16px;">Image delivery is working for the office sender.</div>
             </div>
-            <div style="font-size:18px;opacity:0.76;">Checked at ${new Date().toLocaleString('en-GB')}</div>
+            <div style="font-size:18px;opacity:0.76;">Checked at ${formatDiagnosticDateTime()}</div>
           </div>
         </div>
       </body>

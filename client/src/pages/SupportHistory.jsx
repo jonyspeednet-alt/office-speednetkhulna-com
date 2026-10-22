@@ -6,6 +6,7 @@ import { BRANCHES } from '../constants/branches';
 import { getLoggedInSupportOffice } from '../utils/supportOffice';
 import { confirmAction } from '../utils/confirm';
 import { notify } from '../utils/notify';
+import { formatDateTime } from '../utils/formatters';
 import SupportOfficeShortcuts from '../components/SupportOfficeShortcuts';
 import '../styles/SupportHistory.css';
 import '../styles/SupportTickets.css';
@@ -18,14 +19,7 @@ const FILTERS = {
   my: { title: 'My Tickets History', sub: 'Assigned to me', icon: 'fa-user-check', cls: 'indigo', status: '' },
 };
 
-const fmtDT = (v) => (v ? new Date(v).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '—');
-const fmtHistoryPrimaryDT = (v) => (v ? new Date(v).toLocaleString('en-GB', {
-  day: '2-digit',
-  month: 'short',
-  hour: '2-digit',
-  minute: '2-digit',
-  hourCycle: 'h23',
-}) : '—');
+const fmtHistoryPrimaryDT = (v) => formatDateTime(v) || '—';
 const fmtDur = (start, end) => {
   if (!start) return '—';
   const s = new Date(start).getTime();

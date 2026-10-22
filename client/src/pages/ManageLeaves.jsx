@@ -6,6 +6,7 @@ import ImageWithFallback from '../components/ImageWithFallback';
 import QRCode from 'react-qr-code';
 import { getLeaveRequests, updateLeaveStatus, updateLeaveEndDate } from '../services/leaveService';
 import { getWhatsAppSessions, reconnectWhatsAppSession, disconnectWhatsAppSession } from '../services/supportService';
+import { formatDateTime } from '../utils/formatters';
 import { t } from '../i18n';
 import '../styles/AdminDashboard.css';
 import '../styles/ManageLeaves.css';
@@ -357,7 +358,7 @@ const ManageLeaves = () => {
               {waLeave.account?.number
                 ? <span>Number: <strong>{waLeave.account.number}</strong>{waLeave.account?.name ? ` (${waLeave.account.name})` : ''}</span>
                 : <span className="text-muted">Number will appear after login</span>}
-              {waLeave.lastSeenAt && <span className="text-muted"> • last seen {new Date(waLeave.lastSeenAt).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}</span>}
+              {waLeave.lastSeenAt && <span className="text-muted"> • last seen {formatDateTime(waLeave.lastSeenAt)}</span>}
             </div>
             {waLeave.error && <div className="small text-danger mb-2">{waLeave.error}</div>}
             {!waLeave.connected && waLeave.hasQr && waLeave.qr ? (
