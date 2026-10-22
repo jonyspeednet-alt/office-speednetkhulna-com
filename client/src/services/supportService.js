@@ -39,6 +39,21 @@ export const syncMikrotikRouter = async (id) => unwrap(await apiClient.post(`/ap
 export const getMikrotikSyncRuns = async (params = {}) => unwrap(await apiClient.get('/api/support/mikrotik/sync-runs', { params }));
 
 export const saveVerificationCall = async (data) => unwrap(await apiClient.post('/api/support/verification', data));
+export const getVerificationCallQueue = async (params = {}) =>
+  unwrap(await apiClient.get('/api/support/verification-calls/queue', { params }));
+export const getVerificationCallReport = async (params = {}) =>
+  unwrap(await apiClient.get('/api/support/verification-calls/report', { params }));
+export const getVerificationCallAnalytics = async (params = {}) =>
+  unwrap(await apiClient.get('/api/support/verification-calls/analytics', { params }));
+export const exportVerificationCallMonth = async (month) =>
+  apiClient.get('/api/support/verification-calls/analytics/export', {
+    params: { month },
+    responseType: 'blob',
+  });
+export const startVerificationCallAttempt = async (ticketId) =>
+  unwrap(await apiClient.post(`/api/support/verification-calls/tickets/${ticketId}/attempts`));
+export const finishVerificationCallAttempt = async (ticketId, attemptId, data) =>
+  unwrap(await apiClient.patch(`/api/support/verification-calls/tickets/${ticketId}/attempts/${attemptId}`, data));
 
 export const getSmsTemplates = async () => unwrap(await apiClient.get('/api/support/sms-templates'));
 export const getSmsTemplate = async (id) => unwrap(await apiClient.get(`/api/support/sms-templates/${id}`));

@@ -189,6 +189,33 @@ const initSupportTables = async () => {
       `CREATE INDEX IF NOT EXISTS idx_support_verification_revisions_ticket ON support_verification_revisions (ticket_id, archived_at DESC)`,
       `ALTER TABLE support_verifications ADD COLUMN IF NOT EXISTS answers JSONB`,
       `ALTER TABLE support_verification_revisions ADD COLUMN IF NOT EXISTS answers JSONB`,
+      `CREATE TABLE IF NOT EXISTS support_verification_call_attempts (
+        id BIGSERIAL PRIMARY KEY,
+        ticket_id BIGINT NOT NULL REFERENCES support_tickets(id) ON DELETE CASCADE,
+        caller_id INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
+        source VARCHAR(20) NOT NULL DEFAULT 'queue' CHECK (source IN ('queue', 'direct')),
+        outcome VARCHAR(30) NOT NULL DEFAULT 'in_progress'
+          CHECK (outcome IN ('in_progress', 'completed', 'no_answer', 'busy', 'callback_requested', 'wrong_number', 'incomplete', 'abandoned')),
+        note VARCHAR(1000) NULL,
+        started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        ended_at TIMESTAMPTZ NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        CHECK ((outcome = 'in_progress' AND ended_at IS NULL) OR (outcome <> 'in_progress' AND ended_at IS NOT NULL))
+      )`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS uq_support_verification_attempt_active_ticket
+        ON support_verification_call_attempts (ticket_id) WHERE outcome = 'in_progress'`,
+      `CREATE INDEX IF NOT EXISTS idx_support_verification_attempts_ticket_started
+        ON support_verification_call_attempts (ticket_id, started_at DESC, id DESC)`,
+      `CREATE INDEX IF NOT EXISTS idx_support_verification_attempts_caller_started
+        ON support_verification_call_attempts (caller_id, started_at DESC)`,
+      `ALTER TABLE support_verification_call_attempts ADD COLUMN IF NOT EXISTS caller_name_snapshot VARCHAR(255)`,
+      `ALTER TABLE support_verification_call_attempts ADD COLUMN IF NOT EXISTS caller_employee_id_snapshot VARCHAR(100)`,
+      `ALTER TABLE support_verification_call_attempts ADD COLUMN IF NOT EXISTS caller_office_snapshot VARCHAR(100)`,
+      `ALTER TABLE support_verification_call_attempts ADD COLUMN IF NOT EXISTS office_name_snapshot VARCHAR(100)`,
+      `ALTER TABLE support_verification_call_attempts ADD COLUMN IF NOT EXISTS zone_snapshot VARCHAR(100)`,
+      `INSERT INTO sidebar_menus (menu_name, link, icon, permission_column, category, sort_order, parent_id, is_visible)
+        SELECT 'Verification Calls', '/support/verification', 'fa-phone-volume', 'p_support_view', 'Internet', 54, NULL, 1
+        WHERE NOT EXISTS (SELECT 1 FROM sidebar_menus WHERE link = '/support/verification')`,
       `ALTER TABLE support_verifications ALTER COLUMN ticket_id TYPE BIGINT USING ticket_id::bigint` ,
       `CREATE TABLE IF NOT EXISTS sms_templates (
         id SERIAL PRIMARY KEY,

@@ -170,18 +170,6 @@ const SupportHistory = () => {
   const isBranchOfficeUser = Boolean(assignedSupportOffice && !isHeadOfficeUser);
   const historyUser = (() => { try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; } })();
   const historyPerms = historyUser.permissions || {};
-  const canVerifyTickets = Boolean(
-    historyUser.is_super_admin ||
-    historyUser.all_access ||
-    historyPerms.all_access ||
-    historyPerms['system.all_access'] ||
-    historyPerms['support.ticket.assign'] ||
-    historyUser['support.ticket.assign'] ||
-    historyPerms.p_support_assign ||
-    historyUser.p_support_assign ||
-    historyPerms['support.ticket.update'] ||
-    historyUser['support.ticket.update']
-  );
   const cfg = FILTERS[filter] || FILTERS.all;
   // Admin-only undo: solved/closed mistake revert (server re-checks this).
   const historyIsAdmin = Boolean(
@@ -320,12 +308,11 @@ const SupportHistory = () => {
     return () => cancelAnimationFrame(frame);
   }, [location.key, returnState.scrollY, isLoading, data]);
 
-  const openTicket = (ticketId, { verification = false, ticket = null } = {}) => {
+  const openTicket = (ticketId) => {
     const params = new URLSearchParams({
       ticket: String(ticketId),
       return: `/support/history/${filter}`,
     });
-    if (verification) params.set('verify', '1');
     navigate(`/support?${params.toString()}`, {
       state: {
         supportHistoryReturnState: {
@@ -345,15 +332,6 @@ const SupportHistory = () => {
           solvedFrom,
           solvedTo,
         },
-        ...(verification ? {
-          supportVerificationTicket: {
-            id: ticketId,
-            category_id: ticket?.category_id ?? null,
-            category: ticket?.category || null,
-            category_name: ticket?.category_name || null,
-            is_qc_support: ticket?.is_qc_support ?? false,
-          },
-        } : {}),
       },
     });
   };
@@ -678,17 +656,6 @@ const SupportHistory = () => {
                           >
                             <i className="fas fa-eye" aria-hidden="true" />
                           </button>
-                          {filter === 'solved' && canVerifyTickets && isSolved && (
-                            <button
-                              type="button"
-                              className="btn-table-action text-success"
-                              aria-label={`${hasVerification ? 'Review' : 'Start'} verification for ticket ${t.ticket_no || t.id}`}
-                              onClick={() => openTicket(t.id, { verification: true, ticket: t })}
-                              title={hasVerification ? 'Review verification call' : 'Verification Call'}
-                            >
-                              <i className={`fas ${hasVerification ? 'fa-rotate' : 'fa-phone-volume'}`} aria-hidden="true" />
-                            </button>
-                          )}
                           {isSolved && historyIsAdmin && (
                             <button
                               type="button"

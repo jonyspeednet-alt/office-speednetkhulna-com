@@ -26,6 +26,7 @@ const appVersionGate = require('../middleware/appVersionGate');
 const { fail } = require('../utilities/apiResponse');
 const controller = require('../controllers/supportController');
 const reportController = require('../controllers/supportReportController');
+const verificationCallController = require('../controllers/supportVerificationController');
 const routerController = require('../controllers/supportRouterController');
 const liveController = require('../controllers/supportLiveStatusController');
 
@@ -104,6 +105,26 @@ router.delete('/device-token', auth, deviceTokenLimiter, controller.unregisterDe
 
 // Verification Call
 router.post('/verification', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireSupportOffice, requireSupportOfficeTicket, controller.saveVerificationCall);
+router.get('/verification-calls/queue', requirePermission('support.ticket.view'), requireSupportOffice, verificationCallController.listVerificationCallQueue);
+router.get('/verification-calls/report', requirePermission('support.ticket.view'), requireSupportOffice, verificationCallController.listVerificationCallReport);
+router.get('/verification-calls/analytics', requirePermission('support.ticket.view'), requireSupportOffice, verificationCallController.listVerificationCallAnalytics);
+router.get('/verification-calls/analytics/export', requirePermission('support.ticket.view'), requireSupportOffice, verificationCallController.exportVerificationCallMonth);
+router.post(
+  '/verification-calls/tickets/:id/attempts',
+  requireAnyPermission(['support.ticket.update', 'support.ticket.assign']),
+  requireSupportOffice,
+  requireOwnTicket,
+  requireSupportOfficeTicket,
+  verificationCallController.startVerificationCallAttempt
+);
+router.patch(
+  '/verification-calls/tickets/:id/attempts/:attemptId',
+  requireAnyPermission(['support.ticket.update', 'support.ticket.assign']),
+  requireSupportOffice,
+  requireOwnTicket,
+  requireSupportOfficeTicket,
+  verificationCallController.finishVerificationCallAttempt
+);
 
 // SMS Portal & Templates
 router.get('/sms-templates', requirePermission('support.ticket.view'), controller.getSmsTemplates);
