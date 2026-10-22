@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { getBillingLogs, getResellers } from '../services/resellerService';
+import { formatDateTime } from '../utils/formatters';
 import { t } from '../i18n';
 
 const BillingLogs = () => {
@@ -52,7 +53,7 @@ const BillingLogs = () => {
                 const resellerName = r.reseller_name || (resellers.find((x) => String(x.id) === String(r.reseller_id))?.name) || `#${r.reseller_id || ''}`;
                 return (
                 <tr key={r.id}>
-                  <td>{new Date(r.effective_date || r.created_at).toLocaleString('bn-BD')}</td>
+                  <td>{formatDateTime(r.effective_date || r.created_at)}</td>
                   <td>{resellerName}</td>
                   <td>{Number(r.amount ?? r.transaction_amount ?? 0).toLocaleString()} ৳</td>
                   <td>{r.log_type}</td>

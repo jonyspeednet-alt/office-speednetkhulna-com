@@ -9,6 +9,7 @@ import RetroactiveCorrectionModal from '../components/Billing/RetroactiveCorrect
 import BillingRulesPanel from '../components/Billing/BillingRulesPanel';
 import { confirmAction } from '../utils/confirm';
 import { notify } from '../utils/notify';
+import { formatDateTime } from '../utils/formatters';
 import '../styles/Invoice.css';
 
 const snapshotOptions = {
@@ -1057,9 +1058,7 @@ const Invoice = () => {
               </thead>
               <tbody>
                 {retroactive_corrections.map((rc, i) => {
-                  const appliedOn = rc.created_at
-                    ? new Date(rc.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-                    : '—';
+                  const appliedOn = formatDateTime(rc.created_at) || '—';
                   const delta = Number(rc.amount_delta || 0);
                   const fieldChanges = (() => {
                     try {

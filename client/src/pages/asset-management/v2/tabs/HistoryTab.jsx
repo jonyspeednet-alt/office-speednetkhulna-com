@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useHistory } from '../../../../hooks/useAssetData';
+import { formatDateTime } from '../../../../utils/formatters';
 
 const HistoryTab = () => {
   const [filter, setFilter] = useState('all');
@@ -97,7 +98,7 @@ const HistoryTab = () => {
                         <span className={`badge bg-${getTypeColor(item.type)}-subtle text-${getTypeColor(item.type)}-emphasis small`}>{item.type}</span>
                       </div>
                       <div className="small text-muted mt-1">
-                        {item.asset} · {item.date ? new Date(item.date).toLocaleString() : 'Unknown date'}
+                        {item.asset} · {formatDateTime(item.date) || 'Unknown date'}
                       </div>
                     </div>
                   </div>
@@ -135,7 +136,7 @@ const HistoryTab = () => {
                     <td>{issue.asset_tag} - {issue.asset_name}</td>
                     <td><span className={`badge bg-${{low:'secondary',medium:'info',high:'warning',critical:'danger'}[issue.severity]}-subtle text-${{low:'secondary',medium:'info',high:'warning',critical:'danger'}[issue.severity]}-emphasis`}>{issue.severity}</span></td>
                     <td><span className={`badge bg-${issue.status==='open'?'danger':issue.status==='in_progress'?'warning':'success'}-subtle text-${issue.status==='open'?'danger':issue.status==='in_progress'?'warning':'success'}-emphasis`}>{issue.status}</span></td>
-                    <td className="small text-muted">{issue.reported_at ? new Date(issue.reported_at).toLocaleString() : '—'}</td>
+                    <td className="small text-muted">{formatDateTime(issue.reported_at) || '—'}</td>
                   </tr>
                 ))}
               </tbody>

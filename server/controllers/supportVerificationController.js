@@ -35,6 +35,24 @@ const escapeLike = (value) => String(value).replace(/([%_\\])/g, '\\$1');
 const ticketOfficeExpression = (alias) => (
   `COALESCE(NULLIF(BTRIM(${alias}.office_name), ''), NULLIF(BTRIM(${alias}.zone), ''), 'Corporate Office')`
 );
+const normalizePhoneSearch = (value) => {
+  const digits = String(value).replace(/\D/g, '');
+  if (/^88001[3-9]/.test(digits)) return `0${digits.slice(4)}`;
+  if (/^8801[3-9]/.test(digits)) return `0${digits.slice(3)}`;
+  if (/^881[3-9]/.test(digits)) return `0${digits.slice(2)}`;
+  if (/^1[3-9]/.test(digits)) return `0${digits}`;
+  return digits;
+};
+const normalizedPhoneExpression = (alias) => {
+  const digits = `REGEXP_REPLACE(COALESCE(${alias}.phone, ''), '[^0-9]', '', 'g')`;
+  return `CASE
+    WHEN ${digits} ~ '^88001[3-9]' THEN '0' || SUBSTRING(${digits} FROM 5)
+    WHEN ${digits} ~ '^8801[3-9]' THEN '0' || SUBSTRING(${digits} FROM 4)
+    WHEN ${digits} ~ '^881[3-9]' THEN '0' || SUBSTRING(${digits} FROM 3)
+    WHEN ${digits} ~ '^1[3-9]' THEN '0' || ${digits}
+    ELSE ${digits}
+  END`;
+};
 
 const parsePositiveInteger = (value) => {
   if (!/^\d+$/.test(String(value ?? ''))) return null;
@@ -417,13 +435,18 @@ const appendFilters = (req, params, filters, mode) => {
     const search = `%${escapeLike(filters.query)}%`;
     params.push(search);
     const placeholder = `$${params.length}`;
-    where.push(`(
+    const searchFields = [`
       b.ticket_no ILIKE ${placeholder} ESCAPE '\\'
       OR COALESCE(b.pppoe_username, '') ILIKE ${placeholder} ESCAPE '\\'
       OR COALESCE(b.customer_name, '') ILIKE ${placeholder} ESCAPE '\\'
       OR COALESCE(b.phone, '') ILIKE ${placeholder} ESCAPE '\\'
-      OR COALESCE(b.category_name, '') ILIKE ${placeholder} ESCAPE '\\'
-    )`);
+      OR COALESCE(b.category_name, '') ILIKE ${placeholder} ESCAPE '\\'`];
+    const normalizedPhone = normalizePhoneSearch(filters.query);
+    if (normalizedPhone.length >= 7) {
+      params.push(`%${normalizedPhone}%`);
+      searchFields.push(`${normalizedPhoneExpression('b')} LIKE $${params.length}`);
+    }
+    where.push(`(${searchFields.join('\n      OR ')})`);
   }
   const dateExpression = mode === 'queue' ? 'b.solved_at' : 'b.report_date';
   if (filters.from) {
@@ -456,6 +479,9 @@ const buildReportQuery = (req, mode, filters) => {
   const baseCte = buildBaseCte(req, params);
   const filterSql = appendFilters(req, params, filters, mode);
   const queueMode = mode === 'queue';
+  const categoryStatsSql = queueMode
+    ? appendFilters(req, params, { ...filters, category: '' }, mode)
+    : filterSql;
   let queueStateFilter = '';
   let officeOptionsCte = '';
   if (queueMode) {
@@ -528,6 +554,9 @@ const buildReportQuery = (req, mode, filters) => {
         COUNT(*) FILTER (WHERE verification_state = 'in_progress')::int AS in_progress
       FROM filtered
     ),
+    ${queueMode ? `category_filtered AS (
+      SELECT b.* FROM classified b ${categoryStatsSql}
+    ),` : ''}
     category_stats AS (
       SELECT
         verification_type,
@@ -541,7 +570,7 @@ const buildReportQuery = (req, mode, filters) => {
         COUNT(*) FILTER (WHERE verification_state = 'completed')::int AS completed,
         COUNT(*) FILTER (WHERE verification_state = 'pending')::int AS pending,
         COUNT(*) FILTER (WHERE verification_state = 'in_progress')::int AS in_progress
-      FROM filtered
+      FROM ${queueMode ? 'category_filtered' : 'filtered'}
       GROUP BY verification_type
     ),
     category_summary AS (

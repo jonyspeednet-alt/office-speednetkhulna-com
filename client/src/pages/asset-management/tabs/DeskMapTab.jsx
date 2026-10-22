@@ -1,6 +1,7 @@
 import React from 'react';
 import { inputClass } from '../constants';
 import { getDeskFloorLabel, getDeskOccupantLabel, getDeskUserName, getDeskRoleLabel } from '../utils';
+import { formatDateTime } from '../../../utils/formatters';
 
 const DeskMapTab = ({
   masters,
@@ -240,7 +241,7 @@ const DeskMapTab = ({
                       {entry.assigned_user_email || entry.official_email || 'No email'}{entry.assigned_by_name ? ` - by ${entry.assigned_by_name}` : ''}
                     </div>
                     <div className="small text-muted">
-                      {entry.notes || 'No notes'}{entry.created_at ? ` - ${new Date(entry.created_at).toLocaleString()}` : ''}
+                      {entry.notes || 'No notes'}{entry.created_at ? ` - ${formatDateTime(entry.created_at)}` : ''}
                     </div>
                   </div>
                 )) : <div className="text-muted small">No assignment history found.</div>}
