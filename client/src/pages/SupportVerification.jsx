@@ -844,6 +844,7 @@ const SupportVerification = () => {
   const [activeTab, setActiveTab] = useState('queue');
   const [queuePage, setQueuePage] = useState(1);
   const [queueCategory, setQueueCategory] = useState('');
+  const [queueOffice, setQueueOffice] = useState('');
   const [queueSearch, setQueueSearch] = useState('');
   const [debouncedQueueSearch, setDebouncedQueueSearch] = useState('');
   const [queueSolvedFrom, setQueueSolvedFrom] = useState('');
@@ -893,11 +894,12 @@ const SupportVerification = () => {
     limit: PAGE_SIZE,
     queue_type: queueType,
     ...(queueCategory ? { category: queueCategory } : {}),
+    ...(queueOffice ? { office: queueOffice } : {}),
     ...(debouncedQueueSearch ? { q: debouncedQueueSearch } : {}),
     ...(queueSolvedFrom ? { from: queueSolvedFrom } : {}),
     ...(queueSolvedTo ? { to: queueSolvedTo } : {}),
     ...(queueStateFilter ? { state: queueStateFilter } : {}),
-  }), [queuePage, queueType, queueCategory, debouncedQueueSearch, queueSolvedFrom, queueSolvedTo, queueStateFilter]);
+  }), [queuePage, queueType, queueCategory, queueOffice, debouncedQueueSearch, queueSolvedFrom, queueSolvedTo, queueStateFilter]);
 
   const analyticsView = ANALYTICS_VIEWS.includes(activeTab);
   const analyticsParams = useMemo(() => (
@@ -947,6 +949,12 @@ const SupportVerification = () => {
   const queueCategories = useMemo(
     () => normalizeCategoryOptions(queueData.summary?.by_category),
     [queueData.summary]
+  );
+  const queueOffices = useMemo(
+    () => [...new Set((Array.isArray(queueData.office_options) ? queueData.office_options : [])
+      .map((office) => String(office || '').trim())
+      .filter(Boolean))],
+    [queueData.office_options]
   );
   const reportCategories = VERIFICATION_CATEGORIES;
   const reportOutcomeOptions = REPORT_OUTCOME_OPTIONS;
@@ -1079,6 +1087,7 @@ const SupportVerification = () => {
 
   const resetQueueFilters = () => {
     setQueueCategory('');
+    setQueueOffice('');
     setQueueSearch('');
     setDebouncedQueueSearch('');
     setQueueSolvedFrom('');
@@ -1412,6 +1421,18 @@ const SupportVerification = () => {
             </div>
 
             <div className="sv-filter-grid sv-queue-filters">
+              <label className="sv-field" htmlFor="sv-queue-office">
+                <span className="sv-filter-label">Office / Branch</span>
+                <select
+                  id="sv-queue-office"
+                  className="sv-control"
+                  value={queueOffice}
+                  onChange={(event) => { setQueueOffice(event.target.value); setQueuePage(1); }}
+                >
+                  <option value="">All offices</option>
+                  {queueOffices.map((office) => <option key={office} value={office}>{office}</option>)}
+                </select>
+              </label>
               <label className="sv-field sv-field--search" htmlFor="sv-queue-search">
                 <span className="sv-filter-label">Search ticket or customer</span>
                 <span className="sv-search-control">
@@ -1473,7 +1494,7 @@ const SupportVerification = () => {
                 type="button"
                 className="sv-button sv-button--reset"
                 onClick={resetQueueFilters}
-                disabled={!queueCategory && !queueSearch && !queueSolvedFrom && !queueSolvedTo && !queueStateFilter}
+                disabled={!queueCategory && !queueOffice && !queueSearch && !queueSolvedFrom && !queueSolvedTo && !queueStateFilter}
               >
                 <i className="fa-solid fa-rotate-left" aria-hidden="true" /> Reset
               </button>
@@ -1483,7 +1504,7 @@ const SupportVerification = () => {
             )}
             <p className="sv-filter-note">
               <i className="fa-solid fa-circle-info" aria-hidden="true" />
-              Category, search, solved date, and status filters apply across the full server-side queue.
+              Office, category, search, solved date, and status filters apply across the full server-side queue.
             </p>
           </div>
 
