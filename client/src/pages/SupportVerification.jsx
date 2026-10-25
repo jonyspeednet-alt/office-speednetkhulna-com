@@ -38,19 +38,18 @@ const REPORT_OUTCOME_OPTIONS = [
   { value: 'busy', label: 'Busy' },
   { value: 'callback_requested', label: 'Callback requested' },
   { value: 'wrong_number', label: 'Wrong number' },
+  { value: 'cancelled', label: 'Cancelled' },
   { value: 'incomplete', label: 'Incomplete call' },
   { value: 'abandoned', label: 'Abandoned' },
 ];
 
 const ANALYTICS_OUTCOMES = [
   { key: 'completed', label: 'Completed' },
-  { key: 'in_progress', label: 'In progress' },
   { key: 'no_answer', label: 'No answer' },
   { key: 'busy', label: 'Busy' },
   { key: 'callback_requested', label: 'Callback' },
   { key: 'wrong_number', label: 'Wrong number' },
   { key: 'incomplete', label: 'Incomplete' },
-  { key: 'abandoned', label: 'Abandoned' },
 ];
 
 const VERIFICATION_CATEGORIES = [
@@ -278,6 +277,7 @@ const getOutcomeLabel = (value) => {
     busy: 'Busy',
     callback_requested: 'Callback requested',
     wrong_number: 'Wrong number',
+    cancelled: 'Cancelled',
     incomplete: 'Incomplete call',
     abandoned: 'Abandoned',
   };
@@ -1625,6 +1625,11 @@ const SupportVerification = () => {
                                     {getTicketLabel(row)}
                                   </button>
                                   <span>{getCategoryLabel(row)}</span>
+                                  {row.is_on_call_support && (
+                                    <span className="sv-on-call-badge">
+                                      <i className="fa-solid fa-headset" aria-hidden="true" /> On-Call Support
+                                    </span>
+                                  )}
                                 </div>
                               </td>
                               <td data-label="Customer / phone">
@@ -1695,7 +1700,7 @@ const SupportVerification = () => {
                                           onChange={(event) => setOutcomeDraft((current) => ({ ...current, outcome: event.target.value }))}
                                           required
                                         >
-                                          {[...OUTCOME_OPTIONS, { value: 'abandoned', label: 'Abandoned / cancelled' }].map((option) => (
+                                          {OUTCOME_OPTIONS.map((option) => (
                                             <option key={option.value} value={option.value}>{option.label}</option>
                                           ))}
                                         </select>

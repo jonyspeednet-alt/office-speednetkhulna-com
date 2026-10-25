@@ -88,6 +88,8 @@ test('category answer keys follow the verification categories', () => {
   assert.deepEqual(getVerificationQuestionKeys({ category_id: 915 }), ['work_received', 'payment_made']);
   assert.deepEqual(getVerificationQuestionKeys({ category_id: 904 }), ['connection_usable']);
   assert.deepEqual(getVerificationQuestionKeys({ category_id: 912 }), ['connection_problem', 'speednet_rating']);
+  assert.deepEqual(getVerificationQuestionKeys({ category_id: 918 }), ['problem_resolved', 'representative_satisfied']);
+  assert.deepEqual(getVerificationQuestionKeys({ is_on_call: true, category_id: 905 }), ['problem_resolved', 'representative_satisfied']);
   assert.deepEqual(getVerificationQuestionKeys({ category_name: 'Slow Connection' }), ['support_understood', 'payment_made', 'team_satisfied']);
 });
 
@@ -121,6 +123,7 @@ test('queue query includes all solved history, deterministic oldest-first order,
     { page: 1, limit: 25, category: 'qc', query: 'TKT-7', from: '', to: '' }
   );
   assert.match(built.query, /t\.status IN \('closed', 'resolved'\)/);
+  assert.match(built.query, /\(COALESCE\(t\.is_on_call, FALSE\) OR t\.resolution_type = 'on_call' OR t\.category_id = 918\) AS is_on_call_support/);
   assert.match(built.query, /t\.complaint_no/);
   assert.doesNotMatch(built.query, /queue_started_at|support_verification_queue_settings|COALESCE\(t\.resolved_at, t\.closed_at\) >=/);
   assert.match(built.query, /v\.answers <> '\{\}'::jsonb/);
@@ -167,7 +170,7 @@ test('queue search matches mobile numbers across Bangladesh phone formats', () =
   ]);
 });
 
-test('queue status filters rows server-side without changing category-wide progress', () => {
+test('queue status and attempt filters apply to rows and category counts', () => {
   const controller = makeController();
   const built = controller.buildReportQuery(
     headOfficeRequest({ state: 'pending' }),
@@ -175,6 +178,7 @@ test('queue status filters rows server-side without changing category-wide progr
     { page: 1, limit: 20, category: '', query: '', from: '', to: '', state: 'pending' }
   );
   assert.match(built.query, /target_rows AS \(\s+SELECT \* FROM filtered WHERE verification_state = \$1 AND attempt_count = 0/);
+  assert.match(built.query, /category_filtered AS \(\s+SELECT b\.\* FROM classified b\s+WHERE verification_state = \$1 AND attempt_count = 0/);
   assert.match(built.query, /category_stats AS \([\s\S]*FROM category_filtered/);
   assert.deepEqual(Array.from(built.params), ['pending', 20, 0]);
 });
@@ -187,6 +191,7 @@ test('follow-up queue contains only previously attempted active tickets', () => 
     { page: 1, limit: 20, category: '', query: '', from: '', to: '', state: '', queueType: 'follow_up' }
   );
   assert.match(built.query, /target_rows AS \(\s+SELECT \* FROM filtered WHERE verification_state IN \('pending', 'in_progress'\) AND attempt_count > 0/);
+  assert.match(built.query, /COUNT\(\*\) FILTER \(\s+WHERE a\.outcome IN \('completed', 'no_answer', 'busy', 'callback_requested', 'wrong_number', 'incomplete'\)\s+\)::int AS attempt_count/);
   assert.deepEqual(Array.from(built.params), [20, 0]);
 });
 
@@ -212,6 +217,7 @@ test('queue category counts ignore selected category and retain the office filte
   );
   assert.match(built.query, /filtered AS \(\s+SELECT b\.\* FROM classified b WHERE b\.verification_type = \$1 AND LOWER\([\s\S]*?\) = LOWER\(BTRIM\(\$2\)\)/);
   assert.match(built.query, /category_filtered AS \(\s+SELECT b\.\* FROM classified b WHERE LOWER\([\s\S]*?\) = LOWER\(BTRIM\(\$3\)\)/);
+  assert.match(built.query, /category_filtered AS \([\s\S]*?AND verification_state IN \('pending', 'in_progress'\) AND attempt_count = 0/);
   assert.doesNotMatch(built.query.match(/category_filtered AS \([\s\S]*?\n    \),\s*category_stats/)[0], /verification_type =/);
   assert.match(built.query, /category_stats AS \([\s\S]*FROM category_filtered/);
   assert.deepEqual(Array.from(built.params), ['shifting', 'Boyra Office', 'Boyra Office', 20, 0]);
@@ -237,7 +243,8 @@ test('analytics groups calls by employee or office and employee using local-time
   const employeeQuery = controller.buildAnalyticsQuery(headOfficeRequest(), monthly);
   assert.match(employeeQuery.query, /AT TIME ZONE 'Asia\/Dhaka'/);
   assert.match(employeeQuery.query, /GROUP BY caller_id, caller_name/);
-  assert.match(employeeQuery.query, /COUNT\(\*\) FILTER \(WHERE outcome = 'in_progress'\)/);
+  assert.match(employeeQuery.query, /WHERE a\.outcome NOT IN \('cancelled', 'abandoned', 'in_progress'\)/);
+  assert.doesNotMatch(employeeQuery.query, /COUNT\(\*\) FILTER \(WHERE outcome = 'in_progress'\)/);
   assert.match(employeeQuery.query, /a\.caller_office_snapshot/);
   assert.match(employeeQuery.query, /caller_employee_id/);
   assert.match(employeeQuery.query, /a\.caller_employee_id_snapshot/);
@@ -253,6 +260,7 @@ test('analytics groups calls by employee or office and employee using local-time
   );
   assert.match(breakdown.query, /GROUP BY report_office, caller_id, caller_name/);
   assert.match(breakdown.query, /report_office AS office_name/);
+  assert.match(breakdown.query, /WHERE a\.outcome NOT IN \('cancelled', 'abandoned', 'in_progress'\)/);
 });
 
 test('monthly export query returns individual call attempts in chronological order', () => {
@@ -301,6 +309,8 @@ test('report query filters to actual verification activity and groups category p
   assert.match(built.query, /jsonb_agg\(jsonb_build_object\(\s+'id', a\.id,\s+'outcome', a\.outcome/);
   assert.match(built.query, /'caller_name', u\.full_name/);
   assert.match(built.query, /ORDER BY a\.started_at DESC, a\.id DESC/);
+  assert.match(built.query, /WHERE a\.ticket_id = t\.id\s+AND a\.outcome IN \('completed', 'no_answer', 'busy', 'callback_requested', 'wrong_number', 'incomplete'\)/);
+  assert.match(built.query, /WHERE a\.ticket_id = page_targets\.id\s+AND a\.outcome IN \('completed', 'no_answer', 'busy', 'callback_requested', 'wrong_number', 'incomplete'\)/);
   assert.doesNotMatch(built.query, /OR EXISTS \(\s*SELECT 1 FROM support_verification_call_attempts/);
 });
 
@@ -466,6 +476,7 @@ test('finishing an active attempt saves its outcome and caller note', async () =
       return { rows: [], rowCount: 1 };
     },
   });
+
   const res = makeResponse();
   const req = headOfficeRequest();
   req.body = { outcome: 'callback_requested', note: 'Call after 6 PM' };
@@ -474,4 +485,30 @@ test('finishing an active attempt saves its outcome and caller note', async () =
   assert.equal(res.body.data.attempt.outcome, 'callback_requested');
   assert.equal(res.body.data.attempt.note, 'Call after 6 PM');
   assert.equal(queries.some(({ sql }) => sql === 'COMMIT'), true);
+});
+
+test('cancelling an active attempt records cancellation without marking it abandoned', async () => {
+  const queries = [];
+  const controller = makeController({
+    clientHandler: async (sql, values = []) => {
+      queries.push({ sql, values });
+      if (sql.includes('SELECT id, ticket_no FROM support_tickets')) return { rows: [{ id: 7, ticket_no: 'TKT-7' }], rowCount: 1 };
+      if (sql.includes('SELECT id, caller_id, outcome') && sql.includes('WHERE id = $1 AND ticket_id = $2')) {
+        return { rows: [{ id: 31, caller_id: 42, outcome: 'in_progress' }], rowCount: 1 };
+      }
+      if (sql.includes('UPDATE support_verification_call_attempts')) {
+        return { rows: [{ id: 31, outcome: values[0], note: values[1] }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 1 };
+    },
+  });
+  const res = makeResponse();
+  const req = headOfficeRequest();
+  req.body = { outcome: 'cancelled', note: 'Call attempt cancelled from the verification form.' };
+  await controller.finishVerificationCallAttempt(req, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.data.attempt.outcome, 'cancelled');
+  assert.equal(queries.find(({ sql }) => sql.includes('UPDATE support_verification_call_attempts')).values[0], 'cancelled');
+  const event = queries.find(({ sql }) => sql.includes('INSERT INTO support_ticket_events'));
+  assert.equal(event.values[1], 'Verification call outcome: cancelled');
 });

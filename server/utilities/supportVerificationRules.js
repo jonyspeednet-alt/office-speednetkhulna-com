@@ -17,6 +17,7 @@ const VERIFICATION_ATTEMPT_OUTCOMES = new Set([
   'wrong_number',
   'incomplete',
   'abandoned',
+  'cancelled',
 ]);
 
 const getVerificationQuestionKeys = (ticket = {}) => {
@@ -25,6 +26,16 @@ const getVerificationQuestionKeys = (ticket = {}) => {
     .toLowerCase()
     .replace(/[\s-]+/g, '_');
 
+  if (
+    ticket.is_on_call === true ||
+    ticket.is_on_call === 'true' ||
+    ticket.is_on_call_support === true ||
+    ticket.resolution_type === 'on_call' ||
+    categoryId === 918 ||
+    category.includes('on_call')
+  ) {
+    return ['problem_resolved', 'representative_satisfied'];
+  }
   if (categoryId === 915 || category.includes('shifting')) return ['work_received', 'payment_made'];
   if (categoryId === 904 || category.includes('new_connection')) return ['connection_usable'];
   if (categoryId === 912 || ticket.is_qc_support === true || category.includes('qc')) {

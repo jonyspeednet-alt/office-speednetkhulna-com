@@ -21,6 +21,7 @@ const OUTCOME_FILTERS = new Set([
   'wrong_number',
   'incomplete',
   'abandoned',
+  'cancelled',
 ]);
 const FINISH_OUTCOMES = new Set([
   'no_answer',
@@ -29,6 +30,7 @@ const FINISH_OUTCOMES = new Set([
   'wrong_number',
   'incomplete',
   'abandoned',
+  'cancelled',
 ]);
 
 const escapeLike = (value) => String(value).replace(/([%_\\])/g, '\\$1');
@@ -176,6 +178,7 @@ const buildAnalyticsRowsCte = (req, filters, params) => {
     FROM support_verification_call_attempts a
     JOIN support_tickets t ON t.id = a.ticket_id
     LEFT JOIN users u ON u.id = a.caller_id
+    WHERE a.outcome NOT IN ('cancelled', 'abandoned', 'in_progress')
   ),
   legacy_verification_rows AS (
     SELECT
@@ -251,13 +254,11 @@ const buildAnalyticsQuery = (req, filters) => {
         COUNT(*)::int AS total_calls,
         COUNT(DISTINCT ticket_id)::int AS unique_tickets,
         COUNT(*) FILTER (WHERE outcome = 'completed')::int AS completed,
-        COUNT(*) FILTER (WHERE outcome = 'in_progress')::int AS in_progress,
         COUNT(*) FILTER (WHERE outcome = 'no_answer')::int AS no_answer,
         COUNT(*) FILTER (WHERE outcome = 'busy')::int AS busy,
         COUNT(*) FILTER (WHERE outcome = 'callback_requested')::int AS callback_requested,
         COUNT(*) FILTER (WHERE outcome = 'wrong_number')::int AS wrong_number,
-        COUNT(*) FILTER (WHERE outcome = 'incomplete')::int AS incomplete,
-        COUNT(*) FILTER (WHERE outcome = 'abandoned')::int AS abandoned
+        COUNT(*) FILTER (WHERE outcome = 'incomplete')::int AS incomplete
       FROM scoped_attempts
       GROUP BY ${grouping}, caller_employee_id
       ORDER BY ${officeOrder}total_calls DESC, caller_name ASC`,
@@ -299,6 +300,7 @@ const buildBaseCte = (req, params) => {
       t.category_id,
       t.subject,
       t.status,
+      (COALESCE(t.is_on_call, FALSE) OR t.resolution_type = 'on_call' OR t.category_id = 918) AS is_on_call_support,
       t.office_name,
       t.zone,
       COALESCE(t.resolved_at, t.closed_at) AS solved_at,
@@ -383,11 +385,15 @@ const buildBaseCte = (req, params) => {
       FROM support_verification_call_attempts a
       LEFT JOIN users u ON u.id = a.caller_id
       WHERE a.ticket_id = t.id
+        AND a.outcome IN ('completed', 'no_answer', 'busy', 'callback_requested', 'wrong_number', 'incomplete')
       ORDER BY a.started_at DESC, a.id DESC
       LIMIT 1
     ) latest ON TRUE
     LEFT JOIN LATERAL (
-      SELECT COUNT(*)::int AS attempt_count
+      SELECT
+        COUNT(*) FILTER (
+          WHERE a.outcome IN ('completed', 'no_answer', 'busy', 'callback_requested', 'wrong_number', 'incomplete')
+        )::int AS attempt_count
       FROM support_verification_call_attempts a
       WHERE a.ticket_id = t.id
     ) attempt_totals ON TRUE
@@ -483,6 +489,7 @@ const buildReportQuery = (req, mode, filters) => {
     ? appendFilters(req, params, { ...filters, category: '' }, mode)
     : filterSql;
   let queueStateFilter = '';
+  let categoryQueueFilter = '';
   let officeOptionsCte = '';
   if (queueMode) {
     const queueFilters = [];
@@ -498,6 +505,7 @@ const buildReportQuery = (req, mode, filters) => {
       queueFilters.push('attempt_count = 0');
     }
     queueStateFilter = `WHERE ${queueFilters.join(' AND ')}`;
+    categoryQueueFilter = queueFilters.join(' AND ');
     const queueAttemptFilter = (filters.queueType || 'first') === 'follow_up'
       ? 'attempt_count > 0'
       : 'attempt_count = 0';
@@ -539,6 +547,7 @@ const buildReportQuery = (req, mode, filters) => {
         FROM support_verification_call_attempts a
         LEFT JOIN users u ON u.id = a.caller_id
         WHERE a.ticket_id = page_targets.id
+          AND a.outcome IN ('completed', 'no_answer', 'busy', 'callback_requested', 'wrong_number', 'incomplete')
       ) attempt_history ON TRUE
     )`;
 
@@ -555,7 +564,9 @@ const buildReportQuery = (req, mode, filters) => {
       FROM filtered
     ),
     ${queueMode ? `category_filtered AS (
-      SELECT b.* FROM classified b ${categoryStatsSql}
+      SELECT b.* FROM classified b ${categoryStatsSql}${categoryQueueFilter
+    ? `${categoryStatsSql ? ' AND' : ' WHERE'} ${categoryQueueFilter}`
+    : ''}
     ),` : ''}
     category_stats AS (
       SELECT
