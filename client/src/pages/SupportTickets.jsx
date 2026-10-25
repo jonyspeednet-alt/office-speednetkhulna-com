@@ -103,23 +103,29 @@ const VERIFICATION_QUESTION_SETS = {
     { key: 'payment_made', text: 'Support বাবদ কোনো payment করেছেন কি?' },
     { key: 'team_satisfied', text: 'আমাদের support team-এর ব্যবহারে সন্তুষ্ট কি?' },
   ],
+  on_call_support: [
+    { key: 'problem_resolved', text: 'আপনার সমস্যাটির সমাধান হয়েছে কি?' },
+    { key: 'representative_satisfied', text: 'আমাদের প্রতিনিধির ব্যবহারে আপনি সন্তুষ্ট কি?' },
+  ],
 };
 const VERIFICATION_TYPE_LABELS = {
   shifting: 'Shifting',
   new_connection: 'New Connection',
   qc: 'QC Support',
   support: 'Support',
+  on_call_support: 'On-Call Support',
 };
 const VERIFICATION_CALL_OUTCOMES = [
-  { value: 'no_answer', label: 'No answer' },
-  { value: 'busy', label: 'Busy' },
-  { value: 'callback_requested', label: 'Callback requested' },
-  { value: 'wrong_number', label: 'Wrong number' },
-  { value: 'incomplete', label: 'Incomplete call' },
+  { value: 'no_answer', label: 'ফোন রিসিভ করেননি' },
+  { value: 'busy', label: 'লাইন ব্যস্ত ছিল' },
+  { value: 'callback_requested', label: 'পরে কল করতে বলেছেন' },
+  { value: 'wrong_number', label: 'নম্বরটি ভুল' },
+  { value: 'incomplete', label: 'কথা সম্পূর্ণ হয়নি' },
 ];
 const getVerificationType = (ticket) => {
   const categoryId = Number(ticket?.category_id);
   const category = String(ticket?.category || ticket?.category_name || '').toLowerCase().replace(/[\s-]+/g, '_');
+  if (ticket?.is_on_call_support || ticket?.is_on_call || ticket?.resolution_type === 'on_call' || categoryId === 918 || category.includes('on_call')) return 'on_call_support';
   if (categoryId === 915 || category.includes('shifting')) return 'shifting';
   if (categoryId === 904 || category.includes('new_connection')) return 'new_connection';
   if (categoryId === 912 || ticket?.is_qc_support || category.includes('qc')) return 'qc';
@@ -622,6 +628,8 @@ const SupportTickets = ({
             category: ticketObj.category || prev?.category,
             category_name: ticketObj.category_name || prev?.category_name,
             is_qc_support: ticketObj.is_qc_support ?? prev?.is_qc_support,
+            is_on_call: ticketObj.is_on_call ?? prev?.is_on_call,
+            resolution_type: ticketObj.resolution_type || prev?.resolution_type,
           }));
         }
         const saved = full?.verification || null;
@@ -974,7 +982,7 @@ const SupportTickets = ({
   });
 
   const finishVerificationCallMut = useMutation({
-    mutationFn: ({ ticketId, attemptId, outcome = 'abandoned', note }) => supportService.finishVerificationCallAttempt(
+    mutationFn: ({ ticketId, attemptId, outcome = 'cancelled', note }) => supportService.finishVerificationCallAttempt(
       ticketId,
       attemptId,
       {
@@ -983,7 +991,7 @@ const SupportTickets = ({
       }
     ),
     onSuccess: (_data, variables) => {
-      notify.success(variables.outcome === 'abandoned'
+      notify.success(variables.outcome === 'cancelled'
         ? 'কল attempt বাতিল করা হয়েছে। Verification Pending রয়েছে।'
         : 'কলের ফলাফল সংরক্ষণ হয়েছে। Verification Pending রয়েছে।');
       handleCloseVerification();
@@ -1012,7 +1020,7 @@ const SupportTickets = ({
       finishVerificationCallMut.mutate({
         ticketId,
         attemptId,
-        outcome: 'abandoned',
+        outcome: 'cancelled',
         note: 'Call attempt cancelled from the verification form.',
       });
     }
@@ -1037,7 +1045,7 @@ const SupportTickets = ({
       finishVerificationCallMut.mutate({
         ticketId,
         attemptId,
-        outcome: 'abandoned',
+        outcome: 'cancelled',
         note: 'Call attempt cancelled by closing the verification form.',
       });
     }
@@ -3607,6 +3615,9 @@ const SupportTickets = ({
         const customerName = verifyingTicket.customer_name || verifyingTicket.name || verifyingTicket.customer_snapshot?.name || 'গ্রাহক';
         const customerId = verifyingTicket.pppoe_username || verifyingTicket.customer_id || '*';
         const serviceDate = fmt(verifyingTicket.resolved_at || verifyingTicket.closed_at || verifyingTicket.created_at);
+        const complaintDate = verifyingTicket.created_at
+          ? new Date(verifyingTicket.created_at).toLocaleDateString('en-GB')
+          : '*';
         const serviceMonth = verifyingTicket.created_at
           ? new Date(verifyingTicket.created_at).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
           : '*';
@@ -3615,6 +3626,7 @@ const SupportTickets = ({
           new_connection: `আসসালামু আলাইকুম ${customerName} স্যার, Speednet থেকে বলছি। সেবা সংক্রান্ত বিষয়ে কথা বলার সময় হবে কি? স্যার, ${serviceMonth} মাসে আপনার গ্রাহক ID ${customerId}-তে নতুন connection নিয়েছিলেন। নতুন connection স্বাভাবিকভাবে ব্যবহার করতে পারছেন কি? ধন্যবাদ স্যার, Speednet-এর সঙ্গে থাকার জন্য।`,
           qc: `আসসালামু আলাইকুম ${customerName} স্যার, Speednet থেকে বলছি। সেবা সংক্রান্ত বিষয়ে কথা বলার সময় হবে কি? স্যার, আপনার গ্রাহক ID ${customerId}; connection ব্যবহার করতে কোনো problem পাচ্ছেন কি? আমাদের service-কে ১০-এর মধ্যে কত rating দেবেন? ধন্যবাদ স্যার, Speednet-এর সঙ্গে থাকার জন্য।`,
           support: `আসসালামু আলাইকুম ${customerName} স্যার, Speednet থেকে বলছি। সেবা সংক্রান্ত বিষয়ে কথা বলার সময় হবে কি? স্যার, ${serviceDate}-এ একটি support নিয়েছিলেন। Support-টি বুঝে পেয়েছেন কি? Support বাবদ কোনো payment করেছেন কি? আমাদের support team-এর ব্যবহারে সন্তুষ্ট কি? ধন্যবাদ স্যার, Speednet-এর সঙ্গে থাকার জন্য।`,
+          on_call_support: `আসসালামু আলাইকুম স্যার/ম্যাডাম। আপনি ${complaintDate} তারিখে একটি complaint করেছিলেন। সমস্যাটির সমাধান হয়েছে কি? (হ্যাঁ/না)। আমাদের প্রতিনিধির ব্যবহারে কি আপনি সন্তুষ্ট? (হ্যাঁ/না)।`,
         };
         return (
           <div className="support-modal-backdrop support-modal-backdrop-verification" onMouseDown={(e) => { if (e.target === e.currentTarget) requestCloseVerification(); }}>
@@ -3658,9 +3670,6 @@ const SupportTickets = ({
               <div className="alert alert-danger mb-0">যাচাইকরণের তথ্য লোড করা যায়নি। নিরাপত্তার জন্য এখন উত্তর জমা দেওয়া বন্ধ আছে। আবার চেষ্টা করতে ফর্মটি বন্ধ করে খুলুন।</div>
             ) : (
               <>
-                <div className="alert alert-primary py-2 small" role="note">
-                  এই ticket ইতিমধ্যে {verifyingTicket.status || 'Solved/Closed'}। এখানে ticket status বদলাবে না; সব category প্রশ্নের উত্তর দিলে verification Completed হবে, শুধু call outcome/মতামত দিলে Pending থাকবে।
-                </div>
                 {verificationData && (
                   <div className="alert alert-info py-2 small">
                     <div>আগে জমা হয়েছে: {fmt(verificationData.created_at)}{verificationData.verified_by_name ? ` · ${verificationData.verified_by_name}` : ''}</div>
@@ -3730,7 +3739,9 @@ const SupportTickets = ({
                   })}
                 </div>
 
-                <label className="form-label fw-bold small">কথোপকথনের script</label>
+                <label className="form-label fw-bold small">
+                  {verificationType === 'on_call_support' ? 'On-Call Support Script' : 'কথোপকথনের script'}
+                </label>
                 <textarea className="form-control mb-3" rows="4" readOnly value={callScripts[verificationType]} />
 
                 <div className="verification-report-comments">
@@ -3754,16 +3765,19 @@ const SupportTickets = ({
                       id="verification-call-outcome"
                       className="form-select form-select-sm"
                       value={callOutcome}
-                      onChange={(event) => setCallOutcome(event.target.value)}
+                      onChange={(event) => {
+                        const outcome = VERIFICATION_CALL_OUTCOMES.find((item) => item.value === event.target.value);
+                        setCallOutcome(event.target.value);
+                        if (outcome) {
+                          setVerifyForm((current) => ({ ...current, feedback_remarks: outcome.label }));
+                        }
+                      }}
                     >
-                      <option value="">ফলাফল নির্বাচন করুন</option>
+                      <option value="" hidden>ফলাফল নির্বাচন করুন</option>
                       {VERIFICATION_CALL_OUTCOMES.map((outcome) => (
                         <option key={outcome.value} value={outcome.value}>{outcome.label}</option>
                       ))}
                     </select>
-                    <small className="text-muted d-block mt-1">
-                      অসম্পূর্ণ উত্তর সংরক্ষণ হবে না; শুধু কলের ফলাফল ও নোট save হবে। Verification Pending থাকবে।
-                    </small>
                   </div>
                 )}
 

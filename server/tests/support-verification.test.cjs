@@ -247,6 +247,7 @@ const categoryAnswers = [
   ['shifting_connection', 915, { work_received: true, payment_made: false }],
   ['new_connection', 904, { connection_usable: true }],
   ['qc_support', 912, { connection_problem: false, speednet_rating: 8 }],
+  ['on_call_support', 918, { problem_resolved: true, representative_satisfied: true }],
   ['no_connection', 905, { support_understood: true, payment_made: false, team_satisfied: true }],
 ];
 

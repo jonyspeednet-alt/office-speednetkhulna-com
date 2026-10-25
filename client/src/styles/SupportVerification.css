@@ -680,6 +680,21 @@
   line-height: 1.4;
 }
 
+.sv-ticket-cell .sv-on-call-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  margin-top: 3px;
+  padding: 2px 7px;
+  border: 1px solid #bfdbfe;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 10px;
+  font-weight: 700;
+}
+
 .sv-customer-cell > span { display: flex; align-items: center; gap: 5px; }
 .sv-customer-cell > span i { color: #71869b; font-size: 9px; }
 .sv-date-cell { color: #50657a !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
