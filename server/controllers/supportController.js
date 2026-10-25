@@ -1387,7 +1387,7 @@ const saveVerificationCall = async (req, res) => {
       : String(feedback_remarks).trim().substring(0, 1000) || null;
     const hasFeedbackOnlyOutcome = Boolean(cleanFeedback);
     if (answers !== undefined) {
-      const categoryResult = await client.query(`SELECT cat.name AS category, t.category_id, t.is_qc_support FROM support_tickets t LEFT JOIN support_categories cat ON cat.id=t.category_id WHERE t.id=$1`, [ticket_id]);
+      const categoryResult = await client.query(`SELECT cat.name AS category, t.category_id, t.is_qc_support, t.is_on_call, t.resolution_type FROM support_tickets t LEFT JOIN support_categories cat ON cat.id=t.category_id WHERE t.id=$1`, [ticket_id]);
       const categoryRow = categoryResult.rows[0] || {};
       const questionKeys = getVerificationQuestionKeys(categoryRow);
       const isAnswersObject = answers && typeof answers === 'object' && !Array.isArray(answers);
