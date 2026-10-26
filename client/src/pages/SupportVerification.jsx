@@ -10,6 +10,7 @@ import {
   exportVerificationCallMonth,
   startVerificationCallAttempt,
 } from '../services/supportService';
+import SupportVerificationManual from '../components/SupportVerificationManual';
 import '../styles/SupportVerification.css';
 
 const SupportTickets = lazy(() => import('./SupportTickets'));
@@ -862,6 +863,7 @@ const SupportVerification = () => {
   const [exportState, setExportState] = useState(null);
   const [ticketModalId, setTicketModalId] = useState(null);
   const [verificationModalTicket, setVerificationModalTicket] = useState(null);
+  const [showManual, setShowManual] = useState(false);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedQueueSearch(queueSearch.trim()), 300);
@@ -1194,6 +1196,16 @@ const SupportVerification = () => {
           </div>
         </div>
         <div className="sv-header-actions">
+          <button
+            type="button"
+            className="sv-manual-trigger"
+            onClick={() => setShowManual(true)}
+            aria-label="Open user manual"
+            title="User manual"
+          >
+            <i className="fa-solid fa-book-open" aria-hidden="true" />
+            <span>User Manual</span>
+          </button>
           <div className="sv-cutoff">
             <span>QUEUE SCOPE</span>
             <strong>All solved tickets</strong>
@@ -2088,6 +2100,7 @@ const SupportVerification = () => {
           </Suspense>
         </div>
       )}
+      <SupportVerificationManual open={showManual} onClose={() => setShowManual(false)} />
     </main>
   );
 };
