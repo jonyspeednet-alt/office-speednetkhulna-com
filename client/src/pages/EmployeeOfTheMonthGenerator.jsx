@@ -479,7 +479,7 @@ const EmployeeOfTheMonthGenerator = () => {
           font-size: 12px;
         }
 
-        /* Certificate Container: A4 Landscape Ratio 1000px x 707px */
+        /* Certificate Container: 8 x 6 inch landscape ratio */
         .cert-outer-wrapper {
           transform-origin: top center;
           transition: transform 0.2s ease-in-out;
@@ -487,7 +487,7 @@ const EmployeeOfTheMonthGenerator = () => {
 
         .certificate-page {
           width: 1000px;
-          height: 707px;
+          height: 750px;
           background: ${certData.frameColor || '#476778'};
           padding: 28px;
           box-sizing: border-box;
@@ -1037,8 +1037,8 @@ const EmployeeOfTheMonthGenerator = () => {
             display: flex !important;
             align-items: center !important;
             justify-content: center !important;
-            width: 297mm !important;
-            height: 210mm !important;
+            width: 8in !important;
+            height: 6in !important;
           }
           .certificate-page {
             box-shadow: none !important;
@@ -1083,7 +1083,7 @@ const EmployeeOfTheMonthGenerator = () => {
             flex-shrink: 0 !important;
           }
           @page {
-            size: ${templateMode === 'certificate' ? 'A4 landscape' : 'A4 portrait'};
+            size: ${templateMode === 'certificate' ? '8in 6in' : 'A4 portrait'};
             margin: 0;
           }
           * {
@@ -1399,7 +1399,7 @@ const EmployeeOfTheMonthGenerator = () => {
         <div className="preview-toolbar no-print">
           <div className="d-flex align-items-center gap-2">
             <span className={`badge ${templateMode === 'photo_frame' ? 'bg-success' : 'bg-primary'}`}>
-              {templateMode === 'photo_frame' ? 'A4 Portrait (Photo Frame)' : 'A4 Landscape · 8 × 6 in Certificate'}
+              {templateMode === 'photo_frame' ? 'A4 Portrait (Photo Frame)' : '8 × 6 in Landscape Certificate'}
             </span>
             <span>100% Matching Template Preview</span>
             {templateMode === 'certificate' && (
