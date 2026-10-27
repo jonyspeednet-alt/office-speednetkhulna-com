@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import SupportTicketsManual from '../components/SupportTicketsManual';
 import { 
   createSupportTicket, getSupportDashboard, getSupportTickets, searchSupportCustomers, 
   syncMikrotikCustomers, updateSupportTicket, deleteSupportTicket, getTicketComments, addTicketComment, getCustomerComments, saveVerificationCall, getSmsTemplates, 
@@ -445,6 +446,7 @@ const SupportTickets = ({
   const [verifyingTicket, setVerifyingTicket] = useState(null);
   const [cancellingTicket, setCancellingTicket] = useState(null);
   const [cancellationReason, setCancellationReason] = useState('');
+  const [showManual, setShowManual] = useState(false);
 
   // New Ticket State
   const [lookup, setLookup] = useState('');
@@ -1471,6 +1473,16 @@ const SupportTickets = ({
               <i className="fas fa-plus" /> Open New Ticket
             </button>
             )}
+            <button
+              type="button"
+              className="pill-btn"
+              onClick={() => setShowManual(true)}
+              aria-label="Open user manual"
+              title="User manual"
+            >
+              <i className="fa-solid fa-book-open" aria-hidden="true" />
+              <span>User Manual</span>
+            </button>
             {canSyncTx && (
             <button className="pill-btn" onClick={() => syncAllMut.mutate()} disabled={syncAllMut.isPending} title="Sync All MikroTik">
               <i className="fas fa-sync text-success" /> {syncAllMut.isPending ? 'Syncing...' : 'Sync All'}
@@ -4047,6 +4059,7 @@ const SupportTickets = ({
           </div>
         </div>
       )}
+      <SupportTicketsManual open={showManual} onClose={() => setShowManual(false)} />
     </div>
   );
 };
