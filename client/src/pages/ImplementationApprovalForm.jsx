@@ -82,7 +82,7 @@ const ImplementationApprovalForm = () => {
           .ia-paper label { font-size: 9px !important; margin-bottom: 2px !important; }
           .ia-paper input[type="text"], .ia-paper input[type="date"], .ia-paper textarea { color: #111827 !important; font-size: 10px !important; line-height: 1.15 !important; padding: 3px 4px !important; border: 0 !important; border-bottom: 1px solid #64748b !important; border-radius: 0 !important; }
           .ia-paper textarea { border: 1px solid #64748b !important; }
-          .ia-section textarea { min-height: 43px !important; height: 43px !important; }
+          .ia-section textarea { color: #111827 !important; font-size: 10px !important; line-height: 1.15 !important; padding: 3px 4px !important; border: 1px solid #64748b !important; border-radius: 0 !important; height: auto !important; min-height: 24px !important; overflow: visible !important; field-sizing: content !important; }
           .ia-section:nth-of-type(2) .ia-grid > div { padding: 9px !important; }
           .ia-section:nth-of-type(2) h3 { font-size: 11px !important; margin-bottom: 6px !important; }
           .ia-section:nth-of-type(2) .ia-grid { gap: 7px !important; margin-top: 6px !important; }
@@ -125,7 +125,7 @@ const ImplementationApprovalForm = () => {
           </div>
           <div className="ia-field">
             <label style={fieldLabelStyle}>বিস্তারিত বিবরণ / Description</label>
-            <textarea style={{ ...inputStyle, minHeight: 76, resize: 'vertical' }} />
+            <textarea style={{ ...inputStyle, minHeight: 76, resize: 'vertical' }} onInput={(e) => { e.target.style.height = 'auto'; e.target.style.height = e.target.scrollHeight + 'px'; }} />
           </div>
           <div className="ia-grid">
             <div className="ia-field" style={{ marginBottom: 0 }}>
@@ -203,7 +203,7 @@ const ImplementationApprovalForm = () => {
             <label style={{ display: 'flex', alignItems: 'center', gap: 7, marginLeft: 'auto', fontSize: 12, fontWeight: 700 }}>সম্পন্নের তারিখ: <input type="date" style={{ ...inputStyle, width: 'auto' }} /></label>
           </div>
           <label style={fieldLabelStyle}>মন্তব্য / Comments</label>
-          <textarea style={{ ...inputStyle, minHeight: 56, resize: 'vertical' }} />
+          <textarea style={{ ...inputStyle, minHeight: 56, resize: 'vertical' }} onInput={(e) => { e.target.style.height = 'auto'; e.target.style.height = e.target.scrollHeight + 'px'; }} />
         </section>
 
         <footer style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid #cbd5e1', paddingTop: 10, color: '#64748b', fontSize: 10, fontWeight: 700 }}>
