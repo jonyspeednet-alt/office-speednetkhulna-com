@@ -1,7 +1,8 @@
 param(
   [string]$PlinkPath,
   [string]$LogPath,
-  [int]$Port = 5433
+  [int]$Port = 5433,
+  [int]$CheckIntervalSeconds = 180
 )
 
 function Test-LocalPort($p) {
@@ -11,7 +12,11 @@ function Test-LocalPort($p) {
 
 while ($true) {
   if (-not (Test-LocalPort $Port)) {
-    & (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'start_db_tunnel.ps1') -PlinkPath $PlinkPath -LogPath $LogPath | Out-Null
+    try {
+      & (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'start_db_tunnel.ps1') -PlinkPath $PlinkPath -LogPath $LogPath -LocalPort $Port | Out-Null
+    } catch {
+      Write-Warning $_.Exception.Message
+    }
   }
-  Start-Sleep -Seconds 180
+  Start-Sleep -Seconds ([Math]::Max(10, $CheckIntervalSeconds))
 }

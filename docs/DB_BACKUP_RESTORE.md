@@ -1,26 +1,40 @@
 # DB Backup & Restore (PostgreSQL office_db)
 
-## Backup Overview (active since 2026-09-16)
+## Backup Overview (active & WAL-enabled since 2026-10-28)
 
-Two daily cron jobs on the production server (all air out to `backups/backup.log`):
+Cron jobs on the production server (all logs in `backups/backup.log`):
 
 | Time | Script | Content |
 |------|--------|---------|
-| 02:30 | `server/scripts/office_pg_backup.sh` | PostgreSQL dump |
+| 02:30 | `server/scripts/office_pg_backup.sh` | Daily full PostgreSQL dump |
 | 02:45 | `server/scripts/office_files_backup.sh` | uploads/, WhatsApp session, secrets |
+| Every 15 min | `server/scripts/office_wal_sync.sh` | Continuous WAL logs (PITR) to Mega.nz |
 
-Both upload **encrypted** to Mega (`mega-crypt:`) via rclone; 30-day retention local + cloud.
+All backups upload **encrypted** to Mega (`mega-crypt:`) via rclone.
+- Full Dumps Retention: 30 days (local + cloud)
+- WAL Archives Retention: 7 days (local + cloud)
 
-## Automated DB Backup
+## Automated DB Backup (Daily Base Dump)
 
 | Item | Value |
 |------|-------|
 | Script | `/home/officemgt/office_app/server/scripts/office_pg_backup.sh` |
 | Local dest | `/home/officemgt/office_app/backups/db/office_db_<TS>.dump` |
-| Cloud dest | **Encrypted Mega.nz** (`mega-crypt:`) — primary since 2026-09-16; **`gdrive-crypt:`** kept as fallback (shared client_id retires 2026) |
+| Cloud dest | **Encrypted Mega.nz** (`mega-crypt:`) — primary since 2026-09-16 |
 | Format | `pg_dump -Fc -Z9` (custom, compressed) |
 | Retention | 30 days (local + cloud `--min-age 30d`) |
-| Size | ~71 MB per dump |
+| Size | ~69 MB per dump |
+
+## Continuous WAL Archiving & PITR (Sub-minute Recovery)
+
+| Item | Value |
+|------|-------|
+| Config | `/etc/postgresql/16/main/conf.d/wal_archiving.conf` (`archive_mode = on`) |
+| Local WAL dir | `/home/officemgt/office_app/backups/wal/` |
+| Cloud WAL dir | **Encrypted Mega.nz** (`mega-crypt:wal/`) |
+| Sync Script | `/home/officemgt/office_app/server/scripts/office_wal_sync.sh` (runs every 15 min) |
+| Retention | 7 days local & cloud |
+| RPO Target | **< 1 Minute** (Point-in-Time Recovery to any specific minute/second) |
 
 ## Automated Files Backup (non-DB data)
 
@@ -29,54 +43,81 @@ Both upload **encrypted** to Mega (`mega-crypt:`) via rclone; 30-day retention l
 | Script | `/home/officemgt/office_app/server/scripts/office_files_backup.sh` |
 | Local dest | `/home/officemgt/office_app/backups/files/office_files_<TS>.tar.gz` |
 | Cloud dest | **Encrypted Mega** (`mega-crypt:files/`) |
-| Contents | `uploads/`, `whatsapp-worker/.wwebjs_auth` (WA session), `server/reports/`, `secrets/.env.production`, `secrets/mikrotik_support_devices.enc.json` (only existing paths are packed) |
-| Retention | 30 days (local + cloud `--min-age 30d`) |
-| Size | ~92 MB per tar |
+| Contents | `uploads/`, `whatsapp-worker/.wwebjs_auth` (WA session), `server/reports/`, `secrets/.env.production` |
+| Retention | 30 days (local + cloud) |
 
-### Manual run
+### Manual Run
 ```bash
+# Force DB Base Dump
 bash /home/officemgt/office_app/server/scripts/office_pg_backup.sh
+
+# Force WAL Cloud Sync
+bash /home/officemgt/office_app/server/scripts/office_wal_sync.sh
+
+# Force Files Backup
 bash /home/officemgt/office_app/server/scripts/office_files_backup.sh
 ```
 
-### rclone config
-- Config: `/home/officemgt/.config/rclone/rclone.conf` (chmod 600, server-only — never commit)
-- Remotes: `mega:` (auth) + `mega-crypt:` (encrypted overlay, remote `mega:office-db-backup`)
-  - Subfolders: root = DB dumps, `files/` = file tars
-- ⚠️ Mega account must have been logged into via browser at least once, or rclone fails (encryption keys requirement).
-- ⚠️ rclone Google Drive remotes (`gdrive:`, `gdrive-crypt:`) still configured but shared client_id retired 2026. Switch primary back only after creating own client_id.
+## Point-in-Time Recovery (PITR) Guide (Exact-Minute Disaster Recovery)
 
-## Restore (pg_restore for custom-format dumps)
+In the event of an attack, data corruption, or accidental deletion at e.g. **4:59 PM (16:59:00)**:
 
-Custom-format `.dump` files restore with `pg_restore` (not psql):
+### Step 1: Stop live app services
+```bash
+pm2 stop all
+```
+
+### Step 2: Restore the latest Base Backup to a target recovery directory or DB
+```bash
+# Create empty restore DB
+createdb -h 127.0.0.1 -U office_mgr office_db_pitr
+
+# Restore base dump
+pg_restore -h 127.0.0.1 -U office_mgr --no-owner --role=office_mgr \
+  -d office_db_pitr /home/officemgt/office_app/backups/db/office_db_<LATEST_BEFORE_INCIDENT>.dump
+```
+
+### Step 3: Replay WAL logs up to the exact target minute (e.g. 16:58:00)
+Configure PostgreSQL recovery target in `/etc/postgresql/16/main/conf.d/pitr_recovery.conf`:
+```ini
+restore_command = 'cp /home/officemgt/office_app/backups/wal/%f %p'
+recovery_target_time = '2026-10-28 16:58:00+06'
+recovery_target_action = 'promote'
+```
+Touch the recovery signal file:
+```bash
+touch /var/lib/postgresql/16/main/recovery.signal
+```
+
+### Step 4: Restart PostgreSQL to execute recovery
+```bash
+sudo systemctl restart postgresql
+```
+PostgreSQL will read WAL archives from `/home/officemgt/office_app/backups/wal/` and replay every transaction up to `16:58:00`, skipping the incident at `16:59:00`.
+
+### Step 5: Verify and promote to live DB
+```bash
+# Remove recovery signal and config when complete
+rm -f /var/lib/postgresql/16/main/recovery.signal
+rm -f /etc/postgresql/16/main/conf.d/pitr_recovery.conf
+pm2 start all
+```
+
+## Standard Dump Restore (pg_restore)
+
+Custom-format `.dump` files restore with `pg_restore`:
 
 ```bash
 # 1. Create an empty database
 createdb -h localhost -U office_mgr office_db_restore
 
-# 2. Restore (drops/recreates objects)
+# 2. Restore
 pg_restore -h localhost -U office_mgr --no-owner --role=office_mgr \
   -d office_db_restore /home/officemgt/office_app/backups/db/office_db_<TS>.dump
 
 # 3. Verify
 psql -h localhost -U office_mgr -d office_db_restore -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='public';"
 ```
-
-### Restore to the live DB (last resort)
-```bash
-# Stop WhatsApp worker + dump current state first, then:
-pg_restore -h localhost -U office_mgr --no-owner --role=office_mgr \
-  --clean --if-exists -d office_db /path/to/office_db_<TS>.dump
-```
-
-## Legacy (2026-03-26, plain SQL)
-`main_db_backup_20260326_133547.sql.gz` is a plain SQL dump:
-
-```bash
-gunzip -c main_db_backup_20260326_133547.sql.gz | psql -h <host> -U <user> -d <database>
-```
-
-The dump was created with `--no-owner` and `--no-privileges`.
 
 ## Notes
 - Verify a restore periodically (throwaway DB) to confirm dump integrity.
