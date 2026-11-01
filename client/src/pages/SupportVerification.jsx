@@ -87,6 +87,22 @@ const errorStatus = (error) => Number(error?.response?.status || error?.status |
 
 const isPermissionError = (error) => [401, 403].includes(errorStatus(error));
 
+const getServerErrorMessage = (error) => {
+  const message = error?.response?.data?.message;
+  return typeof message === 'string' ? message.trim() : '';
+};
+
+const isPasswordChangeError = (error) => (
+  error?.response?.data?.must_change_password === true ||
+  /change your temporary password|password change required/i.test(getServerErrorMessage(error))
+);
+
+const getAccessErrorTitle = (error, forbiddenTitle) => {
+  if (isPasswordChangeError(error)) return 'Password change required';
+  if (errorStatus(error) === 401) return 'Session expired';
+  return forbiddenTitle;
+};
+
 const isConflictError = (error) => (
   errorStatus(error) === 409 ||
   /conflict|already\s+(?:claimed|started|in progress)/i.test(
@@ -95,8 +111,11 @@ const isConflictError = (error) => (
 );
 
 const getErrorMessage = (error, fallback) => {
-  if (isPermissionError(error)) return 'You do not have permission to access this verification call data.';
-  return error?.response?.data?.message || error?.message || fallback;
+  const serverMessage = getServerErrorMessage(error);
+  if (serverMessage) return serverMessage;
+  if (errorStatus(error) === 401) return 'Your session is no longer valid. Please sign in again.';
+  if (errorStatus(error) === 403) return 'You do not have permission to access this verification call data.';
+  return error?.message || fallback;
 };
 
 const formatCount = (value) => {
@@ -763,7 +782,7 @@ const AnalyticsPanel = ({
     ) : analyticsQuery.isError && (isPermissionError(analyticsQuery.error) || !analyticsQuery.data) ? (
       <ErrorState
         denied={isPermissionError(analyticsQuery.error)}
-        title={isPermissionError(analyticsQuery.error) ? 'Call analytics restricted' : 'Call analytics could not be loaded'}
+        title={isPermissionError(analyticsQuery.error) ? getAccessErrorTitle(analyticsQuery.error, 'Call analytics restricted') : 'Call analytics could not be loaded'}
         message={getErrorMessage(analyticsQuery.error, 'The call analytics report is temporarily unavailable.')}
         onRetry={() => analyticsQuery.refetch()}
       />
@@ -984,7 +1003,11 @@ const SupportVerification = () => {
     const denied = isPermissionError(error);
     setQueueActionMessage({
       kind: conflict ? 'conflict' : denied ? 'denied' : 'error',
-      title: conflict ? 'This call was claimed by another operator.' : denied ? 'Permission denied' : 'Call action failed',
+      title: conflict
+        ? 'This call was claimed by another operator.'
+        : denied
+          ? getAccessErrorTitle(error, 'Permission denied')
+          : 'Call action failed',
       message: getErrorMessage(error, fallback),
     });
   };
@@ -1515,7 +1538,7 @@ const SupportVerification = () => {
           {queueQuery.isError && (isPermissionError(queueQuery.error) || !queueQuery.data) ? (
             <ErrorState
               denied={isPermissionError(queueQuery.error)}
-              title={isPermissionError(queueQuery.error) ? 'Verification queue restricted' : 'Queue could not be loaded'}
+              title={isPermissionError(queueQuery.error) ? getAccessErrorTitle(queueQuery.error, 'Verification queue restricted') : 'Queue could not be loaded'}
               message={getErrorMessage(queueQuery.error, 'The verification call queue is temporarily unavailable.')}
               onRetry={() => queueQuery.refetch()}
             />
@@ -1906,7 +1929,7 @@ const SupportVerification = () => {
           {reportQuery.isError && (isPermissionError(reportQuery.error) || !reportQuery.data) ? (
             <ErrorState
               denied={isPermissionError(reportQuery.error)}
-              title={isPermissionError(reportQuery.error) ? 'Verification report restricted' : 'Report could not be loaded'}
+              title={isPermissionError(reportQuery.error) ? getAccessErrorTitle(reportQuery.error, 'Verification report restricted') : 'Report could not be loaded'}
               message={getErrorMessage(reportQuery.error, 'The verification call report is temporarily unavailable.')}
               onRetry={() => reportQuery.refetch()}
             />

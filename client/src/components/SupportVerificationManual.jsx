@@ -259,7 +259,7 @@ const SupportVerificationManual = ({ open, onClose }) => {
               <li>কিউ/রিপোর্ট দেখতে <code className="font-mono">support.ticket.view</code> অনুমতি লাগে।</li>
               <li>কল শুরু/শেষ করতে <code className="font-mono">can_call</code> অনুমতি লাগে; না থাকলে কেবল দেখা যায় (read-only)।</li>
               <li>অনুমতি না থাকলে &quot;Permission denied&quot; / &quot;restricted&quot; মেসেজ দেখায়।</li>
-              <li>৪০১/৪০৩ এররে &quot;You do not have permission to access this verification call data.&quot; দেখায়।</li>
+              <li>৪০১/৪০৩ এররে server-এর আসল করণীয় message দেখায়—যেমন temporary password বদলানো, নতুন করে sign in করা, অথবা প্রয়োজনীয় permission নেওয়া।</li>
             </ul>
           </section>
 
