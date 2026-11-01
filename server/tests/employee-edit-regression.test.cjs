@@ -133,6 +133,14 @@ test('new employees must be assigned a recognized office', async () => {
   }
 });
 
+test('new employee onboarding password does not force a password change', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'controllers/employeeController.js'), 'utf8');
+  assert.match(
+    source,
+    /password, must_change_password[\s\S]*?VALUES\s*\([^;]*?\$14,FALSE,\$15/,
+  );
+});
+
 test('admin password reset hashes the configured temporary password and forces a change', async () => {
   const queries = [];
   const evicted = [];

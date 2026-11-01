@@ -295,7 +295,9 @@ const addEmployee = async (req, res) => {
     if (email && String(email).trim() && await findDuplicate('email', String(email).trim())) {
       return res.status(409).json({ message: 'This email is already in use', field: 'email' });
     }
-    const query = 'INSERT INTO users (employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, joining_date, password, must_change_password, role, role_id, department, can_take_action, profile_pic, status, reporting_manager, work_location, employment_type) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::date,$14,TRUE,$15,$16,$17,$18,$19,$20,$21,$22,$23) RETURNING id, employee_id';
+    // The onboarding password is treated as the employee's normal password.
+    // Explicit admin password resets remain temporary and still force rotation.
+    const query = 'INSERT INTO users (employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, joining_date, password, must_change_password, role, role_id, department, can_take_action, profile_pic, status, reporting_manager, work_location, employment_type) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::date,$14,FALSE,$15,$16,$17,$18,$19,$20,$21,$22,$23) RETURNING id, employee_id';
     const values = [employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, normalizeBloodGroup(blood_group), nid_number, nid_pic, j_date, pass, canonicalRoleName, role_id, department, can_take_action, profile_pic, userStatus, reporting_manager || null, normalizeOfficeName(work_location), employment_type || null];
     // If the ID was server-generated and the INSERT races on employee_id,
     // regenerate and retry up to 3 times before surfacing a 409.
