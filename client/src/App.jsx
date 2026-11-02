@@ -214,6 +214,7 @@ function App() {
             <Route path="/login" element={<Login />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/logout" element={<Logout />} />
+            <Route path="/employee/public/:public_id" element={<EmployeePublicProfile />} />
             <Route path="/employee/:employee_id" element={<EmployeePublicProfile />} />
             <Route element={<PrivateRoute />}>
               <Route element={<Layout />}>

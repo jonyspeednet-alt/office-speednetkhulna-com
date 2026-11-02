@@ -10,9 +10,9 @@ const escapeHtml = (str) => {
   return String(str).replace(/[&<>"']/g, (ch) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 };
 
-const getProfileUrl = (employee_id) => {
+const getProfileUrl = (publicId) => {
   const base = window.location.origin;
-  return `${base}/employee/${employee_id}`;
+  return `${base}/employee/public/${encodeURIComponent(publicId)}`;
 };
 
 const downloadAsPng = (svgEl, fileName, scale = 1) => {
@@ -61,7 +61,7 @@ const EmployeeQRModal = ({ show, onHide, employee }) => {
 
   if (!employee) return null;
 
-  const profileUrl = getProfileUrl(employee.employee_id);
+  const profileUrl = employee.public_id ? getProfileUrl(employee.public_id) : null;
   const isActive = String(employee.status || 'Active').toLowerCase() === 'active';
 
   const handlePrint = () => {
@@ -266,7 +266,7 @@ const EmployeeQRModal = ({ show, onHide, employee }) => {
                   Scan to Verify
                 </div>
                 <div style={{ padding: 8, background: '#fff', border: '1px solid #e2e8f0', borderRadius: 8 }}>
-                  <QRCode value={profileUrl} size={90} level="M" />
+                  {profileUrl && <QRCode value={profileUrl} size={90} level="M" />}
                 </div>
               </div>
             </div>
@@ -332,7 +332,7 @@ const EmployeeQRModal = ({ show, onHide, employee }) => {
 
         <div style={{ marginTop: 10, textAlign: 'center' }}>
           <small style={{ color: '#94a3b8', fontSize: 10, wordBreak: 'break-all' }}>
-            {profileUrl}
+            {profileUrl || 'Stable employee QR link is unavailable'}
           </small>
         </div>
       </Modal.Body>

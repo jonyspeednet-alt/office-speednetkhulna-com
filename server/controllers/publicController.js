@@ -1,4 +1,5 @@
 const pool = require('../utilities/db');
+const { ensurePublicEmployeeIds } = require('../utilities/publicEmployeeId');
 
 // Simple in-memory cache for public employee profiles
 const profileCache = new Map();
@@ -39,6 +40,7 @@ const getPublicEmployeeProfile = async (req, res) => {
     if (!employee_id || !/^[A-Z0-9\-]+$/i.test(employee_id)) {
       return res.status(400).json({ message: 'Invalid employee ID' });
     }
+    await ensurePublicEmployeeIds();
 
     const normalizedId = employee_id.toUpperCase();
     const cacheKey = `emp:${normalizedId}`;
@@ -56,7 +58,7 @@ const getPublicEmployeeProfile = async (req, res) => {
     ensureIndex();
 
     const result = await pool.query(
-      `SELECT employee_id, full_name, designation, department,
+      `SELECT public_id, employee_id, full_name, designation, department,
               profile_pic, status
        FROM users WHERE employee_id = $1`,
       [normalizedId]
@@ -77,4 +79,39 @@ const getPublicEmployeeProfile = async (req, res) => {
   }
 };
 
-module.exports = { getPublicEmployeeProfile };
+const getPublicEmployeeProfileByPublicId = async (req, res) => {
+  try {
+    const publicId = String(req.params.public_id || '').toLowerCase();
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(publicId)) {
+      return res.status(400).json({ message: 'Invalid public employee ID' });
+    }
+    await ensurePublicEmployeeIds();
+
+    const cacheKey = `public:${publicId}`;
+    res.setHeader('Cache-Control', 'private, max-age=60');
+
+    const cached = profileCache.get(cacheKey);
+    if (cached && Date.now() < cached.expiresAt) {
+      return res.json(cached.data);
+    }
+
+    const result = await pool.query(
+      `SELECT public_id, employee_id, full_name, designation, department,
+              profile_pic, status
+       FROM users WHERE public_id = $1`,
+      [publicId]
+    );
+    if (result.rows.length === 0) {
+      return res.status(404).json({ message: 'Employee not found' });
+    }
+
+    const data = result.rows[0];
+    profileCache.set(cacheKey, { data, expiresAt: Date.now() + CACHE_TTL_MS });
+    res.json(data);
+  } catch (error) {
+    console.error('getPublicEmployeeProfileByPublicId Error:', error);
+    res.status(500).json({ message: 'Server Error' });
+  }
+};
+
+module.exports = { getPublicEmployeeProfile, getPublicEmployeeProfileByPublicId };

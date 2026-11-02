@@ -6,6 +6,7 @@ const path = require('path');
 const bcrypt = require('bcrypt');
 const { resolvePermission, isTruthyPermission, getEffectivePermissions } = require('../utilities/permissionRegistry');
 const { BRANCHES, normalizeOfficeName } = require('../constants/branches');
+const { ensurePublicEmployeeIds } = require('../utilities/publicEmployeeId');
 
 const UPLOADS_DIR = path.resolve(__dirname, '../../uploads');
 const BCRYPT_RE = /^\$2[aby]\$/;
@@ -187,8 +188,9 @@ const getNextEmployeeId = async (req, res) => {
 
 const getEmployees = async (req, res) => {
   try {
+    await ensurePublicEmployeeIds();
     const { search, dept, status } = req.query;
-    const baseCols = 'SELECT id, employee_id, full_name, father_name, designation, email, role, department, status, phone, blood_group, profile_pic, present_address, permanent_address, nid_number, joining_date, reporting_manager, work_location, employment_type FROM users';
+    const baseCols = 'SELECT id, public_id, employee_id, full_name, father_name, designation, email, role, department, status, phone, blood_group, profile_pic, present_address, permanent_address, nid_number, joining_date, reporting_manager, work_location, employment_type FROM users';
     const params = [];
     const conditions = [];
     const trimmedSearch = String(search ?? '').trim();
