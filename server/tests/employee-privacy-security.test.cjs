@@ -8,11 +8,50 @@ const load = (file, mocks) => {
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), {
     module, require: (name) => Object.hasOwn(mocks, name) ? mocks[name] : require(name),
     __dirname: path.dirname(path.join(__dirname, '..', file)), process: { env: {} },
-    console: { error() {} },
+    console: { error() {} }, setInterval: () => ({ unref() {} }),
   });
   return module.exports;
 };
-const response = () => ({ locals: {}, code: 200, status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } });
+const response = () => ({
+  locals: {}, code: 200, headers: {},
+  status(code) { this.code = code; return this; },
+  setHeader(name, value) { this.headers[name] = value; },
+  json(body) { this.body = body; return this; },
+});
+
+test('public employee IDs get a UUID default, existing-row backfill, and unique index', async () => {
+  const queries = [];
+  const migration = load('utilities/publicEmployeeId.js', {
+    './db': { query: async (sql) => { queries.push(sql); return { rows: [] }; } },
+  });
+  await Promise.all([migration.ensurePublicEmployeeIds(), migration.ensurePublicEmployeeIds()]);
+  assert.equal(queries.length, 5);
+  assert.match(queries[0], /ADD COLUMN IF NOT EXISTS public_id UUID/);
+  assert.match(queries[1], /SET DEFAULT gen_random_uuid\(\)/);
+  assert.match(queries[2], /WHERE public_id IS NULL/);
+  assert.match(queries[3], /SET NOT NULL/);
+  assert.match(queries[4], /CREATE UNIQUE INDEX IF NOT EXISTS idx_users_public_id/);
+});
+
+test('public employee profile resolves a stable UUID, not a mutable employee ID', async () => {
+  const queries = [];
+  const controller = load('controllers/publicController.js', {
+    '../utilities/db': { query: async (sql, params) => {
+      queries.push({ sql, params });
+      return { rows: [{ public_id: 'a7fb5eb9-2cb1-4ca4-b2b7-7ad62830fc3a', employee_id: 'CURRENT-ID' }] };
+    } },
+    '../utilities/publicEmployeeId': { ensurePublicEmployeeIds: async () => {} },
+  });
+  const res = response();
+  await controller.getPublicEmployeeProfileByPublicId(
+    { params: { public_id: 'a7fb5eb9-2cb1-4ca4-b2b7-7ad62830fc3a' } },
+    res
+  );
+  assert.equal(res.code, 200);
+  assert.match(queries[0].sql, /FROM users WHERE public_id = \$1/);
+  assert.equal(Array.from(queries[0].params)[0], 'a7fb5eb9-2cb1-4ca4-b2b7-7ad62830fc3a');
+  assert.equal(res.body.employee_id, 'CURRENT-ID');
+});
 
 test('directory profile viewers cannot read others private leave reasons', async () => {
   for (const [own, manage] of [[false, false], [false, true], [true, false]]) {
@@ -26,6 +65,7 @@ test('directory profile viewers cannot read others private leave reasons', async
         return { rows: [{ id: own ? 7 : 8, full_name: 'Target', nid_number: 'private-nid', nid_pic: 'private-scan', present_address: 'private-address' }] };
       } },
       '../utilities/permissionRegistry': { resolvePermission: (_, permission) => permission === 'employees.view' || (permission === 'leave.manage' && manage) },
+      '../utilities/publicEmployeeId': { ensurePublicEmployeeIds: async () => {} },
     });
     const res = response(); await controller.getUserProfile({ user: { id: 7 }, params: { id: own ? '7' : '8' }, query: {} }, res);
     assert.equal(res.code, 200); assert.equal(historyQueries, own || manage ? 1 : 0);
@@ -69,13 +109,14 @@ test('employee directory orders active employees before inactive across both lis
       isTruthyPermission: Boolean,
       getEffectivePermissions: async () => ({ permissions: {} }),
     },
+    '../utilities/publicEmployeeId': { ensurePublicEmployeeIds: async () => {} },
   });
   const legacyResponse = response();
   await controller.getEmployees({ user: { id: 7 }, query: {} }, legacyResponse);
   const paginatedResponse = response();
   await controller.getEmployees({ user: { id: 7 }, query: { page: '1', limit: '50' } }, paginatedResponse);
 
-  const dataQueries = queries.filter((sql) => sql.startsWith('SELECT id, employee_id'));
+  const dataQueries = queries.filter((sql) => sql.startsWith('SELECT id, public_id, employee_id'));
   assert.equal(dataQueries.length, 2);
   for (const sql of dataQueries) {
     assert.match(sql, /ORDER BY CASE WHEN LOWER\(TRIM\(COALESCE\(status, ''\)\)\) = 'active' THEN 0 ELSE 1 END, id DESC/);

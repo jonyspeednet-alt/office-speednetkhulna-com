@@ -81,6 +81,7 @@ test('profile and employee detail queries include blood group and edit contact f
     const controller = load(file, {
       '../utilities/db': { query: async query => { sql = query; return { rows: [{ id: 8, blood_group: 'AB-', role: 'Staff', role_id: 22, role_name: 'NOC Executive' }] }; } },
       '../utilities/permissionRegistry': { resolvePermission: (_, permission) => permission === 'users.edit.any', isTruthyPermission: Boolean },
+      '../utilities/publicEmployeeId': { ensurePublicEmployeeIds: async () => {} },
     });
     const res = response();
     await controller[method]({ user: { id: 7 }, params: { id: '8' }, query: {} }, res);

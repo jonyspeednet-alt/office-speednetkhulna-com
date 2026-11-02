@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { getPublicEmployeeProfile } = require('../controllers/publicController');
+const { getPublicEmployeeProfile, getPublicEmployeeProfileByPublicId } = require('../controllers/publicController');
 
 // Simple in-memory rate limiter (no extra package needed)
 const profileRequests = new Map();
@@ -47,6 +47,7 @@ const cleanupTimer = setInterval(() => {
 }, 5 * 60 * 1000);
 if (typeof cleanupTimer.unref === 'function') cleanupTimer.unref();
 
+router.get('/employees/by-public-id/:public_id', publicRateLimiter, getPublicEmployeeProfileByPublicId);
 router.get('/employees/:employee_id', publicRateLimiter, getPublicEmployeeProfile);
 
 module.exports = router;

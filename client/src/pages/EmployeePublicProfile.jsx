@@ -3,29 +3,36 @@ import { useParams } from 'react-router-dom';
 import QRCode from 'react-qr-code';
 
 const EmployeePublicProfile = () => {
-  const { employee_id } = useParams();
+  const { public_id, employee_id } = useParams();
   const [employee, setEmployee] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
   useEffect(() => {
-    if (!employee_id) return;
+    const lookup = public_id
+      ? `by-public-id/${encodeURIComponent(public_id)}`
+      : encodeURIComponent(employee_id);
+    if (!public_id && !employee_id) return;
     setLoading(true);
-    fetch(`/api/public/employees/${encodeURIComponent(employee_id)}`)
+    setEmployee(null);
+    setError(null);
+    fetch(`/api/public/employees/${lookup}`)
       .then((res) => {
         if (!res.ok) throw new Error(res.status === 404 ? 'not_found' : 'server_error');
         return res.json();
       })
       .then((data) => { setEmployee(data); setLoading(false); })
       .catch((err) => { setError(err.message); setLoading(false); });
-  }, [employee_id]);
+  }, [public_id, employee_id]);
 
   const isActive = String(employee?.status || 'Active').toLowerCase() === 'active';
   const photoSrc = employee?.profile_pic && employee.profile_pic !== 'default.png'
     ? `/uploads/${employee.profile_pic}`
     : null;
   const initial = (employee?.full_name || 'E').charAt(0).toUpperCase();
-  const profileUrl = window.location.href;
+  const profileUrl = employee?.public_id
+    ? `${window.location.origin}/employee/public/${encodeURIComponent(employee.public_id)}`
+    : window.location.href;
 
   if (loading) {
     return (
@@ -48,7 +55,7 @@ const EmployeePublicProfile = () => {
             <div style={{ fontSize: 56, marginBottom: 16 }}>🔍</div>
             <h2 style={{ color: '#0f172a', marginBottom: 8, fontWeight: 800, fontSize: '1.5rem' }}>Employee Not Found</h2>
             <p style={{ color: '#64748b', fontSize: 14, lineHeight: 1.5 }}>
-              No active employee record found with ID: <br /><strong style={{ color: '#1e293b' }}>{employee_id}</strong>
+              No active employee record found with ID: <br /><strong style={{ color: '#1e293b' }}>{employee?.employee_id || employee_id || public_id}</strong>
             </p>
           </div>
         </div>
