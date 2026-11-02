@@ -1,5 +1,6 @@
 const pool = require('../utilities/db');
 const { resolvePermission } = require('../utilities/permissionRegistry');
+const { ensurePublicEmployeeIds } = require('../utilities/publicEmployeeId');
 
 /**
  * Helper: Calculate actual leave days excluding the weekly off-day.
@@ -52,9 +53,10 @@ const getUserProfile = async (req, res) => {
         return res.status(403).json({ message: 'Not allowed to view this profile' });
       }
     }
+    await ensurePublicEmployeeIds();
 
     // 1. Fetch User Details (explicit allowlist — never SELECT *)
-    const userQuery = `SELECT id, employee_id, full_name, father_name, email, phone,
+    const userQuery = `SELECT id, public_id, employee_id, full_name, father_name, email, phone,
       designation, department, role, role_id,
       (SELECT r.name FROM roles r WHERE r.id = users.role_id) AS role_name,
       status, joining_date, weekly_off, blood_group, work_location, employment_type,

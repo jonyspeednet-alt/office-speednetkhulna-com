@@ -938,7 +938,7 @@ const Employees = () => {
                             <i className="fas fa-eye" aria-hidden="true"></i>
                           </Link>
                         )}
-                        {user.employee_id && (
+                        {user.public_id && (
                           <button
                             type="button"
                             className="emp-icon-btn qr"
