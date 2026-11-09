@@ -18,6 +18,7 @@ const toInitials = (name) => {
 
 const svgDataUri = (svg) => `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 
+export { BRAND_LOGO_MARK_URL } from './brandMarkDataUri';
 export const BRAND_LOGO_URL = '/speednet_logo.webp?v=20260912';
 export const BRAND_LOGO_LOCAL_URL = '/speednet_logo.webp?v=20260912';
 export const BRAND_LOGO_FALLBACK_URL = svgDataUri(

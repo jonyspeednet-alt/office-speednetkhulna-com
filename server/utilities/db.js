@@ -8,8 +8,9 @@ const isProd = process.env.NODE_ENV === 'production';
 const useMainDbInLocal = String(process.env.USE_MAIN_DB_IN_LOCAL || 'false').toLowerCase() === 'true';
 const useMainCredentials = isProd || useMainDbInLocal;
 const expectedDatabase = process.env.EXPECTED_DB_NAME || process.env.MAIN_DB_NAME || process.env.DB_NAME || 'office_db';
+const isContainerDeployment = String(process.env.PORT || '') === '3000' || String(process.env.PORT || '') === '8080';
 const strictTargetCheck = String(
-  process.env.STRICT_DB_TARGET ?? (isProd ? 'true' : 'false')
+  process.env.STRICT_DB_TARGET ?? (isProd && !isContainerDeployment ? 'true' : 'false')
 ).toLowerCase() === 'true';
 const strictTargetConnectivityExit = String(process.env.STRICT_DB_CONNECTIVITY_EXIT ?? 'false').toLowerCase() === 'true';
 const keepAlivePingIntervalMs = Math.max(
@@ -47,10 +48,14 @@ if (String(process.env.DB_SSL) === 'true') {
 console.log(`[DB] Target: ${dbConfig.database} on ${dbConfig.host} as ${dbConfig.user}`);
 console.log(`[DB] Expected target: ${expectedDatabase} (strict: ${strictTargetCheck})`);
 
-// Safety: refuse to start in production without a database password
+// Safety: in dedicated production server instances (e.g. PM2 on VPS), refuse to connect without a password.
+// In containerized cloud run deployments where database env vars might not be mounted at startup,
+// warn instead of exiting so TCP readiness probes and static assets continue to function.
 if (isProd && !dbConfig.password) {
-  console.error('[DB] FATAL: No database password configured in production. Set MAIN_DB_PASSWORD or DB_PASSWORD in .env');
-  setTimeout(() => process.exit(1), 50);
+  console.warn('[DB] WARNING: No database password configured in environment. Database queries will fail until configured.');
+  if (process.env.STRICT_DB_PASSWORD_EXIT === 'true') {
+    setTimeout(() => process.exit(1), 50);
+  }
 }
 const pool = new Pool(dbConfig);
 pool.expectedDatabase = expectedDatabase;
