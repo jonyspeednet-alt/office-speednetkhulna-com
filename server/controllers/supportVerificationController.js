@@ -8,7 +8,91 @@ const { hasVerificationAnswers } = require('../utilities/supportVerificationRule
 const MAX_LIMIT = 100;
 const DEFAULT_LIMIT = 50;
 const STALE_ATTEMPT_MINUTES = 30;
-const VERIFICATION_TYPES = new Set(['shifting', 'new_connection', 'qc', 'support']);
+const CATEGORY_ALIAS_MAP = {
+  shifting_connection: 'shifting',
+  '915': 'shifting',
+  new_connection: 'new_connection',
+  '904': 'new_connection',
+  qc_support: 'qc',
+  '912': 'qc',
+  on_call: 'on_call_support',
+  '918': 'on_call_support',
+  slow_connection: 'slow_connection',
+  '917': 'slow_connection',
+  no_connection: 'no_connection',
+  '905': 'no_connection',
+  onu_loss: 'onu_loss',
+  '906': 'onu_loss',
+  others: 'others',
+  '909': 'others',
+  router_configure: 'router_configure',
+  '914': 'router_configure',
+  frequently_disconnect: 'frequently_disconnect',
+  '908': 'frequently_disconnect',
+  tv_issue: 'tv_issue',
+  '916': 'tv_issue',
+  pon_blink_db_high: 'pon_blink_db_high',
+  '907': 'pon_blink_db_high',
+  dhcp_connection: 'dhcp_connection',
+  '902': 'dhcp_connection',
+  password_change: 'password_change',
+  '913': 'password_change',
+  pc_connect: 'pc_connect',
+  '910': 'pc_connect',
+  line_open: 'line_open',
+  '903': 'line_open',
+  re_connect: 're_connect',
+  '911': 're_connect',
+  camera_problem: 'camera_problem',
+  '901': 'camera_problem',
+};
+
+const VERIFICATION_TYPES = new Set([
+  'shifting',
+  'new_connection',
+  'qc',
+  'support',
+  'on_call_support',
+  'slow_connection',
+  'no_connection',
+  'onu_loss',
+  'others',
+  'router_configure',
+  'frequently_disconnect',
+  'tv_issue',
+  'pon_blink_db_high',
+  'dhcp_connection',
+  'password_change',
+  'pc_connect',
+  'line_open',
+  're_connect',
+  'camera_problem',
+  'shifting_connection',
+  'qc_support',
+  'on_call',
+]);
+
+const VERIFICATION_CATEGORY_OPTIONS = [
+  { value: 'shifting', label: 'Shifting' },
+  { value: 'new_connection', label: 'New Connection' },
+  { value: 'qc', label: 'QC' },
+  { value: 'on_call_support', label: 'On-Call Support' },
+  { value: 'slow_connection', label: 'Slow Connection' },
+  { value: 'no_connection', label: 'No Connection' },
+  { value: 'onu_loss', label: 'ONU LOSS' },
+  { value: 'others', label: 'Others' },
+  { value: 'router_configure', label: 'Router Configure' },
+  { value: 'frequently_disconnect', label: 'Frequently Disconnect' },
+  { value: 'tv_issue', label: 'TV issue' },
+  { value: 'pon_blink_db_high', label: 'PON Blink / DB High Issue' },
+  { value: 'dhcp_connection', label: 'DHCP Connection' },
+  { value: 'password_change', label: 'Password Change' },
+  { value: 'pc_connect', label: 'PC Connect' },
+  { value: 'line_open', label: 'Line open' },
+  { value: 're_connect', label: 'Re-Connect' },
+  { value: 'camera_problem', label: 'Camera Problem' },
+  { value: 'support', label: 'Support' },
+];
 const QUEUE_STATES = new Set(['pending', 'in_progress']);
 const ANALYTICS_VIEWS = new Set(['daily', 'monthly', 'breakdown']);
 const OUTCOME_FILTERS = new Set([
@@ -73,7 +157,10 @@ const parseFilters = (req, mode) => {
   const page = Number.isInteger(rawPage) && rawPage > 0 ? Math.min(rawPage, 10000) : 1;
   const rawLimit = Number.parseInt(req.query.limit, 10);
   const limit = Number.isInteger(rawLimit) ? Math.max(10, Math.min(rawLimit, MAX_LIMIT)) : DEFAULT_LIMIT;
-  const category = String(req.query.category || '').trim().toLowerCase();
+  let category = String(req.query.category || req.query.category_id || '').trim().toLowerCase();
+  if (CATEGORY_ALIAS_MAP[category]) {
+    category = CATEGORY_ALIAS_MAP[category];
+  }
   const query = String(req.query.q || '').trim();
   const from = String(req.query.from || '').trim();
   const to = String(req.query.to || '').trim();
@@ -325,6 +412,9 @@ const buildBaseCte = (req, params) => {
         WHEN t.category_id = 915 OR LOWER(COALESCE(cat.name, '')) LIKE '%shift%' THEN 'shifting'
         WHEN t.category_id = 904 OR LOWER(COALESCE(cat.name, '')) LIKE '%new_connection%' THEN 'new_connection'
         WHEN t.category_id = 912 OR COALESCE(t.is_qc_support, FALSE) OR LOWER(COALESCE(cat.name, '')) LIKE '%qc%' THEN 'qc'
+        WHEN t.category_id = 918 OR (COALESCE(t.is_on_call, FALSE) OR t.resolution_type = 'on_call') OR LOWER(COALESCE(cat.name, '')) LIKE '%on_call%' THEN 'on_call_support'
+        WHEN cat.name IS NOT NULL AND BTRIM(cat.name) <> '' THEN LOWER(BTRIM(cat.name))
+        WHEN t.category_id IS NOT NULL THEN 'cat_' || t.category_id::text
         ELSE 'support'
       END AS verification_type,
       v.id AS verification_id,
@@ -575,7 +665,23 @@ const buildReportQuery = (req, mode, filters) => {
           WHEN 'shifting' THEN 'Shifting'
           WHEN 'new_connection' THEN 'New Connection'
           WHEN 'qc' THEN 'QC'
-          ELSE 'Support'
+          WHEN 'on_call_support' THEN 'On-Call Support'
+          WHEN 'slow_connection' THEN 'Slow Connection'
+          WHEN 'no_connection' THEN 'No Connection'
+          WHEN 'onu_loss' THEN 'ONU LOSS'
+          WHEN 'others' THEN 'Others'
+          WHEN 'router_configure' THEN 'Router Configure'
+          WHEN 'frequently_disconnect' THEN 'Frequently Disconnect'
+          WHEN 'tv_issue' THEN 'TV issue'
+          WHEN 'pon_blink_db_high' THEN 'PON Blink / DB High Issue'
+          WHEN 'dhcp_connection' THEN 'DHCP Connection'
+          WHEN 'password_change' THEN 'Password Change'
+          WHEN 'pc_connect' THEN 'PC Connect'
+          WHEN 'line_open' THEN 'Line open'
+          WHEN 're_connect' THEN 'Re-Connect'
+          WHEN 'camera_problem' THEN 'Camera Problem'
+          WHEN 'support' THEN 'Support'
+          ELSE COALESCE(NULLIF(BTRIM(MAX(category_name)), ''), 'Support')
         END AS category_name,
         COUNT(*)::int AS eligible,
         COUNT(*) FILTER (WHERE verification_state = 'completed')::int AS completed,
@@ -645,6 +751,7 @@ const listVerificationCallQueue = async (req, res) => {
       can_call: canCall,
       summary,
       office_options: row.office_options || [],
+      category_options: VERIFICATION_CATEGORY_OPTIONS,
       rows: canCall ? rows : rows.map(({ phone, ...ticket }) => ticket),
       total: Number(row.total || 0),
       page: parsed.filters.page,
@@ -674,6 +781,7 @@ const listVerificationCallReport = async (req, res) => {
     return success(res, {
       can_call: hasCallPermission(req.user),
       summary,
+      category_options: VERIFICATION_CATEGORY_OPTIONS,
       rows: (row.rows || []).map(({ phone, ...ticket }) => ticket),
       total: Number(row.total || 0),
       page: parsed.filters.page,
