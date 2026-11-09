@@ -33,7 +33,7 @@ const SupportVerificationManual = ({ open, onClose }) => {
               <li><strong className="font-semibold">Completion rate</strong>: সম্পন্ন টিকিটের শতাংশ।</li>
             </ul>
             <p>
-              ক্যাটাগরি অনুযায়ী অগ্রগতি (Shifting, New Connection, QC, Support) প্রগ্রেস প্যানেলে
+              ক্যাটাগরি অনুযায়ী অগ্রগতি (Shifting, New Connection, QC, Slow Connection, No Connection, ONU LOSS, Router Configure ইত্যাদি সকল সমস্যা ক্যাটাগরি) প্রগ্রেস প্যানেলে
               <strong className="font-semibold">সম্পন্ন / যোগ্য</strong> আকারে দেখানো হয়।
             </p>
           </section>
@@ -66,7 +66,7 @@ const SupportVerificationManual = ({ open, onClose }) => {
             <h3>৪. কিউ (Queue) ট্যাবের ফিল্টার</h3>
             <p>কিউ ট্যাবে (Tickets awaiting / Call follow-up) নিচের ফিল্টারগুলো পাওয়া যায়:</p>
             <ul>
-              <li><strong className="font-semibold">Category (ক্যাটাগরি চিপ)</strong>: &quot;All categories&quot; অথবা Shifting / New Connection / QC / Support। প্রতিটি চিপে যোগ্য টিকিটের সংখ্যা দেখায়। ক্লিক করলে সেই ক্যাটাগরির টিকিট ফিল্টার হয়।</li>
+              <li><strong className="font-semibold">Problem Category (ক্যাটাগরি চিপ ও ড্রপডাউন)</strong>: &quot;All categories&quot; অথবা সাপোর্ট টিকিটের মতো সকল সমস্যা ক্যাটাগরি (Shifting, New Connection, QC Support, Slow Connection, No Connection, ONU LOSS, Router Configure, Frequently Disconnect, TV issue, DHCP Connection, Password Change, On-Call Support ইত্যাদি)। প্রতিটি চিপে যোগ্য টিকিটের লাইভ সংখ্যা দেখায়। ক্লিক করলে বা ফিল্টার ড্রপডাউন থেকে নির্বাচন করলে সেই ক্যাটাগরির টিকিট ফিল্টার হয়।</li>
               <li><strong className="font-semibold">Office / Branch (অফিস/শাখা)</strong>: ড্রপডাউন থেকে নির্দিষ্ট অফিস নির্বাচন; &quot;All offices&quot; ডিফল্ট।</li>
               <li><strong className="font-semibold">Search ticket or customer</strong>: টিকিট নম্বর, গ্রাহকের নাম বা ফোন দিয়ে সার্চ (৩০০ms debounce)। ক্লিয়ার (×) বাটন দিয়ে মুছে ফেলা যায়।</li>
               <li><strong className="font-semibold">Solved from / Solved to</strong>: সমাধানের তারিখ রেঞ্জ ফিল্টার (date picker)। from &amp;gt; to হলে সতর্কতা দেখায় এবং কিউ লোড হয় না।</li>

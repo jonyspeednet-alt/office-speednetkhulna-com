@@ -57,6 +57,21 @@ const VERIFICATION_CATEGORIES = [
   { value: 'shifting', label: 'Shifting' },
   { value: 'new_connection', label: 'New Connection' },
   { value: 'qc', label: 'QC' },
+  { value: 'on_call_support', label: 'On-Call Support' },
+  { value: 'slow_connection', label: 'Slow Connection' },
+  { value: 'no_connection', label: 'No Connection' },
+  { value: 'onu_loss', label: 'ONU LOSS' },
+  { value: 'others', label: 'Others' },
+  { value: 'router_configure', label: 'Router Configure' },
+  { value: 'frequently_disconnect', label: 'Frequently Disconnect' },
+  { value: 'tv_issue', label: 'TV issue' },
+  { value: 'pon_blink_db_high', label: 'PON Blink / DB High Issue' },
+  { value: 'dhcp_connection', label: 'DHCP Connection' },
+  { value: 'password_change', label: 'Password Change' },
+  { value: 'pc_connect', label: 'PC Connect' },
+  { value: 'line_open', label: 'Line open' },
+  { value: 're_connect', label: 'Re-Connect' },
+  { value: 'camera_problem', label: 'Camera Problem' },
   { value: 'support', label: 'Support' },
 ];
 
@@ -449,25 +464,49 @@ const isLegacyRecord = (row) => {
   return /legacy/i.test(String(firstValue(row, ['source', 'record_type', 'format']) || ''));
 };
 
-const normalizeCategoryOptions = (byCategory) => {
+const normalizeCategoryOptions = (byCategory, baseCategories = VERIFICATION_CATEGORIES) => {
+  const serverList = Array.isArray(byCategory) ? byCategory : [];
   const counts = new Map(
-    (Array.isArray(byCategory) ? byCategory : [])
+    serverList
       .filter((item) => item?.verification_type)
       .map((item) => [String(item.verification_type), item])
   );
-  return VERIFICATION_CATEGORIES.map(({ value, label }) => {
+  const result = [];
+  const seen = new Set();
+
+  baseCategories.forEach(({ value, label }) => {
+    seen.add(value);
     const stats = counts.get(value) || {};
     const eligible = Number(stats.eligible) || 0;
-    return {
+    result.push({
       value,
-      label,
+      label: stats.category_name || label,
       count: eligible,
       eligible,
       completed: Number(stats.completed) || 0,
       pending: Number(stats.pending) || 0,
       in_progress: Number(stats.in_progress) || 0,
-    };
+    });
   });
+
+  serverList.forEach((item) => {
+    const key = String(item?.verification_type || '');
+    if (key && !seen.has(key)) {
+      seen.add(key);
+      const eligible = Number(item.eligible) || 0;
+      result.push({
+        value: key,
+        label: item.category_name || key,
+        count: eligible,
+        eligible,
+        completed: Number(item.completed) || 0,
+        pending: Number(item.pending) || 0,
+        in_progress: Number(item.in_progress) || 0,
+      });
+    }
+  });
+
+  return result;
 };
 
 const sortOldestFirst = (rows) => [...rows].sort((left, right) => {
@@ -960,8 +999,8 @@ const SupportVerification = () => {
   const queueRows = useMemo(() => sortOldestFirst(queueRowsFromServer), [queueRowsFromServer]);
 
   const queueCategories = useMemo(
-    () => normalizeCategoryOptions(queueData.summary?.by_category),
-    [queueData.summary]
+    () => normalizeCategoryOptions(queueData.summary?.by_category, queueData.category_options || VERIFICATION_CATEGORIES),
+    [queueData.summary, queueData.category_options]
   );
   const queueOffices = useMemo(
     () => [...new Set((Array.isArray(queueData.office_options) ? queueData.office_options : [])
@@ -969,12 +1008,18 @@ const SupportVerification = () => {
       .filter(Boolean))],
     [queueData.office_options]
   );
-  const reportCategories = VERIFICATION_CATEGORIES;
+  const reportCategories = useMemo(
+    () => (Array.isArray(reportData.category_options) && reportData.category_options.length > 0
+      ? reportData.category_options
+      : VERIFICATION_CATEGORIES),
+    [reportData.category_options]
+  );
   const reportOutcomeOptions = REPORT_OUTCOME_OPTIONS;
 
   const activeSummary = queueData.summary || reportData.summary;
   const categoryProgress = normalizeCategoryOptions(
-    activeSummary?.by_category
+    activeSummary?.by_category,
+    queueData.category_options || reportData.category_options || VERIFICATION_CATEGORIES
   );
   const completionRate = formatPercent(activeSummary?.completion_rate);
   const eligibleCount = activeSummary?.eligible;
@@ -1422,7 +1467,7 @@ const SupportVerification = () => {
             </div>
 
             <div className="sv-category-filter">
-              <span className="sv-filter-label">Category</span>
+              <span className="sv-filter-label">Problem Category</span>
               <div className="sv-category-chips" role="group" aria-label="Filter queue by category">
                 <button
                   type="button"
@@ -1431,8 +1476,11 @@ const SupportVerification = () => {
                   onClick={() => { setQueueCategory(''); setQueuePage(1); }}
                 >
                   All categories
+                  {activeSummary?.eligible !== undefined && <span>{formatCount(activeSummary.eligible)}</span>}
                 </button>
-                {queueCategories.map((category) => (
+                {queueCategories
+                  .filter((category) => category.count > 0 || category.value === queueCategory)
+                  .map((category) => (
                   <button
                     type="button"
                     key={category.value}
@@ -1448,6 +1496,22 @@ const SupportVerification = () => {
             </div>
 
             <div className="sv-filter-grid sv-queue-filters">
+              <label className="sv-field" htmlFor="sv-queue-category">
+                <span className="sv-filter-label">Problem Category</span>
+                <select
+                  id="sv-queue-category"
+                  className="sv-control"
+                  value={queueCategory}
+                  onChange={(event) => { setQueueCategory(event.target.value); setQueuePage(1); }}
+                >
+                  <option value="">All categories</option>
+                  {queueCategories.map((category) => (
+                    <option key={category.value} value={category.value}>
+                      {category.label} {category.count !== undefined ? `(${category.count})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <label className="sv-field" htmlFor="sv-queue-office">
                 <span className="sv-filter-label">Office / Branch</span>
                 <select
