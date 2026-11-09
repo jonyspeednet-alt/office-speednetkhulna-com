@@ -66,6 +66,7 @@ reports/
 exports/reports/
 outputs/
 *.json
+!/package.json
 !client-partner/package.json
 !technician-app/package.json
 !technician-app/package-lock.json

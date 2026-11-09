@@ -1,0 +1,11 @@
+{
+  "name": "office-speednetkhulna-com",
+  "private": true,
+  "workspaces": [
+    "server"
+  ],
+  "scripts": {
+    "start": "npm --workspace office-management-server start",
+    "dev": "npm --workspace office-management-server run dev"
+  }
+}
