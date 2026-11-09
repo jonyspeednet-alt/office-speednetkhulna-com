@@ -345,13 +345,15 @@ process.on('unhandledRejection', (reason) => {
 });
 
 // ── Start Server ───────────────────────────────────────────
-// Bind loopback by default — nginx proxies via 127.0.0.1 on the same host.
-// Direct-to-5002/5003 bypasses all nginx layers, so never expose 0.0.0.0
-// unless behind a firewall. Non-loopback needs explicit opt-in.
-const BIND_HOST = process.env.BIND_HOST || (process.env.NODE_ENV === 'production' ? '127.0.0.1' : '0.0.0.0');
+// Bind loopback by default on VPS behind nginx (ports 5002/5003).
+// In containerized deployments (Cloud Run on port 3000/8080), bind 0.0.0.0 so external TCP probes and routing succeed.
+const defaultBindHost = (process.env.NODE_ENV === 'production' && String(PORT) !== '3000' && String(PORT) !== '8080')
+    ? '127.0.0.1'
+    : '0.0.0.0';
+const BIND_HOST = process.env.BIND_HOST || defaultBindHost;
 const server = app.listen(PORT, BIND_HOST, () => {
-    console.log(`\n✅ Express API Server running on http://localhost:${PORT}`);
-    console.log(`📊 Health Check: http://localhost:${PORT}/api/health`);
+    console.log(`\n✅ Express API Server running on http://${BIND_HOST}:${PORT}`);
+    console.log(`📊 Health Check: http://${BIND_HOST}:${PORT}/api/health`);
     console.log(`⚛️  React Frontend: http://localhost:5173\n`);
 });
 
