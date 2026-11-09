@@ -14,8 +14,10 @@ function applyMiddleware(app) {
     app.use(compression());
 
     // Security headers via helmet (CSP, HSTS, X-Frame-Options, etc.)
+    const isProd = typeof process === 'undefined' || process.env?.NODE_ENV === 'production';
     app.use(helmet({
-        contentSecurityPolicy: {
+        frameguard: isProd ? { action: 'sameorigin' } : false,
+        contentSecurityPolicy: isProd ? {
             directives: {
                 defaultSrc: ["'self'"],
                 scriptSrc: ["'self'"],
@@ -28,8 +30,10 @@ function applyMiddleware(app) {
                 baseUri: ["'self'"],
                 formAction: ["'self'"],
             },
-        },
+        } : false,
         crossOriginEmbedderPolicy: false,
+        crossOriginOpenerPolicy: isProd ? { policy: 'same-origin' } : false,
+        crossOriginResourcePolicy: isProd ? { policy: 'same-origin' } : false,
     }));
 
     // CORS

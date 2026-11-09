@@ -6,7 +6,7 @@ const ORIGINAL_PORT = process.env.PORT;
 // Initialize environment
 const { appEnv } = loadEnv();
 
-const PORT = ORIGINAL_PORT || process.env.PORT || 5000;
+const PORT = Number(ORIGINAL_PORT || process.env.PORT || (process.env.NODE_ENV === 'production' ? 5000 : 3000));
 const authSecretConfigured = Boolean(process.env.JWT_SECRET || process.env.SESSION_SECRET);
 const requestLogEnabled =
     String(process.env.REQUEST_LOG_ENABLED || '').toLowerCase() === 'true' ||

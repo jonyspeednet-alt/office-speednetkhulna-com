@@ -14,8 +14,24 @@ const {
 const isNativeClient = (req) => !!req.headers?.["x-app-version"] &&
   !req.headers?.origin &&
   !Object.keys(req.headers || {}).some((key) => key.toLowerCase().startsWith('sec-fetch-'));
-const canReturnRefreshToken = (req) => isNativeClient(req) &&
+const isPreviewIframe = (req) =>
+  typeof process !== "undefined" &&
+  process.env?.NODE_ENV === "development" &&
+  req.headers?.["x-preview-iframe"] === "1";
+const canReturnRefreshToken = (req) => (isNativeClient(req) || isPreviewIframe(req)) &&
   /^Bearer \S+$/.test(req.headers?.authorization || '');
+const buildCookieOptions = (req, maxAge) => {
+  const isProd = String(process.env.COOKIE_SECURE ?? (process.env.NODE_ENV === "production")).toLowerCase() === "true";
+  const inPreview = isPreviewIframe(req);
+  return {
+    httpOnly: true,
+    secure: isProd || inPreview,
+    sameSite: inPreview ? "none" : "strict",
+    ...(inPreview ? { partitioned: true } : {}),
+    path: "/",
+    ...(maxAge !== undefined ? { maxAge } : {}),
+  };
+};
 
 /**
  * Login User
@@ -148,14 +164,7 @@ const login = async (req, res) => {
     // 4. Set Cookie — httpOnly + Secure + SameSite=Strict (mitigates XSS token theft + CSRF)
     // Token is NOT exposed to JS; client must use cookie-only auth (withCredentials:true).
     // Bearer header is still accepted for transition (see middleware/auth.js) but deprecated.
-    const isProd = String(process.env.COOKIE_SECURE ?? (process.env.NODE_ENV === "production")).toLowerCase() === "true";
-    res.cookie("token", token, {
-      httpOnly: true,
-      secure: isProd,
-      sameSite: "strict",
-      path: "/",
-      maxAge: COOKIE_MAX_AGE,
-    });
+    res.cookie("token", token, buildCookieOptions(req, COOKIE_MAX_AGE));
     // Also clear any legacy token from non-httpOnly exposure (defense-in-depth)
     // ExpiresAt helps client show session warning without reading token
     const expiresAt = Date.now() + COOKIE_MAX_AGE;
@@ -194,7 +203,7 @@ const login = async (req, res) => {
       // H3: raw JWT in body ONLY for native clients (technician-app sends
       // X-App-Version on every request, browsers never do). Web stays
       // cookie-only so XSS/log theft can't harvest a 7-day Bearer token.
-      ...(isNativeClient(req) ? { token } : {}),
+      ...((isNativeClient(req) || isPreviewIframe(req)) ? { token } : {}),
     });
   } catch (error) {
     res.locals.auditAction = "LOGIN_FAILED_SERVER_ERROR";
@@ -346,14 +355,7 @@ const refreshToken = async (req, res) => {
       { expiresIn: Math.min(7 * 24 * 60 * 60, remainingSeconds) },
     );
 
-    const isProd = String(process.env.COOKIE_SECURE ?? (process.env.NODE_ENV === "production")).toLowerCase() === "true";
-    res.cookie("token", token, {
-      httpOnly: true,
-      secure: isProd,
-      sameSite: "strict",
-      path: "/",
-      maxAge: Math.min(7 * 24 * 60 * 60, remainingSeconds) * 1000,
-    });
+    res.cookie("token", token, buildCookieOptions(req, Math.min(7 * 24 * 60 * 60, remainingSeconds) * 1000));
 
     res.locals.auditAction = "TOKEN_REFRESHED";
     res.locals.auditUserId = userId;
@@ -428,13 +430,7 @@ const logout = async (req, res) => {
   }
 
   // 2. Clear the authentication cookie
-  const isProd = String(process.env.COOKIE_SECURE ?? (process.env.NODE_ENV === "production")).toLowerCase() === "true";
-  res.clearCookie("token", {
-    httpOnly: true,
-    secure: isProd,
-    sameSite: "strict",
-    path: "/",
-  });
+  res.clearCookie("token", buildCookieOptions(req));
 
   res.locals.auditAction = "LOGOUT";
   if (req.user?.id) {

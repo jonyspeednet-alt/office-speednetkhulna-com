@@ -1,0 +1,8 @@
+{
+  "name": "Speed Net Khulna - Office Management System",
+  "description": "Speed Net Khulna office management system - employee, leave, partner and reseller management portal.",
+  "permissions": [],
+  "capabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

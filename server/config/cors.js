@@ -106,6 +106,7 @@ const isAllowedOrigin = (origin) => {
     if (origin === "null") return false; // sandboxed iframe — never trust with credentials
     const normalized = normalizeOrigin(origin);
     if (exactAllowedOrigins.has(origin) || exactAllowedOrigins.has(normalized)) return true;
+    if (process.env.NODE_ENV !== 'production' && (normalized.endsWith('.run.app') || normalized.includes('localhost') || normalized.includes('127.0.0.1'))) return true;
     return false;
 };
 
