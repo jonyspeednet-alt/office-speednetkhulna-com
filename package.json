@@ -1,11 +1,11 @@
 {
   "name": "office-speednetkhulna-com",
   "private": true,
-  "workspaces": [
-    "server"
-  ],
+  "dependencies": {
+    "office-management-server": "file:./server"
+  },
   "scripts": {
-    "start": "npm --workspace office-management-server start",
-    "dev": "npm --workspace office-management-server run dev"
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js"
   }
 }
