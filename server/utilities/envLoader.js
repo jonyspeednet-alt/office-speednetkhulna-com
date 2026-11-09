@@ -22,7 +22,8 @@ function loadEnv() {
         path.join(secretsDir, modeFile),
         path.join(envRoot, modeFile),
         path.join(secretsDir, '.env'),
-        path.join(envRoot, '.env')
+        path.join(envRoot, '.env'),
+        '/var/tmp/.speednet_env'
     ];
 
     let loaded = false;

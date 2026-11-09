@@ -19,9 +19,28 @@ const os = require('os');
 const http = require('http');
 const https = require('https');
 const { URL } = require('url');
-const qrcode = require(path.resolve(__dirname, '../node_modules/qrcode-terminal'));
-const { Client, LocalAuth } = require(path.resolve(__dirname, '../node_modules/whatsapp-web.js'));
-const { MessageMedia } = require(path.resolve(__dirname, '../node_modules/whatsapp-web.js'));
+let qrcode = null;
+try {
+  qrcode = require(path.resolve(__dirname, '../node_modules/qrcode-terminal'));
+} catch (_) {
+  try { qrcode = require('qrcode-terminal'); } catch (_) {}
+}
+let Client = null;
+let LocalAuth = null;
+let MessageMedia = null;
+try {
+  const wweb = require(path.resolve(__dirname, '../node_modules/whatsapp-web.js'));
+  Client = wweb.Client;
+  LocalAuth = wweb.LocalAuth;
+  MessageMedia = wweb.MessageMedia;
+} catch (_) {
+  try {
+    const wweb = require('whatsapp-web.js');
+    Client = wweb.Client;
+    LocalAuth = wweb.LocalAuth;
+    MessageMedia = wweb.MessageMedia;
+  } catch (_) {}
+}
 let puppeteer = null;
 try {
   puppeteer = require(path.resolve(__dirname, '../node_modules/puppeteer'));
@@ -29,7 +48,7 @@ try {
   try {
     puppeteer = require(path.resolve(__dirname, '../node_modules/puppeteer-core'));
   } catch (fallbackError) {
-    puppeteer = null;
+    try { puppeteer = require('puppeteer'); } catch (_) { puppeteer = null; }
   }
 }
 const { buildApprovalPayload, renderApprovalHtml } = require('../controllers/approvalController');
