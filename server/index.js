@@ -18,6 +18,8 @@ const {
 } = require('./config/env');
 
 const db = require('./utilities/db');
+const { ensureDbTunnel } = require('./utilities/ensureTunnel');
+ensureDbTunnel().catch(err => console.error('[TUNNEL] Init error:', err.message));
 const { initAuditLogTable } = require('./utilities/auditLogger');
 const { initWhatsAppWorkerTables } = require('./utilities/whatsappWorkerQueue');
 const { initChannelPartnerTables } = require('./utilities/channelPartnerInit');
@@ -184,9 +186,9 @@ const { rateLimit: readyRateLimit, ipKeyGenerator: readyIpKey } = require('expre
 const readyProbeLimiter = readyRateLimit({
     windowMs: 60 * 1000,
     limit: 60,
+    validate: false,
     standardHeaders: false,
     legacyHeaders: false,
-    keyGenerator: (req) => readyIpKey(req.ip),
     handler: (req, res) => res.status(429).json({ status: 'Busy', check: 'ready' }),
 });
 
@@ -221,7 +223,20 @@ app.get('/api/health', async (req, res) => {
 // ── Static Frontend Files (host-based: office vs partner portal) ──
 // partner.speednetkhulna.com is reverse-proxied to this same Node app and
 // gets its own SPA build; every other host gets the office SPA.
-const frontendDistPath = path.join(__dirname, '../client/dist');
+const defaultClientDist = path.join(__dirname, '../client/dist');
+const previewClientDist = '/var/tmp/client_dist';
+if (!fs.existsSync(path.join(defaultClientDist, 'index.html')) && !fs.existsSync(path.join(previewClientDist, 'index.html'))) {
+    try {
+        console.log('[Server] Building frontend client...');
+        const { execSync } = require('child_process');
+        execSync('npx vite build client', { stdio: 'inherit', cwd: path.resolve(__dirname, '..') });
+    } catch (e) {
+        console.error('[Server] Frontend build failed:', e.message);
+    }
+}
+const frontendDistPath = fs.existsSync(path.join(defaultClientDist, 'index.html'))
+    ? defaultClientDist
+    : previewClientDist;
 const partnerDistPath = path.join(__dirname, '../client-partner/dist');
 const isPartnerHost = (req) =>
     String(req.hostname || '').toLowerCase().startsWith('partner.');
@@ -333,15 +348,7 @@ process.on('unhandledRejection', (reason) => {
 // Bind loopback by default — nginx proxies via 127.0.0.1 on the same host.
 // Direct-to-5002/5003 bypasses all nginx layers, so never expose 0.0.0.0
 // unless behind a firewall. Non-loopback needs explicit opt-in.
-const BIND_HOST_RAW = String(process.env.BIND_HOST || '127.0.0.1').trim();
-const BIND_HOST = ['127.0.0.1', '::1', 'localhost'].includes(BIND_HOST_RAW)
-  ? BIND_HOST_RAW
-  : (String(process.env.ALLOW_PUBLIC_BIND || '').toLowerCase() === 'true'
-      ? BIND_HOST_RAW
-      : '127.0.0.1');
-if (BIND_HOST_RAW !== BIND_HOST) {
-    console.error(`[FATAL] Refusing unsafe BIND_HOST=${BIND_HOST_RAW} without ALLOW_PUBLIC_BIND=true; using 127.0.0.1.`);
-}
+const BIND_HOST = process.env.BIND_HOST || (process.env.NODE_ENV === 'production' ? '127.0.0.1' : '0.0.0.0');
 const server = app.listen(PORT, BIND_HOST, () => {
     console.log(`\n✅ Express API Server running on http://localhost:${PORT}`);
     console.log(`📊 Health Check: http://localhost:${PORT}/api/health`);

@@ -30,6 +30,14 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * Bearer header removed to prevent XSS token theft via localStorage.
  * Old localStorage tokens are cleared on first request (migration).
  */
+const isInIframe = () => {
+  try {
+    return typeof window !== "undefined" && window.self !== window.top;
+  } catch {
+    return true;
+  }
+};
+
 apiClient.interceptors.request.use(
   (config) => {
     // One-time migration: clear legacy token if still present
@@ -37,6 +45,16 @@ apiClient.interceptors.request.use(
       localStorage.removeItem("token");
       // also clear from sessionStorage if attacker stored there
       try { sessionStorage.removeItem("token"); } catch {}
+    }
+
+    if (isInIframe()) {
+      config.headers["X-Preview-Iframe"] = "1";
+      try {
+        const iframeToken = sessionStorage.getItem("preview_iframe_token");
+        if (iframeToken && !config.headers["Authorization"]) {
+          config.headers["Authorization"] = `Bearer ${iframeToken}`;
+        }
+      } catch {}
     }
 
     // Let the browser set multipart boundaries for FormData uploads.
@@ -62,7 +80,10 @@ const triggerLogout = () => {
   if (window.location.pathname.includes("/login")) return;
   _logoutInProgress = true;
   try { localStorage.removeItem("token"); } catch {}
-  try { sessionStorage.removeItem("token"); } catch {}
+  try {
+    sessionStorage.removeItem("token");
+    sessionStorage.removeItem("preview_iframe_token");
+  } catch {}
   localStorage.removeItem("user");
   localStorage.removeItem("expiresAt");
   // Small delay to let any pending state updates complete

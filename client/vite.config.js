@@ -43,10 +43,11 @@ export default defineConfig(({ mode }) => {
     // SPA fallback configuration
     appType: 'spa',
     build: {
-      outDir: 'dist',
+      outDir: releaseSha ? 'dist' : '/var/tmp/client_dist',
+      emptyOutDir: true,
       // FIX: sourcemap disabled in production to prevent source code exposure
       sourcemap: false,
-      minify: 'terser',
+      minify: releaseSha ? 'terser' : 'esbuild',
       rollupOptions: {
         output: {
           manualChunks: {

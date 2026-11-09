@@ -32,6 +32,8 @@ Thumbs.db
 dist/
 build/
 client/dist/
+client-partner/dist/
+bun.lock
 
 # Database backups
 *.sql
@@ -67,7 +69,15 @@ exports/reports/
 outputs/
 *.json
 !/package.json
+!/metadata.json
+!client/package.json
+!client/package-lock.json
 !client-partner/package.json
+!client-partner/package-lock.json
+!server/package.json
+!server/package-lock.json
+!whatsapp-worker/package.json
+!whatsapp-worker/package-lock.json
 !technician-app/package.json
 !technician-app/package-lock.json
 # Expo/EAS build configuration: required for 'expo start', 'eas build' and any
