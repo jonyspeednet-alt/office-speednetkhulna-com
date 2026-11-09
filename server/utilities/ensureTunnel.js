@@ -15,7 +15,6 @@ function checkPort(port, host = '127.0.0.1', timeout = 1000) {
 }
 
 async function ensureDbTunnel() {
-  if (process.env.NODE_ENV === 'production') return;
   const deployEnv = path.resolve(__dirname, '../../ops/deploy.env');
   const rootEnv = path.resolve(__dirname, '../../.env');
   const extDeployEnv = '/var/tmp/.speednet_deploy.env';
