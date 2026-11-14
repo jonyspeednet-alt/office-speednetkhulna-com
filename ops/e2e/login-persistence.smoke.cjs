@@ -19,7 +19,7 @@ async function login(page, { keepSignedIn, rememberId }) {
   await page.locator('#rememberMe').setChecked(rememberId);
   await page.locator('#keepSignedIn').setChecked(keepSignedIn);
   await page.getByRole('button', { name: /log in|লগইন/i }).click();
-  await page.waitForURL(url => !url.pathname.endsWith('/login'), { timeout: 30000 });
+  await page.waitForURL(url => !url.pathname.endsWith('/login'), { timeout: 30000, waitUntil: 'domcontentloaded' });
 }
 
 (async () => {
