@@ -62,8 +62,10 @@ const SessionWarning = () => {
   };
 
   const handleLogout = async () => {
-    await logoutUser();
+    const logoutRequest = logoutUser();
     queryClient.clear();
+    setShowWarning(false);
+    await logoutRequest;
     window.location.href = '/login';
   };
 
