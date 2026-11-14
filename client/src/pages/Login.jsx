@@ -48,6 +48,7 @@ const Login = () => {
     const [showPassword, setShowPassword] = useState(false);
     const [capsLockOn, setCapsLockOn] = useState(false);
     const [rememberMe, setRememberMe] = useState(false);
+    const [keepSignedIn, setKeepSignedIn] = useState(false);
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(false);
     const [locale, setCurrentLocale] = useState(() => getLocale());
@@ -101,7 +102,7 @@ const Login = () => {
         setLoading(true);
 
         try {
-            const data = await loginUser(phone.trim(), password);
+            const data = await loginUser(phone.trim(), password, { keepSignedIn });
             const user = data.user;
 
             queryClient.clear();
@@ -291,15 +292,28 @@ const Login = () => {
                         </div>
 
                         <div className="sl-options">
-                            <label className="sl-remember" htmlFor="rememberMe">
-                                <input
-                                    type="checkbox"
-                                    id="rememberMe"
-                                    checked={rememberMe}
-                                    onChange={(e) => setRememberMe(e.target.checked)}
-                                />
-                                <span>{t("login.rememberMe")}</span>
-                            </label>
+                            <div className="sl-login-preferences">
+                                <label className="sl-remember" htmlFor="rememberMe">
+                                    <input
+                                        type="checkbox"
+                                        id="rememberMe"
+                                        checked={rememberMe}
+                                        onChange={(e) => setRememberMe(e.target.checked)}
+                                    />
+                                    <span>{locale === "bn" ? "লগইন আইডি মনে রাখুন" : "Remember my login ID"}</span>
+                                </label>
+                                <label className="sl-remember" htmlFor="keepSignedIn">
+                                    <input
+                                        type="checkbox"
+                                        id="keepSignedIn"
+                                        checked={keepSignedIn}
+                                        onChange={(e) => setKeepSignedIn(e.target.checked)}
+                                    />
+                                    <span>
+                                        {locale === "bn" ? "এই ব্রাউজারে লগইন চালু রাখুন (সর্বোচ্চ ৭ দিন)" : "Keep me signed in on this browser (up to 7 days)"}
+                                    </span>
+                                </label>
+                            </div>
                             <Link to="/forgot-password" className="sl-link">{t("login.forgotPassword")}</Link>
                         </div>
 

@@ -1,38 +1,115 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Navigate, useLocation, Outlet } from "react-router-dom";
+import apiClient from "../config/axiosConfig";
 
 /**
- * Private Route Wrapper — cookie-only auth (httpOnly)
- * No token in localStorage; check user + expiresAt.
- * Real auth is validated server-side on every /api call (401 -> redirect).
+ * Private Route Wrapper — verify the HttpOnly cookie with the server before
+ * rendering protected content. localStorage user data is only a UI cache,
+ * never proof of an active session.
  */
 const PrivateRoute = () => {
   const location = useLocation();
+  const [status, setStatus] = useState("checking");
+  const [attempt, setAttempt] = useState(0);
 
-  // Migration: clear legacy token if present (XSS mitigation)
-  try {
-    if (localStorage.getItem("token")) localStorage.removeItem("token");
-    if (sessionStorage.getItem("token")) sessionStorage.removeItem("token");
-  } catch {}
+  useEffect(() => {
+    const handleCrossTabLogout = (event) => {
+      if (event.key === "logoutPending" && event.newValue) {
+        setStatus("logging-out");
+      } else if (event.key === "logoutPending" && event.newValue === null) {
+        setStatus("unauthenticated");
+      } else if (event.key === "user" && event.newValue === null) {
+        localStorage.removeItem("expiresAt");
+        setStatus("unauthenticated");
+      }
+    };
+    window.addEventListener("storage", handleCrossTabLogout);
+    return () => window.removeEventListener("storage", handleCrossTabLogout);
+  }, []);
 
-  const userString = localStorage.getItem("user");
-  const expiresAt = localStorage.getItem("expiresAt");
+  useEffect(() => {
+    const handleLocalLogout = () => setStatus("logging-out");
+    const handleLogoutComplete = () => setStatus("unauthenticated");
+    window.addEventListener("auth-logout", handleLocalLogout);
+    window.addEventListener("auth-logout-complete", handleLogoutComplete);
+    return () => {
+      window.removeEventListener("auth-logout", handleLocalLogout);
+      window.removeEventListener("auth-logout-complete", handleLogoutComplete);
+    };
+  }, []);
 
-  // If no user data, redirect to login (cookie check happens server-side)
-  if (!userString) {
+  useEffect(() => {
+    let active = true;
+
+    // Migration: clear legacy tokens if present (XSS mitigation).
+    try {
+      localStorage.removeItem("token");
+      sessionStorage.removeItem("token");
+    } catch {}
+
+    apiClient
+      .get("/api/auth/me", { _skipAuthRedirect: true })
+      .then(({ data }) => {
+        if (!active) return;
+        if (!data?.user) throw new Error("Session verification returned no user");
+        localStorage.setItem("user", JSON.stringify(data.user));
+        window.dispatchEvent(new Event("auth-change"));
+        setStatus("authenticated");
+      })
+      .catch((error) => {
+        if (!active) return;
+        const code = Number(error?.response?.status || 0);
+        if ([401, 403, 404].includes(code)) {
+          localStorage.removeItem("user");
+          localStorage.removeItem("expiresAt");
+          setStatus("unauthenticated");
+        } else {
+          // A temporary network/API failure must not silently sign the user out.
+          setStatus("unavailable");
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [attempt]);
+
+  if (status === "checking") {
+    return (
+      <div className="d-flex justify-content-center align-items-center vh-100" role="status" aria-live="polite">
+        <div className="spinner-border text-primary">
+          <span className="visually-hidden">Verifying session...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (status === "logging-out") {
+    return (
+      <div className="d-flex justify-content-center align-items-center vh-100" role="status" aria-live="polite">
+        <div className="spinner-border text-primary">
+          <span className="visually-hidden">Signing out...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (status === "unauthenticated") {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
-  // Optional client-side expiry check using stored expiresAt (no token needed)
-  // If expired, clear and redirect — server will also return 401.
-  if (expiresAt) {
-    const exp = Number(expiresAt);
-    if (exp && Date.now() > exp - 30 * 1000) {
-      localStorage.removeItem("user");
-      localStorage.removeItem("expiresAt");
-      try { localStorage.removeItem("token"); } catch {}
-      return <Navigate to="/login" state={{ from: location }} replace />;
-    }
+  if (status === "unavailable") {
+    return (
+      <div className="d-flex flex-column justify-content-center align-items-center vh-100 gap-3">
+        <p className="text-muted mb-0">Could not verify your session. Check your connection and try again.</p>
+        <button type="button" className="btn btn-primary" onClick={() => {
+          setStatus("checking");
+          setAttempt((value) => value + 1);
+        }}>
+          Retry
+        </button>
+      </div>
+    );
   }
 
   return <Outlet />;
