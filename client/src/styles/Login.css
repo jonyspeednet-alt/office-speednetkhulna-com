@@ -1053,11 +1053,24 @@
 .sl-options {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   margin: 2px 0 23px;
   color: #50647e;
   font-size: .84rem;
+}
+.sl-login-preferences {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.sl-login-preferences .sl-remember {
+  line-height: 1.35;
+}
+.sl-login-preferences .sl-remember span {
+  overflow-wrap: anywhere;
 }
 .sl-remember {
   display: inline-flex;
