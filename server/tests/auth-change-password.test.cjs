@@ -73,7 +73,7 @@ test('changePassword hashes and saves the new password only after current passwo
       if (sql.startsWith('SELECT')) return { rows: [{ password: '$2b$10$existing-hash' }] };
       return { rowCount: 1, rows: [] };
     },
-    compare: async (input, storedHash) => input === 'wrong-current' && storedHash === '$2b$10$existing-hash',
+    compare: async (input, storedHash) => input === 'correct-current' && storedHash === '$2b$10$existing-hash',
     hash: async (input, rounds) => {
       assert.equal(input, 'new-password-123');
       assert.equal(rounds, 10);
@@ -83,7 +83,9 @@ test('changePassword hashes and saves the new password only after current passwo
   });
 
   const res = response();
-  await controller.changePassword(request(), res);
+  const req = request();
+  req.body.current_password = 'correct-current';
+  await controller.changePassword(req, res);
 
   assert.equal(res.code, 200);
   assert.equal(res.body.message, 'পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে');
