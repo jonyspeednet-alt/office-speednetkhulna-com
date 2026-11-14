@@ -1,5 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import apiClient from '../config/axiosConfig';
+import { useQueryClient } from '@tanstack/react-query';
+import { logoutUser } from '../services/authService';
 
 const WARNING_BEFORE_MS = 60 * 60 * 1000; // Show warning 1 hour before expiry
 const CHECK_INTERVAL_MS = 60 * 1000;       // Check every 1 minute
@@ -9,6 +11,7 @@ const SessionWarning = () => {
   const [minutesLeft, setMinutesLeft] = useState(0);
   const [renewing, setRenewing] = useState(false);
   const [renewed, setRenewed] = useState(false);
+  const queryClient = useQueryClient();
 
   const checkExpiry = useCallback(() => {
     // Use expiresAt from httpOnly migration (no token in localStorage)
@@ -58,11 +61,9 @@ const SessionWarning = () => {
     }
   };
 
-  const handleLogout = () => {
-    try { localStorage.removeItem('token'); } catch {}
-    try { sessionStorage.removeItem('token'); } catch {}
-    localStorage.removeItem('user');
-    localStorage.removeItem('expiresAt');
+  const handleLogout = async () => {
+    await logoutUser();
+    queryClient.clear();
     window.location.href = '/login';
   };
 
