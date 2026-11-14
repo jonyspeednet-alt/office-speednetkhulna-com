@@ -173,7 +173,7 @@ export default function Login() {
                   id="pl-password"
                   name="password"
                   type='password'
-                  className="pl-input pl-input-password"
+                  className="pl-input"
                   placeholder="আপনার পাসওয়ার্ড লিখুন"
                   autoComplete="current-password"
                   value={password}
