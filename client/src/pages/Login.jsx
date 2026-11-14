@@ -148,151 +148,186 @@ const Login = () => {
 
     return (
         <div className="sl-page">
-            <div className="sl-topbar">
-                <div className="login-lang-switch" role="group" aria-label="Language selector">
-                    <button
-                        type="button"
-                        className={`login-lang-btn ${locale === "en" ? "active" : ""}`}
-                        onClick={() => handleLocaleChange("en")}
-                    >
-                        EN
-                    </button>
-                    <button
-                        type="button"
-                        className={`login-lang-btn ${locale === "bn" ? "active" : ""}`}
-                        onClick={() => handleLocaleChange("bn")}
-                    >
-                        বাংলা
-                    </button>
-                </div>
-            </div>
-
-            <main className="sl-card">
-                <div className="sl-logo">
-                    <BrandLogo variant="mark" className="logo" alt="Speed Net Khulna" />
-                </div>
-
-                <h1 className="sl-title">{t("login.welcomeBack")}</h1>
-                <p className="sl-subtitle">{t("login.subtitle")}</p>
-
-                {error && (
-                    <div className="sl-alert" role="alert" aria-live="polite">
-                        <AlertCircleIcon className="sl-alert-icon" />
-                        <div>
-                            <div>{error}</div>
-                            {lockSeconds > 0 && (
-                                <div className="sl-lock">
-                                    {lockScope === "ip" ? t("login.networkLock") : t("login.accountLock")} · {t("login.retryIn", { time: fmtLock(lockSeconds) })}
-                                </div>
-                            )}
+            <main className="sl-layout">
+                <section className="sl-brand-panel" aria-label="Speed Net Khulna staff portal">
+                    <div className="sl-brand-glow sl-brand-glow-one" aria-hidden="true" />
+                    <div className="sl-brand-glow sl-brand-glow-two" aria-hidden="true" />
+                    <div className="sl-brand-top">
+                        <div className="sl-brand-logo-surface">
+                            <BrandLogo variant="mark" className="logo" alt="Speed Net Khulna" />
                         </div>
-                    </div>
-                )}
-
-                <form onSubmit={handleSubmit} noValidate>
-                    <div className="sl-field">
-                        <label htmlFor="phone" className="sl-label">
-                            {t("login.phoneLabel")}
-                        </label>
-                        <div className="sl-input-wrap">
-                            <UserIcon className="sl-input-icon" />
-                            <input
-                                type="text"
-                                id="phone"
-                                name="identifier"
-                                autoComplete="username"
-                                className="sl-input"
-                                placeholder={locale === "bn" ? "ফোন নম্বর, ইমেইল বা আইডি" : "Phone, email or ID"}
-                                value={phone}
-                                onChange={(e) => {
-                                    setPhone(e.target.value);
-                                    if (error && lockSeconds === 0) setError("");
-                                }}
-                                disabled={loading}
-                                required
-                            />
-                        </div>
+                        <span className="sl-brand-kicker">SPEED NET KHULNA · STAFF PORTAL</span>
+                        <h2 className="sl-brand-headline">
+                            {locale === "bn" ? "আপনার কাজ, এক জায়গায় — আরও সহজভাবে।" : "Your work, all in one place."}
+                        </h2>
+                        <p className="sl-brand-description">
+                            {locale === "bn"
+                                ? "দৈনন্দিন অফিসের কাজ, তথ্য ও টিমের সঙ্গে সংযোগ—সবকিছু গুছিয়ে রাখুন একটি নিরাপদ পোর্টালে।"
+                                : "A calm, connected workspace for everyday tasks, office information and your team."}
+                        </p>
                     </div>
 
-                    <div className="sl-field">
-                        <label htmlFor="password" className="sl-label">
-                            {t("login.passwordLabel")}
-                        </label>
-                        <div className="sl-input-wrap">
-                            <LockIcon className="sl-input-icon" />
-                            <input
-                                type={showPassword ? "text" : "password"}
-                                id="password"
-                                name="password"
-                                autoComplete="current-password"
-                                className="sl-input sl-input-pw"
-                                placeholder={t("login.passwordPlaceholder")}
-                                value={password}
-                                onChange={(e) => {
-                                    setPassword(e.target.value);
-                                    if (error && lockSeconds === 0) setError("");
-                                }}
-                                onKeyUp={handleKeyEvent}
-                                onKeyDown={handleKeyEvent}
-                                disabled={loading}
-                                required
-                            />
+                    <div className="sl-brand-highlights">
+                        <div className="sl-highlight">
+                            <span className="sl-highlight-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24"><path d="M12 3 19 6v5c0 5-3.5 8.2-7 10-3.5-1.8-7-5-7-10V6l7-3Z" /><path d="m9 12 2 2 4-4" /></svg>
+                            </span>
+                            <span><strong>{locale === "bn" ? "নিরাপদ প্রবেশ" : "Secure access"}</strong><small>{locale === "bn" ? "অনুমোদিত কর্মীদের জন্য" : "For authorized team members"}</small></span>
+                        </div>
+                        <div className="sl-highlight">
+                            <span className="sl-highlight-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M20 8v6m3-3h-6" /></svg>
+                            </span>
+                            <span><strong>{locale === "bn" ? "টিমের সঙ্গে সংযুক্ত" : "Stay connected"}</strong><small>{locale === "bn" ? "প্রয়োজনীয় কাজ ও তথ্য একসাথে" : "Work and information together"}</small></span>
+                        </div>
+                        <div className="sl-highlight">
+                            <span className="sl-highlight-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M7 9h10M7 13h6M7 17h3" /></svg>
+                            </span>
+                            <span><strong>{locale === "bn" ? "সহজ কর্মপ্রবাহ" : "A simpler workflow"}</strong><small>{locale === "bn" ? "কম ধাপে প্রয়োজনীয় কাজ" : "Less friction, clearer tasks"}</small></span>
+                        </div>
+                    </div>
+                    <div className="sl-brand-footer">
+                        <span>Speed Net Khulna</span>
+                        <span>{locale === "bn" ? "একসাথে আরও ভালো কাজ" : "Better work, together"}</span>
+                    </div>
+                </section>
+
+                <section className="sl-card" aria-labelledby="staff-login-title">
+                    <div className="sl-card-top">
+                        <span className="sl-portal-label">{locale === "bn" ? "কর্মী অ্যাক্সেস" : "STAFF ACCESS"}</span>
+                        <div className="login-lang-switch" role="group" aria-label="Language selector">
                             <button
                                 type="button"
-                                className="sl-toggle"
-                                onClick={() => setShowPassword((prev) => !prev)}
-                                aria-label={showPassword ? t("login.hidePassword") : t("login.showPassword")}
-                                title={showPassword ? t("login.hidePassword") : t("login.showPassword")}
-                            >
-                                {showPassword ? <EyeOffIcon /> : <EyeIcon />}
-                            </button>
+                                className={`login-lang-btn ${locale === "en" ? "active" : ""}`}
+                                onClick={() => handleLocaleChange("en")}
+                                aria-pressed={locale === "en"}
+                            >EN</button>
+                            <button
+                                type="button"
+                                className={`login-lang-btn ${locale === "bn" ? "active" : ""}`}
+                                onClick={() => handleLocaleChange("bn")}
+                                aria-pressed={locale === "bn"}
+                            >বাংলা</button>
                         </div>
-                        {capsLockOn && (
-                            <div className="sl-caps" role="status">
-                                {t("login.capsLockOn")}
+                    </div>
+
+                    <div className="sl-welcome-mark" aria-hidden="true">
+                        <svg viewBox="0 0 24 24"><path d="M12 3 20 7v5c0 4.5-3.2 7.6-8 9-4.8-1.4-8-4.5-8-9V7l8-4Z" /><path d="m9 12 2 2 4-4" /></svg>
+                    </div>
+                    <h1 className="sl-title" id="staff-login-title">{t("login.welcomeBack")}</h1>
+                    <p className="sl-subtitle">{t("login.subtitle")}</p>
+
+                    {error && (
+                        <div className="sl-alert" role="alert" aria-live="polite">
+                            <AlertCircleIcon className="sl-alert-icon" />
+                            <div>
+                                <div>{error}</div>
+                                {lockSeconds > 0 && (
+                                    <div className="sl-lock">
+                                        {lockScope === "ip" ? t("login.networkLock") : t("login.accountLock")} · {t("login.retryIn", { time: fmtLock(lockSeconds) })}
+                                    </div>
+                                )}
                             </div>
-                        )}
+                        </div>
+                    )}
+
+                    <form onSubmit={handleSubmit} noValidate>
+                        <div className="sl-field">
+                            <label htmlFor="phone" className="sl-label">{t("login.phoneLabel")}</label>
+                            <div className="sl-input-wrap">
+                                <UserIcon className="sl-input-icon" />
+                                <input
+                                    type="text"
+                                    id="phone"
+                                    name="identifier"
+                                    autoComplete="username"
+                                    className="sl-input"
+                                    placeholder={locale === "bn" ? "ফোন নম্বর, ইমেইল বা আইডি" : "Phone, email or ID"}
+                                    value={phone}
+                                    onChange={(e) => {
+                                        setPhone(e.target.value);
+                                        if (error && lockSeconds === 0) setError("");
+                                    }}
+                                    disabled={loading}
+                                    required
+                                />
+                            </div>
+                        </div>
+
+                        <div className="sl-field">
+                            <label htmlFor="password" className="sl-label">{t("login.passwordLabel")}</label>
+                            <div className="sl-input-wrap">
+                                <LockIcon className="sl-input-icon" />
+                                <input
+                                    type={showPassword ? "text" : "password"}
+                                    id="password"
+                                    name="password"
+                                    autoComplete="current-password"
+                                    className="sl-input sl-input-pw"
+                                    placeholder={t("login.passwordPlaceholder")}
+                                    value={password}
+                                    onChange={(e) => {
+                                        setPassword(e.target.value);
+                                        if (error && lockSeconds === 0) setError("");
+                                    }}
+                                    onKeyUp={handleKeyEvent}
+                                    onKeyDown={handleKeyEvent}
+                                    disabled={loading}
+                                    required
+                                />
+                                <button
+                                    type="button"
+                                    className="sl-toggle"
+                                    onClick={() => setShowPassword((prev) => !prev)}
+                                    aria-label={showPassword ? t("login.hidePassword") : t("login.showPassword")}
+                                    title={showPassword ? t("login.hidePassword") : t("login.showPassword")}
+                                >
+                                    {showPassword ? <EyeOffIcon /> : <EyeIcon />}
+                                </button>
+                            </div>
+                            {capsLockOn && <div className="sl-caps" role="status">{t("login.capsLockOn")}</div>}
+                        </div>
+
+                        <div className="sl-options">
+                            <label className="sl-remember" htmlFor="rememberMe">
+                                <input
+                                    type="checkbox"
+                                    id="rememberMe"
+                                    checked={rememberMe}
+                                    onChange={(e) => setRememberMe(e.target.checked)}
+                                />
+                                <span>{t("login.rememberMe")}</span>
+                            </label>
+                            <Link to="/forgot-password" className="sl-link">{t("login.forgotPassword")}</Link>
+                        </div>
+
+                        <button
+                            type="submit"
+                            className="sl-submit"
+                            disabled={loading || lockSeconds > 0 || !phone.trim() || !password}
+                        >
+                            {loading && <span className="sl-spinner" aria-hidden="true" />}
+                            <span>
+                                {loading
+                                    ? t("login.loggingIn")
+                                    : lockSeconds > 0
+                                      ? t("login.tryAgainIn", { time: fmtLock(lockSeconds) })
+                                      : t("login.loginNow")}
+                            </span>
+                            {!loading && lockSeconds === 0 && <span className="sl-submit-arrow" aria-hidden="true">→</span>}
+                        </button>
+                    </form>
+
+                    <div className="sl-card-footer">
+                        <span className="sl-footer-lock" aria-hidden="true">⌑</span>
+                        <p>{locale === "bn"
+                            ? "শুধুমাত্র অনুমোদিত কর্মীদের জন্য · সাপোর্ট: আইটি ডিপার্টমেন্ট"
+                            : "Authorized personnel only · Support: IT Department"}</p>
                     </div>
-
-                    <div className="sl-options">
-                        <label className="sl-remember" htmlFor="rememberMe">
-                            <input
-                                type="checkbox"
-                                id="rememberMe"
-                                checked={rememberMe}
-                                onChange={(e) => setRememberMe(e.target.checked)}
-                            />
-                            <span>{t("login.rememberMe")}</span>
-                        </label>
-                        <Link to="/forgot-password" className="sl-link">
-                            {t("login.forgotPassword")}
-                        </Link>
-                    </div>
-
-                    <button
-                        type="submit"
-                        className="sl-submit"
-                        disabled={loading || lockSeconds > 0 || !phone.trim() || !password}
-                    >
-                        {loading && <span className="sl-spinner" aria-hidden="true" />}
-                        <span>
-                            {loading
-                                ? t("login.loggingIn")
-                                : lockSeconds > 0
-                                  ? t("login.tryAgainIn", { time: fmtLock(lockSeconds) })
-                                  : t("login.loginNow")}
-                        </span>
-                    </button>
-                </form>
-
-                <p className="sl-footer">
-                    {locale === "bn"
-                        ? "শুধুমাত্র অনুমোদিত কর্মীদের জন্য · সাপোর্ট: আইটি ডিপার্টমেন্ট"
-                        : "Authorized personnel only · Support: IT Department"}
-                </p>
+                </section>
             </main>
-
-            <p className="sl-copy">&copy; 2026 Speed Net Khulna</p>
+            <p className="sl-copy">© 2026 Speed Net Khulna</p>
         </div>
     );
 };
