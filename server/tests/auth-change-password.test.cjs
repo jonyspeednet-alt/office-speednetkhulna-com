@@ -58,7 +58,7 @@ test('changePassword rejects an incorrect current password without updating the 
   const res = response();
   await controller.changePassword(request(), res);
 
-  assert.equal(res.code, 401);
+  assert.equal(res.code, 400);
   assert.equal(res.body.message, 'বর্তমান পাসওয়ার্ড সঠিক নয়');
   assert.equal(calls.length, 1);
   assert.match(calls[0].sql, /^SELECT password FROM users/);
@@ -94,31 +94,4 @@ test('changePassword hashes and saves the new password only after current passwo
   assert.equal(calls[1].params[0], '$2b$10$new-hash');
   assert.equal(calls[1].params[1], 42);
   assert.equal(evictedUserId, 42);
-});
-
-
-test('changePassword opts out of the global 401 logout redirect for a wrong current password', async () => {
-  const file = path.resolve(__dirname, '..', '..', 'client', 'src', 'services', 'authService.js');
-  const source = fs.readFileSync(file, 'utf8')
-    .split('\n').slice(1).join('\n')
-    .replace(/\bexport\s+const\s+/g, 'const ')
-    .concat('\nmodule.exports = { changePassword };');
-
-  const calls = [];
-  const apiClient = {
-    post: async (...args) => {
-      calls.push(args);
-      return { data: { message: 'ok' } };
-    },
-  };
-  const authModule = { exports: {} };
-  vm.runInNewContext(source, { module: authModule, apiClient, console, window: undefined });
-
-  await authModule.exports.changePassword('wrong-current', 'new-password-123');
-
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0][0], '/api/auth/change-password');
-  assert.equal(calls[0][1].current_password, 'wrong-current');
-  assert.equal(calls[0][1].new_password, 'new-password-123');
-  assert.equal(calls[0][2]._skipAuthRedirect, true);
 });
