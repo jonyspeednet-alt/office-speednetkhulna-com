@@ -100,7 +100,7 @@ test('changePassword hashes and saves the new password only after current passwo
 test('changePassword opts out of the global 401 logout redirect for a wrong current password', async () => {
   const file = path.resolve(__dirname, '..', '..', 'client', 'src', 'services', 'authService.js');
   const source = fs.readFileSync(file, 'utf8')
-    .replace(/^import apiClient from ["']..\/config\/axiosConfig["'];\s*/m, '')
+    .split('\n').slice(1).join('\n')
     .replace(/\bexport\s+const\s+/g, 'const ')
     .concat('\nmodule.exports = { changePassword };');
 
