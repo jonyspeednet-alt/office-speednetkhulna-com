@@ -19,7 +19,7 @@ export const isInIframe = () => {
   }
 };
 
-export const loginUser = async (phone, password) => {
+export const loginUser = async (phone, password, options = {}) => {
   try {
     // Ensure previous session data cannot leak into a new login flow.
     try { localStorage.removeItem("token"); } catch {}
@@ -34,6 +34,7 @@ export const loginUser = async (phone, password) => {
     const response = await apiClient.post("/api/auth/login", {
       identifier: phone,
       password,
+      keepSignedIn: options.keepSignedIn === true,
     });
     // Store basic user info in localStorage (for UI access) — token stays httpOnly cookie in top-level window
     if (response.data.user) {
