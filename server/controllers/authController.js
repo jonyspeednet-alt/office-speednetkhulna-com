@@ -355,9 +355,9 @@ const refreshToken = async (req, res) => {
     // claim and were always persistent, so treat missing as true for compatibility.
     let keepSignedIn = true;
     try {
-      const raw = (req.headers.authorization || "").startsWith("Bearer ")
-        ? req.headers.authorization.split(" ")[1]
-        : req.cookies?.token;
+      const authHeader = req.headers.authorization || "";
+      const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.split(" ")[1] : null;
+      const raw = bearerToken || req.cookies?.token;
       const decoded = raw ? jwt.decode(raw) : null;
       keepSignedIn = decoded?.keep_signed_in !== false;
     } catch (_) {}
