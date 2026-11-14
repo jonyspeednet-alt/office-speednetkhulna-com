@@ -186,19 +186,415 @@ body {
   .sidebar-backdrop { display: none; }
 }
 
-.login-wrapper {
+/* ── Partner login ─────────────────────────────────────────── */
+.pl-page {
   min-height: 100vh;
+  min-height: 100dvh;
+  padding: 24px;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: center;
+  background-color: var(--light-bg);
+  background-image:
+    radial-gradient(circle at 0% 0%, rgba(37, 99, 235, 0.08) 0%, transparent 45%),
+    radial-gradient(circle at 100% 100%, rgba(14, 165, 233, 0.08) 0%, transparent 45%);
 }
-.login-card {
+
+.pl-shell {
+  width: 100%;
+  max-width: 960px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
   background: #fff;
-  border-radius: 30px;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.05);
-  width: 90%;
-  max-width: 450px;
-  padding: 40px 30px;
+  border: 1px solid var(--p-border);
+  border-radius: 24px;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.1);
+  overflow: hidden;
+  animation: plEnter 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes plEnter {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Brand side */
+.pl-brand {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 32px;
+  min-height: 540px;
+  padding: 44px 40px;
+  color: #f8fafc;
+  background: linear-gradient(160deg, #0b1736 0%, #13245c 58%, #1d3a8a 100%);
+  overflow: hidden;
+}
+
+.pl-wave {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 52%;
+  pointer-events: none;
+}
+
+.pl-brand-top,
+.pl-brand-foot {
+  position: relative;
+  z-index: 1;
+}
+
+.pl-brand-logo {
+  display: block;
+  height: 46px;
+  width: auto;
+  margin-bottom: 36px;
+  /* the logo file is a single-colour black wordmark: flip it to white on the dark panel */
+  filter: brightness(0) invert(1);
+}
+
+.pl-brand-title {
+  margin: 0 0 12px;
+  font-size: clamp(1.5rem, 2.4vw, 1.9rem);
+  font-weight: 700;
+  line-height: 1.35;
+  color: #fff;
+  text-wrap: balance;
+}
+
+.pl-brand-text {
+  margin: 0;
+  max-width: 30ch;
+  font-size: 0.95rem;
+  line-height: 1.7;
+  color: #cbd5e1;
+}
+
+.pl-brand-foot {
+  font-size: 0.8rem;
+  color: #94a3b8;
+}
+
+/* Form side */
+.pl-form-panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 44px 44px 36px;
+  background: #fff;
+  color: var(--dark-text);
+}
+
+.pl-mobile-logo {
+  display: none;
+  align-self: flex-start; /* the panel is a flex column: without this the image stretches to full width */
+  height: 40px;
+  width: auto;
+  max-width: 100%;
+  margin: 0 0 24px;
+}
+
+.pl-form-head {
+  margin-bottom: 26px;
+}
+
+.pl-form-head h1 {
+  margin: 0 0 6px;
+  font-size: 1.65rem;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--dark-text);
+}
+
+.pl-form-head p {
+  margin: 0;
+  font-size: 0.95rem;
+  color: #64748b;
+}
+
+.pl-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 20px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid #fecdca;
+  background: #fef3f2;
+  color: #b42318;
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.pl-alert-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.pl-field {
+  margin-bottom: 18px;
+}
+
+.pl-label {
+  display: block;
+  margin-bottom: 7px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--dark-text);
+}
+
+.pl-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.pl-input-icon {
+  position: absolute;
+  left: 14px;
+  color: #64748b;
+  pointer-events: none;
+  transition: color 0.15s ease;
+}
+
+.pl-input-wrap:focus-within .pl-input-icon {
+  color: var(--p-blue);
+}
+
+.pl-input {
+  width: 100%;
+  height: 48px;
+  box-sizing: border-box;
+  padding: 10px 14px 10px 44px;
+  border: 1.5px solid #cbd5e1;
+  border-radius: 12px;
+  background: #fff;
+  font: inherit;
+  font-size: 0.97rem;
+  color: var(--dark-text);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.pl-input-password {
+  padding-right: 48px;
+}
+
+.pl-input::placeholder {
+  color: #94a3b8;
+}
+
+.pl-input:hover:not(:disabled) {
+  border-color: #94a3b8;
+}
+
+.pl-input:focus {
+  outline: none;
+  border-color: var(--p-blue);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
+}
+
+.pl-input:disabled {
+  opacity: 0.7;
+}
+
+.pl-toggle {
+  position: absolute;
+  right: 8px;
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.pl-toggle:hover {
+  color: var(--dark-text);
+  background: rgba(148, 163, 184, 0.15);
+}
+
+.pl-toggle:focus-visible {
+  outline: 2px solid var(--p-blue);
+  outline-offset: 1px;
+}
+
+.pl-caps {
+  margin-top: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #b45309;
+}
+
+.pl-submit {
+  width: 100%;
+  height: 48px;
+  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  color: #fff;
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.25);
+  transition: transform 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+}
+
+.pl-submit:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 10px 22px rgba(29, 78, 216, 0.3);
+}
+
+.pl-submit:active:not(:disabled) {
+  transform: translateY(0);
+}
+
+.pl-submit:focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+.pl-submit:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.pl-spinner {
+  width: 20px;
+  height: 20px;
+  border: 2px solid rgba(255, 255, 255, 0.4);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: plSpin 0.7s linear infinite;
+}
+
+@keyframes plSpin {
+  to { transform: rotate(360deg); }
+}
+
+.pl-help {
+  margin: 26px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--p-border);
+  text-align: center;
+  font-size: 0.85rem;
+  color: #64748b;
+}
+
+@media (max-width: 860px) {
+  .pl-shell {
+    grid-template-columns: 1fr;
+    max-width: 440px;
+  }
+  .pl-brand {
+    display: none;
+  }
+  .pl-mobile-logo {
+    display: block;
+  }
+  .pl-form-panel {
+    padding: 32px 26px 28px;
+  }
+}
+
+@media (max-width: 480px) {
+  .pl-page {
+    padding: 16px;
+  }
+  .pl-form-panel {
+    padding: 28px 20px 24px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pl-shell,
+  .pl-spinner {
+    animation: none;
+  }
+  .pl-submit,
+  .pl-input {
+    transition: none;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .pl-page {
+    background-color: #0b1220;
+    background-image:
+      radial-gradient(circle at 0% 0%, rgba(37, 99, 235, 0.14) 0%, transparent 45%),
+      radial-gradient(circle at 100% 100%, rgba(14, 165, 233, 0.08) 0%, transparent 45%);
+  }
+  .pl-shell {
+    background: #111827;
+    border-color: rgba(255, 255, 255, 0.08);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  }
+  .pl-form-panel {
+    background: #111827;
+    color: #e5e7eb;
+  }
+  .pl-mobile-logo {
+    filter: brightness(0) invert(1);
+  }
+  .pl-form-head h1,
+  .pl-label {
+    color: #f1f5f9;
+  }
+  .pl-form-head p,
+  .pl-help,
+  .pl-input-icon,
+  .pl-toggle {
+    color: #94a3b8;
+  }
+  .pl-input {
+    background: #0b1220;
+    border-color: rgba(255, 255, 255, 0.16);
+    color: #e5e7eb;
+  }
+  .pl-input::placeholder {
+    color: #64748b;
+  }
+  .pl-input:hover:not(:disabled) {
+    border-color: rgba(255, 255, 255, 0.3);
+  }
+  .pl-input:focus {
+    border-color: #60a5fa;
+    box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.22);
+  }
+  .pl-input-wrap:focus-within .pl-input-icon {
+    color: #93c5fd;
+  }
+  .pl-toggle:hover {
+    color: #e5e7eb;
+    background: rgba(255, 255, 255, 0.08);
+  }
+  .pl-alert {
+    background: rgba(239, 68, 68, 0.12);
+    border-color: rgba(248, 113, 113, 0.35);
+    color: #fca5a5;
+  }
+  .pl-caps {
+    color: #fbbf24;
+  }
+  .pl-help {
+    border-top-color: rgba(255, 255, 255, 0.08);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -257,8 +653,7 @@ body {
     background: rgba(0, 0, 0, 0.6);
   }
   .card-custom,
-  .stat-card,
-  .login-card {
+  .stat-card {
     background: #111827;
     color: #e5e7eb;
     border: 1px solid rgba(255, 255, 255, 0.08);

@@ -1,14 +1,78 @@
 import { useState } from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
 
-const LOGO = 'https://speednetkhulna.com/assets/img/logo-b.png';
+// Bundled copy (client-partner/public) so the login screen does not depend on
+// the marketing site being reachable.
+const LOGO = `${import.meta.env.BASE_URL}logo-b.png`;
+
+const iconProps = {
+  width: 18,
+  height: 18,
+  viewBox: '0 0 24 24',
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 2,
+  strokeLinecap: 'round',
+  strokeLinejoin: 'round',
+  'aria-hidden': true,
+};
+
+const UserIcon = (props) => (
+  <svg {...iconProps} {...props}>
+    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+    <circle cx="12" cy="7" r="4" />
+  </svg>
+);
+
+const LockIcon = (props) => (
+  <svg {...iconProps} {...props}>
+    <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+  </svg>
+);
+
+const EyeIcon = (props) => (
+  <svg {...iconProps} {...props}>
+    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+    <circle cx="12" cy="12" r="3" />
+  </svg>
+);
+
+const EyeOffIcon = (props) => (
+  <svg {...iconProps} {...props}>
+    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
+    <line x1="1" y1="1" x2="23" y2="23" />
+  </svg>
+);
+
+const AlertIcon = (props) => (
+  <svg {...iconProps} {...props}>
+    <circle cx="12" cy="12" r="10" />
+    <line x1="12" y1="8" x2="12" y2="12" />
+    <line x1="12" y1="16" x2="12.01" y2="16" />
+  </svg>
+);
+
+const ArrowIcon = (props) => (
+  <svg {...iconProps} {...props}>
+    <path d="M5 12h14M13 6l6 6-6 6" />
+  </svg>
+);
 
 export default function Login() {
   const { login } = useAuth();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [capsLockOn, setCapsLockOn] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const trackCapsLock = (e) => {
+    if (typeof e.getModifierState === 'function') {
+      setCapsLockOn(e.getModifierState('CapsLock'));
+    }
+  };
 
   const submit = async (e) => {
     e.preventDefault();
@@ -23,73 +87,149 @@ export default function Login() {
     }
   };
 
+  const clearError = () => {
+    if (error) setError('');
+  };
+
   return (
-    <div className="login-wrapper">
-      <div className="login-card">
-        <div className="text-center mb-2">
-          <img src={LOGO} alt="Speed Net" style={{ height: 50 }} />
-        </div>
-        <div className="text-center text-muted mb-4" style={{ fontSize: 14 }}>
-          পার্টনার পোর্টাল
-        </div>
+    <div className="pl-page">
+      <div className="pl-shell">
+        <aside className="pl-brand" aria-label="Speed Net Khulna">
+          <svg className="pl-wave" viewBox="0 0 480 240" preserveAspectRatio="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="plWaveFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stopColor="#60a5fa" stopOpacity="0.22" />
+                <stop offset="1" stopColor="#60a5fa" stopOpacity="0" />
+              </linearGradient>
+            </defs>
+            <path
+              d="M0 150 C50 118 90 188 150 148 S250 70 310 112 S420 172 480 104 V240 H0 Z"
+              fill="url(#plWaveFill)"
+            />
+            <path
+              d="M0 150 C50 118 90 188 150 148 S250 70 310 112 S420 172 480 104"
+              fill="none"
+              stroke="#93c5fd"
+              strokeOpacity="0.55"
+              strokeWidth="1.5"
+            />
+            <path
+              d="M0 182 C60 160 110 214 170 184 S270 120 330 156 S430 206 480 150"
+              fill="none"
+              stroke="#bfdbfe"
+              strokeOpacity="0.22"
+              strokeWidth="1.5"
+            />
+          </svg>
 
-        {error && (
-          <div className="alert alert-danger py-2 rounded-3 small text-center border-0">
-            <i className="fas fa-exclamation-circle me-1" /> {error}
+          <div className="pl-brand-top">
+            <img className="pl-brand-logo" src={LOGO} alt="Speed Net" />
+            <h2 className="pl-brand-title">ডিস্ট্রিবিউশন পার্টনার পোর্টাল</h2>
+            <p className="pl-brand-text">
+              ব্যান্ডউইথ রিকোয়েস্ট, পেমেন্ট ও কমিশনের হিসাব এক জায়গায়।
+            </p>
           </div>
-        )}
 
-        <form onSubmit={submit}>
-          <div className="mb-3">
-            <label className="form-label fw-bold">ইউজারনেম / কন্টাক্ট নাম্বার</label>
-            <div className="input-group">
-              <span className="input-group-text bg-transparent">
-                <i className="fas fa-user" />
-              </span>
-              <input
-                type="text"
-                className="form-control"
-                placeholder="আপনার আইডি বা নাম্বার লিখুন"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                required
-              />
+          <div className="pl-brand-foot">Speed Net Khulna</div>
+        </aside>
+
+        <main className="pl-form-panel">
+          <img className="pl-mobile-logo" src={LOGO} alt="Speed Net" />
+
+          <div className="pl-form-head">
+            <h1>লগইন করুন</h1>
+            <p>আপনার পার্টনার অ্যাকাউন্টে প্রবেশ করুন</p>
+          </div>
+
+          {error && (
+            <div className="pl-alert" role="alert">
+              <AlertIcon className="pl-alert-icon" />
+              <span>{error}</span>
             </div>
-          </div>
-          <div className="mb-4">
-            <label className="form-label fw-bold">পাসওয়ার্ড</label>
-            <div className="input-group">
-              <span className="input-group-text bg-transparent">
-                <i className="fas fa-lock" />
-              </span>
-              <input
-                type="password"
-                className="form-control"
-                placeholder="••••••••"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
-            </div>
-          </div>
-          <button
-            type="submit"
-            className="btn btn-primary w-100 py-2 fw-bold rounded-3"
-            disabled={busy}
-          >
-            {busy ? (
-              <span className="spinner-border spinner-border-sm" />
-            ) : (
-              <>
-                লগইন করুন <i className="fas fa-arrow-right ms-2" />
-              </>
-            )}
-          </button>
-        </form>
+          )}
 
-        <div className="text-center text-muted mt-4" style={{ fontSize: 13 }}>
-          সাপোর্টের জন্য যোগাযোগ করুন
-        </div>
+          <form onSubmit={submit} noValidate>
+            <div className="pl-field">
+              <label htmlFor="pl-username" className="pl-label">
+                ইউজারনেম / কন্টাক্ট নাম্বার
+              </label>
+              <div className="pl-input-wrap">
+                <UserIcon className="pl-input-icon" />
+                <input
+                  id="pl-username"
+                  name="username"
+                  type="text"
+                  className="pl-input"
+                  placeholder="আপনার আইডি বা নাম্বার লিখুন"
+                  autoComplete="username"
+                  value={username}
+                  onChange={(e) => {
+                    setUsername(e.target.value);
+                    clearError();
+                  }}
+                  disabled={busy}
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="pl-field">
+              <label htmlFor="pl-password" className="pl-label">
+                পাসওয়ার্ড
+              </label>
+              <div className="pl-input-wrap">
+                <LockIcon className="pl-input-icon" />
+                <input
+                  id="pl-password"
+                  name="password"
+                  type={showPassword ? 'text' : 'password'}
+                  className="pl-input pl-input-password"
+                  placeholder="পাসওয়ার্ড লিখুন"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    clearError();
+                  }}
+                  onKeyDown={trackCapsLock}
+                  onKeyUp={trackCapsLock}
+                  disabled={busy}
+                  required
+                />
+                <button
+                  type="button"
+                  className="pl-toggle"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখান'}
+                  title={showPassword ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখান'}
+                >
+                  {showPassword ? <EyeOffIcon /> : <EyeIcon />}
+                </button>
+              </div>
+              {capsLockOn && (
+                <div className="pl-caps" role="status">
+                  Caps Lock চালু আছে
+                </div>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              className="pl-submit"
+              disabled={busy || !username.trim() || !password}
+            >
+              {busy ? (
+                <span className="pl-spinner" aria-label="লগইন হচ্ছে" />
+              ) : (
+                <>
+                  লগইন করুন <ArrowIcon />
+                </>
+              )}
+            </button>
+          </form>
+
+          <p className="pl-help">সাপোর্টের জন্য যোগাযোগ করুন</p>
+        </main>
       </div>
     </div>
   );
