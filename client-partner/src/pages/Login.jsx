@@ -31,20 +31,6 @@ const LockIcon = (props) => (
   </svg>
 );
 
-const EyeIcon = (props) => (
-  <svg {...iconProps} {...props}>
-    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-    <circle cx="12" cy="12" r="3" />
-  </svg>
-);
-
-const EyeOffIcon = (props) => (
-  <svg {...iconProps} {...props}>
-    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
-    <line x1="1" y1="1" x2="23" y2="23" />
-  </svg>
-);
-
 const AlertIcon = (props) => (
   <svg {...iconProps} {...props}>
     <circle cx="12" cy="12" r="10" />
@@ -63,7 +49,6 @@ export default function Login() {
   const { login } = useAuth();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [capsLockOn, setCapsLockOn] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -187,7 +172,7 @@ export default function Login() {
                 <input
                   id="pl-password"
                   name="password"
-                  type={showPassword ? 'text' : 'password'}
+                  type='password'
                   className="pl-input pl-input-password"
                   placeholder="আপনার পাসওয়ার্ড লিখুন"
                   autoComplete="current-password"
@@ -201,14 +186,6 @@ export default function Login() {
                   disabled={busy}
                   required
                 />
-                <button
-                  type="button"
-                  className="pl-toggle"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখান'}
-                  title={showPassword ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখান'}
-                >
-                  {showPassword ? <EyeOffIcon /> : <EyeIcon />}
                 </button>
               </div>
               {capsLockOn && <div className="pl-caps" role="status">Caps Lock চালু আছে</div>}
