@@ -1,4 +1,4 @@
-import React, { lazy, Suspense } from "react";
+import React, { lazy, Suspense, useEffect, useState } from "react";
 import ErrorBoundary from "./components/ErrorBoundary";
 import SessionWarning from "./components/SessionWarning";
 import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom";
@@ -182,11 +182,24 @@ const routeComponentByKey = {
 };
 
 function App() {
+  // Keep route permission checks reactive after cookie-session verification and
+  // cross-tab login/logout changes; a one-time localStorage read can go stale.
+  const [routeUser, setRouteUser] = useState(() => currentUserFromStorage());
+  useEffect(() => {
+    const syncUser = () => setRouteUser(currentUserFromStorage());
+    window.addEventListener("auth-change", syncUser);
+    window.addEventListener("storage", syncUser);
+    return () => {
+      window.removeEventListener("auth-change", syncUser);
+      window.removeEventListener("storage", syncUser);
+    };
+  }, []);
+
   // Route-level permission gate (display only; API enforcement is server-side).
   // Pages without r.permission render for any authenticated user.
   const hasRoutePermission = (r) => {
     if (!r.permission) return true;
-    const u = currentUserFromStorage();
+    const u = routeUser || {};
     if (r.permission === "permissions.manage") {
       return canManagePermissions(u);
     }
