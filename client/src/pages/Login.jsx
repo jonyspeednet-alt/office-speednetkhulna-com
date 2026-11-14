@@ -300,7 +300,7 @@ const Login = () => {
                                         checked={rememberMe}
                                         onChange={(e) => setRememberMe(e.target.checked)}
                                     />
-                                    <span>{locale === "bn" ? "ফোন নম্বর মনে রাখুন" : "Remember my phone number"}</span>
+                                    <span>{locale === "bn" ? "লগইন আইডি মনে রাখুন" : "Remember my login ID"}</span>
                                 </label>
                                 <label className="sl-remember" htmlFor="keepSignedIn">
                                     <input
