@@ -129,12 +129,12 @@ export const logoutUser = async () => {
   localStorage.removeItem("user");
   localStorage.removeItem("expiresAt");
   emitAuthChange();
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("auth-logout"));
+  }
 
-  // A slow/unreachable API must not keep the user on a protected page.
-  let timeoutId;
-  await Promise.race([
-    serverLogout,
-    new Promise((resolve) => { timeoutId = setTimeout(resolve, 2000); }),
-  ]);
-  if (timeoutId) clearTimeout(timeoutId);
+  // Do not allow a new login to race a still-running server invalidation.
+  // apiClient's own request timeout bounds this wait; navigation happens only
+  // after the server has completed or the request has definitively failed.
+  await serverLogout;
 };
