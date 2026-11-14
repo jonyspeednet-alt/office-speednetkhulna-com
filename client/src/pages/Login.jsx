@@ -251,7 +251,7 @@ const Login = () => {
                                     id="password"
                                     name="password"
                                     autoComplete="current-password"
-                                    className="sl-input sl-input-pw"
+                                    className="sl-input"
                                     placeholder={t("login.passwordPlaceholder")}
                                     value={password}
                                     onChange={(e) => {
