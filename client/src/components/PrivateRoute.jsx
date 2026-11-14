@@ -13,6 +13,23 @@ const PrivateRoute = () => {
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    const handleCrossTabLogout = (event) => {
+      if (event.key === "user" && event.newValue === null) {
+        localStorage.removeItem("expiresAt");
+        setStatus("unauthenticated");
+      }
+    };
+    window.addEventListener("storage", handleCrossTabLogout);
+    return () => window.removeEventListener("storage", handleCrossTabLogout);
+  }, []);
+
+  useEffect(() => {
+    const handleLocalLogout = () => setStatus("unauthenticated");
+    window.addEventListener("auth-logout", handleLocalLogout);
+    return () => window.removeEventListener("auth-logout", handleLocalLogout);
+  }, []);
+
+  useEffect(() => {
     let active = true;
 
     // Migration: clear legacy tokens if present (XSS mitigation).
