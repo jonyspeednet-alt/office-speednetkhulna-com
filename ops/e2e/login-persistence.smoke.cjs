@@ -1,4 +1,4 @@
-const { chromium } = require('playwright');
+const { chromium } = require('../../server/node_modules/playwright');
 
 const BASE_URL = (process.env.E2E_BASE_URL || 'https://office.speednetkhulna.com').replace(/\/$/, '');
 const IDENTIFIER = process.env.E2E_LOGIN_IDENTIFIER;
