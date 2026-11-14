@@ -110,11 +110,15 @@ test('refresh preserves session-only choice and does not turn it into a persiste
       signOptions = options;
       return 'refreshed-session-token';
     },
-    decode: () => ({ session_start: sessionStart, keep_signed_in: false }),
+    decode: (token) => {
+      assert.equal(token, 'old-session-token');
+      return { session_start: sessionStart, keep_signed_in: false };
+    },
   });
   const req = {
     user: { id: 42, role: 'Staff', employee_id: 'SN-42', full_name: 'Test Staff', token_version: 3 },
-    headers: {},
+    // An empty Bearer header must fall back to the cookie, just like auth middleware.
+    headers: { authorization: 'Bearer ' },
     cookies: { token: 'old-session-token' },
   };
   const res = response();
