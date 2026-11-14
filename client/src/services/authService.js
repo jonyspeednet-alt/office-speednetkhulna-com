@@ -80,10 +80,17 @@ export const loginUser = async (phone, password) => {
  */
 export const changePassword = async (currentPassword, newPassword) => {
   try {
-    const response = await apiClient.post("/api/auth/change-password", {
-      current_password: currentPassword,
-      new_password: newPassword,
-    });
+    const response = await apiClient.post(
+      "/api/auth/change-password",
+      {
+        current_password: currentPassword,
+        new_password: newPassword,
+      },
+      // A wrong current password is a recoverable form error, not an expired session.
+      // Keep the 401 response so callers still receive the server's failure status,
+      // but prevent the shared interceptor from logging the signed-in user out.
+      { _skipAuthRedirect: true },
+    );
     return response.data;
   } catch (error) {
     const responseData = error.response?.data;
