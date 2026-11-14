@@ -6,6 +6,22 @@ const emitAuthChange = () => {
   }
 };
 
+const waitForPendingLogout = async () => {
+  if (typeof window === "undefined") return;
+  const deadline = Date.now() + 35_000;
+  while (Date.now() < deadline) {
+    const startedAt = Number(localStorage.getItem("logoutPending") || 0);
+    if (!startedAt) return;
+    // Recover a stale marker if the tab closed before logout could finish.
+    if (Date.now() - startedAt > 35_000) {
+      localStorage.removeItem("logoutPending");
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw { message: "Logout is still processing. Please try again." };
+};
+
 /**
  * Logs in the user.
  * @param {string} phone - Phone number or Email
@@ -21,6 +37,8 @@ export const isInIframe = () => {
 
 export const loginUser = async (phone, password, options = {}) => {
   try {
+    // Do not race a previous tab's server-side token invalidation.
+    await waitForPendingLogout();
     // Ensure previous session data cannot leak into a new login flow.
     try { localStorage.removeItem("token"); } catch {}
     try {
@@ -115,12 +133,9 @@ export const refreshSession = async () => {
  * Logs out the user.
  */
 export const logoutUser = async () => {
-  // Start server invalidation, but clear the local session immediately so
-  // protected UI/cache is not left active while the network request is pending.
-  const serverLogout = apiClient.post("/api/auth/logout").catch((error) => {
-    console.error("Logout failed", error);
-  });
-
+  // Shared marker prevents another tab from starting a new login while this
+  // request is invalidating the user's token version.
+  localStorage.setItem("logoutPending", String(Date.now()));
   try { localStorage.removeItem("token"); } catch {}
   try {
     sessionStorage.removeItem("token");
@@ -133,8 +148,14 @@ export const logoutUser = async () => {
     window.dispatchEvent(new Event("auth-logout"));
   }
 
-  // Do not allow a new login to race a still-running server invalidation.
-  // apiClient's own request timeout bounds this wait; navigation happens only
-  // after the server has completed or the request has definitively failed.
-  await serverLogout;
+  try {
+    await apiClient.post("/api/auth/logout");
+  } catch (error) {
+    console.error("Logout failed", error);
+  } finally {
+    localStorage.removeItem("logoutPending");
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("auth-logout-complete"));
+    }
+  }
 };
