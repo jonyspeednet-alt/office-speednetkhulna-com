@@ -328,9 +328,9 @@ const refreshToken = async (req, res) => {
     const MAX_SESSION_MS = 30 * 24 * 60 * 60 * 1000;
     let sessionStart = 0;
     try {
-      const raw = (req.headers.authorization || "").startsWith("Bearer ")
-        ? req.headers.authorization.split(" ")[1]
-        : req.cookies?.token;
+      const authHeader = req.headers.authorization || "";
+      const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.split(" ")[1] : null;
+      const raw = bearerToken || req.cookies?.token;
       const decodedRaw = raw ? jwt.decode(raw) : null;
       sessionStart = Number(decodedRaw?.session_start || 0);
     } catch (_) {}
@@ -338,9 +338,9 @@ const refreshToken = async (req, res) => {
       // Legacy pre-cap token: anchor at its own iat (already verified above),
       // NOT now — otherwise a near-dead token mints a fresh 30-day window.
       try {
-        const raw2 = (req.headers.authorization || "").startsWith("Bearer ")
-          ? req.headers.authorization.split(" ")[1]
-          : req.cookies?.token;
+        const authHeader2 = req.headers.authorization || "";
+        const bearerToken2 = authHeader2.startsWith("Bearer ") ? authHeader2.split(" ")[1] : null;
+        const raw2 = bearerToken2 || req.cookies?.token;
         const dec2 = raw2 ? jwt.decode(raw2) : null;
         sessionStart = Number(dec2?.iat || 0) * 1000 || Date.now();
       } catch (_) {
