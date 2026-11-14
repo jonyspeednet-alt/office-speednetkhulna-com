@@ -95,3 +95,32 @@ test('changePassword hashes and saves the new password only after current passwo
   assert.equal(calls[1].params[1], 42);
   assert.equal(evictedUserId, 42);
 });
+
+
+test('changePassword opts out of the global 401 logout redirect for a wrong current password', async () => {
+  const file = path.resolve(__dirname, '..', '..', 'client', 'src', 'services', 'authService.js');
+  const source = fs.readFileSync(file, 'utf8')
+    .replace(/^import apiClient from ["']..\/config\/axiosConfig["'];\\s*/m, '')
+    .replace(/\\bexport\\s+const\\s+/g, 'const ')
+    .concat('\\nmodule.exports = { changePassword };');
+
+  const calls = [];
+  const apiClient = {
+    post: async (...args) => {
+      calls.push(args);
+      return { data: { message: 'ok' } };
+    },
+  };
+  const authModule = { exports: {} };
+  vm.runInNewContext(source, { module: authModule, apiClient, console, window: undefined });
+
+  await authModule.exports.changePassword('wrong-current', 'new-password-123');
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], '/api/auth/change-password');
+  assert.deepEqual(calls[0][1], {
+    current_password: 'wrong-current',
+    new_password: 'new-password-123',
+  });
+  assert.equal(calls[0][2]._skipAuthRedirect, true);
+});
