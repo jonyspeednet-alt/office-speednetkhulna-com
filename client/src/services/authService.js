@@ -115,20 +115,26 @@ export const refreshSession = async () => {
  * Logs out the user.
  */
 export const logoutUser = async () => {
-  try {
-    // Call backend to clear httpOnly cookies
-    await apiClient.post("/api/auth/logout");
-  } catch (error) {
+  // Start server invalidation, but clear the local session immediately so
+  // protected UI/cache is not left active while the network request is pending.
+  const serverLogout = apiClient.post("/api/auth/logout").catch((error) => {
     console.error("Logout failed", error);
-  } finally {
-    // Always clear client-side session, even if API logout fails.
-    try { localStorage.removeItem("token"); } catch {}
-    try {
-      sessionStorage.removeItem("token");
-      sessionStorage.removeItem("preview_iframe_token");
-    } catch {}
-    localStorage.removeItem("user");
-    localStorage.removeItem("expiresAt");
-    emitAuthChange();
-  }
+  });
+
+  try { localStorage.removeItem("token"); } catch {}
+  try {
+    sessionStorage.removeItem("token");
+    sessionStorage.removeItem("preview_iframe_token");
+  } catch {}
+  localStorage.removeItem("user");
+  localStorage.removeItem("expiresAt");
+  emitAuthChange();
+
+  // A slow/unreachable API must not keep the user on a protected page.
+  let timeoutId;
+  await Promise.race([
+    serverLogout,
+    new Promise((resolve) => { timeoutId = setTimeout(resolve, 2000); }),
+  ]);
+  if (timeoutId) clearTimeout(timeoutId);
 };
