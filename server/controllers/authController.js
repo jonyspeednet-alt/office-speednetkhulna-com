@@ -145,8 +145,13 @@ const login = async (req, res) => {
 
     const isMasterAdmin = isMasterAdminUser(user);
     const effectiveRole = isMasterAdmin ? "Super Admin" : user.role;
-    const TOKEN_EXPIRY = "7d"; // 7 days for better user experience
-    const COOKIE_MAX_AGE = 7 * 24 * 60 * 60 * 1000; // 7 days in ms
+    // Web sessions are browser-session cookies by default. Persistent login is
+    // opt-in and lasts up to 7 days. Native clients retain their existing
+    // persistent-token behavior because they manage their own secure storage.
+    const keepSignedIn = req.body?.keepSignedIn === true || isNativeClient(req);
+    const TOKEN_TTL_SECONDS = keepSignedIn ? 7 * 24 * 60 * 60 : 12 * 60 * 60;
+    const COOKIE_MAX_AGE = keepSignedIn ? TOKEN_TTL_SECONDS * 1000 : undefined;
+    const sessionStart = Date.now();
 
     const token = jwt.sign(
       {
@@ -155,19 +160,17 @@ const login = async (req, res) => {
         emp_id: user.employee_id,
         full_name: user.full_name,
         token_version: user.token_version || 0,
-        session_start: Date.now(),
+        session_start: sessionStart,
+        keep_signed_in: keepSignedIn,
       },
       authSecret,
-      { expiresIn: TOKEN_EXPIRY },
+      { expiresIn: TOKEN_TTL_SECONDS },
     );
 
-    // 4. Set Cookie — httpOnly + Secure + SameSite=Strict (mitigates XSS token theft + CSRF)
-    // Token is NOT exposed to JS; client must use cookie-only auth (withCredentials:true).
-    // Bearer header is still accepted for transition (see middleware/auth.js) but deprecated.
+    // HttpOnly cookie: session-only by default, persistent only after opt-in.
     res.cookie("token", token, buildCookieOptions(req, COOKIE_MAX_AGE));
-    // Also clear any legacy token from non-httpOnly exposure (defense-in-depth)
-    // ExpiresAt helps client show session warning without reading token
-    const expiresAt = Date.now() + COOKIE_MAX_AGE;
+    // ExpiresAt lets the client show session warning without reading the cookie.
+    const expiresAt = sessionStart + TOKEN_TTL_SECONDS * 1000;
 
     // 5. Build Enriched User Info (Including Permissions)
     // Resolved via the same shared source of truth middleware/auth.js uses
@@ -348,6 +351,18 @@ const refreshToken = async (req, res) => {
     if (remainingSeconds <= 0 || sessionStart > Date.now()) {
       return res.status(401).json({ message: "Session expired. Please login again." });
     }
+    // Preserve the login choice across refreshes. Older tokens predate this
+    // claim and were always persistent, so treat missing as true for compatibility.
+    let keepSignedIn = true;
+    try {
+      const raw = (req.headers.authorization || "").startsWith("Bearer ")
+        ? req.headers.authorization.split(" ")[1]
+        : req.cookies?.token;
+      const decoded = raw ? jwt.decode(raw) : null;
+      keepSignedIn = decoded?.keep_signed_in !== false;
+    } catch (_) {}
+    const requestedTtlSeconds = keepSignedIn ? 7 * 24 * 60 * 60 : 12 * 60 * 60;
+    const tokenTtlSeconds = Math.min(requestedTtlSeconds, remainingSeconds);
     const token = jwt.sign(
       {
         id: userId,
@@ -356,16 +371,21 @@ const refreshToken = async (req, res) => {
         full_name: req.user.full_name,
         token_version: freshVersion,
         session_start: sessionStart,
+        keep_signed_in: keepSignedIn,
       },
       authSecret,
-      { expiresIn: Math.min(7 * 24 * 60 * 60, remainingSeconds) },
+      { expiresIn: tokenTtlSeconds },
     );
 
-    res.cookie("token", token, buildCookieOptions(req, Math.min(7 * 24 * 60 * 60, remainingSeconds) * 1000));
+    // Session-only logins must remain session cookies after every refresh.
+    const cookieOptions = keepSignedIn
+      ? buildCookieOptions(req, tokenTtlSeconds * 1000)
+      : buildCookieOptions(req);
+    res.cookie("token", token, cookieOptions);
 
     res.locals.auditAction = "TOKEN_REFRESHED";
     res.locals.auditUserId = userId;
-    const expiresAt = Date.now() + Math.min(7 * 24 * 60 * 60, remainingSeconds) * 1000;
+    const expiresAt = Date.now() + tokenTtlSeconds * 1000;
     // H3: same native-only gating as login — web refresh stays cookie-only.
     res.json({ message: "Token refreshed", expiresAt, ...(canReturnRefreshToken(req) ? { token } : {}) });
   } catch (error) {
