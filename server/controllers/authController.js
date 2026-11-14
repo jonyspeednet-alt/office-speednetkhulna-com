@@ -269,7 +269,7 @@ const changePassword = async (req, res) => {
     }
 
     if (!isMatch) {
-      return res.status(401).json({ message: "বর্তমান পাসওয়ার্ড সঠিক নয়" });
+      return res.status(400).json({ message: "বর্তমান পাসওয়ার্ড সঠিক নয়" });
     }
 
     // Hash new password and increment token_version to invalidate existing sessions.
