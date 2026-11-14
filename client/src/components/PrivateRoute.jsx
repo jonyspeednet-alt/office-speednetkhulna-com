@@ -14,7 +14,11 @@ const PrivateRoute = () => {
 
   useEffect(() => {
     const handleCrossTabLogout = (event) => {
-      if (event.key === "user" && event.newValue === null) {
+      if (event.key === "logoutPending" && event.newValue) {
+        setStatus("logging-out");
+      } else if (event.key === "logoutPending" && event.newValue === null) {
+        setStatus("unauthenticated");
+      } else if (event.key === "user" && event.newValue === null) {
         localStorage.removeItem("expiresAt");
         setStatus("unauthenticated");
       }
@@ -24,9 +28,14 @@ const PrivateRoute = () => {
   }, []);
 
   useEffect(() => {
-    const handleLocalLogout = () => setStatus("unauthenticated");
+    const handleLocalLogout = () => setStatus("logging-out");
+    const handleLogoutComplete = () => setStatus("unauthenticated");
     window.addEventListener("auth-logout", handleLocalLogout);
-    return () => window.removeEventListener("auth-logout", handleLocalLogout);
+    window.addEventListener("auth-logout-complete", handleLogoutComplete);
+    return () => {
+      window.removeEventListener("auth-logout", handleLocalLogout);
+      window.removeEventListener("auth-logout-complete", handleLogoutComplete);
+    };
   }, []);
 
   useEffect(() => {
@@ -70,6 +79,16 @@ const PrivateRoute = () => {
       <div className="d-flex justify-content-center align-items-center vh-100" role="status" aria-live="polite">
         <div className="spinner-border text-primary">
           <span className="visually-hidden">Verifying session...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (status === "logging-out") {
+    return (
+      <div className="d-flex justify-content-center align-items-center vh-100" role="status" aria-live="polite">
+        <div className="spinner-border text-primary">
+          <span className="visually-hidden">Signing out...</span>
         </div>
       </div>
     );
