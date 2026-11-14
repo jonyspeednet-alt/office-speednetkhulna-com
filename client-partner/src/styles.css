@@ -380,9 +380,7 @@ body {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.pl-input-password {
-  padding-right: 48px;
-}
+
 
 .pl-input::placeholder {
   color: #94a3b8;
@@ -402,31 +400,11 @@ body {
   opacity: 0.7;
 }
 
-.pl-toggle {
-  position: absolute;
-  right: 8px;
-  width: 34px;
-  height: 34px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: #64748b;
-  cursor: pointer;
-  transition: color 0.15s ease, background-color 0.15s ease;
-}
 
-.pl-toggle:hover {
-  color: var(--dark-text);
-  background: rgba(148, 163, 184, 0.15);
-}
 
-.pl-toggle:focus-visible {
-  outline: 2px solid var(--p-blue);
-  outline-offset: 1px;
-}
+
+
+
 
 .pl-caps {
   margin-top: 6px;
@@ -559,9 +537,7 @@ body {
   .pl-form-head p,
   .pl-help,
   .pl-input-icon,
-  .pl-toggle {
-    color: #94a3b8;
-  }
+
   .pl-input {
     background: #0b1220;
     border-color: rgba(255, 255, 255, 0.16);
@@ -580,10 +556,7 @@ body {
   .pl-input-wrap:focus-within .pl-input-icon {
     color: #93c5fd;
   }
-  .pl-toggle:hover {
-    color: #e5e7eb;
-    background: rgba(255, 255, 255, 0.08);
-  }
+
   .pl-alert {
     background: rgba(239, 68, 68, 0.12);
     border-color: rgba(248, 113, 113, 0.35);
@@ -748,8 +721,8 @@ body {
 .pl-input:hover:not(:disabled) { border-color:#b5c9ce; }
 .pl-input:focus { border-color:#16a394;background:#fff;box-shadow:0 0 0 4px rgba(22,163,148,.12); }
 .pl-input-wrap:focus-within .pl-input-icon { color:#0d9388; }
-.pl-toggle { border-radius:9px; }
-.pl-toggle:hover { color:#0c4c52;background:rgba(20,184,166,.1); }
+
+
 .pl-submit {
   height:52px;margin-top:9px;border-radius:12px;
   background:linear-gradient(100deg,#087e78,#0c9c8d);
