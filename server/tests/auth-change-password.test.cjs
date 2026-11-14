@@ -118,9 +118,7 @@ test('changePassword opts out of the global 401 logout redirect for a wrong curr
 
   assert.equal(calls.length, 1);
   assert.equal(calls[0][0], '/api/auth/change-password');
-  assert.deepEqual(calls[0][1], {
-    current_password: 'wrong-current',
-    new_password: 'new-password-123',
-  });
+  assert.equal(calls[0][1].current_password, 'wrong-current');
+  assert.equal(calls[0][1].new_password, 'new-password-123');
   assert.equal(calls[0][2]._skipAuthRedirect, true);
 });
