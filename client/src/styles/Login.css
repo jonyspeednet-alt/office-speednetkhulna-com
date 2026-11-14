@@ -965,6 +965,7 @@
   line-height: 1.65;
 }
 
+.sl-card-content { width: 100%; max-width: 470px; margin: 0 auto; }
 .sl-card form { width: 100%; }
 .sl-alert {
   display: flex;
@@ -1168,10 +1169,7 @@
   .sl-highlight small { font-size: .7rem; }
   .sl-brand-footer { grid-column: 1 / -1; }
   .sl-card { padding: 35px clamp(32px, 8vw, 68px) 30px; }
-  .sl-card-top, .sl-card > .sl-welcome-mark, .sl-card > .sl-title,
-  .sl-card > .sl-subtitle, .sl-card > .sl-alert, .sl-card > form,
-  .sl-card > .sl-card-footer { width: 100%; max-width: 470px; margin-left: auto; margin-right: auto; }
-  .sl-card > .sl-welcome-mark { margin-left: max(0px, calc((100% - 470px) / 2)); }
+  .sl-card-content { max-width: 470px; }
   .sl-card-top { margin-bottom: 24px; }
 }
 
