@@ -94,51 +94,60 @@ export default function Login() {
   return (
     <div className="pl-page">
       <div className="pl-shell">
-        <aside className="pl-brand" aria-label="Speed Net Khulna">
+        <aside className="pl-brand" aria-label="Speed Net Khulna partner portal">
+          <div className="pl-brand-orbit pl-brand-orbit-one" aria-hidden="true" />
+          <div className="pl-brand-orbit pl-brand-orbit-two" aria-hidden="true" />
           <svg className="pl-wave" viewBox="0 0 480 240" preserveAspectRatio="none" aria-hidden="true">
             <defs>
               <linearGradient id="plWaveFill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stopColor="#60a5fa" stopOpacity="0.22" />
-                <stop offset="1" stopColor="#60a5fa" stopOpacity="0" />
+                <stop offset="0" stopColor="#5eead4" stopOpacity="0.2" />
+                <stop offset="1" stopColor="#5eead4" stopOpacity="0" />
               </linearGradient>
             </defs>
-            <path
-              d="M0 150 C50 118 90 188 150 148 S250 70 310 112 S420 172 480 104 V240 H0 Z"
-              fill="url(#plWaveFill)"
-            />
-            <path
-              d="M0 150 C50 118 90 188 150 148 S250 70 310 112 S420 172 480 104"
-              fill="none"
-              stroke="#93c5fd"
-              strokeOpacity="0.55"
-              strokeWidth="1.5"
-            />
-            <path
-              d="M0 182 C60 160 110 214 170 184 S270 120 330 156 S430 206 480 150"
-              fill="none"
-              stroke="#bfdbfe"
-              strokeOpacity="0.22"
-              strokeWidth="1.5"
-            />
+            <path d="M0 150 C50 118 90 188 150 148 S250 70 310 112 S420 172 480 104 V240 H0 Z" fill="url(#plWaveFill)" />
+            <path d="M0 150 C50 118 90 188 150 148 S250 70 310 112 S420 172 480 104" fill="none" stroke="#99f6e4" strokeOpacity="0.55" strokeWidth="1.5" />
+            <path d="M0 182 C60 160 110 214 170 184 S270 120 330 156 S430 206 480 150" fill="none" stroke="#ccfbf1" strokeOpacity="0.22" strokeWidth="1.5" />
           </svg>
 
           <div className="pl-brand-top">
-            <img className="pl-brand-logo" src={LOGO} alt="Speed Net" />
-            <h2 className="pl-brand-title">ডিস্ট্রিবিউশন পার্টনার পোর্টাল</h2>
+            <div className="pl-brand-logo-wrap">
+              <img className="pl-brand-logo" src={LOGO} alt="Speed Net" />
+            </div>
+            <span className="pl-brand-kicker">SPEED NET KHULNA · PARTNER NETWORK</span>
+            <h2 className="pl-brand-title">আপনার ব্যবসার সংযোগ, আরও সহজ ও গতিময়।</h2>
             <p className="pl-brand-text">
-              ব্যান্ডউইথ রিকোয়েস্ট, পেমেন্ট ও কমিশনের হিসাব এক জায়গায়।
+              ব্যান্ডউইথ রিকোয়েস্ট, পেমেন্ট ও কমিশনের হিসাব—প্রয়োজনীয় সবকিছু এক জায়গায়, আপনার সুবিধামতো।
             </p>
           </div>
 
-          <div className="pl-brand-foot">Speed Net Khulna</div>
+          <div className="pl-benefits">
+            <div className="pl-benefit">
+              <span className="pl-benefit-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 19V5m0 14h16M8 15l3-4 3 2 5-7" /><path d="M16 6h3v3" /></svg></span>
+              <span><strong>ব্যান্ডউইথ ব্যবস্থাপনা</strong><small>রিকোয়েস্ট ও আপডেট সহজে দেখুন</small></span>
+            </div>
+            <div className="pl-benefit">
+              <span className="pl-benefit-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3" /><path d="M3 10h18M7 15h3" /></svg></span>
+              <span><strong>পেমেন্টের তথ্য</strong><small>লেনদেনের অবস্থা এক নজরে রাখুন</small></span>
+            </div>
+            <div className="pl-benefit">
+              <span className="pl-benefit-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M15 9.5c-.5-.8-1.4-1.2-2.6-1.2-1.3 0-2.4.7-2.4 1.8 0 2.8 5.5 1 5.5 4 0 1.2-1.1 2.2-2.8 2.2-1.2 0-2.2-.4-2.9-1.3M12 6v12" /></svg></span>
+              <span><strong>কমিশন ও হিসাব</strong><small>আপনার প্রয়োজনীয় তথ্য গুছিয়ে রাখুন</small></span>
+            </div>
+          </div>
+
+          <div className="pl-brand-foot">
+            <span>Speed Net Khulna</span>
+            <span>Growing together</span>
+          </div>
         </aside>
 
         <main className="pl-form-panel">
           <img className="pl-mobile-logo" src={LOGO} alt="Speed Net" />
+          <div className="pl-access-pill"><span className="pl-status-dot" /> SECURE PARTNER ACCESS</div>
 
           <div className="pl-form-head">
-            <h1>লগইন করুন</h1>
-            <p>আপনার পার্টনার অ্যাকাউন্টে প্রবেশ করুন</p>
+            <h1>স্বাগতম!</h1>
+            <p>আপনার পার্টনার অ্যাকাউন্টে প্রবেশ করতে লগইন করুন।</p>
           </div>
 
           {error && (
@@ -150,9 +159,7 @@ export default function Login() {
 
           <form onSubmit={submit} noValidate>
             <div className="pl-field">
-              <label htmlFor="pl-username" className="pl-label">
-                ইউজারনেম / কন্টাক্ট নাম্বার
-              </label>
+              <label htmlFor="pl-username" className="pl-label">ইউজারনেম / কন্টাক্ট নাম্বার</label>
               <div className="pl-input-wrap">
                 <UserIcon className="pl-input-icon" />
                 <input
@@ -174,9 +181,7 @@ export default function Login() {
             </div>
 
             <div className="pl-field">
-              <label htmlFor="pl-password" className="pl-label">
-                পাসওয়ার্ড
-              </label>
+              <label htmlFor="pl-password" className="pl-label">পাসওয়ার্ড</label>
               <div className="pl-input-wrap">
                 <LockIcon className="pl-input-icon" />
                 <input
@@ -184,7 +189,7 @@ export default function Login() {
                   name="password"
                   type={showPassword ? 'text' : 'password'}
                   className="pl-input pl-input-password"
-                  placeholder="পাসওয়ার্ড লিখুন"
+                  placeholder="আপনার পাসওয়ার্ড লিখুন"
                   autoComplete="current-password"
                   value={password}
                   onChange={(e) => {
@@ -206,29 +211,18 @@ export default function Login() {
                   {showPassword ? <EyeOffIcon /> : <EyeIcon />}
                 </button>
               </div>
-              {capsLockOn && (
-                <div className="pl-caps" role="status">
-                  Caps Lock চালু আছে
-                </div>
-              )}
+              {capsLockOn && <div className="pl-caps" role="status">Caps Lock চালু আছে</div>}
             </div>
 
-            <button
-              type="submit"
-              className="pl-submit"
-              disabled={busy || !username.trim() || !password}
-            >
-              {busy ? (
-                <span className="pl-spinner" aria-label="লগইন হচ্ছে" />
-              ) : (
-                <>
-                  লগইন করুন <ArrowIcon />
-                </>
-              )}
+            <button type="submit" className="pl-submit" disabled={busy || !username.trim() || !password}>
+              {busy ? <span className="pl-spinner" aria-label="লগইন হচ্ছে" /> : <>লগইন করুন <ArrowIcon /></>}
             </button>
           </form>
 
-          <p className="pl-help">সাপোর্টের জন্য যোগাযোগ করুন</p>
+          <div className="pl-help">
+            <span className="pl-help-icon" aria-hidden="true">?</span>
+            <span>লগইন করতে সমস্যা হচ্ছে? সাপোর্টের জন্য যোগাযোগ করুন।</span>
+          </div>
         </main>
       </div>
     </div>
