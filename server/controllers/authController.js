@@ -257,7 +257,8 @@ const changePassword = async (req, res) => {
     const inputNew =
       typeof new_password === "string" ? new_password : String(new_password);
 
-    // Verify current password (bcrypt first, then plain text fallback)
+    // Verify the current password before allowing any password change.
+    // Only bcrypt hashes are accepted; plaintext passwords must be migrated separately.
     let isMatch = false;
     if (dbPassword.startsWith("$2")) {
       try {
@@ -266,7 +267,12 @@ const changePassword = async (req, res) => {
         isMatch = false;
       }
     }
-    // Hash new password with bcrypt and save + increment token_version to invalidate old tokens
+
+    if (!isMatch) {
+      return res.status(401).json({ message: "বর্তমান পাসওয়ার্ড সঠিক নয়" });
+    }
+
+    // Hash new password and increment token_version to invalidate existing sessions.
     const hashedNew = await bcrypt.hash(inputNew, 10);
     await pool.query("UPDATE users SET password = $1, must_change_password = FALSE, token_version = COALESCE(token_version, 0) + 1 WHERE id = $2", [
       hashedNew,
