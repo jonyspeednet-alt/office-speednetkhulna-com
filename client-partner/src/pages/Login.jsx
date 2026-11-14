@@ -186,7 +186,6 @@ export default function Login() {
                   disabled={busy}
                   required
                 />
-                </button>
               </div>
               {capsLockOn && <div className="pl-caps" role="status">Caps Lock চালু আছে</div>}
             </div>
