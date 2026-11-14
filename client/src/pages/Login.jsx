@@ -194,6 +194,7 @@ const Login = () => {
                 </section>
 
                 <section className="sl-card" aria-labelledby="staff-login-title">
+                    <div className="sl-card-content">
                     <div className="sl-card-top">
                         <span className="sl-portal-label">{locale === "bn" ? "কর্মী অ্যাক্সেস" : "STAFF ACCESS"}</span>
                         <div className="login-lang-switch" role="group" aria-label="Language selector">
@@ -324,6 +325,7 @@ const Login = () => {
                         <p>{locale === "bn"
                             ? "শুধুমাত্র অনুমোদিত কর্মীদের জন্য · সাপোর্ট: আইটি ডিপার্টমেন্ট"
                             : "Authorized personnel only · Support: IT Department"}</p>
+                    </div>
                     </div>
                 </section>
             </main>
