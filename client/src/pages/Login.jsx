@@ -263,7 +263,6 @@ const Login = () => {
                                     disabled={loading}
                                     required
                                 />
-                                </button>
                             </div>
                             {capsLockOn && <div className="sl-caps" role="status">{t("login.capsLockOn")}</div>}
                         </div>
