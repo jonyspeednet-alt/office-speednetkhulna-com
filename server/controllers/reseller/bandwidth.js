@@ -10,6 +10,8 @@ const {
   normalizeBillBwType,
   parseAmount,
   getDhakaMonthYm,
+  getDhakaDate,
+  toDateOnlyString,
 } = require("./utils");
 const { initialize } = require("./dbSetup");
 const { refreshProjectedBillForCurrentMonth, calculateResellerMonthProjectedTotal } = require("./service");
@@ -94,8 +96,9 @@ const createBandwidthRequest = async (req, res) => {
     }
 
     const inserted = [];
+    const todayDhaka = toDateOnlyString(getDhakaDate());
     for (const reqRow of requests) {
-      const insEffectiveDate = effectiveDate || new Date().toISOString().slice(0, 10);
+      const insEffectiveDate = effectiveDate || todayDhaka;
       const result = await pool.query(
         `INSERT INTO bandwidth_requests (
           reseller_id, bw_type, change_type, amount, requested_effective_date, requested_by, reseller_note,
@@ -311,8 +314,8 @@ const applyApprovedRequest = async (req, res) => {
     ]);
 
     const implDate = bwReq.requested_effective_date
-      ? new Date(bwReq.requested_effective_date).toISOString().slice(0, 10)
-      : new Date().toISOString().slice(0, 10);
+      ? toDateOnlyString(bwReq.requested_effective_date)
+      : toDateOnlyString(getDhakaDate());
 
     await client.query(
       `UPDATE bandwidth_requests
