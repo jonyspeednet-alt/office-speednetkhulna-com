@@ -33,21 +33,37 @@ const getActiveNotices = async (req, res) => {
          AND (publish_at IS NULL OR publish_at <= NOW())
          AND (
            audience_type = 'everyone'
-           OR (audience_type = 'roles' AND audience_ids @> $1::jsonb)
-           OR (audience_type = 'roles' AND EXISTS (
-             SELECT 1 FROM public.roles target_role
-             WHERE LOWER(TRIM(target_role.name)) = LOWER(TRIM($4))
-               AND audience_ids @> jsonb_build_array(target_role.id::text)
-           ))
-           OR (audience_type = 'departments' AND audience_ids @> $2::jsonb)
-           OR (audience_type = 'users' AND audience_ids @> $3::jsonb)
+           OR (
+             audience_type = 'roles'
+             AND NULLIF($1::text, '') IS NOT NULL
+             AND audience_ids @> jsonb_build_array($1::text)
+           )
+           OR (
+             audience_type = 'roles'
+             AND NULLIF($4::text, '') IS NOT NULL
+             AND EXISTS (
+               SELECT 1 FROM public.roles target_role
+               WHERE LOWER(TRIM(target_role.name)) = LOWER(TRIM($4::text))
+                 AND audience_ids @> jsonb_build_array(target_role.id::text)
+             )
+           )
+           OR (
+             audience_type = 'departments'
+             AND NULLIF($2::text, '') IS NOT NULL
+             AND audience_ids @> jsonb_build_array($2::text)
+           )
+           OR (
+             audience_type = 'users'
+             AND NULLIF($3::text, '') IS NOT NULL
+             AND audience_ids @> jsonb_build_array($3::text)
+           )
          )
        ORDER BY is_pinned DESC, effective_date DESC, created_at DESC, id DESC
        LIMIT 20`,
       [
-        JSON.stringify(roleId ? [roleId] : []),
-        JSON.stringify(department ? [department] : []),
-        JSON.stringify(userId ? [userId] : []),
+        roleId,
+        department,
+        userId,
         String(req.user?.role_name || req.user?.role || ''),
       ],
     );
