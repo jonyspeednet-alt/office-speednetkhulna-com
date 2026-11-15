@@ -1,11 +1,31 @@
 import apiClient from '../config/axiosConfig';
 
 export const getNotice = async () => {
-  try {
-    const response = await apiClient.get('/api/notices');
-    return response.data;
-  } catch (error) {
-    console.error('Error fetching notice:', error);
-    return { notice: '' };
-  }
+  const response = await apiClient.get('/api/notices');
+  return response.data || { notices: [] };
+};
+
+export const getManagedNotices = async () => {
+  const response = await apiClient.get('/api/notices/manage');
+  return Array.isArray(response.data?.notices) ? response.data.notices : [];
+};
+
+export const getNoticeManagementOptions = async () => {
+  const response = await apiClient.get('/api/notices/manage/options');
+  return response.data || { roles: [], departments: [], users: [] };
+};
+
+export const createNotice = async (payload) => {
+  const response = await apiClient.post('/api/notices', payload);
+  return response.data?.notice;
+};
+
+export const updateNotice = async ({ id, payload }) => {
+  const response = await apiClient.put(`/api/notices/${id}`, payload);
+  return response.data?.notice;
+};
+
+export const updateNoticeStatus = async ({ id, status }) => {
+  const response = await apiClient.patch(`/api/notices/${id}/status`, { status });
+  return response.data?.notice;
 };
