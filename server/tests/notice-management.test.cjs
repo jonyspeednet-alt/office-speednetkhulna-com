@@ -232,3 +232,32 @@ test('management routes apply notices.manage permission to every mutation and ma
   }
   assert.equal(routes.find((route) => route.path === '/').handlers.length, 2);
 });
+
+test('dashboard notice audience filtering fails closed when role or department identifiers are missing', async () => {
+  let captured = null;
+  const controller = loadModule('controllers/noticeController.js', {
+    '../utilities/db': {
+      query: async (sql, params) => {
+        captured = { sql, params };
+        return { rows: [] };
+      },
+    },
+    '../utilities/noticeValidation': { normalizeNoticeInput },
+    '../utilities/noticeInit': { initOfficeNoticeSchema: async () => true },
+  });
+  const response = {
+    headers: {},
+    setHeader(name, value) { this.headers[name] = value; },
+    json(value) { this.body = value; return this; },
+    status(code) { this.statusCode = code; return this; },
+  };
+
+  await controller.getActiveNotices({ user: { id: 17 } }, response);
+
+  assert.deepEqual(Array.from(captured.params), ['', '', '17', '']);
+  assert.match(captured.sql, /NULLIF\(\$1::text, ''\) IS NOT NULL/);
+  assert.match(captured.sql, /NULLIF\(\$2::text, ''\) IS NOT NULL/);
+  assert.match(captured.sql, /NULLIF\(\$3::text, ''\) IS NOT NULL/);
+  assert.match(captured.sql, /NULLIF\(\$4::text, ''\) IS NOT NULL/);
+  assert.equal(response.body.notices.length, 0);
+});
