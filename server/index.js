@@ -27,6 +27,7 @@ const { initPartnerOnboardingTables } = require('./utilities/partnerOnboardingIn
 const { initResellerFinancialAuditTable } = require('./utilities/resellerFinancialAudit');
 const { initAppErrorsTable, logAppError } = require('./utilities/errorLogger');
 const { initSupportTables } = require('./utilities/supportInit');
+const { initOfficeNoticeSchema } = require('./utilities/noticeInit');
 const { start3cxCdrReceiver } = require('./utilities/threecxCdrReceiver');
 const { ensureClient: ensureWhatsAppClient } = require('./services/whatsappNotificationService');
 const { applyMiddleware } = require('./middleware/index');
@@ -79,6 +80,7 @@ initPartnerOnboardingTables();
 initResellerFinancialAuditTable();
 initAppErrorsTable();
 const supportTablesReady = initSupportTables();
+initOfficeNoticeSchema().catch((err) => console.error('[Notice] startup schema check failed:', err.message));
 
 // Auto-migration: add token_version column if missing (best-effort)
 (async () => {
