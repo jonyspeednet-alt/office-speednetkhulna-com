@@ -15,9 +15,9 @@ const setPrivateNoStore = (res) => {
 };
 
 const getActiveNotices = async (req, res) => {
-  await initOfficeNoticeSchema();
   setPrivateNoStore(res);
   try {
+    await initOfficeNoticeSchema();
     const roleId = req.user?.role_id ? String(req.user.role_id) : '';
     const department = String(req.user?.department || '').trim();
     const userId = req.user?.id ? String(req.user.id) : '';
@@ -80,9 +80,9 @@ const getActiveNotices = async (req, res) => {
 };
 
 const getManagedNotices = async (req, res) => {
-  await initOfficeNoticeSchema();
   setPrivateNoStore(res);
   try {
+    await initOfficeNoticeSchema();
     const result = await pool.query(
       `SELECT id, reference_no, title, content, category, priority, is_pinned,
               is_active, effective_date, expires_at, created_by, created_by_name,
@@ -101,9 +101,9 @@ const getManagedNotices = async (req, res) => {
 };
 
 const getManagementOptions = async (req, res) => {
-  await initOfficeNoticeSchema();
   setPrivateNoStore(res);
   try {
+    await initOfficeNoticeSchema();
     const [roles, departments, users] = await Promise.all([
       pool.query('SELECT id, name FROM roles ORDER BY name ASC LIMIT 200'),
       pool.query(`
@@ -170,9 +170,9 @@ const validateAudienceTargets = async (notice) => {
 };
 
 const createNotice = async (req, res) => {
-  await initOfficeNoticeSchema();
   setPrivateNoStore(res);
   try {
+    await initOfficeNoticeSchema();
     const notice = normalizeNoticeInput(req.body);
     await validateAudienceTargets(notice);
 
@@ -214,9 +214,9 @@ const createNotice = async (req, res) => {
 };
 
 const updateNotice = async (req, res) => {
-  await initOfficeNoticeSchema();
   setPrivateNoStore(res);
   try {
+    await initOfficeNoticeSchema();
     const id = Number(req.params.id);
     if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ message: 'Invalid notice ID' });
 
@@ -267,9 +267,9 @@ const updateNotice = async (req, res) => {
 };
 
 const updateNoticeStatus = async (req, res) => {
-  await initOfficeNoticeSchema();
   setPrivateNoStore(res);
   try {
+    await initOfficeNoticeSchema();
     const id = Number(req.params.id);
     const status = String(req.body?.status || '').trim().toLowerCase();
     if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ message: 'Invalid notice ID' });
