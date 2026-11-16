@@ -333,7 +333,15 @@ const NoticeManagement = () => {
                     multiple
                     size={Math.min(6, Math.max(3, visibleTargetOptions.length))}
                     value={form.audience_ids}
-                    onChange={(event) => updateField('audience_ids', Array.from(event.target.selectedOptions, (option) => option.value))}
+                    onChange={(event) => {
+                      const visibleIds = new Set(visibleTargetOptions.map((option) => option.value));
+                      const selectedVisibleIds = Array.from(
+                        event.target.selectedOptions,
+                        (option) => option.value,
+                      );
+                      const preservedHiddenIds = form.audience_ids.filter((id) => !visibleIds.has(id));
+                      updateField('audience_ids', [...new Set([...preservedHiddenIds, ...selectedVisibleIds])]);
+                    }}
                     disabled={optionsLoading}
                     aria-label="Select audience targets"
                   >
