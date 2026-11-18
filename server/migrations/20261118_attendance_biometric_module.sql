@@ -16,6 +16,8 @@ CREATE TABLE IF NOT EXISTS biometric_devices (
   mac_address VARCHAR(50) NULL,
   firmware_version VARCHAR(100) NULL,
   location VARCHAR(150) NOT NULL DEFAULT 'Main Office Entrance',
+  purpose VARCHAR(50) NOT NULL DEFAULT 'Access & Attendance' CHECK (purpose IN ('Access & Attendance', 'Access Only', 'Attendance Only')),
+  track_attendance BOOLEAN NOT NULL DEFAULT TRUE,
   push_protocol VARCHAR(50) NOT NULL DEFAULT 'ADMS',
   status VARCHAR(20) NOT NULL DEFAULT 'offline' CHECK (status IN ('online', 'offline', 'disabled')),
   last_heartbeat TIMESTAMPTZ NULL,
