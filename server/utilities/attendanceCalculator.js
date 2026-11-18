@@ -42,13 +42,16 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
   try {
     const settings = await getAttendanceSettings();
 
-    // 1. Fetch all punches for this user on this date (ordered by punch_time ASC)
+    // 1. Fetch punches for this user on this date only from devices configured with track_attendance = TRUE
+    // If a device is 'Access Only' (e.g. MB10-VL interior doors), its punches do not alter attendance first_in/last_out
     const logsRes = await pool.query(
-      `SELECT punch_time 
-       FROM attendance_logs 
-       WHERE user_id = $1 
-         AND (punch_time AT TIME ZONE 'Asia/Dhaka')::date = $2::date
-       ORDER BY punch_time ASC`,
+      `SELECT l.punch_time 
+       FROM attendance_logs l
+       LEFT JOIN biometric_devices d ON l.device_sn = d.serial_number
+       WHERE l.user_id = $1 
+         AND (l.punch_time AT TIME ZONE 'Asia/Dhaka')::date = $2::date
+         AND (d.track_attendance IS NULL OR d.track_attendance = TRUE)
+       ORDER BY l.punch_time ASC`,
       [userId, punchDateStr]
     );
 
