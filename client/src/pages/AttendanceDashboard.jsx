@@ -5,11 +5,13 @@ import {
   getBiometricDevices, 
   triggerRemoteDoorUnlock 
 } from '../services/attendanceService';
+import { BRANCHES } from '../constants/branches';
 import '../styles/AdminDashboard.css';
 
 const AttendanceDashboard = () => {
   const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [department, setDepartment] = useState('');
+  const [workLocation, setWorkLocation] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [loading, setLoading] = useState(false);
@@ -32,6 +34,7 @@ const AttendanceDashboard = () => {
       const res = await getDailyAttendanceSummary({
         date: selectedDate,
         department: department || undefined,
+        workLocation: workLocation || undefined,
         status: statusFilter || undefined,
         search: searchTerm || undefined
       });
@@ -58,7 +61,7 @@ const AttendanceDashboard = () => {
 
   useEffect(() => {
     fetchData();
-  }, [selectedDate, department, statusFilter]);
+  }, [selectedDate, department, workLocation, statusFilter]);
 
   useEffect(() => {
     fetchDevices();
@@ -232,6 +235,20 @@ const AttendanceDashboard = () => {
             </div>
 
             <div className="col-12 col-sm-6 col-md-3">
+              <label className="form-label small text-muted mb-1">ব্রাঞ্চ / অফিস</label>
+              <select 
+                className="form-select form-select-sm"
+                value={workLocation}
+                onChange={(e) => setWorkLocation(e.target.value)}
+              >
+                <option value="">সকল ব্রাঞ্চ</option>
+                {BRANCHES.map(b => (
+                  <option key={b.id} value={b.name}>{b.name}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="col-12 col-sm-6 col-md-2">
               <label className="form-label small text-muted mb-1">স্ট্যাটাস ফিল্টার</label>
               <select 
                 className="form-select form-select-sm"
@@ -247,7 +264,7 @@ const AttendanceDashboard = () => {
               </select>
             </div>
 
-            <div className="col-12 col-sm-6 col-md-4">
+            <div className="col-12 col-sm-6 col-md-3">
               <label className="form-label small text-muted mb-1">কর্মী খুঁজুন</label>
               <div className="input-group input-group-sm">
                 <input 
@@ -261,13 +278,14 @@ const AttendanceDashboard = () => {
               </div>
             </div>
 
-            <div className="col-12 col-sm-6 col-md-2 d-flex align-items-end">
+            <div className="col-12 col-sm-6 col-md-1 d-flex align-items-end">
               <button 
                 type="button" 
                 className="btn btn-sm btn-outline-primary w-100"
                 onClick={fetchData}
+                title="রিফ্রেশ"
               >
-                <i className="bi bi-arrow-clockwise me-1"></i> রিফ্রেশ
+                <i className="bi bi-arrow-clockwise"></i>
               </button>
             </div>
           </form>
@@ -282,6 +300,7 @@ const AttendanceDashboard = () => {
               <thead className="table-light">
                 <tr>
                   <th className="ps-3">এমপ্লয়ি</th>
+                  <th>ব্রাঞ্চ / অফিস</th>
                   <th>ডিপার্টমেন্ট ও পদবী</th>
                   <th>বায়োমেট্রিক পিন</th>
                   <th>ইন-টাইম (First In)</th>
@@ -309,6 +328,11 @@ const AttendanceDashboard = () => {
                       <td className="ps-3">
                         <div className="fw-semibold text-dark">{row.full_name}</div>
                         <small className="text-muted">{row.employee_id}</small>
+                      </td>
+                      <td>
+                        <span className="badge bg-light text-dark border">
+                          {row.work_location || 'Corporate Office'}
+                        </span>
                       </td>
                       <td>
                         <div>{row.department || '--'}</div>
