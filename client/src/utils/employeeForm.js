@@ -4,7 +4,7 @@ const profileFields = [
   'full_name', 'father_name', 'designation', 'department', 'email', 'phone',
   'emergency_phone', 'blood_group', 'nid_number', 'joining_date',
   'present_address', 'permanent_address', 'reporting_manager',
-  'work_location', 'employment_type',
+  'work_location', 'employment_type', 'biometric_pin',
 ];
 
 export const normalizeEmployeeForm = (employee) => ({

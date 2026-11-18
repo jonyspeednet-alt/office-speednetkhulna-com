@@ -1,0 +1,23 @@
+import apiClient from '../config/axiosConfig';
+
+const API_URL = '/api/attendance';
+
+export const getDailyAttendanceSummary = async (params = {}) => {
+  const response = await apiClient.get(`${API_URL}/daily-summary`, { params });
+  return response.data;
+};
+
+export const getRawPunchLogs = async (params = {}) => {
+  const response = await apiClient.get(`${API_URL}/raw-logs`, { params });
+  return response.data;
+};
+
+export const triggerRemoteDoorUnlock = async (deviceSn) => {
+  const response = await apiClient.post(`${API_URL}/remote-unlock`, { deviceSn });
+  return response.data;
+};
+
+export const getBiometricDevices = async () => {
+  const response = await apiClient.get(`${API_URL}/devices`);
+  return response.data;
+};
