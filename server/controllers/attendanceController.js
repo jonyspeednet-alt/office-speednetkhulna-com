@@ -9,7 +9,7 @@ const { getAttendanceSettings, recalculateDailyAttendance } = require('../utilit
  */
 const getDailySummary = async (req, res) => {
   try {
-    const { date, department, status, search } = req.query;
+    const { date, department, workLocation, status, search } = req.query;
     const targetDate = date || new Date().toISOString().split('T')[0];
 
     let query = `
@@ -19,6 +19,7 @@ const getDailySummary = async (req, res) => {
         u.full_name,
         u.department,
         u.designation,
+        u.work_location,
         u.profile_pic,
         u.biometric_pin,
         s.id AS summary_id,
@@ -43,6 +44,11 @@ const getDailySummary = async (req, res) => {
     if (department) {
       params.push(department);
       query += ` AND u.department = $${params.length}`;
+    }
+
+    if (workLocation) {
+      params.push(workLocation);
+      query += ` AND u.work_location ILIKE $${params.length}`;
     }
 
     if (status) {
