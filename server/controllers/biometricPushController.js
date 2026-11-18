@@ -32,14 +32,15 @@ const handleCData = async (req, res) => {
     console.log(`[BIOMETRIC] cdata request from SN=${sn}, table=${table}`);
 
     // Update / Register device in biometric_devices
+    // If device pushes its model/push version, update it, else default gracefully
     await pool.query(
-      `INSERT INTO biometric_devices (serial_number, device_name, status, last_heartbeat, updated_at)
-       VALUES ($1, 'SenseFace 3A', 'online', NOW(), NOW())
+      `INSERT INTO biometric_devices (serial_number, device_name, model, status, last_heartbeat, updated_at)
+       VALUES ($1, COALESCE($2, 'SenseFace Terminal'), COALESCE($2, 'SenseFace Series'), 'online', NOW(), NOW())
        ON CONFLICT (serial_number) DO UPDATE SET
          status = 'online',
          last_heartbeat = NOW(),
          updated_at = NOW()`,
-      [sn]
+      [sn, req.query.model || req.query.DeviceModel || null]
     );
 
     // If device is pushing attendance records (table=attlog)
