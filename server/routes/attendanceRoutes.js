@@ -21,4 +21,7 @@ router.post('/remote-unlock', attendanceCtrl.remoteDoorUnlock);
 // 4. List Connected Devices
 router.get('/devices', attendanceCtrl.getDevices);
 
+// 5. Update Device Configuration (Access Only vs Attendance & Access)
+router.patch('/devices/:id', attendanceCtrl.updateDeviceConfig);
+
 module.exports = router;

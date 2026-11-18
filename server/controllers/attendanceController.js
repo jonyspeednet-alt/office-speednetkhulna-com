@@ -172,7 +172,7 @@ const remoteDoorUnlock = async (req, res) => {
 const getDevices = async (req, res) => {
   try {
     const result = await pool.query(
-      `SELECT id, serial_number, device_name, model, location, status, last_heartbeat, 
+      `SELECT id, serial_number, device_name, model, location, purpose, track_attendance, status, last_heartbeat, 
         EXTRACT(EPOCH FROM (NOW() - last_heartbeat)) AS seconds_since_heartbeat
        FROM biometric_devices 
        ORDER BY id ASC`
@@ -184,9 +184,41 @@ const getDevices = async (req, res) => {
   }
 };
 
+/**
+ * Update Biometric Device purpose / track_attendance toggle
+ */
+const updateDeviceConfig = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { device_name, location, purpose, track_attendance } = req.body;
+
+    const result = await pool.query(
+      `UPDATE biometric_devices 
+       SET device_name = COALESCE($1, device_name),
+           location = COALESCE($2, location),
+           purpose = COALESCE($3, purpose),
+           track_attendance = COALESCE($4, track_attendance),
+           updated_at = NOW()
+       WHERE id = $5
+       RETURNING *`,
+      [device_name, location, purpose, track_attendance, id]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ message: 'Device not found' });
+    }
+
+    return res.json({ success: true, message: 'Device configuration updated', data: result.rows[0] });
+  } catch (err) {
+    console.error('[ATTENDANCE] Error updateDeviceConfig:', err.message);
+    return res.status(500).json({ message: 'Failed to update device configuration' });
+  }
+};
+
 module.exports = {
   getDailySummary,
   getRawLogs,
   remoteDoorUnlock,
-  getDevices
+  getDevices,
+  updateDeviceConfig
 };
