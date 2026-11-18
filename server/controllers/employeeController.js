@@ -190,7 +190,7 @@ const getEmployees = async (req, res) => {
   try {
     await ensurePublicEmployeeIds();
     const { search, dept, status } = req.query;
-    const baseCols = 'SELECT id, public_id, employee_id, full_name, father_name, designation, email, role, department, status, phone, blood_group, profile_pic, present_address, permanent_address, nid_number, joining_date, reporting_manager, work_location, employment_type FROM users';
+    const baseCols = 'SELECT id, public_id, employee_id, biometric_pin, full_name, father_name, designation, email, role, department, status, phone, blood_group, profile_pic, present_address, permanent_address, nid_number, joining_date, reporting_manager, work_location, employment_type FROM users';
     const params = [];
     const conditions = [];
     const trimmedSearch = String(search ?? '').trim();
@@ -351,7 +351,7 @@ const getEmployeeById = async (req, res) => {
     const targetUserId = parseInt(id, 10);
     if (Number.isNaN(targetUserId)) return res.status(400).json({ message: 'Invalid employee ID' });
     if (targetUserId !== currentUserId && !canEditAnyProfile(req.user)) return res.status(403).json({ message: 'Unauthorized' });
-    const result = await pool.query('SELECT u.id, u.employee_id, u.full_name, u.father_name, u.designation, u.email, u.role, u.role_id, r.name AS role_name, u.department, u.status, u.phone, u.emergency_phone, u.blood_group, u.profile_pic, u.present_address, u.permanent_address, u.nid_number, u.joining_date, u.reporting_manager, u.work_location, u.employment_type, u.token_version FROM users u LEFT JOIN roles r ON u.role_id = r.id WHERE u.id = $1', [id]);
+    const result = await pool.query('SELECT u.id, u.employee_id, u.biometric_pin, u.full_name, u.father_name, u.designation, u.email, u.role, u.role_id, r.name AS role_name, u.department, u.status, u.phone, u.emergency_phone, u.blood_group, u.profile_pic, u.present_address, u.permanent_address, u.nid_number, u.joining_date, u.reporting_manager, u.work_location, u.employment_type, u.token_version FROM users u LEFT JOIN roles r ON u.role_id = r.id WHERE u.id = $1', [id]);
     if (result.rows.length === 0) return res.status(404).json({ message: 'User not found' });
     const user = result.rows[0];
     // Single source of truth for display: prefer the joined role name when
@@ -391,10 +391,10 @@ const updateEmployee = async (req, res) => {
     if (isSelf && req.body.password !== undefined && String(req.body.password).trim() !== '') {
       return res.status(400).json({ message: 'Use Change Password (current password required)' });
     }
-    const currentDataRes = await pool.query('SELECT id, employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, joining_date, password, role, role_id, department, can_take_action, profile_pic, status, reporting_manager, work_location, employment_type, token_version, (SELECT r.name FROM roles r WHERE r.id = users.role_id) AS role_name FROM users WHERE id = $1', [id]);
+    const currentDataRes = await pool.query('SELECT id, employee_id, biometric_pin, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, joining_date, password, role, role_id, department, can_take_action, profile_pic, status, reporting_manager, work_location, employment_type, token_version, (SELECT r.name FROM roles r WHERE r.id = users.role_id) AS role_name FROM users WHERE id = $1', [id]);
     if (currentDataRes.rows.length === 0) return res.status(404).json({ message: 'User not found' });
     const currentUserData = currentDataRes.rows[0];
-    let { full_name, designation, email, phone, joining_date, password, role, department, emergency_phone, nid_number, blood_group, present_address, permanent_address, status, reporting_manager, work_location, employment_type } = req.body;
+    let { full_name, designation, email, phone, joining_date, password, role, department, emergency_phone, nid_number, blood_group, present_address, permanent_address, status, reporting_manager, work_location, employment_type, biometric_pin } = req.body;
     let employee_id = req.body.employee_id !== undefined ? String(req.body.employee_id).trim() : currentUserData.employee_id;
     if (!employee_id) employee_id = currentUserData.employee_id;
     // SN-01 is reserved (master all_access holder): reject only when the value
@@ -546,8 +546,8 @@ const updateEmployee = async (req, res) => {
       // Admin-chosen passwords are known to the admin: force rotation + audit.
       adminResetOther = isManager && !isSelf && passwordChanged;
       const forceChangeSql = adminResetOther ? ', must_change_password = TRUE' : '';
-      query = `UPDATE users SET employee_id=$1, full_name=$2, father_name=$3, designation=$4, email=$5, phone=$6, joining_date=$7::date, password=$8, role=$9, role_id=$10, department=$11, can_take_action=$12, profile_pic=$13, emergency_phone=$14, nid_number=$15, nid_pic=$16, blood_group=$17, present_address=$18, permanent_address=$19, status=$20, reporting_manager=$21, work_location=$22, employment_type=$23${tokenVersionInc}${forceChangeSql} WHERE id=$24`;
-      values = [employee_id, full_name, father_name, designation, email, phone, joining_date, newPassword, role, role_id, department, can_take_action, profile_pic, emergency_phone, nid_number, nid_pic, blood_group, present_address, permanent_address, updatedStatus, reporting_manager || null, work_location || null, employment_type || null, id];
+      query = `UPDATE users SET employee_id=$1, full_name=$2, father_name=$3, designation=$4, email=$5, phone=$6, joining_date=$7::date, password=$8, role=$9, role_id=$10, department=$11, can_take_action=$12, profile_pic=$13, emergency_phone=$14, nid_number=$15, nid_pic=$16, blood_group=$17, present_address=$18, permanent_address=$19, status=$20, reporting_manager=$21, work_location=$22, employment_type=$23, biometric_pin=$24${tokenVersionInc}${forceChangeSql} WHERE id=$25`;
+      values = [employee_id, full_name, father_name, designation, email, phone, joining_date, newPassword, role, role_id, department, can_take_action, profile_pic, emergency_phone, nid_number, nid_pic, blood_group, present_address, permanent_address, updatedStatus, reporting_manager || null, work_location || null, employment_type || null, biometric_pin ? String(biometric_pin).trim() : null, id];
     } else if (!isSelf && hasOverrideEdit) {
       // HR-style edit: profile fields only — no password/role/status/employee_id.
       // Non-managers cannot read NID/addresses (masked nulls in the form), so

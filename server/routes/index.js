@@ -23,6 +23,7 @@ router.use('/profile', require('./profileRoutes'));
 router.use('/roles', require('./roleRoutes'));
 router.use('/permissions', require('./permissionRoutes'));
 router.use('/phone-directory', require('./phoneDirectoryRoutes'));
+router.use('/attendance', require('./attendanceRoutes'));
 
 // ── Leave Management ────────────────────────────────────────
 router.use('/leaves', require('./leaveRoutes'));

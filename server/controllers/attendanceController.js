@@ -1,0 +1,186 @@
+// controllers/attendanceController.js
+// Admin & Employee Attendance Reporting and Management
+
+const pool = require('../utilities/db');
+const { getAttendanceSettings, recalculateDailyAttendance } = require('../utilities/attendanceCalculator');
+
+/**
+ * Get Daily Attendance Summary for all employees on a specific date
+ */
+const getDailySummary = async (req, res) => {
+  try {
+    const { date, department, status, search } = req.query;
+    const targetDate = date || new Date().toISOString().split('T')[0];
+
+    let query = `
+      SELECT 
+        u.id AS user_id,
+        u.employee_id,
+        u.full_name,
+        u.department,
+        u.designation,
+        u.profile_pic,
+        u.biometric_pin,
+        s.id AS summary_id,
+        s.first_in,
+        s.last_out,
+        s.total_punches,
+        s.work_minutes,
+        s.late_minutes,
+        s.early_exit_minutes,
+        COALESCE(s.status, 'Absent') AS status,
+        s.is_manually_adjusted,
+        lr.leave_type
+      FROM users u
+      LEFT JOIN attendance_daily_summary s 
+        ON u.id = s.user_id AND s.attendance_date = $1::date
+      LEFT JOIN leave_requests lr 
+        ON s.leave_request_id = lr.id
+      WHERE u.status = 'active'
+    `;
+    const params = [targetDate];
+
+    if (department) {
+      params.push(department);
+      query += ` AND u.department = $${params.length}`;
+    }
+
+    if (status) {
+      params.push(status);
+      query += ` AND COALESCE(s.status, 'Absent') = $${params.length}`;
+    }
+
+    if (search) {
+      params.push(`%${search.trim()}%`);
+      query += ` AND (u.full_name ILIKE $${params.length} OR u.employee_id ILIKE $${params.length})`;
+    }
+
+    query += ` ORDER BY u.department ASC, u.full_name ASC`;
+
+    const result = await pool.query(query, params);
+
+    // Summary statistics for the date
+    const stats = {
+      totalEmployees: result.rows.length,
+      present: result.rows.filter(r => r.status === 'Present').length,
+      late: result.rows.filter(r => r.status === 'Late').length,
+      halfDay: result.rows.filter(r => r.status === 'Half-Day').length,
+      leave: result.rows.filter(r => r.status === 'Leave').length,
+      absent: result.rows.filter(r => r.status === 'Absent').length
+    };
+
+    return res.json({
+      success: true,
+      date: targetDate,
+      stats,
+      data: result.rows
+    });
+  } catch (err) {
+    console.error('[ATTENDANCE] Error getDailySummary:', err.message);
+    return res.status(500).json({ message: 'Failed to fetch attendance summary' });
+  }
+};
+
+/**
+ * Get Raw Punch Logs (for audit / troubleshooting)
+ */
+const getRawLogs = async (req, res) => {
+  try {
+    const { userId, date, page = 1, limit = 50 } = req.query;
+    const offset = (parseInt(page, 10) - 1) * parseInt(limit, 10);
+
+    let query = `
+      SELECT 
+        l.id,
+        l.device_sn,
+        l.biometric_pin,
+        l.punch_time,
+        l.punch_type,
+        l.verify_mode,
+        u.id AS user_id,
+        u.employee_id,
+        u.full_name,
+        u.department
+      FROM attendance_logs l
+      LEFT JOIN users u ON l.user_id = u.id
+      WHERE 1=1
+    `;
+    const params = [];
+
+    if (userId) {
+      params.push(userId);
+      query += ` AND l.user_id = $${params.length}`;
+    }
+
+    if (date) {
+      params.push(date);
+      query += ` AND (l.punch_time AT TIME ZONE 'Asia/Dhaka')::date = $${params.length}::date`;
+    }
+
+    query += ` ORDER BY l.punch_time DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
+    params.push(limit, offset);
+
+    const result = await pool.query(query, params);
+    return res.json({ success: true, data: result.rows });
+  } catch (err) {
+    console.error('[ATTENDANCE] Error getRawLogs:', err.message);
+    return res.status(500).json({ message: 'Failed to fetch raw punch logs' });
+  }
+};
+
+/**
+ * Send Remote Unlock Command to SenseFace 3A
+ */
+const remoteDoorUnlock = async (req, res) => {
+  try {
+    const { deviceSn } = req.body;
+    const targetSn = deviceSn || (await pool.query('SELECT serial_number FROM biometric_devices LIMIT 1')).rows[0]?.serial_number;
+
+    if (!targetSn) {
+      return res.status(400).json({ message: 'No biometric device found' });
+    }
+
+    // Queue AC_UNCONDITIONAL_OPEN command for ZKTeco
+    const result = await pool.query(
+      `INSERT INTO biometric_device_commands (
+        device_sn, command_type, command_payload, status, created_by
+      ) VALUES ($1, 'UNLOCK_DOOR', 'AC_UNCONDITIONAL_OPEN', 'pending', $2)
+      RETURNING id`,
+      [targetSn, req.user?.id || null]
+    );
+
+    return res.json({
+      success: true,
+      message: 'Door unlock command queued successfully. Device will unlock on next sync.',
+      commandId: result.rows[0].id
+    });
+  } catch (err) {
+    console.error('[ATTENDANCE] Error remoteDoorUnlock:', err.message);
+    return res.status(500).json({ message: 'Failed to send remote door unlock command' });
+  }
+};
+
+/**
+ * Get / List Connected Biometric Devices
+ */
+const getDevices = async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT id, serial_number, device_name, model, location, status, last_heartbeat, 
+        EXTRACT(EPOCH FROM (NOW() - last_heartbeat)) AS seconds_since_heartbeat
+       FROM biometric_devices 
+       ORDER BY id ASC`
+    );
+    return res.json({ success: true, data: result.rows });
+  } catch (err) {
+    console.error('[ATTENDANCE] Error getDevices:', err.message);
+    return res.status(500).json({ message: 'Failed to fetch devices' });
+  }
+};
+
+module.exports = {
+  getDailySummary,
+  getRawLogs,
+  remoteDoorUnlock,
+  getDevices
+};

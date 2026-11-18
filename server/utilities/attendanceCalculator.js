@@ -1,0 +1,176 @@
+// utilities/attendanceCalculator.js
+// Handles First-In, Last-Out logic, Late calculations, and daily summary aggregation
+
+const pool = require('./db');
+
+/**
+ * Fetch attendance settings from database
+ */
+const getAttendanceSettings = async () => {
+  try {
+    const res = await pool.query('SELECT setting_key, setting_value FROM attendance_settings');
+    const settings = {};
+    for (const row of res.rows) {
+      settings[row.setting_key] = row.setting_value;
+    }
+    return {
+      officeStartTime: settings.office_start_time || '09:00:00',
+      gracePeriodMinutes: parseInt(settings.grace_period_minutes, 10) || 15,
+      halfDayThresholdMinutes: parseInt(settings.half_day_threshold_minutes, 10) || 120,
+      officeEndTime: settings.office_end_time || '18:00:00',
+      weekendDays: (settings.weekend_days || '5').split(',').map(s => parseInt(s.trim(), 10)) // 5 = Friday
+    };
+  } catch (err) {
+    console.error('[ATTENDANCE] Error loading settings:', err.message);
+    return {
+      officeStartTime: '09:00:00',
+      gracePeriodMinutes: 15,
+      halfDayThresholdMinutes: 120,
+      officeEndTime: '18:00:00',
+      weekendDays: [5]
+    };
+  }
+};
+
+/**
+ * Recalculate daily summary for a given user on a specific date (Asia/Dhaka)
+ * Implements Option 2: First-In, Last-Out logic.
+ */
+const recalculateDailyAttendance = async (userId, punchDateStr) => {
+  if (!userId || !punchDateStr) return;
+
+  try {
+    const settings = await getAttendanceSettings();
+
+    // 1. Fetch all punches for this user on this date (ordered by punch_time ASC)
+    const logsRes = await pool.query(
+      `SELECT punch_time 
+       FROM attendance_logs 
+       WHERE user_id = $1 
+         AND (punch_time AT TIME ZONE 'Asia/Dhaka')::date = $2::date
+       ORDER BY punch_time ASC`,
+      [userId, punchDateStr]
+    );
+
+    const punches = logsRes.rows.map(r => new Date(r.punch_time));
+    const totalPunches = punches.length;
+    if (totalPunches === 0) return;
+
+    const firstIn = punches[0];
+    const lastOut = totalPunches > 1 ? punches[totalPunches - 1] : null;
+
+    // 2. Check if date is a weekend
+    // JavaScript getDay(): 0 = Sun, 1 = Mon, ..., 5 = Fri, 6 = Sat
+    const checkDate = new Date(`${punchDateStr}T00:00:00+06:00`);
+    const dayOfWeek = checkDate.getDay();
+    const isWeekend = settings.weekendDays.includes(dayOfWeek);
+
+    // 3. Check if user is on approved leave for this date
+    const leaveRes = await pool.query(
+      `SELECT id FROM leave_requests 
+       WHERE user_id = $1 
+         AND status = 'Approved' 
+         AND $2::date BETWEEN start_date AND end_date
+       LIMIT 1`,
+      [userId, punchDateStr]
+    );
+    const leaveRequestId = leaveRes.rows[0]?.id || null;
+
+    // 4. Calculate Late Minutes
+    // Construct expected start time on the punch date (Dhaka timezone +06:00)
+    const [startH, startM, startS] = settings.officeStartTime.split(':').map(Number);
+    const expectedStart = new Date(firstIn);
+    expectedStart.setHours(startH, startM, startS || 0, 0);
+
+    const diffMs = firstIn.getTime() - expectedStart.getTime();
+    const diffMinutes = Math.floor(diffMs / (1000 * 60));
+
+    let lateMinutes = 0;
+    let status = 'Present';
+
+    if (diffMinutes > settings.gracePeriodMinutes) {
+      lateMinutes = diffMinutes;
+      if (lateMinutes >= settings.halfDayThresholdMinutes) {
+        status = 'Half-Day';
+      } else {
+        status = 'Late';
+      }
+    }
+
+    if (isWeekend) {
+      status = 'Present'; // Working on weekend
+    } else if (leaveRequestId) {
+      status = 'Leave';
+    }
+
+    // 5. Calculate Last-Out & Work Duration & Early Exit
+    let workMinutes = 0;
+    let earlyExitMinutes = 0;
+
+    if (lastOut) {
+      const workDurationMs = lastOut.getTime() - firstIn.getTime();
+      workMinutes = Math.max(0, Math.floor(workDurationMs / (1000 * 60)));
+
+      // Expected office closing time
+      const [endH, endM, endS] = settings.officeEndTime.split(':').map(Number);
+      const expectedEnd = new Date(lastOut);
+      expectedEnd.setHours(endH, endM, endS || 0, 0);
+
+      if (lastOut.getTime() < expectedEnd.getTime()) {
+        const earlyMs = expectedEnd.getTime() - lastOut.getTime();
+        earlyExitMinutes = Math.floor(earlyMs / (1000 * 60));
+      }
+    }
+
+    // 6. Upsert into attendance_daily_summary
+    await pool.query(
+      `INSERT INTO attendance_daily_summary (
+        user_id,
+        attendance_date,
+        first_in,
+        last_out,
+        total_punches,
+        work_minutes,
+        late_minutes,
+        early_exit_minutes,
+        status,
+        leave_request_id,
+        updated_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
+      ON CONFLICT (user_id, attendance_date) DO UPDATE SET
+        first_in = EXCLUDED.first_in,
+        last_out = EXCLUDED.last_out,
+        total_punches = EXCLUDED.total_punches,
+        work_minutes = EXCLUDED.work_minutes,
+        late_minutes = EXCLUDED.late_minutes,
+        early_exit_minutes = EXCLUDED.early_exit_minutes,
+        status = CASE 
+          WHEN attendance_daily_summary.is_manually_adjusted = TRUE THEN attendance_daily_summary.status 
+          ELSE EXCLUDED.status 
+        END,
+        leave_request_id = EXCLUDED.leave_request_id,
+        updated_at = NOW()`,
+      [
+        userId,
+        punchDateStr,
+        firstIn,
+        lastOut,
+        totalPunches,
+        workMinutes,
+        lateMinutes,
+        earlyExitMinutes,
+        status,
+        leaveRequestId
+      ]
+    );
+
+    console.log(`[ATTENDANCE] Summary calculated for user ${userId} on ${punchDateStr}: status=${status}, workMin=${workMinutes}`);
+  } catch (err) {
+    console.error(`[ATTENDANCE] Failed to recalculate summary for user ${userId} on ${punchDateStr}:`, err.message);
+  }
+};
+
+module.exports = {
+  getAttendanceSettings,
+  recalculateDailyAttendance
+};

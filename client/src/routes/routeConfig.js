@@ -3,6 +3,7 @@ export const protectedRouteConfig = [
   { path: '/dashboard', key: 'Dashboard' },
   { path: '/admin-dashboard', key: 'AdminDashboard' },
   { path: '/employees', key: 'Employees' },
+  { path: '/attendance', key: 'AttendanceDashboard' },
   { path: '/edit-employee/:id', key: 'EditEmployee' },
   { path: '/my-leaves', key: 'MyLeaves' },
   { path: '/manage-leaves', key: 'ManageLeaves' },

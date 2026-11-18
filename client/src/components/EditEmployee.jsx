@@ -403,6 +403,13 @@ const EditEmployee = () => {
                                             </div>
                                         </div>
                                         <div className="col-md-6">
+                                            <label className="form-label-premium">Biometric PIN (SenseFace Device User ID)</label>
+                                            <div className="input-group-premium">
+                                                <input type="text" name="biometric_pin" className="form-control-premium" value={formData.biometric_pin || ''} onChange={handleInputChange} disabled={!canManageAccount} placeholder="e.g. 101" />
+                                                <i className="fas fa-fingerprint input-icon-premium"></i>
+                                            </div>
+                                        </div>
+                                        <div className="col-md-6">
                                             <label className="form-label-premium">Full Name</label>
                                             <div className="input-group-premium">
                                                 <input type="text" name="full_name" className="form-control-premium" value={formData.full_name || ''} onChange={handleInputChange} disabled={!isPowerUser} />

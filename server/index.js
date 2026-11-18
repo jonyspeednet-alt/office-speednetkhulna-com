@@ -174,6 +174,12 @@ applyMiddleware(app);
 // Mount all API routes
 app.use('/api', apiRoutes);
 
+// Mount ZKTeco Biometric Terminal Push routes directly at root or under /iclock
+// SenseFace 3A standard ADMS calls /iclock/cdata, /iclock/getrequest directly
+const biometricRoutes = require('./routes/biometricRoutes');
+app.use('/', biometricRoutes);
+app.use('/api/biometric', biometricRoutes);
+
 // ── Health Checks ──────────────────────────────────────────
 app.get('/api/health/live', (req, res) => {
     res.json({ status: 'OK', check: 'live', timestamp: new Date().toISOString() });
