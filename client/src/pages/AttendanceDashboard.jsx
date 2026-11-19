@@ -3,6 +3,8 @@ import Swal from 'sweetalert2';
 import { 
   getDailyAttendanceSummary, 
   getBiometricDevices, 
+  updateBiometricDevice,
+  sendDeviceCommand,
   triggerRemoteDoorUnlock 
 } from '../services/attendanceService';
 import { BRANCHES } from '../constants/branches';
@@ -26,6 +28,10 @@ const AttendanceDashboard = () => {
     absent: 0
   });
   const [devices, setDevices] = useState([]);
+  const [showDeviceModal, setShowDeviceModal] = useState(false);
+  const [deviceForms, setDeviceForms] = useState({});
+  const [savingDeviceId, setSavingDeviceId] = useState(null);
+  const [commandRunningSn, setCommandRunningSn] = useState(null);
 
   // Fetch Attendance Data
   const fetchData = async () => {
@@ -68,6 +74,108 @@ const AttendanceDashboard = () => {
     const interval = setInterval(fetchDevices, 30000); // 30s auto-refresh for heartbeat
     return () => clearInterval(interval);
   }, []);
+
+  // Sync device form state with loaded devices
+  useEffect(() => {
+    if (devices && devices.length > 0) {
+      setDeviceForms(prev => {
+        const next = { ...prev };
+        devices.forEach(d => {
+          if (!next[d.id]) {
+            next[d.id] = {
+              device_name: d.device_name || '',
+              location: d.location || '',
+              purpose: d.purpose || 'Access & Attendance',
+              track_attendance: d.track_attendance ?? (d.purpose !== 'Access Only')
+            };
+          }
+        });
+        return next;
+      });
+    }
+  }, [devices]);
+
+  const handleDeviceFormChange = (id, field, value) => {
+    setDeviceForms(prev => {
+      const current = prev[id] || {};
+      if (field === 'purpose') {
+        const isAttendance = value === 'Access & Attendance';
+        return {
+          ...prev,
+          [id]: {
+            ...current,
+            purpose: value,
+            track_attendance: isAttendance
+          }
+        };
+      }
+      return {
+        ...prev,
+        [id]: {
+          ...current,
+          [field]: value
+        }
+      };
+    });
+  };
+
+  const handleSaveDevice = async (device) => {
+    const formData = deviceForms[device.id];
+    if (!formData) return;
+    setSavingDeviceId(device.id);
+    try {
+      const res = await updateBiometricDevice(device.id, formData);
+      if (res.success) {
+        Swal.fire({
+          icon: 'success',
+          title: 'সংরক্ষিত!',
+          text: `${formData.device_name || device.serial_number} এর তথ্য সফলভাবে আপডেট হয়েছে।`,
+          timer: 1500,
+          showConfirmButton: false
+        });
+        fetchDevices();
+      } else {
+        Swal.fire('ব্যর্থ!', res.message || 'আপডেট করা সম্ভব হয়নি।', 'error');
+      }
+    } catch (err) {
+      Swal.fire('ত্রুটি!', err.response?.data?.message || err.message, 'error');
+    } finally {
+      setSavingDeviceId(null);
+    }
+  };
+
+  const handleTriggerCommand = async (deviceSn, commandType, commandLabel) => {
+    const confirmResult = await Swal.fire({
+      title: `${commandLabel} নিশ্চিতকরণ`,
+      text: `টার্মিনাল ${deviceSn}-এ "${commandLabel}" কমান্ড পাঠানো হবে।`,
+      icon: commandType === 'REBOOT' ? 'warning' : 'question',
+      showCancelButton: true,
+      confirmButtonText: 'হ্যাঁ, পাঠান',
+      cancelButtonText: 'বাতিল'
+    });
+
+    if (!confirmResult.isConfirmed) return;
+
+    setCommandRunningSn(deviceSn);
+    try {
+      const res = await sendDeviceCommand(deviceSn, commandType);
+      if (res.success) {
+        Swal.fire({
+          icon: 'success',
+          title: 'কমান্ড পাঠানো হয়েছে!',
+          text: res.message || 'পরবর্তী সিঙ্কে ডিভাইসটি কমান্ড কার্যকর করবে।',
+          timer: 2000,
+          showConfirmButton: false
+        });
+      } else {
+        Swal.fire('ব্যর্থ!', res.message || 'কমান্ড পাঠানো যায়নি।', 'error');
+      }
+    } catch (err) {
+      Swal.fire('ত্রুটি!', err.response?.data?.message || err.message, 'error');
+    } finally {
+      setCommandRunningSn(null);
+    }
+  };
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
@@ -142,7 +250,9 @@ const AttendanceDashboard = () => {
               <span 
                 key={d.id} 
                 className={`badge d-flex align-items-center gap-1 py-2 px-3 ${d.status === 'online' ? 'bg-success-subtle text-success border border-success' : 'bg-danger-subtle text-danger border border-danger'}`}
-                title={`Last Heartbeat: ${d.last_heartbeat ? new Date(d.last_heartbeat).toLocaleTimeString() : 'N/A'}`}
+                style={{ cursor: 'pointer' }}
+                onClick={() => setShowDeviceModal(true)}
+                title={`ক্লিক করে পরিচালনা করুন | Last Heartbeat: ${d.last_heartbeat ? new Date(d.last_heartbeat).toLocaleTimeString() : 'N/A'}`}
               >
                 <span className={`spinner-grow spinner-grow-sm ${d.status === 'online' ? 'text-success' : 'text-danger'}`} style={{ width: '8px', height: '8px' }}></span>
                 {d.device_name} ({d.status.toUpperCase()})
@@ -151,6 +261,16 @@ const AttendanceDashboard = () => {
           ) : (
             <span className="badge bg-secondary-subtle text-secondary py-2 px-3 border">ডিভাইস অপেক্ষমাণ</span>
           )}
+
+          {/* Device Settings / Management Button */}
+          <button 
+            className="btn btn-outline-secondary d-flex align-items-center gap-2"
+            onClick={() => setShowDeviceModal(true)}
+            title="বায়োমেট্রিক ডিভাইস ম্যানেজমেন্ট ও কনফিগারেশন"
+          >
+            <i className="bi bi-gear-fill"></i>
+            ডিভাইস সেটিংস ({devices.length})
+          </button>
 
           {/* Remote Door Unlock Button */}
           <button 
@@ -374,6 +494,194 @@ const AttendanceDashboard = () => {
           </div>
         </div>
       </div>
+
+      {/* Device Management Modal */}
+      {showDeviceModal && (
+        <div 
+          className="modal fade show d-block" 
+          style={{ backgroundColor: 'rgba(0,0,0,0.55)', zIndex: 1050 }} 
+          tabIndex="-1"
+          role="dialog"
+        >
+          <div className="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <div className="modal-content shadow-lg border-0 rounded-3">
+              <div className="modal-header bg-primary text-white py-3">
+                <div className="d-flex align-items-center gap-2">
+                  <i className="bi bi-hdd-network-fill fs-4"></i>
+                  <div>
+                    <h5 className="modal-title fw-bold mb-0">বায়োমেট্রিক ডিভাইস ম্যানেজমেন্ট</h5>
+                    <small className="opacity-75">সিস্টেমে সংযুক্ত টার্মিনাল কনফিগারেশন, রোল সেটিংস ও রিমোট কন্ট্রোল</small>
+                  </div>
+                </div>
+                <button 
+                  type="button" 
+                  className="btn-close btn-close-white" 
+                  onClick={() => setShowDeviceModal(false)}
+                  aria-label="Close"
+                ></button>
+              </div>
+
+              <div className="modal-body p-3 bg-light">
+                {devices.length === 0 ? (
+                  <div className="text-center py-5 text-muted bg-white rounded-3 border">
+                    <i className="bi bi-cpu fs-1 d-block mb-2 text-secondary"></i>
+                    <p className="mb-0 fw-medium">কোনো বায়োমেট্রিক ডিভাইস এখনো সংযুক্ত হয়নি।</p>
+                    <small className="text-muted">ডিভাইসের ক্লাউড সার্ভার সেটিংসে office.speednetkhulna.com (Port 443) যুক্ত করুন।</small>
+                  </div>
+                ) : (
+                  <div className="d-flex flex-column gap-3">
+                    {devices.map(device => {
+                      const form = deviceForms[device.id] || {
+                        device_name: device.device_name || '',
+                        location: device.location || '',
+                        purpose: device.purpose || 'Access & Attendance',
+                        track_attendance: device.track_attendance ?? true
+                      };
+                      const isOnline = device.status === 'online';
+                      const isSaving = savingDeviceId === device.id;
+                      const isExecuting = commandRunningSn === device.serial_number;
+
+                      return (
+                        <div key={device.id} className="card border-0 shadow-sm rounded-3">
+                          {/* Device Top Info Bar */}
+                          <div className="card-header bg-white py-2 px-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
+                            <div className="d-flex flex-wrap align-items-center gap-2">
+                              <span className={`badge px-2 py-1 d-flex align-items-center gap-1 ${isOnline ? 'bg-success-subtle text-success border border-success' : 'bg-danger-subtle text-danger border border-danger'}`}>
+                                <span className={`spinner-grow spinner-grow-sm ${isOnline ? 'text-success' : 'text-danger'}`} style={{ width: '6px', height: '6px' }}></span>
+                                {isOnline ? 'ONLINE' : 'OFFLINE'}
+                              </span>
+                              <span className="fw-bold text-dark">{device.model || 'ZKTeco'}</span>
+                              <span className="badge bg-secondary-subtle text-secondary font-monospace">SN: {device.serial_number}</span>
+                              {device.ip_address && (
+                                <span className="badge bg-light text-muted border font-monospace">IP: {device.ip_address}</span>
+                              )}
+                              <span className={`badge ${form.purpose === 'Access & Attendance' ? 'bg-primary-subtle text-primary border border-primary' : 'bg-warning-subtle text-warning-emphasis border border-warning'}`}>
+                                {form.purpose === 'Access & Attendance' ? 'হাজিরা ও ডোর' : 'শুধুমাত্র ডোর'}
+                              </span>
+                            </div>
+                            <div className="small text-muted">
+                              <i className="bi bi-clock-history me-1"></i>
+                              {device.last_heartbeat ? new Date(device.last_heartbeat).toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true }) : 'অজানা'}
+                            </div>
+                          </div>
+
+                          {/* Device Config Inputs */}
+                          <div className="card-body p-3">
+                            <div className="row g-2">
+                              <div className="col-md-5">
+                                <label className="form-label small fw-semibold text-secondary mb-1">ডিভাইসের নাম (Custom Name)</label>
+                                <input 
+                                  type="text" 
+                                  className="form-control form-control-sm"
+                                  value={form.device_name}
+                                  onChange={(e) => handleDeviceFormChange(device.id, 'device_name', e.target.value)}
+                                  placeholder="যেমন: হেড অফিস মেইন ডোর"
+                                />
+                              </div>
+                              <div className="col-md-3">
+                                <label className="form-label small fw-semibold text-secondary mb-1">লোকেশন / ব্রাঞ্চ</label>
+                                <input 
+                                  type="text"
+                                  className="form-control form-control-sm"
+                                  value={form.location}
+                                  onChange={(e) => handleDeviceFormChange(device.id, 'location', e.target.value)}
+                                  placeholder="যেমন: Corporate Office"
+                                  list={`branch-list-${device.id}`}
+                                />
+                                <datalist id={`branch-list-${device.id}`}>
+                                  {BRANCHES.map(b => (
+                                    <option key={b.id} value={b.name}>{b.name}</option>
+                                  ))}
+                                  <option value="Head Office">Head Office</option>
+                                  <option value="Server Room">Server Room</option>
+                                  <option value="IT Room">IT Room</option>
+                                </datalist>
+                              </div>
+                              <div className="col-md-4">
+                                <label className="form-label small fw-semibold text-secondary mb-1">কাজের ধরন (Purpose)</label>
+                                <select 
+                                  className="form-select form-select-sm"
+                                  value={form.purpose}
+                                  onChange={(e) => handleDeviceFormChange(device.id, 'purpose', e.target.value)}
+                                >
+                                  <option value="Access & Attendance">হাজিরা ও ডোর এক্সেস (Attendance + Door)</option>
+                                  <option value="Access Only">শুধুমাত্র ডোর এক্সেস (No Attendance)</option>
+                                </select>
+                              </div>
+                            </div>
+
+                            {/* Remote Action Buttons & Save */}
+                            <div className="d-flex flex-wrap justify-content-between align-items-center mt-3 pt-2 border-top gap-2">
+                              <div className="d-flex align-items-center gap-2">
+                                <button 
+                                  className="btn btn-sm btn-outline-primary d-flex align-items-center gap-1"
+                                  onClick={() => handleTriggerCommand(device.serial_number, 'UNLOCK_DOOR', 'ডোর আনলক')}
+                                  disabled={isExecuting}
+                                  title="রিমোটলি দরজা খুলে দিন"
+                                >
+                                  <i className="bi bi-door-open"></i> ডোর আনলক
+                                </button>
+                                <button 
+                                  className="btn btn-sm btn-outline-info d-flex align-items-center gap-1"
+                                  onClick={() => handleTriggerCommand(device.serial_number, 'SYNC_USERS', 'ইউজার ডাটা সিঙ্ক')}
+                                  disabled={isExecuting}
+                                  title="ডিভাইসের মেমোরিতে ইউজার তালিকা সিঙ্ক করুন"
+                                >
+                                  <i className="bi bi-arrow-repeat"></i> ইউজার সিঙ্ক
+                                </button>
+                                <button 
+                                  className="btn btn-sm btn-outline-danger d-flex align-items-center gap-1"
+                                  onClick={() => handleTriggerCommand(device.serial_number, 'REBOOT', 'ডিভাইস রিস্টার্ট')}
+                                  disabled={isExecuting}
+                                  title="টার্মিনাল দূর থেকেই রিবুট করুন"
+                                >
+                                  <i className="bi bi-power"></i> রিবুট
+                                </button>
+                              </div>
+
+                              <div>
+                                <button 
+                                  className="btn btn-sm btn-success d-flex align-items-center gap-1 px-3 fw-medium"
+                                  onClick={() => handleSaveDevice(device)}
+                                  disabled={isSaving}
+                                >
+                                  {isSaving ? (
+                                    <span className="spinner-border spinner-border-sm"></span>
+                                  ) : (
+                                    <i className="bi bi-check2-circle"></i>
+                                  )}
+                                  সংরক্ষণ করুন
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="modal-footer bg-white py-2 px-3 d-flex justify-content-between">
+                <button 
+                  type="button" 
+                  className="btn btn-outline-secondary btn-sm d-flex align-items-center gap-1"
+                  onClick={fetchDevices}
+                >
+                  <i className="bi bi-arrow-clockwise"></i> ডিভাইস লিস্ট রিফ্রেশ
+                </button>
+                <button 
+                  type="button" 
+                  className="btn btn-secondary btn-sm px-3"
+                  onClick={() => setShowDeviceModal(false)}
+                >
+                  বন্ধ করুন
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

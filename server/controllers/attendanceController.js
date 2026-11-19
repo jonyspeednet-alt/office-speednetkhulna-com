@@ -174,7 +174,7 @@ const remoteDoorUnlock = async (req, res) => {
 const getDevices = async (req, res) => {
   try {
     const result = await pool.query(
-      `SELECT id, serial_number, device_name, model, location, purpose, track_attendance, status, last_heartbeat, 
+      `SELECT id, serial_number, device_name, model, location, purpose, track_attendance, ip_address, status, last_heartbeat, 
         EXTRACT(EPOCH FROM (NOW() - last_heartbeat)) AS seconds_since_heartbeat
        FROM biometric_devices 
        ORDER BY id ASC`
@@ -217,10 +217,53 @@ const updateDeviceConfig = async (req, res) => {
   }
 };
 
+/**
+ * Send Biometric Device Command (Door Unlock, Reboot, Check, Sync Users)
+ */
+const sendDeviceCommand = async (req, res) => {
+  try {
+    const { deviceSn, commandType } = req.body;
+    if (!deviceSn) {
+      return res.status(400).json({ message: 'Device serial number is required' });
+    }
+
+    let payload = '';
+    if (commandType === 'UNLOCK_DOOR') {
+      payload = 'AC_UNCONDITIONAL_OPEN';
+    } else if (commandType === 'REBOOT') {
+      payload = 'REBOOT';
+    } else if (commandType === 'CHECK') {
+      payload = 'CHECK';
+    } else if (commandType === 'SYNC_USERS') {
+      payload = 'DATA QUERY USERINFO';
+    } else {
+      return res.status(400).json({ message: 'Invalid command type' });
+    }
+
+    const result = await pool.query(
+      `INSERT INTO biometric_device_commands (
+        device_sn, command_type, command_payload, status, created_by
+      ) VALUES ($1, $2, $3, 'pending', $4)
+      RETURNING id`,
+      [deviceSn, commandType, payload, req.user?.id || null]
+    );
+
+    return res.json({
+      success: true,
+      message: `Command ${commandType} queued successfully for device ${deviceSn}`,
+      commandId: result.rows[0].id
+    });
+  } catch (err) {
+    console.error('[ATTENDANCE] Error sendDeviceCommand:', err.message);
+    return res.status(500).json({ message: 'Failed to send device command' });
+  }
+};
+
 module.exports = {
   getDailySummary,
   getRawLogs,
   remoteDoorUnlock,
   getDevices,
-  updateDeviceConfig
+  updateDeviceConfig,
+  sendDeviceCommand
 };
