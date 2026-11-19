@@ -31,12 +31,14 @@ const getDailySummary = async (req, res) => {
         s.early_exit_minutes,
         COALESCE(s.status, 'Absent') AS status,
         s.is_manually_adjusted,
-        lr.leave_type
+        lt.name AS leave_type
       FROM users u
       LEFT JOIN attendance_daily_summary s 
         ON u.id = s.user_id AND s.attendance_date = $1::date
       LEFT JOIN leave_requests lr 
         ON s.leave_request_id = lr.id
+      LEFT JOIN leave_types lt
+        ON lr.leave_type_id = lt.id
       WHERE u.status ILIKE 'active'
     `;
     const params = [targetDate];
