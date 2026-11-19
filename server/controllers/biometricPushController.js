@@ -43,8 +43,8 @@ const handleCData = async (req, res) => {
       [sn, req.query.model || req.query.DeviceModel || null]
     );
 
-    // If device is pushing attendance records (table=attlog)
-    if (table === 'attlog') {
+    // If device is pushing attendance records (table=attlog or ATTLOG)
+    if (table.toLowerCase() === 'attlog') {
       const lines = rawBody.split(/[\r\n]+/).map(l => l.trim()).filter(Boolean);
       let insertedCount = 0;
       const affectedUsers = new Set();
