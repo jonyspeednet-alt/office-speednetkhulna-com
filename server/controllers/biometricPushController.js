@@ -61,15 +61,36 @@ const handleCData = async (req, res) => {
     }
 
     // Update / Register device in biometric_devices
-    // If device pushes its model/push version, update it, else default gracefully
+    // If device pushes options table with ~DeviceName, capture true model name and smart default purpose!
+    let detectedModel = req.query.model || req.query.DeviceModel || null;
+    let autoPurpose = 'Access & Attendance';
+    let autoTrackAttendance = true;
+
+    if (table.toLowerCase() === 'options' && rawBody) {
+      const devNameMatch = rawBody.match(/~DeviceName=([^,\r\n]+)/i);
+      if (devNameMatch) {
+        detectedModel = devNameMatch[1].trim();
+        // Smart Default: If model is MB10-VL, default to Access Only
+        if (/MB10/i.test(detectedModel)) {
+          autoPurpose = 'Access Only';
+          autoTrackAttendance = false;
+        }
+      }
+    }
+
     await pool.query(
-      `INSERT INTO biometric_devices (serial_number, device_name, model, status, last_heartbeat, updated_at)
-       VALUES ($1, COALESCE($2, 'SenseFace Terminal'), COALESCE($2, 'SenseFace Series'), 'online', NOW(), NOW())
+      `INSERT INTO biometric_devices (serial_number, device_name, model, location, purpose, track_attendance, status, last_heartbeat, updated_at)
+       VALUES ($1, COALESCE($2, 'SenseFace Terminal'), COALESCE($2, 'SenseFace Series'), 'Main Office Entrance', $3, $4, 'online', NOW(), NOW())
        ON CONFLICT (serial_number) DO UPDATE SET
          status = 'online',
+         model = COALESCE($2, biometric_devices.model),
+         device_name = CASE 
+           WHEN biometric_devices.device_name = 'SenseFace Terminal' AND $2 IS NOT NULL THEN $2 
+           ELSE biometric_devices.device_name 
+         END,
          last_heartbeat = NOW(),
          updated_at = NOW()`,
-      [sn, req.query.model || req.query.DeviceModel || null]
+      [sn, detectedModel, autoPurpose, autoTrackAttendance]
     );
 
     // If device is pushing attendance records (table=attlog or ATTLOG)
