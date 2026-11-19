@@ -145,6 +145,57 @@ const handleCData = async (req, res) => {
       return res.status(200).send(`OK: ${insertedCount}`);
     }
 
+    // ───────────────────────────────────────────────────────────────
+    // If device is pushing operational logs (table=operlog or OPERLOG)
+    // When a user is registered or edited on one terminal, ZKTeco pushes:
+    // "USER PIN=1\tName=...\tPri=0\tCard=4015158\tGrp=1..."
+    // We capture this and broadcast to all OTHER biometric devices!
+    // ───────────────────────────────────────────────────────────────
+    if (table.toLowerCase() === 'operlog' || table.toLowerCase() === 'user') {
+      const lines = rawBody.split(/[\r\n]+/).map(l => l.trim()).filter(Boolean);
+      for (const line of lines) {
+        // Detect User Info payload: USER PIN=xxx or USERINFO PIN=xxx
+        if (/^USER(INFO)?\s+PIN=/i.test(line)) {
+          const pinMatch = line.match(/PIN=([^\t\r\n]+)/i);
+          const nameMatch = line.match(/Name=([^\t\r\n]*)/i);
+          const cardMatch = line.match(/Card=([^\t\r\n]*)/i);
+          const priMatch = line.match(/Pri=([^\t\r\n]*)/i);
+          const grpMatch = line.match(/Grp=([^\t\r\n]*)/i);
+
+          const pin = pinMatch ? pinMatch[1].trim() : null;
+          const name = nameMatch ? nameMatch[1].trim() : '';
+          const card = cardMatch ? cardMatch[1].trim() : '';
+          const pri = priMatch ? priMatch[1].trim() : '0';
+          const grp = grpMatch ? grpMatch[1].trim() : '1';
+
+          if (pin) {
+            console.log(`[BIOMETRIC] Auto-Sync user detected from ${sn}: PIN=${pin}, Name=${name}, Card=${card}`);
+
+            // Find all OTHER online devices
+            const otherDevicesRes = await pool.query(
+              `SELECT serial_number FROM biometric_devices WHERE serial_number <> $1`,
+              [sn]
+            );
+
+            // Construct standard ZKTeco SET_USER command payload:
+            // "DATA UPDATE USERINFO PIN=xxx\tName=xxx\tPri=0\tCard=xxx\tGrp=1"
+            const cmdPayload = `DATA UPDATE USERINFO PIN=${pin}\tName=${name}\tPri=${pri}\tCard=${card}\tGrp=${grp}`;
+
+            for (const targetDevice of otherDevicesRes.rows) {
+              const targetSn = targetDevice.serial_number;
+              await pool.query(
+                `INSERT INTO biometric_device_commands (device_sn, command_type, command_payload, status)
+                 VALUES ($1, 'SET_USER', $2, 'pending')`,
+                [targetSn, cmdPayload]
+              );
+              console.log(`[BIOMETRIC] Queued user sync command for target device ${targetSn}`);
+            }
+          }
+        }
+      }
+      return res.status(200).send('OK');
+    }
+
     // Default handshake response
     return res.status(200).send('OK');
   } catch (err) {
