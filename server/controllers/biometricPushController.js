@@ -3,6 +3,7 @@
 
 const pool = require('../utilities/db');
 const { recalculateDailyAttendance } = require('../utilities/attendanceCalculator');
+const fs = require('fs');
 
 /**
  * Helper to parse plain text body from ZKTeco devices (tab/newline separated or key=value)
@@ -28,6 +29,14 @@ const handleCData = async (req, res) => {
     const sn = req.query.SN || req.query.sn || 'UNKNOWN';
     const table = req.query.table || req.query.type || '';
     const rawBody = parsePushBody(req.body);
+
+    // Debug logging to a dedicated file
+    try {
+      fs.appendFileSync(
+        '/tmp/zkteco_debug.log',
+        `[${new Date().toISOString()}] ${req.method} /iclock/cdata SN=${sn} table=${table} query=${JSON.stringify(req.query)} bodyLen=${rawBody.length} body=${rawBody.substring(0, 300)}\n`
+      );
+    } catch (_) {}
 
     console.log(`[BIOMETRIC] cdata request from SN=${sn}, table=${table}`);
 
@@ -78,7 +87,20 @@ const handleCData = async (req, res) => {
           const pin = parts[0].trim();
           const timeStr = parts[1].trim();
           const verifyState = parts[2] ? parts[2].trim() : '0';
-          const verifyType = parts[3] ? parts[3].trim() : 'Face';
+          const rawVerifyType = parts[3] ? parts[3].trim() : '15';
+
+          // Map ZKTeco verify mode integers to allowed DB enum:
+          // 1 = Fingerprint, 2 = Password, 4 = Card, 15 = Face, etc.
+          let verifyMode = 'Other';
+          if (rawVerifyType === '15' || rawVerifyType.toLowerCase() === 'face') {
+            verifyMode = 'Face';
+          } else if (rawVerifyType === '1' || rawVerifyType.toLowerCase() === 'fingerprint') {
+            verifyMode = 'Fingerprint';
+          } else if (rawVerifyType === '4' || rawVerifyType.toLowerCase() === 'card') {
+            verifyMode = 'Card';
+          } else if (rawVerifyType === '2' || rawVerifyType.toLowerCase() === 'password') {
+            verifyMode = 'Password';
+          }
 
           // Match pin with users.biometric_pin or users.employee_id
           const userRes = await pool.query(
@@ -99,7 +121,7 @@ const handleCData = async (req, res) => {
                 raw_payload
               ) VALUES ($1, $2, $3, $4, 'Check-In', $5, $6)
               ON CONFLICT (device_sn, biometric_pin, punch_time) DO NOTHING`,
-              [sn, pin, userId, timeStr, verifyType, line]
+              [sn, pin, userId, timeStr, verifyMode, line]
             );
             insertedCount++;
 
