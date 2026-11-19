@@ -37,7 +37,7 @@ const getDailySummary = async (req, res) => {
         ON u.id = s.user_id AND s.attendance_date = $1::date
       LEFT JOIN leave_requests lr 
         ON s.leave_request_id = lr.id
-      WHERE u.status = 'active'
+      WHERE u.status ILIKE 'active'
     `;
     const params = [targetDate];
 
