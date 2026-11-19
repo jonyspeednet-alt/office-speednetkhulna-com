@@ -31,6 +31,26 @@ const handleCData = async (req, res) => {
 
     console.log(`[BIOMETRIC] cdata request from SN=${sn}, table=${table}`);
 
+    // If device is requesting server options / handshake configuration
+    if (req.query.options === 'all') {
+      const configResponse = [
+        'GET OPTION FROM: ' + sn,
+        'Stamp=9999',
+        'OpStamp=9999',
+        'PhotoStamp=9999',
+        'ErrorDelay=3',
+        'Delay=10',
+        'TransTimes=00:00;14:05',
+        'TransInterval=1',
+        'TransFlag=1111111111',
+        'TimeZone=6',
+        'Realtime=1',
+        'Encrypt=0',
+        'ServerVersion=2.4.1'
+      ].join('\r\n');
+      return res.status(200).send(configResponse);
+    }
+
     // Update / Register device in biometric_devices
     // If device pushes its model/push version, update it, else default gracefully
     await pool.query(
