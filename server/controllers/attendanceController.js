@@ -25,6 +25,7 @@ const getDailySummary = async (req, res) => {
         u.office_start_time,
         u.office_end_time,
         u.grace_period_minutes,
+        u.weekly_off,
         s.id AS summary_id,
         s.first_in,
         s.last_out,
@@ -32,7 +33,12 @@ const getDailySummary = async (req, res) => {
         s.work_minutes,
         s.late_minutes,
         s.early_exit_minutes,
-        COALESCE(s.status, 'Absent') AS status,
+        CASE 
+          WHEN s.status IS NOT NULL THEN s.status
+          WHEN TRIM(LOWER(COALESCE(u.weekly_off, 'Friday'))) = TRIM(LOWER(TO_CHAR($1::date, 'FMDay'))) 
+            OR EXTRACT(DOW FROM $1::date) = ANY(ARRAY[5]) THEN 'Weekend'
+          ELSE 'Absent'
+        END AS status,
         s.is_manually_adjusted,
         lt.name AS leave_type
       FROM users u
@@ -58,7 +64,14 @@ const getDailySummary = async (req, res) => {
 
     if (status) {
       params.push(status);
-      query += ` AND COALESCE(s.status, 'Absent') = $${params.length}`;
+      query += ` AND (
+        CASE 
+          WHEN s.status IS NOT NULL THEN s.status
+          WHEN TRIM(LOWER(COALESCE(u.weekly_off, 'Friday'))) = TRIM(LOWER(TO_CHAR($1::date, 'FMDay'))) 
+            OR EXTRACT(DOW FROM $1::date) = ANY(ARRAY[5]) THEN 'Weekend'
+          ELSE 'Absent'
+        END = $${params.length}
+      )`;
     }
 
     if (search) {
@@ -77,6 +90,8 @@ const getDailySummary = async (req, res) => {
       late: result.rows.filter(r => r.status === 'Late').length,
       halfDay: result.rows.filter(r => r.status === 'Half-Day').length,
       leave: result.rows.filter(r => r.status === 'Leave').length,
+      weekendDuty: result.rows.filter(r => r.status === 'Weekend Duty' || r.status === 'Overtime').length,
+      weekend: result.rows.filter(r => r.status === 'Weekend').length,
       absent: result.rows.filter(r => r.status === 'Absent').length
     };
 

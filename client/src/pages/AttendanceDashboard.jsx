@@ -232,6 +232,20 @@ const AttendanceDashboard = () => {
     switch (status) {
       case 'Present':
         return <span className="badge bg-success">Present</span>;
+      case 'Weekend Duty':
+      case 'Overtime':
+        return (
+          <span 
+            className="badge text-white d-inline-flex align-items-center gap-1 shadow-sm" 
+            style={{ backgroundColor: '#6f42c1', fontWeight: 600 }}
+            title="সাপ্তাহিক ছুটির দিনে ওভারটাইম ডিউটি"
+          >
+            <i className="fas fa-business-time"></i> Weekend Duty
+          </span>
+        );
+      case 'Weekend':
+      case 'Weekly Off':
+        return <span className="badge bg-secondary-subtle text-secondary border border-secondary-subtle">Weekly Off</span>;
       case 'Late':
         return <span className="badge bg-warning text-dark">Late</span>;
       case 'Half-Day':
@@ -300,15 +314,15 @@ const AttendanceDashboard = () => {
 
       {/* Quick Summary Cards */}
       <div className="row g-3 mb-4">
-        <div className="col-6 col-md-4 col-lg-2">
+        <div className="col-6 col-md-3 col-xl">
           <div className="card shadow-sm border-0 border-start border-4 border-primary h-100">
             <div className="card-body p-3">
-              <span className="text-muted small fw-medium">মোট সক্রিয় কর্মী</span>
+              <span className="text-muted small fw-medium">মোট কর্মী</span>
               <h3 className="fw-bold mt-1 mb-0">{stats.totalEmployees || 0}</h3>
             </div>
           </div>
         </div>
-        <div className="col-6 col-md-4 col-lg-2">
+        <div className="col-6 col-md-3 col-xl">
           <div className="card shadow-sm border-0 border-start border-4 border-success h-100">
             <div className="card-body p-3">
               <span className="text-muted small fw-medium">উপস্থিত (সময়মতো)</span>
@@ -316,7 +330,15 @@ const AttendanceDashboard = () => {
             </div>
           </div>
         </div>
-        <div className="col-6 col-md-4 col-lg-2">
+        <div className="col-6 col-md-3 col-xl">
+          <div className="card shadow-sm border-0 border-start border-4 h-100" style={{ borderLeftColor: '#6f42c1' }}>
+            <div className="card-body p-3">
+              <span className="text-muted small fw-medium">উইকেন্ড ডিউটি (OT)</span>
+              <h3 className="fw-bold mt-1 mb-0" style={{ color: '#6f42c1' }}>{stats.weekendDuty || 0}</h3>
+            </div>
+          </div>
+        </div>
+        <div className="col-6 col-md-3 col-xl">
           <div className="card shadow-sm border-0 border-start border-4 border-warning h-100">
             <div className="card-body p-3">
               <span className="text-muted small fw-medium">দেরিতে আগমন (Late)</span>
@@ -324,7 +346,7 @@ const AttendanceDashboard = () => {
             </div>
           </div>
         </div>
-        <div className="col-6 col-md-4 col-lg-2">
+        <div className="col-6 col-md-3 col-xl">
           <div className="card shadow-sm border-0 border-start border-4 border-secondary h-100">
             <div className="card-body p-3">
               <span className="text-muted small fw-medium">হাফ-ডে (Half Day)</span>
@@ -332,7 +354,7 @@ const AttendanceDashboard = () => {
             </div>
           </div>
         </div>
-        <div className="col-6 col-md-4 col-lg-2">
+        <div className="col-6 col-md-3 col-xl">
           <div className="card shadow-sm border-0 border-start border-4 border-info h-100">
             <div className="card-body p-3">
               <span className="text-muted small fw-medium">ছুটিতে (On Leave)</span>
@@ -340,7 +362,7 @@ const AttendanceDashboard = () => {
             </div>
           </div>
         </div>
-        <div className="col-6 col-md-4 col-lg-2">
+        <div className="col-6 col-md-3 col-xl">
           <div className="card shadow-sm border-0 border-start border-4 border-danger h-100">
             <div className="card-body p-3">
               <span className="text-muted small fw-medium">অনুপস্থিত (Absent)</span>
@@ -387,6 +409,8 @@ const AttendanceDashboard = () => {
               >
                 <option value="">সব স্ট্যাটাস</option>
                 <option value="Present">Present</option>
+                <option value="Weekend Duty">Weekend Duty (Overtime)</option>
+                <option value="Weekend">Weekly Off</option>
                 <option value="Late">Late</option>
                 <option value="Half-Day">Half-Day</option>
                 <option value="Leave">On Leave</option>
@@ -489,11 +513,26 @@ const AttendanceDashboard = () => {
                       </td>
                       <td>
                         {row.work_minutes > 0 ? (
-                          <span>{Math.floor(row.work_minutes / 60)}ঘণ্টা {row.work_minutes % 60}মিনিট</span>
+                          <div>
+                            <span className="fw-semibold text-dark">{Math.floor(row.work_minutes / 60)}ঘণ্টা {row.work_minutes % 60}মিনিট</span>
+                            {(row.status === 'Weekend Duty' || row.status === 'Overtime') && (
+                              <div>
+                                <span className="badge border" style={{ fontSize: '0.7rem', color: '#6f42c1', backgroundColor: '#f3e8ff', borderColor: '#d8b4fe' }}>
+                                  ওভারটাইম
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        ) : (row.status === 'Weekend Duty' || row.status === 'Overtime') ? (
+                          <span className="badge bg-light text-muted border">অফিসে আছেন</span>
                         ) : '--'}
                       </td>
                       <td>
-                        {row.late_minutes > 0 ? (
+                        {(row.status === 'Weekend Duty' || row.status === 'Overtime') ? (
+                          <span className="badge bg-success-subtle text-success border border-success-subtle" title="ছুটির দিনে কোনো লেট পেনাল্টি নেই">প্রযোজ্য নয়</span>
+                        ) : row.status === 'Weekend' ? (
+                          <span className="text-muted">--</span>
+                        ) : row.late_minutes > 0 ? (
                           <span className="text-danger fw-semibold">{row.late_minutes} মিনিট</span>
                         ) : (
                           <span className="text-muted">--</span>
