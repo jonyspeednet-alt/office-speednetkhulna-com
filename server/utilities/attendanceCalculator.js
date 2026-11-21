@@ -42,6 +42,19 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
   try {
     const settings = await getAttendanceSettings();
 
+    // 0. Fetch user's personalized office timings
+    const userRes = await pool.query(
+      `SELECT office_start_time, office_end_time, grace_period_minutes, weekly_off
+       FROM users WHERE id = $1`,
+      [userId]
+    );
+    const userTiming = userRes.rows[0] || {};
+    const effectiveStartTime = userTiming.office_start_time ? String(userTiming.office_start_time) : settings.officeStartTime;
+    const effectiveEndTime = userTiming.office_end_time ? String(userTiming.office_end_time) : settings.officeEndTime;
+    const effectiveGraceMinutes = userTiming.grace_period_minutes !== null && userTiming.grace_period_minutes !== undefined 
+      ? Number(userTiming.grace_period_minutes) 
+      : settings.gracePeriodMinutes;
+
     // 1. Fetch punches for this user on this date only from devices configured with track_attendance = TRUE
     // If a device is 'Access Only' (e.g. MB10-VL interior doors), its punches do not alter attendance first_in/last_out
     const logsRes = await pool.query(
@@ -79,9 +92,9 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
     );
     const leaveRequestId = leaveRes.rows[0]?.id || null;
 
-    // 4. Calculate Late Minutes
+    // 4. Calculate Late Minutes based on employee's scheduled start time + grace period
     // Construct expected start time on the punch date (Dhaka timezone +06:00)
-    const [startH, startM, startS] = settings.officeStartTime.split(':').map(Number);
+    const [startH, startM, startS] = effectiveStartTime.split(':').map(Number);
     const expectedStart = new Date(firstIn);
     expectedStart.setHours(startH, startM, startS || 0, 0);
 
@@ -91,7 +104,7 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
     let lateMinutes = 0;
     let status = 'Present';
 
-    if (diffMinutes > settings.gracePeriodMinutes) {
+    if (diffMinutes > effectiveGraceMinutes) {
       lateMinutes = diffMinutes;
       if (lateMinutes >= settings.halfDayThresholdMinutes) {
         status = 'Half-Day';
@@ -106,7 +119,7 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
       status = 'Leave';
     }
 
-    // 5. Calculate Last-Out & Work Duration & Early Exit
+    // 5. Calculate Last-Out & Work Duration & Early Exit based on employee's scheduled end time
     let workMinutes = 0;
     let earlyExitMinutes = 0;
 
@@ -115,7 +128,7 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
       workMinutes = Math.max(0, Math.floor(workDurationMs / (1000 * 60)));
 
       // Expected office closing time
-      const [endH, endM, endS] = settings.officeEndTime.split(':').map(Number);
+      const [endH, endM, endS] = effectiveEndTime.split(':').map(Number);
       const expectedEnd = new Date(lastOut);
       expectedEnd.setHours(endH, endM, endS || 0, 0);
 

@@ -93,6 +93,7 @@ pm2_logs*.txt
 
 # Test files (ops directory)
 ops/test.php
+ops/remote_exec.py
 .env
 
 # Sensitive runtime files (never commit these)

@@ -5,6 +5,7 @@ const profileFields = [
   'emergency_phone', 'blood_group', 'nid_number', 'joining_date',
   'present_address', 'permanent_address', 'reporting_manager',
   'work_location', 'employment_type', 'biometric_pin',
+  'office_start_time', 'office_end_time', 'grace_period_minutes',
 ];
 
 export const normalizeEmployeeForm = (employee) => ({
@@ -12,6 +13,9 @@ export const normalizeEmployeeForm = (employee) => ({
   role: employee.role_name || employee.role || '',
   blood_group: String(employee.blood_group || '').trim().toUpperCase(),
   work_location: normalizeOfficeName(employee.work_location),
+  office_start_time: employee.office_start_time ? String(employee.office_start_time).substring(0, 5) : '09:00',
+  office_end_time: employee.office_end_time ? String(employee.office_end_time).substring(0, 5) : '18:00',
+  grace_period_minutes: employee.grace_period_minutes ?? 15,
   status: ['active', 'inactive'].includes(String(employee.status || '').toLowerCase())
     ? String(employee.status).toLowerCase() === 'active' ? 'Active' : 'Inactive'
     : employee.status || '',
