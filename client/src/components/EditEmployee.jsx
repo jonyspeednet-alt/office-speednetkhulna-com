@@ -520,7 +520,7 @@ const EditEmployee = () => {
                                                     type="time" 
                                                     name="office_start_time" 
                                                     className="form-control-premium" 
-                                                    value={formData.office_start_time || '09:00'} 
+                                                    value={formData.office_start_time || '09:30'} 
                                                     onChange={handleInputChange} 
                                                     disabled={!canManageAccount} 
                                                 />
@@ -534,7 +534,7 @@ const EditEmployee = () => {
                                                     type="time" 
                                                     name="office_end_time" 
                                                     className="form-control-premium" 
-                                                    value={formData.office_end_time || '18:00'} 
+                                                    value={formData.office_end_time || '19:30'} 
                                                     onChange={handleInputChange} 
                                                     disabled={!canManageAccount} 
                                                 />

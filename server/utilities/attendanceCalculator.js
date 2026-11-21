@@ -14,19 +14,19 @@ const getAttendanceSettings = async () => {
       settings[row.setting_key] = row.setting_value;
     }
     return {
-      officeStartTime: settings.office_start_time || '09:00:00',
+      officeStartTime: settings.office_start_time || '09:30:00',
       gracePeriodMinutes: parseInt(settings.grace_period_minutes, 10) || 15,
       halfDayThresholdMinutes: parseInt(settings.half_day_threshold_minutes, 10) || 120,
-      officeEndTime: settings.office_end_time || '18:00:00',
+      officeEndTime: settings.office_end_time || '19:30:00',
       weekendDays: (settings.weekend_days || '5').split(',').map(s => parseInt(s.trim(), 10)) // 5 = Friday
     };
   } catch (err) {
     console.error('[ATTENDANCE] Error loading settings:', err.message);
     return {
-      officeStartTime: '09:00:00',
+      officeStartTime: '09:30:00',
       gracePeriodMinutes: 15,
       halfDayThresholdMinutes: 120,
-      officeEndTime: '18:00:00',
+      officeEndTime: '19:30:00',
       weekendDays: [5]
     };
   }
