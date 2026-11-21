@@ -495,7 +495,7 @@ const AttendanceDashboard = () => {
                       </td>
                       <td>
                         <span className="badge bg-light text-primary border font-monospace" title={`গ্রেস পিরিয়ড: ${row.grace_period_minutes ?? 15} মিনিট`}>
-                          {formatTiming(row.office_start_time || '09:00:00')} - {formatTiming(row.office_end_time || '18:00:00')}
+                          {formatTiming(row.office_start_time || '09:30:00')} - {formatTiming(row.office_end_time || '19:30:00')}
                         </span>
                       </td>
                       <td>

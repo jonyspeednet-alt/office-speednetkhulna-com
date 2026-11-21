@@ -277,8 +277,8 @@ const addEmployee = async (req, res) => {
     const can_take_action = ['admin', 'super admin', 'superadmin', 'hr'].includes(String(employeeRole || '').trim().toLowerCase()) ? 1 : 0;
     const j_date = (joining_date !== undefined && joining_date !== '') ? joining_date : new Date().toISOString().split('T')[0];
     const userStatus = status || 'Active';
-    const start_time = office_start_time ? String(office_start_time).trim() : '09:00:00';
-    const end_time = office_end_time ? String(office_end_time).trim() : '18:00:00';
+    const start_time = office_start_time ? String(office_start_time).trim() : '09:30:00';
+    const end_time = office_end_time ? String(office_end_time).trim() : '19:30:00';
     const grace_min = grace_period_minutes !== undefined && grace_period_minutes !== '' ? parseInt(grace_period_minutes, 10) : 15;
     if (!password) return res.status(400).json({ message: 'Password is required', field: 'password' });
     if (String(password).length < MIN_PASSWORD_LEN) return res.status(400).json({ message: `Password must be at least ${MIN_PASSWORD_LEN} characters`, field: 'password' });
@@ -409,8 +409,8 @@ const updateEmployee = async (req, res) => {
     if (currentDataRes.rows.length === 0) return res.status(404).json({ message: 'User not found' });
     const currentUserData = currentDataRes.rows[0];
     let { full_name, designation, email, phone, joining_date, password, role, department, emergency_phone, nid_number, blood_group, present_address, permanent_address, status, reporting_manager, work_location, employment_type, biometric_pin, office_start_time, office_end_time, grace_period_minutes } = req.body;
-    const updatedOfficeStart = office_start_time !== undefined && String(office_start_time).trim() !== '' ? String(office_start_time).trim() : (currentUserData.office_start_time || '09:00:00');
-    const updatedOfficeEnd = office_end_time !== undefined && String(office_end_time).trim() !== '' ? String(office_end_time).trim() : (currentUserData.office_end_time || '18:00:00');
+    const updatedOfficeStart = office_start_time !== undefined && String(office_start_time).trim() !== '' ? String(office_start_time).trim() : (currentUserData.office_start_time || '09:30:00');
+    const updatedOfficeEnd = office_end_time !== undefined && String(office_end_time).trim() !== '' ? String(office_end_time).trim() : (currentUserData.office_end_time || '19:30:00');
     const updatedGraceMinutes = grace_period_minutes !== undefined && String(grace_period_minutes).trim() !== '' ? parseInt(grace_period_minutes, 10) : (currentUserData.grace_period_minutes ?? 15);
     let employee_id = req.body.employee_id !== undefined ? String(req.body.employee_id).trim() : currentUserData.employee_id;
     if (!employee_id) employee_id = currentUserData.employee_id;

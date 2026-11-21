@@ -213,8 +213,8 @@ const Employees = () => {
     reporting_manager: '',
     work_location: '',
     employment_type: '',
-    office_start_time: '09:00',
-    office_end_time: '18:00',
+    office_start_time: '09:30',
+    office_end_time: '19:30',
     grace_period_minutes: 15,
   });
   const [formData, setFormData] = useState(getBlankFormData());
@@ -1147,11 +1147,11 @@ const Employees = () => {
               </div>
               <div className="col-md-4">
                 <label className="emp-form-label">অফিস শুরু (In Time)</label>
-                <input type="time" name="office_start_time" className="emp-form-input" value={formData.office_start_time || '09:00'} onChange={handleInputChange} />
+                <input type="time" name="office_start_time" className="emp-form-input" value={formData.office_start_time || '09:30'} onChange={handleInputChange} />
               </div>
               <div className="col-md-4">
                 <label className="emp-form-label">অফিস শেষ (Out Time)</label>
-                <input type="time" name="office_end_time" className="emp-form-input" value={formData.office_end_time || '18:00'} onChange={handleInputChange} />
+                <input type="time" name="office_end_time" className="emp-form-input" value={formData.office_end_time || '19:30'} onChange={handleInputChange} />
               </div>
               <div className="col-md-4">
                 <label className="emp-form-label">গ্রেস পিরিয়ড (মিনিট)</label>

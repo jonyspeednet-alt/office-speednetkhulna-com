@@ -599,7 +599,7 @@ const Profile = () => {
                           <div className="fw-bold text-primary font-monospace">
                             {user.office_start_time && user.office_end_time
                               ? `${moment(`2000-01-01T${user.office_start_time}`).format("hh:mm A")} - ${moment(`2000-01-01T${user.office_end_time}`).format("hh:mm A")}`
-                              : "09:00 AM - 06:00 PM"}
+                              : "09:30 AM - 07:30 PM"}
                           </div>
                         </div>
                       </div>

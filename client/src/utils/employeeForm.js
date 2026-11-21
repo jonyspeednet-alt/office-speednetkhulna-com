@@ -13,8 +13,8 @@ export const normalizeEmployeeForm = (employee) => ({
   role: employee.role_name || employee.role || '',
   blood_group: String(employee.blood_group || '').trim().toUpperCase(),
   work_location: normalizeOfficeName(employee.work_location),
-  office_start_time: employee.office_start_time ? String(employee.office_start_time).substring(0, 5) : '09:00',
-  office_end_time: employee.office_end_time ? String(employee.office_end_time).substring(0, 5) : '18:00',
+  office_start_time: employee.office_start_time ? String(employee.office_start_time).substring(0, 5) : '09:30',
+  office_end_time: employee.office_end_time ? String(employee.office_end_time).substring(0, 5) : '19:30',
   grace_period_minutes: employee.grace_period_minutes ?? 15,
   status: ['active', 'inactive'].includes(String(employee.status || '').toLowerCase())
     ? String(employee.status).toLowerCase() === 'active' ? 'Active' : 'Inactive'
