@@ -40,6 +40,9 @@ const getDailySummary = async (req, res) => {
           ELSE 'Absent'
         END AS status,
         s.is_manually_adjusted,
+        s.notes,
+        s.adjusted_by,
+        u_adj.full_name AS adjusted_by_name,
         lt.name AS leave_type
       FROM users u
       LEFT JOIN attendance_daily_summary s 
@@ -48,6 +51,8 @@ const getDailySummary = async (req, res) => {
         ON s.leave_request_id = lr.id
       LEFT JOIN leave_types lt
         ON lr.leave_type_id = lt.id
+      LEFT JOIN users u_adj
+        ON s.adjusted_by = u_adj.id
       WHERE u.status ILIKE 'active'
     `;
     const params = [targetDate];
@@ -277,11 +282,101 @@ const sendDeviceCommand = async (req, res) => {
   }
 };
 
+/**
+ * Manual Attendance Adjustment (Admin / Manager Override)
+ */
+const adjustAttendance = async (req, res) => {
+  try {
+    const { userId, date, status, firstInTime, lastOutTime, notes } = req.body;
+    const adminId = req.user?.id || null;
+
+    if (!userId || !date) {
+      return res.status(400).json({ message: 'User ID and date are required' });
+    }
+
+    const validStatuses = ['Present', 'Late', 'Half-Day', 'Absent', 'Leave', 'Holiday', 'Weekend', 'Weekend Duty', 'Overtime'];
+    if (status && !validStatuses.includes(status)) {
+      return res.status(400).json({ message: `Invalid status. Must be one of: ${validStatuses.join(', ')}` });
+    }
+
+    // Construct full timestamptz strings if time provided (HH:MM or HH:MM:SS)
+    let firstInTs = null;
+    let lastOutTs = null;
+    let workMinutes = 0;
+
+    if (firstInTime && String(firstInTime).trim() !== '') {
+      firstInTs = `${date}T${String(firstInTime).trim()}:00+06:00`;
+    }
+    if (lastOutTime && String(lastOutTime).trim() !== '') {
+      lastOutTs = `${date}T${String(lastOutTime).trim()}:00+06:00`;
+    }
+
+    if (firstInTs && lastOutTs) {
+      const startMs = new Date(firstInTs).getTime();
+      const endMs = new Date(lastOutTs).getTime();
+      if (endMs > startMs) {
+        workMinutes = Math.floor((endMs - startMs) / (1000 * 60));
+      }
+    }
+
+    const query = `
+      INSERT INTO attendance_daily_summary (
+        user_id,
+        attendance_date,
+        first_in,
+        last_out,
+        total_punches,
+        work_minutes,
+        status,
+        notes,
+        is_manually_adjusted,
+        adjusted_by,
+        updated_at
+      ) VALUES (
+        $1, $2::date, $3, $4, 
+        CASE WHEN $3 IS NOT NULL THEN GREATEST(1, CASE WHEN $4 IS NOT NULL THEN 2 ELSE 1 END) ELSE 0 END,
+        $5, $6, $7, TRUE, $8, NOW()
+      )
+      ON CONFLICT (user_id, attendance_date) DO UPDATE SET
+        first_in = COALESCE(EXCLUDED.first_in, attendance_daily_summary.first_in),
+        last_out = COALESCE(EXCLUDED.last_out, attendance_daily_summary.last_out),
+        work_minutes = CASE WHEN EXCLUDED.work_minutes > 0 THEN EXCLUDED.work_minutes ELSE attendance_daily_summary.work_minutes END,
+        status = EXCLUDED.status,
+        notes = EXCLUDED.notes,
+        is_manually_adjusted = TRUE,
+        adjusted_by = EXCLUDED.adjusted_by,
+        updated_at = NOW()
+      RETURNING *
+    `;
+
+    const result = await pool.query(query, [
+      userId,
+      date,
+      firstInTs,
+      lastOutTs,
+      workMinutes,
+      status || 'Present',
+      notes ? String(notes).trim() : null,
+      adminId
+    ]);
+
+    return res.json({
+      success: true,
+      message: 'Attendance successfully adjusted',
+      data: result.rows[0]
+    });
+  } catch (err) {
+    console.error('[ATTENDANCE] Error adjustAttendance:', err.message);
+    return res.status(500).json({ message: 'Failed to adjust attendance' });
+  }
+};
+
 module.exports = {
   getDailySummary,
   getRawLogs,
   remoteDoorUnlock,
   getDevices,
   updateDeviceConfig,
-  sendDeviceCommand
+  sendDeviceCommand,
+  adjustAttendance
 };
