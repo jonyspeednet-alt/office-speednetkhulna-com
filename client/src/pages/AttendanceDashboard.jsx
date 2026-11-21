@@ -5,7 +5,8 @@ import {
   getBiometricDevices, 
   updateBiometricDevice,
   sendDeviceCommand,
-  triggerRemoteDoorUnlock 
+  triggerRemoteDoorUnlock,
+  adjustAttendance
 } from '../services/attendanceService';
 import { BRANCHES } from '../constants/branches';
 import '../styles/AdminDashboard.css';
@@ -32,6 +33,15 @@ const AttendanceDashboard = () => {
   const [deviceForms, setDeviceForms] = useState({});
   const [savingDeviceId, setSavingDeviceId] = useState(null);
   const [commandRunningSn, setCommandRunningSn] = useState(null);
+  const [showAdjustModal, setShowAdjustModal] = useState(false);
+  const [adjustTargetRow, setAdjustTargetRow] = useState(null);
+  const [adjustForm, setAdjustForm] = useState({
+    status: 'Present',
+    firstInTime: '',
+    lastOutTime: '',
+    notes: ''
+  });
+  const [submittingAdjust, setSubmittingAdjust] = useState(false);
 
   // Fetch Attendance Data
   const fetchData = async () => {
@@ -209,6 +219,66 @@ const AttendanceDashboard = () => {
       } finally {
         setUnlocking(false);
       }
+    }
+  };
+
+  const handleOpenAdjustModal = (row) => {
+    setAdjustTargetRow(row);
+    // Extract HH:MM from ISO string if present
+    let inTime = '';
+    let outTime = '';
+    if (row.first_in) {
+      const d = new Date(row.first_in);
+      inTime = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    }
+    if (row.last_out) {
+      const d = new Date(row.last_out);
+      outTime = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    }
+
+    setAdjustForm({
+      status: row.status || 'Present',
+      firstInTime: inTime,
+      lastOutTime: outTime,
+      notes: row.notes || ''
+    });
+    setShowAdjustModal(true);
+  };
+
+  const handleSubmitAdjustment = async (e) => {
+    e.preventDefault();
+    if (!adjustTargetRow) return;
+
+    setSubmittingAdjust(true);
+    try {
+      const payload = {
+        userId: adjustTargetRow.user_id,
+        date: selectedDate,
+        status: adjustForm.status,
+        firstInTime: adjustForm.firstInTime,
+        lastOutTime: adjustForm.lastOutTime,
+        notes: adjustForm.notes
+      };
+
+      const res = await adjustAttendance(payload);
+      if (res.success) {
+        Swal.fire({
+          icon: 'success',
+          title: 'সফল!',
+          text: `${adjustTargetRow.full_name}-এর হাজিরা সফলভাবে সংশোধন করা হয়েছে।`,
+          timer: 1500,
+          showConfirmButton: false
+        });
+        setShowAdjustModal(false);
+        setAdjustTargetRow(null);
+        fetchData();
+      } else {
+        Swal.fire('ব্যর্থ!', res.message || 'হাজিরা সংশোধন করা যায়নি।', 'error');
+      }
+    } catch (err) {
+      Swal.fire('ত্রুটি!', err.response?.data?.message || err.message, 'error');
+    } finally {
+      setSubmittingAdjust(false);
     }
   };
 
@@ -463,19 +533,20 @@ const AttendanceDashboard = () => {
                   <th>মোট কাজের সময়</th>
                   <th>বিলম্ব (Late)</th>
                   <th>স্ট্যাটাস</th>
+                  <th className="text-end pe-3">অ্যাকশন</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan="10" className="text-center py-4 text-muted">
+                    <td colSpan="11" className="text-center py-4 text-muted">
                       <div className="spinner-border spinner-border-sm me-2"></div>
                       তথ্য লোড হচ্ছে...
                     </td>
                   </tr>
                 ) : data.length === 0 ? (
                   <tr>
-                    <td colSpan="10" className="text-center py-4 text-muted">কোনো রেকর্ড পাওয়া যায়নি।</td>
+                    <td colSpan="11" className="text-center py-4 text-muted">কোনো রেকর্ড পাওয়া যায়নি।</td>
                   </tr>
                 ) : (
                   data.map((row) => (
@@ -539,7 +610,29 @@ const AttendanceDashboard = () => {
                         )}
                       </td>
                       <td>
-                        {getStatusBadge(row.status)}
+                        <div className="d-flex flex-column gap-1">
+                          {getStatusBadge(row.status)}
+                          {row.is_manually_adjusted && (
+                            <span 
+                              className="badge bg-warning-subtle text-dark border border-warning-subtle"
+                              style={{ fontSize: '0.68rem', cursor: 'pointer' }}
+                              title={row.notes ? `সংশোধন নোট: ${row.notes} (সংশোধনকারী: ${row.adjusted_by_name || 'Admin'})` : 'ম্যানুয়ালি অ্যাডজাস্ট করা হয়েছে'}
+                            >
+                              <i className="fas fa-edit me-1"></i>ম্যানুয়াল
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="text-end pe-3">
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1"
+                          onClick={() => handleOpenAdjustModal(row)}
+                          title="হাজিরা সংশোধন / অ্যাডজাস্ট করুন"
+                        >
+                          <i className="fas fa-pencil-alt"></i>
+                          <span>এডিট</span>
+                        </button>
                       </td>
                     </tr>
                   ))
@@ -733,6 +826,126 @@ const AttendanceDashboard = () => {
                   বন্ধ করুন
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Manual Attendance Adjustment Modal */}
+      {showAdjustModal && adjustTargetRow && (
+        <div 
+          className="modal fade show d-block" 
+          style={{ backgroundColor: 'rgba(0,0,0,0.55)', zIndex: 1060 }} 
+          tabIndex="-1"
+          role="dialog"
+        >
+          <div className="modal-dialog modal-dialog-centered">
+            <div className="modal-content shadow-lg border-0 rounded-3">
+              <div className="modal-header bg-dark text-white py-3">
+                <div className="d-flex align-items-center gap-2">
+                  <i className="fas fa-user-clock fs-5 text-warning"></i>
+                  <div>
+                    <h5 className="modal-title fw-bold mb-0">হাজিরা ম্যানুয়াল অ্যাডজাস্টমেন্ট</h5>
+                    <small className="text-white-50">{adjustTargetRow.full_name} ({adjustTargetRow.employee_id}) — তারিখ: {selectedDate}</small>
+                  </div>
+                </div>
+                <button 
+                  type="button" 
+                  className="btn-close btn-close-white" 
+                  onClick={() => setShowAdjustModal(false)}
+                ></button>
+              </div>
+
+              <form onSubmit={handleSubmitAdjustment}>
+                <div className="modal-body p-4">
+                  {/* Status Selection */}
+                  <div className="mb-3">
+                    <label className="form-label fw-semibold small text-secondary">উপস্থিতির স্ট্যাটাস (Status)</label>
+                    <select
+                      className="form-select form-select-sm"
+                      value={adjustForm.status}
+                      onChange={(e) => setAdjustForm(prev => ({ ...prev, status: e.target.value }))}
+                      required
+                    >
+                      <option value="Present">Present (উপস্থিত)</option>
+                      <option value="Late">Late (বিলম্বিত)</option>
+                      <option value="Half-Day">Half-Day (অর্ধদিবস)</option>
+                      <option value="Weekend Duty">Weekend Duty / Overtime (ছুটির দিনের কাজ)</option>
+                      <option value="Leave">On Leave (ছুটিতে)</option>
+                      <option value="Absent">Absent (অনুপস্থিত)</option>
+                      <option value="Weekend">Weekly Off (সাপ্তাহিক ছুটি)</option>
+                    </select>
+                  </div>
+
+                  {/* Time Inputs */}
+                  <div className="row g-2 mb-3">
+                    <div className="col-6">
+                      <label className="form-label fw-semibold small text-secondary">ইন-টাইম (First In)</label>
+                      <input 
+                        type="time" 
+                        className="form-control form-control-sm"
+                        value={adjustForm.firstInTime}
+                        onChange={(e) => setAdjustForm(prev => ({ ...prev, firstInTime: e.target.value }))}
+                      />
+                    </div>
+                    <div className="col-6">
+                      <label className="form-label fw-semibold small text-secondary">আউট-টাইম (Last Out)</label>
+                      <input 
+                        type="time" 
+                        className="form-control form-control-sm"
+                        value={adjustForm.lastOutTime}
+                        onChange={(e) => setAdjustForm(prev => ({ ...prev, lastOutTime: e.target.value }))}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Remarks / Reason */}
+                  <div className="mb-2">
+                    <label className="form-label fw-semibold small text-secondary">
+                      সংশোধনের কারণ ও রিমার্কস (Remarks / Notes) <span className="text-danger">*</span>
+                    </label>
+                    <textarea 
+                      className="form-control form-control-sm"
+                      rows="3"
+                      placeholder="উদাঃ ফিল্ড ভিজিটে ছিলেন / বায়োমেট্রিক মিসিং / অনুমোদিত বিলম্ব..."
+                      value={adjustForm.notes}
+                      onChange={(e) => setAdjustForm(prev => ({ ...prev, notes: e.target.value }))}
+                      required
+                    ></textarea>
+                    <small className="text-muted" style={{ fontSize: '0.75rem' }}>
+                      অ্যাডজাস্টমেন্টের কারণ অডিট লগ ও হিস্টোরির জন্য সংরক্ষিত থাকবে।
+                    </small>
+                  </div>
+                </div>
+
+                <div className="modal-footer bg-light py-2 px-3 d-flex justify-content-end gap-2">
+                  <button 
+                    type="button" 
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setShowAdjustModal(false)}
+                    disabled={submittingAdjust}
+                  >
+                    বাতিল
+                  </button>
+                  <button 
+                    type="submit" 
+                    className="btn btn-primary btn-sm px-3 d-inline-flex align-items-center gap-1"
+                    disabled={submittingAdjust}
+                  >
+                    {submittingAdjust ? (
+                      <>
+                        <span className="spinner-border spinner-border-sm"></span>
+                        <span>সংরক্ষণ হচ্ছে...</span>
+                      </>
+                    ) : (
+                      <>
+                        <i className="fas fa-check-circle"></i>
+                        <span>সংরক্ষণ করুন</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
         </div>

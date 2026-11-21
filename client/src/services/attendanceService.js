@@ -31,3 +31,8 @@ export const sendDeviceCommand = async (deviceSn, commandType) => {
   const response = await apiClient.post(`${API_URL}/device-command`, { deviceSn, commandType });
   return response.data;
 };
+
+export const adjustAttendance = async (data) => {
+  const response = await apiClient.post(`${API_URL}/adjust`, data);
+  return response.data;
+};
