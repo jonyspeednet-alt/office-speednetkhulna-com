@@ -27,4 +27,7 @@ router.patch('/devices/:id', attendanceCtrl.updateDeviceConfig);
 // 6. Send Device Command (Unlock, Reboot, Sync Users, Check)
 router.post('/device-command', attendanceCtrl.sendDeviceCommand);
 
+// 7. Manual Attendance Adjustment (Admin / Manager)
+router.post('/adjust', attendanceCtrl.adjustAttendance);
+
 module.exports = router;
