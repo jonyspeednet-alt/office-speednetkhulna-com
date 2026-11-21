@@ -61,7 +61,8 @@ const getUserProfile = async (req, res) => {
       (SELECT r.name FROM roles r WHERE r.id = users.role_id) AS role_name,
       status, joining_date, weekly_off, blood_group, work_location, employment_type,
       reporting_manager, nid_number, nid_pic, present_address, permanent_address,
-      profile_pic, created_at FROM users WHERE id = $1`;
+      profile_pic, biometric_pin, office_start_time, office_end_time, grace_period_minutes,
+      created_at FROM users WHERE id = $1`;
     const userResult = await pool.query(userQuery, [targetUserId]);
 
     if (userResult.rows.length === 0) {

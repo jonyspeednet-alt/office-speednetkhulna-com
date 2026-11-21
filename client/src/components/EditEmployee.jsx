@@ -503,6 +503,98 @@ const EditEmployee = () => {
                                                 <i className="fas fa-briefcase input-icon-premium"></i>
                                             </div>
                                         </div>
+
+                                        <div className="col-12 mt-4 pt-3 border-top">
+                                            <h5 className="fw-bold mb-2 d-flex align-items-center gap-2 text-primary">
+                                                <i className="fas fa-clock"></i>
+                                                অফিস সময় ও শিফট কনফিগারেশন (Office Timing & Shift)
+                                            </h5>
+                                            <p className="text-muted small mb-3">
+                                                এই কর্মীর জন্য নির্ধারিত অফিস শুরু ও শেষ সময়। বায়োমেট্রিক হাজিরায় বিলম্ব (Late) ও কাজের সময় এই শিফট অনুযায়ী গণনা করা হবে।
+                                            </p>
+                                        </div>
+                                        <div className="col-md-4">
+                                            <label className="form-label-premium">অফিস শুরু (In Time)</label>
+                                            <div className="input-group-premium">
+                                                <input 
+                                                    type="time" 
+                                                    name="office_start_time" 
+                                                    className="form-control-premium" 
+                                                    value={formData.office_start_time || '09:00'} 
+                                                    onChange={handleInputChange} 
+                                                    disabled={!canManageAccount} 
+                                                />
+                                                <i className="fas fa-business-time input-icon-premium"></i>
+                                            </div>
+                                        </div>
+                                        <div className="col-md-4">
+                                            <label className="form-label-premium">অফিস শেষ (Out Time)</label>
+                                            <div className="input-group-premium">
+                                                <input 
+                                                    type="time" 
+                                                    name="office_end_time" 
+                                                    className="form-control-premium" 
+                                                    value={formData.office_end_time || '18:00'} 
+                                                    onChange={handleInputChange} 
+                                                    disabled={!canManageAccount} 
+                                                />
+                                                <i className="fas fa-door-open input-icon-premium"></i>
+                                            </div>
+                                        </div>
+                                        <div className="col-md-4">
+                                            <label className="form-label-premium">গ্রেস পিরিয়ড (মিনিট)</label>
+                                            <div className="input-group-premium">
+                                                <input 
+                                                    type="number" 
+                                                    name="grace_period_minutes" 
+                                                    className="form-control-premium" 
+                                                    value={formData.grace_period_minutes ?? 15} 
+                                                    onChange={handleInputChange} 
+                                                    disabled={!canManageAccount} 
+                                                    min="0"
+                                                    max="60"
+                                                    placeholder="15"
+                                                />
+                                                <i className="fas fa-stopwatch input-icon-premium"></i>
+                                            </div>
+                                        </div>
+                                        <div className="col-12 mt-2">
+                                            <div className="d-flex flex-wrap gap-2 align-items-center">
+                                                <small className="text-muted fw-semibold me-1">দ্রুত নির্বাচন (Presets):</small>
+                                                <button 
+                                                    type="button" 
+                                                    className="btn btn-sm btn-outline-secondary py-1 px-2"
+                                                    disabled={!canManageAccount}
+                                                    onClick={() => setFormData(prev => ({ ...prev, office_start_time: '09:00', office_end_time: '18:00', grace_period_minutes: 15 }))}
+                                                >
+                                                    ০৯:০০ AM - ০৬:০০ PM (Regular)
+                                                </button>
+                                                <button 
+                                                    type="button" 
+                                                    className="btn btn-sm btn-outline-secondary py-1 px-2"
+                                                    disabled={!canManageAccount}
+                                                    onClick={() => setFormData(prev => ({ ...prev, office_start_time: '10:00', office_end_time: '19:00', grace_period_minutes: 15 }))}
+                                                >
+                                                    ১০:০০ AM - ০৭:০০ PM (Shift B)
+                                                </button>
+                                                <button 
+                                                    type="button" 
+                                                    className="btn btn-sm btn-outline-secondary py-1 px-2"
+                                                    disabled={!canManageAccount}
+                                                    onClick={() => setFormData(prev => ({ ...prev, office_start_time: '08:00', office_end_time: '17:00', grace_period_minutes: 15 }))}
+                                                >
+                                                    ০৮:০০ AM - ০৫:০০ PM (Morning)
+                                                </button>
+                                                <button 
+                                                    type="button" 
+                                                    className="btn btn-sm btn-outline-secondary py-1 px-2"
+                                                    disabled={!canManageAccount}
+                                                    onClick={() => setFormData(prev => ({ ...prev, office_start_time: '14:00', office_end_time: '23:00', grace_period_minutes: 15 }))}
+                                                >
+                                                    ০২:০০ PM - ১১:০০ PM (Evening)
+                                                </button>
+                                            </div>
+                                        </div>
                                     </div>
                                 </div>
                             )}

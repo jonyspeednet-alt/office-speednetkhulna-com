@@ -213,6 +213,9 @@ const Employees = () => {
     reporting_manager: '',
     work_location: '',
     employment_type: '',
+    office_start_time: '09:00',
+    office_end_time: '18:00',
+    grace_period_minutes: 15,
   });
   const [formData, setFormData] = useState(getBlankFormData());
   const [errors, setErrors] = useState({});
@@ -1138,6 +1141,21 @@ const Employees = () => {
                   <option value="চুক্তিভিত্তিক (Contract)">Contract</option>
                   <option value="ইন্টার্ন (Intern)">Intern</option>
                 </select>
+              </div>
+              <div className="col-12 mt-2">
+                <div className="emp-form-section">অফিস সময় ও শিফট সেটিংস (Office Timing & Shift)</div>
+              </div>
+              <div className="col-md-4">
+                <label className="emp-form-label">অফিস শুরু (In Time)</label>
+                <input type="time" name="office_start_time" className="emp-form-input" value={formData.office_start_time || '09:00'} onChange={handleInputChange} />
+              </div>
+              <div className="col-md-4">
+                <label className="emp-form-label">অফিস শেষ (Out Time)</label>
+                <input type="time" name="office_end_time" className="emp-form-input" value={formData.office_end_time || '18:00'} onChange={handleInputChange} />
+              </div>
+              <div className="col-md-4">
+                <label className="emp-form-label">গ্রেস পিরিয়ড (মিনিট)</label>
+                <input type="number" name="grace_period_minutes" className="emp-form-input" value={formData.grace_period_minutes ?? 15} onChange={handleInputChange} min="0" max="60" placeholder="15" />
               </div>
               <div className="col-md-6">
                 <label className="emp-form-label">{t('employees.profilePic')}</label>
