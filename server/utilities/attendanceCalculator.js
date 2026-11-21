@@ -75,11 +75,16 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
     const firstIn = punches[0];
     const lastOut = totalPunches > 1 ? punches[totalPunches - 1] : null;
 
-    // 2. Check if date is a weekend
+    // 2. Check if date is a weekend or user's weekly off
     // JavaScript getDay(): 0 = Sun, 1 = Mon, ..., 5 = Fri, 6 = Sat
     const checkDate = new Date(`${punchDateStr}T00:00:00+06:00`);
     const dayOfWeek = checkDate.getDay();
-    const isWeekend = settings.weekendDays.includes(dayOfWeek);
+    const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const currentDayName = dayNames[dayOfWeek];
+
+    const isCompanyWeekend = settings.weekendDays.includes(dayOfWeek);
+    const userWeeklyOff = (userTiming.weekly_off || 'Friday').trim();
+    const isUserWeeklyOff = isCompanyWeekend || (userWeeklyOff.toLowerCase() === currentDayName.toLowerCase());
 
     // 3. Check if user is on approved leave for this date
     const leaveRes = await pool.query(
@@ -92,49 +97,58 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
     );
     const leaveRequestId = leaveRes.rows[0]?.id || null;
 
-    // 4. Calculate Late Minutes based on employee's scheduled start time + grace period
-    // Construct expected start time on the punch date (Dhaka timezone +06:00)
-    const [startH, startM, startS] = effectiveStartTime.split(':').map(Number);
-    const expectedStart = new Date(firstIn);
-    expectedStart.setHours(startH, startM, startS || 0, 0);
-
-    const diffMs = firstIn.getTime() - expectedStart.getTime();
-    const diffMinutes = Math.floor(diffMs / (1000 * 60));
-
     let lateMinutes = 0;
+    let earlyExitMinutes = 0;
     let status = 'Present';
 
-    if (diffMinutes > effectiveGraceMinutes) {
-      lateMinutes = diffMinutes;
-      if (lateMinutes >= settings.halfDayThresholdMinutes) {
-        status = 'Half-Day';
-      } else {
-        status = 'Late';
+    // 4. Calculate Status based on weekday vs weekly off / overtime
+    if (isUserWeeklyOff) {
+      // Working on weekly off or weekend -> Weekend Duty / Overtime!
+      // No late or early exit penalty on scheduled off-days
+      status = 'Weekend Duty';
+      lateMinutes = 0;
+      earlyExitMinutes = 0;
+    } else {
+      // Regular working day:
+      // Construct expected start time on the punch date (Dhaka timezone +06:00)
+      const [startH, startM, startS] = effectiveStartTime.split(':').map(Number);
+      const expectedStart = new Date(firstIn);
+      expectedStart.setHours(startH, startM, startS || 0, 0);
+
+      const diffMs = firstIn.getTime() - expectedStart.getTime();
+      const diffMinutes = Math.floor(diffMs / (1000 * 60));
+
+      if (diffMinutes > effectiveGraceMinutes) {
+        lateMinutes = diffMinutes;
+        if (lateMinutes >= settings.halfDayThresholdMinutes) {
+          status = 'Half-Day';
+        } else {
+          status = 'Late';
+        }
+      }
+
+      if (leaveRequestId) {
+        status = 'Leave';
       }
     }
 
-    if (isWeekend) {
-      status = 'Present'; // Working on weekend
-    } else if (leaveRequestId) {
-      status = 'Leave';
-    }
-
-    // 5. Calculate Last-Out & Work Duration & Early Exit based on employee's scheduled end time
+    // 5. Calculate Last-Out & Work Duration & Early Exit
     let workMinutes = 0;
-    let earlyExitMinutes = 0;
 
     if (lastOut) {
       const workDurationMs = lastOut.getTime() - firstIn.getTime();
       workMinutes = Math.max(0, Math.floor(workDurationMs / (1000 * 60)));
 
-      // Expected office closing time
-      const [endH, endM, endS] = effectiveEndTime.split(':').map(Number);
-      const expectedEnd = new Date(lastOut);
-      expectedEnd.setHours(endH, endM, endS || 0, 0);
+      // On regular work days, check early exit against scheduled end time
+      if (!isUserWeeklyOff) {
+        const [endH, endM, endS] = effectiveEndTime.split(':').map(Number);
+        const expectedEnd = new Date(lastOut);
+        expectedEnd.setHours(endH, endM, endS || 0, 0);
 
-      if (lastOut.getTime() < expectedEnd.getTime()) {
-        const earlyMs = expectedEnd.getTime() - lastOut.getTime();
-        earlyExitMinutes = Math.floor(earlyMs / (1000 * 60));
+        if (lastOut.getTime() < expectedEnd.getTime()) {
+          const earlyMs = expectedEnd.getTime() - lastOut.getTime();
+          earlyExitMinutes = Math.floor(earlyMs / (1000 * 60));
+        }
       }
     }
 
