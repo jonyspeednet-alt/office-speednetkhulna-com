@@ -333,13 +333,22 @@ const adjustAttendance = async (req, res) => {
         adjusted_by,
         updated_at
       ) VALUES (
-        $1, $2::date, $3, $4, 
-        CASE WHEN $3 IS NOT NULL THEN GREATEST(1, CASE WHEN $4 IS NOT NULL THEN 2 ELSE 1 END) ELSE 0 END,
-        $5, $6, $7, TRUE, $8, NOW()
+        $1, 
+        $2::date, 
+        $3::timestamptz, 
+        $4::timestamptz, 
+        CASE WHEN $3::timestamptz IS NOT NULL THEN GREATEST(1, CASE WHEN $4::timestamptz IS NOT NULL THEN 2 ELSE 1 END) ELSE 0 END,
+        $5, 
+        $6, 
+        $7, 
+        TRUE, 
+        $8, 
+        NOW()
       )
       ON CONFLICT (user_id, attendance_date) DO UPDATE SET
         first_in = COALESCE(EXCLUDED.first_in, attendance_daily_summary.first_in),
         last_out = COALESCE(EXCLUDED.last_out, attendance_daily_summary.last_out),
+        total_punches = CASE WHEN EXCLUDED.total_punches > 0 THEN EXCLUDED.total_punches ELSE attendance_daily_summary.total_punches END,
         work_minutes = CASE WHEN EXCLUDED.work_minutes > 0 THEN EXCLUDED.work_minutes ELSE attendance_daily_summary.work_minutes END,
         status = EXCLUDED.status,
         notes = EXCLUDED.notes,
