@@ -902,15 +902,14 @@ const AttendanceDashboard = () => {
                   {/* Remarks / Reason */}
                   <div className="mb-2">
                     <label className="form-label fw-semibold small text-secondary">
-                      সংশোধনের কারণ ও রিমার্কস (Remarks / Notes) <span className="text-danger">*</span>
+                      সংশোধনের কারণ ও রিমার্কস (Remarks / Notes) <span className="text-muted fw-normal">(ঐচ্ছিক)</span>
                     </label>
                     <textarea 
                       className="form-control form-control-sm"
                       rows="3"
-                      placeholder="উদাঃ ফিল্ড ভিজিটে ছিলেন / বায়োমেট্রিক মিসিং / অনুমোদিত বিলম্ব..."
+                      placeholder="উদাঃ ফিল্ড ভিজিটে ছিলেন / বায়োমেট্রিক মিসিং / অনুমোদিত বিলম্ব (ঐচ্ছিক)..."
                       value={adjustForm.notes}
                       onChange={(e) => setAdjustForm(prev => ({ ...prev, notes: e.target.value }))}
-                      required
                     ></textarea>
                     <small className="text-muted" style={{ fontSize: '0.75rem' }}>
                       অ্যাডজাস্টমেন্টের কারণ অডিট লগ ও হিস্টোরির জন্য সংরক্ষিত থাকবে।
