@@ -595,6 +595,16 @@ const Profile = () => {
                     <div className="row g-3">
                       <div className="col-6 col-md-4 col-xl-3">
                         <div className="info-tile p-3 rounded-3 bg-light">
+                          <div className="small text-muted">অফিস সময় (Office Timing)</div>
+                          <div className="fw-bold text-primary font-monospace">
+                            {user.office_start_time && user.office_end_time
+                              ? `${moment(`2000-01-01T${user.office_start_time}`).format("hh:mm A")} - ${moment(`2000-01-01T${user.office_end_time}`).format("hh:mm A")}`
+                              : "09:00 AM - 06:00 PM"}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="col-6 col-md-4 col-xl-3">
+                        <div className="info-tile p-3 rounded-3 bg-light">
                           <div className="small text-muted">{t("profile.weeklyOff")}</div>
                           <div className="fw-bold text-dark">
                             {user.weekly_off || t("profile.defaultWeeklyOff")}

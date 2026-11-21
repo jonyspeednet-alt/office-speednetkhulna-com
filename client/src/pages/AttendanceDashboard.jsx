@@ -218,6 +218,16 @@ const AttendanceDashboard = () => {
     return date.toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit', hour12: true });
   };
 
+  const formatTiming = (timeStr) => {
+    if (!timeStr) return '--:--';
+    const [h, m] = String(timeStr).split(':');
+    if (!h || !m) return timeStr;
+    const hour = parseInt(h, 10);
+    const ampm = hour >= 12 ? 'PM' : 'AM';
+    const formattedHour = hour % 12 || 12;
+    return `${String(formattedHour).padStart(2, '0')}:${m} ${ampm}`;
+  };
+
   const getStatusBadge = (status) => {
     switch (status) {
       case 'Present':
@@ -422,6 +432,7 @@ const AttendanceDashboard = () => {
                   <th className="ps-3">এমপ্লয়ি</th>
                   <th>ব্রাঞ্চ / অফিস</th>
                   <th>ডিপার্টমেন্ট ও পদবী</th>
+                  <th>অফিস সময় (শিফট)</th>
                   <th>বায়োমেট্রিক পিন</th>
                   <th>ইন-টাইম (First In)</th>
                   <th>আউট-টাইম (Last Out)</th>
@@ -433,14 +444,14 @@ const AttendanceDashboard = () => {
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan="8" className="text-center py-4 text-muted">
+                    <td colSpan="10" className="text-center py-4 text-muted">
                       <div className="spinner-border spinner-border-sm me-2"></div>
                       তথ্য লোড হচ্ছে...
                     </td>
                   </tr>
                 ) : data.length === 0 ? (
                   <tr>
-                    <td colSpan="8" className="text-center py-4 text-muted">কোনো রেকর্ড পাওয়া যায়নি।</td>
+                    <td colSpan="10" className="text-center py-4 text-muted">কোনো রেকর্ড পাওয়া যায়নি।</td>
                   </tr>
                 ) : (
                   data.map((row) => (
@@ -457,6 +468,11 @@ const AttendanceDashboard = () => {
                       <td>
                         <div>{row.department || '--'}</div>
                         <small className="text-muted">{row.designation || '--'}</small>
+                      </td>
+                      <td>
+                        <span className="badge bg-light text-primary border font-monospace" title={`গ্রেস পিরিয়ড: ${row.grace_period_minutes ?? 15} মিনিট`}>
+                          {formatTiming(row.office_start_time || '09:00:00')} - {formatTiming(row.office_end_time || '18:00:00')}
+                        </span>
                       </td>
                       <td>
                         <span className="badge bg-light text-secondary border">
