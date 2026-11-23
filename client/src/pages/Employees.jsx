@@ -216,6 +216,7 @@ const Employees = () => {
     office_start_time: '09:30',
     office_end_time: '19:30',
     grace_period_minutes: 15,
+    is_night_shift: false,
   });
   const [formData, setFormData] = useState(getBlankFormData());
   const [errors, setErrors] = useState({});
@@ -1156,6 +1157,21 @@ const Employees = () => {
               <div className="col-md-4">
                 <label className="emp-form-label">গ্রেস পিরিয়ড (মিনিট)</label>
                 <input type="number" name="grace_period_minutes" className="emp-form-input" value={formData.grace_period_minutes ?? 15} onChange={handleInputChange} min="0" max="60" placeholder="15" />
+              </div>
+              <div className="col-12">
+                <div className="form-check form-switch d-flex align-items-center gap-2 p-2 rounded bg-light border">
+                  <input 
+                    className="form-check-input ms-0" 
+                    type="checkbox" 
+                    id="addIsNightShift"
+                    name="is_night_shift"
+                    checked={Boolean(formData.is_night_shift)}
+                    onChange={(e) => setFormData(prev => ({ ...prev, is_night_shift: e.target.checked }))}
+                  />
+                  <label className="form-check-label mb-0 fw-semibold text-dark" htmlFor="addIsNightShift">
+                    <i className="fas fa-moon text-purple me-1"></i> নাইট শিফট ডিউটি (Overnight / Night Shift)
+                  </label>
+                </div>
               </div>
               <div className="col-md-6">
                 <label className="emp-form-label">{t('employees.profilePic')}</label>

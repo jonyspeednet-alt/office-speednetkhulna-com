@@ -558,6 +558,36 @@ const EditEmployee = () => {
                                                 <i className="fas fa-stopwatch input-icon-premium"></i>
                                             </div>
                                         </div>
+                                        <div className="col-12 mt-2">
+                                            <div className="p-3 rounded-3 border d-flex align-items-center justify-content-between" style={{ backgroundColor: formData.is_night_shift ? '#f3f0ff' : '#f8f9fa', borderColor: formData.is_night_shift ? '#d8b4fe' : '#e9ecef' }}>
+                                                <div className="d-flex align-items-center gap-3">
+                                                    <div className="d-flex align-items-center justify-content-center rounded-circle" style={{ width: '40px', height: '40px', backgroundColor: formData.is_night_shift ? '#6f42c1' : '#6c757d', color: '#fff' }}>
+                                                        <i className={`fas ${formData.is_night_shift ? 'fa-moon' : 'fa-sun'} fs-5`}></i>
+                                                    </div>
+                                                    <div>
+                                                        <div className="fw-bold" style={{ color: formData.is_night_shift ? '#59359a' : '#212529' }}>
+                                                            নাইট শিফট ডিউটি (Overnight / Night Shift)
+                                                        </div>
+                                                        <small className="text-muted">
+                                                            শিফট যদি রাত থেকে শুরু হয়ে পরের দিন সকালে শেষ হয় (Cross-Day), তবে এটি চালু রাখুন।
+                                                        </small>
+                                                    </div>
+                                                </div>
+                                                <div className="form-check form-switch fs-4 m-0">
+                                                    <input 
+                                                        className="form-check-input" 
+                                                        type="checkbox" 
+                                                        role="switch"
+                                                        id="isNightShiftSwitch"
+                                                        name="is_night_shift"
+                                                        checked={Boolean(formData.is_night_shift)}
+                                                        disabled={!canManageAccount}
+                                                        onChange={(e) => setFormData(prev => ({ ...prev, is_night_shift: e.target.checked }))}
+                                                        style={{ cursor: canManageAccount ? 'pointer' : 'default' }}
+                                                    />
+                                                </div>
+                                            </div>
+                                        </div>
                                     </div>
                                 </div>
                             )}

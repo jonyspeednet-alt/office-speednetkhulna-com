@@ -44,7 +44,7 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
 
     // 0. Fetch user's personalized office timings
     const userRes = await pool.query(
-      `SELECT office_start_time, office_end_time, grace_period_minutes, weekly_off
+      `SELECT office_start_time, office_end_time, grace_period_minutes, is_night_shift, weekly_off
        FROM users WHERE id = $1`,
       [userId]
     );
@@ -54,19 +54,36 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
     const effectiveGraceMinutes = userTiming.grace_period_minutes !== null && userTiming.grace_period_minutes !== undefined 
       ? Number(userTiming.grace_period_minutes) 
       : settings.gracePeriodMinutes;
+    const isNightShift = Boolean(userTiming.is_night_shift) || (effectiveEndTime < effectiveStartTime);
 
-    // 1. Fetch punches for this user on this date only from devices configured with track_attendance = TRUE
-    // If a device is 'Access Only' (e.g. MB10-VL interior doors), its punches do not alter attendance first_in/last_out
-    const logsRes = await pool.query(
-      `SELECT l.punch_time 
-       FROM attendance_logs l
-       LEFT JOIN biometric_devices d ON l.device_sn = d.serial_number
-       WHERE l.user_id = $1 
-         AND (l.punch_time AT TIME ZONE 'Asia/Dhaka')::date = $2::date
-         AND (d.track_attendance IS NULL OR d.track_attendance = TRUE)
-       ORDER BY l.punch_time ASC`,
-      [userId, punchDateStr]
-    );
+    // 1. Fetch punches for this user.
+    // If night shift (spans overnight), shift window on punchDateStr starts at punchDateStr 12:00 PM and ends at (punchDateStr + 1 day) 12:00 PM.
+    // Otherwise regular day: punchDateStr 00:00:00 to 23:59:59 (Asia/Dhaka).
+    let logsRes;
+    if (isNightShift) {
+      logsRes = await pool.query(
+        `SELECT l.punch_time 
+         FROM attendance_logs l
+         LEFT JOIN biometric_devices d ON l.device_sn = d.serial_number
+         WHERE l.user_id = $1 
+           AND l.punch_time >= ($2::date + TIME '12:00:00') AT TIME ZONE 'Asia/Dhaka'
+           AND l.punch_time < (($2::date + INTERVAL '1 day') + TIME '12:00:00') AT TIME ZONE 'Asia/Dhaka'
+           AND (d.track_attendance IS NULL OR d.track_attendance = TRUE)
+         ORDER BY l.punch_time ASC`,
+        [userId, punchDateStr]
+      );
+    } else {
+      logsRes = await pool.query(
+        `SELECT l.punch_time 
+         FROM attendance_logs l
+         LEFT JOIN biometric_devices d ON l.device_sn = d.serial_number
+         WHERE l.user_id = $1 
+           AND (l.punch_time AT TIME ZONE 'Asia/Dhaka')::date = $2::date
+           AND (d.track_attendance IS NULL OR d.track_attendance = TRUE)
+         ORDER BY l.punch_time ASC`,
+        [userId, punchDateStr]
+      );
+    }
 
     const punches = logsRes.rows.map(r => new Date(r.punch_time));
     const totalPunches = punches.length;
@@ -104,16 +121,14 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
     // 4. Calculate Status based on weekday vs weekly off / overtime
     if (isUserWeeklyOff) {
       // Working on weekly off or weekend -> Weekend Duty / Overtime!
-      // No late or early exit penalty on scheduled off-days
       status = 'Weekend Duty';
       lateMinutes = 0;
       earlyExitMinutes = 0;
     } else {
       // Regular working day:
-      // Construct expected start time on the punch date (Dhaka timezone +06:00)
+      // Construct expected start time on punchDateStr (Dhaka timezone +06:00)
       const [startH, startM, startS] = effectiveStartTime.split(':').map(Number);
-      const expectedStart = new Date(firstIn);
-      expectedStart.setHours(startH, startM, startS || 0, 0);
+      const expectedStart = new Date(`${punchDateStr}T${String(startH).padStart(2, '0')}:${String(startM || 0).padStart(2, '0')}:${String(startS || 0).padStart(2, '0')}+06:00`);
 
       const diffMs = firstIn.getTime() - expectedStart.getTime();
       const diffMinutes = Math.floor(diffMs / (1000 * 60));
@@ -142,8 +157,14 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
       // On regular work days, check early exit against scheduled end time
       if (!isUserWeeklyOff) {
         const [endH, endM, endS] = effectiveEndTime.split(':').map(Number);
-        const expectedEnd = new Date(lastOut);
-        expectedEnd.setHours(endH, endM, endS || 0, 0);
+        let endDateStr = punchDateStr;
+        if (isNightShift) {
+          // If night shift, expected end time is on the next calendar day
+          const nextDay = new Date(`${punchDateStr}T12:00:00+06:00`);
+          nextDay.setDate(nextDay.getDate() + 1);
+          endDateStr = nextDay.toLocaleDateString('en-CA');
+        }
+        const expectedEnd = new Date(`${endDateStr}T${String(endH).padStart(2, '0')}:${String(endM || 0).padStart(2, '0')}:${String(endS || 0).padStart(2, '0')}+06:00`);
 
         if (lastOut.getTime() < expectedEnd.getTime()) {
           const earlyMs = expectedEnd.getTime() - lastOut.getTime();
