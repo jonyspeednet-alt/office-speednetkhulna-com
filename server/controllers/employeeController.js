@@ -201,7 +201,7 @@ const getEmployees = async (req, res) => {
   try {
     await ensurePublicEmployeeIds();
     const { search, dept, status } = req.query;
-    const baseCols = 'SELECT id, public_id, employee_id, biometric_pin, full_name, father_name, designation, email, role, department, status, phone, blood_group, profile_pic, present_address, permanent_address, nid_number, joining_date, reporting_manager, work_location, employment_type, office_start_time, office_end_time, grace_period_minutes FROM users';
+    const baseCols = 'SELECT id, public_id, employee_id, biometric_pin, full_name, father_name, designation, email, role, department, status, phone, blood_group, profile_pic, present_address, permanent_address, nid_number, joining_date, reporting_manager, work_location, employment_type, office_start_time, office_end_time, grace_period_minutes, is_night_shift FROM users';
     const params = [];
     const conditions = [];
     const trimmedSearch = String(search ?? '').trim();
@@ -262,7 +262,7 @@ const addEmployee = async (req, res) => {
     if (!canManageUsers(req.user)) return res.status(403).json({ message: 'Unauthorized' });
     const validationError = validateEmployeeInput(req.body, { isUpdate: false });
     if (validationError) return res.status(400).json(validationError);
-    const { full_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, joining_date, password, department, role: employeeRole, status, reporting_manager, work_location, employment_type, office_start_time, office_end_time, grace_period_minutes } = req.body;
+    const { full_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, joining_date, password, department, role: employeeRole, status, reporting_manager, work_location, employment_type, office_start_time, office_end_time, grace_period_minutes, is_night_shift } = req.body;
     const father_name = (req.body.father_name || '').trim();
     const rawEmployeeId = (req.body.employee_id || '').trim();
     // SN-01 is reserved (master all_access holder) — privilege-escalation guard.
@@ -280,6 +280,7 @@ const addEmployee = async (req, res) => {
     const start_time = office_start_time ? String(office_start_time).trim() : '09:30:00';
     const end_time = office_end_time ? String(office_end_time).trim() : '19:30:00';
     const grace_min = grace_period_minutes !== undefined && grace_period_minutes !== '' ? parseInt(grace_period_minutes, 10) : 15;
+    const night_shift = Boolean(is_night_shift);
     if (!password) return res.status(400).json({ message: 'Password is required', field: 'password' });
     if (String(password).length < MIN_PASSWORD_LEN) return res.status(400).json({ message: `Password must be at least ${MIN_PASSWORD_LEN} characters`, field: 'password' });
     // Assigning the Admin role requires all_access (SN-01 master bypass stays).
@@ -313,8 +314,8 @@ const addEmployee = async (req, res) => {
     }
     // The onboarding password is treated as the employee's normal password.
     // Explicit admin password resets remain temporary and still force rotation.
-    const query = 'INSERT INTO users (employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, joining_date, password, must_change_password, role, role_id, department, can_take_action, profile_pic, status, reporting_manager, work_location, employment_type, office_start_time, office_end_time, grace_period_minutes) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::date,$14,FALSE,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26) RETURNING id, employee_id';
-    const values = [employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, normalizeBloodGroup(blood_group), nid_number, nid_pic, j_date, pass, canonicalRoleName, role_id, department, can_take_action, profile_pic, userStatus, reporting_manager || null, normalizeOfficeName(work_location), employment_type || null, start_time, end_time, grace_min];
+    const query = 'INSERT INTO users (employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, joining_date, password, must_change_password, role, role_id, department, can_take_action, profile_pic, status, reporting_manager, work_location, employment_type, office_start_time, office_end_time, grace_period_minutes, is_night_shift) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::date,$14,FALSE,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27) RETURNING id, employee_id';
+    const values = [employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, normalizeBloodGroup(blood_group), nid_number, nid_pic, j_date, pass, canonicalRoleName, role_id, department, can_take_action, profile_pic, userStatus, reporting_manager || null, normalizeOfficeName(work_location), employment_type || null, start_time, end_time, grace_min, night_shift];
     // If the ID was server-generated and the INSERT races on employee_id,
     // regenerate and retry up to 3 times before surfacing a 409.
     let result;
@@ -365,7 +366,7 @@ const getEmployeeById = async (req, res) => {
     const targetUserId = parseInt(id, 10);
     if (Number.isNaN(targetUserId)) return res.status(400).json({ message: 'Invalid employee ID' });
     if (targetUserId !== currentUserId && !canEditAnyProfile(req.user)) return res.status(403).json({ message: 'Unauthorized' });
-    const result = await pool.query('SELECT u.id, u.employee_id, u.biometric_pin, u.full_name, u.father_name, u.designation, u.email, u.role, u.role_id, r.name AS role_name, u.department, u.status, u.phone, u.emergency_phone, u.blood_group, u.profile_pic, u.present_address, u.permanent_address, u.nid_number, u.joining_date, u.reporting_manager, u.work_location, u.employment_type, u.office_start_time, u.office_end_time, u.grace_period_minutes, u.token_version FROM users u LEFT JOIN roles r ON u.role_id = r.id WHERE u.id = $1', [id]);
+    const result = await pool.query('SELECT u.id, u.employee_id, u.biometric_pin, u.full_name, u.father_name, u.designation, u.email, u.role, u.role_id, r.name AS role_name, u.department, u.status, u.phone, u.emergency_phone, u.blood_group, u.profile_pic, u.present_address, u.permanent_address, u.nid_number, u.joining_date, u.reporting_manager, u.work_location, u.employment_type, u.office_start_time, u.office_end_time, u.grace_period_minutes, u.is_night_shift, u.token_version FROM users u LEFT JOIN roles r ON u.role_id = r.id WHERE u.id = $1', [id]);
     if (result.rows.length === 0) return res.status(404).json({ message: 'User not found' });
     const user = result.rows[0];
     // Single source of truth for display: prefer the joined role name when
@@ -405,13 +406,14 @@ const updateEmployee = async (req, res) => {
     if (isSelf && req.body.password !== undefined && String(req.body.password).trim() !== '') {
       return res.status(400).json({ message: 'Use Change Password (current password required)' });
     }
-    const currentDataRes = await pool.query('SELECT id, employee_id, biometric_pin, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, joining_date, password, role, role_id, department, can_take_action, profile_pic, status, reporting_manager, work_location, employment_type, office_start_time, office_end_time, grace_period_minutes, token_version, (SELECT r.name FROM roles r WHERE r.id = users.role_id) AS role_name FROM users WHERE id = $1', [id]);
+    const currentDataRes = await pool.query('SELECT id, employee_id, biometric_pin, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, joining_date, password, role, role_id, department, can_take_action, profile_pic, status, reporting_manager, work_location, employment_type, office_start_time, office_end_time, grace_period_minutes, is_night_shift, token_version, (SELECT r.name FROM roles r WHERE r.id = users.role_id) AS role_name FROM users WHERE id = $1', [id]);
     if (currentDataRes.rows.length === 0) return res.status(404).json({ message: 'User not found' });
     const currentUserData = currentDataRes.rows[0];
-    let { full_name, designation, email, phone, joining_date, password, role, department, emergency_phone, nid_number, blood_group, present_address, permanent_address, status, reporting_manager, work_location, employment_type, biometric_pin, office_start_time, office_end_time, grace_period_minutes } = req.body;
+    let { full_name, designation, email, phone, joining_date, password, role, department, emergency_phone, nid_number, blood_group, present_address, permanent_address, status, reporting_manager, work_location, employment_type, biometric_pin, office_start_time, office_end_time, grace_period_minutes, is_night_shift } = req.body;
     const updatedOfficeStart = office_start_time !== undefined && String(office_start_time).trim() !== '' ? String(office_start_time).trim() : (currentUserData.office_start_time || '09:30:00');
     const updatedOfficeEnd = office_end_time !== undefined && String(office_end_time).trim() !== '' ? String(office_end_time).trim() : (currentUserData.office_end_time || '19:30:00');
     const updatedGraceMinutes = grace_period_minutes !== undefined && String(grace_period_minutes).trim() !== '' ? parseInt(grace_period_minutes, 10) : (currentUserData.grace_period_minutes ?? 15);
+    const updatedNightShift = is_night_shift !== undefined ? Boolean(is_night_shift) : Boolean(currentUserData.is_night_shift);
     let employee_id = req.body.employee_id !== undefined ? String(req.body.employee_id).trim() : currentUserData.employee_id;
     if (!employee_id) employee_id = currentUserData.employee_id;
     // SN-01 is reserved (master all_access holder): reject only when the value
@@ -563,8 +565,8 @@ const updateEmployee = async (req, res) => {
       // Admin-chosen passwords are known to the admin: force rotation + audit.
       adminResetOther = isManager && !isSelf && passwordChanged;
       const forceChangeSql = adminResetOther ? ', must_change_password = TRUE' : '';
-      query = `UPDATE users SET employee_id=$1, full_name=$2, father_name=$3, designation=$4, email=$5, phone=$6, joining_date=$7::date, password=$8, role=$9, role_id=$10, department=$11, can_take_action=$12, profile_pic=$13, emergency_phone=$14, nid_number=$15, nid_pic=$16, blood_group=$17, present_address=$18, permanent_address=$19, status=$20, reporting_manager=$21, work_location=$22, employment_type=$23, biometric_pin=$24, office_start_time=$25, office_end_time=$26, grace_period_minutes=$27${tokenVersionInc}${forceChangeSql} WHERE id=$28`;
-      values = [employee_id, full_name, father_name, designation, email, phone, joining_date, newPassword, role, role_id, department, can_take_action, profile_pic, emergency_phone, nid_number, nid_pic, blood_group, present_address, permanent_address, updatedStatus, reporting_manager || null, work_location || null, employment_type || null, biometric_pin ? String(biometric_pin).trim() : null, updatedOfficeStart, updatedOfficeEnd, updatedGraceMinutes, id];
+      query = `UPDATE users SET employee_id=$1, full_name=$2, father_name=$3, designation=$4, email=$5, phone=$6, joining_date=$7::date, password=$8, role=$9, role_id=$10, department=$11, can_take_action=$12, profile_pic=$13, emergency_phone=$14, nid_number=$15, nid_pic=$16, blood_group=$17, present_address=$18, permanent_address=$19, status=$20, reporting_manager=$21, work_location=$22, employment_type=$23, biometric_pin=$24, office_start_time=$25, office_end_time=$26, grace_period_minutes=$27, is_night_shift=$28${tokenVersionInc}${forceChangeSql} WHERE id=$29`;
+      values = [employee_id, full_name, father_name, designation, email, phone, joining_date, newPassword, role, role_id, department, can_take_action, profile_pic, emergency_phone, nid_number, nid_pic, blood_group, present_address, permanent_address, updatedStatus, reporting_manager || null, work_location || null, employment_type || null, biometric_pin ? String(biometric_pin).trim() : null, updatedOfficeStart, updatedOfficeEnd, updatedGraceMinutes, updatedNightShift, id];
     } else if (!isSelf && hasOverrideEdit) {
       // HR-style edit: profile fields only — no password/role/status/employee_id.
       // Non-managers cannot read NID/addresses (masked nulls in the form), so
@@ -572,8 +574,8 @@ const updateEmployee = async (req, res) => {
       nid_number = currentUserData.nid_number;
       present_address = currentUserData.present_address;
       permanent_address = currentUserData.permanent_address;
-      query = `UPDATE users SET full_name=$1, father_name=$2, designation=$3, email=$4, phone=$5, joining_date=$6::date, department=$7, profile_pic=$8, emergency_phone=$9, nid_number=$10, nid_pic=$11, blood_group=$12, present_address=$13, permanent_address=$14, reporting_manager=$15, work_location=$16, employment_type=$17, office_start_time=$18, office_end_time=$19, grace_period_minutes=$20 WHERE id=$21`;
-      values = [full_name, father_name, designation, email, phone, joining_date, department, profile_pic, emergency_phone, nid_number, nid_pic, blood_group, present_address, permanent_address, reporting_manager || null, work_location || null, employment_type || null, updatedOfficeStart, updatedOfficeEnd, updatedGraceMinutes, id];
+      query = `UPDATE users SET full_name=$1, father_name=$2, designation=$3, email=$4, phone=$5, joining_date=$6::date, department=$7, profile_pic=$8, emergency_phone=$9, nid_number=$10, nid_pic=$11, blood_group=$12, present_address=$13, permanent_address=$14, reporting_manager=$15, work_location=$16, employment_type=$17, office_start_time=$18, office_end_time=$19, grace_period_minutes=$20, is_night_shift=$21 WHERE id=$22`;
+      values = [full_name, father_name, designation, email, phone, joining_date, department, profile_pic, emergency_phone, nid_number, nid_pic, blood_group, present_address, permanent_address, reporting_manager || null, work_location || null, employment_type || null, updatedOfficeStart, updatedOfficeEnd, updatedGraceMinutes, updatedNightShift, id];
     } else {
       if (!passwordChanged) return res.status(400).json({ message: 'Nothing to update' });
       query = 'UPDATE users SET password=$1, token_version = COALESCE(token_version, 0) + 1 WHERE id=$2';
@@ -588,7 +590,7 @@ const updateEmployee = async (req, res) => {
     if (updated.rowCount === 0) {
       return res.status(409).json({ message: 'Employee security settings changed. Please reload and retry.' });
     }
-    if (office_start_time !== undefined || office_end_time !== undefined || grace_period_minutes !== undefined) {
+    if (office_start_time !== undefined || office_end_time !== undefined || grace_period_minutes !== undefined || is_night_shift !== undefined) {
       try {
         const { recalculateDailyAttendance } = require('../utilities/attendanceCalculator');
         const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
@@ -600,7 +602,7 @@ const updateEmployee = async (req, res) => {
     // Profile change history: old->new diff + updated_at/by stamp (never fails the request).
     try {
       const afterRes = await pool.query(
-        'SELECT employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, joining_date, department, role, role_id, status, reporting_manager, work_location, employment_type, profile_pic, nid_pic, office_start_time, office_end_time, grace_period_minutes FROM users WHERE id = $1',
+        'SELECT employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, joining_date, department, role, role_id, status, reporting_manager, work_location, employment_type, profile_pic, nid_pic, office_start_time, office_end_time, grace_period_minutes, is_night_shift FROM users WHERE id = $1',
         [id],
       );
       const after = afterRes.rows[0] || {};

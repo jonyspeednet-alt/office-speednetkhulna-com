@@ -565,9 +565,16 @@ const AttendanceDashboard = () => {
                         <small className="text-muted">{row.designation || '--'}</small>
                       </td>
                       <td>
-                        <span className="badge bg-light text-primary border font-monospace" title={`গ্রেস পিরিয়ড: ${row.grace_period_minutes ?? 15} মিনিট`}>
-                          {formatTiming(row.office_start_time || '09:30:00')} - {formatTiming(row.office_end_time || '19:30:00')}
-                        </span>
+                        <div className="d-flex flex-column gap-1">
+                          <span className="badge bg-light text-primary border font-monospace" title={`গ্রেস পিরিয়ড: ${row.grace_period_minutes ?? 15} মিনিট`}>
+                            {formatTiming(row.office_start_time || '09:30:00')} - {formatTiming(row.office_end_time || '19:30:00')}
+                          </span>
+                          {row.is_night_shift && (
+                            <span className="badge text-white" style={{ backgroundColor: '#6f42c1', fontSize: '0.68rem', width: 'fit-content' }}>
+                              <i className="fas fa-moon me-1"></i>নাইট শিফট
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td>
                         <span className="badge bg-light text-secondary border">
