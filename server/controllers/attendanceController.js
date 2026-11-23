@@ -26,6 +26,7 @@ const getDailySummary = async (req, res) => {
         u.office_end_time,
         u.grace_period_minutes,
         u.weekly_off,
+        u.is_night_shift,
         s.id AS summary_id,
         s.first_in,
         s.last_out,

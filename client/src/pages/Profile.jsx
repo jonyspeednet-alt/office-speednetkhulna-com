@@ -596,10 +596,17 @@ const Profile = () => {
                       <div className="col-6 col-md-4 col-xl-3">
                         <div className="info-tile p-3 rounded-3 bg-light">
                           <div className="small text-muted">অফিস সময় (Office Timing)</div>
-                          <div className="fw-bold text-primary font-monospace">
-                            {user.office_start_time && user.office_end_time
-                              ? `${moment(`2000-01-01T${user.office_start_time}`).format("hh:mm A")} - ${moment(`2000-01-01T${user.office_end_time}`).format("hh:mm A")}`
-                              : "09:30 AM - 07:30 PM"}
+                          <div className="fw-bold text-primary font-monospace d-flex align-items-center gap-1 flex-wrap">
+                            <span>
+                              {user.office_start_time && user.office_end_time
+                                ? `${moment(`2000-01-01T${user.office_start_time}`).format("hh:mm A")} - ${moment(`2000-01-01T${user.office_end_time}`).format("hh:mm A")}`
+                                : "09:30 AM - 07:30 PM"}
+                            </span>
+                            {user.is_night_shift && (
+                              <span className="badge rounded-pill text-white" style={{ backgroundColor: '#6f42c1', fontSize: '0.65rem' }}>
+                                <i className="fas fa-moon me-1"></i>নাইট শিফট
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>

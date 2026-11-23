@@ -62,6 +62,7 @@ const getUserProfile = async (req, res) => {
       status, joining_date, weekly_off, blood_group, work_location, employment_type,
       reporting_manager, nid_number, nid_pic, present_address, permanent_address,
       profile_pic, biometric_pin, office_start_time, office_end_time, grace_period_minutes,
+      is_night_shift,
       created_at FROM users WHERE id = $1`;
     const userResult = await pool.query(userQuery, [targetUserId]);
 
