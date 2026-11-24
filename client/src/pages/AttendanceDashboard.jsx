@@ -357,6 +357,16 @@ const AttendanceDashboard = () => {
           )}
 
           {/* Device Settings / Management Button */}
+          {/* Monthly Sheet Link Button */}
+          <Link
+            to="/attendance/monthly"
+            className="btn btn-outline-success d-flex align-items-center gap-2"
+            title="মাসিক পূর্ণাঙ্গ হাজিরা শিট ও এডিট"
+          >
+            <i className="fas fa-calendar-alt"></i>
+            মাসিক হাজিরা শিট
+          </Link>
+
           <button 
             className="btn btn-outline-secondary d-flex align-items-center gap-2"
             onClick={() => setShowDeviceModal(true)}

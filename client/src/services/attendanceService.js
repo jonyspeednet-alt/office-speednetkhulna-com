@@ -7,6 +7,11 @@ export const getDailyAttendanceSummary = async (params = {}) => {
   return response.data;
 };
 
+export const getMonthlyAttendanceMatrix = async (params = {}) => {
+  const response = await apiClient.get(`${API_URL}/monthly-matrix`, { params });
+  return response.data;
+};
+
 export const getRawPunchLogs = async (params = {}) => {
   const response = await apiClient.get(`${API_URL}/raw-logs`, { params });
   return response.data;
