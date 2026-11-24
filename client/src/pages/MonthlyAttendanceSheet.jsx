@@ -22,10 +22,12 @@ const STATUS_CONFIG = {
   Absent: { label: 'A', title: 'অনুপস্থিত (Absent)', bg: '#f8d7da', color: '#842029', border: '#f5c2c7' },
   Leave: { label: 'LV', title: 'ছুটি (Leave)', bg: '#e2d9f3', color: '#432874', border: '#d3c4ed' },
   Weekend: { label: 'W', title: 'সাপ্তাহিক ছুটি (Weekend)', bg: '#e9ecef', color: '#6c757d', border: '#dee2e6' },
-  'Weekend Duty': { label: 'WD', title: 'উইকেন্ড ডিউটি (Weekend Duty)', bg: '#d1c4e9', color: '#311b92', border: '#b39ddb' }
+  'Weekend Duty': { label: 'WD', title: 'উইকেন্ড ডিউটি (Weekend Duty)', bg: '#d1c4e9', color: '#311b92', border: '#b39ddb' },
+  Future: { label: '-', title: 'আসন্ন দিন (Upcoming)', bg: '#f8f9fa', color: '#adb5bd', border: '#e9ecef' }
 };
 
 const MonthlyAttendanceSheet = () => {
+  const todayStr = useMemo(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date()), []);
   const [selectedMonth, setSelectedMonth] = useState(getDhakaMonth());
   const [department, setDepartment] = useState('');
   const [workLocation, setWorkLocation] = useState('');
@@ -90,6 +92,8 @@ const MonthlyAttendanceSheet = () => {
         day,
         dateStr,
         isFriday: dayOfWeek === 5,
+        dayOfWeek,
+        dayNameEnglish: dateObj.toLocaleDateString('en-US', { weekday: 'long' }),
         dayName: dateObj.toLocaleDateString('bn-BD', { weekday: 'short' })
       });
     }
@@ -101,11 +105,12 @@ const MonthlyAttendanceSheet = () => {
     const userAttendance = attendanceData[emp.user_id] || {};
     const record = userAttendance[dayInfo.dateStr] || null;
 
-    let defaultStatus = 'Absent';
+    const userWeeklyOff = (emp.weekly_off || 'Friday').trim().toLowerCase();
+    const isOffDay = dayInfo.isFriday || (dayInfo.dayNameEnglish && dayInfo.dayNameEnglish.toLowerCase() === userWeeklyOff);
+
+    let defaultStatus = isOffDay ? 'Weekend' : 'Absent';
     if (record?.status) {
       defaultStatus = record.status;
-    } else if (dayInfo.isFriday || (emp.weekly_off && emp.weekly_off.toLowerCase() === 'friday')) {
-      defaultStatus = 'Weekend';
     }
 
     let inTime = '';
@@ -133,7 +138,7 @@ const MonthlyAttendanceSheet = () => {
 
     setAdjustForm({
       mode: initialMode, // 'time' (অফিস উপস্থিতি/পাঞ্চ) or 'special' (ছুটি/অনুপস্থিত)
-      specialStatus: isSpecialStatus ? record.status : 'Leave',
+      specialStatus: isSpecialStatus ? record.status : (isOffDay ? 'Weekend' : 'Leave'),
       firstInTime: inTime,
       lastOutTime: outTime,
       notes: record?.notes || ''
@@ -184,6 +189,9 @@ const MonthlyAttendanceSheet = () => {
   // Calculate monthly stats per employee
   const getEmployeeStats = (empId) => {
     const userAttendance = attendanceData[empId] || {};
+    const emp = employees.find(e => e.user_id === empId);
+    const userWeeklyOff = (emp?.weekly_off || 'Friday').trim().toLowerCase();
+
     let present = 0;
     let late = 0;
     let halfDay = 0;
@@ -192,15 +200,26 @@ const MonthlyAttendanceSheet = () => {
     let weekend = 0;
     let totalWorkMinutes = 0;
 
-    daysList.forEach(({ dateStr, isFriday }) => {
+    daysList.forEach(({ dateStr, isFriday, dayNameEnglish }) => {
+      const isFuture = dateStr > todayStr;
       const record = userAttendance[dateStr];
-      const status = record?.status || (isFriday ? 'Weekend' : 'Absent');
+      const isOffDay = isFriday || (dayNameEnglish && dayNameEnglish.toLowerCase() === userWeeklyOff);
+
+      let status = record?.status;
+      if (!status) {
+        if (isFuture) {
+          // Future dates with no record are upcoming, not absent
+          return;
+        }
+        status = isOffDay ? 'Weekend' : 'Absent';
+      }
+
       if (status === 'Present') present++;
       else if (status === 'Late') { late++; present++; }
       else if (status === 'Half-Day') { halfDay++; present += 0.5; }
       else if (status === 'Leave') leave++;
       else if (status === 'Weekend' || status === 'Weekend Duty') weekend++;
-      else absent++;
+      else if (!isFuture) absent++;
 
       if (record?.work_minutes) {
         totalWorkMinutes += Number(record.work_minutes);
@@ -226,10 +245,16 @@ const MonthlyAttendanceSheet = () => {
     const rows = employees.map(emp => {
       const stats = getEmployeeStats(emp.user_id);
       const userAtt = attendanceData[emp.user_id] || {};
+      const userWeeklyOff = (emp.weekly_off || 'Friday').trim().toLowerCase();
       const row = [emp.employee_id, emp.full_name, emp.department, emp.work_location || ''];
       daysList.forEach(d => {
+        const isFuture = d.dateStr > todayStr;
         const rec = userAtt[d.dateStr];
-        const st = rec?.status || (d.isFriday ? 'W' : 'A');
+        const isOffDay = d.isFriday || (d.dayNameEnglish && d.dayNameEnglish.toLowerCase() === userWeeklyOff);
+        let st = rec?.status;
+        if (!st) {
+          st = isFuture ? (isOffDay ? 'W' : '-') : (isOffDay ? 'W' : 'A');
+        }
         const cfg = STATUS_CONFIG[st];
         row.push(cfg ? cfg.label : st);
       });
@@ -437,10 +462,14 @@ const MonthlyAttendanceSheet = () => {
 
                         {/* Day Cells 1..31 */}
                         {daysList.map(d => {
+                          const isFuture = d.dateStr > todayStr;
                           const record = userAtt[d.dateStr];
+                          const userWeeklyOff = (emp.weekly_off || 'Friday').trim().toLowerCase();
+                          const isOffDay = d.isFriday || (d.dayNameEnglish && d.dayNameEnglish.toLowerCase() === userWeeklyOff);
+
                           let st = record?.status;
                           if (!st) {
-                            st = d.isFriday ? 'Weekend' : 'Absent';
+                            st = isFuture ? (isOffDay ? 'Weekend' : 'Future') : (isOffDay ? 'Weekend' : 'Absent');
                           }
                           const cfg = STATUS_CONFIG[st] || STATUS_CONFIG['Absent'];
                           const isAdjusted = record?.is_manually_adjusted;
@@ -458,7 +487,7 @@ const MonthlyAttendanceSheet = () => {
                                 height: '38px',
                                 transition: 'all 0.15s ease-in-out'
                               }}
-                              title={`${emp.full_name}\nতারিখ: ${d.dateStr}\nস্ট্যাটাস: ${st}${record?.first_in ? `\nইন: ${new Date(record.first_in).toLocaleTimeString('bn-BD')}` : ''}${record?.last_out ? `\nআউট: ${new Date(record.last_out).toLocaleTimeString('bn-BD')}` : ''}${record?.notes ? `\nনোট: ${record.notes}` : ''}\n(ক্লিক করে পরিবর্তন করুন)`}
+                              title={`${emp.full_name}\nতারিখ: ${d.dateStr}\nস্ট্যাটাস: ${st === 'Future' ? 'আসন্ন দিন' : st}${record?.first_in ? `\nইন: ${new Date(record.first_in).toLocaleTimeString('bn-BD')}` : ''}${record?.last_out ? `\nআউট: ${new Date(record.last_out).toLocaleTimeString('bn-BD')}` : ''}${record?.notes ? `\nনোট: ${record.notes}` : ''}\n(ক্লিক করে পরিবর্তন করুন)`}
                             >
                               <div className="fw-bold" style={{ fontSize: '11px', lineHeight: '38px' }}>
                                 {cfg.label}

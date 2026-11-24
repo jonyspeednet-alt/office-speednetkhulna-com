@@ -1,7 +1,28 @@
 // utilities/attendanceCalculator.js
-// Handles First-In, Last-Out logic, Late calculations, and daily summary aggregation
+// Handles First-In, Last-Out logic, Late calculations, double-punch debouncing, and daily summary aggregation
 
 const pool = require('./db');
+
+/**
+ * Safely parse a date string 'YYYY-MM-DD' into day of week index (0=Sun, 1=Mon, ..., 5=Fri, 6=Sat) in Asia/Dhaka
+ */
+const getDhakaDayOfWeek = (dateStr) => {
+  if (!dateStr) return 5;
+  const parts = String(dateStr).slice(0, 10).split('-').map(Number);
+  if (parts.length < 3 || isNaN(parts[0]) || isNaN(parts[1]) || isNaN(parts[2])) return 5;
+  // Construct date in UTC noon to avoid any midnight timezone spill
+  const d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2], 12, 0, 0));
+  const dayName = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'Asia/Dhaka' }).format(d);
+  const dayMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+  return dayMap[dayName] !== undefined ? dayMap[dayName] : 5;
+};
+
+/**
+ * Get current date string in Asia/Dhaka (YYYY-MM-DD)
+ */
+const getDhakaTodayStr = () => {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date());
+};
 
 /**
  * Fetch attendance settings from database
@@ -34,7 +55,7 @@ const getAttendanceSettings = async () => {
 
 /**
  * Recalculate daily summary for a given user on a specific date (Asia/Dhaka)
- * Implements Option 2: First-In, Last-Out logic.
+ * Implements First-In, Last-Out logic with double-punch debounce & night shift awareness.
  */
 const recalculateDailyAttendance = async (userId, punchDateStr) => {
   if (!userId || !punchDateStr) return;
@@ -90,12 +111,25 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
     if (totalPunches === 0) return;
 
     const firstIn = punches[0];
-    const lastOut = totalPunches > 1 ? punches[totalPunches - 1] : null;
 
-    // 2. Check if date is a weekend or user's weekly off
-    // JavaScript getDay(): 0 = Sun, 1 = Mon, ..., 5 = Fri, 6 = Sat
-    const checkDate = new Date(`${punchDateStr}T00:00:00+06:00`);
-    const dayOfWeek = checkDate.getDay();
+    // Debounce window: To prevent false "Early Exit" when an employee double-taps within seconds/minutes of arrival,
+    // a subsequent punch is only treated as lastOut if it is at least 15 minutes after firstIn.
+    const MIN_OUT_DIFF_MINUTES = 15;
+    let lastOut = null;
+    if (totalPunches > 1) {
+      for (let i = totalPunches - 1; i >= 1; i--) {
+        const candidateOut = punches[i];
+        const diffMs = candidateOut.getTime() - firstIn.getTime();
+        const diffMin = Math.floor(diffMs / (1000 * 60));
+        if (diffMin >= MIN_OUT_DIFF_MINUTES) {
+          lastOut = candidateOut;
+          break;
+        }
+      }
+    }
+
+    // 2. Check if date is a weekend or user's weekly off (Timezone safe in Dhaka)
+    const dayOfWeek = getDhakaDayOfWeek(punchDateStr);
     const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     const currentDayName = dayNames[dayOfWeek];
 
@@ -120,15 +154,15 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
 
     // 4. Calculate Status based on weekday vs weekly off / overtime
     if (isUserWeeklyOff) {
-      // Working on weekly off or weekend -> Weekend Duty / Overtime!
       status = 'Weekend Duty';
       lateMinutes = 0;
       earlyExitMinutes = 0;
     } else {
       // Regular working day:
-      // Construct expected start time on punchDateStr (Dhaka timezone +06:00)
+      // Construct expected start time with explicit +06:00 offset
       const [startH, startM, startS] = effectiveStartTime.split(':').map(Number);
-      const expectedStart = new Date(`${punchDateStr}T${String(startH).padStart(2, '0')}:${String(startM || 0).padStart(2, '0')}:${String(startS || 0).padStart(2, '0')}+06:00`);
+      const expectedStartTs = `${punchDateStr}T${String(startH).padStart(2, '0')}:${String(startM || 0).padStart(2, '0')}:${String(startS || 0).padStart(2, '0')}+06:00`;
+      const expectedStart = new Date(expectedStartTs);
 
       const diffMs = firstIn.getTime() - expectedStart.getTime();
       const diffMinutes = Math.floor(diffMs / (1000 * 60));
@@ -149,6 +183,8 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
 
     // 5. Calculate Last-Out & Work Duration & Early Exit
     let workMinutes = 0;
+    const dhakaToday = getDhakaTodayStr();
+    let calculatedNotes = null;
 
     if (lastOut) {
       const workDurationMs = lastOut.getTime() - firstIn.getTime();
@@ -160,20 +196,26 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
         let endDateStr = punchDateStr;
         if (isNightShift) {
           // If night shift, expected end time is on the next calendar day
-          const nextDay = new Date(`${punchDateStr}T12:00:00+06:00`);
-          nextDay.setDate(nextDay.getDate() + 1);
-          endDateStr = nextDay.toLocaleDateString('en-CA');
+          const parts = punchDateStr.split('-').map(Number);
+          const nextDayDate = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + 1, 12, 0, 0));
+          endDateStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(nextDayDate);
         }
-        const expectedEnd = new Date(`${endDateStr}T${String(endH).padStart(2, '0')}:${String(endM || 0).padStart(2, '0')}:${String(endS || 0).padStart(2, '0')}+06:00`);
+        const expectedEndTs = `${endDateStr}T${String(endH).padStart(2, '0')}:${String(endM || 0).padStart(2, '0')}:${String(endS || 0).padStart(2, '0')}+06:00`;
+        const expectedEnd = new Date(expectedEndTs);
 
         if (lastOut.getTime() < expectedEnd.getTime()) {
           const earlyMs = expectedEnd.getTime() - lastOut.getTime();
           earlyExitMinutes = Math.floor(earlyMs / (1000 * 60));
         }
       }
+    } else {
+      // Missing Out Punch or Still in office:
+      if (punchDateStr < dhakaToday) {
+        calculatedNotes = 'আউট পাঞ্চ অনুপস্থিত (Missing Out)';
+      }
     }
 
-    // 6. Upsert into attendance_daily_summary
+    // 6. Upsert into attendance_daily_summary (Protected against overwriting manual adjustments)
     await pool.query(
       `INSERT INTO attendance_daily_summary (
         user_id,
@@ -186,20 +228,41 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
         early_exit_minutes,
         status,
         leave_request_id,
+        notes,
         updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW())
       ON CONFLICT (user_id, attendance_date) DO UPDATE SET
-        first_in = EXCLUDED.first_in,
-        last_out = EXCLUDED.last_out,
+        first_in = CASE 
+          WHEN attendance_daily_summary.is_manually_adjusted = TRUE THEN attendance_daily_summary.first_in 
+          ELSE EXCLUDED.first_in 
+        END,
+        last_out = CASE 
+          WHEN attendance_daily_summary.is_manually_adjusted = TRUE THEN attendance_daily_summary.last_out 
+          ELSE EXCLUDED.last_out 
+        END,
         total_punches = EXCLUDED.total_punches,
-        work_minutes = EXCLUDED.work_minutes,
-        late_minutes = EXCLUDED.late_minutes,
-        early_exit_minutes = EXCLUDED.early_exit_minutes,
+        work_minutes = CASE 
+          WHEN attendance_daily_summary.is_manually_adjusted = TRUE THEN attendance_daily_summary.work_minutes 
+          ELSE EXCLUDED.work_minutes 
+        END,
+        late_minutes = CASE 
+          WHEN attendance_daily_summary.is_manually_adjusted = TRUE THEN attendance_daily_summary.late_minutes 
+          ELSE EXCLUDED.late_minutes 
+        END,
+        early_exit_minutes = CASE 
+          WHEN attendance_daily_summary.is_manually_adjusted = TRUE THEN attendance_daily_summary.early_exit_minutes 
+          ELSE EXCLUDED.early_exit_minutes 
+        END,
         status = CASE 
           WHEN attendance_daily_summary.is_manually_adjusted = TRUE THEN attendance_daily_summary.status 
           ELSE EXCLUDED.status 
         END,
         leave_request_id = EXCLUDED.leave_request_id,
+        notes = CASE 
+          WHEN attendance_daily_summary.is_manually_adjusted = TRUE THEN attendance_daily_summary.notes 
+          WHEN EXCLUDED.notes IS NOT NULL THEN EXCLUDED.notes
+          ELSE attendance_daily_summary.notes 
+        END,
         updated_at = NOW()`,
       [
         userId,
@@ -211,7 +274,8 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
         lateMinutes,
         earlyExitMinutes,
         status,
-        leaveRequestId
+        leaveRequestId,
+        calculatedNotes
       ]
     );
 
@@ -221,7 +285,152 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
   }
 };
 
+/**
+ * Sync Approved Leave to attendance_daily_summary
+ * @param {Array<{id: number, user_id: number, start_date: string|Date, end_date: string|Date, leave_type_id: number}>} leaveItems
+ */
+const syncApprovedLeaveToAttendance = async (leaveItems) => {
+  if (!Array.isArray(leaveItems) || leaveItems.length === 0) return;
+
+  for (const item of leaveItems) {
+    try {
+      const { id: leaveRequestId, user_id: userId, start_date, end_date } = item;
+      if (!userId || !start_date || !end_date) continue;
+
+      const userRes = await pool.query('SELECT weekly_off FROM users WHERE id = $1', [userId]);
+      const userWeeklyOff = (userRes.rows[0]?.weekly_off || 'Friday').trim().toLowerCase();
+
+      // Normalize dates
+      const start = new Date(start_date);
+      const end = new Date(end_date);
+      
+      const cur = new Date(start);
+      while (cur <= end) {
+        const dateStr = cur.toLocaleDateString('en-CA'); // YYYY-MM-DD
+        const dayOfWeek = getDhakaDayOfWeek(dateStr);
+        const dayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+        const dayName = dayNames[dayOfWeek];
+        const isWeeklyOff = (dayName === userWeeklyOff) || (dayOfWeek === 5);
+
+        // If it falls on an official off-day, keep as Weekend, else Leave
+        const leaveStatus = isWeeklyOff ? 'Weekend' : 'Leave';
+
+        await pool.query(
+          `INSERT INTO attendance_daily_summary (
+            user_id, attendance_date, status, leave_request_id, notes, updated_at
+          ) VALUES ($1, $2::date, $3, $4, 'Approved Leave', NOW())
+          ON CONFLICT (user_id, attendance_date) DO UPDATE SET
+            status = CASE 
+              WHEN attendance_daily_summary.is_manually_adjusted = TRUE THEN attendance_daily_summary.status 
+              WHEN attendance_daily_summary.first_in IS NOT NULL THEN attendance_daily_summary.status
+              ELSE EXCLUDED.status 
+            END,
+            leave_request_id = EXCLUDED.leave_request_id,
+            notes = CASE 
+              WHEN attendance_daily_summary.notes IS NULL OR attendance_daily_summary.notes = '' THEN 'Approved Leave'
+              ELSE attendance_daily_summary.notes 
+            END,
+            updated_at = NOW()`,
+          [userId, dateStr, leaveStatus, leaveRequestId]
+        );
+
+        cur.setDate(cur.getDate() + 1);
+      }
+    } catch (err) {
+      console.error('[ATTENDANCE] Error syncing approved leave:', err.message);
+    }
+  }
+};
+
+/**
+ * Revert Leave from attendance_daily_summary when leave is rejected or reverted to pending
+ * @param {Array<number>} leaveRequestIds
+ */
+const revertLeaveFromAttendance = async (leaveRequestIds) => {
+  if (!Array.isArray(leaveRequestIds) || leaveRequestIds.length === 0) return;
+
+  for (const leaveId of leaveRequestIds) {
+    try {
+      const summaryRes = await pool.query(
+        `SELECT user_id, TO_CHAR(attendance_date, 'YYYY-MM-DD') AS date_str, first_in, is_manually_adjusted
+         FROM attendance_daily_summary 
+         WHERE leave_request_id = $1`,
+        [leaveId]
+      );
+
+      for (const row of summaryRes.rows) {
+        if (row.first_in) {
+          // User actually had biometric punches on this day, recalculate real punch attendance
+          await pool.query(
+            `UPDATE attendance_daily_summary SET leave_request_id = NULL WHERE user_id = $1 AND attendance_date = $2::date`,
+            [row.user_id, row.date_str]
+          );
+          await recalculateDailyAttendance(row.user_id, row.date_str);
+        } else if (!row.is_manually_adjusted) {
+          // No punches and not manually adjusted, remove the leave record so it falls back to absent/weekend
+          await pool.query(
+            `DELETE FROM attendance_daily_summary WHERE user_id = $1 AND attendance_date = $2::date`,
+            [row.user_id, row.date_str]
+          );
+        } else {
+          // Manually adjusted, just unlink leave_request_id
+          await pool.query(
+            `UPDATE attendance_daily_summary SET leave_request_id = NULL WHERE user_id = $1 AND attendance_date = $2::date`,
+            [row.user_id, row.date_str]
+          );
+        }
+      }
+    } catch (err) {
+      console.error('[ATTENDANCE] Error reverting leave from summary:', err.message);
+    }
+  }
+};
+
+/**
+ * Clean up attendance summary when an approved leave end date is shortened
+ * @param {number} leaveRequestId
+ * @param {string} newEndDateStr (YYYY-MM-DD)
+ */
+const cleanShortenedLeaveFromAttendance = async (leaveRequestId, newEndDateStr) => {
+  if (!leaveRequestId || !newEndDateStr) return;
+  try {
+    const summaryRes = await pool.query(
+      `SELECT user_id, TO_CHAR(attendance_date, 'YYYY-MM-DD') AS date_str, first_in, is_manually_adjusted
+       FROM attendance_daily_summary 
+       WHERE leave_request_id = $1 AND attendance_date > $2::date`,
+      [leaveRequestId, newEndDateStr]
+    );
+
+    for (const row of summaryRes.rows) {
+      if (row.first_in) {
+        await pool.query(
+          `UPDATE attendance_daily_summary SET leave_request_id = NULL WHERE user_id = $1 AND attendance_date = $2::date`,
+          [row.user_id, row.date_str]
+        );
+        await recalculateDailyAttendance(row.user_id, row.date_str);
+      } else if (!row.is_manually_adjusted) {
+        await pool.query(
+          `DELETE FROM attendance_daily_summary WHERE user_id = $1 AND attendance_date = $2::date`,
+          [row.user_id, row.date_str]
+        );
+      } else {
+        await pool.query(
+          `UPDATE attendance_daily_summary SET leave_request_id = NULL WHERE user_id = $1 AND attendance_date = $2::date`,
+          [row.user_id, row.date_str]
+        );
+      }
+    }
+  } catch (err) {
+    console.error('[ATTENDANCE] Error cleaning shortened leave from summary:', err.message);
+  }
+};
+
 module.exports = {
   getAttendanceSettings,
-  recalculateDailyAttendance
+  recalculateDailyAttendance,
+  syncApprovedLeaveToAttendance,
+  revertLeaveFromAttendance,
+  cleanShortenedLeaveFromAttendance,
+  getDhakaDayOfWeek,
+  getDhakaTodayStr
 };

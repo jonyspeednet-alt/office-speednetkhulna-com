@@ -281,6 +281,7 @@ const addEmployee = async (req, res) => {
     const end_time = office_end_time ? String(office_end_time).trim() : '19:30:00';
     const grace_min = grace_period_minutes !== undefined && grace_period_minutes !== '' ? parseInt(grace_period_minutes, 10) : 15;
     const night_shift = Boolean(is_night_shift);
+    const biometric_pin = req.body.biometric_pin && String(req.body.biometric_pin).trim() ? String(req.body.biometric_pin).trim() : null;
     if (!password) return res.status(400).json({ message: 'Password is required', field: 'password' });
     if (String(password).length < MIN_PASSWORD_LEN) return res.status(400).json({ message: `Password must be at least ${MIN_PASSWORD_LEN} characters`, field: 'password' });
     // Assigning the Admin role requires all_access (SN-01 master bypass stays).
@@ -314,8 +315,8 @@ const addEmployee = async (req, res) => {
     }
     // The onboarding password is treated as the employee's normal password.
     // Explicit admin password resets remain temporary and still force rotation.
-    const query = 'INSERT INTO users (employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, joining_date, password, must_change_password, role, role_id, department, can_take_action, profile_pic, status, reporting_manager, work_location, employment_type, office_start_time, office_end_time, grace_period_minutes, is_night_shift) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::date,$14,FALSE,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27) RETURNING id, employee_id';
-    const values = [employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, normalizeBloodGroup(blood_group), nid_number, nid_pic, j_date, pass, canonicalRoleName, role_id, department, can_take_action, profile_pic, userStatus, reporting_manager || null, normalizeOfficeName(work_location), employment_type || null, start_time, end_time, grace_min, night_shift];
+    const query = 'INSERT INTO users (employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, joining_date, password, must_change_password, role, role_id, department, can_take_action, profile_pic, status, reporting_manager, work_location, employment_type, office_start_time, office_end_time, grace_period_minutes, is_night_shift, biometric_pin) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::date,$14,FALSE,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28) RETURNING id, employee_id, biometric_pin';
+    const values = [employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, normalizeBloodGroup(blood_group), nid_number, nid_pic, j_date, pass, canonicalRoleName, role_id, department, can_take_action, profile_pic, userStatus, reporting_manager || null, normalizeOfficeName(work_location), employment_type || null, start_time, end_time, grace_min, night_shift, biometric_pin];
     // If the ID was server-generated and the INSERT races on employee_id,
     // regenerate and retry up to 3 times before surfacing a 409.
     let result;

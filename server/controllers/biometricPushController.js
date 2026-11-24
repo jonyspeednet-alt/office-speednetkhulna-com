@@ -99,6 +99,9 @@ const handleCData = async (req, res) => {
 
     // If device is pushing attendance records (table=attlog or ATTLOG)
     if (table.toLowerCase() === 'attlog') {
+      const devRes = await pool.query('SELECT track_attendance FROM biometric_devices WHERE serial_number = $1', [sn]);
+      const trackAttendance = devRes.rows[0]?.track_attendance !== false;
+
       const lines = rawBody.split(/[\r\n]+/).map(l => l.trim()).filter(Boolean);
       let insertedCount = 0;
       const affectedUsers = new Set();
@@ -129,10 +132,11 @@ const handleCData = async (req, res) => {
 
           // Match pin with users.biometric_pin or users.employee_id
           const userRes = await pool.query(
-            'SELECT id FROM users WHERE biometric_pin = $1 OR employee_id = $1 LIMIT 1',
+            'SELECT id, is_night_shift, office_start_time, office_end_time FROM users WHERE biometric_pin = $1 OR employee_id = $1 LIMIT 1',
             [pin]
           );
-          const userId = userRes.rows[0]?.id || null;
+          const userRow = userRes.rows[0] || null;
+          const userId = userRow?.id || null;
 
           try {
             await pool.query(
@@ -150,9 +154,22 @@ const handleCData = async (req, res) => {
             );
             insertedCount++;
 
-            if (userId) {
+            // Only trigger attendance summary recalculation if device tracks attendance
+            if (userId && trackAttendance) {
               const punchDate = timeStr.split(' ')[0];
               affectedUsers.add(JSON.stringify({ userId, punchDate }));
+
+              // Night Shift: If punch is in morning (before 12:00 PM) and user is night shift,
+              // it serves as the out-punch for the shift starting on previous day.
+              const timePart = timeStr.split(' ')[1] || '';
+              const hour = parseInt(timePart.split(':')[0] || '12', 10);
+              const isNight = Boolean(userRow.is_night_shift) || (userRow.office_end_time && userRow.office_start_time && userRow.office_end_time < userRow.office_start_time);
+              if (hour < 12 && isNight) {
+                const parts = punchDate.split('-').map(Number);
+                const prevD = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] - 1, 12, 0, 0));
+                const prevDateStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(prevD);
+                affectedUsers.add(JSON.stringify({ userId, punchDate: prevDateStr }));
+              }
             }
           } catch (insertErr) {
             console.error('[BIOMETRIC] Punch insert error:', insertErr.message);
