@@ -245,12 +245,26 @@ const remoteDoorUnlock = async (req, res) => {
 
 /**
  * Get / List Connected Biometric Devices
+ * Computes live online status based on active heartbeat within the last 120 seconds.
  */
 const getDevices = async (req, res) => {
   try {
     const result = await pool.query(
-      `SELECT id, serial_number, device_name, model, location, purpose, track_attendance, ip_address, status, last_heartbeat, 
-        EXTRACT(EPOCH FROM (NOW() - last_heartbeat)) AS seconds_since_heartbeat
+      `SELECT 
+        id, 
+        serial_number, 
+        device_name, 
+        model, 
+        location, 
+        purpose, 
+        track_attendance, 
+        ip_address, 
+        last_heartbeat, 
+        EXTRACT(EPOCH FROM (NOW() - last_heartbeat)) AS seconds_since_heartbeat,
+        CASE 
+          WHEN last_heartbeat IS NOT NULL AND EXTRACT(EPOCH FROM (NOW() - last_heartbeat)) <= 120 THEN 'online'
+          ELSE 'offline'
+        END AS status
        FROM biometric_devices 
        ORDER BY id ASC`
     );

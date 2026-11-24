@@ -818,9 +818,9 @@ const AttendanceDashboard = () => {
                           {/* Device Top Info Bar */}
                           <div className="card-header bg-white py-2 px-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
                             <div className="d-flex flex-wrap align-items-center gap-2">
-                              <span className={`badge px-2 py-1 d-flex align-items-center gap-1 ${isOnline ? 'bg-success-subtle text-success border border-success' : 'bg-danger-subtle text-danger border border-danger'}`}>
-                                <span className={`spinner-grow spinner-grow-sm ${isOnline ? 'text-success' : 'text-danger'}`} style={{ width: '6px', height: '6px' }}></span>
-                                {isOnline ? 'ONLINE' : 'OFFLINE'}
+                              <span className={`badge px-2 py-1 d-flex align-items-center gap-1 ${isOnline ? 'bg-success-subtle text-success border border-success' : 'bg-secondary-subtle text-secondary border border-secondary'}`}>
+                                <span className={`spinner-grow spinner-grow-sm ${isOnline ? 'text-success' : 'text-secondary opacity-50'}`} style={{ width: '6px', height: '6px' }}></span>
+                                {isOnline ? 'ONLINE (লাইভ)' : 'OFFLINE (অফলাইন)'}
                               </span>
                               <span className="fw-bold text-dark">{device.model || 'ZKTeco'}</span>
                               <span className="badge bg-secondary-subtle text-secondary font-monospace">SN: {device.serial_number}</span>
@@ -831,9 +831,20 @@ const AttendanceDashboard = () => {
                                 {form.purpose === 'Access & Attendance' ? 'হাজিরা ও ডোর' : 'শুধুমাত্র ডোর'}
                               </span>
                             </div>
-                            <div className="small text-muted">
+                            <div className="small text-muted" title={device.last_heartbeat ? `সর্বশেষ সংকেত: ${new Date(device.last_heartbeat).toLocaleString('bn-BD')}` : ''}>
                               <i className="bi bi-clock-history me-1"></i>
-                              {device.last_heartbeat ? new Date(device.last_heartbeat).toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true }) : 'অজানা'}
+                              {device.last_heartbeat ? (
+                                <>
+                                  সর্বশেষ সিঙ্ক: {new Date(device.last_heartbeat).toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })}
+                                  {device.seconds_since_heartbeat > 120 && (
+                                    <span className="text-danger ms-1">
+                                      ({Math.floor(device.seconds_since_heartbeat / 60)} মিনিট আগে)
+                                    </span>
+                                  )}
+                                </>
+                              ) : (
+                                'কখনো সিঙ্ক হয়নি'
+                              )}
                             </div>
                           </div>
 
