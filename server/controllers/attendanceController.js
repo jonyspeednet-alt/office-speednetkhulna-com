@@ -381,8 +381,116 @@ const adjustAttendance = async (req, res) => {
   }
 };
 
+/**
+ * Get Monthly Attendance Matrix for all employees in a given month (YYYY-MM)
+ */
+const getMonthlyMatrix = async (req, res) => {
+  try {
+    const { month, department, workLocation, search } = req.query;
+    // Format YYYY-MM e.g. '2026-11'
+    const targetMonth = month || new Date().toISOString().slice(0, 7);
+    const startDate = `${targetMonth}-01`;
+
+    // 1. Fetch active employees
+    let userQuery = `
+      SELECT 
+        u.id AS user_id,
+        u.employee_id,
+        u.full_name,
+        u.department,
+        u.designation,
+        u.work_location,
+        u.office_start_time,
+        u.office_end_time,
+        u.grace_period_minutes,
+        u.weekly_off,
+        u.is_night_shift,
+        u.profile_pic
+      FROM users u
+      WHERE u.status ILIKE 'active'
+    `;
+    const params = [];
+    if (department) {
+      params.push(department);
+      userQuery += ` AND u.department = $${params.length}`;
+    }
+    if (workLocation) {
+      params.push(workLocation);
+      userQuery += ` AND u.work_location ILIKE $${params.length}`;
+    }
+    if (search) {
+      params.push(`%${search.trim()}%`);
+      userQuery += ` AND (u.full_name ILIKE $${params.length} OR u.employee_id ILIKE $${params.length})`;
+    }
+    userQuery += ` ORDER BY u.department ASC, u.full_name ASC`;
+    const usersRes = await pool.query(userQuery, params);
+    const users = usersRes.rows;
+
+    if (users.length === 0) {
+      return res.json({
+        success: true,
+        month: targetMonth,
+        daysInMonth: 0,
+        employees: [],
+        attendance: {}
+      });
+    }
+
+    const userIds = users.map(u => u.user_id);
+
+    // 2. Fetch daily summary records for that month
+    const summaryRes = await pool.query(
+      `SELECT 
+        s.user_id,
+        TO_CHAR(s.attendance_date, 'YYYY-MM-DD') AS date_str,
+        s.first_in,
+        s.last_out,
+        s.total_punches,
+        s.work_minutes,
+        s.late_minutes,
+        s.early_exit_minutes,
+        s.status,
+        s.is_manually_adjusted,
+        s.notes,
+        lt.name AS leave_type
+       FROM attendance_daily_summary s
+       LEFT JOIN leave_requests lr ON s.leave_request_id = lr.id
+       LEFT JOIN leave_types lt ON lr.leave_type_id = lt.id
+       WHERE s.user_id = ANY($1::int[])
+         AND s.attendance_date >= $2::date
+         AND s.attendance_date < ($2::date + INTERVAL '1 month')
+       ORDER BY s.attendance_date ASC`,
+      [userIds, startDate]
+    );
+
+    // 3. Map records by userId -> { dateStr: record }
+    const attendanceMap = {};
+    for (const row of summaryRes.rows) {
+      if (!attendanceMap[row.user_id]) attendanceMap[row.user_id] = {};
+      attendanceMap[row.user_id][row.date_str] = row;
+    }
+
+    // Determine total days in this target month
+    const year = parseInt(targetMonth.split('-')[0], 10);
+    const monthIndex = parseInt(targetMonth.split('-')[1], 10); // 1-12
+    const daysInMonth = new Date(year, monthIndex, 0).getDate();
+
+    return res.json({
+      success: true,
+      month: targetMonth,
+      daysInMonth,
+      employees: users,
+      attendance: attendanceMap
+    });
+  } catch (err) {
+    console.error('[ATTENDANCE] Error getMonthlyMatrix:', err.message);
+    return res.status(500).json({ message: 'Failed to fetch monthly attendance matrix' });
+  }
+};
+
 module.exports = {
   getDailySummary,
+  getMonthlyMatrix,
   getRawLogs,
   remoteDoorUnlock,
   getDevices,
