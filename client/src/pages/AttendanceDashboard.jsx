@@ -324,8 +324,12 @@ const AttendanceDashboard = () => {
       outTime = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     }
 
+    const hasTimes = Boolean(inTime || outTime);
+    const isSpecialStatus = ['Leave', 'Absent', 'Weekend'].includes(row.status) && !hasTimes;
+
     setAdjustForm({
-      status: row.status || 'Present',
+      mode: isSpecialStatus ? 'special' : 'time',
+      specialStatus: isSpecialStatus ? row.status : 'Leave',
       firstInTime: inTime,
       lastOutTime: outTime,
       notes: row.notes || ''
@@ -342,9 +346,9 @@ const AttendanceDashboard = () => {
       const payload = {
         userId: adjustTargetRow.user_id,
         date: selectedDate,
-        status: adjustForm.status,
-        firstInTime: adjustForm.firstInTime,
-        lastOutTime: adjustForm.lastOutTime,
+        status: adjustForm.mode === 'special' ? adjustForm.specialStatus : null,
+        firstInTime: adjustForm.mode === 'time' ? adjustForm.firstInTime : '',
+        lastOutTime: adjustForm.mode === 'time' ? adjustForm.lastOutTime : '',
         notes: adjustForm.notes
       };
 
@@ -1136,46 +1140,81 @@ const AttendanceDashboard = () => {
 
               <form onSubmit={handleSubmitAdjustment}>
                 <div className="modal-body p-4">
-                  {/* Status Selection */}
-                  <div className="mb-3">
-                    <label className="form-label fw-semibold small text-secondary">উপস্থিতির স্ট্যাটাস (Status)</label>
-                    <select
-                      className="form-select form-select-sm"
-                      value={adjustForm.status}
-                      onChange={(e) => setAdjustForm(prev => ({ ...prev, status: e.target.value }))}
-                      required
+                  {/* Two clear modes: Office Presence vs Special/Leave */}
+                  <div className="btn-group w-100 mb-3" role="group">
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${adjustForm.mode === 'time' ? 'btn-primary' : 'btn-outline-primary'}`}
+                      onClick={() => setAdjustForm(prev => ({ ...prev, mode: 'time' }))}
                     >
-                      <option value="Present">Present (উপস্থিত)</option>
-                      <option value="Late">Late (বিলম্বিত)</option>
-                      <option value="Half-Day">Half-Day (অর্ধদিবস)</option>
-                      <option value="Weekend Duty">Weekend Duty / Overtime (ছুটির দিনের কাজ)</option>
-                      <option value="Leave">On Leave (ছুটিতে)</option>
-                      <option value="Absent">Absent (অনুপস্থিত)</option>
-                      <option value="Weekend">Weekly Off (সাপ্তাহিক ছুটি)</option>
-                    </select>
+                      <i className="fas fa-business-time me-1"></i> অফিসে উপস্থিত / পাঞ্চ সময়
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${adjustForm.mode === 'special' ? 'btn-primary' : 'btn-outline-primary'}`}
+                      onClick={() => setAdjustForm(prev => ({ ...prev, mode: 'special', status: prev.status === 'Leave' || prev.status === 'Absent' || prev.status === 'Weekend' ? prev.status : 'Leave' }))}
+                    >
+                      <i className="fas fa-calendar-times me-1"></i> ছুটি বা অনুপস্থিতি
+                    </button>
                   </div>
 
-                  {/* Time Inputs */}
-                  <div className="row g-2 mb-3">
-                    <div className="col-6">
-                      <label className="form-label fw-semibold small text-secondary">ইন-টাইম (First In)</label>
-                      <input 
-                        type="time" 
-                        className="form-control form-control-sm"
-                        value={adjustForm.firstInTime}
-                        onChange={(e) => setAdjustForm(prev => ({ ...prev, firstInTime: e.target.value }))}
-                      />
+                  {adjustForm.mode === 'time' ? (
+                    <>
+                      {/* Time Inputs */}
+                      <div className="row g-2 mb-2">
+                        <div className="col-6">
+                          <label className="form-label fw-semibold small text-secondary">
+                            <i className="fas fa-sign-in-alt text-success me-1"></i> ইন-টাইম (First In)
+                          </label>
+                          <input 
+                            type="time" 
+                            className="form-control form-control-sm"
+                            value={adjustForm.firstInTime}
+                            onChange={(e) => setAdjustForm(prev => ({ ...prev, firstInTime: e.target.value }))}
+                          />
+                        </div>
+                        <div className="col-6">
+                          <label className="form-label fw-semibold small text-secondary">
+                            <i className="fas fa-sign-out-alt text-danger me-1"></i> আউট-টাইম (Last Out)
+                          </label>
+                          <input 
+                            type="time" 
+                            className="form-control form-control-sm"
+                            value={adjustForm.lastOutTime}
+                            onChange={(e) => setAdjustForm(prev => ({ ...prev, lastOutTime: e.target.value }))}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Smart auto-calculated status notice */}
+                      <div className="alert alert-light border py-2 px-3 small text-muted mb-3 d-flex align-items-center gap-2">
+                        <i className="fas fa-magic text-primary"></i>
+                        <div>
+                          <strong>স্বয়ংক্রিয় স্ট্যাটাস:</strong> সময় ইনপুট অনুযায়ী শিফট টাইম এবং গ্রেস পিরিয়ড মিলিয়ে সিস্টেম নিজে থেকে 
+                          <span className="badge bg-success-subtle text-success border ms-1">Present</span> বা 
+                          <span className="badge bg-warning-subtle text-warning border ms-1">Late</span> নির্ধারণ করবে।
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    /* Leave / Special Status Selection */
+                    <div className="mb-3">
+                      <label className="form-label fw-semibold small text-secondary">অনুপস্থিতি বা ছুটির ধরন (Special Status)</label>
+                      <select
+                        className="form-select form-select-sm"
+                        value={adjustForm.status}
+                        onChange={(e) => setAdjustForm(prev => ({ ...prev, status: e.target.value }))}
+                        required
+                      >
+                        <option value="Leave">On Leave (ছুটিতে)</option>
+                        <option value="Absent">Absent (অনুপস্থিত)</option>
+                        <option value="Weekend">Weekly Off (সাপ্তাহিক ছুটি)</option>
+                      </select>
+                      <div className="form-text small text-muted mt-1">
+                        ছুটি বা অনুপস্থিতির ক্ষেত্রে পাঞ্চ টাইম খালি গণ্য করা হবে।
+                      </div>
                     </div>
-                    <div className="col-6">
-                      <label className="form-label fw-semibold small text-secondary">আউট-টাইম (Last Out)</label>
-                      <input 
-                        type="time" 
-                        className="form-control form-control-sm"
-                        value={adjustForm.lastOutTime}
-                        onChange={(e) => setAdjustForm(prev => ({ ...prev, lastOutTime: e.target.value }))}
-                      />
-                    </div>
-                  </div>
+                  )}
 
                   {/* Remarks / Reason */}
                   <div className="mb-2">
