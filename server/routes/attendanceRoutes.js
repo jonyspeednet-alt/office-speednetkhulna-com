@@ -12,6 +12,9 @@ router.use(requireAuth);
 // 1. Get Daily Attendance Summary
 router.get('/daily-summary', attendanceCtrl.getDailySummary);
 
+// 1.1 Get Monthly Attendance Matrix
+router.get('/monthly-matrix', attendanceCtrl.getMonthlyMatrix);
+
 // 2. Get Raw Punch Logs
 router.get('/raw-logs', attendanceCtrl.getRawLogs);
 
