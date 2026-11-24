@@ -358,6 +358,16 @@ const AttendanceDashboard = () => {
           )}
 
           {/* Device Settings / Management Button */}
+          {/* Door Access Logs Link Button */}
+          <Link
+            to="/attendance/door-logs"
+            className="btn btn-outline-info d-flex align-items-center gap-2"
+            title="ডোর এক্সেস ও প্রবেশের পূর্ণাঙ্গ লগ"
+          >
+            <i className="fas fa-door-open"></i>
+            ডোর এক্সেস লগ
+          </Link>
+
           {/* Monthly Sheet Link Button */}
           <Link
             to="/attendance/monthly"

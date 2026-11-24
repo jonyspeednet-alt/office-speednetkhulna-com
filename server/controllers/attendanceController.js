@@ -114,17 +114,20 @@ const getDailySummary = async (req, res) => {
 };
 
 /**
- * Get Raw Punch Logs (for audit / troubleshooting)
+ * Get Raw Punch Logs / Door Access Logs (with device information and user counts)
  */
 const getRawLogs = async (req, res) => {
   try {
-    const { userId, date, page = 1, limit = 50 } = req.query;
+    const { userId, date, department, deviceSn, search, page = 1, limit = 50 } = req.query;
     const offset = (parseInt(page, 10) - 1) * parseInt(limit, 10);
+    const targetDate = date || new Date().toISOString().split('T')[0];
 
     let query = `
       SELECT 
         l.id,
         l.device_sn,
+        d.device_name,
+        d.location AS device_location,
         l.biometric_pin,
         l.punch_time,
         l.punch_type,
@@ -132,28 +135,76 @@ const getRawLogs = async (req, res) => {
         u.id AS user_id,
         u.employee_id,
         u.full_name,
-        u.department
+        u.department,
+        u.designation,
+        u.profile_pic
       FROM attendance_logs l
+      LEFT JOIN biometric_devices d ON l.device_sn = d.serial_number
       LEFT JOIN users u ON l.user_id = u.id
-      WHERE 1=1
+      WHERE (l.punch_time AT TIME ZONE 'Asia/Dhaka')::date = $1::date
     `;
-    const params = [];
+    const params = [targetDate];
 
     if (userId) {
       params.push(userId);
       query += ` AND l.user_id = $${params.length}`;
     }
 
-    if (date) {
-      params.push(date);
-      query += ` AND (l.punch_time AT TIME ZONE 'Asia/Dhaka')::date = $${params.length}::date`;
+    if (deviceSn) {
+      params.push(deviceSn);
+      query += ` AND l.device_sn = $${params.length}`;
     }
 
+    if (department) {
+      params.push(department);
+      query += ` AND u.department = $${params.length}`;
+    }
+
+    if (search) {
+      params.push(`%${search.trim()}%`);
+      query += ` AND (u.full_name ILIKE $${params.length} OR u.employee_id ILIKE $${params.length} OR l.biometric_pin ILIKE $${params.length})`;
+    }
+
+    // Clone query for total count
+    const countRes = await pool.query(`SELECT COUNT(*) FROM (${query}) AS sub`, params);
+    const totalCount = parseInt(countRes.rows[0]?.count || 0, 10);
+
+    // Apply pagination
     query += ` ORDER BY l.punch_time DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
     params.push(limit, offset);
 
     const result = await pool.query(query, params);
-    return res.json({ success: true, data: result.rows });
+
+    // Also get daily summary per employee: Who entered how many times today
+    const summaryQuery = `
+      SELECT 
+        u.id AS user_id,
+        u.employee_id,
+        u.full_name,
+        u.department,
+        u.designation,
+        u.profile_pic,
+        COUNT(l.id) AS total_entries,
+        MIN(l.punch_time) AS first_entry,
+        MAX(l.punch_time) AS last_entry,
+        ARRAY_AGG(TO_CHAR(l.punch_time AT TIME ZONE 'Asia/Dhaka', 'HH12:MI:SS AM') ORDER BY l.punch_time ASC) AS entry_times
+      FROM attendance_logs l
+      JOIN users u ON l.user_id = u.id
+      WHERE (l.punch_time AT TIME ZONE 'Asia/Dhaka')::date = $1::date
+      ${department ? `AND u.department = '${department.replace(/'/g, "''")}'` : ''}
+      GROUP BY u.id, u.employee_id, u.full_name, u.department, u.designation, u.profile_pic
+      ORDER BY total_entries DESC, u.full_name ASC
+    `;
+    const summaryRes = await pool.query(summaryQuery, [targetDate]);
+
+    return res.json({ 
+      success: true, 
+      date: targetDate,
+      totalCount,
+      uniqueUsersCount: summaryRes.rows.length,
+      data: result.rows,
+      userSummaries: summaryRes.rows
+    });
   } catch (err) {
     console.error('[ATTENDANCE] Error getRawLogs:', err.message);
     return res.status(500).json({ message: 'Failed to fetch raw punch logs' });
