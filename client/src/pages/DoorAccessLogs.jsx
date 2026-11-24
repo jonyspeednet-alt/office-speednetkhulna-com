@@ -5,12 +5,26 @@ import * as XLSX from 'xlsx';
 import { getRawPunchLogs, getBiometricDevices } from '../services/attendanceService';
 
 const DoorAccessLogs = () => {
-  const [selectedDate, setSelectedDate] = useState(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date()));
+  const todayStr = useMemo(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date()), []);
+  const yesterdayStr = useMemo(() => {
+    const parts = todayStr.split('-').map(Number);
+    const d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] - 1, 12, 0, 0));
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(d);
+  }, [todayStr]);
+
+  const [selectedDate, setSelectedDate] = useState(todayStr);
+
+  const handleShiftDay = (delta) => {
+    const parts = selectedDate.split('-').map(Number);
+    const d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + delta, 12, 0, 0));
+    setSelectedDate(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(d));
+    setPage(1);
+  };
   const [department, setDepartment] = useState('');
   const [deviceSn, setDeviceSn] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [activeTab, setActiveTab] = useState('summary'); // 'summary' (Per Person) or 'feed' (Live Feed)
-  
+
   const [loading, setLoading] = useState(false);
   const [devices, setDevices] = useState([]);
   const [feedLogs, setFeedLogs] = useState([]);
@@ -179,16 +193,57 @@ const DoorAccessLogs = () => {
       <div className="card shadow-sm border-0 mb-4" style={{ backgroundColor: 'var(--card-bg)' }}>
         <div className="card-body p-3">
           <form onSubmit={handleSearchSubmit} className="row g-2 align-items-end">
-            <div className="col-12 col-sm-6 col-md-3">
-              <label className="form-label small fw-semibold text-muted mb-1">তারিখ নির্বাচন করুন</label>
-              <input
-                type="date"
-                className="form-control"
-                value={selectedDate}
-                onChange={(e) => { setSelectedDate(e.target.value); setPage(1); }}
-              />
+            <div className="col-12 col-md-5 col-lg-4">
+              <label className="form-label small fw-semibold text-muted mb-1 d-flex justify-content-between align-items-center">
+                <span>তারিখ নির্বাচন করুন</span>
+                {selectedDate === todayStr ? (
+                  <span className="badge bg-success-subtle text-success border border-success-subtle" style={{ fontSize: '0.72rem' }}>আজ</span>
+                ) : selectedDate === yesterdayStr ? (
+                  <span className="badge bg-secondary-subtle text-secondary border" style={{ fontSize: '0.72rem' }}>গতকাল</span>
+                ) : null}
+              </label>
+              <div className="input-group">
+                <button
+                  type="button"
+                  className="btn btn-outline-secondary"
+                  onClick={() => handleShiftDay(-1)}
+                  title="পূর্ববর্তী দিন"
+                >
+                  <i className="fas fa-chevron-left"></i>
+                </button>
+                <input
+                  type="date"
+                  className="form-control text-center fw-medium"
+                  value={selectedDate}
+                  onChange={(e) => { setSelectedDate(e.target.value); setPage(1); }}
+                />
+                <button
+                  type="button"
+                  className="btn btn-outline-secondary"
+                  onClick={() => handleShiftDay(1)}
+                  title="পরবর্তী দিন"
+                >
+                  <i className="fas fa-chevron-right"></i>
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${selectedDate === todayStr ? 'btn-primary' : 'btn-outline-primary'}`}
+                  onClick={() => { setSelectedDate(todayStr); setPage(1); }}
+                  title="আজকের তারিখ"
+                >
+                  আজ
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${selectedDate === yesterdayStr ? 'btn-secondary' : 'btn-outline-secondary'}`}
+                  onClick={() => { setSelectedDate(yesterdayStr); setPage(1); }}
+                  title="গতকালের তারিখ"
+                >
+                  গতকাল
+                </button>
+              </div>
             </div>
-            <div className="col-12 col-sm-6 col-md-3">
+            <div className="col-6 col-md-3 col-lg-2">
               <label className="form-label small fw-semibold text-muted mb-1">বিভাগ (Department)</label>
               <select
                 className="form-select"
@@ -205,7 +260,7 @@ const DoorAccessLogs = () => {
                 <option value="Operations">Operations</option>
               </select>
             </div>
-            <div className="col-12 col-sm-6 col-md-3">
+            <div className="col-6 col-md-4 col-lg-3">
               <label className="form-label small fw-semibold text-muted mb-1">ডিভাইস</label>
               <select
                 className="form-select"
@@ -220,7 +275,7 @@ const DoorAccessLogs = () => {
                 ))}
               </select>
             </div>
-            <div className="col-12 col-sm-6 col-md-3">
+            <div className="col-12 col-md-12 col-lg-3">
               <label className="form-label small fw-semibold text-muted mb-1">অনুসন্ধান</label>
               <div className="input-group">
                 <input
@@ -231,7 +286,7 @@ const DoorAccessLogs = () => {
                   onChange={(e) => setSearchTerm(e.target.value)}
                 />
                 <button type="submit" className="btn btn-primary">
-                  <i className="fas fa-search"></i>
+                  <i className="fas fa-search me-1"></i> খুঁজুন
                 </button>
               </div>
             </div>
