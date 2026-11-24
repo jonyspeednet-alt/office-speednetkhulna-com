@@ -1,6 +1,11 @@
 const pool = require('../utilities/db'); // Your PostgreSQL connection pool
 const { getCleanDays } = require('../utilities/leaveUtils');
 const { sendLeaveApprovalNotification } = require('../services/whatsappNotificationService');
+const { 
+  syncApprovedLeaveToAttendance, 
+  revertLeaveFromAttendance, 
+  cleanShortenedLeaveFromAttendance 
+} = require('../utilities/attendanceCalculator');
 
 // Escape LIKE wildcards so search input can't inject %/_ patterns
 const escapeLike = (s) => String(s).replace(/([%_\\])/g, '\\$1');
@@ -91,6 +96,24 @@ const updateLeaveStatus = async (req, res) => {
     const result = await pool.query(updateQuery, queryParams);
 
     if (result.rowCount > 0) {
+      // Synchronize with attendance_daily_summary
+      try {
+        if (newStatus === 'Approved') {
+          const leaveItemsRes = group_id
+            ? await pool.query('SELECT id, user_id, start_date, end_date, leave_type_id FROM leave_requests WHERE group_id = $1', [group_id])
+            : await pool.query('SELECT id, user_id, start_date, end_date, leave_type_id FROM leave_requests WHERE user_id = $1 AND applied_at = $2', [user_id, applied_at]);
+          await syncApprovedLeaveToAttendance(leaveItemsRes.rows);
+        } else {
+          const leaveItemsRes = group_id
+            ? await pool.query('SELECT id FROM leave_requests WHERE group_id = $1', [group_id])
+            : await pool.query('SELECT id FROM leave_requests WHERE user_id = $1 AND applied_at = $2', [user_id, applied_at]);
+          const ids = leaveItemsRes.rows.map(r => r.id);
+          await revertLeaveFromAttendance(ids);
+        }
+      } catch (syncErr) {
+        console.error('[LEAVE_SYNC] Error synchronizing leave with attendance summary:', syncErr.message);
+      }
+
       if (newStatus === 'Approved') {
         sendLeaveApprovalNotification(requestId).catch((notificationError) => {
           console.error('WhatsApp leave approval notification failed:', notificationError.message);
@@ -358,6 +381,13 @@ const updateLeaveEndDate = async (req, res) => {
     );
 
     if (updateResult.rowCount > 0) {
+      // Clean up attendance summary for dates that were freed up by shortening the leave
+      try {
+        await cleanShortenedLeaveFromAttendance(leaveId, end_date);
+      } catch (cleanErr) {
+        console.error('[LEAVE_SYNC] Error cleaning shortened leave from attendance summary:', cleanErr.message);
+      }
+
       return res.status(200).json({
         success: true,
         message: `Leave end_date updated to ${end_date}. ${newActualDays} day(s) counted.`,

@@ -2,7 +2,12 @@
 // Admin & Employee Attendance Reporting and Management
 
 const pool = require('../utilities/db');
-const { getAttendanceSettings, recalculateDailyAttendance } = require('../utilities/attendanceCalculator');
+const { 
+  getAttendanceSettings, 
+  recalculateDailyAttendance,
+  getDhakaTodayStr,
+  getDhakaDayOfWeek 
+} = require('../utilities/attendanceCalculator');
 
 /**
  * Get Daily Attendance Summary for all employees on a specific date
@@ -10,7 +15,7 @@ const { getAttendanceSettings, recalculateDailyAttendance } = require('../utilit
 const getDailySummary = async (req, res) => {
   try {
     const { date, department, workLocation, status, search } = req.query;
-    const targetDate = date || new Date().toISOString().split('T')[0];
+    const targetDate = date || getDhakaTodayStr();
 
     let query = `
       SELECT 
@@ -36,6 +41,7 @@ const getDailySummary = async (req, res) => {
         s.early_exit_minutes,
         CASE 
           WHEN s.status IS NOT NULL THEN s.status
+          WHEN lr.id IS NOT NULL THEN 'Leave'
           WHEN TRIM(LOWER(COALESCE(u.weekly_off, 'Friday'))) = TRIM(LOWER(TO_CHAR($1::date, 'FMDay'))) 
             OR EXTRACT(DOW FROM $1::date) = ANY(ARRAY[5]) THEN 'Weekend'
           ELSE 'Absent'
@@ -49,7 +55,7 @@ const getDailySummary = async (req, res) => {
       LEFT JOIN attendance_daily_summary s 
         ON u.id = s.user_id AND s.attendance_date = $1::date
       LEFT JOIN leave_requests lr 
-        ON s.leave_request_id = lr.id
+        ON (s.leave_request_id = lr.id OR (s.id IS NULL AND lr.user_id = u.id AND lr.status = 'Approved' AND $1::date BETWEEN lr.start_date AND lr.end_date))
       LEFT JOIN leave_types lt
         ON lr.leave_type_id = lt.id
       LEFT JOIN users u_adj
@@ -73,6 +79,7 @@ const getDailySummary = async (req, res) => {
       query += ` AND (
         CASE 
           WHEN s.status IS NOT NULL THEN s.status
+          WHEN lr.id IS NOT NULL THEN 'Leave'
           WHEN TRIM(LOWER(COALESCE(u.weekly_off, 'Friday'))) = TRIM(LOWER(TO_CHAR($1::date, 'FMDay'))) 
             OR EXTRACT(DOW FROM $1::date) = ANY(ARRAY[5]) THEN 'Weekend'
           ELSE 'Absent'
@@ -120,7 +127,7 @@ const getRawLogs = async (req, res) => {
   try {
     const { userId, date, department, deviceSn, search, page = 1, limit = 50 } = req.query;
     const offset = (parseInt(page, 10) - 1) * parseInt(limit, 10);
-    const targetDate = date || new Date().toISOString().split('T')[0];
+    const targetDate = date || getDhakaTodayStr();
 
     let query = `
       SELECT 
@@ -479,8 +486,7 @@ const adjustAttendance = async (req, res) => {
     // If times are provided, calculate whether employee is Late, Half-Day, Weekend Duty, or Present
     let resolvedStatus = status;
 
-    const checkDate = new Date(`${date}T00:00:00+06:00`);
-    const dayOfWeek = checkDate.getDay();
+    const dayOfWeek = getDhakaDayOfWeek(date);
     const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
     const currentDayName = dayNames[dayOfWeek];
     const isCompanyWeekend = settings.weekendDays.includes(dayOfWeek);
@@ -492,9 +498,8 @@ const adjustAttendance = async (req, res) => {
         resolvedStatus = 'Weekend Duty';
       } else if (!status || status === 'Present' || status === 'Late' || status === 'Half-Day' || status === 'Absent' || status === 'Leave' || status === 'Weekend') {
         const [startH, startM] = startTimeStr.split(':').map(Number);
-        const expectedStart = new Date(firstInTs);
-        expectedStart.setHours(startH, startM || 0, 0, 0);
-        const diffMs = new Date(firstInTs).getTime() - expectedStart.getTime();
+        const expectedStartTs = `${date}T${String(startH).padStart(2, '0')}:${String(startM || 0).padStart(2, '0')}:00+06:00`;
+        const diffMs = new Date(firstInTs).getTime() - new Date(expectedStartTs).getTime();
         const diffMin = Math.floor(diffMs / (1000 * 60));
         
         if (diffMin > graceMin) {
@@ -587,7 +592,7 @@ const getMonthlyMatrix = async (req, res) => {
   try {
     const { month, department, workLocation, search } = req.query;
     // Format YYYY-MM e.g. '2026-11'
-    const targetMonth = month || new Date().toISOString().slice(0, 7);
+    const targetMonth = month || getDhakaTodayStr().slice(0, 7);
     const startDate = `${targetMonth}-01`;
 
     // 1. Fetch active employees
@@ -662,11 +667,50 @@ const getMonthlyMatrix = async (req, res) => {
       [userIds, startDate]
     );
 
+    // Also fetch approved leave requests in this month for all active users
+    const leavesRes = await pool.query(
+      `SELECT 
+        lr.user_id,
+        TO_CHAR(lr.start_date, 'YYYY-MM-DD') AS start_date,
+        TO_CHAR(lr.end_date, 'YYYY-MM-DD') AS end_date,
+        lt.name AS leave_type
+       FROM leave_requests lr
+       JOIN leave_types lt ON lr.leave_type_id = lt.id
+       WHERE lr.user_id = ANY($1::int[])
+         AND lr.status = 'Approved'
+         AND lr.end_date >= $2::date
+         AND lr.start_date < ($2::date + INTERVAL '1 month')`,
+      [userIds, startDate]
+    );
+
     // 3. Map records by userId -> { dateStr: record }
     const attendanceMap = {};
     for (const row of summaryRes.rows) {
       if (!attendanceMap[row.user_id]) attendanceMap[row.user_id] = {};
       attendanceMap[row.user_id][row.date_str] = row;
+    }
+
+    // Overlay approved leaves onto attendanceMap for days where no punch or absent row exists
+    for (const lRow of leavesRes.rows) {
+      const uId = lRow.user_id;
+      if (!attendanceMap[uId]) attendanceMap[uId] = {};
+      
+      const sDate = new Date(`${lRow.start_date}T00:00:00+06:00`);
+      const eDate = new Date(`${lRow.end_date}T00:00:00+06:00`);
+      const cur = new Date(sDate);
+      while (cur <= eDate) {
+        const dStr = cur.toLocaleDateString('en-CA');
+        if (!attendanceMap[uId][dStr] || attendanceMap[uId][dStr].status === 'Absent') {
+          attendanceMap[uId][dStr] = {
+            user_id: uId,
+            date_str: dStr,
+            status: 'Leave',
+            leave_type: lRow.leave_type,
+            notes: 'Approved Leave'
+          };
+        }
+        cur.setDate(cur.getDate() + 1);
+      }
     }
 
     // Determine total days in this target month

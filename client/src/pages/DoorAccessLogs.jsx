@@ -5,7 +5,7 @@ import * as XLSX from 'xlsx';
 import { getRawPunchLogs, getBiometricDevices } from '../services/attendanceService';
 
 const DoorAccessLogs = () => {
-  const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [selectedDate, setSelectedDate] = useState(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date()));
   const [department, setDepartment] = useState('');
   const [deviceSn, setDeviceSn] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
