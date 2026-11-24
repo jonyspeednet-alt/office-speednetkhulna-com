@@ -293,6 +293,36 @@ const updateDeviceConfig = async (req, res) => {
 };
 
 /**
+ * Delete Biometric Device
+ */
+const deleteDevice = async (req, res) => {
+  try {
+    const { id } = req.params;
+    
+    // Check if device exists
+    const deviceRes = await pool.query('SELECT serial_number, device_name FROM biometric_devices WHERE id = $1', [id]);
+    if (deviceRes.rows.length === 0) {
+      return res.status(404).json({ message: 'Device not found' });
+    }
+    const dev = deviceRes.rows[0];
+
+    // Clean up pending commands for this device first
+    await pool.query('DELETE FROM biometric_device_commands WHERE device_sn = $1', [dev.serial_number]);
+
+    // Delete device from biometric_devices table
+    await pool.query('DELETE FROM biometric_devices WHERE id = $1', [id]);
+
+    return res.json({
+      success: true,
+      message: `Device ${dev.device_name || dev.serial_number} deleted successfully`
+    });
+  } catch (err) {
+    console.error('[ATTENDANCE] Error deleteDevice:', err.message);
+    return res.status(500).json({ message: 'Failed to delete device' });
+  }
+};
+
+/**
  * Send Biometric Device Command (Door Unlock, Reboot, Check, Sync Users)
  */
 const sendDeviceCommand = async (req, res) => {
@@ -546,6 +576,7 @@ module.exports = {
   remoteDoorUnlock,
   getDevices,
   updateDeviceConfig,
+  deleteDevice,
   sendDeviceCommand,
   adjustAttendance
 };

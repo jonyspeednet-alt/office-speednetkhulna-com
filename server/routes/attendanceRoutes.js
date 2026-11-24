@@ -26,6 +26,7 @@ router.get('/devices', attendanceCtrl.getDevices);
 
 // 5. Update Device Configuration (Access Only vs Attendance & Access)
 router.patch('/devices/:id', attendanceCtrl.updateDeviceConfig);
+router.delete('/devices/:id', attendanceCtrl.deleteDevice);
 
 // 6. Send Device Command (Unlock, Reboot, Sync Users, Check)
 router.post('/device-command', attendanceCtrl.sendDeviceCommand);
