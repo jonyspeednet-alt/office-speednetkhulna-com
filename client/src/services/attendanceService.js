@@ -27,6 +27,11 @@ export const getBiometricDevices = async () => {
   return response.data;
 };
 
+export const addBiometricDevice = async (data) => {
+  const response = await apiClient.post(`${API_URL}/devices`, data);
+  return response.data;
+};
+
 export const updateBiometricDevice = async (id, data) => {
   const response = await apiClient.patch(`${API_URL}/devices/${id}`, data);
   return response.data;

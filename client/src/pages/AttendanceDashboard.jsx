@@ -4,6 +4,7 @@ import Swal from 'sweetalert2';
 import { 
   getDailyAttendanceSummary, 
   getBiometricDevices, 
+  addBiometricDevice,
   updateBiometricDevice,
   deleteBiometricDevice,
   sendDeviceCommand,
@@ -32,6 +33,16 @@ const AttendanceDashboard = () => {
   });
   const [devices, setDevices] = useState([]);
   const [showDeviceModal, setShowDeviceModal] = useState(false);
+  const [showAddDeviceModal, setShowAddDeviceModal] = useState(false);
+  const [newDeviceForm, setNewDeviceForm] = useState({
+    serial_number: '',
+    device_name: '',
+    model: 'SenseFace 3A',
+    location: 'Main Office Entrance',
+    purpose: 'Access & Attendance',
+    ip_address: ''
+  });
+  const [addingDevice, setAddingDevice] = useState(false);
   const [deviceForms, setDeviceForms] = useState({});
   const [savingDeviceId, setSavingDeviceId] = useState(null);
   const [deletingDeviceId, setDeletingDeviceId] = useState(null);
@@ -154,6 +165,44 @@ const AttendanceDashboard = () => {
       Swal.fire('ত্রুটি!', err.response?.data?.message || err.message, 'error');
     } finally {
       setSavingDeviceId(null);
+    }
+  };
+
+  const handleAddDeviceSubmit = async (e) => {
+    e.preventDefault();
+    if (!newDeviceForm.serial_number.trim()) {
+      Swal.fire('সতর্কতা', 'ডিভাইসের সিরিয়াল নম্বর প্রদান করুন।', 'warning');
+      return;
+    }
+
+    setAddingDevice(true);
+    try {
+      const res = await addBiometricDevice(newDeviceForm);
+      if (res.success) {
+        Swal.fire({
+          icon: 'success',
+          title: 'ডিভাইস যুক্ত হয়েছে!',
+          text: `${newDeviceForm.device_name || newDeviceForm.serial_number} সফলভাবে তালিকায় যুক্ত করা হয়েছে।`,
+          timer: 1500,
+          showConfirmButton: false
+        });
+        setShowAddDeviceModal(false);
+        setNewDeviceForm({
+          serial_number: '',
+          device_name: '',
+          model: 'SenseFace 3A',
+          location: 'Main Office Entrance',
+          purpose: 'Access & Attendance',
+          ip_address: ''
+        });
+        fetchDevices();
+      } else {
+        Swal.fire('ব্যর্থ!', res.message || 'ডিভাইস যুক্ত করা সম্ভব হয়নি।', 'error');
+      }
+    } catch (err) {
+      Swal.fire('ত্রুটি!', err.response?.data?.message || err.message, 'error');
+    } finally {
+      setAddingDevice(false);
     }
   };
 
@@ -727,12 +776,21 @@ const AttendanceDashboard = () => {
                     <small className="opacity-75">সিস্টেমে সংযুক্ত টার্মিনাল কনফিগারেশন, রোল সেটিংস ও রিমোট কন্ট্রোল</small>
                   </div>
                 </div>
-                <button 
-                  type="button" 
-                  className="btn-close btn-close-white" 
-                  onClick={() => setShowDeviceModal(false)}
-                  aria-label="Close"
-                ></button>
+                <div className="d-flex align-items-center gap-2">
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-light text-primary fw-semibold d-flex align-items-center gap-1"
+                    onClick={() => setShowAddDeviceModal(true)}
+                  >
+                    <i className="bi bi-plus-circle-fill"></i> নতুন ডিভাইস যুক্ত করুন
+                  </button>
+                  <button 
+                    type="button" 
+                    className="btn-close btn-close-white" 
+                    onClick={() => setShowDeviceModal(false)}
+                    aria-label="Close"
+                  ></button>
+                </div>
               </div>
 
               <div className="modal-body p-3 bg-light">
@@ -905,6 +963,136 @@ const AttendanceDashboard = () => {
                   বন্ধ করুন
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Manual Add Device Modal */}
+      {showAddDeviceModal && (
+        <div 
+          className="modal fade show d-block" 
+          style={{ backgroundColor: 'rgba(0,0,0,0.6)', zIndex: 1070 }} 
+          tabIndex="-1"
+          role="dialog"
+        >
+          <div className="modal-dialog modal-dialog-centered">
+            <div className="modal-content shadow-lg border-0 rounded-3">
+              <div className="modal-header bg-success text-white py-3">
+                <h5 className="modal-title fw-bold mb-0">
+                  <i className="bi bi-plus-circle me-2"></i>
+                  নতুন বায়োমেট্রিক ডিভাইস যুক্ত করুন
+                </h5>
+                <button 
+                  type="button" 
+                  className="btn-close btn-close-white" 
+                  onClick={() => setShowAddDeviceModal(false)}
+                ></button>
+              </div>
+              <form onSubmit={handleAddDeviceSubmit}>
+                <div className="modal-body p-4 bg-light">
+                  <div className="mb-3">
+                    <label className="form-label small fw-semibold text-secondary mb-1">
+                      ডিভাইস সিরিয়াল নম্বর (Serial Number) <span className="text-danger">*</span>
+                    </label>
+                    <input 
+                      type="text" 
+                      className="form-control font-monospace"
+                      placeholder="উদাঃ BTD9240360057"
+                      value={newDeviceForm.serial_number}
+                      onChange={(e) => setNewDeviceForm({ ...newDeviceForm, serial_number: e.target.value })}
+                      required
+                    />
+                    <small className="text-muted" style={{ fontSize: '11px' }}>ডিভাইসের পিছনে বা সিস্টেম ইনফো মেনুতে পাওয়া যাবে।</small>
+                  </div>
+
+                  <div className="mb-3">
+                    <label className="form-label small fw-semibold text-secondary mb-1">ডিভাইসের নাম (Device Name)</label>
+                    <input 
+                      type="text" 
+                      className="form-control"
+                      placeholder="উদাঃ Main Entrance SenseFace"
+                      value={newDeviceForm.device_name}
+                      onChange={(e) => setNewDeviceForm({ ...newDeviceForm, device_name: e.target.value })}
+                    />
+                  </div>
+
+                  <div className="row g-2 mb-3">
+                    <div className="col-6">
+                      <label className="form-label small fw-semibold text-secondary mb-1">মডেল (Model)</label>
+                      <input 
+                        type="text" 
+                        className="form-control"
+                        placeholder="SenseFace 3A / MB10-VL"
+                        value={newDeviceForm.model}
+                        onChange={(e) => setNewDeviceForm({ ...newDeviceForm, model: e.target.value })}
+                      />
+                    </div>
+                    <div className="col-6">
+                      <label className="form-label small fw-semibold text-secondary mb-1">আইপি অ্যাড্রেস (ঐচ্ছিক)</label>
+                      <input 
+                        type="text" 
+                        className="form-control font-monospace"
+                        placeholder="192.168.1.201"
+                        value={newDeviceForm.ip_address}
+                        onChange={(e) => setNewDeviceForm({ ...newDeviceForm, ip_address: e.target.value })}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="mb-3">
+                    <label className="form-label small fw-semibold text-secondary mb-1">লোকেশন / রুম</label>
+                    <input 
+                      type="text" 
+                      className="form-control"
+                      placeholder="উদাঃ Main Office Entrance / Server Room Door"
+                      value={newDeviceForm.location}
+                      onChange={(e) => setNewDeviceForm({ ...newDeviceForm, location: e.target.value })}
+                    />
+                  </div>
+
+                  <div className="mb-2">
+                    <label className="form-label small fw-semibold text-secondary mb-1">ডিভাইসের ভূমিকা / উদ্দেশ্য (Purpose)</label>
+                    <select 
+                      className="form-select"
+                      value={newDeviceForm.purpose}
+                      onChange={(e) => setNewDeviceForm({ ...newDeviceForm, purpose: e.target.value })}
+                    >
+                      <option value="Access & Attendance">হাজিরা ও ডোর এক্সেস (Attendance + Door)</option>
+                      <option value="Access Only">শুধুমাত্র ডোর এক্সেস (No Attendance)</option>
+                    </select>
+                    <small className="text-muted" style={{ fontSize: '11px' }}>
+                      ভিতরের দরজার জন্য "শুধুমাত্র ডোর এক্সেস" নির্বাচন করুন যাতে হাজিরা প্রভাবিত না হয়।
+                    </small>
+                  </div>
+                </div>
+
+                <div className="modal-footer bg-white py-2 px-3">
+                  <button 
+                    type="button" 
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => setShowAddDeviceModal(false)}
+                    disabled={addingDevice}
+                  >
+                    বাতিল
+                  </button>
+                  <button 
+                    type="submit" 
+                    className="btn btn-success btn-sm px-3"
+                    disabled={addingDevice}
+                  >
+                    {addingDevice ? (
+                      <>
+                        <span className="spinner-border spinner-border-sm me-1"></span> যুক্ত হচ্ছে...
+                      </>
+                    ) : (
+                      <>
+                        <i className="bi bi-plus-lg me-1"></i> ডিভাইস সংরক্ষণ করুন
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
         </div>
