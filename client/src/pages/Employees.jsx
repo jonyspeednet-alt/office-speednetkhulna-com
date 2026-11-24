@@ -217,6 +217,7 @@ const Employees = () => {
     office_end_time: '19:30',
     grace_period_minutes: 15,
     is_night_shift: false,
+    biometric_pin: '',
   });
   const [formData, setFormData] = useState(getBlankFormData());
   const [errors, setErrors] = useState({});
@@ -1144,17 +1145,21 @@ const Employees = () => {
                 </select>
               </div>
               <div className="col-12 mt-2">
-                <div className="emp-form-section">অফিস সময় ও শিফট সেটিংস (Office Timing & Shift)</div>
+                <div className="emp-form-section">অফিস সময়, শিফট ও বায়োমেট্রিক পিন (Office Timing & Biometric)</div>
               </div>
-              <div className="col-md-4">
+              <div className="col-md-3">
+                <label className="emp-form-label">বায়োমেট্রিক পিন (Device PIN)</label>
+                <input type="text" name="biometric_pin" className="emp-form-input" value={formData.biometric_pin || ''} onChange={handleInputChange} placeholder="উদাঃ 101" />
+              </div>
+              <div className="col-md-3">
                 <label className="emp-form-label">অফিস শুরু (In Time)</label>
                 <input type="time" name="office_start_time" className="emp-form-input" value={formData.office_start_time || '09:30'} onChange={handleInputChange} />
               </div>
-              <div className="col-md-4">
+              <div className="col-md-3">
                 <label className="emp-form-label">অফিস শেষ (Out Time)</label>
                 <input type="time" name="office_end_time" className="emp-form-input" value={formData.office_end_time || '19:30'} onChange={handleInputChange} />
               </div>
-              <div className="col-md-4">
+              <div className="col-md-3">
                 <label className="emp-form-label">গ্রেস পিরিয়ড (মিনিট)</label>
                 <input type="number" name="grace_period_minutes" className="emp-form-input" value={formData.grace_period_minutes ?? 15} onChange={handleInputChange} min="0" max="60" placeholder="15" />
               </div>

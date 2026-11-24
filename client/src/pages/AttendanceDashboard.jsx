@@ -15,7 +15,8 @@ import { BRANCHES } from '../constants/branches';
 import '../styles/AdminDashboard.css';
 
 const AttendanceDashboard = () => {
-  const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const todayStr = useMemo(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date()), []);
+  const [selectedDate, setSelectedDate] = useState(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date()));
   const [department, setDepartment] = useState('');
   const [workLocation, setWorkLocation] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -698,7 +699,13 @@ const AttendanceDashboard = () => {
                       </td>
                       <td>
                         <span className="fw-medium text-primary">
-                          {row.last_out ? formatTime(row.last_out) : (row.first_in ? <span className="badge bg-light text-muted border">অফিসে আছেন</span> : '--:--')}
+                          {row.last_out ? formatTime(row.last_out) : (row.first_in ? (
+                            selectedDate === todayStr ? (
+                              <span className="badge bg-light text-primary border">অফিসে আছেন</span>
+                            ) : (
+                              <span className="badge bg-warning-subtle text-danger border border-warning" title="বের হওয়ার সময় পাঞ্চ করা হয়নি">আউট পাঞ্চ নেই</span>
+                            )
+                          ) : '--:--')}
                         </span>
                       </td>
                       <td>
@@ -715,6 +722,8 @@ const AttendanceDashboard = () => {
                           </div>
                         ) : (row.status === 'Weekend Duty' || row.status === 'Overtime') ? (
                           <span className="badge bg-light text-muted border">অফিসে আছেন</span>
+                        ) : row.first_in && selectedDate < todayStr ? (
+                          <span className="badge bg-light text-danger border" title="পাঞ্চ আউট না করায় সময় গণনা হয়নি">পাঞ্চ অসম্পূর্ণ</span>
                         ) : '--'}
                       </td>
                       <td>
