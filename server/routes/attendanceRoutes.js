@@ -21,8 +21,9 @@ router.get('/raw-logs', attendanceCtrl.getRawLogs);
 // 3. Remote Door Unlock
 router.post('/remote-unlock', attendanceCtrl.remoteDoorUnlock);
 
-// 4. List Connected Devices
+// 4. List Connected Devices & Add Manual Device
 router.get('/devices', attendanceCtrl.getDevices);
+router.post('/devices', attendanceCtrl.addDevice);
 
 // 5. Update Device Configuration (Access Only vs Attendance & Access)
 router.patch('/devices/:id', attendanceCtrl.updateDeviceConfig);

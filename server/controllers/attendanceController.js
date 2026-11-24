@@ -262,6 +262,52 @@ const getDevices = async (req, res) => {
 };
 
 /**
+ * Manually Add Biometric Device
+ */
+const addDevice = async (req, res) => {
+  try {
+    const { serial_number, device_name, model, location, purpose, ip_address } = req.body;
+
+    if (!serial_number || !String(serial_number).trim()) {
+      return res.status(400).json({ message: 'Device serial number is required' });
+    }
+
+    const sn = String(serial_number).trim();
+    const devName = device_name ? String(device_name).trim() : 'SenseFace Terminal';
+    const devModel = model ? String(model).trim() : 'SenseFace 3A';
+    const devLoc = location ? String(location).trim() : 'Main Office Entrance';
+    const devPurpose = purpose === 'Access Only' ? 'Access Only' : 'Access & Attendance';
+    const trackAttendance = devPurpose !== 'Access Only';
+    const ip = ip_address ? String(ip_address).trim() : null;
+
+    const result = await pool.query(
+      `INSERT INTO biometric_devices (
+        serial_number, device_name, model, location, purpose, track_attendance, ip_address, status, last_heartbeat, created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'offline', NOW(), NOW(), NOW())
+      ON CONFLICT (serial_number) DO UPDATE SET
+        device_name = EXCLUDED.device_name,
+        model = EXCLUDED.model,
+        location = EXCLUDED.location,
+        purpose = EXCLUDED.purpose,
+        track_attendance = EXCLUDED.track_attendance,
+        ip_address = COALESCE(EXCLUDED.ip_address, biometric_devices.ip_address),
+        updated_at = NOW()
+      RETURNING *`,
+      [sn, devName, devModel, devLoc, devPurpose, trackAttendance, ip]
+    );
+
+    return res.status(201).json({
+      success: true,
+      message: 'Device added successfully',
+      data: result.rows[0]
+    });
+  } catch (err) {
+    console.error('[ATTENDANCE] Error addDevice:', err.message);
+    return res.status(500).json({ message: 'Failed to add device' });
+  }
+};
+
+/**
  * Update Biometric Device purpose / track_attendance toggle
  */
 const updateDeviceConfig = async (req, res) => {
@@ -575,6 +621,7 @@ module.exports = {
   getRawLogs,
   remoteDoorUnlock,
   getDevices,
+  addDevice,
   updateDeviceConfig,
   deleteDevice,
   sendDeviceCommand,
