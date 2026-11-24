@@ -5,6 +5,7 @@ export const protectedRouteConfig = [
   { path: '/employees', key: 'Employees' },
   { path: '/attendance', key: 'AttendanceDashboard' },
   { path: '/attendance/monthly', key: 'MonthlyAttendanceSheet' },
+  { path: '/attendance/door-logs', key: 'DoorAccessLogs' },
   { path: '/edit-employee/:id', key: 'EditEmployee' },
   { path: '/my-leaves', key: 'MyLeaves' },
   { path: '/manage-leaves', key: 'ManageLeaves' },
