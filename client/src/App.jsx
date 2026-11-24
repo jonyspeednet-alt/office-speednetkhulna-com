@@ -34,6 +34,7 @@ const AdminDashboard = lazyWithRetry(() => import("./components/AdminDashboard")
 const Employees = lazyWithRetry(() => import("./pages/Employees"));
 const AttendanceDashboard = lazyWithRetry(() => import("./pages/AttendanceDashboard"));
 const MonthlyAttendanceSheet = lazyWithRetry(() => import("./pages/MonthlyAttendanceSheet"));
+const DoorAccessLogs = lazyWithRetry(() => import("./pages/DoorAccessLogs"));
 const MyLeaves = lazyWithRetry(() => import("./pages/MyLeaves"));
 const ManageLeaves = lazyWithRetry(() => import("./pages/ManageLeaves"));
 const ManageEntitlements = lazyWithRetry(() => import("./pages/ManageEntitlements"));
@@ -124,6 +125,7 @@ const routeComponentByKey = {
   Employees,
   AttendanceDashboard,
   MonthlyAttendanceSheet,
+  DoorAccessLogs,
   EditEmployee,
   MyLeaves,
   ManageLeaves,
