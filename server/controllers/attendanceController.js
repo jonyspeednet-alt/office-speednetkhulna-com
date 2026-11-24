@@ -441,10 +441,24 @@ const adjustAttendance = async (req, res) => {
       return res.status(400).json({ message: `Invalid status. Must be one of: ${validStatuses.join(', ')}` });
     }
 
+    // 0. Fetch user details to evaluate scheduled shift timings
+    const userRes = await pool.query(
+      `SELECT office_start_time, office_end_time, grace_period_minutes, weekly_off, is_night_shift 
+       FROM users WHERE id = $1`,
+      [userId]
+    );
+    const userRow = userRes.rows[0] || {};
+    const settings = await getAttendanceSettings();
+    const startTimeStr = userRow.office_start_time ? String(userRow.office_start_time) : settings.officeStartTime;
+    const graceMin = userRow.grace_period_minutes !== null && userRow.grace_period_minutes !== undefined 
+      ? Number(userRow.grace_period_minutes) 
+      : settings.gracePeriodMinutes;
+
     // Construct full timestamptz strings if time provided (HH:MM or HH:MM:SS)
     let firstInTs = null;
     let lastOutTs = null;
     let workMinutes = 0;
+    let lateMinutes = 0;
 
     if (firstInTime && String(firstInTime).trim() !== '') {
       firstInTs = `${date}T${String(firstInTime).trim()}:00+06:00`;
@@ -461,6 +475,46 @@ const adjustAttendance = async (req, res) => {
       }
     }
 
+    // Intelligent Status Resolution:
+    // If times are provided, calculate whether employee is Late, Half-Day, Weekend Duty, or Present
+    let resolvedStatus = status;
+
+    const checkDate = new Date(`${date}T00:00:00+06:00`);
+    const dayOfWeek = checkDate.getDay();
+    const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const currentDayName = dayNames[dayOfWeek];
+    const isCompanyWeekend = settings.weekendDays.includes(dayOfWeek);
+    const userWeeklyOff = (userRow.weekly_off || 'Friday').trim();
+    const isOffDay = isCompanyWeekend || (userWeeklyOff.toLowerCase() === currentDayName.toLowerCase());
+
+    if (firstInTs) {
+      if (isOffDay) {
+        resolvedStatus = 'Weekend Duty';
+      } else if (!status || status === 'Present' || status === 'Late' || status === 'Half-Day' || status === 'Absent' || status === 'Leave' || status === 'Weekend') {
+        const [startH, startM] = startTimeStr.split(':').map(Number);
+        const expectedStart = new Date(firstInTs);
+        expectedStart.setHours(startH, startM || 0, 0, 0);
+        const diffMs = new Date(firstInTs).getTime() - expectedStart.getTime();
+        const diffMin = Math.floor(diffMs / (1000 * 60));
+        
+        if (diffMin > graceMin) {
+          lateMinutes = diffMin;
+          if (lateMinutes >= settings.halfDayThresholdMinutes) {
+            resolvedStatus = 'Half-Day';
+          } else {
+            resolvedStatus = 'Late';
+          }
+        } else {
+          resolvedStatus = 'Present';
+        }
+      }
+    } else {
+      // If no times provided and no status provided, fallback to Absent or Weekend
+      if (!resolvedStatus) {
+        resolvedStatus = isOffDay ? 'Weekend' : 'Absent';
+      }
+    }
+
     const query = `
       INSERT INTO attendance_daily_summary (
         user_id,
@@ -469,6 +523,7 @@ const adjustAttendance = async (req, res) => {
         last_out,
         total_punches,
         work_minutes,
+        late_minutes,
         status,
         notes,
         is_manually_adjusted,
@@ -483,15 +538,17 @@ const adjustAttendance = async (req, res) => {
         $5, 
         $6, 
         $7, 
-        TRUE, 
         $8, 
+        TRUE, 
+        $9, 
         NOW()
       )
       ON CONFLICT (user_id, attendance_date) DO UPDATE SET
-        first_in = COALESCE(EXCLUDED.first_in, attendance_daily_summary.first_in),
-        last_out = COALESCE(EXCLUDED.last_out, attendance_daily_summary.last_out),
+        first_in = EXCLUDED.first_in,
+        last_out = EXCLUDED.last_out,
         total_punches = CASE WHEN EXCLUDED.total_punches > 0 THEN EXCLUDED.total_punches ELSE attendance_daily_summary.total_punches END,
-        work_minutes = CASE WHEN EXCLUDED.work_minutes > 0 THEN EXCLUDED.work_minutes ELSE attendance_daily_summary.work_minutes END,
+        work_minutes = EXCLUDED.work_minutes,
+        late_minutes = EXCLUDED.late_minutes,
         status = EXCLUDED.status,
         notes = EXCLUDED.notes,
         is_manually_adjusted = TRUE,
@@ -506,7 +563,8 @@ const adjustAttendance = async (req, res) => {
       firstInTs,
       lastOutTs,
       workMinutes,
-      status || 'Present',
+      lateMinutes,
+      resolvedStatus,
       notes ? String(notes).trim() : null,
       adminId
     ]);
