@@ -78,11 +78,15 @@ const handleCData = async (req, res) => {
       }
     }
 
+    // Determine client remote IP
+    const clientIp = (req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim() || null;
+
     await pool.query(
-      `INSERT INTO biometric_devices (serial_number, device_name, model, location, purpose, track_attendance, status, last_heartbeat, updated_at)
-       VALUES ($1, COALESCE($2, 'SenseFace Terminal'), COALESCE($2, 'SenseFace Series'), 'Main Office Entrance', $3, $4, 'online', NOW(), NOW())
+      `INSERT INTO biometric_devices (serial_number, device_name, model, location, purpose, track_attendance, ip_address, status, last_heartbeat, updated_at)
+       VALUES ($1, COALESCE($2, 'SenseFace Terminal'), COALESCE($2, 'SenseFace Series'), 'Main Office Entrance', $3, $4, $5, 'online', NOW(), NOW())
        ON CONFLICT (serial_number) DO UPDATE SET
          status = 'online',
+         ip_address = COALESCE($5, biometric_devices.ip_address),
          model = COALESCE($2, biometric_devices.model),
          device_name = CASE 
            WHEN biometric_devices.device_name = 'SenseFace Terminal' AND $2 IS NOT NULL THEN $2 
@@ -90,7 +94,7 @@ const handleCData = async (req, res) => {
          END,
          last_heartbeat = NOW(),
          updated_at = NOW()`,
-      [sn, detectedModel, autoPurpose, autoTrackAttendance]
+      [sn, detectedModel, autoPurpose, autoTrackAttendance, clientIp]
     );
 
     // If device is pushing attendance records (table=attlog or ATTLOG)
