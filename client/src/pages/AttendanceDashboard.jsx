@@ -5,6 +5,7 @@ import {
   getDailyAttendanceSummary, 
   getBiometricDevices, 
   updateBiometricDevice,
+  deleteBiometricDevice,
   sendDeviceCommand,
   triggerRemoteDoorUnlock,
   adjustAttendance
@@ -33,6 +34,7 @@ const AttendanceDashboard = () => {
   const [showDeviceModal, setShowDeviceModal] = useState(false);
   const [deviceForms, setDeviceForms] = useState({});
   const [savingDeviceId, setSavingDeviceId] = useState(null);
+  const [deletingDeviceId, setDeletingDeviceId] = useState(null);
   const [commandRunningSn, setCommandRunningSn] = useState(null);
   const [showAdjustModal, setShowAdjustModal] = useState(false);
   const [adjustTargetRow, setAdjustTargetRow] = useState(null);
@@ -152,6 +154,42 @@ const AttendanceDashboard = () => {
       Swal.fire('ত্রুটি!', err.response?.data?.message || err.message, 'error');
     } finally {
       setSavingDeviceId(null);
+    }
+  };
+
+  const handleDeleteDevice = async (device) => {
+    const confirmResult = await Swal.fire({
+      title: 'ডিভাইসটি মুছে ফেলতে চান?',
+      html: `<strong>${device.device_name || device.serial_number}</strong> (${device.location || 'Door'}) সিস্টেম থেকে স্থায়ীভাবে ডিলিট হয়ে যাবে।`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonColor: '#d33',
+      cancelButtonColor: '#6c757d',
+      confirmButtonText: 'হ্যাঁ, ডিলিট করুন!',
+      cancelButtonText: 'বাতিল'
+    });
+
+    if (!confirmResult.isConfirmed) return;
+
+    setDeletingDeviceId(device.id);
+    try {
+      const res = await deleteBiometricDevice(device.id);
+      if (res.success) {
+        Swal.fire({
+          icon: 'success',
+          title: 'ডিলিট সফল!',
+          text: res.message || 'ডিভাইস সফলভাবে ডিলিট হয়েছে।',
+          timer: 1500,
+          showConfirmButton: false
+        });
+        fetchDevices();
+      } else {
+        Swal.fire('ব্যর্থ!', res.message || 'ডিভাইস ডিলিট করা যায়নি।', 'error');
+      }
+    } catch (err) {
+      Swal.fire('ত্রুটি!', err.response?.data?.message || err.message, 'error');
+    } finally {
+      setDeletingDeviceId(null);
     }
   };
 
@@ -815,7 +853,20 @@ const AttendanceDashboard = () => {
                                 </button>
                               </div>
 
-                              <div>
+                              <div className="d-flex align-items-center gap-2">
+                                <button 
+                                  className="btn btn-sm btn-outline-danger d-flex align-items-center gap-1"
+                                  onClick={() => handleDeleteDevice(device)}
+                                  disabled={deletingDeviceId === device.id}
+                                  title="ডিভাইসটি সিস্টেম থেকে ডিলিট করুন"
+                                >
+                                  {deletingDeviceId === device.id ? (
+                                    <span className="spinner-border spinner-border-sm"></span>
+                                  ) : (
+                                    <i className="bi bi-trash"></i>
+                                  )}
+                                  ডিলিট
+                                </button>
                                 <button 
                                   className="btn btn-sm btn-success d-flex align-items-center gap-1 px-3 fw-medium"
                                   onClick={() => handleSaveDevice(device)}
