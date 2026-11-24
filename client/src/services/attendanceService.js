@@ -32,6 +32,11 @@ export const updateBiometricDevice = async (id, data) => {
   return response.data;
 };
 
+export const deleteBiometricDevice = async (id) => {
+  const response = await apiClient.delete(`${API_URL}/devices/${id}`);
+  return response.data;
+};
+
 export const sendDeviceCommand = async (deviceSn, commandType) => {
   const response = await apiClient.post(`${API_URL}/device-command`, { deviceSn, commandType });
   return response.data;
