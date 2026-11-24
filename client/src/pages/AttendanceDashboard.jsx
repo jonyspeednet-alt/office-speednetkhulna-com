@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import Swal from 'sweetalert2';
-import { 
-  getDailyAttendanceSummary, 
-  getBiometricDevices, 
+import {
+  getDailyAttendanceSummary,
+  getBiometricDevices,
   addBiometricDevice,
   updateBiometricDevice,
   deleteBiometricDevice,
@@ -16,7 +16,19 @@ import '../styles/AdminDashboard.css';
 
 const AttendanceDashboard = () => {
   const todayStr = useMemo(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date()), []);
+  const yesterdayStr = useMemo(() => {
+    const parts = todayStr.split('-').map(Number);
+    const d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] - 1, 12, 0, 0));
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(d);
+  }, [todayStr]);
+
   const [selectedDate, setSelectedDate] = useState(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date()));
+
+  const handleShiftDay = (delta) => {
+    const parts = selectedDate.split('-').map(Number);
+    const d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + delta, 12, 0, 0));
+    setSelectedDate(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(d));
+  };
   const [department, setDepartment] = useState('');
   const [workLocation, setWorkLocation] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -398,8 +410,8 @@ const AttendanceDashboard = () => {
       case 'Weekend Duty':
       case 'Overtime':
         return (
-          <span 
-            className="badge text-white d-inline-flex align-items-center gap-1 shadow-sm" 
+          <span
+            className="badge text-white d-inline-flex align-items-center gap-1 shadow-sm"
             style={{ backgroundColor: '#6f42c1', fontWeight: 600 }}
             title="সাপ্তাহিক ছুটির দিনে ওভারটাইম ডিউটি"
           >
@@ -434,8 +446,8 @@ const AttendanceDashboard = () => {
           {/* Device Live Status Pill */}
           {devices.length > 0 ? (
             devices.map(d => (
-              <span 
-                key={d.id} 
+              <span
+                key={d.id}
                 className={`badge d-flex align-items-center gap-1 py-2 px-3 ${d.status === 'online' ? 'bg-success-subtle text-success border border-success' : 'bg-danger-subtle text-danger border border-danger'}`}
                 style={{ cursor: 'pointer' }}
                 onClick={() => setShowDeviceModal(true)}
@@ -470,7 +482,7 @@ const AttendanceDashboard = () => {
             মাসিক হাজিরা শিট
           </Link>
 
-          <button 
+          <button
             className="btn btn-outline-secondary d-flex align-items-center gap-2"
             onClick={() => setShowDeviceModal(true)}
             title="বায়োমেট্রিক ডিভাইস ম্যানেজমেন্ট ও কনফিগারেশন"
@@ -480,7 +492,7 @@ const AttendanceDashboard = () => {
           </button>
 
           {/* Remote Door Unlock Button */}
-          <button 
+          <button
             className="btn btn-outline-primary d-flex align-items-center gap-2"
             onClick={handleRemoteUnlock}
             disabled={unlocking}
@@ -495,61 +507,109 @@ const AttendanceDashboard = () => {
         </div>
       </div>
 
-      {/* Quick Summary Cards */}
-      <div className="row g-3 mb-4">
+      {/* Quick Summary Cards - Clickable to filter */}
+      <div className="row g-2 mb-4">
         <div className="col-6 col-md-3 col-xl">
-          <div className="card shadow-sm border-0 border-start border-4 border-primary h-100">
+          <div
+            className={`card shadow-sm border-0 border-start border-4 border-primary h-100 ${!statusFilter ? 'bg-primary bg-opacity-10 shadow' : ''}`}
+            style={{ cursor: 'pointer', transition: 'all 0.15s ease-in-out' }}
+            onClick={() => setStatusFilter('')}
+            title="সব কর্মী দেখুন"
+          >
             <div className="card-body p-3">
               <span className="text-muted small fw-medium">মোট কর্মী</span>
               <h3 className="fw-bold mt-1 mb-0">{stats.totalEmployees || 0}</h3>
+              {!statusFilter && <small className="text-primary fw-semibold" style={{ fontSize: '0.72rem' }}>● সক্রিয় ভিউ</small>}
             </div>
           </div>
         </div>
+
         <div className="col-6 col-md-3 col-xl">
-          <div className="card shadow-sm border-0 border-start border-4 border-success h-100">
+          <div
+            className={`card shadow-sm border-0 border-start border-4 border-success h-100 ${statusFilter === 'Present' ? 'bg-success bg-opacity-10 shadow' : ''}`}
+            style={{ cursor: 'pointer', transition: 'all 0.15s ease-in-out' }}
+            onClick={() => setStatusFilter(statusFilter === 'Present' ? '' : 'Present')}
+            title="ক্লিক করে শুধু সময়মতো উপস্থিত কর্মী দেখুন"
+          >
             <div className="card-body p-3">
               <span className="text-muted small fw-medium">উপস্থিত (সময়মতো)</span>
               <h3 className="fw-bold text-success mt-1 mb-0">{stats.present || 0}</h3>
+              {statusFilter === 'Present' && <small className="text-success fw-semibold" style={{ fontSize: '0.72rem' }}>● ফিল্টার চালু</small>}
             </div>
           </div>
         </div>
+
         <div className="col-6 col-md-3 col-xl">
-          <div className="card shadow-sm border-0 border-start border-4 h-100" style={{ borderLeftColor: '#6f42c1' }}>
+          <div
+            className={`card shadow-sm border-0 border-start border-4 h-100 ${statusFilter === 'Weekend Duty' ? 'shadow' : ''}`}
+            style={{ borderLeftColor: '#6f42c1', cursor: 'pointer', transition: 'all 0.15s ease-in-out', backgroundColor: statusFilter === 'Weekend Duty' ? '#f3e8ff' : '' }}
+            onClick={() => setStatusFilter(statusFilter === 'Weekend Duty' ? '' : 'Weekend Duty')}
+            title="ক্লিক করে ছুটির দিনে কাজ করা কর্মী দেখুন"
+          >
             <div className="card-body p-3">
               <span className="text-muted small fw-medium">উইকেন্ড ডিউটি (OT)</span>
               <h3 className="fw-bold mt-1 mb-0" style={{ color: '#6f42c1' }}>{stats.weekendDuty || 0}</h3>
+              {statusFilter === 'Weekend Duty' && <small className="fw-semibold" style={{ color: '#6f42c1', fontSize: '0.72rem' }}>● ফিল্টার চালু</small>}
             </div>
           </div>
         </div>
+
         <div className="col-6 col-md-3 col-xl">
-          <div className="card shadow-sm border-0 border-start border-4 border-warning h-100">
+          <div
+            className={`card shadow-sm border-0 border-start border-4 border-warning h-100 ${statusFilter === 'Late' ? 'bg-warning bg-opacity-10 shadow' : ''}`}
+            style={{ cursor: 'pointer', transition: 'all 0.15s ease-in-out' }}
+            onClick={() => setStatusFilter(statusFilter === 'Late' ? '' : 'Late')}
+            title="ক্লিক করে দেরিতে আসা কর্মী দেখুন"
+          >
             <div className="card-body p-3">
               <span className="text-muted small fw-medium">দেরিতে আগমন (Late)</span>
               <h3 className="fw-bold text-warning mt-1 mb-0">{stats.late || 0}</h3>
+              {statusFilter === 'Late' && <small className="text-warning fw-semibold" style={{ fontSize: '0.72rem' }}>● ফিল্টার চালু</small>}
             </div>
           </div>
         </div>
+
         <div className="col-6 col-md-3 col-xl">
-          <div className="card shadow-sm border-0 border-start border-4 border-secondary h-100">
+          <div
+            className={`card shadow-sm border-0 border-start border-4 border-secondary h-100 ${statusFilter === 'Half-Day' ? 'bg-secondary bg-opacity-10 shadow' : ''}`}
+            style={{ cursor: 'pointer', transition: 'all 0.15s ease-in-out' }}
+            onClick={() => setStatusFilter(statusFilter === 'Half-Day' ? '' : 'Half-Day')}
+            title="ক্লিক করে অর্ধদিবস কর্মী দেখুন"
+          >
             <div className="card-body p-3">
               <span className="text-muted small fw-medium">হাফ-ডে (Half Day)</span>
               <h3 className="fw-bold text-secondary mt-1 mb-0">{stats.halfDay || 0}</h3>
+              {statusFilter === 'Half-Day' && <small className="text-secondary fw-semibold" style={{ fontSize: '0.72rem' }}>● ফিল্টার চালু</small>}
             </div>
           </div>
         </div>
+
         <div className="col-6 col-md-3 col-xl">
-          <div className="card shadow-sm border-0 border-start border-4 border-info h-100">
+          <div
+            className={`card shadow-sm border-0 border-start border-4 border-info h-100 ${statusFilter === 'Leave' ? 'bg-info bg-opacity-10 shadow' : ''}`}
+            style={{ cursor: 'pointer', transition: 'all 0.15s ease-in-out' }}
+            onClick={() => setStatusFilter(statusFilter === 'Leave' ? '' : 'Leave')}
+            title="ক্লিক করে ছুটিতে থাকা কর্মী দেখুন"
+          >
             <div className="card-body p-3">
               <span className="text-muted small fw-medium">ছুটিতে (On Leave)</span>
               <h3 className="fw-bold text-info mt-1 mb-0">{stats.leave || 0}</h3>
+              {statusFilter === 'Leave' && <small className="text-info fw-semibold" style={{ fontSize: '0.72rem' }}>● ফিল্টার চালু</small>}
             </div>
           </div>
         </div>
+
         <div className="col-6 col-md-3 col-xl">
-          <div className="card shadow-sm border-0 border-start border-4 border-danger h-100">
+          <div
+            className={`card shadow-sm border-0 border-start border-4 border-danger h-100 ${statusFilter === 'Absent' ? 'bg-danger bg-opacity-10 shadow' : ''}`}
+            style={{ cursor: 'pointer', transition: 'all 0.15s ease-in-out' }}
+            onClick={() => setStatusFilter(statusFilter === 'Absent' ? '' : 'Absent')}
+            title="ক্লিক করে অনুপস্থিত কর্মী দেখুন"
+          >
             <div className="card-body p-3">
               <span className="text-muted small fw-medium">অনুপস্থিত (Absent)</span>
               <h3 className="fw-bold text-danger mt-1 mb-0">{stats.absent || 0}</h3>
+              {statusFilter === 'Absent' && <small className="text-danger fw-semibold" style={{ fontSize: '0.72rem' }}>● ফিল্টার চালু</small>}
             </div>
           </div>
         </div>
@@ -559,19 +619,58 @@ const AttendanceDashboard = () => {
       <div className="card shadow-sm border-0 mb-4">
         <div className="card-body p-3">
           <form onSubmit={handleSearchSubmit} className="row g-2 align-items-center">
-            <div className="col-12 col-sm-6 col-md-3">
-              <label className="form-label small text-muted mb-1">তারিখ নির্বাচন</label>
-              <input 
-                type="date" 
-                className="form-control form-control-sm"
-                value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-              />
+            <div className="col-12 col-md-4">
+              <label className="form-label small text-muted mb-1 d-flex justify-content-between">
+                <span>তারিখ নির্বাচন</span>
+                <span className="fw-bold text-primary">
+                  {selectedDate === todayStr ? 'আজ' : (selectedDate === yesterdayStr ? 'গতকাল' : '')}
+                </span>
+              </label>
+              <div className="input-group input-group-sm">
+                <button
+                  type="button"
+                  className="btn btn-outline-secondary"
+                  title="পূর্ববর্তী দিন"
+                  onClick={() => handleShiftDay(-1)}
+                >
+                  <i className="fas fa-chevron-left"></i>
+                </button>
+                <input
+                  type="date"
+                  className="form-control form-control-sm"
+                  value={selectedDate}
+                  onChange={(e) => setSelectedDate(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn btn-outline-secondary"
+                  title="পরবর্তী দিন"
+                  onClick={() => handleShiftDay(1)}
+                >
+                  <i className="fas fa-chevron-right"></i>
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${selectedDate === todayStr ? 'btn-primary' : 'btn-outline-primary'}`}
+                  onClick={() => setSelectedDate(todayStr)}
+                  title="আজকের দিনে যান"
+                >
+                  আজ
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${selectedDate === yesterdayStr ? 'btn-secondary' : 'btn-outline-secondary'}`}
+                  onClick={() => setSelectedDate(yesterdayStr)}
+                  title="গতকালের দিনে যান"
+                >
+                  গতকাল
+                </button>
+              </div>
             </div>
 
             <div className="col-12 col-sm-6 col-md-3">
               <label className="form-label small text-muted mb-1">ব্রাঞ্চ / অফিস</label>
-              <select 
+              <select
                 className="form-select form-select-sm"
                 value={workLocation}
                 onChange={(e) => setWorkLocation(e.target.value)}
@@ -584,8 +683,19 @@ const AttendanceDashboard = () => {
             </div>
 
             <div className="col-12 col-sm-6 col-md-2">
-              <label className="form-label small text-muted mb-1">স্ট্যাটাস ফিল্টার</label>
-              <select 
+              <label className="form-label small text-muted mb-1 d-flex justify-content-between">
+                <span>স্ট্যাটাস ফিল্টার</span>
+                {statusFilter && (
+                  <span
+                    className="text-danger fw-normal"
+                    style={{ cursor: 'pointer', fontSize: '0.72rem' }}
+                    onClick={() => setStatusFilter('')}
+                  >
+                    রিসেট
+                  </span>
+                )}
+              </label>
+              <select
                 className="form-select form-select-sm"
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
@@ -604,8 +714,8 @@ const AttendanceDashboard = () => {
             <div className="col-12 col-sm-6 col-md-3">
               <label className="form-label small text-muted mb-1">কর্মী খুঁজুন</label>
               <div className="input-group input-group-sm">
-                <input 
-                  type="text" 
+                <input
+                  type="text"
                   className="form-control"
                   placeholder="নাম বা আইডি লিখুন..."
                   value={searchTerm}
@@ -613,17 +723,6 @@ const AttendanceDashboard = () => {
                 />
                 <button type="submit" className="btn btn-outline-secondary">খুঁজুন</button>
               </div>
-            </div>
-
-            <div className="col-12 col-sm-6 col-md-1 d-flex align-items-end">
-              <button 
-                type="button" 
-                className="btn btn-sm btn-outline-primary w-100"
-                onClick={fetchData}
-                title="রিফ্রেশ"
-              >
-                <i className="bi bi-arrow-clockwise"></i>
-              </button>
             </div>
           </form>
         </div>
@@ -636,50 +735,51 @@ const AttendanceDashboard = () => {
             <table className="table table-hover align-middle mb-0">
               <thead className="table-light">
                 <tr>
-                  <th className="ps-3">এমপ্লয়ি</th>
-                  <th>ব্রাঞ্চ / অফিস</th>
-                  <th>ডিপার্টমেন্ট ও পদবী</th>
-                  <th>অফিস সময় (শিফট)</th>
-                  <th>বায়োমেট্রিক পিন</th>
-                  <th>ইন-টাইম (First In)</th>
-                  <th>আউট-টাইম (Last Out)</th>
-                  <th>মোট কাজের সময়</th>
-                  <th>বিলম্ব (Late)</th>
-                  <th>স্ট্যাটাস</th>
-                  <th className="text-end pe-3">অ্যাকশন</th>
+                  <th className="ps-3" style={{ minWidth: '170px' }}>এমপ্লয়ি</th>
+                  <th style={{ minWidth: '150px' }}>পদবী ও ব্রাঞ্চ</th>
+                  <th style={{ minWidth: '130px' }}>শিফট</th>
+                  <th style={{ minWidth: '120px' }}>ইন-টাইম (First In)</th>
+                  <th style={{ minWidth: '120px' }}>আউট-টাইম (Last Out)</th>
+                  <th style={{ minWidth: '120px' }}>কাজের সময়</th>
+                  <th style={{ minWidth: '110px' }}>স্ট্যাটাস</th>
+                  <th className="text-end pe-3" style={{ width: '80px' }}>অ্যাকশন</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan="11" className="text-center py-4 text-muted">
+                    <td colSpan="8" className="text-center py-4 text-muted">
                       <div className="spinner-border spinner-border-sm me-2"></div>
                       তথ্য লোড হচ্ছে...
                     </td>
                   </tr>
                 ) : data.length === 0 ? (
                   <tr>
-                    <td colSpan="11" className="text-center py-4 text-muted">কোনো রেকর্ড পাওয়া যায়নি।</td>
+                    <td colSpan="8" className="text-center py-4 text-muted">কোনো রেকর্ড পাওয়া যায়নি।</td>
                   </tr>
                 ) : (
                   data.map((row) => (
                     <tr key={row.user_id}>
                       <td className="ps-3">
                         <div className="fw-semibold text-dark">{row.full_name}</div>
-                        <small className="text-muted">{row.employee_id}</small>
+                        <div className="small text-muted" style={{ fontSize: '0.78rem' }}>
+                          <span>{row.employee_id}</span>
+                          {row.biometric_pin && (
+                            <span className="ms-1 badge bg-light text-secondary border" title="ডিভাইস পিন">
+                              PIN: {row.biometric_pin}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td>
-                        <span className="badge bg-light text-dark border">
-                          {row.work_location || 'Corporate Office'}
-                        </span>
-                      </td>
-                      <td>
-                        <div>{row.department || '--'}</div>
-                        <small className="text-muted">{row.designation || '--'}</small>
+                        <div className="fw-medium text-dark">{row.department || '--'}</div>
+                        <small className="text-muted" style={{ fontSize: '0.78rem' }}>
+                          {row.designation || '--'} • {row.work_location || 'Main Office'}
+                        </small>
                       </td>
                       <td>
                         <div className="d-flex flex-column gap-1">
-                          <span className="badge bg-light text-primary border font-monospace" title={`গ্রেস পিরিয়ড: ${row.grace_period_minutes ?? 15} মিনিট`}>
+                          <span className="badge bg-light text-primary border font-monospace" style={{ width: 'fit-content' }} title={`গ্রেস পিরিয়ড: ${row.grace_period_minutes ?? 15} মিনিট`}>
                             {formatTiming(row.office_start_time || '09:30:00')} - {formatTiming(row.office_end_time || '19:30:00')}
                           </span>
                           {row.is_night_shift && (
@@ -690,12 +790,16 @@ const AttendanceDashboard = () => {
                         </div>
                       </td>
                       <td>
-                        <span className="badge bg-light text-secondary border">
-                          {row.biometric_pin || 'অসংযুক্ত'}
-                        </span>
-                      </td>
-                      <td>
-                        <span className="fw-medium text-success">{formatTime(row.first_in)}</span>
+                        <div>
+                          <span className="fw-medium text-success">{formatTime(row.first_in)}</span>
+                          {row.late_minutes > 0 && row.status !== 'Weekend Duty' && (
+                            <div className="mt-1">
+                              <span className="badge bg-warning-subtle text-danger border border-warning" style={{ fontSize: '0.7rem' }}>
+                                +{row.late_minutes}মি. লেট
+                              </span>
+                            </div>
+                          )}
+                        </div>
                       </td>
                       <td>
                         <span className="fw-medium text-primary">
@@ -727,23 +831,12 @@ const AttendanceDashboard = () => {
                         ) : '--'}
                       </td>
                       <td>
-                        {(row.status === 'Weekend Duty' || row.status === 'Overtime') ? (
-                          <span className="badge bg-success-subtle text-success border border-success-subtle" title="ছুটির দিনে কোনো লেট পেনাল্টি নেই">প্রযোজ্য নয়</span>
-                        ) : row.status === 'Weekend' ? (
-                          <span className="text-muted">--</span>
-                        ) : row.late_minutes > 0 ? (
-                          <span className="text-danger fw-semibold">{row.late_minutes} মিনিট</span>
-                        ) : (
-                          <span className="text-muted">--</span>
-                        )}
-                      </td>
-                      <td>
                         <div className="d-flex flex-column gap-1">
                           {getStatusBadge(row.status)}
                           {row.is_manually_adjusted && (
-                            <span 
+                            <span
                               className="badge bg-warning-subtle text-dark border border-warning-subtle"
-                              style={{ fontSize: '0.68rem', cursor: 'pointer' }}
+                              style={{ fontSize: '0.68rem', cursor: 'pointer', width: 'fit-content' }}
                               title={row.notes ? `সংশোধন নোট: ${row.notes} (সংশোধনকারী: ${row.adjusted_by_name || 'Admin'})` : 'ম্যানুয়ালি অ্যাডজাস্ট করা হয়েছে'}
                             >
                               <i className="fas fa-edit me-1"></i>ম্যানুয়াল
@@ -773,9 +866,9 @@ const AttendanceDashboard = () => {
 
       {/* Device Management Modal */}
       {showDeviceModal && (
-        <div 
-          className="modal fade show d-block" 
-          style={{ backgroundColor: 'rgba(0,0,0,0.55)', zIndex: 1050 }} 
+        <div
+          className="modal fade show d-block"
+          style={{ backgroundColor: 'rgba(0,0,0,0.55)', zIndex: 1050 }}
           tabIndex="-1"
           role="dialog"
         >
@@ -797,9 +890,9 @@ const AttendanceDashboard = () => {
                   >
                     <i className="bi bi-plus-circle-fill"></i> নতুন ডিভাইস যুক্ত করুন
                   </button>
-                  <button 
-                    type="button" 
-                    className="btn-close btn-close-white" 
+                  <button
+                    type="button"
+                    className="btn-close btn-close-white"
                     onClick={() => setShowDeviceModal(false)}
                     aria-label="Close"
                   ></button>
@@ -866,8 +959,8 @@ const AttendanceDashboard = () => {
                             <div className="row g-2">
                               <div className="col-md-5">
                                 <label className="form-label small fw-semibold text-secondary mb-1">ডিভাইসের নাম (Custom Name)</label>
-                                <input 
-                                  type="text" 
+                                <input
+                                  type="text"
                                   className="form-control form-control-sm"
                                   value={form.device_name}
                                   onChange={(e) => handleDeviceFormChange(device.id, 'device_name', e.target.value)}
@@ -876,7 +969,7 @@ const AttendanceDashboard = () => {
                               </div>
                               <div className="col-md-3">
                                 <label className="form-label small fw-semibold text-secondary mb-1">লোকেশন / ব্রাঞ্চ</label>
-                                <input 
+                                <input
                                   type="text"
                                   className="form-control form-control-sm"
                                   value={form.location}
@@ -895,7 +988,7 @@ const AttendanceDashboard = () => {
                               </div>
                               <div className="col-md-4">
                                 <label className="form-label small fw-semibold text-secondary mb-1">কাজের ধরন (Purpose)</label>
-                                <select 
+                                <select
                                   className="form-select form-select-sm"
                                   value={form.purpose}
                                   onChange={(e) => handleDeviceFormChange(device.id, 'purpose', e.target.value)}
@@ -909,7 +1002,7 @@ const AttendanceDashboard = () => {
                             {/* Remote Action Buttons & Save */}
                             <div className="d-flex flex-wrap justify-content-between align-items-center mt-3 pt-2 border-top gap-2">
                               <div className="d-flex align-items-center gap-2">
-                                <button 
+                                <button
                                   className="btn btn-sm btn-outline-primary d-flex align-items-center gap-1"
                                   onClick={() => handleTriggerCommand(device.serial_number, 'UNLOCK_DOOR', 'ডোর আনলক')}
                                   disabled={isExecuting}
@@ -917,7 +1010,7 @@ const AttendanceDashboard = () => {
                                 >
                                   <i className="bi bi-door-open"></i> ডোর আনলক
                                 </button>
-                                <button 
+                                <button
                                   className="btn btn-sm btn-outline-info d-flex align-items-center gap-1"
                                   onClick={() => handleTriggerCommand(device.serial_number, 'SYNC_USERS', 'ইউজার ডাটা সিঙ্ক')}
                                   disabled={isExecuting}
@@ -925,7 +1018,7 @@ const AttendanceDashboard = () => {
                                 >
                                   <i className="bi bi-arrow-repeat"></i> ইউজার সিঙ্ক
                                 </button>
-                                <button 
+                                <button
                                   className="btn btn-sm btn-outline-danger d-flex align-items-center gap-1"
                                   onClick={() => handleTriggerCommand(device.serial_number, 'REBOOT', 'ডিভাইস রিস্টার্ট')}
                                   disabled={isExecuting}
@@ -936,7 +1029,7 @@ const AttendanceDashboard = () => {
                               </div>
 
                               <div className="d-flex align-items-center gap-2">
-                                <button 
+                                <button
                                   className="btn btn-sm btn-outline-danger d-flex align-items-center gap-1"
                                   onClick={() => handleDeleteDevice(device)}
                                   disabled={deletingDeviceId === device.id}
@@ -949,7 +1042,7 @@ const AttendanceDashboard = () => {
                                   )}
                                   ডিলিট
                                 </button>
-                                <button 
+                                <button
                                   className="btn btn-sm btn-success d-flex align-items-center gap-1 px-3 fw-medium"
                                   onClick={() => handleSaveDevice(device)}
                                   disabled={isSaving}
@@ -972,15 +1065,15 @@ const AttendanceDashboard = () => {
               </div>
 
               <div className="modal-footer bg-white py-2 px-3 d-flex justify-content-between">
-                <button 
-                  type="button" 
+                <button
+                  type="button"
                   className="btn btn-outline-secondary btn-sm d-flex align-items-center gap-1"
                   onClick={fetchDevices}
                 >
                   <i className="bi bi-arrow-clockwise"></i> ডিভাইস লিস্ট রিফ্রেশ
                 </button>
-                <button 
-                  type="button" 
+                <button
+                  type="button"
                   className="btn btn-secondary btn-sm px-3"
                   onClick={() => setShowDeviceModal(false)}
                 >
@@ -994,9 +1087,9 @@ const AttendanceDashboard = () => {
 
       {/* Manual Add Device Modal */}
       {showAddDeviceModal && (
-        <div 
-          className="modal fade show d-block" 
-          style={{ backgroundColor: 'rgba(0,0,0,0.6)', zIndex: 1070 }} 
+        <div
+          className="modal fade show d-block"
+          style={{ backgroundColor: 'rgba(0,0,0,0.6)', zIndex: 1070 }}
           tabIndex="-1"
           role="dialog"
         >
@@ -1007,9 +1100,9 @@ const AttendanceDashboard = () => {
                   <i className="bi bi-plus-circle me-2"></i>
                   নতুন বায়োমেট্রিক ডিভাইস যুক্ত করুন
                 </h5>
-                <button 
-                  type="button" 
-                  className="btn-close btn-close-white" 
+                <button
+                  type="button"
+                  className="btn-close btn-close-white"
                   onClick={() => setShowAddDeviceModal(false)}
                 ></button>
               </div>
@@ -1019,8 +1112,8 @@ const AttendanceDashboard = () => {
                     <label className="form-label small fw-semibold text-secondary mb-1">
                       ডিভাইস সিরিয়াল নম্বর (Serial Number) <span className="text-danger">*</span>
                     </label>
-                    <input 
-                      type="text" 
+                    <input
+                      type="text"
                       className="form-control font-monospace"
                       placeholder="উদাঃ BTD9240360057"
                       value={newDeviceForm.serial_number}
@@ -1032,8 +1125,8 @@ const AttendanceDashboard = () => {
 
                   <div className="mb-3">
                     <label className="form-label small fw-semibold text-secondary mb-1">ডিভাইসের নাম (Device Name)</label>
-                    <input 
-                      type="text" 
+                    <input
+                      type="text"
                       className="form-control"
                       placeholder="উদাঃ Main Entrance SenseFace"
                       value={newDeviceForm.device_name}
@@ -1044,8 +1137,8 @@ const AttendanceDashboard = () => {
                   <div className="row g-2 mb-3">
                     <div className="col-6">
                       <label className="form-label small fw-semibold text-secondary mb-1">মডেল (Model)</label>
-                      <input 
-                        type="text" 
+                      <input
+                        type="text"
                         className="form-control"
                         placeholder="SenseFace 3A / MB10-VL"
                         value={newDeviceForm.model}
@@ -1054,8 +1147,8 @@ const AttendanceDashboard = () => {
                     </div>
                     <div className="col-6">
                       <label className="form-label small fw-semibold text-secondary mb-1">আইপি অ্যাড্রেস (ঐচ্ছিক)</label>
-                      <input 
-                        type="text" 
+                      <input
+                        type="text"
                         className="form-control font-monospace"
                         placeholder="192.168.1.201"
                         value={newDeviceForm.ip_address}
@@ -1066,8 +1159,8 @@ const AttendanceDashboard = () => {
 
                   <div className="mb-3">
                     <label className="form-label small fw-semibold text-secondary mb-1">লোকেশন / রুম</label>
-                    <input 
-                      type="text" 
+                    <input
+                      type="text"
                       className="form-control"
                       placeholder="উদাঃ Main Office Entrance / Server Room Door"
                       value={newDeviceForm.location}
@@ -1077,7 +1170,7 @@ const AttendanceDashboard = () => {
 
                   <div className="mb-2">
                     <label className="form-label small fw-semibold text-secondary mb-1">ডিভাইসের ভূমিকা / উদ্দেশ্য (Purpose)</label>
-                    <select 
+                    <select
                       className="form-select"
                       value={newDeviceForm.purpose}
                       onChange={(e) => setNewDeviceForm({ ...newDeviceForm, purpose: e.target.value })}
@@ -1092,16 +1185,16 @@ const AttendanceDashboard = () => {
                 </div>
 
                 <div className="modal-footer bg-white py-2 px-3">
-                  <button 
-                    type="button" 
+                  <button
+                    type="button"
                     className="btn btn-secondary btn-sm"
                     onClick={() => setShowAddDeviceModal(false)}
                     disabled={addingDevice}
                   >
                     বাতিল
                   </button>
-                  <button 
-                    type="submit" 
+                  <button
+                    type="submit"
                     className="btn btn-success btn-sm px-3"
                     disabled={addingDevice}
                   >
@@ -1124,9 +1217,9 @@ const AttendanceDashboard = () => {
 
       {/* Manual Attendance Adjustment Modal */}
       {showAdjustModal && adjustTargetRow && (
-        <div 
-          className="modal fade show d-block" 
-          style={{ backgroundColor: 'rgba(0,0,0,0.55)', zIndex: 1060 }} 
+        <div
+          className="modal fade show d-block"
+          style={{ backgroundColor: 'rgba(0,0,0,0.55)', zIndex: 1060 }}
           tabIndex="-1"
           role="dialog"
         >
@@ -1140,9 +1233,9 @@ const AttendanceDashboard = () => {
                     <small className="text-white-50">{adjustTargetRow.full_name} ({adjustTargetRow.employee_id}) — তারিখ: {selectedDate}</small>
                   </div>
                 </div>
-                <button 
-                  type="button" 
-                  className="btn-close btn-close-white" 
+                <button
+                  type="button"
+                  className="btn-close btn-close-white"
                   onClick={() => setShowAdjustModal(false)}
                 ></button>
               </div>
@@ -1175,8 +1268,8 @@ const AttendanceDashboard = () => {
                           <label className="form-label fw-semibold small text-secondary">
                             <i className="fas fa-sign-in-alt text-success me-1"></i> ইন-টাইম (First In)
                           </label>
-                          <input 
-                            type="time" 
+                          <input
+                            type="time"
                             className="form-control form-control-sm"
                             value={adjustForm.firstInTime}
                             onChange={(e) => setAdjustForm(prev => ({ ...prev, firstInTime: e.target.value }))}
@@ -1186,8 +1279,8 @@ const AttendanceDashboard = () => {
                           <label className="form-label fw-semibold small text-secondary">
                             <i className="fas fa-sign-out-alt text-danger me-1"></i> আউট-টাইম (Last Out)
                           </label>
-                          <input 
-                            type="time" 
+                          <input
+                            type="time"
                             className="form-control form-control-sm"
                             value={adjustForm.lastOutTime}
                             onChange={(e) => setAdjustForm(prev => ({ ...prev, lastOutTime: e.target.value }))}
@@ -1199,8 +1292,8 @@ const AttendanceDashboard = () => {
                       <div className="alert alert-light border py-2 px-3 small text-muted mb-3 d-flex align-items-center gap-2">
                         <i className="fas fa-magic text-primary"></i>
                         <div>
-                          <strong>স্বয়ংক্রিয় স্ট্যাটাস:</strong> সময় ইনপুট অনুযায়ী শিফট টাইম এবং গ্রেস পিরিয়ড মিলিয়ে সিস্টেম নিজে থেকে 
-                          <span className="badge bg-success-subtle text-success border ms-1">Present</span> বা 
+                          <strong>স্বয়ংক্রিয় স্ট্যাটাস:</strong> সময় ইনপুট অনুযায়ী শিফট টাইম এবং গ্রেস পিরিয়ড মিলিয়ে সিস্টেম নিজে থেকে
+                          <span className="badge bg-success-subtle text-success border ms-1">Present</span> বা
                           <span className="badge bg-warning-subtle text-warning border ms-1">Late</span> নির্ধারণ করবে।
                         </div>
                       </div>
@@ -1230,7 +1323,7 @@ const AttendanceDashboard = () => {
                     <label className="form-label fw-semibold small text-secondary">
                       সংশোধনের কারণ ও রিমার্কস (Remarks / Notes) <span className="text-muted fw-normal">(ঐচ্ছিক)</span>
                     </label>
-                    <textarea 
+                    <textarea
                       className="form-control form-control-sm"
                       rows="3"
                       placeholder="উদাঃ ফিল্ড ভিজিটে ছিলেন / বায়োমেট্রিক মিসিং / অনুমোদিত বিলম্ব (ঐচ্ছিক)..."
@@ -1244,16 +1337,16 @@ const AttendanceDashboard = () => {
                 </div>
 
                 <div className="modal-footer bg-light py-2 px-3 d-flex justify-content-end gap-2">
-                  <button 
-                    type="button" 
+                  <button
+                    type="button"
                     className="btn btn-secondary btn-sm"
                     onClick={() => setShowAdjustModal(false)}
                     disabled={submittingAdjust}
                   >
                     বাতিল
                   </button>
-                  <button 
-                    type="submit" 
+                  <button
+                    type="submit"
                     className="btn btn-primary btn-sm px-3 d-inline-flex align-items-center gap-1"
                     disabled={submittingAdjust}
                   >

@@ -28,11 +28,20 @@ const STATUS_CONFIG = {
 
 const MonthlyAttendanceSheet = () => {
   const todayStr = useMemo(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date()), []);
-  const [selectedMonth, setSelectedMonth] = useState(getDhakaMonth());
+  const currentMonthStr = useMemo(() => getDhakaMonth(), []);
+  const [selectedMonth, setSelectedMonth] = useState(currentMonthStr);
+
+  const handleShiftMonth = (delta) => {
+    const [y, m] = selectedMonth.split('-').map(Number);
+    const d = new Date(Date.UTC(y, m - 1 + delta, 1, 12, 0, 0));
+    const newY = d.getUTCFullYear();
+    const newM = String(d.getUTCMonth() + 1).padStart(2, '0');
+    setSelectedMonth(`${newY}-${newM}`);
+  };
   const [department, setDepartment] = useState('');
   const [workLocation, setWorkLocation] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
-  
+
   const [loading, setLoading] = useState(false);
   const [employees, setEmployees] = useState([]);
   const [attendanceData, setAttendanceData] = useState({});
@@ -295,16 +304,47 @@ const MonthlyAttendanceSheet = () => {
       <div className="card shadow-sm border-0 mb-4" style={{ backgroundColor: 'var(--card-bg)' }}>
         <div className="card-body p-3">
           <form onSubmit={handleSearchSubmit} className="row g-2 align-items-end">
-            <div className="col-12 col-sm-6 col-md-3">
-              <label className="form-label small fw-semibold text-muted mb-1">মাস নির্বাচন করুন</label>
-              <input
-                type="month"
-                className="form-control"
-                value={selectedMonth}
-                onChange={(e) => setSelectedMonth(e.target.value)}
-              />
+            <div className="col-12 col-md-5 col-lg-4">
+              <label className="form-label small fw-semibold text-muted mb-1 d-flex justify-content-between align-items-center">
+                <span>মাস নির্বাচন করুন</span>
+                {selectedMonth === currentMonthStr && (
+                  <span className="badge bg-primary-subtle text-primary border border-primary-subtle" style={{ fontSize: '0.72rem' }}>চলতি মাস</span>
+                )}
+              </label>
+              <div className="input-group">
+                <button
+                  type="button"
+                  className="btn btn-outline-secondary"
+                  onClick={() => handleShiftMonth(-1)}
+                  title="পূর্ববর্তী মাস"
+                >
+                  <i className="fas fa-chevron-left"></i>
+                </button>
+                <input
+                  type="month"
+                  className="form-control text-center fw-medium"
+                  value={selectedMonth}
+                  onChange={(e) => setSelectedMonth(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="btn btn-outline-secondary"
+                  onClick={() => handleShiftMonth(1)}
+                  title="পরবর্তী মাস"
+                >
+                  <i className="fas fa-chevron-right"></i>
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${selectedMonth === currentMonthStr ? 'btn-primary' : 'btn-outline-primary'}`}
+                  onClick={() => setSelectedMonth(currentMonthStr)}
+                  title="চলতি মাসে যান"
+                >
+                  চলতি মাস
+                </button>
+              </div>
             </div>
-            <div className="col-12 col-sm-6 col-md-3">
+            <div className="col-6 col-md-3 col-lg-2">
               <label className="form-label small fw-semibold text-muted mb-1">বিভাগ (Department)</label>
               <select
                 className="form-select"
@@ -321,7 +361,7 @@ const MonthlyAttendanceSheet = () => {
                 <option value="Operations">Operations</option>
               </select>
             </div>
-            <div className="col-12 col-sm-6 col-md-3">
+            <div className="col-6 col-md-4 col-lg-3">
               <label className="form-label small fw-semibold text-muted mb-1">অফিস লোকেশন</label>
               <select
                 className="form-select"
@@ -334,18 +374,18 @@ const MonthlyAttendanceSheet = () => {
                 <option value="Boyra Office">Boyra Office</option>
               </select>
             </div>
-            <div className="col-12 col-sm-6 col-md-3">
+            <div className="col-12 col-md-12 col-lg-3">
               <label className="form-label small fw-semibold text-muted mb-1">কর্মী অনুসন্ধান</label>
               <div className="input-group">
                 <input
                   type="text"
                   className="form-control"
-                  placeholder="নাম বা আইডি..."
+                  placeholder="নাম বা আইডি লিখুন..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                 />
                 <button type="submit" className="btn btn-primary">
-                  <i className="fas fa-search"></i>
+                  <i className="fas fa-search me-1"></i> খুঁজুন
                 </button>
               </div>
             </div>
