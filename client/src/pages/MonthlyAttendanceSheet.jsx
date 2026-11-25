@@ -572,11 +572,26 @@ const MonthlyAttendanceSheet = () => {
                                 height: '38px',
                                 transition: 'all 0.15s ease-in-out'
                               }}
-                              title={`${emp.full_name}\nতারিখ: ${d.dateStr}\nস্ট্যাটাস: ${st === 'Future' ? 'আসন্ন দিন' : st}${record?.first_in ? `\nইন: ${new Date(record.first_in).toLocaleTimeString('bn-BD')}` : ''}${record?.last_out ? `\nআউট: ${new Date(record.last_out).toLocaleTimeString('bn-BD')}` : ''}${record?.notes ? `\nনোট: ${record.notes}` : ''}\n(ক্লিক করে পরিবর্তন করুন)`}
+                              title={`${emp.full_name}\nতারিখ: ${d.dateStr}\nস্ট্যাটাস: ${st === 'Future' ? 'আসন্ন দিন' : st}${record?.late_approval_status === 'Pending' ? ` (দেরি +${record.late_minutes || 0}মি. • অনুমোদন বাকি)` : ''}${record?.late_approval_status === 'Approved' ? ` (অনুমোদিত: ${record.late_approval_remark || ''})` : ''}${record?.first_in ? `\nইন: ${new Date(record.first_in).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })}` : ''}${record?.last_out ? `\nআউট: ${new Date(record.last_out).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })}` : ''}${record?.notes ? `\nনোট: ${record.notes}` : ''}\n(ক্লিক করে পরিবর্তন করুন)`}
                             >
                               <div className="fw-bold" style={{ fontSize: '11px', lineHeight: '38px' }}>
                                 {cfg.label}
                               </div>
+                              {record?.late_approval_status === 'Pending' && (
+                                <span
+                                  style={{
+                                    position: 'absolute',
+                                    top: '2px',
+                                    left: '2px',
+                                    width: '6px',
+                                    height: '6px',
+                                    borderRadius: '50%',
+                                    backgroundColor: '#ffc107',
+                                    border: '1px solid #856404'
+                                  }}
+                                  title="দেরিতে পাঞ্চ • অনুমোদন বাকি"
+                                />
+                              )}
                               {isAdjusted && (
                                 <span
                                   style={{
