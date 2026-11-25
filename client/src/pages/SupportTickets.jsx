@@ -121,6 +121,8 @@ const VERIFICATION_CALL_OUTCOMES = [
   { value: 'busy', label: 'লাইন ব্যস্ত ছিল' },
   { value: 'callback_requested', label: 'পরে কল করতে বলেছেন' },
   { value: 'wrong_number', label: 'নম্বরটি ভুল' },
+  { value: 'number_off', label: 'নম্বরটি বন্ধ ছিল' },
+  { value: 'others', label: 'অন্যান্য (Others)' },
   { value: 'incomplete', label: 'কথা সম্পূর্ণ হয়নি' },
 ];
 const getVerificationType = (ticket) => {
