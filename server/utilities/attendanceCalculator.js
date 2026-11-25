@@ -450,6 +450,7 @@ const cleanShortenedLeaveFromAttendance = async (leaveRequestId, newEndDateStr) 
 };
 
 module.exports = {
+  ensureLateApprovalColumns,
   getAttendanceSettings,
   recalculateDailyAttendance,
   syncApprovedLeaveToAttendance,
