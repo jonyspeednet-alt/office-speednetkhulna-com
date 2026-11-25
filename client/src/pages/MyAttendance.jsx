@@ -39,8 +39,8 @@ const MyAttendance = () => {
     queryFn: () => getMyAttendance({ month: selectedMonth }),
   });
 
-  const records = data?.records || [];
-  const emp = data?.employee || {};
+  const records = useMemo(() => data?.records || [], [data?.records]);
+  const emp = useMemo(() => data?.employee || {}, [data?.employee]);
 
   const handleSubmitReason = async (r) => {
     const res = await Swal.fire({
