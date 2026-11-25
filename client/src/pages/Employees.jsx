@@ -552,21 +552,26 @@ const Employees = () => {
   useEffect(() => {
     if (loading || restoredRef.current) return;
     restoredRef.current = true;
+    let cancelled = false;
+    let delayTimer = null;
+    let clearTimer = null;
     let y = 0;
     try { y = parseInt(sessionStorage.getItem(SCROLL_KEY) || '0', 10) || 0; } catch { y = 0; }
     const doRestore = () => {
+      if (cancelled) return;
       if (highlightId) {
         const el = document.getElementById(`emp-row-${highlightId}`);
         if (el) {
           el.scrollIntoView({ block: 'center', behavior: 'auto' });
           // highlight few seconds then clear
-          const t = setTimeout(() => {
+          clearTimer = setTimeout(() => {
+            if (cancelled) return;
             setHighlightId(null);
             try { sessionStorage.removeItem(HIGHLIGHT_KEY); } catch { /* ignore */ }
             // location.state clear so refresh doesn't re-highlight
             try { navigate(location.pathname, { replace: true }); } catch { /* ignore */ }
           }, 3500);
-          return () => clearTimeout(t);
+          return;
         }
         // Row is on another page/filter: clear immediately so the highlight
         // state never persists into later visits.
@@ -577,8 +582,15 @@ const Employees = () => {
       if (y > 0) window.scrollTo(0, y);
     };
     // wait a tick for table render
-    const raf = requestAnimationFrame(() => setTimeout(doRestore, 60));
-    return () => cancelAnimationFrame(raf);
+    const raf = requestAnimationFrame(() => {
+      delayTimer = setTimeout(doRestore, 60);
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+      if (delayTimer) clearTimeout(delayTimer);
+      if (clearTimer) clearTimeout(clearTimer);
+    };
   }, [loading, employees.length, highlightId, location.pathname, navigate]);
 
   // Return focus to the Add button when the modal closes (a11y); guarded no-op on first mount.
