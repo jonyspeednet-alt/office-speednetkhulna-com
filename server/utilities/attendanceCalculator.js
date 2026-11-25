@@ -53,6 +53,20 @@ const getAttendanceSettings = async () => {
   }
 };
 
+let lateApprovalSchemaReady = false;
+async function ensureLateApprovalColumns() {
+  if (lateApprovalSchemaReady) return;
+  await pool.query(`
+    ALTER TABLE attendance_daily_summary
+      ADD COLUMN IF NOT EXISTS late_approval_status VARCHAR(20),
+      ADD COLUMN IF NOT EXISTS late_approved_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      ADD COLUMN IF NOT EXISTS late_approved_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS late_approval_remark TEXT,
+      ADD COLUMN IF NOT EXISTS late_reason TEXT
+  `);
+  lateApprovalSchemaReady = true;
+}
+
 /**
  * Recalculate daily summary for a given user on a specific date (Asia/Dhaka)
  * Implements First-In, Last-Out logic with double-punch debounce & night shift awareness.
@@ -152,6 +166,7 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
     let lateMinutes = 0;
     let earlyExitMinutes = 0;
     let status = 'Present';
+    let lateApprovalStatus = null;
 
     // 4. Calculate Status based on weekday vs weekly off / overtime
     if (isUserWeeklyOff) {
@@ -170,11 +185,13 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
 
       if (diffMinutes > effectiveGraceMinutes) {
         lateMinutes = diffMinutes;
-        status = 'Late';
+        status = 'Absent';
+        lateApprovalStatus = 'Pending';
       }
 
       if (leaveRequestId) {
         status = leaveHalfDayPeriod ? 'Half-Day' : 'Leave';
+        lateApprovalStatus = null;
       }
     }
 
@@ -212,7 +229,9 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
       }
     }
 
-    // 6. Upsert into attendance_daily_summary (Protected against overwriting manual adjustments)
+    await ensureLateApprovalColumns();
+
+    // 6. Upsert into attendance_daily_summary (Protected against overwriting manual adjustments or approved late arrivals)
     await pool.query(
       `INSERT INTO attendance_daily_summary (
         user_id,
@@ -224,10 +243,11 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
         late_minutes,
         early_exit_minutes,
         status,
+        late_approval_status,
         leave_request_id,
         notes,
         updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW())
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NOW())
       ON CONFLICT (user_id, attendance_date) DO UPDATE SET
         first_in = CASE 
           WHEN attendance_daily_summary.is_manually_adjusted = TRUE THEN attendance_daily_summary.first_in 
@@ -252,7 +272,13 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
         END,
         status = CASE 
           WHEN attendance_daily_summary.is_manually_adjusted = TRUE THEN attendance_daily_summary.status 
+          WHEN attendance_daily_summary.late_approval_status = 'Approved' THEN attendance_daily_summary.status
           ELSE EXCLUDED.status 
+        END,
+        late_approval_status = CASE
+          WHEN attendance_daily_summary.is_manually_adjusted = TRUE THEN attendance_daily_summary.late_approval_status
+          WHEN attendance_daily_summary.late_approval_status = 'Approved' THEN 'Approved'
+          ELSE EXCLUDED.late_approval_status
         END,
         leave_request_id = EXCLUDED.leave_request_id,
         notes = CASE 
@@ -271,6 +297,7 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
         lateMinutes,
         earlyExitMinutes,
         status,
+        lateApprovalStatus,
         leaveRequestId,
         calculatedNotes
       ]

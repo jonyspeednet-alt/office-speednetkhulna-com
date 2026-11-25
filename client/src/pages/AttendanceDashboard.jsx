@@ -338,11 +338,11 @@ const AttendanceDashboard = () => {
     }
 
     const hasTimes = Boolean(inTime || outTime);
-    const isSpecialStatus = ['Leave', 'Absent', 'Weekend'].includes(row.status) && !hasTimes;
+    const isSpecialStatus = ['Absent', 'Weekend'].includes(row.status) && !hasTimes;
 
     setAdjustForm({
       mode: isSpecialStatus ? 'special' : 'time',
-      specialStatus: isSpecialStatus ? row.status : 'Leave',
+      specialStatus: isSpecialStatus ? row.status : 'Absent',
       firstInTime: inTime,
       lastOutTime: outTime,
       notes: row.notes || ''
@@ -833,6 +833,20 @@ const AttendanceDashboard = () => {
                       <td>
                         <div className="d-flex flex-column gap-1">
                           {getStatusBadge(row.status)}
+                          {row.late_approval_status === 'Pending' && (
+                            <div className="text-danger mt-1" style={{ fontSize: '0.68rem', fontWeight: 600 }}>
+                              দেরি • অনুমোদন বাকি
+                            </div>
+                          )}
+                          {row.late_approval_status === 'Approved' && (
+                            <div
+                              className="text-success mt-1"
+                              style={{ fontSize: '0.68rem', fontWeight: 600 }}
+                              title={`অনুমোদিত (${row.late_approved_by_name || 'Approver'}): ${row.late_approval_remark || ''}`}
+                            >
+                              অনুমোদিত (Late)
+                            </div>
+                          )}
                           {row.status === 'Half-Day' && row.leave_half_day_period && (
                             <div className="text-muted mt-1" style={{ fontSize: '0.7rem', fontWeight: 600 }}>
                               {row.leave_half_day_period === 'Morning' ? '1st Half Leave' : '2nd Half Leave'}
@@ -1259,9 +1273,9 @@ const AttendanceDashboard = () => {
                     <button
                       type="button"
                       className={`btn btn-sm ${adjustForm.mode === 'special' ? 'btn-primary' : 'btn-outline-primary'}`}
-                      onClick={() => setAdjustForm(prev => ({ ...prev, mode: 'special', status: prev.status === 'Leave' || prev.status === 'Absent' || prev.status === 'Weekend' ? prev.status : 'Leave' }))}
+                      onClick={() => setAdjustForm(prev => ({ ...prev, mode: 'special', specialStatus: prev.specialStatus === 'Absent' || prev.specialStatus === 'Weekend' ? prev.specialStatus : 'Absent' }))}
                     >
-                      <i className="fas fa-calendar-times me-1"></i> ছুটি বা অনুপস্থিতি
+                      <i className="fas fa-calendar-times me-1"></i> অনুপস্থিতি / সাপ্তাহিক ছুটি
                     </button>
                   </div>
 
@@ -1304,21 +1318,20 @@ const AttendanceDashboard = () => {
                       </div>
                     </>
                   ) : (
-                    /* Leave / Special Status Selection */
+                    /* Special Status Selection */
                     <div className="mb-3">
-                      <label className="form-label fw-semibold small text-secondary">অনুপস্থিতি বা ছুটির ধরন (Special Status)</label>
+                      <label className="form-label fw-semibold small text-secondary">অবস্থা / স্ট্যাটাস (Special Status)</label>
                       <select
                         className="form-select form-select-sm"
-                        value={adjustForm.status}
-                        onChange={(e) => setAdjustForm(prev => ({ ...prev, status: e.target.value }))}
+                        value={adjustForm.specialStatus}
+                        onChange={(e) => setAdjustForm(prev => ({ ...prev, specialStatus: e.target.value }))}
                         required
                       >
-                        <option value="Leave">On Leave (ছুটিতে)</option>
                         <option value="Absent">Absent (অনুপস্থিত)</option>
                         <option value="Weekend">Weekly Off (সাপ্তাহিক ছুটি)</option>
                       </select>
                       <div className="form-text small text-muted mt-1">
-                        ছুটি বা অনুপস্থিতির ক্ষেত্রে পাঞ্চ টাইম খালি গণ্য করা হবে।
+                        এই মোডে পাঞ্চ টাইম খালি গণ্য করা হবে। অনুমোদিত ছুটির জন্য Leave মডিউল ব্যবহার করুন।
                       </div>
                     </div>
                   )}

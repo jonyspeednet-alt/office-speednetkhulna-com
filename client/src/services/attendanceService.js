@@ -51,3 +51,23 @@ export const adjustAttendance = async (data) => {
   const response = await apiClient.post(`${API_URL}/adjust`, data);
   return response.data;
 };
+
+export const getLateApprovals = async (params = {}) => {
+  const response = await apiClient.get(`${API_URL}/late-approvals`, { params });
+  return response.data;
+};
+
+export const approveLateArrival = async (id, remark) => {
+  const response = await apiClient.post(`${API_URL}/late-approvals/${id}/approve`, { remark });
+  return response.data;
+};
+
+export const getMyAttendance = async (params = {}) => {
+  const response = await apiClient.get(`${API_URL}/my-attendance`, { params });
+  return response.data;
+};
+
+export const submitLateReason = async (id, reason) => {
+  const response = await apiClient.post(`${API_URL}/my-attendance/${id}/reason`, { reason });
+  return response.data;
+};

@@ -88,6 +88,15 @@ const getSidebarData = async (req, res) => {
       });
     }
 
+    let isLeaveApprover = false;
+    try {
+      const appRes = await pool.query(
+        "SELECT 1 FROM users WHERE leave_approver_id = $1 AND LOWER(COALESCE(status, 'active')) = 'active' LIMIT 1",
+        [req.user.id]
+      );
+      isLeaveApprover = appRes.rows.length > 0;
+    } catch { /* column may not exist yet */ }
+
     // 3. Filter Menus based on RBAC permissions
     const visibleMenus = allMenus.filter(menu => {
       const normalizedLink = normalizeMenuLink(menu.link);
@@ -100,6 +109,7 @@ const getSidebarData = async (req, res) => {
 
       if (isSuperAdmin || (permissions && permissions['all_access'])) return true;
       if (ALWAYS_VISIBLE_LINKS.has(normalizedLink)) return true;
+      if (normalizedLink === '/manage-leaves' && isLeaveApprover) return true;
       // MikroTik Routers is strictly gated: only roles explicitly granted
       // router-manage (or super admin / all_access via resolvePermission)
       // see it. mikrotik-sync alone only permits the sync API, never the
@@ -130,6 +140,19 @@ const getSidebarData = async (req, res) => {
         parent_id: null,
         sort_order: 20,
         children: [],
+      });
+    }
+
+    const hasMyAttendance = visibleMenus.some((m) => normalizeMenuLink(m.link) === '/my-attendance');
+    if (!hasMyAttendance) {
+      visibleMenus.push({
+        id: 1018,
+        menu_name: 'My Attendance',
+        link: '/my-attendance',
+        icon: 'fa-fingerprint',
+        category: 'Leave Management',
+        parent_id: null,
+        sort_order: 25,
       });
     }
 

@@ -60,7 +60,9 @@ const getUserProfile = async (req, res) => {
       designation, department, role, role_id,
       (SELECT r.name FROM roles r WHERE r.id = users.role_id) AS role_name,
       status, joining_date, weekly_off, blood_group, work_location, employment_type,
-      reporting_manager, nid_number, nid_pic, present_address, permanent_address,
+      reporting_manager, leave_approver_id,
+      (SELECT la.full_name FROM users la WHERE la.id = users.leave_approver_id) AS leave_approver_name,
+      nid_number, nid_pic, present_address, permanent_address,
       profile_pic, biometric_pin, office_start_time, office_end_time, grace_period_minutes,
       is_night_shift,
       created_at FROM users WHERE id = $1`;
@@ -136,6 +138,29 @@ const getUserProfile = async (req, res) => {
 
     const leaveResult = await pool.query(leaveQuery, queryParams);
     const leaves = leaveResult.rows;
+
+    // Approver status & pending counts for own profile
+    try {
+      const subRes = await pool.query(
+        "SELECT COUNT(*)::int AS cnt FROM users WHERE leave_approver_id = $1 AND LOWER(COALESCE(status, 'active')) = 'active'",
+        [targetUserId]
+      );
+      user.is_leave_approver = (subRes.rows[0]?.cnt || 0) > 0;
+      if (isOwnProfile && user.is_leave_approver) {
+        const [pendLeaveRes, pendLateRes] = await Promise.all([
+          pool.query(
+            "SELECT COUNT(*)::int AS cnt FROM leave_requests lr JOIN users u ON lr.user_id = u.id WHERE u.leave_approver_id = $1 AND LOWER(COALESCE(lr.status, '')) = 'pending'",
+            [targetUserId]
+          ),
+          pool.query(
+            "SELECT COUNT(*)::int AS cnt FROM attendance_daily_summary s JOIN users u ON s.user_id = u.id WHERE u.leave_approver_id = $1 AND s.late_approval_status = 'Pending'",
+            [targetUserId]
+          )
+        ]);
+        user.pending_leave_approvals = pendLeaveRes.rows[0]?.cnt || 0;
+        user.pending_late_approvals = pendLateRes.rows[0]?.cnt || 0;
+      }
+    } catch { /* non-blocking if columns not yet migrated */ }
 
     // 4. Calculate Filtered Total Days (Approved only)
     let filteredTotalDays = 0;

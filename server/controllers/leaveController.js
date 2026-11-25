@@ -12,6 +12,27 @@ const escapeLike = (s) => String(s).replace(/([%_\\])/g, '\\$1');
 
 const hasPermission = (value) => value === true || value === 1 || value === '1';
 
+const hasGlobalLeaveManage = (user = {}) => {
+  const { role, role_id, p_manage_leaves, permissions } = user;
+  const roleLower = (role || '').toLowerCase();
+  const isPrivileged = (!role_id && (roleLower === 'admin' || roleLower === 'super admin' || roleLower === 'superadmin')) || (permissions && permissions.all_access);
+  return isPrivileged || hasPermission(p_manage_leaves) || hasPermission(permissions?.p_manage_leaves) || hasPermission(permissions?.['leave.manage']);
+};
+
+const isDesignatedLeaveApprover = async (approverId, targetUserId = null) => {
+  if (!approverId) return false;
+  try {
+    if (targetUserId) {
+      const res = await pool.query('SELECT 1 FROM users WHERE id = $1 AND leave_approver_id = $2 LIMIT 1', [targetUserId, approverId]);
+      return res.rows.length > 0;
+    }
+    const res = await pool.query("SELECT 1 FROM users WHERE leave_approver_id = $1 AND LOWER(COALESCE(status, 'active')) = 'active' LIMIT 1", [approverId]);
+    return res.rows.length > 0;
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Update Leave Status
  * Replaces: update_status.php
@@ -19,12 +40,9 @@ const hasPermission = (value) => value === true || value === 1 || value === '1';
 const updateLeaveStatus = async (req, res) => {
   try {
     // 1. Permission Check
-    // Assuming auth middleware populates req.user with { id, role, permissions }
-    const { id: adminId, role, role_id, p_manage_leaves, permissions } = req.user;
-    const roleLower = (role || '').toLowerCase();
-    const isPrivileged = (!role_id && (roleLower === 'admin' || roleLower === 'super admin' || roleLower === 'superadmin')) || (permissions && permissions.all_access);
-    const canManageLeaves = isPrivileged || hasPermission(p_manage_leaves) || hasPermission(permissions?.p_manage_leaves);
-    if (!adminId || !canManageLeaves) {
+    const adminId = req.user?.id;
+    const canManageLeaves = hasGlobalLeaveManage(req.user);
+    if (!adminId) {
       return res.status(403).json({ message: 'Unauthorized access.' });
     }
 
@@ -47,6 +65,13 @@ const updateLeaveStatus = async (req, res) => {
     }
 
     const { user_id, applied_at, group_id } = infoResult.rows[0];
+
+    if (!canManageLeaves) {
+      const isApprover = await isDesignatedLeaveApprover(adminId, user_id);
+      if (!isApprover) {
+        return res.status(403).json({ message: 'Unauthorized access.' });
+      }
+    }
 
     // Self-approve block: a manager cannot approve/reject their own leave
     if (Number(user_id) === Number(adminId) && newStatus !== 'Pending') {
@@ -144,13 +169,10 @@ const updateLeaveStatus = async (req, res) => {
 const getLeaveRequests = async (req, res) => {
   try {
     // 1. Permission Check
-    const { role, role_id, p_manage_leaves, permissions } = req.user;
-    const roleLower = (role || '').toLowerCase();
-    const isPrivileged = (!role_id && (roleLower === 'admin' || roleLower === 'super admin' || roleLower === 'superadmin')) || (permissions && permissions.all_access);
-    const canManageLeaves = isPrivileged || hasPermission(p_manage_leaves) || hasPermission(permissions?.p_manage_leaves);
-    console.log(`[GetLeaves] User: ${req.user.id}, Role: ${role}, PBit: ${p_manage_leaves}`);
-    
-    if (!canManageLeaves) {
+    const canManageLeaves = hasGlobalLeaveManage(req.user);
+    const isApprover = !canManageLeaves ? await isDesignatedLeaveApprover(req.user.id) : false;
+
+    if (!canManageLeaves && !isApprover) {
       console.warn(`[GetLeaves] Unauthorized access attempt by ${req.user.id}`);
       return res.status(403).json({ message: 'Unauthorized access.' });
     }
@@ -169,6 +191,11 @@ const getLeaveRequests = async (req, res) => {
     const params = [];
     let paramCount = 1;
     let whereClauses = [];
+    if (!canManageLeaves && isApprover) {
+      whereClauses.push(`u.leave_approver_id = $${paramCount}`);
+      params.push(req.user.id);
+      paramCount++;
+    }
     const normalizedStatus = String(status || 'All').trim();
     const pageNum = Math.max(parseInt(page, 10) || 1, 1);
     const pageSize = Math.min(Math.max(parseInt(limit, 10) || 20, 5), 100);
@@ -314,11 +341,9 @@ const getLeaveRequests = async (req, res) => {
  */
 const updateLeaveEndDate = async (req, res) => {
   try {
-    const { id: adminId, role, role_id, p_manage_leaves, permissions } = req.user;
-    const roleLower = (role || '').toLowerCase();
-    const isPrivileged = (!role_id && (roleLower === 'admin' || roleLower === 'super admin' || roleLower === 'superadmin')) || (permissions && permissions.all_access);
-    const canManageLeaves = isPrivileged || hasPermission(p_manage_leaves) || hasPermission(permissions?.p_manage_leaves);
-    if (!adminId || !canManageLeaves) {
+    const adminId = req.user?.id;
+    const canManageLeaves = hasGlobalLeaveManage(req.user);
+    if (!adminId) {
       return res.status(403).json({ message: 'Unauthorized access.' });
     }
 
@@ -343,6 +368,12 @@ const updateLeaveEndDate = async (req, res) => {
     }
 
     const leave = leaveResult.rows[0];
+    if (!canManageLeaves) {
+      const isApprover = await isDesignatedLeaveApprover(adminId, leave.user_id);
+      if (!isApprover) {
+        return res.status(403).json({ message: 'Unauthorized access.' });
+      }
+    }
     const startDate = new Date(leave.start_date);
     const weeklyOff = leave.weekly_off || 'Friday';
 

@@ -394,11 +394,40 @@ const Profile = () => {
                         {tenureText} • Joined {joiningText}
                       </span>
                     )}
+                    {user.leave_approver_name && (
+                      <span className="meta-pill" title="Leave Approver">
+                        <i className="fas fa-calendar-check text-primary me-2"></i>
+                        Leave Approver: {user.leave_approver_name}
+                      </span>
+                    )}
                   </div>
                 </div>
 
                 {/* Profile Actions */}
                 <div className="profile-actions-wrapper d-flex flex-wrap justify-content-center justify-content-md-start gap-2">
+                  {isOwnProfile && (
+                    <button
+                      onClick={() => navigate("/my-attendance")}
+                      className="btn btn-modern-outline flex-grow-1 flex-md-grow-0"
+                    >
+                      <i className="fas fa-fingerprint me-2 text-primary"></i>
+                      My Attendance
+                    </button>
+                  )}
+                  {isOwnProfile && (user.is_leave_approver || hasPermission("leave.manage") || hasPermission("p_manage_leaves")) && (
+                    <button
+                      onClick={() => navigate("/manage-leaves")}
+                      className="btn btn-warning text-dark fw-semibold flex-grow-1 flex-md-grow-0"
+                    >
+                      <i className="fas fa-clipboard-check me-2"></i>
+                      Leave & Late Approvals
+                      {((user.pending_leave_approvals || 0) + (user.pending_late_approvals || 0)) > 0 && (
+                        <span className="badge bg-danger ms-2">
+                          {(user.pending_leave_approvals || 0) + (user.pending_late_approvals || 0)}
+                        </span>
+                      )}
+                    </button>
+                  )}
                   {(canEditOwnProfile || canCreateEditEmployee) ? (
                     <button
                       onClick={() => navigate(`/edit-employee/${user.id}`, { state: { from: location.pathname } })}

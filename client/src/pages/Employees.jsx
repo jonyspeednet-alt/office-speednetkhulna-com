@@ -211,6 +211,7 @@ const Employees = () => {
     status: 'Active',
     joining_date: new Date().toISOString().split('T')[0],
     reporting_manager: '',
+    leave_approver_id: '',
     work_location: '',
     employment_type: '',
     office_start_time: '09:30',
@@ -1138,6 +1139,15 @@ const Employees = () => {
                   ))}
                 </datalist>
                 {errors.reporting_manager && <div className="invalid-feedback">{errors.reporting_manager}</div>}
+              </div>
+              <div className="col-md-6">
+                <label className="emp-form-label">Leave Approver</label>
+                <select name="leave_approver_id" className="emp-form-input" value={formData.leave_approver_id || ''} onChange={handleInputChange}>
+                  <option value="">{t('employees.select')}</option>
+                  {statsRows.filter(e => String(e.status || 'Active').toLowerCase() === 'active').map((emp) => (
+                    <option key={emp.id} value={String(emp.id)}>{emp.full_name}{emp.designation ? ` (${emp.designation})` : ''}</option>
+                  ))}
+                </select>
               </div>
               <div className="col-md-6">
                 <label className="emp-form-label required">{t('employees.workLocation')}</label>
