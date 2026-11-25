@@ -390,7 +390,7 @@ const AttendanceDashboard = () => {
   const formatTime = (isoString) => {
     if (!isoString) return '--:--';
     const date = new Date(isoString);
-    return date.toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit', hour12: true });
+    return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
   };
 
   const formatTiming = (timeStr) => {
