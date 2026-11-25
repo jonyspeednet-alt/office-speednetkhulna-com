@@ -472,6 +472,18 @@ const EditEmployee = () => {
                                             </div>
                                         </div>
                                         <div className="col-md-6">
+                                            <label className="form-label-premium">Leave Approver</label>
+                                            <div className="input-group-premium">
+                                                <select name="leave_approver_id" className="form-control-premium" value={formData.leave_approver_id || ''} onChange={handleInputChange} disabled={!isPowerUser}>
+                                                    <option value="">Select</option>
+                                                    {allEmployees.filter(e => String(e.status || 'Active').toLowerCase() === 'active' && Number(e.id) !== Number(id)).map(emp => (
+                                                        <option key={emp.id} value={String(emp.id)}>{emp.full_name} ({emp.designation || '—'})</option>
+                                                    ))}
+                                                </select>
+                                                <i className="fas fa-calendar-check input-icon-premium"></i>
+                                            </div>
+                                        </div>
+                                        <div className="col-md-6">
                                             <label className="form-label-premium">Work Location</label>
                                             <div className="input-group-premium">
                                                 <select name="work_location" className="form-control-premium" value={formData.work_location || ''} onChange={handleInputChange} disabled={!canManageAccount} required>

@@ -26,6 +26,17 @@ const STATUS_CONFIG = {
   Future: { label: '-', title: 'আসন্ন দিন (Upcoming)', bg: '#f8f9fa', color: '#adb5bd', border: '#e9ecef' }
 };
 
+const formatTiming = (timeStr) => {
+  if (!timeStr) return '--:--';
+  const [h, m] = String(timeStr).split(':');
+  if (!h || !m) return timeStr;
+  const hour = parseInt(h, 10);
+  if (Number.isNaN(hour)) return timeStr;
+  const ampm = hour >= 12 ? 'PM' : 'AM';
+  const formattedHour = hour % 12 || 12;
+  return `${String(formattedHour).padStart(2, '0')}:${m} ${ampm}`;
+};
+
 const MonthlyAttendanceSheet = () => {
   const todayStr = useMemo(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date()), []);
   const currentMonthStr = useMemo(() => getDhakaMonth(), []);
@@ -133,9 +144,9 @@ const MonthlyAttendanceSheet = () => {
       outTime = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     }
 
-    // Determine entry mode: 'time' if times exist or status was present/late, else 'special' (leave/absent/weekend)
+    // Determine entry mode: 'time' if times exist or status was present/late, else 'special' (absent/weekend)
     const hasTimes = Boolean(inTime || outTime);
-    const isSpecialStatus = ['Leave', 'Absent', 'Weekend'].includes(record?.status) && !hasTimes;
+    const isSpecialStatus = ['Absent', 'Weekend'].includes(record?.status) && !hasTimes;
     const initialMode = isSpecialStatus ? 'special' : 'time';
 
     setAdjustCell({
@@ -146,8 +157,8 @@ const MonthlyAttendanceSheet = () => {
     });
 
     setAdjustForm({
-      mode: initialMode, // 'time' (অফিস উপস্থিতি/পাঞ্চ) or 'special' (ছুটি/অনুপস্থিত)
-      specialStatus: isSpecialStatus ? record.status : (isOffDay ? 'Weekend' : 'Leave'),
+      mode: initialMode, // 'time' (অফিস উপস্থিতি/পাঞ্চ) or 'special' (অনুপস্থিত/সাপ্তাহিক ছুটি)
+      specialStatus: isSpecialStatus ? record.status : (isOffDay ? 'Weekend' : 'Absent'),
       firstInTime: inTime,
       lastOutTime: outTime,
       notes: record?.notes || ''
@@ -521,16 +532,17 @@ const MonthlyAttendanceSheet = () => {
                         </td>
 
                         {/* Shift Info */}
-                        <td className="text-center" style={{ fontSize: '11px' }}>
-                          {emp.is_night_shift ? (
-                            <span className="badge bg-purple text-white" style={{ backgroundColor: '#6f42c1' }}>
-                              <i className="fas fa-moon me-1"></i>নাইট
-                            </span>
-                          ) : (
-                            <span className="badge bg-light text-dark border">
-                              {emp.office_start_time ? emp.office_start_time.slice(0, 5) : '০৯:৩০'}
-                            </span>
+                        <td className="text-center" style={{ fontSize: '10px', whiteSpace: 'nowrap' }}>
+                          {emp.is_night_shift && (
+                            <div>
+                              <span className="badge bg-purple text-white mb-1" style={{ backgroundColor: '#6f42c1' }}>
+                                <i className="fas fa-moon me-1"></i>নাইট
+                              </span>
+                            </div>
                           )}
+                          <span className="badge bg-light text-dark border" style={{ fontWeight: 500 }}>
+                            {formatTiming(emp.office_start_time || '09:30:00')} - {formatTiming(emp.office_end_time || '19:30:00')}
+                          </span>
                         </td>
 
                         {/* Day Cells 1..31 */}
@@ -631,7 +643,7 @@ const MonthlyAttendanceSheet = () => {
                   <div className="alert alert-info py-2 px-3 small mb-3">
                     <div className="fw-bold text-dark">{adjustCell.employee.full_name} ({adjustCell.employee.employee_id})</div>
                     <div>তারিখ: <strong>{adjustCell.dateStr}</strong> (দিন: {adjustCell.dayNum})</div>
-                    <div>বিভাগ: {adjustCell.employee.department} • নির্ধারিত শিফট: {adjustCell.employee.office_start_time || '09:30'} - {adjustCell.employee.office_end_time || '19:30'}</div>
+                    <div>বিভাগ: {adjustCell.employee.department} • নির্ধারিত শিফট: {formatTiming(adjustCell.employee.office_start_time || '09:30:00')} - {formatTiming(adjustCell.employee.office_end_time || '19:30:00')}</div>
                   </div>
 
                   {/* Mode Selector: Present/Punch vs Leave/Absent */}
@@ -650,7 +662,7 @@ const MonthlyAttendanceSheet = () => {
                         className={`btn btn-sm ${adjustForm.mode === 'special' ? 'btn-danger' : 'btn-outline-danger'}`}
                         onClick={() => setAdjustForm({ ...adjustForm, mode: 'special' })}
                       >
-                        <i className="fas fa-calendar-times me-1"></i> ছুটি বা অনুপস্থিতি (Leave / Absent)
+                        <i className="fas fa-calendar-times me-1"></i> অনুপস্থিতি / সাপ্তাহিক ছুটি
                       </button>
                     </div>
                   </div>
@@ -715,18 +727,17 @@ const MonthlyAttendanceSheet = () => {
                   ) : (
                     /* Scenario 2: Special Status (Leave/Absent/Weekend) */
                     <div className="p-3 bg-light rounded border mb-3">
-                      <label className="form-label small fw-semibold text-dark mb-1">অনুপস্থিতির কারণ / স্ট্যাটাস</label>
+                      <label className="form-label small fw-semibold text-dark mb-1">অবস্থা / স্ট্যাটাস</label>
                       <select
                         className="form-select"
                         value={adjustForm.specialStatus}
                         onChange={(e) => setAdjustForm({ ...adjustForm, specialStatus: e.target.value })}
                       >
-                        <option value="Leave">অনুমোদিত ছুটি (Approved Leave)</option>
                         <option value="Absent">অনুপস্থিত (Absent / Uninformed)</option>
                         <option value="Weekend">সাপ্তাহিক ছুটি (Weekly Off)</option>
                       </select>
                       <small className="text-muted d-block mt-2" style={{ fontSize: '11px' }}>
-                        * এই মোডে ইন ও আউট টাইম স্বয়ংক্রিয়ভাবে বাতিল হয়ে ছুটি বা অনুপস্থিত হিসেবে নথিভুক্ত হবে।
+                        * এই মোডে ইন ও আউট টাইম স্বয়ংক্রিয়ভাবে বাতিল হবে। অনুমোদিত ছুটির জন্য Leave মডিউল ব্যবহার করুন।
                       </small>
                     </div>
                   )}

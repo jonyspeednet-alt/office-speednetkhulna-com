@@ -5,7 +5,7 @@ const TRACKED_FIELDS = [
   'employee_id', 'full_name', 'father_name', 'designation', 'email', 'phone',
   'emergency_phone', 'present_address', 'permanent_address', 'blood_group',
   'nid_number', 'joining_date', 'department', 'role', 'role_id', 'status',
-  'reporting_manager', 'work_location', 'employment_type', 'profile_pic', 'nid_pic',
+  'reporting_manager', 'leave_approver_id', 'work_location', 'employment_type', 'profile_pic', 'nid_pic',
 ];
 
 const norm = (v) => {
