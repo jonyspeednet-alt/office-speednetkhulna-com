@@ -15,6 +15,8 @@ const VERIFICATION_ATTEMPT_OUTCOMES = new Set([
   'busy',
   'callback_requested',
   'wrong_number',
+  'number_off',
+  'others',
   'incomplete',
   'abandoned',
   'cancelled',

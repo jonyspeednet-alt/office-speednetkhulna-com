@@ -103,6 +103,8 @@ const OUTCOME_FILTERS = new Set([
   'busy',
   'callback_requested',
   'wrong_number',
+  'number_off',
+  'others',
   'incomplete',
   'abandoned',
   'cancelled',
@@ -112,10 +114,13 @@ const FINISH_OUTCOMES = new Set([
   'busy',
   'callback_requested',
   'wrong_number',
+  'number_off',
+  'others',
   'incomplete',
   'abandoned',
   'cancelled',
 ]);
+const RECORDED_CALL_OUTCOMES_SQL = `('completed', 'no_answer', 'busy', 'callback_requested', 'wrong_number', 'number_off', 'others', 'incomplete')`;
 
 const escapeLike = (value) => String(value).replace(/([%_\\])/g, '\\$1');
 const ticketOfficeExpression = (alias) => (
@@ -345,6 +350,8 @@ const buildAnalyticsQuery = (req, filters) => {
         COUNT(*) FILTER (WHERE outcome = 'busy')::int AS busy,
         COUNT(*) FILTER (WHERE outcome = 'callback_requested')::int AS callback_requested,
         COUNT(*) FILTER (WHERE outcome = 'wrong_number')::int AS wrong_number,
+        COUNT(*) FILTER (WHERE outcome = 'number_off')::int AS number_off,
+        COUNT(*) FILTER (WHERE outcome = 'others')::int AS others,
         COUNT(*) FILTER (WHERE outcome = 'incomplete')::int AS incomplete
       FROM scoped_attempts
       GROUP BY ${grouping}, caller_employee_id
@@ -475,14 +482,14 @@ const buildBaseCte = (req, params) => {
       FROM support_verification_call_attempts a
       LEFT JOIN users u ON u.id = a.caller_id
       WHERE a.ticket_id = t.id
-        AND a.outcome IN ('completed', 'no_answer', 'busy', 'callback_requested', 'wrong_number', 'incomplete')
+        AND a.outcome IN ${RECORDED_CALL_OUTCOMES_SQL}
       ORDER BY a.started_at DESC, a.id DESC
       LIMIT 1
     ) latest ON TRUE
     LEFT JOIN LATERAL (
       SELECT
         COUNT(*) FILTER (
-          WHERE a.outcome IN ('completed', 'no_answer', 'busy', 'callback_requested', 'wrong_number', 'incomplete')
+          WHERE a.outcome IN ${RECORDED_CALL_OUTCOMES_SQL}
         )::int AS attempt_count
       FROM support_verification_call_attempts a
       WHERE a.ticket_id = t.id
@@ -637,7 +644,7 @@ const buildReportQuery = (req, mode, filters) => {
         FROM support_verification_call_attempts a
         LEFT JOIN users u ON u.id = a.caller_id
         WHERE a.ticket_id = page_targets.id
-          AND a.outcome IN ('completed', 'no_answer', 'busy', 'callback_requested', 'wrong_number', 'incomplete')
+          AND a.outcome IN ${RECORDED_CALL_OUTCOMES_SQL}
       ) attempt_history ON TRUE
     )`;
 

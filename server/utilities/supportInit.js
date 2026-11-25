@@ -195,7 +195,7 @@ const initSupportTables = async () => {
         caller_id INTEGER NULL REFERENCES users(id) ON DELETE SET NULL,
         source VARCHAR(20) NOT NULL DEFAULT 'queue' CHECK (source IN ('queue', 'direct')),
         outcome VARCHAR(30) NOT NULL DEFAULT 'in_progress'
-          CHECK (outcome IN ('in_progress', 'completed', 'no_answer', 'busy', 'callback_requested', 'wrong_number', 'incomplete', 'abandoned', 'cancelled')),
+          CHECK (outcome IN ('in_progress', 'completed', 'no_answer', 'busy', 'callback_requested', 'wrong_number', 'number_off', 'others', 'incomplete', 'abandoned', 'cancelled')),
         note VARCHAR(1000) NULL,
         started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         ended_at TIMESTAMPTZ NULL,
@@ -206,7 +206,7 @@ const initSupportTables = async () => {
         DROP CONSTRAINT IF EXISTS support_verification_call_attempts_outcome_check`,
       `ALTER TABLE support_verification_call_attempts
         ADD CONSTRAINT support_verification_call_attempts_outcome_check
-        CHECK (outcome IN ('in_progress', 'completed', 'no_answer', 'busy', 'callback_requested', 'wrong_number', 'incomplete', 'abandoned', 'cancelled'))`,
+        CHECK (outcome IN ('in_progress', 'completed', 'no_answer', 'busy', 'callback_requested', 'wrong_number', 'number_off', 'others', 'incomplete', 'abandoned', 'cancelled'))`,
       `CREATE UNIQUE INDEX IF NOT EXISTS uq_support_verification_attempt_active_ticket
         ON support_verification_call_attempts (ticket_id) WHERE outcome = 'in_progress'`,
       `CREATE INDEX IF NOT EXISTS idx_support_verification_attempts_ticket_started
