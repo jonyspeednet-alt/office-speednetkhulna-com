@@ -131,21 +131,11 @@ const EditEmployee = () => {
         try { sessionStorage.setItem('employees-highlight', String(id)); } catch { /* ignore */ }
         const fromPath = location.state?.from;
         const fallback = fromPath || (isPowerUser ? '/employees' : `/profile/${id}`);
-        if (window.history.length > 1 && location.key !== 'default') {
-            navigate(-1);
-            setTimeout(() => {
-                try {
-                    if (window.location.pathname.includes('/edit-employee/')) {
-                        navigate(fallback, { state: { highlightId: String(id) } });
-                    }
-                } catch { /* ignore */ }
-            }, 300);
-        } else {
-            navigate(fallback, { state: { highlightId: String(id) } });
-        }
+        navigate(fallback, { state: { highlightId: String(id) } });
     };
 
     useEffect(() => {
+        let cancelled = false;
         const fetchData = async () => {
             try {
             const [empData, deptData, rolesData] = await Promise.all([
@@ -153,6 +143,7 @@ const EditEmployee = () => {
                 getDepartments(),
                 getRoles().catch(() => [])
             ]);
+            if (cancelled) return;
             
             if (empData.joining_date) {
                 empData.joining_date = moment(empData.joining_date).format('YYYY-MM-DD');
@@ -171,6 +162,7 @@ const EditEmployee = () => {
                 setAllEmployees(Array.isArray(empList) ? empList : (empList?.rows || []));
             } catch { /* non-blocking */ }
             } catch (error) {
+                if (cancelled || error?.code === 'ERR_CANCELED' || error?.name === 'CanceledError') return;
                 const unauthorized = Number(error?.response?.status) === 403;
                 Swal.fire(
                     unauthorized ? 'Unauthorized' : 'Error',
@@ -180,10 +172,11 @@ const EditEmployee = () => {
                 try { sessionStorage.setItem('employees-highlight', String(id)); } catch { /* ignore */ }
                 navigate(unauthorized ? `/profile/${id}` : '/employees', { state: { highlightId: String(id) } });
             } finally {
-                setLoading(false);
+                if (!cancelled) setLoading(false);
             }
         };
         fetchData();
+        return () => { cancelled = true; };
     }, [id, navigate]);
 
     const handleInputChange = (e) => {
