@@ -403,6 +403,17 @@ const UserDashboard = () => {
           </a>
         </div>
         <div className="col-md-4">
+          <Link to="/my-attendance" className="card border-0 shadow-sm h-100 text-decoration-none card-hover">
+            <div className="card-body text-center p-4">
+              <div className="icon-box bg-primary bg-opacity-10 text-primary mx-auto mb-3 rounded-circle d-flex align-items-center justify-content-center" style={{width: '60px', height: '60px', fontSize: '24px'}}>
+                <i className="fas fa-fingerprint"></i>
+              </div>
+              <h6 className="fw-bold text-dark">My Attendance</h6>
+              <p className="text-muted small mb-0">View your daily in-time, out-time & status</p>
+            </div>
+          </Link>
+        </div>
+        <div className="col-md-4">
           <a href="/profile" className="card border-0 shadow-sm h-100 text-decoration-none card-hover">
             <div className="card-body text-center p-4">
               <div className="icon-box bg-info bg-opacity-10 text-info mx-auto mb-3 rounded-circle d-flex align-items-center justify-content-center" style={{width: '60px', height: '60px', fontSize: '24px'}}>
@@ -413,6 +424,24 @@ const UserDashboard = () => {
             </div>
           </a>
         </div>
+        {(data?.isLeaveApprover || hasPerm(user, 'leave.manage', 'p_manage_leaves')) && (
+          <div className="col-md-4">
+            <Link to="/manage-leaves" className="card border-0 shadow-sm h-100 text-decoration-none card-hover border-warning">
+              <div className="card-body text-center p-4">
+                <div className="icon-box bg-warning bg-opacity-10 text-warning mx-auto mb-3 rounded-circle d-flex align-items-center justify-content-center" style={{width: '60px', height: '60px', fontSize: '24px'}}>
+                  <i className="fas fa-clipboard-check"></i>
+                </div>
+                <h6 className="fw-bold text-dark">
+                  Leave & Late Approvals
+                  {(data?.pendingApprovalsCount || 0) > 0 && (
+                    <span className="badge bg-danger ms-2">{data.pendingApprovalsCount}</span>
+                  )}
+                </h6>
+                <p className="text-muted small mb-0">Approve team leave & late requests</p>
+              </div>
+            </Link>
+          </div>
+        )}
       </div>
     </div>
   );

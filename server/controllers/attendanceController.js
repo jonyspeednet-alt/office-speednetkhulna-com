@@ -50,6 +50,11 @@ const getDailySummary = async (req, res) => {
         s.notes,
         s.adjusted_by,
         u_adj.full_name AS adjusted_by_name,
+        s.late_approval_status,
+        s.late_approval_remark,
+        s.late_reason,
+        s.late_approved_at,
+        u_late.full_name AS late_approved_by_name,
         lt.name AS leave_type,
         lr.half_day_period AS leave_half_day_period
       FROM users u
@@ -61,6 +66,8 @@ const getDailySummary = async (req, res) => {
         ON lr.leave_type_id = lt.id
       LEFT JOIN users u_adj
         ON s.adjusted_by = u_adj.id
+      LEFT JOIN users u_late
+        ON s.late_approved_by = u_late.id
       WHERE u.status ILIKE 'active'
     `;
     const params = [targetDate];
@@ -653,10 +660,14 @@ const getMonthlyMatrix = async (req, res) => {
         s.status,
         s.is_manually_adjusted,
         s.notes,
+        s.late_approval_status,
+        s.late_approval_remark,
+        u_late.full_name AS late_approved_by_name,
         lt.name AS leave_type
        FROM attendance_daily_summary s
        LEFT JOIN leave_requests lr ON s.leave_request_id = lr.id
        LEFT JOIN leave_types lt ON lr.leave_type_id = lt.id
+       LEFT JOIN users u_late ON s.late_approved_by = u_late.id
        WHERE s.user_id = ANY($1::int[])
          AND s.attendance_date >= $2::date
          AND s.attendance_date < ($2::date + INTERVAL '1 month')
@@ -728,9 +739,284 @@ const getMonthlyMatrix = async (req, res) => {
   }
 };
 
+const hasGlobalAttendanceOrLeaveManage = (user = {}) => {
+  const { role, role_id, p_manage_leaves, permissions } = user;
+  const roleLower = (role || '').toLowerCase();
+  const isPrivileged = (!role_id && (roleLower === 'admin' || roleLower === 'super admin' || roleLower === 'superadmin')) || (permissions && permissions.all_access);
+  const flag = (v) => v === true || v === 1 || v === '1';
+  return isPrivileged || flag(p_manage_leaves) || flag(permissions?.p_manage_leaves) || flag(permissions?.['leave.manage']) || flag(permissions?.['attendance.manage']);
+};
+
+const getLateApprovals = async (req, res) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId) return res.status(403).json({ message: 'Unauthorized' });
+
+    const isGlobal = hasGlobalAttendanceOrLeaveManage(req.user);
+    if (!isGlobal) {
+      const appRes = await pool.query(
+        "SELECT 1 FROM users WHERE leave_approver_id = $1 AND LOWER(COALESCE(status, 'active')) = 'active' LIMIT 1",
+        [userId]
+      );
+      if (appRes.rows.length === 0) {
+        return res.status(403).json({ message: 'Unauthorized' });
+      }
+    }
+
+    const statusFilter = String(req.query.status || 'Pending').trim();
+    const params = [];
+    const conditions = ['s.late_approval_status IS NOT NULL'];
+
+    if (!isGlobal) {
+      params.push(userId);
+      conditions.push(`u.leave_approver_id = $${params.length}`);
+    }
+
+    if (statusFilter && statusFilter !== 'All') {
+      params.push(statusFilter);
+      conditions.push(`s.late_approval_status = $${params.length}`);
+    }
+
+    const query = `
+      SELECT
+        s.id,
+        s.user_id,
+        TO_CHAR(s.attendance_date, 'YYYY-MM-DD') AS attendance_date,
+        s.first_in,
+        s.last_out,
+        s.work_minutes,
+        s.late_minutes,
+        s.status,
+        s.late_approval_status,
+        s.late_approval_remark,
+        s.late_reason,
+        s.late_approved_at,
+        u.employee_id,
+        u.full_name,
+        u.department,
+        u.designation,
+        u.office_start_time,
+        u.office_end_time,
+        u.profile_pic,
+        la.full_name AS late_approved_by_name
+      FROM attendance_daily_summary s
+      JOIN users u ON s.user_id = u.id
+      LEFT JOIN users la ON s.late_approved_by = la.id
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY s.attendance_date DESC, s.first_in DESC
+      LIMIT 200
+    `;
+
+    const result = await pool.query(query, params);
+    return res.json({ success: true, items: result.rows });
+  } catch (err) {
+    console.error('[ATTENDANCE] Error getLateApprovals:', err.message);
+    return res.status(500).json({ message: 'Failed to load late approvals' });
+  }
+};
+
+const approveLateArrival = async (req, res) => {
+  try {
+    const actorId = req.user?.id;
+    if (!actorId) return res.status(403).json({ message: 'Unauthorized' });
+
+    const summaryId = parseInt(req.params.id, 10);
+    if (Number.isNaN(summaryId)) {
+      return res.status(400).json({ message: 'Invalid attendance record ID' });
+    }
+
+    const remark = String(req.body?.remark || '').trim();
+    if (!remark) {
+      return res.status(400).json({ message: 'কারণ / রিমার্ক লেখা বাধ্যতামূলক।' });
+    }
+
+    const recRes = await pool.query(
+      `SELECT s.id, s.user_id, s.late_approval_status, u.leave_approver_id
+       FROM attendance_daily_summary s
+       JOIN users u ON s.user_id = u.id
+       WHERE s.id = $1`,
+      [summaryId]
+    );
+    if (recRes.rows.length === 0) {
+      return res.status(404).json({ message: 'Attendance record not found' });
+    }
+
+    const record = recRes.rows[0];
+    if (Number(record.user_id) === Number(actorId)) {
+      return res.status(403).json({ message: 'নিজের দেরিতে উপস্থিতি নিজে অনুমোদন করা যাবে না।' });
+    }
+
+    const isGlobal = hasGlobalAttendanceOrLeaveManage(req.user);
+    if (!isGlobal && Number(record.leave_approver_id) !== Number(actorId)) {
+      return res.status(403).json({ message: 'Unauthorized' });
+    }
+
+    await pool.query(
+      `UPDATE attendance_daily_summary
+       SET status = 'Present',
+           late_approval_status = 'Approved',
+           late_approved_by = $2,
+           late_approved_at = NOW(),
+           late_approval_remark = $3,
+           updated_at = NOW()
+       WHERE id = $1`,
+      [summaryId, actorId, remark]
+    );
+
+    return res.json({ success: true, message: 'দেরিতে উপস্থিতি অনুমোদিত (Present) হয়েছে।' });
+  } catch (err) {
+    console.error('[ATTENDANCE] Error approveLateArrival:', err.message);
+    return res.status(500).json({ message: 'Failed to approve late arrival' });
+  }
+};
+
+const getMyAttendance = async (req, res) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId) return res.status(401).json({ message: 'Unauthorized' });
+
+    const dhakaNow = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
+    const targetMonth = /^\d{4}-\d{2}$/.test(String(req.query.month || ''))
+      ? String(req.query.month)
+      : dhakaNow.slice(0, 7);
+    const startDate = `${targetMonth}-01`;
+
+    const userRes = await pool.query(
+      `SELECT id, employee_id, full_name, department, designation, office_start_time, office_end_time,
+              grace_period_minutes, weekly_off, is_night_shift
+       FROM users WHERE id = $1`,
+      [userId]
+    );
+    if (userRes.rows.length === 0) return res.status(404).json({ message: 'User not found' });
+    const emp = userRes.rows[0];
+
+    const summaryRes = await pool.query(
+      `SELECT
+         s.id,
+         TO_CHAR(s.attendance_date, 'YYYY-MM-DD') AS date_str,
+         s.first_in,
+         s.last_out,
+         s.total_punches,
+         s.work_minutes,
+         s.late_minutes,
+         s.early_exit_minutes,
+         s.status,
+         s.notes,
+         s.late_approval_status,
+         s.late_approval_remark,
+         s.late_reason,
+         s.late_approved_at,
+         la.full_name AS late_approved_by_name,
+         lt.name AS leave_type,
+         lr.half_day_period AS leave_half_day_period
+       FROM attendance_daily_summary s
+       LEFT JOIN leave_requests lr ON s.leave_request_id = lr.id
+       LEFT JOIN leave_types lt ON lr.leave_type_id = lt.id
+       LEFT JOIN users la ON s.late_approved_by = la.id
+       WHERE s.user_id = $1
+         AND s.attendance_date >= $2::date
+         AND s.attendance_date < ($2::date + INTERVAL '1 month')
+       ORDER BY s.attendance_date DESC`,
+      [userId, startDate]
+    );
+
+    const leavesRes = await pool.query(
+      `SELECT
+         TO_CHAR(lr.start_date, 'YYYY-MM-DD') AS start_date,
+         TO_CHAR(lr.end_date, 'YYYY-MM-DD') AS end_date,
+         lr.half_day_period,
+         lt.name AS leave_type
+       FROM leave_requests lr
+       JOIN leave_types lt ON lr.leave_type_id = lt.id
+       WHERE lr.user_id = $1
+         AND lr.status = 'Approved'
+         AND lr.end_date >= $2::date
+         AND lr.start_date < ($2::date + INTERVAL '1 month')`,
+      [userId, startDate]
+    );
+
+    const byDate = {};
+    for (const row of summaryRes.rows) {
+      byDate[row.date_str] = row;
+    }
+
+    for (const lv of leavesRes.rows) {
+      const cur = new Date(`${lv.start_date}T00:00:00+06:00`);
+      const end = new Date(`${lv.end_date}T00:00:00+06:00`);
+      while (cur <= end) {
+        const dStr = cur.toLocaleDateString('en-CA');
+        if (dStr.startsWith(targetMonth) && (!byDate[dStr] || byDate[dStr].status === 'Absent')) {
+          byDate[dStr] = {
+            date_str: dStr,
+            status: 'Leave',
+            leave_type: lv.leave_type,
+            leave_half_day_period: lv.half_day_period,
+            notes: 'Approved Leave'
+          };
+        }
+        cur.setDate(cur.getDate() + 1);
+      }
+    }
+
+    // Fill all dates of the month up to today (Dhaka) so Weekend & Absent days are visible
+    const [yearNum, monthNum] = targetMonth.split('-').map(Number);
+    const daysInMonth = new Date(yearNum, monthNum, 0).getDate();
+    const userWeeklyOff = String(emp.weekly_off || 'Friday').trim().toLowerCase();
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dStr = `${targetMonth}-${String(d).padStart(2, '0')}`;
+      if (dStr > dhakaNow) break;
+      if (!byDate[dStr]) {
+        const dt = new Date(`${dStr}T12:00:00+06:00`);
+        const dayName = new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: 'Asia/Dhaka' }).format(dt).toLowerCase();
+        const isOffDay = dayName === 'friday' || dayName === userWeeklyOff;
+        byDate[dStr] = {
+          date_str: dStr,
+          status: isOffDay ? 'Weekend' : 'Absent',
+        };
+      }
+    }
+
+    const records = Object.values(byDate).sort((a, b) => b.date_str.localeCompare(a.date_str));
+    return res.json({ success: true, month: targetMonth, employee: emp, records });
+  } catch (err) {
+    console.error('[ATTENDANCE] Error getMyAttendance:', err.message);
+    return res.status(500).json({ message: 'Failed to load attendance' });
+  }
+};
+
+const submitLateReason = async (req, res) => {
+  try {
+    const userId = req.user?.id;
+    if (!userId) return res.status(401).json({ message: 'Unauthorized' });
+
+    const summaryId = parseInt(req.params.id, 10);
+    if (Number.isNaN(summaryId)) return res.status(400).json({ message: 'Invalid ID' });
+
+    const reason = String(req.body?.reason || '').trim();
+    if (!reason) return res.status(400).json({ message: 'দেরির কারণ লেখা বাধ্যতামূলক।' });
+
+    const resUpdate = await pool.query(
+      `UPDATE attendance_daily_summary
+       SET late_reason = $3, updated_at = NOW()
+       WHERE id = $1 AND user_id = $2 AND late_approval_status = 'Pending'
+       RETURNING id`,
+      [summaryId, userId, reason]
+    );
+    if (resUpdate.rowCount === 0) {
+      return res.status(404).json({ message: 'Pending late record not found' });
+    }
+    return res.json({ success: true, message: 'দেরির কারণ অ্যাপ্রুভারের জন্য সংরক্ষিত হয়েছে।' });
+  } catch (err) {
+    console.error('[ATTENDANCE] Error submitLateReason:', err.message);
+    return res.status(500).json({ message: 'Failed to submit late reason' });
+  }
+};
+
 module.exports = {
   getDailySummary,
   getMonthlyMatrix,
+  getMyAttendance,
+  submitLateReason,
   getRawLogs,
   remoteDoorUnlock,
   getDevices,
@@ -738,5 +1024,7 @@ module.exports = {
   updateDeviceConfig,
   deleteDevice,
   sendDeviceCommand,
-  adjustAttendance
+  adjustAttendance,
+  getLateApprovals,
+  approveLateArrival
 };

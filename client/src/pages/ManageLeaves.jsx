@@ -1,10 +1,11 @@
-﻿import React, { useMemo, useState, useEffect, useRef } from 'react';
+import React, { useMemo, useState, useEffect, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import moment from 'moment';
 import Swal from 'sweetalert2';
 import ImageWithFallback from '../components/ImageWithFallback';
 import QRCode from 'react-qr-code';
 import { getLeaveRequests, updateLeaveStatus, updateLeaveEndDate } from '../services/leaveService';
+import { getLateApprovals, approveLateArrival } from '../services/attendanceService';
 import { getWhatsAppSessions, reconnectWhatsAppSession, disconnectWhatsAppSession } from '../services/supportService';
 import { formatDateTime } from '../utils/formatters';
 import { t } from '../i18n';
@@ -27,6 +28,8 @@ const statusLabel = (status) => {
 
 const ManageLeaves = () => {
   const queryClient = useQueryClient();
+  const [activeSection, setActiveSection] = useState('leaves'); // 'leaves' | 'lateApprovals'
+  const [lateStatusFilter, setLateStatusFilter] = useState('Pending');
   const [activeStatus, setActiveStatus] = useState('All');
   const [expandedGroups, setExpandedGroups] = useState({});
   const [filters, setFilters] = useState({ search: '', month: DEFAULT_MONTH, year: DEFAULT_YEAR });
@@ -53,6 +56,47 @@ const ManageLeaves = () => {
   useEffect(() => {
     setPage(1);
   }, [debouncedSearch, filters.month, filters.year, activeStatus]);
+
+  const { data: lateData, isLoading: lateLoading } = useQuery({
+    queryKey: ['lateApprovals', lateStatusFilter],
+    queryFn: () => getLateApprovals({ status: lateStatusFilter }),
+    retry: false,
+  });
+
+  const lateItems = lateData?.items || [];
+  const pendingLateCount = lateStatusFilter === 'Pending' ? lateItems.length : lateItems.filter((i) => i.late_approval_status === 'Pending').length;
+
+  const handleApproveLate = async (item) => {
+    const res = await Swal.fire({
+      title: 'দেরিতে উপস্থিতি অনুমোদন',
+      html: `<div class="text-start small mb-2">
+        <div><strong>এমপ্লয়ি:</strong> ${item.full_name} (${item.employee_id})</div>
+        <div><strong>তারিখ:</strong> ${item.attendance_date}</div>
+        <div><strong>ইন-টাইম:</strong> ${item.first_in ? new Date(item.first_in).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }) : '--'} <span class="text-danger fw-bold">(+${item.late_minutes}মি. লেট)</span></div>
+      </div>`,
+      input: 'textarea',
+      inputLabel: 'কারণ / রিমার্ক (বাধ্যতামূলক)',
+      inputPlaceholder: 'যেমন: ট্রাফিক জ্যাম / ফিল্ড ভিজিট / ব্যক্তিগত জরুরি কাজ...',
+      inputValidator: (val) => {
+        if (!String(val || '').trim()) {
+          return 'কারণ বা রিমার্ক লেখা বাধ্যতামূলক!';
+        }
+        return null;
+      },
+      showCancelButton: true,
+      confirmButtonText: 'Accept (Present করুন)',
+      cancelButtonText: 'বাতিল',
+      confirmButtonColor: '#198754',
+    });
+    if (!res.isConfirmed) return;
+    try {
+      await approveLateArrival(item.id, res.value.trim());
+      queryClient.invalidateQueries({ queryKey: ['lateApprovals'] });
+      Swal.fire({ icon: 'success', title: 'অনুমোদিত!', text: `${item.full_name} এর উপস্থিতি Present হিসেবে আপডেট হয়েছে।`, timer: 1600, showConfirmButton: false });
+    } catch (err) {
+      Swal.fire('ত্রুটি', err?.response?.data?.message || 'অনুমোদন করতে সমস্যা হয়েছে।', 'error');
+    }
+  };
 
   const { data, isLoading: loading, error: fetchError } = useQuery({
     queryKey: ['leaveRequests', debouncedSearch, filters.month, filters.year, activeStatus, page],
@@ -390,6 +434,118 @@ const ManageLeaves = () => {
         </div>
       )}
 
+      <div className="d-flex flex-wrap gap-2 mb-3">
+        <button
+          type="button"
+          className={`btn btn-sm ${activeSection === 'leaves' ? 'btn-primary' : 'btn-outline-primary'}`}
+          onClick={() => setActiveSection('leaves')}
+        >
+          <i className="fas fa-calendar-check me-1"></i> ছুটির আবেদন (Leave Requests)
+        </button>
+        <button
+          type="button"
+          className={`btn btn-sm ${activeSection === 'lateApprovals' ? 'btn-warning text-dark fw-semibold' : 'btn-outline-warning text-dark'}`}
+          onClick={() => setActiveSection('lateApprovals')}
+        >
+          <i className="fas fa-user-clock me-1"></i> দেরিতে উপস্থিতি অনুমোদন (Late Approvals)
+          {pendingLateCount > 0 && <span className="badge bg-danger ms-2">{pendingLateCount}</span>}
+        </button>
+      </div>
+
+      {activeSection === 'lateApprovals' ? (
+        <section className="mlv-table-card">
+          <header className="d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div>
+              <h2>দেরিতে উপস্থিতি অনুমোদন (Late Approvals)</h2>
+              <p>দেরিতে পাঞ্চ করা এমপ্লয়িদের কারণ লিখে অনুমোদন করলে উপস্থিতি Present হবে</p>
+            </div>
+            <div className="btn-group btn-group-sm">
+              {['Pending', 'Approved', 'All'].map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  className={`btn ${lateStatusFilter === st ? 'btn-primary' : 'btn-outline-secondary'}`}
+                  onClick={() => setLateStatusFilter(st)}
+                >
+                  {st === 'Pending' ? 'অপেক্ষমান (Pending)' : st === 'Approved' ? 'অনুমোদিত (Approved)' : 'সকল'}
+                </button>
+              ))}
+            </div>
+          </header>
+          <div className="table-responsive">
+            <table className="table align-middle mb-0 mlv-table">
+              <thead>
+                <tr>
+                  <th>এমপ্লয়ি</th>
+                  <th>তারিখ</th>
+                  <th>শিফট ও ইন-টাইম</th>
+                  <th>আউট-টাইম</th>
+                  <th>স্ট্যাটাস / রিমার্ক</th>
+                  <th className="text-end">অ্যাকশন</th>
+                </tr>
+              </thead>
+              <tbody>
+                {lateLoading && (
+                  <tr><td colSpan="6" className="text-center py-4">লোড হচ্ছে...</td></tr>
+                )}
+                {!lateLoading && lateItems.length === 0 && (
+                  <tr><td colSpan="6" className="text-center py-5 text-muted">কোনো পেন্ডিং বা দেরির রেকর্ড পাওয়া যায়নি।</td></tr>
+                )}
+                {!lateLoading && lateItems.map((item) => (
+                  <tr key={item.id}>
+                    <td>
+                      <div className="fw-semibold">{item.full_name}</div>
+                      <small className="text-muted">{item.employee_id} • {item.department}</small>
+                    </td>
+                    <td><strong>{item.attendance_date}</strong></td>
+                    <td>
+                      <div className="fw-semibold text-success">
+                        {item.first_in ? new Date(item.first_in).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }) : '--'}
+                      </div>
+                      <span className="badge bg-warning-subtle text-danger border border-warning">+{item.late_minutes}মি. লেট</span>
+                    </td>
+                    <td>
+                      {item.last_out ? new Date(item.last_out).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }) : <span className="text-muted">--</span>}
+                    </td>
+                    <td>
+                      {item.late_approval_status === 'Approved' ? (
+                        <div>
+                          <span className="badge bg-success">Present (অনুমোদিত)</span>
+                          <div className="small text-muted mt-1">{item.late_approval_remark}</div>
+                          {item.late_approved_by_name && <small className="text-muted">by {item.late_approved_by_name}</small>}
+                        </div>
+                      ) : (
+                        <div>
+                          <span className="badge bg-danger">Absent (অনুমোদন বাকি)</span>
+                          {item.late_reason && (
+                            <div className="small text-muted mt-1">
+                              <strong>এমপ্লয়ির কারণ:</strong> {item.late_reason}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </td>
+                    <td className="text-end">
+                      {item.late_approval_status === 'Pending' ? (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-success"
+                          onClick={() => handleApproveLate(item)}
+                        >
+                          <i className="fas fa-check me-1"></i> Accept (Present)
+                        </button>
+                      ) : (
+                        <span className="text-success small fw-semibold"><i className="fas fa-check-circle me-1"></i> Done</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : (
+      <>
       <section className="mlv-toolbar">
         <form onSubmit={(e) => e.preventDefault()} className="mlv-filter-form">
           <div className="mlv-input with-icon">
@@ -753,6 +909,8 @@ const ManageLeaves = () => {
             </div>
           </div>
         </>
+      )}
+      </>
       )}
     </>
   );
