@@ -833,6 +833,11 @@ const AttendanceDashboard = () => {
                       <td>
                         <div className="d-flex flex-column gap-1">
                           {getStatusBadge(row.status)}
+                          {row.status === 'Half-Day' && row.leave_half_day_period && (
+                            <div className="text-muted mt-1" style={{ fontSize: '0.7rem', fontWeight: 600 }}>
+                              {row.leave_half_day_period === 'Morning' ? '1st Half Leave' : '2nd Half Leave'}
+                            </div>
+                          )}
                           {row.is_manually_adjusted && (
                             <span
                               className="badge bg-warning-subtle text-dark border border-warning-subtle"

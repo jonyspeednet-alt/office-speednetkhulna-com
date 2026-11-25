@@ -139,7 +139,7 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
 
     // 3. Check if user is on approved leave for this date
     const leaveRes = await pool.query(
-      `SELECT id FROM leave_requests 
+      `SELECT id, half_day_period FROM leave_requests 
        WHERE user_id = $1 
          AND status = 'Approved' 
          AND $2::date BETWEEN start_date AND end_date
@@ -147,6 +147,7 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
       [userId, punchDateStr]
     );
     const leaveRequestId = leaveRes.rows[0]?.id || null;
+    const leaveHalfDayPeriod = leaveRes.rows[0]?.half_day_period || null;
 
     let lateMinutes = 0;
     let earlyExitMinutes = 0;
@@ -173,7 +174,7 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
       }
 
       if (leaveRequestId) {
-        status = 'Leave';
+        status = leaveHalfDayPeriod ? 'Half-Day' : 'Leave';
       }
     }
 

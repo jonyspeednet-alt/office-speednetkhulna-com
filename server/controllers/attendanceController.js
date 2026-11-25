@@ -50,7 +50,8 @@ const getDailySummary = async (req, res) => {
         s.notes,
         s.adjusted_by,
         u_adj.full_name AS adjusted_by_name,
-        lt.name AS leave_type
+        lt.name AS leave_type,
+        lr.half_day_period AS leave_half_day_period
       FROM users u
       LEFT JOIN attendance_daily_summary s 
         ON u.id = s.user_id AND s.attendance_date = $1::date
