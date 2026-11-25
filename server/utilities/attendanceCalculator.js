@@ -169,11 +169,7 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
 
       if (diffMinutes > effectiveGraceMinutes) {
         lateMinutes = diffMinutes;
-        if (lateMinutes >= settings.halfDayThresholdMinutes) {
-          status = 'Half-Day';
-        } else {
-          status = 'Late';
-        }
+        status = 'Late';
       }
 
       if (leaveRequestId) {

@@ -504,11 +504,7 @@ const adjustAttendance = async (req, res) => {
         
         if (diffMin > graceMin) {
           lateMinutes = diffMin;
-          if (lateMinutes >= settings.halfDayThresholdMinutes) {
-            resolvedStatus = 'Half-Day';
-          } else {
-            resolvedStatus = 'Late';
-          }
+          resolvedStatus = 'Late';
         } else {
           resolvedStatus = 'Present';
         }
