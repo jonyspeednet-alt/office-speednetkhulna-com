@@ -29,6 +29,8 @@ const OUTCOME_OPTIONS = [
   { value: 'busy', label: 'Busy' },
   { value: 'callback_requested', label: 'Callback requested' },
   { value: 'wrong_number', label: 'Wrong number' },
+  { value: 'number_off', label: 'Number off' },
+  { value: 'others', label: 'Others' },
 ];
 
 const REPORT_OUTCOME_OPTIONS = [
@@ -39,6 +41,8 @@ const REPORT_OUTCOME_OPTIONS = [
   { value: 'busy', label: 'Busy' },
   { value: 'callback_requested', label: 'Callback requested' },
   { value: 'wrong_number', label: 'Wrong number' },
+  { value: 'number_off', label: 'Number off' },
+  { value: 'others', label: 'Others' },
   { value: 'cancelled', label: 'Cancelled' },
   { value: 'incomplete', label: 'Incomplete call' },
   { value: 'abandoned', label: 'Abandoned' },
@@ -50,6 +54,8 @@ const ANALYTICS_OUTCOMES = [
   { key: 'busy', label: 'Busy' },
   { key: 'callback_requested', label: 'Callback' },
   { key: 'wrong_number', label: 'Wrong number' },
+  { key: 'number_off', label: 'Number off' },
+  { key: 'others', label: 'Others' },
   { key: 'incomplete', label: 'Incomplete' },
 ];
 
@@ -312,6 +318,8 @@ const getOutcomeLabel = (value) => {
     busy: 'Busy',
     callback_requested: 'Callback requested',
     wrong_number: 'Wrong number',
+    number_off: 'Number off',
+    others: 'Others',
     cancelled: 'Cancelled',
     incomplete: 'Incomplete call',
     abandoned: 'Abandoned',
