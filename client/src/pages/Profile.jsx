@@ -405,7 +405,7 @@ const Profile = () => {
 
                 {/* Profile Actions */}
                 <div className="profile-actions-wrapper d-flex flex-wrap justify-content-center justify-content-md-start gap-2">
-                  {isOwnProfile && (
+                  {canEditOwnProfile && (
                     <button
                       onClick={() => navigate("/my-attendance")}
                       className="btn btn-modern-outline flex-grow-1 flex-md-grow-0"
@@ -414,7 +414,7 @@ const Profile = () => {
                       My Attendance
                     </button>
                   )}
-                  {isOwnProfile && (user.is_leave_approver || hasPermission("leave.manage") || hasPermission("p_manage_leaves")) && (
+                  {canEditOwnProfile && (user.is_leave_approver || hasPermission("leave.manage") || hasPermission("p_manage_leaves")) && (
                     <button
                       onClick={() => navigate("/manage-leaves")}
                       className="btn btn-warning text-dark fw-semibold flex-grow-1 flex-md-grow-0"
