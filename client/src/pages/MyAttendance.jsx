@@ -33,6 +33,7 @@ const getDhakaMonth = () => {
 const MyAttendance = () => {
   const queryClient = useQueryClient();
   const [selectedMonth, setSelectedMonth] = useState(getDhakaMonth);
+  const [statusFilter, setStatusFilter] = useState('All');
 
   const { data, isLoading, error } = useQuery({
     queryKey: ['myAttendance', selectedMonth],
@@ -122,6 +123,13 @@ const MyAttendance = () => {
       diffLabel,
     };
   }, [records, emp]);
+
+  const filteredRecords = useMemo(() => {
+    if (statusFilter === 'All') return records;
+    if (statusFilter === 'PendingLate') return records.filter((r) => r.late_approval_status === 'Pending');
+    if (statusFilter === 'Present') return records.filter((r) => r.status === 'Present' || r.status === 'Late');
+    return records.filter((r) => r.status === statusFilter);
+  }, [records, statusFilter]);
 
   const shiftMonth = (delta) => {
     const [y, m] = selectedMonth.split('-').map(Number);
@@ -215,8 +223,46 @@ const MyAttendance = () => {
         </div>
       </div>
 
+      {/* Pending Late Approval Alert Banner */}
+      {!isLoading && stats.pendingLate > 0 && (
+        <div className="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2 shadow-sm mb-4">
+          <div>
+            <i className="fas fa-exclamation-triangle me-2"></i>
+            আপনার <strong>{stats.pendingLate}</strong> দিনের দেরিতে উপস্থিতি অ্যাপ্রুভারের অনুমোদনের অপেক্ষায় আছে (বর্তমানে Absent হিসেবে আছে)।
+          </div>
+          <button
+            type="button"
+            className="btn btn-sm btn-warning text-dark fw-semibold"
+            onClick={() => setStatusFilter('PendingLate')}
+          >
+            অনুমোদন বাকি দিনগুলো দেখুন
+          </button>
+        </div>
+      )}
+
       {/* Table */}
       <div className="card border-0 shadow-sm">
+        <div className="card-header bg-white border-bottom py-2 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+          <span className="fw-semibold text-secondary small">দৈনিক হাজিরার তালিকা ({filteredRecords.length} দিন)</span>
+          <div className="btn-group btn-group-sm">
+            {[
+              { key: 'All', label: 'সকল' },
+              { key: 'Present', label: 'Present' },
+              { key: 'Absent', label: 'Absent' },
+              { key: 'PendingLate', label: 'অনুমোদন বাকি' },
+              { key: 'Leave', label: 'Leave' },
+            ].map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                className={`btn ${statusFilter === tab.key ? 'btn-primary' : 'btn-outline-secondary'}`}
+                onClick={() => setStatusFilter(tab.key)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="card-body p-0">
           {error && (
             <div className="alert alert-danger m-3">হাজিরার তথ্য লোড করতে সমস্যা হয়েছে।</div>
@@ -237,10 +283,10 @@ const MyAttendance = () => {
                 {isLoading && (
                   <tr><td colSpan="6" className="text-center py-5">লোড হচ্ছে...</td></tr>
                 )}
-                {!isLoading && records.length === 0 && (
-                  <tr><td colSpan="6" className="text-center py-5 text-muted">এই মাসে কোনো হাজিরার রেকর্ড নেই।</td></tr>
+                {!isLoading && filteredRecords.length === 0 && (
+                  <tr><td colSpan="6" className="text-center py-5 text-muted">এই ফিল্টারে কোনো হাজিরার রেকর্ড নেই।</td></tr>
                 )}
-                {!isLoading && records.map((r) => (
+                {!isLoading && filteredRecords.map((r) => (
                   <tr key={r.date_str}>
                     <td className="ps-3 fw-semibold">{r.date_str}</td>
                     <td className="text-muted small">{moment(r.date_str).format('dddd')}</td>

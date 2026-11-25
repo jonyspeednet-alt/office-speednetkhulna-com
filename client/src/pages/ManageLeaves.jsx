@@ -30,6 +30,7 @@ const ManageLeaves = () => {
   const queryClient = useQueryClient();
   const [activeSection, setActiveSection] = useState('leaves'); // 'leaves' | 'lateApprovals'
   const [lateStatusFilter, setLateStatusFilter] = useState('Pending');
+  const [lateSearch, setLateSearch] = useState('');
   const [activeStatus, setActiveStatus] = useState('All');
   const [expandedGroups, setExpandedGroups] = useState({});
   const [filters, setFilters] = useState({ search: '', month: DEFAULT_MONTH, year: DEFAULT_YEAR });
@@ -64,6 +65,11 @@ const ManageLeaves = () => {
   });
 
   const lateItems = lateData?.items || [];
+  const filteredLateItems = lateSearch.trim()
+    ? lateItems.filter((i) =>
+        `${i.full_name || ''} ${i.employee_id || ''} ${i.department || ''}`.toLowerCase().includes(lateSearch.trim().toLowerCase())
+      )
+    : lateItems;
   const pendingLateCount = lateStatusFilter === 'Pending' ? lateItems.length : lateItems.filter((i) => i.late_approval_status === 'Pending').length;
 
   const handleApproveLate = async (item) => {
@@ -459,17 +465,27 @@ const ManageLeaves = () => {
               <h2>দেরিতে উপস্থিতি অনুমোদন (Late Approvals)</h2>
               <p>দেরিতে পাঞ্চ করা এমপ্লয়িদের কারণ লিখে অনুমোদন করলে উপস্থিতি Present হবে</p>
             </div>
-            <div className="btn-group btn-group-sm">
-              {['Pending', 'Approved', 'All'].map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  className={`btn ${lateStatusFilter === st ? 'btn-primary' : 'btn-outline-secondary'}`}
-                  onClick={() => setLateStatusFilter(st)}
-                >
-                  {st === 'Pending' ? 'অপেক্ষমান (Pending)' : st === 'Approved' ? 'অনুমোদিত (Approved)' : 'সকল'}
-                </button>
-              ))}
+            <div className="d-flex flex-wrap align-items-center gap-2">
+              <input
+                type="text"
+                className="form-control form-control-sm"
+                placeholder="নাম বা আইডি খুঁজুন..."
+                value={lateSearch}
+                onChange={(e) => setLateSearch(e.target.value)}
+                style={{ width: '190px' }}
+              />
+              <div className="btn-group btn-group-sm">
+                {['Pending', 'Approved', 'All'].map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    className={`btn ${lateStatusFilter === st ? 'btn-primary' : 'btn-outline-secondary'}`}
+                    onClick={() => setLateStatusFilter(st)}
+                  >
+                    {st === 'Pending' ? 'অপেক্ষমান (Pending)' : st === 'Approved' ? 'অনুমোদিত (Approved)' : 'সকল'}
+                  </button>
+                ))}
+              </div>
             </div>
           </header>
           <div className="table-responsive">
@@ -488,10 +504,10 @@ const ManageLeaves = () => {
                 {lateLoading && (
                   <tr><td colSpan="6" className="text-center py-4">লোড হচ্ছে...</td></tr>
                 )}
-                {!lateLoading && lateItems.length === 0 && (
+                {!lateLoading && filteredLateItems.length === 0 && (
                   <tr><td colSpan="6" className="text-center py-5 text-muted">কোনো পেন্ডিং বা দেরির রেকর্ড পাওয়া যায়নি।</td></tr>
                 )}
-                {!lateLoading && lateItems.map((item) => (
+                {!lateLoading && filteredLateItems.map((item) => (
                   <tr key={item.id}>
                     <td>
                       <div className="fw-semibold">{item.full_name}</div>
