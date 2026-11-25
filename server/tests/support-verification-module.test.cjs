@@ -191,7 +191,7 @@ test('follow-up queue contains only previously attempted active tickets', () => 
     { page: 1, limit: 20, category: '', query: '', from: '', to: '', state: '', queueType: 'follow_up' }
   );
   assert.match(built.query, /target_rows AS \(\s+SELECT \* FROM filtered WHERE verification_state IN \('pending', 'in_progress'\) AND attempt_count > 0/);
-  assert.match(built.query, /COUNT\(\*\) FILTER \(\s+WHERE a\.outcome IN \('completed', 'no_answer', 'busy', 'callback_requested', 'wrong_number', 'incomplete'\)\s+\)::int AS attempt_count/);
+  assert.match(built.query, /COUNT\(\*\) FILTER \(\s+WHERE a\.outcome IN \('completed', 'no_answer', 'busy', 'callback_requested', 'wrong_number', 'number_off', 'others', 'incomplete'\)\s+\)::int AS attempt_count/);
   assert.deepEqual(Array.from(built.params), [20, 0]);
 });
 
@@ -309,8 +309,8 @@ test('report query filters to actual verification activity and groups category p
   assert.match(built.query, /jsonb_agg\(jsonb_build_object\(\s+'id', a\.id,\s+'outcome', a\.outcome/);
   assert.match(built.query, /'caller_name', u\.full_name/);
   assert.match(built.query, /ORDER BY a\.started_at DESC, a\.id DESC/);
-  assert.match(built.query, /WHERE a\.ticket_id = t\.id\s+AND a\.outcome IN \('completed', 'no_answer', 'busy', 'callback_requested', 'wrong_number', 'incomplete'\)/);
-  assert.match(built.query, /WHERE a\.ticket_id = page_targets\.id\s+AND a\.outcome IN \('completed', 'no_answer', 'busy', 'callback_requested', 'wrong_number', 'incomplete'\)/);
+  assert.match(built.query, /WHERE a\.ticket_id = t\.id\s+AND a\.outcome IN \('completed', 'no_answer', 'busy', 'callback_requested', 'wrong_number', 'number_off', 'others', 'incomplete'\)/);
+  assert.match(built.query, /WHERE a\.ticket_id = page_targets\.id\s+AND a\.outcome IN \('completed', 'no_answer', 'busy', 'callback_requested', 'wrong_number', 'number_off', 'others', 'incomplete'\)/);
   assert.doesNotMatch(built.query, /OR EXISTS \(\s*SELECT 1 FROM support_verification_call_attempts/);
 });
 
