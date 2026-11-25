@@ -208,6 +208,19 @@ const MonthlyAttendanceSheet = () => {
     let leave = 0;
     let weekend = 0;
     let totalWorkMinutes = 0;
+    let totalExpectedMinutes = 0;
+
+    // Daily expected shift minutes from employee schedule (handles night shift)
+    const parseMins = (t, fallback) => {
+      if (!t) return fallback;
+      const [h, m] = String(t).split(':').map(Number);
+      return Number.isFinite(h) ? h * 60 + (Number.isFinite(m) ? m : 0) : fallback;
+    };
+    const startMins = parseMins(emp?.office_start_time, 9 * 60 + 30);
+    const endMins = parseMins(emp?.office_end_time, 19 * 60 + 30);
+    const dailyShiftMinutes = endMins > startMins
+      ? (endMins - startMins)
+      : ((24 * 60 - startMins) + endMins) || 600;
 
     daysList.forEach(({ dateStr, isFriday, dayNameEnglish }) => {
       const isFuture = dateStr > todayStr;
@@ -230,14 +243,34 @@ const MonthlyAttendanceSheet = () => {
       else if (status === 'Weekend' || status === 'Weekend Duty') weekend++;
       else if (!isFuture) absent++;
 
-      if (record?.work_minutes) {
-        totalWorkMinutes += Number(record.work_minutes);
+      const worked = Number(record?.work_minutes || 0);
+      if (worked > 0) {
+        totalWorkMinutes += worked;
+        if (status === 'Weekend Duty' || status === 'Overtime' || status === 'Holiday' || status === 'Weekend') {
+          // Off-day / holiday work is 100% extra duty
+        } else if (status === 'Half-Day') {
+          totalExpectedMinutes += Math.round(dailyShiftMinutes / 2);
+        } else {
+          totalExpectedMinutes += dailyShiftMinutes;
+        }
       }
     });
 
     const workHours = (totalWorkMinutes / 60).toFixed(1);
+    const expectedHours = (totalExpectedMinutes / 60).toFixed(1);
+    const diffMinutes = totalWorkMinutes - totalExpectedMinutes;
+    const absDiff = Math.abs(diffMinutes);
+    const diffH = Math.floor(absDiff / 60);
+    const diffM = absDiff % 60;
+    let diffLabel = '0h';
+    if (totalWorkMinutes === 0 && totalExpectedMinutes === 0) {
+      diffLabel = '--';
+    } else if (diffMinutes !== 0) {
+      const sign = diffMinutes > 0 ? '+' : '-';
+      diffLabel = diffM > 0 ? `${sign}${diffH}h ${diffM}m` : `${sign}${diffH}h`;
+    }
 
-    return { present, late, halfDay, absent, leave, weekend, workHours };
+    return { present, late, halfDay, absent, leave, weekend, workHours, expectedHours, diffMinutes, diffLabel };
   };
 
   // Export to Excel
@@ -249,7 +282,7 @@ const MonthlyAttendanceSheet = () => {
 
     const header = ['Employee ID', 'Name', 'Department', 'Location'];
     daysList.forEach(d => header.push(`${d.day}`));
-    header.push('Present', 'Late', 'Absent', 'Leave', 'Total Hours');
+    header.push('Present', 'Late', 'Absent', 'Leave', 'Total Hours', 'Duty (+/-)');
 
     const rows = employees.map(emp => {
       const stats = getEmployeeStats(emp.user_id);
@@ -267,7 +300,7 @@ const MonthlyAttendanceSheet = () => {
         const cfg = STATUS_CONFIG[st];
         row.push(cfg ? cfg.label : st);
       });
-      row.push(stats.present, stats.late, stats.absent, stats.leave, stats.workHours);
+      row.push(stats.present, stats.late, stats.absent, stats.leave, stats.workHours, stats.diffLabel);
       return row;
     });
 
@@ -460,7 +493,7 @@ const MonthlyAttendanceSheet = () => {
                     <th className="text-center bg-warning text-dark" style={{ minWidth: '45px' }} title="লেইট দিন">L</th>
                     <th className="text-center bg-danger text-white" style={{ minWidth: '45px' }} title="অনুপস্থিত দিন">A</th>
                     <th className="text-center bg-info text-dark" style={{ minWidth: '45px' }} title="ছুটির দিন">LV</th>
-                    <th className="text-center bg-primary text-white" style={{ minWidth: '65px' }} title="মোট কর্মঘণ্টা">ঘণ্টা</th>
+                    <th className="text-center bg-primary text-white" style={{ minWidth: '80px' }} title="নির্ধারিত ডিউটির তুলনায় কম/বেশি (+/-) ও মোট কর্মঘণ্টা">ঘণ্টা (+/-)</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -555,7 +588,17 @@ const MonthlyAttendanceSheet = () => {
                         <td className="text-center fw-bold text-warning bg-warning bg-opacity-10">{stats.late}</td>
                         <td className="text-center fw-bold text-danger bg-danger bg-opacity-10">{stats.absent}</td>
                         <td className="text-center fw-bold text-primary bg-primary bg-opacity-10">{stats.leave}</td>
-                        <td className="text-center fw-bold text-dark bg-secondary bg-opacity-10">{stats.workHours}h</td>
+                        <td
+                          className="text-center bg-secondary bg-opacity-10"
+                          title={`মোট কাজ: ${stats.workHours}h | কাঙ্ক্ষিত: ${stats.expectedHours}h`}
+                        >
+                          <div className={`fw-bold ${stats.diffLabel === '--' ? 'text-muted' : stats.diffMinutes >= 0 ? 'text-success' : 'text-danger'}`}>
+                            {stats.diffLabel}
+                          </div>
+                          <small className="text-muted d-block" style={{ fontSize: '0.68rem' }}>
+                            {stats.workHours}h
+                          </small>
+                        </td>
                       </tr>
                     );
                   })}
