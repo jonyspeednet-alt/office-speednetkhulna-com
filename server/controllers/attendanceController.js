@@ -3,6 +3,7 @@
 
 const pool = require('../utilities/db');
 const { 
+  ensureLateApprovalColumns,
   getAttendanceSettings, 
   recalculateDailyAttendance,
   getDhakaTodayStr,
@@ -14,6 +15,7 @@ const {
  */
 const getDailySummary = async (req, res) => {
   try {
+    await ensureLateApprovalColumns();
     const { date, department, workLocation, status, search } = req.query;
     const targetDate = date || getDhakaTodayStr();
 
@@ -594,6 +596,7 @@ const adjustAttendance = async (req, res) => {
  */
 const getMonthlyMatrix = async (req, res) => {
   try {
+    await ensureLateApprovalColumns();
     const { month, department, workLocation, search } = req.query;
     // Format YYYY-MM e.g. '2026-11'
     const targetMonth = month || getDhakaTodayStr().slice(0, 7);
@@ -749,6 +752,7 @@ const hasGlobalAttendanceOrLeaveManage = (user = {}) => {
 
 const getLateApprovals = async (req, res) => {
   try {
+    await ensureLateApprovalColumns();
     const userId = req.user?.id;
     if (!userId) return res.status(403).json({ message: 'Unauthorized' });
 
@@ -872,6 +876,7 @@ const approveLateArrival = async (req, res) => {
 
 const getMyAttendance = async (req, res) => {
   try {
+    await ensureLateApprovalColumns();
     const userId = req.user?.id;
     if (!userId) return res.status(401).json({ message: 'Unauthorized' });
 
