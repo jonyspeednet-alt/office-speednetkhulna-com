@@ -68,6 +68,7 @@ const ApprovalLetter = () => {
 
   const { info, leaves, joining_info } = data;
   const isMulti = leaves.length > 1;
+  const hasDistinctPrimary = Boolean(info.primary_approver_name) && Number(info.primary_approved_by) !== Number(info.approved_by);
 
   return (
     <div className="approval-letter-wrapper" style={{ background: '#f0f0f0', minHeight: '100vh', padding: '20px 0' }}>
@@ -166,8 +167,8 @@ const ApprovalLetter = () => {
           <p>ভবিষ্যতে যেকোনো প্রয়োজনে কর্তৃপক্ষের সাথে যোগাযোগ করার পরামর্শ দেওয়া হলো। আপনার সুস্থতা কামনা করছি।</p>
         </div>
 
-        <div className="footer" style={{ marginTop: 'auto', paddingTop: '30px', paddingBottom: '20px', position: 'relative', zIndex: 1, display: 'flex', justifyContent: info.primary_approver_name ? 'space-between' : 'flex-end', alignItems: 'flex-end', gap: '24px' }}>
-          {info.primary_approver_name && (
+        <div className="footer" style={{ marginTop: 'auto', paddingTop: '30px', paddingBottom: '20px', position: 'relative', zIndex: 1, display: 'flex', justifyContent: hasDistinctPrimary ? 'space-between' : 'flex-end', alignItems: 'flex-end', gap: '24px' }}>
+          {hasDistinctPrimary && (
             <div className="signature" style={{ textAlign: 'center', width: '250px', position: 'relative' }}>
               {info.primary_digital_seal && (
                 <img
@@ -196,7 +197,7 @@ const ApprovalLetter = () => {
             <div style={{ marginTop: '60px', position: 'relative', zIndex: 2 }}>
               <hr style={{ border: 0, borderTop: '1px solid #000', marginBottom: '5px' }} />
               <strong>{info.admin_name}</strong><br />
-              <small>{info.primary_approver_name ? 'চূড়ান্ত অনুমোদনকারী' : 'ব্যবস্থাপনা কর্তৃপক্ষ'}{info.final_approver_designation ? ` (${info.final_approver_designation})` : ''}</small><br />
+              <small>{hasDistinctPrimary ? 'চূড়ান্ত অনুমোদনকারী' : 'ব্যবস্থাপনা কর্তৃপক্ষ'}{info.final_approver_designation ? ` (${info.final_approver_designation})` : ''}</small><br />
               <small>স্পিড নেট খুলনা</small>
             </div>
           </div>
