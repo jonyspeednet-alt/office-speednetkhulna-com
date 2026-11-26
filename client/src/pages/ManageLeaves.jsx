@@ -229,7 +229,7 @@ const ManageLeaves = () => {
       requests.reduce(
         (acc, group) => {
           const currentStatus = String(group.status || '').toLowerCase();
-          if (currentStatus === 'pending') acc.pending += 1;
+          if (currentStatus === 'pending' || currentStatus === 'primary approved') acc.pending += 1;
           if (currentStatus === 'approved') acc.approved += 1;
           if (currentStatus === 'rejected') acc.rejected += 1;
           acc.total += 1;
@@ -749,7 +749,7 @@ const ManageLeaves = () => {
                         </td>
                         <td className="text-end" onClick={(event) => event.stopPropagation()}>
                           <div className="mlv-actions">
-                            {(group.status === 'Pending' || group.status === 'Primary Approved') && (
+                            {group.can_act && (
                               <>
                                 <button
                                   type="button"
@@ -772,17 +772,25 @@ const ManageLeaves = () => {
                               </>
                             )}
 
-                            {group.status !== 'Pending' && group.status !== 'Primary Approved' && (
+                            {group.status === 'Primary Approved' && !group.can_act && (
+                              <span className="badge bg-info-subtle text-info border border-info-subtle px-2 py-1" style={{ fontSize: '11px' }}>
+                                চূড়ান্ত অনুমোদনের অপেক্ষায়
+                              </span>
+                            )}
+
+                            {group.status !== 'Pending' && (
                               <>
-                                <button
-                                  type="button"
-                                  className="warn"
-                                  title={t('manageLeaves.movePending')}
-                                  disabled={statusMutation.isPending && busyActionId === group.first_id}
-                                  onClick={() => handleStatusUpdate(group.first_id, 'Pending')}
-                                >
-                                  <i className="fas fa-rotate-left"></i>
-                                </button>
+                                {group.can_revert !== false && (
+                                  <button
+                                    type="button"
+                                    className="warn"
+                                    title={t('manageLeaves.movePending')}
+                                    disabled={statusMutation.isPending && busyActionId === group.first_id}
+                                    onClick={() => handleStatusUpdate(group.first_id, 'Pending')}
+                                  >
+                                    <i className="fas fa-rotate-left"></i>
+                                  </button>
+                                )}
                                 {group.status === 'Approved' && !hasMultipleRows && (
                                   <button
                                     type="button"

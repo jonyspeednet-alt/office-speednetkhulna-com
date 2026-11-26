@@ -82,6 +82,7 @@ const updateLeaveStatus = async (req, res) => {
       user_id,
       applied_at,
       group_id,
+      current_status,
       leave_approver_id,
       final_leave_approver_id
     } = infoResult.rows[0];
@@ -98,12 +99,24 @@ const updateLeaveStatus = async (req, res) => {
       return res.status(403).json({ message: 'You cannot approve your own leave request.' });
     }
 
+    const currentLower = String(current_status || '').trim().toLowerCase();
+    const hasSeparateFinal = Boolean(final_leave_approver_id) && Number(final_leave_approver_id) !== Number(adminId);
+
+    // Prevent Primary Approver from acting again once Primary Approved (only Final Approver or Super Admin can act, or Primary can revert to Pending)
+    if (!canManageLeaves && isPrimaryApprover && !isFinalApprover && hasSeparateFinal) {
+      if (currentLower === 'primary approved' && newStatus !== 'Pending') {
+        return res.status(403).json({ message: 'প্রাথমিক অনুমোদন ইতিমধ্যে সম্পন্ন হয়েছে। এখন চূড়ান্ত অনুমোদনকারী (Final Approver) সিদ্ধান্ত দেবেন।' });
+      }
+      if ((currentLower === 'approved' || currentLower === 'rejected') && newStatus === 'Pending') {
+        return res.status(403).json({ message: 'চূড়ান্ত সিদ্ধান্ত হওয়ার পর প্রাথমিক অনুমোদনকারী আর পরিবর্তন করতে পারবেন না।' });
+      }
+    }
+
     // Determine effective status for two-tier approval:
     // - Primary Approver (when not also Final/Global) moves Pending -> Primary Approved
     //   unless no separate Final Approver is configured, in which case it becomes Approved.
     // - Final Approver or Global Admin moves to Approved (Final).
     let effectiveStatus = newStatus;
-    const hasSeparateFinal = Boolean(final_leave_approver_id) && Number(final_leave_approver_id) !== Number(adminId);
     if (newStatus === 'Approved' && isPrimaryApprover && !isFinalApprover && !canManageLeaves && hasSeparateFinal) {
       effectiveStatus = 'Primary Approved';
     }
@@ -344,6 +357,7 @@ const getLeaveRequests = async (req, res) => {
     const allRequests = result.rows;
 
     // 4. Grouping Logic
+    const currentActorId = Number(req.user.id);
     const groupedRequests = {};
     
     allRequests.forEach(req => {
@@ -357,6 +371,20 @@ const getLeaveRequests = async (req, res) => {
         }
 
         if (!groupedRequests[groupKey]) {
+            const actorId = currentActorId;
+            const isOwn = Number(req.user_id) === actorId;
+            const isPrimary = Number(req.designated_primary_id) === actorId;
+            const isFinal = Number(req.designated_final_id) === actorId;
+            const stLower = String(req.status || '').trim().toLowerCase();
+            const canAct = !isOwn && (
+              (stLower === 'pending' && (canManageLeaves || isPrimary || (!req.designated_primary_id && isFinal)))
+              || (stLower === 'primary approved' && (canManageLeaves || isFinal))
+            );
+            const canRevert = !isOwn && (
+              (stLower === 'primary approved' && (canManageLeaves || isPrimary || isFinal))
+              || ((stLower === 'approved' || stLower === 'rejected') && (canManageLeaves || isFinal || (!req.designated_final_id && isPrimary)))
+            );
+
             groupedRequests[groupKey] = {
                 user_info: {
                     id: req.user_id,
@@ -367,6 +395,8 @@ const getLeaveRequests = async (req, res) => {
                 },
                 applied_at: req.applied_at,
                 status: req.status,
+                can_act: canAct,
+                can_revert: canRevert,
                 primary_approver_name: req.primary_approver_name,
                 primary_action_at: req.primary_action_at,
                 primary_remark: req.primary_remark,
