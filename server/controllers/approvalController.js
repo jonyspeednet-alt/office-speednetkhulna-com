@@ -151,6 +151,7 @@ const renderApprovalHtml = (payload) => {
 
   const logoDataUri = fileToDataUri(path.resolve(__dirname, '../../client/public/logo-b.png'));
   // Seal filename comes from DB — basename + whitelist so ../../ can't escape seals/
+  const hasDistinctPrimary = Boolean(info?.primary_approver_name) && Number(info?.primary_approved_by) !== Number(info?.approved_by);
   const sealRaw = String(info?.digital_seal || '');
   const sealName = path.basename(sealRaw);
   const sealDataUri = sealRaw && /^[\w-]+\.(png|jpe?g|webp)$/i.test(sealName)
@@ -200,7 +201,7 @@ const renderApprovalHtml = (payload) => {
       table { width: 100%; margin: 20px 0; border-collapse: collapse; }
       th, td { text-align: left; vertical-align: top; }
       th { padding: 12px; border: 1px solid #ddd; background: #f9f9f9; }
-      .footer { margin-top: auto; padding-top: 30px; padding-bottom: 20px; display: flex; justify-content: ${info.primary_approver_name ? 'space-between' : 'flex-end'}; align-items: flex-end; gap: 24px; }
+      .footer { margin-top: auto; padding-top: 30px; padding-bottom: 20px; display: flex; justify-content: ${hasDistinctPrimary ? 'space-between' : 'flex-end'}; align-items: flex-end; gap: 24px; }
       .signature { text-align: center; width: 250px; position: relative; }
       .seal { width: 150px; height: auto; position: absolute; bottom: 45px; left: 50%; transform: translateX(-50%); opacity: 0.9; z-index: 1; }
       .sig-content { margin-top: 60px; position: relative; z-index: 2; }
@@ -240,7 +241,7 @@ const renderApprovalHtml = (payload) => {
         <p>ভবিষ্যতে যেকোনো প্রয়োজনে কর্তৃপক্ষের সাথে যোগাযোগ করার পরামর্শ দেওয়া হলো। আপনার সুস্থতা কামনা করছি।</p>
       </div>
       <div class="footer">
-        ${info.primary_approver_name ? `
+        ${hasDistinctPrimary ? `
         <div class="signature">
           ${primarySealDataUri ? `<img class="seal" src="${primarySealDataUri}" alt="Primary Seal" />` : ''}
           <div class="sig-content">
@@ -255,7 +256,7 @@ const renderApprovalHtml = (payload) => {
           <div class="sig-content">
             <hr />
             <strong>${escapeHtml(info.admin_name) || '-'}</strong><br />
-            <small>${info.primary_approver_name ? 'চূড়ান্ত অনুমোদনকারী' : 'ব্যবস্থাপনা কর্তৃপক্ষ'}${info.final_approver_designation ? ` (${escapeHtml(info.final_approver_designation)})` : ''}</small><br />
+            <small>${hasDistinctPrimary ? 'চূড়ান্ত অনুমোদনকারী' : 'ব্যবস্থাপনা কর্তৃপক্ষ'}${info.final_approver_designation ? ` (${escapeHtml(info.final_approver_designation)})` : ''}</small><br />
             <small>স্পিড নেট খুলনা</small>
           </div>
         </div>
