@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import moment from 'moment';
 import { getMyLeaves } from '../services/myLeavesService';
@@ -7,6 +7,7 @@ import { t } from '../i18n';
 const mapStatus = (status) => {
   const normalized = String(status || '').trim().toLowerCase();
   if (normalized === 'approved') return t('myLeaves.approved');
+  if (normalized === 'primary approved') return 'প্রাথমিক অনুমোদিত (Primary Approved)';
   if (normalized === 'rejected') return t('myLeaves.rejected');
   return t('myLeaves.pending');
 };
@@ -105,11 +106,19 @@ const MyLeaves = () => {
                     <td className="p-3">
                       <span className={`badge rounded-pill px-3 py-2 ${
                         leave.status === 'Approved' ? 'bg-success-subtle text-success' :
+                        leave.status === 'Primary Approved' ? 'bg-info-subtle text-info' :
                         leave.status === 'Rejected' ? 'bg-danger-subtle text-danger' :
                         'bg-warning-subtle text-warning'
                       }`}>
                         <i className="fas fa-circle me-1" style={{ fontSize: '8px' }}></i> {mapStatus(leave.status)}
                       </span>
+                      {(leave.primary_approver_name || leave.final_approver_name) && (
+                        <div className="small text-muted mt-1">
+                          {leave.primary_approver_name && <span>প্রাথমিক: {leave.primary_approver_name}</span>}
+                          {leave.primary_approver_name && leave.final_approver_name && <span> • </span>}
+                          {leave.final_approver_name && <span>চূড়ান্ত: {leave.final_approver_name}</span>}
+                        </div>
+                      )}
                     </td>
                     <td className="p-3 text-end">
                       {leave.status === 'Approved' ? (

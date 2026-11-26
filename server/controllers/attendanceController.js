@@ -759,7 +759,7 @@ const getLateApprovals = async (req, res) => {
     const isGlobal = hasGlobalAttendanceOrLeaveManage(req.user);
     if (!isGlobal) {
       const appRes = await pool.query(
-        "SELECT 1 FROM users WHERE leave_approver_id = $1 AND LOWER(COALESCE(status, 'active')) = 'active' LIMIT 1",
+        "SELECT 1 FROM users WHERE (leave_approver_id = $1 OR final_leave_approver_id = $1) AND LOWER(COALESCE(status, 'active')) = 'active' LIMIT 1",
         [userId]
       );
       if (appRes.rows.length === 0) {
@@ -773,7 +773,7 @@ const getLateApprovals = async (req, res) => {
 
     if (!isGlobal) {
       params.push(userId);
-      conditions.push(`u.leave_approver_id = $${params.length}`);
+      conditions.push(`(u.leave_approver_id = $${params.length} OR u.final_leave_approver_id = $${params.length})`);
     }
 
     if (statusFilter && statusFilter !== 'All') {
@@ -835,7 +835,7 @@ const approveLateArrival = async (req, res) => {
     }
 
     const recRes = await pool.query(
-      `SELECT s.id, s.user_id, s.late_approval_status, u.leave_approver_id
+      `SELECT s.id, s.user_id, s.late_approval_status, u.leave_approver_id, u.final_leave_approver_id
        FROM attendance_daily_summary s
        JOIN users u ON s.user_id = u.id
        WHERE s.id = $1`,
@@ -851,7 +851,8 @@ const approveLateArrival = async (req, res) => {
     }
 
     const isGlobal = hasGlobalAttendanceOrLeaveManage(req.user);
-    if (!isGlobal && Number(record.leave_approver_id) !== Number(actorId)) {
+    const isApprover = Number(record.leave_approver_id) === Number(actorId) || Number(record.final_leave_approver_id) === Number(actorId);
+    if (!isGlobal && !isApprover) {
       return res.status(403).json({ message: 'Unauthorized' });
     }
 

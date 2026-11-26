@@ -1,5 +1,5 @@
 const pool = require('../utilities/db'); // Your PostgreSQL connection pool
-const { getCleanDays } = require('../utilities/leaveUtils');
+const { getCleanDays, ensureTwoTierLeaveColumns } = require('../utilities/leaveUtils');
 const { sendLeaveApprovalNotification } = require('../services/whatsappNotificationService');
 const { 
   syncApprovedLeaveToAttendance, 
@@ -22,11 +22,18 @@ const hasGlobalLeaveManage = (user = {}) => {
 const isDesignatedLeaveApprover = async (approverId, targetUserId = null) => {
   if (!approverId) return false;
   try {
+    await ensureTwoTierLeaveColumns(pool);
     if (targetUserId) {
-      const res = await pool.query('SELECT 1 FROM users WHERE id = $1 AND leave_approver_id = $2 LIMIT 1', [targetUserId, approverId]);
+      const res = await pool.query(
+        'SELECT 1 FROM users WHERE id = $1 AND (leave_approver_id = $2 OR final_leave_approver_id = $2) LIMIT 1',
+        [targetUserId, approverId]
+      );
       return res.rows.length > 0;
     }
-    const res = await pool.query("SELECT 1 FROM users WHERE leave_approver_id = $1 AND LOWER(COALESCE(status, 'active')) = 'active' LIMIT 1", [approverId]);
+    const res = await pool.query(
+      "SELECT 1 FROM users WHERE (leave_approver_id = $1 OR final_leave_approver_id = $1) AND LOWER(COALESCE(status, 'active')) = 'active' LIMIT 1",
+      [approverId]
+    );
     return res.rows.length > 0;
   } catch {
     return false;
@@ -47,30 +54,43 @@ const updateLeaveStatus = async (req, res) => {
     }
 
     // 2. Collect Data
+    await ensureTwoTierLeaveColumns(pool);
     const requestId = parseInt(req.params.id);
     const { status: newStatus, note: adminNote } = req.body;
 
     // 3. Validate Status
-    const validStatuses = ['Approved', 'Rejected', 'Pending'];
+    const validStatuses = ['Approved', 'Primary Approved', 'Rejected', 'Pending'];
     if (!validStatuses.includes(newStatus)) {
       return res.status(400).json({ message: 'Invalid status request.' });
     }
 
-    // 4. Fetch Request Info (to get user_id and applied_at)
-    const infoQuery = 'SELECT user_id, applied_at, group_id FROM leave_requests WHERE id = $1';
+    // 4. Fetch Request Info (to get user_id, applied_at, and designated approvers)
+    const infoQuery = `
+      SELECT lr.user_id, lr.applied_at, lr.group_id, lr.status AS current_status,
+             u.leave_approver_id, u.final_leave_approver_id
+      FROM leave_requests lr
+      JOIN users u ON lr.user_id = u.id
+      WHERE lr.id = $1
+    `;
     const infoResult = await pool.query(infoQuery, [requestId]);
 
     if (infoResult.rows.length === 0) {
       return res.status(404).json({ message: 'Leave request not found.' });
     }
 
-    const { user_id, applied_at, group_id } = infoResult.rows[0];
+    const {
+      user_id,
+      applied_at,
+      group_id,
+      leave_approver_id,
+      final_leave_approver_id
+    } = infoResult.rows[0];
 
-    if (!canManageLeaves) {
-      const isApprover = await isDesignatedLeaveApprover(adminId, user_id);
-      if (!isApprover) {
-        return res.status(403).json({ message: 'Unauthorized access.' });
-      }
+    const isPrimaryApprover = Number(leave_approver_id) === Number(adminId);
+    const isFinalApprover = Number(final_leave_approver_id) === Number(adminId);
+
+    if (!canManageLeaves && !isPrimaryApprover && !isFinalApprover) {
+      return res.status(403).json({ message: 'Unauthorized access.' });
     }
 
     // Self-approve block: a manager cannot approve/reject their own leave
@@ -78,52 +98,103 @@ const updateLeaveStatus = async (req, res) => {
       return res.status(403).json({ message: 'You cannot approve your own leave request.' });
     }
 
+    // Determine effective status for two-tier approval:
+    // - Primary Approver (when not also Final/Global) moves Pending -> Primary Approved
+    //   unless no separate Final Approver is configured, in which case it becomes Approved.
+    // - Final Approver or Global Admin moves to Approved (Final).
+    let effectiveStatus = newStatus;
+    const hasSeparateFinal = Boolean(final_leave_approver_id) && Number(final_leave_approver_id) !== Number(adminId);
+    if (newStatus === 'Approved' && isPrimaryApprover && !isFinalApprover && !canManageLeaves && hasSeparateFinal) {
+      effectiveStatus = 'Primary Approved';
+    }
+
     // 5. Update Query Logic
+    const scopeWhere = group_id ? 'WHERE group_id = $' : 'WHERE user_id = $';
     let updateQuery;
     let queryParams;
 
-    if (newStatus === 'Pending') {
-      // Revert to pending: clear approval info
+    if (effectiveStatus === 'Pending') {
       if (group_id) {
         updateQuery = `
-          UPDATE leave_requests 
-          SET status = $1, approved_by = NULL, action_at = NULL, admin_remark = NULL 
-          WHERE group_id = $2
+          UPDATE leave_requests
+          SET status = $1,
+              primary_approved_by = NULL, primary_action_at = NULL, primary_remark = NULL,
+              approved_by = NULL, action_at = NULL, admin_remark = NULL
+          ${scopeWhere}2
         `;
-        queryParams = [newStatus, group_id];
+        queryParams = ['Pending', group_id];
       } else {
         updateQuery = `
-          UPDATE leave_requests 
-          SET status = $1, approved_by = NULL, action_at = NULL, admin_remark = NULL 
-          WHERE user_id = $2 AND applied_at = $3
+          UPDATE leave_requests
+          SET status = $1,
+              primary_approved_by = NULL, primary_action_at = NULL, primary_remark = NULL,
+              approved_by = NULL, action_at = NULL, admin_remark = NULL
+          ${scopeWhere}2 AND applied_at = $3
         `;
-        queryParams = [newStatus, user_id, applied_at];
+        queryParams = ['Pending', user_id, applied_at];
+      }
+    } else if (effectiveStatus === 'Primary Approved') {
+      if (group_id) {
+        updateQuery = `
+          UPDATE leave_requests
+          SET status = $1, primary_approved_by = $2, primary_action_at = NOW(), primary_remark = $3
+          ${scopeWhere}4
+        `;
+        queryParams = ['Primary Approved', adminId, adminNote || null, group_id];
+      } else {
+        updateQuery = `
+          UPDATE leave_requests
+          SET status = $1, primary_approved_by = $2, primary_action_at = NOW(), primary_remark = $3
+          ${scopeWhere}4 AND applied_at = $5
+        `;
+        queryParams = ['Primary Approved', adminId, adminNote || null, user_id, applied_at];
+      }
+    } else if (effectiveStatus === 'Approved' && isPrimaryApprover && !hasSeparateFinal && !canManageLeaves) {
+      // Single-tier fallback when no Final Approver is assigned
+      if (group_id) {
+        updateQuery = `
+          UPDATE leave_requests
+          SET status = $1,
+              primary_approved_by = $2, primary_action_at = NOW(), primary_remark = $3,
+              approved_by = $2, action_at = NOW(), admin_remark = $3
+          ${scopeWhere}4
+        `;
+        queryParams = ['Approved', adminId, adminNote || null, group_id];
+      } else {
+        updateQuery = `
+          UPDATE leave_requests
+          SET status = $1,
+              primary_approved_by = $2, primary_action_at = NOW(), primary_remark = $3,
+              approved_by = $2, action_at = NOW(), admin_remark = $3
+          ${scopeWhere}4 AND applied_at = $5
+        `;
+        queryParams = ['Approved', adminId, adminNote || null, user_id, applied_at];
       }
     } else {
-      // Approve or Reject: set approval info
+      // Final Approved or Rejected
       if (group_id) {
         updateQuery = `
-          UPDATE leave_requests 
-          SET status = $1, approved_by = $2, action_at = NOW(), admin_remark = $3 
-          WHERE group_id = $4
+          UPDATE leave_requests
+          SET status = $1, approved_by = $2, action_at = NOW(), admin_remark = $3
+          ${scopeWhere}4
         `;
-        queryParams = [newStatus, adminId, adminNote || null, group_id];
+        queryParams = [effectiveStatus, adminId, adminNote || null, group_id];
       } else {
         updateQuery = `
-          UPDATE leave_requests 
-          SET status = $1, approved_by = $2, action_at = NOW(), admin_remark = $3 
-          WHERE user_id = $4 AND applied_at = $5
+          UPDATE leave_requests
+          SET status = $1, approved_by = $2, action_at = NOW(), admin_remark = $3
+          ${scopeWhere}4 AND applied_at = $5
         `;
-        queryParams = [newStatus, adminId, adminNote || null, user_id, applied_at];
+        queryParams = [effectiveStatus, adminId, adminNote || null, user_id, applied_at];
       }
     }
 
     const result = await pool.query(updateQuery, queryParams);
 
     if (result.rowCount > 0) {
-      // Synchronize with attendance_daily_summary
+      // Synchronize with attendance_daily_summary only on Final Approval
       try {
-        if (newStatus === 'Approved') {
+        if (effectiveStatus === 'Approved') {
           const leaveItemsRes = group_id
             ? await pool.query('SELECT id, user_id, start_date, end_date, leave_type_id FROM leave_requests WHERE group_id = $1', [group_id])
             : await pool.query('SELECT id, user_id, start_date, end_date, leave_type_id FROM leave_requests WHERE user_id = $1 AND applied_at = $2', [user_id, applied_at]);
@@ -139,17 +210,19 @@ const updateLeaveStatus = async (req, res) => {
         console.error('[LEAVE_SYNC] Error synchronizing leave with attendance summary:', syncErr.message);
       }
 
-      if (newStatus === 'Approved') {
+      if (effectiveStatus === 'Approved') {
         sendLeaveApprovalNotification(requestId).catch((notificationError) => {
           console.error('WhatsApp leave approval notification failed:', notificationError.message);
         });
       }
 
-      const statusMsg = newStatus === 'Approved' ? 'Approved' 
-        : (newStatus === 'Rejected' ? 'Rejected' : 'Pending Review');
+      const statusMsg = effectiveStatus === 'Approved' ? 'Approved'
+        : effectiveStatus === 'Primary Approved' ? 'Primary Approved'
+        : (effectiveStatus === 'Rejected' ? 'Rejected' : 'Pending Review');
       
       return res.status(200).json({ 
-        success: true, 
+        success: true,
+        status: effectiveStatus,
         message: `Successfully updated to ${statusMsg}.` 
       });
     } else {
@@ -188,11 +261,12 @@ const getLeaveRequests = async (req, res) => {
     const selectedMonth = Math.min(Math.max(parseInt(month, 10) || defaultMonth, 1), 12);
     const selectedYear = Math.min(Math.max(parseInt(year, 10) || defaultYear, 2000), 2100);
 
+    await ensureTwoTierLeaveColumns(pool);
     const params = [];
     let paramCount = 1;
     let whereClauses = [];
     if (!canManageLeaves && isApprover) {
-      whereClauses.push(`u.leave_approver_id = $${paramCount}`);
+      whereClauses.push(`(u.leave_approver_id = $${paramCount} OR u.final_leave_approver_id = $${paramCount})`);
       params.push(req.user.id);
       paramCount++;
     }
@@ -207,11 +281,14 @@ const getLeaveRequests = async (req, res) => {
     }
 
     // Period logic:
-    // - All tab: selected month/year + any pending from any month.
+    // - All tab: selected month/year + any pending / primary approved from any month.
     // - Pending tab: all pending (any month).
+    // - Primary Approved tab: all primary approved (any month).
     // - Approved/Rejected tab: selected month/year only for that status.
     if (normalizedStatus === 'Pending') {
       whereClauses.push(`LOWER(COALESCE(lr.status,'')) = 'pending'`);
+    } else if (normalizedStatus === 'Primary Approved') {
+      whereClauses.push(`LOWER(COALESCE(lr.status,'')) = 'primary approved'`);
     } else if (normalizedStatus === 'All') {
       const monthParam = paramCount++;
       params.push(selectedMonth);
@@ -223,7 +300,7 @@ const getLeaveRequests = async (req, res) => {
             EXTRACT(MONTH FROM lr.start_date)::INTEGER = $${monthParam}
             AND EXTRACT(YEAR FROM lr.start_date)::INTEGER = $${yearParam}
           )
-          OR LOWER(COALESCE(lr.status,'')) = 'pending'
+          OR LOWER(COALESCE(lr.status,'')) IN ('pending', 'primary approved')
         )`
       );
     } else {
@@ -242,12 +319,21 @@ const getLeaveRequests = async (req, res) => {
 
     // 3. Query
     const query = `
-      SELECT lr.*, u.full_name, u.employee_id, u.profile_pic, u.weekly_off, lt.name as leave_type_name,
+      SELECT lr.*, u.full_name, u.employee_id, u.profile_pic, u.weekly_off,
+             u.leave_approver_id AS designated_primary_id,
+             u.final_leave_approver_id AS designated_final_id,
+             dpa.full_name AS designated_primary_name,
+             dfa.full_name AS designated_final_name,
+             lt.name as leave_type_name,
+             pa.full_name as primary_approver_name, pa.employee_id as primary_approver_emp_id, pa.designation as primary_approver_desig,
              adm.full_name as approver_name, adm.employee_id as approver_emp_id, adm.designation as approver_desig
       FROM leave_requests lr 
       JOIN users u ON lr.user_id = u.id 
       LEFT JOIN leave_types lt ON lr.leave_type_id = lt.id 
+      LEFT JOIN users pa ON lr.primary_approved_by = pa.id
       LEFT JOIN users adm ON lr.approved_by = adm.id
+      LEFT JOIN users dpa ON u.leave_approver_id = dpa.id
+      LEFT JOIN users dfa ON u.final_leave_approver_id = dfa.id
       ${whereSql}
       ORDER BY lr.applied_at DESC, lr.id ASC
     `;
@@ -281,7 +367,16 @@ const getLeaveRequests = async (req, res) => {
                 },
                 applied_at: req.applied_at,
                 status: req.status,
+                primary_approver_name: req.primary_approver_name,
+                primary_action_at: req.primary_action_at,
+                primary_remark: req.primary_remark,
                 approver_name: req.approver_name,
+                action_at: req.action_at,
+                admin_remark: req.admin_remark,
+                designated_primary_id: req.designated_primary_id,
+                designated_primary_name: req.designated_primary_name,
+                designated_final_id: req.designated_final_id,
+                designated_final_name: req.designated_final_name,
                 reason: req.reason,
                 user_id: req.user_id,
                 first_id: req.id,
