@@ -86,24 +86,10 @@ const getUserDashboardData = async (req, res) => {
     let isLeaveApprover = false;
     let pendingApprovalsCount = 0;
     try {
-      const subRes = await pool.query(
-        "SELECT COUNT(*)::int AS cnt FROM users WHERE leave_approver_id = $1 AND LOWER(COALESCE(status, 'active')) = 'active'",
-        [userId]
-      );
-      isLeaveApprover = (subRes.rows[0]?.cnt || 0) > 0;
-      if (isLeaveApprover) {
-        const [pendLeaveRes, pendLateRes] = await Promise.all([
-          pool.query(
-            "SELECT COUNT(*)::int AS cnt FROM leave_requests lr JOIN users u ON lr.user_id = u.id WHERE u.leave_approver_id = $1 AND LOWER(COALESCE(lr.status, '')) = 'pending'",
-            [userId]
-          ),
-          pool.query(
-            "SELECT COUNT(*)::int AS cnt FROM attendance_daily_summary s JOIN users u ON s.user_id = u.id WHERE u.leave_approver_id = $1 AND s.late_approval_status = 'Pending'",
-            [userId]
-          )
-        ]);
-        pendingApprovalsCount = (pendLeaveRes.rows[0]?.cnt || 0) + (pendLateRes.rows[0]?.cnt || 0);
-      }
+      const { getApproverStatusAndCounts } = require('../utilities/leaveUtils');
+      const approverState = await getApproverStatusAndCounts(pool, userId);
+      isLeaveApprover = approverState.isLeaveApprover;
+      pendingApprovalsCount = approverState.pendingLeaveCount + approverState.pendingLateCount;
     } catch { /* non-blocking */ }
 
     res.json({ quotaUsage, entitlements, plannerData, onLeaveList: onLeaveListRes.rows, isLeaveApprover, pendingApprovalsCount });

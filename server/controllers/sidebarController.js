@@ -91,7 +91,7 @@ const getSidebarData = async (req, res) => {
     let isLeaveApprover = false;
     try {
       const appRes = await pool.query(
-        "SELECT 1 FROM users WHERE leave_approver_id = $1 AND LOWER(COALESCE(status, 'active')) = 'active' LIMIT 1",
+        "SELECT 1 FROM users WHERE (leave_approver_id = $1 OR final_leave_approver_id = $1) AND LOWER(COALESCE(status, 'active')) = 'active' LIMIT 1",
         [req.user.id]
       );
       isLeaveApprover = appRes.rows.length > 0;

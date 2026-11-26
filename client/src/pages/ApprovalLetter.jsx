@@ -166,8 +166,25 @@ const ApprovalLetter = () => {
           <p>ভবিষ্যতে যেকোনো প্রয়োজনে কর্তৃপক্ষের সাথে যোগাযোগ করার পরামর্শ দেওয়া হলো। আপনার সুস্থতা কামনা করছি।</p>
         </div>
 
-        <div className="footer" style={{ marginTop: 'auto', paddingTop: '30px', paddingBottom: '20px', position: 'relative', zIndex: 1 }}>
-          <div className="signature" style={{ float: 'right', textAlign: 'center', width: '250px', position: 'relative' }}>
+        <div className="footer" style={{ marginTop: 'auto', paddingTop: '30px', paddingBottom: '20px', position: 'relative', zIndex: 1, display: 'flex', justifyContent: info.primary_approver_name ? 'space-between' : 'flex-end', alignItems: 'flex-end', gap: '24px' }}>
+          {info.primary_approver_name && (
+            <div className="signature" style={{ textAlign: 'center', width: '250px', position: 'relative' }}>
+              {info.primary_digital_seal && (
+                <img
+                  src={`/uploads/seals/${info.primary_digital_seal}`}
+                  alt="Primary Seal"
+                  style={{ width: '150px', height: 'auto', position: 'absolute', bottom: '45px', left: '50%', transform: 'translateX(-50%)', opacity: 0.9, zIndex: 1 }}
+                />
+              )}
+              <div style={{ marginTop: '60px', position: 'relative', zIndex: 2 }}>
+                <hr style={{ border: 0, borderTop: '1px solid #000', marginBottom: '5px' }} />
+                <strong>{info.primary_approver_name}</strong><br />
+                <small>প্রাথমিক অনুমোদনকারী{info.primary_approver_designation ? ` (${info.primary_approver_designation})` : ''}</small><br />
+                <small>স্পিড নেট খুলনা</small>
+              </div>
+            </div>
+          )}
+          <div className="signature" style={{ textAlign: 'center', width: '250px', position: 'relative' }}>
             {info.digital_seal && (
               <img 
                 src={`/uploads/seals/${info.digital_seal}`} 
@@ -179,7 +196,7 @@ const ApprovalLetter = () => {
             <div style={{ marginTop: '60px', position: 'relative', zIndex: 2 }}>
               <hr style={{ border: 0, borderTop: '1px solid #000', marginBottom: '5px' }} />
               <strong>{info.admin_name}</strong><br />
-              <small>ব্যবস্থাপনা কর্তৃপক্ষ</small><br />
+              <small>{info.primary_approver_name ? 'চূড়ান্ত অনুমোদনকারী' : 'ব্যবস্থাপনা কর্তৃপক্ষ'}{info.final_approver_designation ? ` (${info.final_approver_designation})` : ''}</small><br />
               <small>স্পিড নেট খুলনা</small>
             </div>
           </div>

@@ -11,10 +11,12 @@ const buildApprovalPayload = async (requestId) => {
     SELECT lr.*,
            u.full_name, u.employee_id, u.designation, u.department, u.weekly_off,
            lt.name AS type_name,
-           adm.full_name AS admin_name, adm.digital_seal
+           pa.full_name AS primary_approver_name, pa.designation AS primary_approver_designation, pa.digital_seal AS primary_digital_seal,
+           adm.full_name AS admin_name, adm.designation AS final_approver_designation, adm.digital_seal
     FROM leave_requests lr
     JOIN users u ON lr.user_id = u.id
     JOIN leave_types lt ON lr.leave_type_id = lt.id
+    LEFT JOIN users pa ON lr.primary_approved_by = pa.id
     LEFT JOIN users adm ON lr.approved_by = adm.id
     WHERE lr.id = $1 AND lr.status = 'Approved'
   `;
@@ -154,6 +156,11 @@ const renderApprovalHtml = (payload) => {
   const sealDataUri = sealRaw && /^[\w-]+\.(png|jpe?g|webp)$/i.test(sealName)
     ? fileToDataUri(path.resolve(__dirname, '../../uploads/seals', sealName))
     : '';
+  const primarySealRaw = String(info?.primary_digital_seal || '');
+  const primarySealName = path.basename(primarySealRaw);
+  const primarySealDataUri = primarySealRaw && /^[\w-]+\.(png|jpe?g|webp)$/i.test(primarySealName)
+    ? fileToDataUri(path.resolve(__dirname, '../../uploads/seals', primarySealName))
+    : '';
 
   const rows = leaves.map((lv, idx) => `
     <tr>
@@ -193,8 +200,8 @@ const renderApprovalHtml = (payload) => {
       table { width: 100%; margin: 20px 0; border-collapse: collapse; }
       th, td { text-align: left; vertical-align: top; }
       th { padding: 12px; border: 1px solid #ddd; background: #f9f9f9; }
-      .footer { margin-top: auto; padding-top: 30px; padding-bottom: 20px; }
-      .signature { float: right; text-align: center; width: 250px; position: relative; }
+      .footer { margin-top: auto; padding-top: 30px; padding-bottom: 20px; display: flex; justify-content: ${info.primary_approver_name ? 'space-between' : 'flex-end'}; align-items: flex-end; gap: 24px; }
+      .signature { text-align: center; width: 250px; position: relative; }
       .seal { width: 150px; height: auto; position: absolute; bottom: 45px; left: 50%; transform: translateX(-50%); opacity: 0.9; z-index: 1; }
       .sig-content { margin-top: 60px; position: relative; z-index: 2; }
       .sig-content hr { border: 0; border-top: 1px solid #000; margin-bottom: 5px; }
@@ -233,12 +240,22 @@ const renderApprovalHtml = (payload) => {
         <p>ভবিষ্যতে যেকোনো প্রয়োজনে কর্তৃপক্ষের সাথে যোগাযোগ করার পরামর্শ দেওয়া হলো। আপনার সুস্থতা কামনা করছি।</p>
       </div>
       <div class="footer">
+        ${info.primary_approver_name ? `
+        <div class="signature">
+          ${primarySealDataUri ? `<img class="seal" src="${primarySealDataUri}" alt="Primary Seal" />` : ''}
+          <div class="sig-content">
+            <hr />
+            <strong>${escapeHtml(info.primary_approver_name)}</strong><br />
+            <small>প্রাথমিক অনুমোদনকারী${info.primary_approver_designation ? ` (${escapeHtml(info.primary_approver_designation)})` : ''}</small><br />
+            <small>স্পিড নেট খুলনা</small>
+          </div>
+        </div>` : ''}
         <div class="signature">
           ${sealDataUri ? `<img class="seal" src="${sealDataUri}" alt="Seal" />` : ''}
           <div class="sig-content">
             <hr />
             <strong>${escapeHtml(info.admin_name) || '-'}</strong><br />
-            <small>ব্যবস্থাপনা কর্তৃপক্ষ</small><br />
+            <small>${info.primary_approver_name ? 'চূড়ান্ত অনুমোদনকারী' : 'ব্যবস্থাপনা কর্তৃপক্ষ'}${info.final_approver_designation ? ` (${escapeHtml(info.final_approver_designation)})` : ''}</small><br />
             <small>স্পিড নেট খুলনা</small>
           </div>
         </div>
