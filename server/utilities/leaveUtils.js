@@ -92,4 +92,62 @@ const calcHolidayMonthCap = async (pool, userId, year, month, offDay, joinMonth 
   return { cap, used: usedMonth, remain };
 };
 
-module.exports = { getCleanDays, getYearlyQuota, calcHolidayMonthCap, getDayName };
+let twoTierSchemaReady = false;
+const ensureTwoTierLeaveColumns = async (pool) => {
+  if (twoTierSchemaReady) return;
+  await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS leave_approver_id INTEGER REFERENCES users(id) ON DELETE SET NULL');
+  await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS final_leave_approver_id INTEGER REFERENCES users(id) ON DELETE SET NULL');
+  await pool.query('ALTER TABLE leave_requests ADD COLUMN IF NOT EXISTS primary_approved_by INTEGER REFERENCES users(id) ON DELETE SET NULL');
+  await pool.query('ALTER TABLE leave_requests ADD COLUMN IF NOT EXISTS primary_action_at TIMESTAMP NULL');
+  await pool.query('ALTER TABLE leave_requests ADD COLUMN IF NOT EXISTS primary_remark TEXT NULL');
+  twoTierSchemaReady = true;
+};
+
+const getApproverStatusAndCounts = async (pool, userId) => {
+  await ensureTwoTierLeaveColumns(pool);
+  const subRes = await pool.query(
+    "SELECT COUNT(*)::int AS cnt FROM users WHERE (leave_approver_id = $1 OR final_leave_approver_id = $1) AND LOWER(COALESCE(status, 'active')) = 'active'",
+    [userId]
+  );
+  const isLeaveApprover = (subRes.rows[0]?.cnt || 0) > 0;
+  if (!isLeaveApprover) {
+    return { isLeaveApprover: false, pendingLeaveCount: 0, pendingLateCount: 0 };
+  }
+  const [pendLeaveRes, pendLateRes] = await Promise.all([
+    pool.query(
+      `SELECT COUNT(*)::int AS cnt
+       FROM leave_requests lr
+       JOIN users u ON lr.user_id = u.id
+       WHERE (
+         (u.leave_approver_id = $1 AND LOWER(COALESCE(lr.status, '')) = 'pending')
+         OR (u.final_leave_approver_id = $1 AND (
+           LOWER(COALESCE(lr.status, '')) = 'primary approved'
+           OR (u.leave_approver_id IS NULL AND LOWER(COALESCE(lr.status, '')) = 'pending')
+         ))
+       )`,
+      [userId]
+    ),
+    pool.query(
+      `SELECT COUNT(*)::int AS cnt
+       FROM attendance_daily_summary s
+       JOIN users u ON s.user_id = u.id
+       WHERE (u.leave_approver_id = $1 OR u.final_leave_approver_id = $1)
+         AND s.late_approval_status = 'Pending'`,
+      [userId]
+    )
+  ]);
+  return {
+    isLeaveApprover: true,
+    pendingLeaveCount: pendLeaveRes.rows[0]?.cnt || 0,
+    pendingLateCount: pendLateRes.rows[0]?.cnt || 0
+  };
+};
+
+module.exports = {
+  getCleanDays,
+  getYearlyQuota,
+  calcHolidayMonthCap,
+  getDayName,
+  ensureTwoTierLeaveColumns,
+  getApproverStatusAndCounts
+};

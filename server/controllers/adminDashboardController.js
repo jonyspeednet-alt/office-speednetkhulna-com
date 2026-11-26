@@ -21,7 +21,7 @@ const getAdminDashboardData = async (req, res) => {
     const todayDay = days[new Date().getDay()];
 
     // 1. Stats Queries
-    const pendingQuery = "SELECT COUNT(*) as count FROM leave_requests WHERE status = 'Pending'";
+    const pendingQuery = "SELECT COUNT(*) as count FROM leave_requests WHERE status IN ('Pending', 'Primary Approved')";
     const onLeaveQuery = "SELECT COUNT(*) as count FROM leave_requests WHERE status = 'Approved' AND $1::date BETWEEN start_date AND end_date";
     const totalStaffQuery = "SELECT COUNT(*) as count FROM users";
     const offDayQuery = "SELECT COUNT(*) as count FROM users WHERE weekly_off = $1";

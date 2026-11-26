@@ -3,7 +3,7 @@ import { normalizeOfficeName } from '../constants/branches.js';
 const profileFields = [
   'full_name', 'father_name', 'designation', 'department', 'email', 'phone',
   'emergency_phone', 'blood_group', 'nid_number', 'joining_date',
-  'present_address', 'permanent_address', 'reporting_manager', 'leave_approver_id',
+  'present_address', 'permanent_address', 'reporting_manager', 'leave_approver_id', 'final_leave_approver_id',
   'work_location', 'employment_type', 'biometric_pin',
   'office_start_time', 'office_end_time', 'grace_period_minutes', 'is_night_shift',
 ];
@@ -11,6 +11,7 @@ const profileFields = [
 export const normalizeEmployeeForm = (employee) => ({
   ...employee,
   leave_approver_id: employee.leave_approver_id ? String(employee.leave_approver_id) : '',
+  final_leave_approver_id: employee.final_leave_approver_id ? String(employee.final_leave_approver_id) : '',
   role: employee.role_name || employee.role || '',
   blood_group: String(employee.blood_group || '').trim().toUpperCase(),
   work_location: normalizeOfficeName(employee.work_location),

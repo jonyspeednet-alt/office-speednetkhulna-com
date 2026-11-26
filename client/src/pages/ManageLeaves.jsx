@@ -12,8 +12,13 @@ import { t } from '../i18n';
 import '../styles/AdminDashboard.css';
 import '../styles/ManageLeaves.css';
 
-const STATUS_TABS = ['All', 'Pending', 'Approved', 'Rejected'];
-const statusPriority = (status) => (String(status || '').toLowerCase() === 'pending' ? 0 : 1);
+const STATUS_TABS = ['All', 'Pending', 'Primary Approved', 'Approved', 'Rejected'];
+const statusPriority = (status) => {
+  const s = String(status || '').toLowerCase();
+  if (s === 'pending') return 0;
+  if (s === 'primary approved') return 1;
+  return 2;
+};
 const PAGE_SIZE = 20;
 const now = new Date();
 const DEFAULT_MONTH = String(now.getMonth() + 1);
@@ -21,6 +26,7 @@ const DEFAULT_YEAR = String(now.getFullYear());
 
 const statusLabel = (status) => {
   if (status === 'Pending') return t('manageLeaves.statusPending');
+  if (status === 'Primary Approved') return 'প্রাথমিক অনুমোদিত';
   if (status === 'Approved') return t('manageLeaves.statusApproved');
   if (status === 'Rejected') return t('manageLeaves.statusRejected');
   return t('manageLeaves.statusAll');
@@ -734,15 +740,21 @@ const ManageLeaves = () => {
                         </td>
                         <td>
                           <span className={`mlv-status ${statusClass}`}>{statusLabel(group.status)}</span>
+                          {(group.primary_approver_name || group.approver_name) && (
+                            <div className="small text-muted mt-1" style={{ fontSize: '11px' }}>
+                              {group.primary_approver_name && <div>প্রাথমিক: {group.primary_approver_name}</div>}
+                              {group.approver_name && <div>{group.status === 'Rejected' ? 'বাতিলকারী' : 'চূড়ান্ত'}: {group.approver_name}</div>}
+                            </div>
+                          )}
                         </td>
                         <td className="text-end" onClick={(event) => event.stopPropagation()}>
                           <div className="mlv-actions">
-                            {group.status === 'Pending' && (
+                            {(group.status === 'Pending' || group.status === 'Primary Approved') && (
                               <>
                                 <button
                                   type="button"
                                   className="ok"
-                                  title={t('manageLeaves.approve')}
+                                  title={group.status === 'Primary Approved' ? 'Final Approve' : t('manageLeaves.approve')}
                                 disabled={statusMutation.isPending && busyActionId === group.first_id}
                                 onClick={() => handleStatusUpdate(group.first_id, 'Approved')}
                               >
@@ -760,7 +772,7 @@ const ManageLeaves = () => {
                               </>
                             )}
 
-                            {group.status !== 'Pending' && (
+                            {group.status !== 'Pending' && group.status !== 'Primary Approved' && (
                               <>
                                 <button
                                   type="button"

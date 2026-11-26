@@ -395,9 +395,15 @@ const Profile = () => {
                       </span>
                     )}
                     {user.leave_approver_name && (
-                      <span className="meta-pill" title="Leave Approver">
+                      <span className="meta-pill" title="Primary Leave Approver (প্রাথমিক অনুমোদনকারী)">
                         <i className="fas fa-calendar-check text-primary me-2"></i>
-                        Leave Approver: {user.leave_approver_name}
+                        Primary Approver: {user.leave_approver_name}
+                      </span>
+                    )}
+                    {user.final_leave_approver_name && (
+                      <span className="meta-pill" title="Final Leave Approver (চূড়ান্ত অনুমোদনকারী)">
+                        <i className="fas fa-user-check text-success me-2"></i>
+                        Final Approver: {user.final_leave_approver_name}
                       </span>
                     )}
                   </div>
