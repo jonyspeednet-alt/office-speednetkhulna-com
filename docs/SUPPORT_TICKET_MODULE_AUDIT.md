@@ -1708,3 +1708,35 @@ Evidence on current main:
 **RT-18.8 further scope addendum:** `/device-handovers` also applies `appointment_letters.generate` router-wide to create, list, get-by-ID, update and delete. Its controller lists all `device_handovers` rows and performs ID-only reads/updates/deletes without creator scope. Include device handover in the HR document capability matrix. This remains a policy checkpoint, not a confirmed IDOR, until the intended HR-wide vs creator-only policy and live grants are verified.
 
 **RT-18.8 further scope addendum — employee awards:** `/employee-of-the-year` uses `appointment_letters.generate` for create/list/get/update/delete, and controller list/get/update/delete are not creator-scoped. `/employee-of-the-month` uses a broad OR-list (`appointment_letters.generate`, `termination_letters.generate`, `employees.create_edit`, `users.manage`) for list/save/delete; `GET /latest` is intentionally available to every authenticated employee as a public internal announcement. The list and mutation permission aliases should be validated against the HR award-management policy; do not treat the latest winner announcement as equivalent to unrestricted historical award administration.
+
+### RT-18.13 — Procurement capability separation and partner onboarding approval integrity
+
+**RT-18.13.1 — Medium/High workflow-integrity finding: onboarding can be approved without completing intermediate approval stages.**
+
+Evidence on current main:
+- `server/routes/partnerOnboardingRoutes.js` protects PATCH `/:id/status` with `partner_onboarding.approve` or `reseller.requests.approve`.
+- `partnerOnboardingController.updateStatus()` accepts any of `draft`, `submitted`, `verified`, `approved`, `rejected` from any current state (except converted records), checks the independent-reviewer/self-approval rule, then directly updates the row. It does not require the record to be verified before approval, nor does it verify Finance Verification and Technical/NOC Verification stages are approved.
+- When target is `approved`, it attempts to write only the Management Approval stage, then separately attempts to set linked reseller status to `active`. Errors in both secondary writes are caught and ignored; the endpoint can still return success with onboarding status approved even if approval tracking or reseller status synchronization failed.
+- The shared `onboardingStatusError()` prevents a submitter from approving their own record, but it is not a stage-transition/prerequisite validator.
+
+**Impact:** a reviewer with the approval permission may skip configured intermediate stages and activate a reseller without the recorded finance and technical/NOC checks. If those stages are mandatory business controls, this is a workflow bypass. Severity depends on whether the four-stage form is policy-mandatory; source confirms the server does not enforce it. No reseller was activated and no production endpoint was called.
+
+**Recommendation:** define a server-side state machine with allowed transitions and explicit prerequisites. Before `approved`, require verified status and all mandatory stage approvals by eligible independent reviewers. Lock onboarding row and approval rows in one transaction; update onboarding status, approval record and reseller status atomically. Do not swallow approval/reseller synchronization failures; return a retryable failure and reconcile inconsistent legacy records.
+
+**RT-18.13.2 — Medium policy checkpoint: Procurement uses one permission for view, create and approval/status mutation.**
+- `server/routes/procurementRoutes.js` requires `procurement.manage` for list, create, detail and PATCH status. The controller's `requireProcurementAccess(req,res,mode)` ignores its `mode` argument and always checks the same permission.
+- The status transition map limits legal transitions (pending→approved/rejected/cancelled; approved→ordered/cancelled; ordered→received/cancelled; rejected→pending), and update uses a conditional `WHERE id AND status=old` to reject a concurrent stale update. These are positive controls.
+- There is no distinct procurement.view / procurement.approve capability or maker-checker check in the inspected route/controller. A holder of procurement.manage can create an order and approve it themselves. Queries are organization-wide; no office/branch scope is derived from the caller.
+
+**Impact / policy decision:** if procurement.manage is intentionally a central end-to-end role, this may be expected. If procurement requires separation of duties or branch store scope, current API does not enforce it. Production role grants and procurement policy were not inspected.
+
+**Recommendation:** define view/create/approve/receive/cancel permissions separately where segregation is required; enforce maker-checker (creator cannot approve own PO) and derive office scope server-side if branch procurement exists. Preserve current transition allowlist and optimistic concurrency guard. Add immutable status-change audit with actor, old/new status and reason.
+
+**RT-18.13.3 — Low/Medium authorization consistency checkpoint: onboarding delete uses role-name string instead of canonical super-admin check.**
+- Route DELETE `/:id` requires one of `reseller.add`, `partner_onboarding.manage`, or `reseller.profile`.
+- Controller `deleteOnboarding()` permits global non-owner deletion when `req.user.role` text contains `super admin`, or when raw `permissions.all_access` / `all_access` is truthy. Else only the submitter may delete.
+- The canonical permission registry deliberately does not grant name-based super-admin bypass to role_id-linked custom roles. This controller's independent string test may therefore reintroduce that bypass for a custom role named “Super Admin” if it also passes the route's OR-permission gate. Whether such a role exists or has those grants is unknown.
+
+**Recommendation:** use the shared `isSuperAdmin()` / `resolvePermission()` policy only; do not parse role labels in controllers. Test a custom role_id-linked “Super Admin” and a legacy super admin separately.
+
+**Audit boundary:** static review of current main only. No purchase order, onboarding, reseller, role or approval records were read; no APIs or production writes were made; no tests were run. Actual role grants, required approval stages, branch procurement policy and legacy data consistency remain unverified.
