@@ -1,0 +1,344 @@
+# Support Ticket Module — Technical & Operational Audit
+
+> Review date: 2026-11-27  
+> Repository: `jonyspeednet-alt/office-speednetkhulna-com`  
+> Reviewed application snapshot: `main` at `747c9c8ce3c6dbc865664e8f8a241532a76f1295`  
+> Scope: static inspection of frontend, API routes, controllers, middleware, schema initialization/migrations, technician app and related support reports/integrations.
+
+## 1. Executive assessment
+
+The Support Ticket module is not a basic complaint form. It is a fairly mature internal support-operations workflow with:
+
+- Ticket intake linked to MikroTik-synced customer records.
+- Office/branch ticket scoping.
+- Primary and additional technician assignment.
+- A defined ticket status-transition graph.
+- Priority-based due dates and overdue dashboard counts.
+- Ticket event history, comments, attachments and technician work reports.
+- Office-side customer verification and call-attempt tracking.
+- SMS/WhatsApp notifications, technician push registration and 3CX call handoff/CDR correlation.
+- Live PPPoE status lookup against configured MikroTik routers.
+- Ticket history, technician register and verification analytics.
+
+**Overall judgement:** retain and strengthen this module. Do not replace it or start a second ticket system. The highest-value next step is to close workflow and data-consistency gaps before adding AI or advanced automation.
+
+This is a repository/code review only. It does not prove the live production database state, current role assignments, external SMS/WhatsApp/3CX configuration, or real-world staff usage.
+
+## 2. Evidence reviewed
+
+| Area | Main files inspected |
+|---|---|
+| Main UI and user guidance | `client/src/pages/SupportTickets.jsx`, `client/src/components/SupportTicketsManual.jsx` |
+| History UI | `client/src/pages/SupportHistory.jsx` |
+| API client | `client/src/services/supportService.js` |
+| API routes | `server/routes/supportRoutes.js` |
+| Ticket business rules | `server/controllers/supportController.js` |
+| Office access control | `server/middleware/supportOfficeScope.js` |
+| Technician access control | `server/middleware/technicianScope.js` |
+| Data initialization | `server/utilities/supportInit.js`, `server/migrations/migrate_support_module.js` |
+| Live network status | `server/controllers/supportLiveStatusController.js`, `server/services/mikrotikLiveStatusService.js`, `server/services/mikrotikSupportService.js` |
+| Technician reporting | `server/controllers/supportReportController.js` |
+| Verification | `server/controllers/supportVerificationController.js` |
+| Mobile technician workflow | `technician-app/App.js`, `technician-app/src/api.js`, `technician-app/README.md` |
+| Telephony | `docs/3cx-cdr-integration.md` |
+
+Not every line of every related dependency was exhaustively audited. Findings below are grounded in the files listed above and should be validated with tests before production changes.
+
+## 3. Current module map
+
+### 3.1 Ticket lifecycle
+
+The code supports these persisted states:
+
+`new`, `assigned`, `in_progress`, `waiting_customer`, `waiting_vendor`, `verification_pending`, `resolved`, `closed`, `reopened`, `cancelled`.
+
+The controller defines allowed transitions rather than accepting arbitrary status changes. Examples:
+
+- New → assigned / in progress / waiting / resolved / closed / cancelled.
+- Assigned or in progress → waiting / verification pending / resolved / closed / cancelled.
+- Resolved → closed / reopened / verification pending.
+- Closed → reopened.
+- Cancelled → reopened.
+
+A customer cannot have a second unresolved ticket created through the normal create path: the customer row is locked in a transaction before checking for an existing active ticket. This is a useful concurrency safeguard.
+
+Resolved, closed and cancelled are treated as terminal for ordinary editing/report/comment/attachment operations. Reopening is the explicit path back into active work. Office staff close; field technicians may mark resolved but may not close.
+
+### 3.2 Ticket intake and customer context
+
+Ticket creation requires a selected `network_customers` record. The record is populated by MikroTik sync and includes PPPoE username, router, package/profile, online/disabled state, phone/address parsing, VLAN and sync timestamp. A JSONB customer snapshot is also saved on the ticket so historical customer context is not entirely dependent on the live customer row.
+
+Supported intake sources include phone, email, walk-in, Facebook and other. Priority is critical/high/medium/low. Connection types include Fiber, CAT, Conseal, Wireless, Cat6 and Other; Conseal has subtype validation.
+
+Ticket number is generated as `TKT-<id>`. A separate complaint number can be stored. The UI has customer search, duplicate-open-ticket warnings and a hard backend conflict check.
+
+### 3.3 Assignment and team work
+
+A ticket has one primary `assigned_to` user and a JSONB `additional_technician_ids` array. The UI supports a primary technician plus additional team members (up to ten total at creation). Team changes are written to the ticket event history.
+
+The technician app uses a dedicated API client and a `myTickets` endpoint. It displays ticket details, status actions, comments and work reporting. Work reports can include work done, materials used, time spent and a photo. Office users with the assignment permission can approve/reject reports; rejection requires a note.
+
+### 3.4 Office and technician access model
+
+- Support routes require authentication.
+- Most ticket routes require explicit support permissions.
+- Branch users are restricted to their office; Head Office has broader visibility.
+- Ticket-level routes additionally check the ticket's office.
+- Field technician status is derived from having `support.ticket.update` but not `support.ticket.assign`.
+- Field technicians are restricted to tickets assigned to their own user ID.
+- Field technicians cannot reassign, edit ticket fields, close, delete, or perform office-side verification actions.
+
+This is a good foundation, but the primary-assignee-only rule is inconsistent with the multi-technician team model (see Finding ST-01).
+
+### 3.5 History, verification and reporting
+
+The module includes:
+
+- Ticket event history with actor, event type, old/new status, message and JSONB metadata.
+- Ticket comments, including an `is_internal` flag.
+- Ticket attachments, with authenticated retrieval by ticket and whitelisted generated filename.
+- Work reports with submitted/approved/rejected states, reviewer and review note.
+- Customer verification questions that vary by service category (e.g. shifting, new connection, QC, support and on-call).
+- Verification call attempts with caller snapshots, outcomes, timestamps, notes and a single active attempt per ticket.
+- Revision history for verification corrections.
+- Technician support register with month, office, technician, customer, connection type, category and VLAN dimensions.
+- Support history filters and a controlled admin revert path for accidental solve/close.
+
+### 3.6 Network and communications integrations
+
+- MikroTik sync creates/updates customer cache rows and records sync runs.
+- Live ticket status prefers the current customer row, falls back to ticket snapshot, caches for 90 seconds, coalesces concurrent fetches and throttles live fetch attempts per user.
+- Router credentials are stored encrypted and are not returned by router inventory API responses.
+- SMS templates/logs and SMS balance are exposed through support APIs.
+- WhatsApp notifications are queued asynchronously and fail-soft.
+- Push tokens are registered for mobile technicians.
+- 3CX call handoffs can be associated with ticket events; the CDR integration stores call metadata, not audio recordings.
+
+## 4. Findings and risks
+
+Severity definitions: **High** = can block real work or create material access/operational inconsistency; **Medium** = workflow, reporting, security-hardening or maintainability concern; **Low** = documentation/quality improvement.
+
+### ST-01 — Additional technicians are not treated as assigned technicians by access/list APIs
+
+**Severity: High — confirmed code-path inconsistency**
+
+Evidence:
+
+- Ticket creation/update stores the first selected technician in `assigned_to` and remaining team members in `additional_technician_ids`.
+- `server/middleware/technicianScope.js` checks only `support_tickets.assigned_to = req.user.id` in `requireOwnTicket`.
+- `listTickets` and `getMySummary` in `supportController.js` force field technicians to `assigned_to = self`.
+- Technician app `myTickets` calls `GET /api/support/tickets?mine=true`; the backend's mine filter also checks only `assigned_to`.
+- The technician register report, in contrast, expands and includes both primary and additional technician IDs.
+
+**Impact:** an additional technician can appear as part of the assigned team in office UI/reporting but may not see or open that ticket in their mobile app, submit a report, or use ticket-scoped actions. This creates a mismatch between assignment records and actual work access.
+
+**Recommended fix:** define one canonical assignment predicate:
+`assigned_to = user_id OR user_id = ANY(additional_technician_ids)`.
+Use it consistently in list, my-summary, ticket ownership middleware, customer history authorization, mobile APIs and any technician-specific reporting. Keep the primary assignee distinction for accountability, but treat team membership as authorization to perform explicitly allowed work. Add tests for primary, additional, removed and reassigned technicians.
+
+### ST-02 — Assignment validation checks active users, not technician eligibility
+
+**Severity: Medium — confirmed validation gap; policy decision required**
+
+Ticket create/update validates that selected IDs exist and users are active, but the inspected validation does not verify that each selected user has a Technician role or the required support permissions. The UI may show a technician list, but backend validation is the security boundary.
+
+**Impact:** a crafted API request or stale UI data may assign a ticket to an active non-technician account. That can create unusable assignments or expose ticket actions to an account whose role was not intended for field work.
+
+**Recommended fix:** define the authoritative eligibility rule (role, permission, employment status and possibly office). Enforce it server-side for primary and additional assignees. Decide explicitly whether cross-office technicians can be assigned, and record the decision in tests.
+
+### ST-03 — Branch isolation for customer search needs an explicit policy decision
+
+**Severity: Medium — scope inconsistency to validate**
+
+The customer-search route is permission-checked but does not use `requireSupportOffice`. The `searchCustomers` controller scopes field technicians to customers with their own assigned tickets, but the inspected code does not apply branch office scope for ordinary branch staff. The customer-history endpoint does apply office scope.
+
+**Impact:** if branch staff are intended to see only their own office's customer records, the search endpoint may expose customer identifiers, phone/address, router and connection metadata from other branches. If customer search is intentionally company-wide, this is a policy/documentation gap rather than a defect.
+
+**Recommended fix:** decide whether customer lookup is company-wide or branch-scoped. If branch-scoped, add a safe customer-to-office relationship or derive visibility through allowed ticket/customer ownership; do not infer office from arbitrary client input. Add cross-branch negative tests.
+
+### ST-04 — SLA is currently a fixed resolution deadline, not a complete SLA engine
+
+**Severity: Medium — confirmed current behaviour**
+
+At creation, priority maps to a fixed `due_at`: critical 4h, high 8h, medium 24h, low 72h. Dashboard overdue count compares `due_at < NOW()` for non-terminal tickets.
+
+The inspected update query changes priority but does not recalculate `due_at`. There is no confirmed pause/resume accounting for `waiting_customer` or `waiting_vendor`, no escalation policy, and no separate first-response target in the inspected ticket controller.
+
+**Impact:** changing priority after creation can leave the original deadline in place. Tickets waiting on a customer/vendor may continue to age as overdue. The current metric should not be marketed as a complete SLA-compliance engine.
+
+**Recommended fix:** define whether SLA means first response, resolution, or both. Add a policy table/configuration, priority-change recalculation rules, business hours/holidays if needed, pause/resume events, escalation ownership and an auditable SLA clock. Preserve historical due dates when policy changes.
+
+### ST-05 — First-response metric may measure first internal status change rather than customer response
+
+**Severity: Medium — metric semantics concern**
+
+The update query sets `first_response_at` on the first status update where the new status is not `new`. A manager assigning a ticket can therefore establish the first-response timestamp even if no customer-facing response has happened.
+
+**Impact:** dashboard `avgResponseSeconds` can understate actual customer response time if assignment is treated as first response.
+
+**Recommended fix:** define the metric precisely. If it means first customer-facing response, set it only on an explicit outbound communication or a dedicated `first_response` event. Keep assignment time as a separate operational metric.
+
+### ST-06 — Additional team members do not receive the same notification treatment as the primary assignee
+
+**Severity: Medium — confirmed from inspected notification path**
+
+The assignment notification and push path uses the primary `assigned_to` ID. The additional team array is saved and logged, but the inspected notification logic sends assignment SMS/push to the primary assignee only.
+
+**Impact:** secondary technicians may be recorded as assigned without receiving a mobile push or assignment message.
+
+**Recommended fix:** after team assignment changes, diff the old and new team membership and notify newly added members. Avoid notifying unchanged members on every edit. Make notification delivery state observable and retryable.
+
+### ST-07 — Support UI manual has drifted from the current permission model
+
+**Severity: Low — confirmed documentation mismatch**
+
+`client/src/components/SupportTicketsManual.jsx` lists permission keys such as `support.ticket.edit`, `support.ticket.close`, `support.ticket.reopen` and `support.ticket.delete`. The inspected API routes use `support.ticket.update`, `support.ticket.assign`, `support.ticket.create` and `support.ticket.view`, with some extra controller-level restrictions. The manual also describes older table/actions and does not fully cover the technician work-report, verification and newer workflow.
+
+**Impact:** office staff may misunderstand why an action is visible/blocked, and future developers may implement against stale permission names.
+
+**Recommended fix:** update the in-app Bangla manual from the route/controller permission contract. Keep it concise and link to the technical workflow document.
+
+### ST-08 — SMS sending has no route-level rate limiter in the inspected support routes
+
+**Severity: Medium — intentional trade-off to review**
+
+The route file defines abuse limiters for comments, call handoffs, attachments and device-token registration. The inspected `POST /send-sms` route has a permission check but no route-level limiter. The controller has a comment that the SMS guard was removed per owner request.
+
+**Impact:** a permitted account or compromised session could generate high message volume and unexpected gateway cost.
+
+**Recommended fix:** confirm the owner-approved policy. If no per-user limit is desired, add a separate global spend/volume guard, recipient cap, duplicate-message suppression, audit alert and emergency kill switch. Do not silently reintroduce a limit that conflicts with an explicit business decision.
+
+### ST-09 — Report retrieval silently degrades to an empty report list on query failure
+
+**Severity: Low/Medium — confirmed fallback**
+
+In `getTicket`, the `ticket_work_reports` query catches any error and substitutes an empty rows array.
+
+**Impact:** a schema mismatch or database error can look like “no work reports” rather than a visible partial failure, making missing work evidence harder to detect.
+
+**Recommended fix:** log the failure with request/ticket correlation and return an explicit partial-data warning or fail the detail request. Do not represent an infrastructure error as an empty business result.
+
+### ST-10 — Upload validation relies on the declared MIME type
+
+**Severity: Medium — hardening recommendation**
+
+The upload middleware limits size and allowlists the client-provided MIME type. The stored filename extension is derived from that MIME type. The authenticated download route uses a strict filename pattern and sends `X-Content-Type-Options: nosniff`, which are positive controls, but the inspected upload path does not verify file signatures/content.
+
+**Impact:** MIME metadata can be spoofed. This is not proof of an exploitable vulnerability, but content validation is weaker than byte-level verification.
+
+**Recommended fix:** inspect file signatures server-side, reject mismatches, consider image re-encoding, and apply retention/cleanup policies. Keep downloads authenticated and avoid serving the upload directory publicly.
+
+### ST-11 — Customer snapshot and ticket history retention policy is not evident in inspected support code
+
+**Severity: Medium — governance gap to confirm**
+
+The ticket stores a customer snapshot and comments/events/attachments/reports/verification/call metadata. The inspected module does not show a retention, archival or personal-data deletion policy for these records.
+
+**Impact:** historical evidence is useful, but phone, address, PPPoE identity and support notes may remain indefinitely unless another system-level policy governs them.
+
+**Recommended fix:** confirm the organisation's retention requirements, access logging, backup retention and deletion/legal-hold rules. Avoid deleting evidence ad hoc; define a controlled archive/anonymisation process.
+
+## 5. Positive design decisions worth preserving
+
+1. **Transactional duplicate-ticket protection:** customer row lock + active-ticket check prevents concurrent duplicate open tickets through the create path.
+2. **Explicit status transition map:** status changes are validated server-side, not trusted from UI controls.
+3. **Office scope is enforced in middleware and query predicates:** branch ticket access is not solely a frontend filter.
+4. **Technician capabilities are deliberately narrower:** field staff can update progress and submit work reports, while office staff retain close/verification/reassignment authority.
+5. **Event history captures operational changes:** assignment, status, notes, team changes and report actions can be audited.
+6. **Customer snapshot preserves historical context:** ticket details are not wholly dependent on the latest MikroTik sync.
+7. **Network lookups are guarded:** live status uses cache, request coalescing, a per-user throttle and safe error buckets.
+8. **Sensitive router credentials are encrypted and excluded from normal API responses.**
+9. **External notifications are fail-soft:** SMS/WhatsApp/push failures do not roll back the committed ticket transaction.
+10. **Verification attempts and revisions are separately modelled:** useful for customer-care quality control.
+
+## 6. Recommended implementation order
+
+### P0 — Correct assignment semantics (before new features)
+
+- Define team assignment as primary + additional members.
+- Implement shared server-side `isTicketAssignedToUser` / SQL predicate.
+- Apply it to mobile list, my-summary, ticket detail, comments, attachments, reports, live status and customer history.
+- Notify added secondary assignees.
+- Add integration tests for team membership lifecycle.
+
+### P1 — Tighten assignment and branch data boundaries
+
+- Validate assignee role/permissions and office policy on the server.
+- Decide whether customer search is company-wide or branch-scoped.
+- Add negative tests for cross-office ticket/customer access.
+- Audit all support endpoints for the same office-scope contract, including reports, verification, comments, customer lookup and SMS/WhatsApp admin actions.
+
+### P1 — Make SLA and KPI definitions trustworthy
+
+- Decide first-response vs resolution SLA.
+- Decide whether waiting states pause the resolution clock.
+- Recalculate or preserve due dates intentionally on priority changes.
+- Add breach/escalation events and reportable SLA history.
+- Separate assignment-to-first-action from customer-facing first response.
+
+### P2 — Improve field execution evidence
+
+- Require consistent work report lifecycle for field visits.
+- Decide whether office approval is mandatory before close for selected categories.
+- Add material usage as structured item/quantity rows later, instead of relying only on free text.
+- Link approved work reports to inventory/technician custody only after the store module has a stable ledger.
+- Add attachment signature validation and retention rules.
+
+### P2 — Operational visibility and reliability
+
+- Make SMS/WhatsApp/push delivery state observable and retryable.
+- Add gateway spend/volume guardrails.
+- Surface partial report-load errors.
+- Add support module health checks for schema readiness, MikroTik sync freshness, router reachability and notification worker status.
+
+### P3 — Intelligence layer (after data quality is reliable)
+
+- Ticket recurrence by customer, router, VLAN, PON/OLT/area and category.
+- Repeat-complaint detection and reopen-rate analysis.
+- Technician first-visit resolution, travel/work time and report approval rates.
+- SLA breach prediction only after reliable timestamps and pause rules exist.
+- Correlate ticket spikes with router/OLT/network incidents; do not infer outage solely from ticket volume.
+
+## 7. Suggested test matrix
+
+| Test | Expected result |
+|---|---|
+| Primary technician opens assigned ticket | Allowed |
+| Additional technician opens team-assigned ticket | Allowed after ST-01 fix |
+| Technician removed from team tries old ticket | Denied |
+| Technician tries another office's ticket | Denied |
+| Branch staff changes office field to another branch | Denied |
+| Non-technician account is selected as assignee | Rejected unless explicitly eligible by policy |
+| Customer already has active ticket; second create submitted concurrently | One succeeds, other receives conflict |
+| Priority changed from low to critical | Due date follows documented SLA policy |
+| Ticket enters waiting_customer | SLA clock follows documented pause policy |
+| Technician marks resolved | Allowed |
+| Technician attempts close/delete/reassign | Denied |
+| Office user closes resolved ticket | Allowed with required close evidence |
+| Rejected work report has no review note | Rejected |
+| Invalid image signature with image MIME header | Rejected after hardening |
+| SMS burst from permitted account | Controlled by approved spend/volume policy |
+| Report table query fails | Explicit error/partial warning, not silent empty list |
+
+## 8. Decisions required from the owner
+
+Before implementation, confirm these operational policies:
+
+1. Does an additional technician have the same ticket visibility and work-report permissions as the primary technician?
+2. Can a technician be assigned to a ticket belonging to another branch?
+3. Is customer search company-wide for all office users, or branch-scoped?
+4. Does the SLA clock pause while waiting for customer/vendor?
+5. What exactly counts as first response: assignment, staff note, call attempt, SMS/WhatsApp, or confirmed customer contact?
+6. Is SMS sending intentionally unlimited per user? If yes, what global cost/volume guard is acceptable?
+7. Must every field visit have an approved work report before office closure?
+8. What is the retention period for customer snapshots, comments, attachments, call metadata and verification records?
+
+## 9. Audit boundaries and next verification
+
+- No production database rows were queried.
+- No production router, RADIUS, OLT, SMS gateway, WhatsApp session or 3CX PBX was contacted.
+- No role/permission assignments from the live database were inspected.
+- No code, schema, runtime configuration or deployment was changed as part of this audit.
+- No automated test suite was executed; the findings are static code observations.
+
+Next verification should be a focused integration-test pass for ST-01 through ST-05, followed by a read-only production configuration/schema check. Do not add AI automation until assignment, timestamps and SLA data are dependable.
