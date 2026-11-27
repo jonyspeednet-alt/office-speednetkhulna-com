@@ -198,15 +198,15 @@ The assignment notification and push path uses the primary `assigned_to` ID. The
 
 **Recommended fix:** update the in-app Bangla manual from the route/controller permission contract. Keep it concise and link to the technical workflow document.
 
-### ST-08 — SMS sending has no route-level rate limiter in the inspected support routes
+### ST-08 — SMS sending has no route-level rate limiter by intentional operational choice
 
-**Severity: Medium — intentional trade-off to review**
+**Severity: Informational design trade-off; not a standalone defect**
 
-The route file defines abuse limiters for comments, call handoffs, attachments and device-token registration. The inspected `POST /send-sms` route has a permission check but no route-level limiter. The controller has a comment that the SMS guard was removed per owner request.
+The inspected POST /send-sms route has a permission check but no route-level limiter. The controller comment says the SMS guard was removed per owner request. The owner has clarified the operational reason: one employee assigns many tickets individually, and each assignment can trigger an SMS. This is a legitimate repeated workflow, not a bulk-assignment feature.
 
-**Impact:** a permitted account or compromised session could generate high message volume and unexpected gateway cost.
+**Impact:** a compromised or misused authorized account could still generate unexpected paid volume. However, a low generic per-user rate limit would also block legitimate sequential assignments and is not an acceptable default correction.
 
-**Recommended fix:** confirm the owner-approved policy. If no per-user limit is desired, add a separate global spend/volume guard, recipient cap, duplicate-message suppression, audit alert and emergency kill switch. Do not silently reintroduce a limit that conflicts with an explicit business decision.
+**Recommended fix:** preserve the current ability to perform repeated individual assignments. Address risk through durable notification queuing, event-level idempotency/deduplication, provider-aware throughput and backoff, delivery/audit reconciliation, and high-volume/low-balance alerts. Any hard spend or volume cap must be explicitly approved, queue-aware, and provide an operational exception/approval path. Do not silently drop valid assignment notifications or reintroduce a low per-user throttle.
 
 ### ST-09 — Report retrieval silently degrades to an empty report list on query failure
 
@@ -597,30 +597,33 @@ The core `updateTicket` flow locks the ticket row before applying status transit
 The required atomicity and single-winner controls are specified under RT-06. This section records that the issue is localized to report workflows, not a blanket claim that all ticket status transitions are race-prone.
 
 
-## RT-09 — SMS spend control and delivery/audit consistency
+## RT-09 — SMS delivery/audit consistency and safe volume management
 
 ### Confirmed source behavior
 
-- `POST /send-sms` is guarded by `support.ticket.create` but has no route-level rate limiter. Other support routes define per-user abuse limiters for comments, call handoffs, attachments and device tokens; SMS send is not included.
-- `sendSmsPortal` calls the external SMS gateway first, then inserts the `sms_logs` row. If the gateway accepted/delivered the message but the subsequent database insert fails, the request returns a server error even though the external side effect may have happened. A client retry can send a duplicate and incur another charge.
-- `updateTicket` triggers automatic SMS on assignment and selected status transitions; these sends also have no per-user or organization-wide spend cap in the inspected flow.
-- Automatic sends call `logSms`, but `logSms` catches and only logs database errors. The user-facing ticket update can succeed while the SMS audit record is missing.
-- `logSms` accepts `reference_id` but does not persist it; current `sms_logs` schema has no ticket linkage. This weakens traceability and reconciliation between ticket events and SMS delivery attempts.
-- The portal log insertion is synchronous after gateway response, but does not persist provider `csms_id` or a stable idempotency key in the inspected schema.
+- POST /send-sms is guarded by support.ticket.create but has no route-level rate limiter.
+- The owner clarified that one employee assigns many tickets individually and each assignment can trigger an SMS. This is a legitimate operational workflow; the absence of a low per-user SMS limit is intentional. It must not be classified as a defect by itself, and a generic low per-user throttle must not be reintroduced as the default fix.
+- sendSmsPortal calls the external SMS gateway first, then inserts the sms_logs row. If the gateway accepted the message but the subsequent database insert fails, the request can return a server error even though the external side effect may have happened. A client retry can send a duplicate and incur another charge.
+- updateTicket triggers automatic SMS on assignment and selected status transitions. These sends do not have a durable queue/outbox or event-level idempotency in the inspected flow.
+- Automatic sends call logSms, but logSms catches and only logs database errors. The ticket update can succeed while the SMS audit record is missing.
+- logSms accepts reference_id but does not persist it; current sms_logs schema has no ticket linkage. This weakens traceability and reconciliation between ticket events and SMS attempts.
+- The inspected schema does not persist a provider csms_id or stable idempotency key.
 
 ### Impact / classification
 
-Confirmed operational and financial-control weakness: a compromised or misused account with SMS-create permission can send repeated paid messages, and transient database failures can cause duplicate sends or missing audit entries. Actual spend exposure depends on provider balance, permission grants and gateway limits; those were not inspected.
+The confirmed weaknesses are delivery/audit consistency, duplicate-send risk after ambiguous failures, and weak event-to-message traceability. High message volume alone is not evidence of abuse because repeated individual ticket assignments are a known legitimate workflow. Actual spend exposure depends on provider limits, permission grants and gateway configuration; those were not inspected.
 
 ### Corrective design
 
-1. Add per-user and global rate limits, plus daily spend/segment caps; enforce at the server/provider boundary, not only UI.
-2. Persist an outbound-message intent before sending, with unique idempotency key, origin (manual/ticket), ticket reference where applicable, recipient, content hash, requested_by and lifecycle state.
-3. Send through a durable queue/outbox. Store provider message ID, gateway response, attempt count and final delivery state. Reconcile ambiguous timeouts instead of blindly resending.
-4. Keep message content/phone access behind an explicit SMS permission and branch/organization visibility policy; the separate RT-04 finding covers current global log visibility.
-5. Make the UI distinguish accepted, delivered (only if provider confirms delivery), failed and unknown/needs-reconciliation; do not label gateway acceptance as guaranteed delivery.
-6. Add alerting for high volume, repeated recipients, unusual send patterns, low balance and log persistence failure.
+1. Preserve legitimate repeated individual ticket assignments; do not impose an arbitrary low per-user rate limit.
+2. Persist an outbound-message intent before sending, with a unique idempotency key, origin (manual/ticket), ticket/event reference where applicable, recipient, content hash, requested_by and lifecycle state.
+3. Send through a durable queue/outbox. Apply provider-aware concurrency, backoff and retry handling so bursts are processed reliably without losing valid messages.
+4. Store provider message ID, gateway response, attempt count and final delivery state. Reconcile ambiguous timeouts instead of blindly resending.
+5. Deduplicate by logical event (for example, ticket + event type + recipient + notification version), not simply by recipient or short time window; a technician may legitimately receive many different assignment notifications.
+6. Add high-volume, repeated-failure, low-balance and audit-persistence alerts. Alerts should not silently block ordinary assignments.
+7. If the business later approves a hard aggregate spend/volume cap, implement it as a queue-aware organization policy with visible queued state, authorized override/approval and documented behavior. Do not silently discard notifications.
+8. Keep message content/phone access behind an explicit SMS permission and branch/organization visibility policy; RT-04 covers current global log visibility.
 
 ### Boundary
 
-Static source inspection only. No SMS provider call, real customer message, provider account, spend data, delivery report or production permission grant was inspected.
+Static source inspection plus owner clarification of the repeated-assignment workflow. No SMS provider call, real customer message, provider account, spend data, delivery report or production permission grant was inspected.
