@@ -1,16 +1,41 @@
-# SpeedNet Khulna - Office Management System
+# SpeedNet Khulna — Documentation Index
 
-[![Deploy](https://github.com/jonyspeednet-alt/office-speednetkhulna-com/actions/workflows/deploy.yml/badge.svg)](https://github.com/jonyspeednet-alt/office-speednetkhulna-com/actions/workflows/deploy.yml)
+[![Deploy](https://github.com/jonayspeednet-alt/office-speednetkhulna-com/actions/workflows/deploy.yml/badge.svg)](https://github.com/jonyspeednet-alt/office-speednetkhulna-com/actions/workflows/deploy.yml)
 
-A full-stack office management system for SpeedNet Khulna.
+This directory contains architecture, implementation, security, deployment and operational documentation for the Speed Net Khulna Office Management System.
 
-## Stack
-- **Frontend:** React
+## Application stack
+
+- **Frontend:** React (Vite-based applications)
 - **Backend:** Node.js + Express
 - **Database:** PostgreSQL
-- **Hosting:** Namecheap cPanel
+- **Deployment:** See the current deployment and incident runbooks; hosting details in older docs may be stale.
 
-## CI/CD
-Automatic deployment via GitHub Actions on every push to `main` branch.
+## Architecture and roadmap
 
-> Last updated: 2026-05-10
+- [Future-Ready Digital ISP — Gap Analysis](FUTURE_DIGITAL_ISP_GAP_ANALYSIS.md) — current repository evidence, capability matrix, gaps, target architecture, phased roadmap and unresolved decisions.
+- [IT Assets Management Plan](it-assets-management-plan.md) — office IT asset and stock scope.
+- [Recurring Billing Rules Plan](RECURRING_BILLING_RULES_PLAN.md)
+- [Retroactive Bandwidth Correction Architecture](RETROACTIVE_BANDWIDTH_CORRECTION_ARCHITECTURE_PLAN.md)
+
+## Operations and reliability
+
+- [Database Backup & Restore](DB_BACKUP_RESTORE.md)
+- [Incident Playbook](INCIDENT_PLAYBOOK.md)
+- [Partner Portal Runbook](PARTNER_PORTAL_RUNBOOK.md)
+- [3CX CDR Integration](3cx-cdr-integration.md)
+- [Security](SECURITY.md)
+
+## Deployment and environment
+
+- [GitHub Deployment](GITHUB_DEPLOYMENT.md)
+- [GitHub Auto Deploy](GITHUB_AUTO_DEPLOY.md)
+- [Deployment Rules](DEPLOY_RULES_PERMANENT.md)
+- [Environment Setup](SETUP_ENV.md)
+- [TLS / DNS Cutover Runbook](TLS_DNS_CUTOVER_RUNBOOK.md)
+
+## Assessment notes
+
+Documentation can describe historical plans or a previous deployment snapshot. For production decisions, verify the current deployed commit, database schema, feature flags, credentials and external-system ownership. The Future Digital ISP gap analysis is a repository inspection, not a live production or network audit.
+
+> Last reviewed: 2026-11-27
