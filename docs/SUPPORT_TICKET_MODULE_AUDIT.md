@@ -1619,3 +1619,24 @@ Current main route/controller review:
 **Positive control — leave approval letter:** GET /api/approval/:id builds only approved leave data and then permits another employee's letter only to a legacy admin or a caller with leave.approvals.view; otherwise it requires ownership. The public render path requires a signed HS256 token bound to both purpose=approval-letter-public and the exact approval ID, with expiry. This is a stronger object-scope pattern to preserve.
 
 **Audit boundary:** static route/controller/permission mapping only. No production role grants, HR policy, employee documents or letter records inspected; no APIs called, no tests executed, and no code/production state changed.
+
+
+### RT-18.9 — ZKTeco biometric ADMS endpoint authentication and device identity
+
+**Finding RT-18.9.1 — High: publicly mounted biometric device protocol endpoints trust caller-supplied serial number without device authentication.**
+
+Evidence on current main:
+- server/index.js applies general middleware, then mounts biometricRoutes directly at both `/` and `/api/biometric`; the standard device paths are therefore `/iclock/cdata`, `/iclock/getrequest`, `/iclock/devicecmd` (and `/api/biometric/iclock/...`). The global middleware stack does not itself authenticate every request.
+- server/routes/biometricRoutes.js uses router.all for all three endpoints and attaches only raw body parsing where needed; no requireAuth, device secret, signature, nonce, or route-level IP allowlist is present in the route module.
+- server/controllers/biometricPushController.js (blob 362d15aea93eea0bfdb4f3971b2144d4e07e6a91) accepts SN/sn directly from query string, defaults to UNKNOWN, and upserts biometric_devices by serial number. It does not verify the serial against a device secret or registered-device credential before processing.
+- /iclock/cdata with table=attlog accepts caller-supplied PIN and timestamp, resolves PIN against users.biometric_pin OR users.employee_id, then inserts attendance_logs and triggers daily attendance recalculation. No authenticated device proof or per-device allowlist check is visible.
+- /iclock/cdata with table=operlog or user accepts USER PIN/Name/Card payload and queues SET_USER commands for every other biometric device in biometric_devices. An unauthenticated caller can therefore reach a path that broadcasts caller-chosen user identity data into the device command queue.
+- /iclock/getrequest uses caller-supplied SN to retrieve the next pending command for that serial and mark it sent. No device authentication is checked.
+- /iclock/devicecmd accepts a command ID from body and updates biometric_device_commands by ID only; the update is not bound to the reporting SN or a device-specific claim/secret. A caller may forge command success/failure for a known command ID.
+- Controller logs SN, query and first 300 bytes of payload to /tmp/zkteco_debug.log; attendance and user payloads may contain employee identifiers or personal data.
+
+**Impact:** if these routes are reachable from an untrusted network, an attacker may forge attendance punches for a known employee PIN/employee ID, register/spoof a device serial, cause arbitrary user-sync commands to be queued to other terminals, poll a victim device's pending command using its serial, or falsify command execution status. This can undermine attendance integrity and physical access-device user synchronization. These are source-confirmed missing device-authentication controls; actual internet reachability/exploitability depends on reverse-proxy, firewall, VPN and network ACL configuration, none of which was inspected.
+
+**Recommendation:** treat device serial as an identifier, never an authenticator. Enroll each terminal with a high-entropy per-device credential; authenticate every push/poll/ack request with HMAC or equivalent, timestamp/nonce replay protection and constant-time comparison. Bind command acknowledgements to both device identity and an issued per-command token. Allowlist registered active serials; reject unknown devices and unknown command acknowledgements. Put the device listener behind VPN/private network or explicit firewall allowlists as defense in depth, not as the sole identity control. Separate attendance ingestion from device administration/user-sync commands; audit every accepted punch and device command with verified device identity. Redact raw payload logging and protect/rotate any logs containing employee identifiers.
+
+**Audit boundary:** source-only review. No biometric endpoint was called, no device serial or command was tested, no attendance row was inserted, and no device was contacted. No production firewall, reverse proxy, DNS exposure, VPN, device configuration, shared secret, or network ACL was inspected. Do not claim confirmed internet exposure or an actual attendance/device compromise.
