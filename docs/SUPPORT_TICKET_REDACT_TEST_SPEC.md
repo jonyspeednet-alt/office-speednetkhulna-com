@@ -682,3 +682,42 @@ Expected: possession of one worker credential does not grant cross-queue or cros
 6. Verify only the existing `SN-01` identity receives Master Admin bypass and no create/update API can assign that employee ID to a second user.
 
 Expected: revocation is consistent across instances and legacy compatibility does not reintroduce privilege escalation.
+
+
+## RT-18 — Whole-application API authorization regression tests (in progress)
+
+### RT-18A — Attendance reporting and raw-log authorization
+1. Create test users: ordinary employee, branch attendance viewer, attendance manager, designated leave approver, biometric administrator, and all-access administrator.
+2. Call `GET /api/attendance/daily-summary`, `GET /api/attendance/monthly-matrix`, and `GET /api/attendance/raw-logs` as ordinary employee; expect 403 and no sensitive payload.
+3. Verify permitted attendance viewer can read only the allowed office/branch scope; test omitted, valid, and foreign `workLocation` filters to ensure a query parameter cannot widen scope.
+4. Verify raw logs mask biometric PIN and omit fields not required by the caller's capability.
+5. Verify the designated approver does not implicitly gain raw-log or device-administration access.
+
+Expected: authentication alone never grants organization-wide attendance or biometric log access.
+
+### RT-18B — Attendance mutation and biometric device command authorization
+1. Call `POST /api/attendance/adjust` as ordinary employee with another employee's `userId`; expect 403 and unchanged attendance.
+2. Verify attendance adjuster can update only authorized employees/offices and that reason, actor, before/after values, and audit event are persisted.
+3. Call `POST /api/attendance/remote-unlock` and `POST /api/attendance/device-command` as ordinary employee; expect 403 and no queued command.
+4. Verify only dedicated biometric operators can issue allowed commands to allowlisted devices; test unknown serials, malformed command types, and cross-office device targets.
+5. Verify device create/update/delete endpoints reject ordinary attendance viewers and branch users without device-management capability.
+6. Verify command requests are audited and replay/duplicate requests cannot unintentionally queue repeated physical commands.
+
+Expected: no ordinary authenticated account can alter attendance or operate biometric access hardware.
+
+### RT-18C — False-positive guard for unused billing router
+1. Verify `server/routes/index.js` mounts `channelPartnerRoutes.js` and does not mount `channelPartnerBillingRoutes.js`.
+2. Verify active channel-partner routes use imported `checkPermission` middleware.
+3. Add a static route-registration test so future mounting of the legacy no-op router fails CI or requires replacing its local middleware.
+
+Expected: the no-op middleware is tracked as dead-code risk, not reported as a current API bypass.
+
+### RT-18D — Remaining route-family authorization matrix
+For employee, leave, asset, procurement, partner portal, finance, and approval routes:
+1. Enumerate each method/path and its auth middleware.
+2. Trace controller/service checks for role capability, record ownership, approver relationship, and office/partner scope.
+3. Test ordinary user, same-office user, foreign-office user, designated approver, partner A, partner B, and all-access actor against read and mutation operations.
+4. For every object ID in path/body/query, attempt cross-user/cross-office/cross-partner substitution.
+5. Verify denied requests perform no DB mutation, file write, notification, financial ledger change, or external side effect.
+
+Expected: every endpoint has explicit server-side authorization and object-level scope; frontend-only hiding is never accepted as enforcement.
