@@ -1489,3 +1489,37 @@ The following modules were sampled after RT-18.1. No additional confirmed author
 - **Channel partner office-side financial routes:** route permissions such as `billing.generate_bill` and `billing.logs.view` are real permission middleware, unlike the unmounted legacy file. Several routes accept `:resellerId`; confirm whether those permissions are intended to be global across all resellers or whether an additional reseller/office ownership scope is required. No production grants were inspected.
 
 The RT-18 review remains open until all mounted route families and their object IDs are traced. Do not infer branch policy from a UI filter or from the existence of an `office_id` column.
+
+
+### RT-18.4 — Channel Partner financial route scope and pre-authorization metadata probes
+
+**Review result: no confirmed cross-reseller IDOR in the sampled payment/product/reconciliation paths; one low-severity authorization-order information leak and unresolved scope policy.**
+
+**Evidence reviewed:** `server/routes/channelPartnerRoutes.js`, `server/controllers/channelPartnerController.js`, `server/controllers/channelProductController.js`, `server/utilities/channelPaymentWriter.js`, and `server/middleware/reconciliationLock.js` on current repository `main`.
+
+**Positive ownership controls confirmed in source:**
+- `writeChannelPayments()` validates every submitted user ID belongs to the URL reseller inside the same transaction before the first write; validates existing payment ownership; locks the financial month; and uses a reseller-qualified conflict update. Single and bulk payment routes both use this writer.
+- Channel product usage writes lock the target month and verify the target channel user with `WHERE id = $1 AND reseller_id = $2 FOR UPDATE`. Product-usage imports build an owned-user set and reject rows outside it.
+- Commission adjustment/finalize/unfinalize SQL qualifies commission log updates by both `id` and `reseller_id`. Commission payment verifies the commission log belongs to the URL reseller and rechecks it under transaction lock.
+- Reconciliation detail, approval and report queries qualify both reconciliation ID and reseller ID. Legacy reconciliation middleware also checks that the reconciliation belongs to the URL reseller.
+- Advance apply/dispute/reverse middleware verifies advance ownership against `:resellerId`; the manager receives the reseller ID for a second check.
+
+**RT-18.4a — Low: object existence/lock-state checks run before financial permission checks.**
+- Several route chains place `checkCurrentMonthLock`, `checkAdvanceOwnershipAndLock`, `checkOldReconScope`, `checkReconciliationModifiable`, or `checkCommissionMonthLock` before `canWriteFinancials` / `canReadFinancials`.
+- These middleware query the database and can return distinct responses for missing IDs, foreign-reseller IDs, locked months, and existing pending records before the caller is rejected by the permission middleware.
+- This does not grant financial data or mutation authority, but can disclose limited existence/ownership/workflow-state metadata and offers an enumeration oracle to an authenticated user without financial permission.
+- **Recommendation:** put the relevant permission middleware before object-existence and lock-state middleware. Preserve in-transaction ownership and lock checks; route ordering is not a replacement for transactional enforcement. Normalize error responses where appropriate.
+- **Severity:** Low (information disclosure / authorization-order hygiene), source-confirmed. No endpoint was called and no live record was enumerated.
+
+**RT-18.4b — Reseller-level scope remains a business-policy question, not a confirmed IDOR.**
+- Sampled office-side Channel Partner routes authorize using global capabilities such as `billing.generate_bill`, `billing.logs.view`, `billing.monthly_summary.view`, and `reseller.profile`. They accept a caller-selected `:resellerId` and do not appear to bind that ID to the employee's branch or a per-reseller assignment.
+- SQL consistently scopes returned/mutated rows to the supplied reseller ID in the sampled functions. That prevents changing an object ID to cross-write a different reseller's child record, but it does not restrict which reseller an otherwise globally authorized employee may choose.
+- The permission model may intentionally mean organization-wide finance access. Production role grants and the business rule for branch/reseller portfolio ownership were not inspected.
+- **Decision required:** confirm whether each financial permission is global, branch-scoped, or limited to an assigned reseller portfolio. If scoped, derive authorized reseller IDs server-side and enforce them on every read, export, import and mutation; never trust a UI filter.
+- **Severity:** policy gap / unclassified until intended access model and live grants are confirmed.
+
+**RT-18.4c — Global product catalogue has cross-reseller impact by design.**
+- `/products` and product import routes use `billing.generate_bill`; controller comments and queries treat `channel_products` as a global catalogue. Product create/update/import can therefore change shared product names/prices used by multiple resellers.
+- This may be intentional central catalogue administration. Confirm whether ordinary billing operators should be able to modify shared catalogue pricing or whether a separate product-catalogue capability is required. Do not classify as a vulnerability without the intended policy.
+
+**Audit boundary:** static source review only. No employee role grants, reseller portfolio assignments, production payment rows, commission rows, product catalogue records or reconciliation records were queried. No cross-reseller API request, payment write, product import or financial operation was executed. Existing test source was inspected, but the test suite was not run.
