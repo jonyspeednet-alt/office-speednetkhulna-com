@@ -1660,3 +1660,22 @@ Reviewed on current main:
 **RT-18.7 clarification after profile-route cross-check:** the same biometric_pin exposure also exists in GET /api/profile/:id. server/routes/profileRoutes.js requires fresh authentication; profileController.getUserProfile permits another employee's profile to users.manage, users.edit.any, p_employees or employees.view, and its explicit SELECT includes biometric_pin. The controller masks NID/address fields for non-managers but does not redact biometric_pin. Therefore this is not limited to the broad employee directory: any role allowed to view another employee's profile through those permissions also receives the field. Owner's own profile also contains it. Treat both employee list and profile response projections as affected paths.
 
 **RT-18.8 scope addendum:** /department-changes also uses appointment_letters.generate for full CRUD and global cross-creator listing/ID operations. Include it in the HR document capability matrix alongside the other shared-permission families.
+
+### RT-18.11 — Asset management office scope and employee-history object authorization
+
+**Finding RT-18.11.1 — Medium policy checkpoint: asset view/manage permissions are organization-wide; caller-selected office_id is only a filter, not an authorization boundary.**
+
+Evidence on current main:
+- server/routes/assetManagementRoutes.js applies authMiddleware to the router and requires assets.view or assets.manage for reads; assets.manage for mutations.
+- server/controllers/assetManagementController.js requireAssetAccess() checks only those global permission keys. listAssets() applies a caller-supplied office_id only when present; omitting it returns assets across all offices. getSummary() and getReports() aggregate all offices, vendors, stock, purchases and repairs. listMovements(), listStockItems() and related inventory endpoints also do not derive an office scope from req.user.
+- Mutations such as create/update/delete/move asset are guarded by assets.manage, but the controller does not enforce that the target asset or destination office is within the caller's assigned branch. Thus a user granted assets.manage can manage assets across offices through direct API calls.
+
+**Impact / policy decision:** this is not a confirmed IDOR if assets.view/assets.manage are intentionally central-office, organization-wide permissions. If branch store operators are expected to see/manage only their branch, current controller behavior does not enforce that boundary; a caller can omit office_id or submit another office/asset ID. Frontend dropdown filtering is not authorization. The production role grants and branch-store operating policy were not inspected.
+
+**Recommendation:** define explicit global vs branch asset capabilities. For branch-scoped users, derive allowed office IDs from authenticated employee/role context on the server; constrain list, summary, reports, movements, stock, warranty, issue, repair, replacement, component, history and every ID-based mutation. Validate both source asset office and destination office on moves. Keep a separate central asset administrator permission for cross-office operations. Never trust office_id from query/body as proof of authorization.
+
+**Positive control — employee profile history:** GET /api/employees/:id/history route has no route-level permission middleware, but getProfileHistory() enforces self, users.manage, users.edit.any or employees.create_edit in the controller before querying history. This is not a missing authorization check. It returns selected audit metadata and request_body for matching employee mutation routes, so its sensitivity follows the same HR audit policy described in RT-18.10.
+
+**No separate biometric admin API discovered in the inspected route module:** biometricRoutes.js contains only the three unauthenticated ADMS protocol endpoints already covered by RT-18.9; no authenticated device-management route is defined there. This does not rule out management through another module or external device console.
+
+**Audit boundary:** static source review only. No asset endpoint was called, no inventory or employee history records were read, no role assignments/office mappings were inspected, no device contacted, no tests run and no code/production state changed.
