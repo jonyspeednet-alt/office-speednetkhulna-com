@@ -508,3 +508,69 @@ Expected: raw CDR ingestion remains idempotent, and uncertain ticket association
 5. Ensure reports never fabricate a current employee name for an event whose actor FK is NULL.
 
 Expected: employee lifecycle changes do not rewrite historical actor identity; hard-delete behavior is explicit and testable.
+
+
+## RT-15 — Performance and scalability regression / benchmark plan
+
+These are benchmark and plan-verification tasks, not claims that a production performance incident has occurred.
+
+### RT-15A — Ticket list/search plans
+
+1. Seed anonymized synthetic datasets at 10k, 100k and 1M tickets plus realistic customer/user/category cardinalities.
+2. Capture `EXPLAIN (ANALYZE, BUFFERS)` for default queue, office queue, assigned technician queue, status filter, phone search, PPPoE search, ticket-number search and broad multi-field search.
+3. Compare count-query time separately from page-query time.
+4. Verify sort and filter selectivity, rows removed by filter, shared/local buffer hits/reads, heap fetches and sort spills.
+5. Evaluate trigram/expression indexes in an isolated branch/database; compare write amplification, index size and query plans.
+6. Verify search results and escaping semantics are unchanged after any optimization.
+
+Expected: common exact/prefix lookups use selective plans; broad search has measured and documented cost; no index is added without evidence.
+
+### RT-15B — Dashboard aggregation
+
+1. Benchmark dashboard at 10k/100k/1M tickets across head office, small branch and field-technician scopes.
+2. Capture plans for status counts, overdue, average response and old-solved counts.
+3. Compare current date expression with any proposed generated-column/expression/partial-index design.
+4. Measure concurrent dashboard requests and database connection-pool wait time.
+5. Verify all counts match a direct reference query after each optimization.
+
+Expected: dashboard latency and DB work stay within agreed SLO under expected concurrency, without incorrect office scoping or stale metrics beyond an explicit freshness window.
+
+### RT-15C — Technician register and verification analytics
+
+1. Seed tickets with 0, 1 and 10 additional technicians, plus realistic verification attempts and revisions per ticket.
+2. Benchmark each technician-register query (count, summary, group, rows) separately and as one concurrent request.
+3. Benchmark verification queue and report with first-page, deep-page, broad-date and narrow-office filters.
+4. Measure LATERAL loop counts, buffer reads, temporary files/sort spills and connection pool pressure.
+5. If normalized assignment or denormalized verification counters are introduced, compare result parity against the existing query over randomized data and after transaction rollback.
+
+Expected: report/queue costs are bounded and understood; denormalized data, if used, has a tested reconciliation path.
+
+### RT-15D — Live-status cache memory lifecycle
+
+1. Request live status for many distinct synthetic customer IDs, then advance/expire TTL under a controllable clock.
+2. Assert expired entries are removed without requiring the same customer to be requested again.
+3. Generate many one-time user IDs and assert throttle-map cardinality returns to a bounded level.
+4. Verify cache hit, in-flight coalescing, per-user throttle and error fallback semantics remain unchanged.
+5. Run a long-lived process soak test and record heap usage, cache entries, evictions and event-loop delay.
+
+Expected: cache and throttle maps remain bounded under high-cardinality traffic.
+
+### RT-15E — MikroTik sync concurrency and transaction duration
+
+1. Simulate multiple routers with controllable response latency and record maximum simultaneous router syncs.
+2. Trigger two all-router syncs and an all-router plus per-router sync targeting the same router.
+3. Assert a router cannot run overlapping syncs; other routers continue within the configured concurrency cap.
+4. Simulate large router datasets and DB failures in early/middle/final batches; verify rollback, run status and retry behavior.
+5. Measure transaction duration, lock waits, WAL volume, DB pool occupancy, rows/sec and remote API request count.
+6. Confirm a rejected overlapping run is visible to the operator and does not falsely mark the router as completed.
+
+Expected: sync concurrency is bounded, duplicate same-router work is prevented, and partial/failure state remains truthful.
+
+### RT-15F — Pagination benchmark
+
+1. Benchmark page 1, page 100 and a deep page on a large chronological ticket dataset.
+2. Compare current offset pagination with a keyset cursor using `(created_at, id)`.
+3. Insert new tickets between page requests and verify stable no-duplicate/no-missing traversal under documented consistency semantics.
+4. Test filters and office scopes with the cursor predicate.
+
+Expected: deep history navigation does not require discarding a large prefix of rows; API clients retain deterministic ordering.
