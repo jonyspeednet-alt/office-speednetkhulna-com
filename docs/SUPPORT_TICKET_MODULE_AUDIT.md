@@ -745,3 +745,76 @@ Required corrective design:
 4. Test DB failure during logout, then restore DB and replay the original token. The replay must remain invalid if logout returned success; otherwise logout must have returned an explicit failure/partial status and must not claim revocation.
 
 Boundary: source inspection only; no production outage or token replay was performed.
+
+## RT-11 — Support attachment storage integrity
+
+### RT-11.1 — Support upload validates declared MIME, not file signature
+
+**Severity: Medium — confirmed source behavior; practical impact depends on downstream consumers and deployment controls**
+
+Evidence:
+- server/routes/supportRoutes.js configures attachmentUpload with disk storage, 5 MiB per-file limit, one file per request, and a MIME allowlist for JPEG/PNG/WebP/GIF.
+- The extension is selected from client-declared file.mimetype; the upload path does not inspect magic bytes or decode/re-encode the image.
+- Shared server/middleware/uploadMiddleware.js implements imageSignatureMatches() and bounded Sharp decoding, but Support Ticket uploads do not use that middleware.
+- Attachment retrieval derives response Content-Type from the stored filename extension and serves bytes inline with nosniff. This does not establish that the bytes are actually a valid image of that type.
+
+Impact: a client can declare an allowed image MIME while sending different bytes. The server persists those bytes with an image extension and later serves them inline under the application's origin. nosniff reduces browser content-type guessing but does not replace server-side signature validation and safe image decoding. Do not claim a confirmed script-execution exploit from this source evidence alone.
+
+Required corrective design:
+1. Validate magic bytes against declared MIME before persistence; preferably decode and re-encode through a maintained image library with pixel and time limits.
+2. Normalize output format and extension from validated/re-encoded result, not client MIME.
+3. Reject malformed, polyglot or decoder-failing content; retain the 5 MiB bound and consider pixel/dimension limits.
+4. Add tests using valid images, mismatched MIME/signature, truncated files, malformed images and oversized pixel dimensions.
+
+### RT-11.2 — Upload-before-validation can leave orphaned files
+
+**Severity: Medium — confirmed source behavior; orphan occurrence requires a failing request path**
+
+Evidence:
+- Both POST /tickets/:id/attachments and POST /tickets/:id/reports run handleAttachmentUpload before their controllers. Multer writes the file to disk before controller-level ticket status and database validation.
+- addTicketAttachment() rejects terminal tickets after the file is already written. Its catch path returns a server error but does not remove req.file.path.
+- submitWorkReport() starts a database transaction after checking ticket status and inserts report/attachment/event rows. Its catch path rolls back DB work but does not unlink the already-written upload.
+- A failed DB insert, event insert or commit can therefore leave an unreferenced file in the upload directory. A terminal-ticket rejection can also leave a file without any attachment row.
+
+Required corrective design:
+1. Stage uploads outside the permanent attachment directory using generated names and restrictive permissions.
+2. On every validation/authorization/DB/transaction failure, unlink the staged file in a finally-safe cleanup path.
+3. Promote staged files only after the DB transaction succeeds, or use a durable two-phase/outbox design that can reconcile DB/file state after process crashes.
+4. Add periodic orphan reconciliation based on DB references and a safe age threshold; never delete files solely because a DB query temporarily failed.
+5. Preserve RT-06 atomicity requirements: lock ticket row, validate status inside transaction, and ensure attachment metadata and report/event state are consistent.
+
+### RT-11.3 — Support attachment directory is not the public static upload directory
+
+**Severity: Positive control / deployment caveat**
+
+Evidence:
+- Support files are written to server/uploads/ticket_attachments via path.join(__dirname, '..', 'uploads', 'ticket_attachments') from server/routes/supportRoutes.js.
+- The /uploads static mount in server/middleware/index.js resolves to repository-root uploads via path.join(__dirname, '../../uploads').
+- server/index.js documents that this is the only static upload mount and no second mount is present.
+- Support attachment retrieval instead queries ticket_attachments, validates the generated filename pattern and sends the file through the authenticated API route.
+
+Conclusion: the inspected Express static mount does not expose server/uploads/ticket_attachments; do not describe this as a confirmed public static bypass. The mismatch also means legacy direct /uploads/ticket_attachments/... paths are not served by this mount unless an external proxy/alias or separate deployment mapping exists (not inspected). The authenticated API route is the supported retrieval path in the inspected source.
+
+Required controls:
+- Keep the Support upload directory outside every public static root and verify reverse-proxy aliases in deployment configuration.
+- Add a regression test that direct static URL access cannot retrieve a support attachment, while an authorized API request can.
+- Ensure unauthorized, wrong-office and non-member requests cannot retrieve the file even with a guessed valid filename.
+
+### RT-11.4 — Filename collision and storage exhaustion controls
+
+**Severity: Low/Medium — hardening gap; no collision observed**
+
+Evidence:
+- Filename generation uses Date.now plus Math.random and a MIME-derived extension.
+- This avoids trusting the client filename and makes guessing harder, but it is not a cryptographically strong identifier and does not use exclusive-create semantics. A collision is unlikely but not structurally impossible; verify Multer's overwrite behavior under collision before relying on uniqueness.
+- The per-user attachment limiter is 20 requests per 15 minutes, and each request permits up to 5 MiB. This bounds one user's ordinary request burst but does not impose a global disk quota, total directory cap, retention/cleanup policy or cross-account aggregate storage limit.
+
+Required corrective design:
+1. Use cryptographically random identifiers and exclusive file creation; treat collision as a failed upload, never overwrite an existing file.
+2. Add disk usage monitoring, capacity alerts, global storage quotas and operational cleanup/retention policy.
+3. Track storage bytes by attachment category and detect files not referenced by DB rows.
+4. Test concurrent uploads, forced filename collision, process crash, disk-full behavior and aggregate uploads across multiple users.
+
+### RT-11 audit boundary
+
+Static source review only. No upload payload was sent, no filesystem permissions or disk capacity were inspected, no reverse-proxy configuration was inspected, and no production file was accessed. The source review does not establish a live exploit or actual orphan-file count.
