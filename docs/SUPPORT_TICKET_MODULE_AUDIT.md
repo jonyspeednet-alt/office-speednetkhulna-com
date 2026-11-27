@@ -1818,3 +1818,31 @@ The central route registry `server/routes/index.js` was rechecked against the re
 - Active notice retrieval is intentionally public; it returns the active notice rather than employee/financial records.
 
 This cross-check did not add a new confirmed authorization bypass. It records intended public surfaces and the remaining disclosure-policy decisions. Static source only; no public or partner endpoint was called.
+
+
+### RT-18.17 — Dashboard, phone directory and profile route-surface cross-check
+
+**RT-18.17.1 — Low/Medium functional authorization mismatch: admin dashboard route and controller disagree.**
+- `GET /dashboard/admin` route accepts any of `users.manage`, `leave.manage`, or `reports.view`.
+- `adminDashboardController.getAdminDashboardData()` then independently requires legacy Admin (only when no role_id), canonical Super Admin, or `permissions.all_access`. A user with only reports.view/leave.manage/users.manage passes the route but receives 403.
+- The dashboard returns organization-wide leave/staff aggregates and recent leave records, so the stricter controller gate may be intentional. The route's OR-list is misleading and may indicate frontend/menu permission mismatch.
+
+**Recommendation:** decide the intended dashboard audience. If Admin-only, narrow the route to the same canonical policy and make UI/menu consistent. If report/leave managers should access it, remove the broader controller block only after splitting response fields into least-privilege projections (do not expose all recent leave rows to every report viewer).
+
+**RT-18.17.2 — Medium policy checkpoint: every authenticated employee receives an organization-wide current-on-leave list from the user dashboard.**
+- `GET /dashboard/user` requires authentication only.
+- `userDashboardController.getUserDashboardData()` scopes personal entitlements and quota to `req.user.id`, but its `onLeaveListQuery` selects all currently approved leave rows across the organization, returning employee full name, leave type and profile photo.
+- This may be intentional office-wide availability awareness. It is nevertheless employee absence information disclosed to all authenticated staff; confirm HR privacy policy and minimize leave-type detail if needed.
+
+**RT-18.17.3 — Low/Medium policy checkpoint: phone directory view permission also grants full CSV export.**
+- `GET /phone-directory` and `GET /phone-directory/export` both accept `phone_directory.view` or `users.manage`.
+- Both queries return office desk/extension/phone, assigned employee, device model and IP address. The export is not separately gated and has no explicit maximum row limit.
+- This is likely intended for an internal office directory, but IP address and bulk export are more sensitive than ordinary phone lookup. Confirm whether all directory viewers should have unrestricted export and network-device IP visibility.
+
+**RT-18.17.4 — Existing RT-18.7 biometric PIN exposure reconfirmed on profile route.**
+- `GET /profile/:id` requires fresh auth and allows viewing another employee only with `users.manage`, `users.edit.any`, `p_employees` or `employees.view`; the controller applies NID/address masking for non-managers.
+- The explicit profile SELECT still includes `biometric_pin`, and the response does not remove/mask that field. This independently confirms the previously recorded RT-18.7.1 issue: employee directory/profile projections expose other employees' biometric PIN values to permitted profile viewers. Do not duplicate severity; consolidate remediation across both endpoints.
+
+**Positive controls:** profile IDs are parsed and non-owner access is permission-checked; private leave history is returned only to self or leave.manage; employee IDs/NID/address are masked according to viewer permissions; phone directory mutations and user dropdown are restricted to users.manage; menu CRUD is gated by menus.manage; public notice is static text only.
+
+**Audit boundary:** static review of current main. No dashboard, phone directory, profile, export or public notice endpoint was called; no personal data was retrieved and no tests were run. Whether office-wide on-leave visibility, phone/IP disclosure and export are intended remains a policy decision.
