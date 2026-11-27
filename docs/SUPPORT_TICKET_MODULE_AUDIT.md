@@ -818,3 +818,25 @@ Required corrective design:
 ### RT-11 audit boundary
 
 Static source review only. No upload payload was sent, no filesystem permissions or disk capacity were inspected, no reverse-proxy configuration was inspected, and no production file was accessed. The source review does not establish a live exploit or actual orphan-file count.
+
+
+### RT-11.5 — Support attachment files are outside the documented files-backup include list
+
+**Severity: High — confirmed source/configuration mismatch; actual production archive contents not inspected**
+
+Evidence:
+- Support uploads are written to APP_ROOT/server/uploads/ticket_attachments/ (from server/routes/supportRoutes.js, ATTACHMENTS_DIR resolves to server/uploads/ticket_attachments).
+- server/scripts/office_files_backup.sh builds its include list with APP_ROOT/uploads, WhatsApp worker session/cache, server/reports, selected secrets, and encrypted MikroTik device config. It does not include APP_ROOT/server/uploads or server/uploads/ticket_attachments.
+- docs/DB_BACKUP_RESTORE.md describes the files backup contents as uploads/, WhatsApp session, server/reports and secrets; it does not list server/uploads.
+- PostgreSQL backup preserves ticket_attachments metadata rows, but does not contain the image bytes stored on the filesystem.
+
+Impact: if production follows this checked-in backup script and no separate backup job covers server/uploads, a disaster restore can restore ticket and attachment metadata while the actual Support Ticket image files are absent. This can cause irreversible loss of work evidence and customer/technician photos after server or disk failure. Do not claim that production backups definitely omit the files until the generated archive and deployed cron are inspected.
+
+Required corrective design:
+1. Add server/uploads/ticket_attachments (or the complete server/uploads directory if that is the intended storage boundary) to the encrypted files backup include list.
+2. Update docs/DB_BACKUP_RESTORE.md to list the exact included path and ensure backup verification checks that expected files are present.
+3. Add a restore drill: create a synthetic ticket attachment, run the files backup, inspect archive members, restore to an isolated directory, and retrieve the image through the authenticated API in a test deployment.
+4. Ensure file backup and DB backup consistency is addressed. At minimum, coordinate snapshots/backup windows or record a manifest; a DB row must not be treated as proof that its corresponding file was backed up.
+5. Alert if expected attachment directory exists but is missing from the archive, and fail the backup job rather than silently producing a partial archive.
+
+This is a separate finding from RT-11.3: the Support attachment directory being outside the public static root is a positive confidentiality control, but the same directory separation currently appears to exclude it from the checked-in files backup script.
