@@ -378,3 +378,50 @@ Expected: if logout returns success, the old token is rejected after DB recovery
 6. Remove or rename the expected attachment directory in a controlled fixture and verify the backup job fails or emits a clear high-severity warning; it must not silently claim a complete backup.
 
 Expected: support attachment bytes and metadata are recoverable together. The backup manifest or validation step must detect missing attachment files; PostgreSQL metadata alone is insufficient.
+
+
+## RT-12 — Lifecycle and history regression tests
+
+### RT-12A — Resolution note must not leak across reopen cycles
+
+1. Create a synthetic ticket and transition it to resolved with resolution note “Cycle 1 fix”.
+2. Reopen it through the ordinary PATCH endpoint without supplying a resolution note.
+3. Assert `resolved_at` and `closed_at` are NULL and verify the active `resolution_note` follows the approved policy (recommended: NULL).
+4. Resolve it again without a note; assert the previous cycle's note is not presented as the new resolution.
+5. Verify the prior resolution remains available in the immutable event/history record if retention policy requires it.
+6. Repeat for closed → reopened, resolved → reopened, and admin revert. Assert all reopen paths use consistent semantics.
+
+Expected: no previous-cycle resolution text is silently represented as the current resolution. Timestamp and resolution-note lifecycle semantics remain consistent.
+
+### RT-12B — Reopen counter definition
+
+Test transitions:
+- resolved → reopened;
+- closed → reopened;
+- cancelled → reopened;
+- reopened → reopened (no-op);
+- cancelled → reopened after a competing active ticket is created for the same customer.
+
+Expected: `reopen_count` follows the explicitly documented definition. If it counts every transition into reopened, cancellation reversal increments exactly once; a rejected duplicate-active-ticket reopen does not increment it. Repeated same-status requests do not increment it.
+
+### RT-12C — Cancellation preserves ticket history
+
+1. Seed a ticket with event history, public/internal comments, verification data, work reports and attachment metadata.
+2. Call DELETE /tickets/:id with a valid cancellation reason.
+3. Assert the ticket row remains and status becomes cancelled.
+4. Assert cancellation reason is recorded in the status event metadata and all prior related rows remain.
+5. Assert repeated cancellation returns conflict and does not create another cancellation event.
+6. Assert resolved/closed tickets cannot be cancelled without first following the approved reopen policy.
+
+Expected: API DELETE remains a soft cancellation; no relational history or file metadata is removed.
+
+### RT-12D — Hard-delete/purge safeguards and filesystem reconciliation
+
+1. In an isolated database, inspect all support-ticket child foreign keys and confirm the expected ON DELETE behavior.
+2. Verify ordinary application/operator DB roles cannot hard-delete support_tickets (or document the approved privileged exception).
+3. If a purge workflow exists, require explicit authorization, reason, audit record and a dry-run count of tickets, child rows and physical files.
+4. Simulate relational cascade in an isolated fixture and verify attachment bytes are not assumed to be deleted automatically.
+5. Verify the approved purge process removes or securely retains physical files according to policy and leaves a tamper-evident audit record.
+6. Test backup/restore before and after a purge.
+
+Expected: no routine path can silently destroy support history; any approved purge coordinates DB rows, filesystem bytes, backups and audit evidence.
