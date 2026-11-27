@@ -1,6 +1,6 @@
 # SpeedNet Khulna — Documentation Index
 
-[![Deploy](https://github.com/jonayspeednet-alt/office-speednetkhulna-com/actions/workflows/deploy.yml/badge.svg)](https://github.com/jonyspeednet-alt/office-speednetkhulna-com/actions/workflows/deploy.yml)
+[![Deploy](https://github.com/jonyspeednet-alt/office-speednetkhulna-com/actions/workflows/deploy.yml/badge.svg)](https://github.com/jonyspeednet-alt/office-speednetkhulna-com/actions/workflows/deploy.yml)
 
 This directory contains architecture, implementation, security, deployment and operational documentation for the Speed Net Khulna Office Management System.
 
