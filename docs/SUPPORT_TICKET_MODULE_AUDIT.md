@@ -1846,3 +1846,25 @@ This cross-check did not add a new confirmed authorization bypass. It records in
 **Positive controls:** profile IDs are parsed and non-owner access is permission-checked; private leave history is returned only to self or leave.manage; employee IDs/NID/address are masked according to viewer permissions; phone directory mutations and user dropdown are restricted to users.manage; menu CRUD is gated by menus.manage; public notice is static text only.
 
 **Audit boundary:** static review of current main. No dashboard, phone directory, profile, export or public notice endpoint was called; no personal data was retrieved and no tests were run. Whether office-wide on-leave visibility, phone/IP disclosure and export are intended remains a policy decision.
+
+
+### RT-18.18 — Authentication/session lifecycle and login response data minimization
+
+**RT-18.18.1 — Medium/Low data-minimization checkpoint: login and /auth/me serialize broad user-row fields.**
+- `login()` selects `SELECT * FROM users`, removes only `password` and `token_version`, then spreads the remaining row into the login response's `user` object.
+- `getMe()` similarly selects `u.*`, removes only `password` and `token_version`, and returns the rest. The response can therefore include biometric_pin, NID fields, addresses, personal details and any future sensitive users columns. Both endpoints are for the authenticated account itself; this is not a cross-user IDOR finding, but it unnecessarily places sensitive fields in general client state and potentially browser extensions/logging/telemetry.
+- Generic profile endpoint also has the separate cross-user biometric_pin exposure recorded in RT-18.7.1 / RT-18.17.4.
+
+**Recommendation:** define an explicit response allowlist for login and /auth/me; exclude biometric_pin, NID number/image, private addresses and any authentication/security fields unless a specific workflow needs them. Expose sensitive own-profile fields only through a dedicated, purpose-limited endpoint with no-store headers and appropriate re-authentication where justified.
+
+**RT-18.18.2 — Low privacy checkpoint: login logs the raw account identifier.**
+- Login controller logs the request body with password redacted, then logs rawIdentifier and normalizedPhone. These may be employee ID, email or personal phone number. No password is logged in the inspected statement, which is a positive control.
+- Recommendation: remove raw identifier/phone from routine application logs; use a keyed/one-way correlation token or internal account ID where troubleshooting requires correlation. Confirm log access and retention.
+
+**RT-18.18.3 — RT-10.7 logout invalidation fallback reconfirmed.**
+- `logout()` attempts to increment `token_version`; on database failure it logs the error but still clears the cookie and returns HTTP 200. The current browser cookie is cleared, but a copied bearer token can remain valid if the DB update did not commit and may work again after DB recovery. This remains the earlier RT-10.7 finding, not a new duplicate.
+- Recommendation: distinguish local cookie clearing from server-side revocation. Return a response that signals revocation failure, record an operational alert, and provide retry/revocation reconciliation; do not claim global logout succeeded when token-version bump failed.
+
+**Positive controls in current source:** account-scoped and coarse IP-scoped failed-login limits use a shared PostgreSQL store with hashed keys; successful logins are excluded from failure counts; generic invalid-credential response avoids user/status enumeration; deactivated accounts cannot authenticate; passwords are bcrypt-verified and plaintext is not accepted; browser JWT is HttpOnly/SameSite=Strict cookie, default session lifetime 12h; persistent login is opt-in and limited to 7 days; refresh rechecks active status and token_version, preserves original session start and caps total session age at 30 days; password change verifies current password and increments token_version; JWT verification restricts algorithm to HS256; auth middleware checks shared DB session version and fails closed on DB unavailability.
+
+**Audit boundary:** static current-main source review only. No login, password-change, refresh, logout or /auth/me endpoint was called; no token was minted or invalidated; no auth logs or user records were accessed; no tests were run. Runtime cookie flags, reverse-proxy IP handling, log retention/access and deployed environment secrets were not inspected.
