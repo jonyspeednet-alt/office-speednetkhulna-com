@@ -749,3 +749,18 @@ Expected: object-level scope follows an explicit business policy and cannot be w
 10. Confirm whether global `channel_products` catalogue writes should be restricted to a dedicated catalogue-management capability; test that a user who can manage one reseller cannot unintentionally alter shared prices if policy disallows it.
 
 Expected: unauthorized callers are rejected before metadata probes; all object ownership checks remain enforced at the transaction boundary; global-vs-scoped finance access is explicit and consistently tested.
+
+
+### RT-18G — Finance log and invoice distribution authorization tests
+
+1. Create a user with only `reseller.list` (canonical and legacy `p_reseller_list`) and no `billing.logs.view`, `audit.system_logs.view`, or invoice permissions. Call `GET /billing-logs` with no reseller filter, with a valid reseller filter, and with a foreign reseller filter. Expect 403 and zero financial rows in every case.
+2. Repeat for `GET /financial-audit-logs`; verify reseller-list permission alone cannot retrieve actor names, request payloads, IP addresses, financial amounts or route metadata.
+3. Verify `billing.logs.view` grants only the intended billing-log view. Verify `audit.system_logs.view` grants financial audit log access only if policy explicitly allows it. Add separate permission tests for both endpoints.
+4. Test a user with `billing.invoice.view` only against `GET /invoice/by-bill/:billId` and `POST /invoice/by-bill/:billId/send-email`. Reading may be allowed by policy; sending must be denied unless the user also has the dedicated invoice-email permission.
+5. Test `billing.invoice.static_view` only: static invoice read may be allowed; email distribution must be denied absent the separate email capability.
+6. Test invoice email with own/approved billing contact, arbitrary external email, malformed address, multiple recipients, and snapshot attachment. Enforce the approved-recipient policy; all denied attempts must produce no SMTP send.
+7. Verify invoice email audit records capture actor, bill ID, reseller ID, recipient and attachment presence without logging full sensitive invoice content or credentials.
+8. Review and test `sendInvoiceEmailByReseller()` with the same permission/recipient rules; route parity is required.
+9. If invoice/report permissions are intended to be branch- or portfolio-scoped, test a user with permission against own and foreign reseller IDs for invoice-by-bill, invoice-by-reseller, partner detail/lifetime reports, and all export/email routes.
+
+Expected: directory-only permission reveals no financial transaction/audit rows; invoice-view capability cannot distribute invoices externally; every export/email path applies an explicit data-scope and recipient policy before side effects.
