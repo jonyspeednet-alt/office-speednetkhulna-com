@@ -1577,3 +1577,26 @@ Evidence on current `main`:
 **Audit boundary:** static source review only. No report endpoint was called and no production figures were read. No test suite was executed. This finding does not establish actual user-visible production mismatch without checking the deployed code version and UI rendering.
 
 **Additional policy checkpoint:** `GET /invoice/by-bill/:billId` accepts `billing.invoice.static_view` as an alternative to `billing.invoice.view`, while `getInvoiceByBillId()` returns invoice details plus payment/discount logs and retroactive-correction metadata. Confirm whether static-invoice viewers are intended to see these additional financial/audit fields. If not, split a minimal static invoice projection from the richer finance view; do not assume the permission name itself defines the policy.
+
+
+### RT-18.7 — Employee directory, biometric identifiers and HR letter authorization
+
+**Finding RT-18.7.1 — Medium: employee directory exposes every employee's biometric_pin to any authenticated caller.**
+
+Evidence on current `main`:
+- `server/routes/employeeRoutes.js` mounts `GET /` with `requireFreshAuth` and `authMiddleware`, but no employee-directory permission middleware.
+- `server/controllers/employeeController.js` (`getEmployees`, blob `9d5bcee82020157ea61544eedd1fa855ca4ea40f`) selects `biometric_pin` in `baseCols` for both legacy and paginated responses.
+- Both response paths call `maskEmployeeRow()`. That helper removes `password`, and for other employees viewed by non-managers masks `employee_id`, NID number and addresses; it does **not** remove `biometric_pin`.
+- Therefore any authenticated user who can call the employee list can receive other employees' biometric PIN values. The exact downstream use of this field in the biometric device is not established by this source review, so severity is Medium pending confirmation of whether it is an enrollment identifier or an access credential.
+- The separate `GET /:id` route is stricter: controller allows self or `users.edit.any`; it also leaves `biometric_pin` in the response for authorized profile readers. The broad list route is the main exposure path.
+
+**Recommendation:** remove `biometric_pin` from directory projections entirely. If HR/device administrators need it, expose it through a dedicated capability and narrowly scoped endpoint; preferably avoid returning a reusable credential at all. Add an explicit safe response DTO/allowlist rather than relying on a growing denylist mask. Verify whether the device field is secret/authenticating material; if so, rotate affected values after checking access logs and deployed exposure window.
+
+**Positive control — NID scan static-file gate:** `server/middleware/index.js` detects `nid-` uploads, forces fresh authentication, then invokes `nidAccess`. `server/middleware/nidAccess.js` allows `users.manage` or verifies the requested filename is the current user's own `nid_pic`; DB failure returns 503. This is a source-confirmed owner/manager gate for the static NID path. Profile photos and other non-`nid-` uploads remain public by design in the static mount; confirm no sensitive file is ever stored under an unprefixed name.
+
+**RT-18.7.2 — Medium policy checkpoint: one letter-generation permission grants full salary-increment-letter CRUD and global read.**
+- `server/routes/salaryIncrementRoutes.js` applies `requirePermission('appointment_letters.generate')` to every route: create, list, next numbers, get by ID, update and delete.
+- `server/controllers/salaryIncrementController.js` lists all rows (including all creators) in `getMyLetters()`; despite the name, there is no `created_by = req.user.id` filter. Get/update/delete by ID have no per-record ownership check. `getLetterById()` and mutations return `form_data` / full row.
+- Frontend `SalaryIncrementLetterGenerator.jsx` uses the same permission to show the full list and edit/delete actions. This appears to be the intended HR letter-management workflow, so it is not classified as a confirmed IDOR. However, the permission name implies generation only; confirm whether every holder is intended to view and alter every employee's salary increment letter. If not, split generate/view/manage permissions and add record ownership or HR scope checks.
+
+**Audit boundary:** static source review only. No employee list, biometric terminal, NID image, HR letter or production API was accessed. No user roles or permission assignments were inspected; no tests were executed and no code or production state was changed.
