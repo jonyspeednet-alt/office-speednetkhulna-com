@@ -1,0 +1,129 @@
+# Support Ticket Module — Red-Team Security Test Specification
+
+> Review date: 2026-11-27
+> Repository snapshot: main at 747c9c8ce3c6dbc865664e8f8a241532a76f1295
+> Status: specification only. Tests have not been run. No production data or endpoints were accessed.
+
+## 1. Safety rules
+
+- Run only against an isolated test deployment with synthetic users, customers, tickets, SMS rows and files.
+- Do not enumerate production upload URLs, guess production IDs, or probe another real user's files.
+- Use actors: unauthenticated visitor, Head Office support admin, Branch A support user, Branch B support user, primary technician, additional technician and unrelated technician.
+- Assert response status, response body, headers and side effects. A denied response is not sufficient if a database write, file write, event or notification still occurred.
+- Capture current behavior first. Do not weaken expected-security assertions to match existing behavior.
+- Separate technical findings from policy decisions. Company-wide visibility must be explicitly approved.
+
+## 2. Evidence-backed tests
+
+### RT-01 — Public static attachment access
+
+Evidence: ticket uploads are stored under server/uploads/ticket_attachments. The upload and work-report controllers persist /uploads/ticket_attachments/<filename>. The upload API rewrites its response path to the authenticated API route. The /uploads middleware authenticates nid- files specifically, while other files continue to express.static. The authenticated attachment controller checks ticket association and sets private cache headers.
+
+Test steps:
+1. Upload a synthetic image to a synthetic ticket using the authenticated API.
+2. Obtain the generated filename from the response or test fixture; never guess filenames.
+3. Request /uploads/ticket_attachments/<filename> without a session.
+4. Repeat as an unrelated authenticated user.
+5. Request /api/support/tickets/:id/attachments/:file as unauthenticated, unauthorized and authorized actors.
+6. Inspect cache headers and any reverse-proxy/CDN behavior in the isolated environment.
+
+Expected: direct static path must not disclose the file. Authenticated API denies unauthenticated and unauthorized actors and serves only authorized actors. Private files must not enter a shared cache.
+
+Severity: potentially Critical/High depending on discoverability and file sensitivity. Runtime exploitability is not yet established.
+
+### RT-02 — Additional technician membership
+
+Evidence: ticket creation stores the first technician in assigned_to and remaining IDs in additional_technician_ids. requireOwnTicket, field-technician list filtering and getMySummary use assigned_to only.
+
+Test steps:
+1. Create Ticket A with technician P as primary and S as an additional technician.
+2. As S, call technician list, detail, status, comment, attachment and work-report endpoints.
+3. Check S's mine list and my-summary.
+4. Repeat as unrelated technician U.
+5. Remove S from the team and retry all requests using S's still-active session.
+
+Expected: S receives only the explicitly approved team capabilities; U is denied; removed S loses access immediately; P retains primary-assignee access.
+
+Policy decision: decide whether additional technicians have the same write privileges as the primary technician, read-only access, or narrower capabilities. Do not silently assume equivalence.
+
+### RT-03 — Branch scope on customer search
+
+Evidence: customer search applies an assigned-ticket predicate for field technicians. For non-technician users, the inspected query does not append support-office scope. The inspected route declaration has no requireSupportOffice middleware.
+
+Test steps:
+1. Seed synthetic customers and tickets in Branch A and Branch B.
+2. As a Branch A non-technician support user, search a unique identifier belonging only to Branch B.
+3. Repeat as Branch B and Head Office users.
+
+Expected: if branch isolation is policy, Branch A receives no Branch B customer record, phone, address or PPPoE data. Head Office behavior follows the approved policy.
+
+Policy decision: confirm whether branch staff may search company-wide customers. Document the decision and regression test either way.
+
+### RT-04 — Branch scope on SMS logs
+
+Evidence: GET /sms-logs requires support.ticket.view but the inspected route does not apply requireSupportOffice. listSmsLogs queries sms_logs without joining tickets or filtering by office.
+
+Test steps:
+1. Seed synthetic SMS rows with reliable Branch A and Branch B linkage, if the schema supports it.
+2. As Branch A user, request the list and search for a Branch B synthetic phone number.
+3. Repeat as Head Office user.
+
+Expected: if logs are branch-scoped, Branch A cannot view Branch B message content or phone numbers. If logs are intentionally global, only explicitly approved roles should have global visibility.
+
+Policy/schema decision: establish whether SMS logs are global or branch-owned. If the schema has no trustworthy office linkage, record a data-model gap rather than inventing a filter.
+
+## 3. Authorization regression matrix
+
+| Actor | Own primary ticket | Additional-team ticket | Unrelated technician ticket | Other branch ticket |
+|---|---|---|---|---|
+| Unauthenticated | Deny | Deny | Deny | Deny |
+| Primary technician | Allow by technician policy | N/A | Deny | Deny |
+| Additional technician | N/A | Per approved capability | Deny | Deny |
+| Unrelated technician | Deny | Deny | Deny | Deny |
+| Branch A support user | Branch A policy | Branch A policy | Branch A policy | Deny if isolation applies |
+| Head Office support user | Per permission | Per permission | Per permission | Per permission |
+
+For every denied request, assert no database writes, file creation, event insertion, notification dispatch or sensitive data in the response.
+
+## 4. Additional high-value negative tests
+
+### RT-05 — Team removal and stale sessions
+Remove a technician while their app session remains active. Retry detail, comments, status, report and attachment calls. Expected: authorization is re-evaluated on every request and removed users lose access.
+
+### RT-06 — Cross-ticket attachment mismatch
+Request a filename belonging to Ticket A through Ticket B's authenticated attachment route. Expected: not found or denied; no cross-ticket file read.
+
+### RT-07 — Filename/path traversal
+Submit encoded separators, dot segments, unexpected extensions and malformed filenames. Expected: safe rejection and no filesystem escape.
+
+### RT-08 — Internal comment confidentiality
+Create an internal comment and inspect technician app, customer history, exports and role-specific views. Expected: internal notes never appear in customer-facing or unauthorized surfaces.
+
+### RT-09 — Work-report ownership and review
+Try to submit a report to another technician's ticket, approve/reject without review permission, and use a report ID belonging to another ticket. Expected: deny and prevent cross-ticket mutation.
+
+### RT-10 — Upload content validation
+Upload a file with an allowed extension but mismatched MIME/signature. Expected: reject or safely re-encode under an explicit file policy; never trust client MIME alone.
+
+## 5. Suggested automated suites
+
+- support-attachments.security.test: RT-01, RT-06, RT-07, RT-10.
+- support-team-authorization.test: RT-02, RT-05, RT-09.
+- support-branch-isolation.test: RT-03, RT-04.
+- support-comment-privacy.test: RT-08.
+
+Use the repository's existing test runner and conventions. Inspect the current test setup before introducing a framework. Each test should arrange synthetic fixtures, authenticate as the actor, perform one request, assert status/body/headers and side effects, then clean up in teardown.
+
+## 6. Execution order
+
+1. RT-01 attachment path isolation.
+2. RT-02 team membership authorization.
+3. RT-03 and RT-04 after policy decisions.
+4. RT-05, RT-06 and RT-07.
+5. RT-08, RT-09 and RT-10.
+
+## 7. Completion gate and audit limits
+
+Do not close a finding until its policy is approved, a regression test exists, the test passes in an isolated environment, side effects and logs are checked, and implementation and documentation agree.
+
+This is a test specification, not evidence that tests passed. No production traffic, customer records, live credentials, external messaging providers, routers or production files were accessed. No application code, schema or deployment configuration was changed.
