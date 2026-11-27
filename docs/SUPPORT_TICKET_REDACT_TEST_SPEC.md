@@ -127,3 +127,39 @@ Use the repository's existing test runner and conventions. Inspect the current t
 Do not close a finding until its policy is approved, a regression test exists, the test passes in an isolated environment, side effects and logs are checked, and implementation and documentation agree.
 
 This is a test specification, not evidence that tests passed. No production traffic, customer records, live credentials, external messaging providers, routers or production files were accessed. No application code, schema or deployment configuration was changed.
+
+### RT-02A — Additional-team privilege escalation through shared guard
+
+Evidence: `requireOwnTicket` is shared by both read and write routes. It protects ticket detail, ticket update, comments, attachments and report submission. A naive change that treats additional technicians as owners would grant broader write access than the proposed Read + Report policy.
+
+Test steps:
+1. Authenticate as an additional technician on a synthetic ticket.
+2. Verify permitted ticket read and work-report submission.
+3. Attempt ticket PATCH/status transition, comment POST, general attachment POST, revert and delete.
+4. Verify each denied action creates no DB mutation, event, notification or file.
+
+Expected: only explicitly allowed read/report capabilities succeed; all other mutations are denied.
+
+### RT-02B — Sensitive fields in ticket detail response
+
+Evidence: `GET /tickets/:id` currently returns all comments (including `is_internal`), attachments, verification records/revisions, events and work reports in one response. Live status is a separate endpoint exposing PPPoE/router status.
+
+Test steps:
+1. Seed a synthetic ticket with one internal comment, one ordinary comment, one general attachment, one verification record/revision and reports by two different technicians.
+2. Request ticket detail as primary technician, additional technician, unrelated technician and ordinary support user according to the approved policy.
+3. Inspect the complete response recursively, including nested report photos.
+4. Request live status as an additional technician.
+
+Expected under the proposed least-privilege default: additional technician receives only permitted operational details, non-internal comments and approved report history. Internal comments, verification details, general attachments, other technicians' report photos and live router status are excluded/denied unless a separate explicit permission grants them. Unrelated technicians receive no ticket data.
+
+### RT-02C — Team-aware list, summary and customer history
+
+Evidence: inspected list, summary, customer search and customer-comment history predicates use `assigned_to` without consistently checking `additional_technician_ids`.
+
+Test steps:
+1. Seed a ticket with distinct primary and additional technicians and a customer with synthetic history.
+2. Request ticket list, my-summary, customer search and customer comments as each technician.
+3. Remove the additional technician and repeat requests using the same still-valid session.
+
+Expected: additional technician sees only permitted team ticket/customer scope while membership is active; after removal, all such access is denied or omitted immediately.
+
