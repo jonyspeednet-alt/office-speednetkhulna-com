@@ -238,13 +238,25 @@ Expected for ordinary field technician ticket-view capability:
 - Confirm transaction rollback leaves ticket status, report status, events and attachments mutually consistent.
 
 
-### RT-09A — SMS abuse and cost controls
+### RT-09A — SMS volume controls must preserve legitimate repeated ticket assignment
 
-- Repeated manual sends by one authorized user hit a per-user rate limit and a separate organization-wide daily cap.
-- Concurrent requests cannot exceed the configured global budget due to race-safe quota reservation.
-- Auto-SMS from repeated assignment/status transitions is subject to the same spend controls as manual sends.
-- Unauthorized user cannot send even if UI exposes the SMS control.
-- Gateway timeout/ambiguous response is recorded as unknown and reconciled; automatic blind retry must not duplicate a paid message.
+Operational requirement confirmed by the owner: one employee commonly assigns many tickets individually, and each assignment can trigger an SMS. This is a legitimate workflow; it is not a bulk-assignment feature. The absence of a low per-user SMS rate limit is therefore an intentional operational choice, not by itself a defect. Do not add a generic low per-user throttle that blocks normal assignment work.
+
+Test steps:
+1. As an authorized employee, assign a realistic batch of distinct synthetic tickets one by one; verify each intended notification is accepted without an arbitrary low per-user limit blocking the workflow.
+2. Repeat the same assignment request/event after a simulated retry; verify the same logical event does not create duplicate paid SMS.
+3. Generate concurrent assignment events and verify queue/provider throughput is controlled without losing or duplicating valid notifications.
+4. Simulate an unusual aggregate volume or low provider balance; verify alerting and operator visibility. Any hard stop must follow an explicitly approved organization-level policy and must not silently discard queued notifications.
+5. Verify manual portal SMS and automatic ticket notifications have distinct origin/audit labels and appropriate permissions.
+
+Expected:
+- Legitimate sequential ticket assignments continue to work at normal operational volume.
+- Duplicate delivery is prevented through event-level idempotency, not by blocking repeated legitimate messages to a technician.
+- Throughput management uses a durable queue and provider-aware concurrency/backoff.
+- Spend/volume alerts are observable. A hard cap, if later approved, is queue-aware and has a documented exception/approval path.
+- No arbitrary low per-user rate limit is introduced as the default fix.
+
+Open implementation question: confirm typical and peak number of individual assignments per employee/time window and the SMS provider's throughput/balance constraints before choosing queue concurrency or alert thresholds.
 
 ### RT-09B — SMS side-effect and audit consistency
 
