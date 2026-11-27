@@ -840,3 +840,71 @@ Required corrective design:
 5. Alert if expected attachment directory exists but is missing from the archive, and fail the backup job rather than silently producing a partial archive.
 
 This is a separate finding from RT-11.3: the Support attachment directory being outside the public static root is a positive confidentiality control, but the same directory separation currently appears to exclude it from the checked-in files backup script.
+
+
+## RT-12 — Lifecycle transitions, resolution state and destructive deletion semantics
+
+### RT-12.1 — Reopening a ticket does not clear the active resolution note
+
+**Severity: Medium — confirmed source-level stale-state defect**
+
+Evidence:
+- `updateTicket()` sets `resolved_at` and `closed_at` to NULL when the requested status is `reopened`.
+- In the same UPDATE, `resolution_note=COALESCE(p.resolution_note,t.resolution_note)` retains the old note when the reopen request does not supply a new one.
+- The terminal-state guard explicitly permits resolved/closed → reopened. The ordinary reopen path therefore clears solve timestamps but leaves the previous resolution text in the active ticket row.
+- `revertSolvedTicket()` separately clears `resolution_note`, showing that the dedicated admin revert path and ordinary reopen path have different cleanup behavior.
+
+Impact:
+- A reopened ticket can display a prior resolution note as though it were the current resolution.
+- If the ticket is resolved again without a new resolution note, the previous cycle's note remains attached to the new resolved state.
+- This makes the ticket's current state internally inconsistent: timestamps describe a new lifecycle cycle while the resolution text may belong to an earlier cycle.
+
+Required corrective design:
+1. Define whether `resolution_note` represents only the current resolution or the latest historical resolution.
+2. If it is current-state data, clear it atomically on every transition to `reopened`; preserve prior notes in immutable lifecycle events/history before clearing.
+3. If it is intentionally a latest-resolution summary, label it as historical and store each resolution cycle separately rather than implying it belongs to the current cycle.
+4. Apply the same semantics to normal reopen, admin revert and any future reopen endpoint.
+
+### RT-12.2 — Reopening cancelled tickets is excluded from reopen_count
+
+**Severity: Low — metric semantics require an explicit policy**
+
+Evidence:
+- `shouldIncrementReopen` is true when `newStatus === 'reopened'` and the previous status is neither `reopened` nor `cancelled`.
+- Consequently, resolved/closed → reopened increments `reopen_count`, but cancelled → reopened does not.
+- The cancelled-ticket reopen path has its own duplicate-active-ticket guard and then follows the shared status update.
+
+Impact:
+- The counter does not represent every transition into `reopened`; it represents a narrower subset that excludes cancellation reversals.
+- Any dashboard, SLA or operational metric interpreting this field as total reopen count will undercount tickets reopened after cancellation.
+
+Required decision:
+1. Decide whether cancellation reversal is a reopen for reporting purposes.
+2. Document the chosen definition beside the field and in reports.
+3. If all transitions into `reopened` should count, increment for cancelled → reopened too; if not, use a more precise metric name or separate counter.
+4. Add tests for resolved → reopened, closed → reopened, cancelled → reopened and repeated status submissions.
+
+### RT-12.3 — Ticket hard deletion cascades relational history; the API DELETE is only soft cancellation
+
+**Severity: Medium — destructive database behavior / operational policy gap**
+
+Evidence:
+- `DELETE /tickets/:id` routes to `deleteTicket()`, which does not execute SQL DELETE. It validates a cancellation reason, changes status to `cancelled`, writes a status event with the reason in JSON metadata and returns “history preserved”.
+- `support_ticket_events`, `support_ticket_comments`, `ticket_attachments`, `ticket_work_reports` and verification call attempts have ticket foreign keys configured with `ON DELETE CASCADE`.
+- `ticket_attachments` stores filesystem paths separately from the relational rows. A database-level hard delete would cascade attachment metadata but does not itself remove corresponding filesystem bytes.
+
+Impact:
+- The application route currently preserves ticket history through cancellation; do not describe that route as hard deletion.
+- A direct SQL/admin hard delete, future maintenance script or alternate endpoint can permanently erase the relational audit trail and attachment metadata.
+- The associated physical files can become orphaned because PostgreSQL cascade cannot unlink filesystem objects.
+
+Required controls:
+1. Explicitly prohibit routine hard deletion of support tickets; use cancellation/archival with a reason.
+2. Restrict production DB credentials and maintenance scripts so ordinary application/operator roles cannot hard-delete ticket rows.
+3. If legal/privacy deletion is required, implement a separately authorized, audited retention workflow that coordinates relational deletion and file cleanup.
+4. Before any hard-delete workflow, create and verify a recoverable backup; record the actor, reason, scope and affected child-row/file counts.
+5. Test that normal DELETE API requests preserve events, comments, reports, verification records and attachment metadata; separately test the approved purge workflow in an isolated database/filesystem.
+
+### RT-12 audit boundary
+
+Static source review only. No production ticket was changed, cancelled, reopened or deleted. No production database rows, permissions, DB grants, backup archives or physical attachment files were inspected. The findings establish source behavior and schema policy, not the frequency of stale notes or any production hard-delete event.
