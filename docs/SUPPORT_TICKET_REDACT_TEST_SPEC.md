@@ -337,3 +337,32 @@ Expected: only backend-accepted grants (`true`, `1`, `'1'`) make the page visibl
 4. Restore DB connectivity and replay the original token against a protected API.
 
 Expected: if logout returns success, the old token is rejected after DB recovery. If revocation could not be persisted, the response/audit must explicitly report server-side revocation failure rather than claiming full logout success. Cookie clearing alone does not satisfy server-side JWT revocation.
+
+### RT-11A — Support upload content validation
+
+- Upload valid JPEG, PNG, WebP and GIF samples with matching MIME: accept and verify stored/served content.
+- Upload HTML, SVG, executable or arbitrary binary bytes while declaring an allowed image MIME: reject before permanent persistence.
+- Upload JPEG bytes declared as PNG and vice versa: reject or safely decode/re-encode to the canonical validated format.
+- Test truncated, malformed, polyglot and decompression-bomb/pixel-limit samples; reject safely without excessive CPU/memory.
+- Confirm response Content-Type and extension derive from validated output, not the original client header.
+
+### RT-11B — No orphan files after failed upload workflows
+
+- Upload a photo to a terminal ticket: request is rejected and no permanent/staged file remains after cleanup.
+- Force attachment metadata insert, event insert and transaction commit failures for general attachments and work reports: DB rows roll back and staged files are removed/reconciled.
+- Simulate process termination between file staging, DB commit and file promotion; recovery job must reconcile the incomplete state without deleting valid referenced files.
+- Simulate temporary DB outage during cleanup/reconciliation; do not delete files based on an unavailable/incomplete reference query.
+
+### RT-11C — Private storage and authenticated retrieval
+
+- Confirm /uploads/ticket_attachments/<filename> cannot serve files from server/uploads/ticket_attachments through the Express static mount.
+- Authorized user with correct ticket/office scope can retrieve a referenced attachment through /api/support/tickets/:id/attachments/:file.
+- Unauthenticated, wrong-office, unauthorized, unrelated-ticket and guessed-filename requests cannot retrieve it.
+- Verify reverse-proxy/static aliases in deployment tests; Express source alone cannot prove external proxy behavior.
+
+### RT-11D — Filename uniqueness and capacity
+
+- Generate concurrent uploads and assert unique immutable filenames; force a collision and verify no existing file is overwritten.
+- Fill a test filesystem/quota and verify a clear failure with no dangling DB metadata or orphaned partial file.
+- Test per-user limiter plus aggregate multi-user storage pressure; confirm global monitoring/alerting and cleanup behavior.
+- Verify retention policy never deletes files still referenced by live ticket/report records.
