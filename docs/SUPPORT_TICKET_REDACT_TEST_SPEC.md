@@ -733,3 +733,19 @@ Expected: every endpoint has explicit server-side authorization and object-level
 7. Channel partner office-side routes: test a user with financial permission against a reseller ID outside their assigned scope if reseller-scoped policy applies; verify permission checks occur before any external import/sync or financial mutation.
 
 Expected: object-level scope follows an explicit business policy and cannot be widened by replacing IDs in path/query/body.
+
+
+### RT-18F — Channel Partner reseller ownership and authorization-order tests
+
+1. As an authenticated user without financial permissions, request existing, missing, foreign-reseller and locked `advanceId` values through apply/dispute/reverse routes. Expect permission denial before any object-existence/lock response; no record details or state changes.
+2. Repeat for legacy reconciliation status/approval routes and new reconciliation approve/reject routes. Permission must run before existence/status checks; authorized actors must still receive correct scoped 404/409/403 behavior.
+3. Repeat for commission-month lock middleware with valid, missing and foreign `commission_log_id`; unauthorized callers must not learn whether a commission log exists or its reconciliation state.
+4. Verify all financial mutations retain in-transaction reseller ownership checks after middleware order is changed. A route-level permission pass must not allow a foreign reseller's child ID to be mutated.
+5. For `writeChannelPayments`, test one foreign user ID in a single payment and mixed valid/foreign IDs in a bulk batch; expect complete rollback and zero inserts. Test same user ID with payment row belonging to another reseller; expect rejection.
+6. For product usage, test foreign `userId` on get/save/import, foreign product IDs, mixed valid/foreign import rows and concurrent reassignment/deactivation. Expect no cross-reseller usage exposure or mutation.
+7. For commission payment, test a commission log ID belonging to another reseller; expect denial and no payment row. Test duplicate/replayed identical commission-payment request separately for idempotency (accounting integrity, not IDOR).
+8. Test reconciliation detail, approval, rejection and report download with a reconciliation ID from another reseller; expect no data disclosure or state change.
+9. Resolve the business policy for reseller access: global finance operator, branch-scoped operator, or assigned-reseller operator. Build a matrix and test every read, export, import and mutation route against in-scope and out-of-scope reseller IDs.
+10. Confirm whether global `channel_products` catalogue writes should be restricted to a dedicated catalogue-management capability; test that a user who can manage one reseller cannot unintentionally alter shared prices if policy disallows it.
+
+Expected: unauthorized callers are rejected before metadata probes; all object ownership checks remain enforced at the transaction boundary; global-vs-scoped finance access is explicit and consistently tested.
