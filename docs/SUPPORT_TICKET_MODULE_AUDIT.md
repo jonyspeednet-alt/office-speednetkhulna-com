@@ -627,3 +627,82 @@ The confirmed weaknesses are delivery/audit consistency, duplicate-send risk aft
 ### Boundary
 
 Static source inspection plus owner clarification of the repeated-assignment workflow. No SMS provider call, real customer message, provider account, spend data, delivery report or production permission grant was inspected.
+
+## RT-10 — Permission registry, session revocation and UI/backend authorization consistency
+
+### RT-10.1 — Seeded Technician permissions are restored on every startup
+
+**Severity: High — confirmed source behavior; production role impact not inspected**
+
+Evidence:
+- `initSupportTables()` calls `ensureTechnicianRole()` during support initialization.
+- `ensureTechnicianRole()` finds or creates the Technician role, then unconditionally inserts missing `p_support_view` and `p_support_update` grants into `role_permissions` using `WHERE NOT EXISTS`.
+- `roleController.saveRole()` updates a role by deleting its current `role_permissions` rows and inserting only the permissions submitted in the role editor.
+- Therefore, an administrator can remove one of those seeded Technician grants through the role editor, but the next application startup will add the missing grant back for that role.
+- The seed does not increment `token_version` for role holders when it restores those grants. On a fresh process the auth cache is empty, so subsequent authentication resolves the restored DB grants.
+
+Impact:
+An intentional permission revocation from the seeded Technician role is not durable. After restart, every user linked to that role can regain the seeded support permission. This can restore ticket visibility or update capability without a new administrator grant. The source proves the reseeding behavior; whether production has customized the Technician role or relies on that customization is unknown.
+
+Required corrective design:
+1. Decide whether Technician is a locked system role with immutable baseline grants or an administrator-customizable role. Do not claim both behaviors.
+2. If customizable, seed only when creating the role. For an existing role, do not re-add removed grants automatically.
+3. If baseline permissions must be enforced, make that policy explicit in the role editor and prevent administrators from believing a removal will persist; preferably expose a protected system-role policy rather than silently restoring grants.
+4. Add a startup regression test: create Technician role, remove `p_support_update`, run initialization again, and assert the permission remains removed (if customizable policy is chosen).
+5. Test both role holders and effective permissions after restart; confirm no unexpected privilege returns.
+6. Review `ensureCoreRoles()` for the same insert-missing-baseline pattern on Staff/HR/Manager/Admin roles before generalizing the fix.
+
+### RT-10.2 — Manage Permissions UI does not expose explicit deny overrides
+
+**Severity: Medium — confirmed UI/data projection mismatch**
+
+`permissionController.getManagePermissionsData()` builds `activePermissions` from `user_permissions` only. It does not fetch `user_permission_overrides` rows with `effect = 'deny'`. However, `updatePermission()` writes an explicit deny to `user_permission_overrides` when an administrator turns a permission off, including when the permission is inherited from a role.
+
+Impact:
+The management screen cannot distinguish 'no direct grant' from 'explicitly denied despite a role grant'. The deny may be effective in the backend while absent from the UI's active-permission map. This makes the current effective access state difficult to inspect and can mislead administrators during audits or later edits. It is not itself an API authorization bypass.
+
+Required corrective design:
+- Return direct allow and explicit deny overrides separately, including source/inherited state where practical.
+- Render effective permission, role grant and user override as distinct states; do not collapse all false values into one unchecked box.
+- Add an admin-facing explanation when a user-level deny overrides a role grant, and a clear action to remove the deny or explicitly allow.
+- Test role grant + user deny, role deny + user allow, no override, and legacy default + explicit deny.
+
+### RT-10.3 — Frontend permission truthiness differs from backend
+
+**Severity: Low — display-only parity issue**
+
+`server/utilities/permissionRegistry.js` treats only `true`, `1` and `'1'` as granted. `client/src/utils/pageAccess.js` uses JavaScript `Boolean(...)` for `all_access` and permission values. If a legacy/stale localStorage payload contains `'0'` or `'false'`, the frontend can show Manage Permissions as accessible while the backend correctly denies the API. The page helper is explicitly display-only and server routes enforce `permissions.manage`, so this is not a backend privilege escalation.
+
+Required corrective design:
+- Mirror the server's exact truthy-value rule in the UI helper, or normalize permission payloads to booleans at the API boundary.
+- Add tests for boolean, numeric and string forms including `'0'` and `'false'`.
+
+### RT-10.4 — Technician role assignment changes the authorization scope class
+
+**Severity: Medium — intentional but security-sensitive role semantics**
+
+`isFieldTechnician()` defines a field technician as a non-super-admin user with `support.ticket.update` and without `support.ticket.assign`. `requireOwnTicket()` applies the assigned-to-only restriction only to users matching that predicate. Granting `support.ticket.assign` therefore makes the user stop being a field technician, and `requireOwnTicket()` passes through; access is then governed by the broader support permissions and office-scope guards.
+
+Impact:
+Granting assign permission is not merely adding one action. It changes the user's ticket visibility/ownership scope from assigned-ticket-only to the broader office-level policy. This may be intentional promotion to a dispatcher/supervisor role, but it is easy to misunderstand if an administrator grants the permission just to let a technician help with one assignment.
+
+Required corrective design:
+- Treat `support.ticket.assign` as a role-boundary capability, not a minor toggle.
+- Show a warning in Manage Permissions explaining that this permission removes field-technician assigned-ticket scoping.
+- Prefer distinct Dispatcher/Supervisor roles or explicit capabilities for assignment vs broad ticket visibility.
+- Test that a technician without assign cannot access unrelated tickets, and document/test the intended scope after assign is granted.
+
+### RT-10.5 — Positive authorization/session controls confirmed
+
+- `requirePermission` and `requireAnyPermission` call the shared `resolvePermission()` registry; canonical and legacy aliases are resolved centrally.
+- The authentication middleware reloads user/role/effective permissions on non-hot requests. Writes do not use the read hot-cache shortcut.
+- The read hot-cache shortcut still checks shared DB `token_version` and account status on each request. Default permission snapshot reuse is bounded by `AUTH_HOT_CACHE_TTL_MS` (default 60 seconds); app-mediated permission and role changes bump `token_version`, invalidating that snapshot/session on the next request.
+- User-level permission updates commit the override and token-version increment together, then evict the local cache after commit.
+- Role permission edits increment `token_version` for all current role holders in the same transaction and evict local entries after commit.
+- Role assignment, manager privilege changes, account status changes, password changes and logout also have token-version invalidation paths in the inspected controllers.
+- Authentication fails closed with 503 when shared DB state cannot be verified; it does not continue using stale cache during a transient DB outage.
+
+Boundary/caveats:
+- Direct manual database edits that bypass the application mutation paths do not automatically increment `token_version`; a cached read permission snapshot may then persist up to the configured hot-cache window. Production operational procedures should require application-mediated changes or an explicit token-version bump/cache invalidation.
+- Static source review only. Production role membership, permission override rows, active sessions and deployed environment values were not queried. No tests were executed in this audit pass.
+- The frontend helper is a UI visibility aid only. Backend authorization remains the security boundary.
