@@ -402,3 +402,72 @@ Proposed least-privilege default for the Option 2 policy:
 Implementation must split read membership, report submission and primary/privileged mutation guards. Do not broaden the existing `requireOwnTicket` guard globally. Tests must assert both allowed data and absence of excluded fields/records, not merely HTTP status.
 
 Audit boundary: these are static source observations and a proposed policy; no code or schema has been changed and no tests have been run.
+
+
+## 10. RT-02 implementation and test strategy
+
+### 10.1 Existing test constraints
+
+- Backend tests use Node's built-in `node:test` runner through `node --test tests/*.test.cjs`.
+- Existing security tests load CommonJS modules with `vm` and dependency mocks; keep the new tests consistent with this pattern unless a real isolated HTTP harness is already available.
+- Do not connect to production PostgreSQL, routers, messaging gateways or live customer data from the test suite.
+- Route tests should capture middleware order and assert that office scope and capability guards execute before controllers and before multipart disk writes.
+
+### 10.2 Authorization primitives (proposed)
+
+Implement distinct guards rather than broadening `requireOwnTicket`:
+
+1. `requirePrimaryTechnician`: field technicians must be the current `assigned_to`; preserves existing mutation boundary.
+2. `requireAssignedTeamRead`: allows current primary or current additional-team membership, only for explicitly approved read endpoints.
+3. `requireWorkReportParticipant`: allows current primary or additional member to submit a report; report author always comes from authenticated user ID; validates ticket is non-terminal and membership is current.
+4. Keep office-scope guard mandatory and independent. Team membership must never bypass branch boundaries.
+
+Normalize database IDs before comparison. For JSONB team IDs, handle numeric and string forms, reject invalid values, and deduplicate primary/additional IDs. Re-read membership from the database on every request; do not authorize from JWT claims or client state.
+
+### 10.3 Endpoint policy map (proposed default)
+
+| Endpoint/capability | Primary field tech | Additional field tech |
+|---|---|---|
+| Ticket list and summary | Own primary tickets | Team tickets |
+| Ticket detail | Existing permitted detail | Sanitized detail only |
+| Ordinary comments/history | Read | Read |
+| Internal comments | Existing policy | Deny by default |
+| Work-report history | Read | Read, subject to report-photo policy |
+| Submit own work report | Allow | Allow |
+| Ticket status/field update | Existing policy | Deny |
+| Add comment | Existing policy | Deny |
+| Upload general attachment | Existing policy | Deny |
+| Read general attachments | Existing policy | Deny by default |
+| Verification data/revisions | Existing policy | Deny by default |
+| Live MikroTik status | Existing permission | Deny by default |
+| Assign/reassign/revert/delete/review report | Existing privileged policy | Deny |
+
+The exact primary-tech policy is not to be broadened by this change. Non-field-tech office roles continue to be governed by their existing permissions and office scope.
+
+### 10.4 Safe response design
+
+Do not return the existing unfiltered `getTicket` payload to additional technicians. Build an explicit response projection for their role/capability. Exclude internal comments, verification data, general attachments, unrelated report photos and other sensitive fields unless separately authorized. Avoid relying on the frontend to hide fields; filtering must happen server-side.
+
+If report photos are needed, expose them through an authenticated report-scoped retrieval endpoint that checks report ownership/visibility and ticket office scope. Do not make a report photo accessible merely because its parent ticket is visible.
+
+### 10.5 Required test suites
+
+- `support-team-authorization.test.cjs`: primary/additional/unrelated membership, string-vs-number IDs, duplicates, removal, reassignment, cross-office denial, and no writes on denied calls.
+- `support-ticket-visibility.test.cjs`: response projection and exclusion of internal comments, verification details, general attachments, live status and other users' report photos.
+- `support-report-authorization.test.cjs`: additional member can submit own report, cannot forge author, cannot submit after removal or to unrelated ticket, cannot review another report, terminal ticket rejects report.
+- Route-order assertions: office scope + authorization run before controller; upload authorization runs before multer writes to disk.
+
+### 10.6 Implementation sequence and acceptance gate
+
+1. Add pure membership normalization/predicate helpers and unit tests.
+2. Add separate middleware guards and mocked DB tests.
+3. Apply read guard to list/detail/summary/customer history only after defining the response projection.
+4. Apply report-participant guard to report submission; preserve server-derived author ID.
+5. Keep primary-only guard on all mutation routes; explicitly deny additional-team writes.
+6. Add negative tests for sensitive response fields, cross-office access, removal/reassignment and attachment retrieval.
+7. Run focused suites, then full `npm test` from `server/`; record actual output and failures.
+8. Update this audit with commit, tests, limitations and any residual policy decisions.
+
+Acceptance requires passing tests for both allowed and denied behavior, including proof that denied writes create no database row, event, notification or uploaded file. Static tests alone do not prove production deployment behavior.
+
+No application code or schema has been modified by this strategy update.
