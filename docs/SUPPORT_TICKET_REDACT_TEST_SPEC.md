@@ -907,3 +907,16 @@ Expected: WhatsApp integration controls are isolated from generic report/leave p
 7. Regression: self-approval and self end-date modification are denied; only approved leave can be shortened and end_date cannot exceed original end_date.
 
 Expected: entitlement read/write authorization is consistent for canonical and legacy roles, and leave workflow ownership/approval controls remain intact.
+
+
+### RT-18R — Leave submission concurrency and quota integrity tests
+
+1. Submit two overlapping leave requests for the same employee concurrently using a synchronization barrier so both requests begin before either commits. Exactly one should succeed; the other should receive a conflict/validation response.
+2. Submit two non-overlapping requests concurrently that together exceed annual holiday/festival quota. The final committed total must not exceed the applicable quota.
+3. Submit two grouped multi-line requests concurrently; verify all-or-nothing behavior and no duplicate/overlapping rows.
+4. Verify per-user serialization does not block submissions by different employees; independent employees should proceed concurrently.
+5. If an exclusion constraint is introduced, test rejected rows, half-day leave semantics, same-day half-day combinations, group submissions and timezone/date boundaries.
+6. Retry the same request after client timeout; ensure duplicate detection or idempotency prevents accidental duplicate leave applications.
+7. Inspect actual production schema for exclusion/trigger/unique constraints before deciding whether the source-level gap is mitigated in production.
+
+Expected: same-employee overlap and quota checks are serialized or database-enforced, while different employees can submit concurrently and each multi-line request remains atomic.
