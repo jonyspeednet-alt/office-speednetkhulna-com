@@ -25,7 +25,7 @@ This file is the entry point for any developer, reviewer, auditor, or AI agent c
 | Workstream | Status | Where to continue |
 |---|---|---|
 | RT-01 to RT-17 | Source review and findings documented | Detailed audit and test specification |
-| RT-18 — whole-application API authorization | In progress; not a completed application-wide clearance | RT-18 sections in both detailed files |
+| RT-18 — whole-application API authorization | In progress; attendance gap documented; Channel Partner scope/authorization-order review added | RT-18 sections in both detailed files |
 | Regression tests | Specifications documented; execution not established | Run in isolated test/staging environment and record results |
 | Production verification | Not performed | Requires explicit authorization and controlled operational plan |
 | Application fixes | Not part of this audit-only branch | Separate implementation PRs after triage/approval |
@@ -46,6 +46,7 @@ This is a navigation summary, not a replacement for the full evidence in the aud
 - **RT-16.4:** MikroTik REST active-session fetch failure can be interpreted as an empty active-session list and falsely mark customers offline.
 - **RT-17.1:** Role administration path may allow a non-all-access actor with role-management permission to create/assign a role containing global bypass keys; live catalog/grants determine exploitability.
 - **RT-18.1:** Attendance routes expose reporting, adjustment and biometric device/door-command operations behind authentication without equivalent controller authorization in the reviewed source. Treat as high priority for isolated verification and remediation.
+- **RT-18.4:** Channel Partner payment/product/reconciliation samples show transaction-level reseller ownership checks, but authorization/lock middleware order can disclose limited object existence or lock state before permission denial. Reseller-level access policy and global product-catalogue administration remain decisions to confirm.
 - **RT-18 Assets / Channel Partner scope:** office/reseller ownership policy needs an explicit decision before classifying cross-office/cross-reseller access as a confirmed vulnerability.
 
 The full audit contains additional medium/low findings, positive controls, corrections and explicit evidence boundaries. Read the source sections before prioritizing or changing code.
