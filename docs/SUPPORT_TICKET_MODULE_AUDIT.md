@@ -706,3 +706,27 @@ Boundary/caveats:
 - Direct manual database edits that bypass the application mutation paths do not automatically increment `token_version`; a cached read permission snapshot may then persist up to the configured hot-cache window. Production operational procedures should require application-mediated changes or an explicit token-version bump/cache invalidation.
 - Static source review only. Production role membership, permission override rows, active sessions and deployed environment values were not queried. No tests were executed in this audit pass.
 - The frontend helper is a UI visibility aid only. Backend authorization remains the security boundary.
+
+
+### RT-10.6 — Core role seeds also restore removed permissions after restart
+
+**Severity: High for intentionally restricted Admin roles; Medium for other seeded roles — confirmed source behavior, production customization unknown**
+
+Evidence:
+- `ensureCoreRoles()` runs during `initSupportTables()` and defines baselines for Staff, HR, Manager and Admin.
+- For every existing role it inserts any baseline permission missing from `role_permissions` using `WHERE NOT EXISTS`; it does not first check whether the administrator intentionally removed that key from the role's current `roles.permissions` JSON.
+- `roleController.saveRole()` replaces a role's JSON and normalized `role_permissions` set with the submitted permission set. Therefore, removed baseline permissions are reinserted on the next startup.
+- Admin's seed includes `all_access: true` plus every menu permission. If an administrator intentionally removes `all_access` from a role_id-linked Admin role, startup can restore it. Since `resolvePermission()` treats `all_access` as a global bypass, this can restore organization-wide access.
+- Staff/HR/Manager baselines can also be restored, potentially undoing a least-privilege restriction.
+
+Impact:
+The role editor appears to accept a permission removal, and the role controller persists it, but startup initialization can silently reverse that decision. This is not limited to Technician. The highest-risk case is an Admin role whose global `all_access` grant was intentionally removed; restart can re-enable it for every holder. Whether production relies on such role customization is not known from source review.
+
+Required corrective design:
+1. Establish an explicit policy for each seeded role: immutable baseline or administrator-customizable.
+2. For customizable roles, apply baseline grants only when creating the role; never reinsert removed grants for an existing role.
+3. For immutable roles, enforce locked permissions in the role editor and clearly label them as system-managed; do not present removable toggles that are silently reversed.
+4. Add isolated restart tests for Technician, Staff, HR, Manager and Admin. Include the critical case: remove `all_access` from a role_id-linked Admin role, restart initialization, and verify the chosen policy.
+5. Ensure any permission restoration under an explicitly immutable policy is visible, audited and accompanied by token-version invalidation for all role holders.
+
+This finding extends RT-10.1: the same seed-vs-customization conflict exists in both `ensureTechnicianRole()` and `ensureCoreRoles()`.
