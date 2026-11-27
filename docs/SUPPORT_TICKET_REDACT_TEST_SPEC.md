@@ -721,3 +721,15 @@ For employee, leave, asset, procurement, partner portal, finance, and approval r
 5. Verify denied requests perform no DB mutation, file write, notification, financial ledger change, or external side effect.
 
 Expected: every endpoint has explicit server-side authorization and object-level scope; frontend-only hiding is never accepted as enforcement.
+
+
+### RT-18E — Sampled employee, leave, asset, procurement and partner scope
+1. Employee: verify self-read works; reading another employee without `users.edit.any` is 403; non-manager profile reads cannot retrieve NID/address; history requires the documented capability.
+2. Employee update: attempt self role/status/employee_id changes, other-user work-location changes without `users.manage`, and all-access role assignment without `system.all_access`; expect denial and no file/DB side effect.
+3. Leave: test designated primary vs final approver, unrelated approver, self-approval, own end-date shortening, another employee's unapproved leave, and grouped leave rows; verify no cross-user mutation.
+4. Assets: verify `assets.view` cannot mutate and `assets.manage` is required for writes. Once business policy is decided, test branch user against foreign-office list/detail/history/update/move/delete and stock operations.
+5. Procurement: test missing `procurement.manage`, invalid status, forbidden state transition, terminal status mutation, and concurrent status updates.
+6. Partner portal: partner A must not read partner B invoice/payment/commission/request IDs; test token_version invalidation and inactive partner rejection.
+7. Channel partner office-side routes: test a user with financial permission against a reseller ID outside their assigned scope if reseller-scoped policy applies; verify permission checks occur before any external import/sync or financial mutation.
+
+Expected: object-level scope follows an explicit business policy and cannot be widened by replacing IDs in path/query/body.
