@@ -1703,3 +1703,6 @@ Evidence on current main:
 **Recommendation:** replace the large read OR-list with a dedicated onboarding.view_all capability and separate my-submissions / assigned-review / branch / global scopes. Enforce scope in SQL and get-by-ID, not optional query parameters. Return minimal list projections; keep NID, financial, agreement and approval data out of list responses unless needed. Verify that creator/submitter, assigned reviewer and status transition policies align across list, detail and update.
 
 **Audit boundary:** static route/controller review only. No registration or free-ID endpoint called, no actual ID pool or onboarding record accessed, no roles/branch mappings inspected, no tests run and no production/code changes made.
+
+
+**RT-18.8 further scope addendum:** `/device-handovers` also applies `appointment_letters.generate` router-wide to create, list, get-by-ID, update and delete. Its controller lists all `device_handovers` rows and performs ID-only reads/updates/deletes without creator scope. Include device handover in the HR document capability matrix. This remains a policy checkpoint, not a confirmed IDOR, until the intended HR-wide vs creator-only policy and live grants are verified.
