@@ -1195,3 +1195,165 @@ Recommended direction:
 ### RT-15 audit boundary
 
 Static source/schema review only. No production database connection, query plan, EXPLAIN ANALYZE, table statistics, row counts, index usage, PostgreSQL version/configuration, request concurrency, application heap profile, router sync, or live-status request was run. Index recommendations are hypotheses to validate against representative plans. No app code, database schema or production state was changed.
+
+
+## RT-16 — Production failure, restart and recovery audit
+
+**Scope:** static review of PostgreSQL pool configuration, ticket create/update side effects, SMS gateway client, WhatsApp database queue/worker protocol and MikroTik sync transaction. This section distinguishes source-confirmed behaviour from failure scenarios that still require isolated fault-injection tests. No production outage, worker kill, gateway request or router sync was performed.
+
+### RT-16.1 — Database outage is bounded by timeouts, but business requests have no general retry/replay contract
+
+**Severity: Medium — recovery and ambiguous-outcome gap**
+
+Evidence:
+- server/utilities/db.js configures a default pool maximum of 20, 10-second connection timeout, 15-second query timeout, 20-second PostgreSQL statement timeout, 30-second idle timeout and TCP keepalive.
+- Startup database verification retries a small number of times with short backoff. A production keepalive ping is also enabled by default at 30-second intervals.
+- The inspected ticket create/update paths use PostgreSQL transactions for core ticket state. A database failure before commit should roll back that transaction; the controller catch path attempts rollback.
+- The inspected request handlers do not provide a general replay/idempotency contract for a request whose client timed out after the database may already have committed.
+- WhatsApp queue table initialization is best-effort and logs initialization failure; it does not make API startup wait for successful queue-table initialization. Ticket WhatsApp enqueue catches/logs errors and deliberately fails soft.
+
+Impact:
+- During a roughly 30-second database outage, requests can fail at pool connection/query/statement timeouts. The exact response time depends on whether a request is waiting for a pool connection, running a query or holding a transaction.
+- Core ticket transaction atomicity is a positive control, but a lost HTTP response after commit can leave the caller uncertain whether the operation succeeded.
+- A WhatsApp queue-table initialization/DB failure can result in a ticket being committed while its WhatsApp notification is silently not queued (error is logged, not returned as a durable pending delivery).
+- No evidence here proves the production outage duration or actual request behaviour; environment overrides can change the defaults.
+
+Recommended direction:
+1. Define per-operation outcomes: definitely-not-committed, committed, or unknown; do not blindly retry unknown outcomes.
+2. Add request idempotency keys for ticket creation and other non-repeatable writes, persisted with the transaction and scoped to actor/operation.
+3. Make readiness report database and required queue-schema readiness separately from liveness; avoid accepting work that depends on unavailable durable infrastructure without a clear response.
+4. Surface queue enqueue failure as an observable delivery state, even when ticket creation itself must remain successful.
+5. Test pool saturation, DB down before BEGIN, DB loss mid-transaction, commit success followed by lost response, and recovery while requests are still in flight.
+
+### RT-16.2 — SMS send has an ambiguous-timeout duplicate window and no durable support-notification outbox
+
+**Severity: High — paid external side effect can be lost or duplicated**
+
+Evidence:
+- createTicket() commits the ticket and its events, then starts an unawaited asynchronous SMS/WhatsApp notification path. The ticket transaction does not include a durable SMS outbox row.
+- updateTicket() commits the ticket change, then starts an unawaited asynchronous notification path for assignment/status changes.
+- server/utilities/smsService.js creates a fresh csms_id from current time plus Math.random() for each call. It does not derive the provider ID from a stable ticket/event/recipient identity.
+- The SMS request has a 15-second timeout. On timeout or connection error, the client resolves with success=false; the code cannot distinguish “provider never accepted” from “provider accepted but response was lost”.
+- Support auto-notification logs are written after the provider call. logSms() catches database errors and only logs them; its reference_id argument is not persisted in the inspected sms_logs insert.
+- Manual sendSmsPortal() sends first and inserts the SMS log afterwards. If the provider accepted the SMS but the subsequent DB insert fails, the API can return an error even though the paid external side effect may have happened.
+- There is no inspected stable event-level idempotency key or provider reconciliation state for support SMS.
+
+Impact:
+- Process restart after ticket commit but before the detached notification finishes can lose the SMS notification; there is no durable SMS job to replay.
+- Provider acceptance followed by timeout/response loss, then a human or system retry, can send a duplicate because the retry generates a new csms_id.
+- A log-write failure can leave an SMS with no corresponding local audit row.
+- The risk is not solved by adding a low per-user rate limit. The owner's sequential individual ticket-assignment workflow is legitimate and must remain usable.
+
+Recommended direction:
+1. Add a transactional outbox row in the same transaction as the ticket/event change, with stable event ID, channel, recipient snapshot, message/template version and delivery state.
+2. Dispatch outbox records asynchronously with stable idempotency identity; persist provider request ID, provider response, attempt count and timestamps.
+3. Treat timeout as UNKNOWN delivery, not definite failure. Reconcile by provider ID/status where supported before retrying; if the provider offers no lookup/idempotency guarantee, expose the ambiguous state for controlled operator handling.
+4. Keep manual SMS and automatic ticket notifications distinguishable while sharing delivery observability.
+5. Preserve repeated legitimate assignment throughput. Use queue-aware throughput, retry backoff, global spend/balance alerts and explicit exception/approval policy—not a generic low per-user cap.
+6. Test provider accepted + response dropped, provider rejected, timeout before acceptance, DB log failure after accepted send, and API response lost after successful send.
+
+### RT-16.3 — WhatsApp queue survives process restart, but delivery is at-least-once around the send/ack boundary
+
+**Severity: Medium/High — duplicate group/customer messages after worker crash**
+
+Positive controls:
+- whatsapp_worker_jobs is PostgreSQL-backed, so queued pending jobs are not held only in worker memory.
+- Jobs are claimed with FOR UPDATE SKIP LOCKED, increment attempts, and move to processing.
+- The worker has separate support and leave queue polling lanes.
+- The portal reclaims jobs whose updated_at is older than 10 minutes; the worker heartbeat/state is also persisted.
+- Ordinary worker exceptions are reported to the portal with retry=false, moving the job to failed rather than creating an uncontrolled immediate retry loop.
+
+Evidence of the delivery ambiguity:
+- whatsapp-worker/server.js calls processJob(job) first and only afterwards calls the portal /complete endpoint.
+- A send_text job sends through WhatsApp before this completion acknowledgement. If the message is accepted by WhatsApp and the worker/process/network fails before the completion update, the database row remains processing.
+- After 10 minutes, reclaimStaleJobs() moves that row back to pending, so a later worker can send the same message again.
+- The stale reclaim path does not check the configured MAX_JOB_ATTEMPTS; that cap is applied only when markJobFailed(..., retry=true) is used. The inspected worker reports ordinary failures with retry=false. Repeated crash/reclaim cycles can therefore exceed the apparent five-attempt cap.
+- The completion endpoint updates by job ID and processing status; no provider-side deduplication key or message identity is passed to WhatsApp in the inspected send path.
+
+Impact:
+- The durable queue prevents simple loss of pending jobs on restart, but it does not provide exactly-once delivery.
+- The send-then-ack crash window can produce duplicate WhatsApp messages.
+- Repeated crashes can keep reclaiming the same job beyond the nominal retry cap.
+- A job that throws a normal processing error is marked failed (not automatically retried), so transient WhatsApp errors can instead require explicit operational retry.
+
+Recommended direction:
+1. Document the actual guarantee as at-least-once delivery unless provider-level idempotency is introduced.
+2. Persist a stable notification/event ID in every job and include it in message metadata where useful; maintain a delivery ledger and operator-visible duplicate/ambiguous state.
+3. Apply a bounded attempt policy to stale reclaim as well as explicit retries, with backoff and a dead-letter state.
+4. Add worker lease/heartbeat ownership so an old worker cannot acknowledge or overwrite a job after a newer lease has been issued.
+5. Test crash before send, crash during send, send accepted then worker killed before complete, completion API unavailable, DB unavailable during acknowledgement, stale reclaim at the boundary, and repeated crash cycles.
+6. Keep support and leave queue isolation; do not let a slow leave job block support notifications.
+
+### RT-16.4 — MikroTik REST active-session lookup failure can falsely mark every synced customer offline
+
+**Severity: High — customer operational state can be corrupted by a partial upstream response**
+
+Evidence:
+- In server/services/mikrotikSupportService.js, the REST-protocol path fetches PPP secrets and active sessions in parallel.
+- A non-OK secrets response throws and fails the router sync.
+- A non-OK active-session response is instead converted to an empty array (activeRes.ok ? await activeRes.json() : []).
+- The service then builds an empty active-name set and maps every returned secret to online=false.
+- syncDevice() writes those values into network_customers.is_online and updates last_synced_at, then marks the router sync completed.
+- By contrast, the API-protocol path treats active-session lookup failure as a rejected Promise, so the entire sync fails rather than declaring everyone offline.
+
+Impact:
+- A temporary permission error, router API failure or transient HTTP error on only the active-session endpoint can make every customer on that router appear offline even though PPP secrets were retrieved successfully.
+- This is not a partial database transaction: the database transaction can successfully and atomically commit incorrect online-state values.
+- The API and REST protocol paths currently have different failure semantics.
+
+Recommended direction:
+1. Treat required active-session lookup failure as a failed/degraded sync; do not convert unknown state to false.
+2. If stale online state is intentionally retained, persist an explicit freshness/status field and do not advance the online-state freshness timestamp as if the lookup succeeded.
+3. Separate offline from status unknown / last lookup failed in the customer model and UI.
+4. Add protocol-parity tests for non-OK, timeout, malformed JSON and empty-but-valid active-session responses.
+5. Add a guardrail: if a sync would change an implausibly large share of a router's customers from online to offline, require a second successful lookup or mark the run degraded instead of silently publishing it.
+
+### RT-16.5 — MikroTik customer writes are atomic per router, but a process crash can strand sync-run status
+
+**Severity: Medium — audit trail can disagree with committed customer state**
+
+Positive control:
+- syncDevice() fetches router data before opening the customer-write transaction.
+- It writes all customer batches (50 rows per SQL statement) inside one PostgreSQL transaction and commits only after every batch succeeds. A thrown DB error triggers rollback. The batches are not independently committed.
+- This is a useful all-or-nothing boundary for each router's customer upsert.
+
+Evidence:
+- The mikrotik_sync_runs row is inserted with status running before remote fetch begins.
+- The status changes to completed only after the customer transaction commits and a separate pool query succeeds.
+- Failure handling marks the run failed, but that catch block cannot execute after abrupt process termination, host crash or SIGKILL.
+- No stale-running-run reconciler was identified in the inspected service.
+
+Impact:
+- A crash before customer transaction commit should leave customer changes rolled back but may leave the sync-run row permanently running.
+- A crash after customer transaction commit but before the separate completion update can leave customer data updated while the run still appears running.
+- Operators cannot reliably infer whether customer data committed from the run status alone.
+
+Recommended direction:
+1. Add a stale-run reconciler using started/heartbeat time and an explicit outcome such as interrupted_unknown; do not label it failed if commit outcome cannot be established.
+2. Link the customer transaction and run completion in one transaction where practical, or persist a clear commit marker atomically with the customer writes.
+3. Store per-router fetched time, successful active-session freshness and record counts separately.
+4. Test process death before transaction, during batch writes, immediately after commit and before run-status update.
+
+### RT-16.6 — Ticket creation prevents concurrent unresolved duplicates, but retrying a committed request is not idempotent
+
+**Severity: Medium — client can receive conflict after a successful but unacknowledged create**
+
+Evidence:
+- createTicket() locks the customer row, checks for an unresolved ticket and inserts the ticket/events within one transaction.
+- The existing regression test verifies that the active-ticket lookup occurs after the customer lock and that the insert is skipped when an unresolved ticket exists.
+- There is no inspected client-supplied idempotency key or persisted request-result mapping for ticket creation.
+
+Impact:
+- The customer lock is a strong duplicate-open-ticket safeguard.
+- However, if the first create commits and its HTTP response is lost, retrying the same request returns a conflict because the first ticket is now unresolved. It does not return the already-created ticket as the result of the original request.
+- This is not duplicate ticket creation; it is an ambiguous client outcome and retry UX gap.
+
+Recommended direction:
+1. Preserve the customer lock and unresolved-ticket rule.
+2. Add a request idempotency key with actor, operation and payload hash; return the original ticket for a replay of the same request.
+3. Reject reuse of the same key with a different payload.
+4. Test concurrent identical requests, response loss after commit, retry after commit and key expiry/retention.
+
+### RT-16 audit boundary
+
+Static repository review only. No PostgreSQL outage, 30-second network interruption, pool saturation, API restart, worker kill, SMS gateway request, WhatsApp delivery, router endpoint failure, sync crash, production job row or customer record was exercised. No production environment overrides, process supervisor state, deployed worker version, provider idempotency contract or provider delivery-reconciliation API was verified. The findings describe inspected source behaviour and testable failure scenarios, not observed production incidents.
