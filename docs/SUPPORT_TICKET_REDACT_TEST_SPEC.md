@@ -425,3 +425,39 @@ Expected: API DELETE remains a soft cancellation; no relational history or file 
 6. Test backup/restore before and after a purge.
 
 Expected: no routine path can silently destroy support history; any approved purge coordinates DB rows, filesystem bytes, backups and audit evidence.
+
+
+## RT-13 — Customer identity and snapshot consistency tests
+
+### RT-13A — Historical snapshot versus current customer projection
+
+1. Create a synthetic customer with known PPPoE username, package, phone, address, router and VLAN fields.
+2. Create a ticket and record the exact `customer_snapshot`.
+3. Update the customer master through a simulated MikroTik sync and separately test a manual phone/address override.
+4. Fetch ticket detail, ticket list, customer history and notification payload inputs.
+5. Assert every field follows the declared contract: immutable ticket evidence remains creation-time data; current operational values appear only under explicitly named current-customer fields.
+6. Verify current online/IP/session state can refresh without rewriting historical customer identity/contact evidence.
+7. Verify no API response silently substitutes a current phone/address for a field documented as historical.
+
+Expected: consumers can distinguish customer-at-creation data from current customer state. Notifications use the explicitly chosen source and do not silently diverge from the documented policy.
+
+### RT-13B — Customer update racing with ticket creation
+
+1. Use two DB sessions and a synthetic customer row.
+2. Arrange ticket creation to pause before acquiring the customer row lock.
+3. In the second session, update the customer contact/package/network fields and commit.
+4. Allow ticket creation to acquire the lock and continue.
+5. Assert the ticket snapshot, generated subject and contact/notification inputs all come from the row version read after lock acquisition.
+6. Repeat with sync upsert and manual contact update; assert duplicate-active-ticket protection still serializes concurrent ticket creation.
+
+Expected: no ticket is committed using a stale pre-lock customer object. Snapshot and duplicate-ticket guard are consistent within one transaction.
+
+### RT-13C — Customer deletion and referential integrity
+
+1. Create a customer referenced by one or more support tickets.
+2. Attempt a direct customer-row delete in an isolated database using the normal application DB role.
+3. Assert PostgreSQL rejects deletion while ticket references exist.
+4. Verify no ticket customer_id is silently nulled and no ticket history is cascaded.
+5. If an approved archival/merge workflow exists, test it separately with explicit audit and preserved historical identity.
+
+Expected: customer master deletion cannot silently sever existing ticket references. Any future merge/archive workflow preserves historical evidence and records the operation.
