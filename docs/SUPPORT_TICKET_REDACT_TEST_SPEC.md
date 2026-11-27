@@ -461,3 +461,50 @@ Expected: no ticket is committed using a stale pre-lock customer object. Snapsho
 5. If an approved archival/merge workflow exists, test it separately with explicit audit and preserved historical identity.
 
 Expected: customer master deletion cannot silently sever existing ticket references. Any future merge/archive workflow preserves historical evidence and records the operation.
+
+
+## RT-14 — Employee lifecycle and 3CX cross-module regression tests
+
+### RT-14A — Employee transfer with open ticket workload
+
+1. Create a synthetic active technician in Branch A with one open primary assignment and one open additional-team assignment.
+2. Transfer the technician to Branch B through the employee update flow.
+3. Assert the system produces an impact preview and requires a disposition according to policy.
+4. Verify the technician cannot silently lose access to the old-branch tickets while the old branch still believes the technician owns them.
+5. Test each supported disposition: authorized cross-branch continuation, reassignment to another active eligible technician, and unassignment to office queue.
+6. Verify ticket office snapshot remains unchanged and assignment history records the transfer disposition.
+7. Repeat with a technician assigned to multiple branches and with a Head Office actor.
+
+Expected: transfer cannot leave open work silently stranded or misrepresented in the old branch.
+
+### RT-14B — Employee deactivation with open ticket workload
+
+1. Create an active technician with open primary and additional assignments.
+2. Attempt deactivation.
+3. Assert the workflow surfaces affected tickets and applies the approved disposition before/with the status change.
+4. Assert token_version increments and the old session is rejected.
+5. Assert inactive users cannot be selected for new assignments.
+6. Verify all affected tickets remain visible to the responsible office and retain historical assignment events.
+
+Expected: session revocation and ticket workload disposition both succeed; neither is silently skipped.
+
+### RT-14C — 3CX CDR candidate ambiguity
+
+1. Create two handoff events for the same normalized phone and extension with timestamps inside the ±2-minute window.
+2. Ingest a CDR record whose start time is plausible for both events.
+3. Assert the system marks the association ambiguous/unmatched (or uses a verified unique correlation token) rather than choosing an arbitrary event.
+4. Ingest the same CDR twice and assert one CDR row exists for the unique call_id/history_id pair.
+5. Ingest a second distinct call and assert it cannot overwrite the first event's CDR identity.
+6. Test delayed/out-of-order records, missing extension, phone normalization variants and Asia/Dhaka timezone parsing.
+
+Expected: raw CDR ingestion remains idempotent, and uncertain ticket association is never silently presented as verified.
+
+### RT-14D — Actor identity retention after employee lifecycle changes
+
+1. Create ticket events, work reports, verification attempts and 3CX linkage with a synthetic employee actor.
+2. Deactivate and transfer the employee; assert historical actor snapshots remain stable.
+3. In an isolated database only, simulate an approved hard deletion of the user row and inspect every actor FK's ON DELETE behavior.
+4. Verify business records remain, actor IDs become NULL only where the FK policy specifies, and snapshot-backed caller attribution remains available.
+5. Ensure reports never fabricate a current employee name for an event whose actor FK is NULL.
+
+Expected: employee lifecycle changes do not rewrite historical actor identity; hard-delete behavior is explicit and testable.
