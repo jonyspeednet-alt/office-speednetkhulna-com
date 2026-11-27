@@ -187,3 +187,34 @@ Expected:
 - Search response does not include unnecessary sensitive fields beyond the approved customer-search projection.
 
 Assert both response rows and SQL parameters/predicates; do not accept frontend-only filtering.
+
+
+### RT-05A — Internal and verification data must not leak through generic reads
+
+Fixture: ticket with one public comment, one internal comment, verification record + revision, general attachment, report photo and events with metadata.
+
+Expected for ordinary field technician ticket-view capability:
+- Generic detail and comments/timeline responses omit internal comment text and internal comment identifiers.
+- Verification record and revision history are absent unless a distinct verification permission is present.
+- Only explicitly authorized attachment metadata is returned; report photos are not implicitly treated as general attachments.
+- Event metadata is projected/filtered rather than returned wholesale.
+- No sensitive fields are merely hidden by frontend code; assert raw API JSON.
+
+### RT-06A — Report submission must be atomic with ticket state
+
+- Race report submission against a concurrent transition to resolved/closed/cancelled. Exactly one serialized outcome is allowed: either report commits while ticket is non-terminal before closure, or closure wins and report is rejected. Never commit a report after terminal state.
+- Upload a photo then force validation, DB insert, event insert and commit failures. No orphaned permanent file may remain; no partial report/attachment/event rows may remain.
+- Terminal-ticket photo submission must not leave a file behind.
+
+### RT-06B — Work-report review must be single-winner
+
+- Two reviewers concurrently approve/reject the same submitted report. Exactly one transition succeeds; the other receives conflict and creates no review event.
+- Already approved/rejected report cannot be reviewed again.
+- Review update must be conditional/locked and exactly one row must be updated before event insert.
+- Verify transaction rollback leaves status and event history unchanged on failure.
+
+### RT-06C — Attachment categories are separately authorized
+
+- A ticket-view user cannot retrieve report photos or general attachments unless the relevant capability permits it.
+- Filename guessing across ticket IDs and report IDs returns not found/denied.
+- Removing team membership immediately revokes report-photo retrieval.
