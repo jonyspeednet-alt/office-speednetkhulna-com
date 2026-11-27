@@ -471,3 +471,15 @@ If report photos are needed, expose them through an authenticated report-scoped 
 Acceptance requires passing tests for both allowed and denied behavior, including proof that denied writes create no database row, event, notification or uploaded file. Static tests alone do not prove production deployment behavior.
 
 No application code or schema has been modified by this strategy update.
+
+
+## RT-04 schema-level conclusion — SMS logs have no office ownership key
+
+Further schema inspection narrows RT-04 from a generic missing WHERE clause to a data-model limitation:
+- `sms_logs` contains `id`, `recipient_phone`, `message_body`, `status`, `sent_by` and `created_at`.
+- It has no `ticket_id`, `office_id`, `office_name` or other immutable branch ownership field.
+- The current `listSmsLogs` query reads the table globally and searches by recipient phone only.
+- The SMS sender writes logs without a ticket or office reference. A join to the sender's current user record would not reliably establish the office that owned the message at send time, especially after staff transfer.
+- A cleanup cron deletes SMS logs older than 90 days; therefore SMS log retention is not indefinite in the inspected implementation. This does not establish retention policy for other support records.
+
+Conclusion: branch filtering cannot be implemented reliably from the current SMS log schema. First decide whether SMS logs are intentionally global. If branch isolation is required, add an explicit immutable ownership model (for example, nullable office snapshot plus optional ticket/customer linkage) and backfill only where trustworthy historical linkage exists. Do not infer historical branch ownership from phone number or mutable user office. Until that policy/schema change, restrict global SMS-log viewing to explicitly authorized roles and document the global visibility.
