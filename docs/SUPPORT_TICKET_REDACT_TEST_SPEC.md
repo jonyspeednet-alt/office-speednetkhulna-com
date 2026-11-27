@@ -366,3 +366,15 @@ Expected: if logout returns success, the old token is rejected after DB recovery
 - Fill a test filesystem/quota and verify a clear failure with no dangling DB metadata or orphaned partial file.
 - Test per-user limiter plus aggregate multi-user storage pressure; confirm global monitoring/alerting and cleanup behavior.
 - Verify retention policy never deletes files still referenced by live ticket/report records.
+
+
+### RT-11E — Support attachment files must be included in backup and restore
+
+1. Create synthetic Support Ticket attachment records and corresponding files under server/uploads/ticket_attachments.
+2. Run the checked-in office_files_backup.sh in an isolated test APP_ROOT with test credentials/remote stub; do not contact production storage.
+3. Inspect the resulting tar archive and assert that every expected ticket attachment path is present.
+4. Restore the archive into a clean isolated directory and verify the expected file bytes/checksum.
+5. Restore the matching database fixture and verify authenticated attachment retrieval succeeds.
+6. Remove or rename the expected attachment directory in a controlled fixture and verify the backup job fails or emits a clear high-severity warning; it must not silently claim a complete backup.
+
+Expected: support attachment bytes and metadata are recoverable together. The backup manifest or validation step must detect missing attachment files; PostgreSQL metadata alone is insufficient.
