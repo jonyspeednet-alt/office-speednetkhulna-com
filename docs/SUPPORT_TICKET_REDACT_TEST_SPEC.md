@@ -327,3 +327,13 @@ Expected: for customizable roles, removed grants remain removed after restart. F
 Run `canManagePermissions()` with each value in top-level and nested `permissions`: `true`, `false`, `1`, `0`, `'1'`, `'0'`, `'true'`, `'false'`. Also test `system.all_access` and malformed/stale localStorage payloads.
 
 Expected: only backend-accepted grants (`true`, `1`, `'1'`) make the page visible. UI visibility never substitutes for server-side `requirePermission('permissions.manage')`; API requests remain denied when the backend resolves false.
+
+
+### RT-10G — Logout must not claim revocation when token-version update fails
+
+1. Authenticate and retain a copy of the original JWT (synthetic test user only).
+2. Force the logout token-version UPDATE to fail while allowing the route to continue.
+3. Inspect the HTTP response, cookie clearing and audit result.
+4. Restore DB connectivity and replay the original token against a protected API.
+
+Expected: if logout returns success, the old token is rejected after DB recovery. If revocation could not be persisted, the response/audit must explicitly report server-side revocation failure rather than claiming full logout success. Cookie clearing alone does not satisfy server-side JWT revocation.
