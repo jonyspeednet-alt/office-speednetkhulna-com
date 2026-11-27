@@ -858,3 +858,6 @@ Expected: branch asset access is server-enforced across all read/report/mutation
 8. Verify list response excludes full form_data, NID, bank/payment details, agreement-sensitive fields and approval metadata unless the caller has a dedicated capability. Detail response uses a documented role projection.
 
 Expected: raw branch free-ID inventory is restricted to provisioning roles, and onboarding read access is based on server-derived ownership/reviewer/branch/global policy rather than broad permission aliases or client filters.
+
+
+**RT-18J further test addendum:** include `/api/device-handovers` in the same create/list/get/update/delete permission and cross-creator test matrix. Verify whether `appointment_letters.generate` is intentionally HR-wide; if not, split view/manage scopes and enforce creator/branch/employee ownership on every ID query.
