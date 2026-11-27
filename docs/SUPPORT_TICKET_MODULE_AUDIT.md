@@ -971,3 +971,62 @@ Conclusion:
 ### RT-13 audit boundary
 
 Static source review only. No production customer record, ticket, MikroTik router or sync run was accessed or modified. No production sync was triggered. No production database constraints or data drift were inspected. The concurrency window and mixed-version response behavior are established from checked-in source paths, not observed production incidents.
+
+
+## RT-14 — Employee lifecycle and cross-module ownership integrity
+
+### RT-14.1 — Employee transfer/deactivation leaves existing ticket assignments unchanged
+
+**Severity: Medium — confirmed cross-module workflow gap**
+
+Evidence:
+- `employeeController.updateEmployee()` can change an employee's `work_location`; the update path writes the `users` row and profile history but does not reconcile `support_tickets.assigned_to` or `additional_technician_ids`.
+- `toggleEmployeeStatus()` changes Active ↔ Inactive and increments `token_version`, revoking the employee's existing session, but does not inspect or reassign open support tickets.
+- Support office scope is derived from the employee's current `users.work_location`.
+- Ticket office is stored independently in `support_tickets.office_name`; office-scope middleware compares the ticket's stored office to the caller's current office.
+- Ticket assignment validation checks that the selected user is active, but no transfer/deactivation hook is present in the inspected employee update/status paths.
+
+Impact:
+- After a branch transfer, an assigned technician may retain open tickets whose stored office is the previous branch. The technician's current office scope can deny access to those tickets, while the old branch still sees the assignment pointing to that technician.
+- After deactivation, the assigned technician loses access, but the ticket remains assigned. Dashboard counts and operational queues can continue treating it as assigned work.
+- This can create invisible/stale workload, delayed service and inaccurate assignment reporting. It is not evidence that all such tickets are currently stranded in production.
+
+Required corrective design:
+1. Add an explicit employee transfer/deactivation impact preview: count open tickets where the employee is primary or additional assignee, grouped by office/status.
+2. Require a disposition for each affected ticket: keep with an authorized cross-branch exception, reassign to another active eligible technician, or unassign and return to an office queue.
+3. Perform employee status/location change and ticket disposition in one transaction or a durable, retryable workflow with a visible pending state; do not silently update only the employee row.
+4. Preserve historical assignment events and record old/new employee, old/new office, actor, reason and timestamp.
+5. Revalidate primary and additional team membership against the resulting office policy. Do not rewrite historical ticket office snapshots merely because an employee moved.
+6. Provide an exception report for pre-existing assignments and legacy/inactive technicians; test both primary and additional technician assignments.
+
+### RT-14.2 — 3CX CDR auto-linking can ambiguously attach a call to the wrong handoff event
+
+**Severity: Low/Medium — conditional matching ambiguity**
+
+Evidence:
+- `log3cxCallHandoff()` records a `call_handoff` event with customer phone, source and the caller's office-phone extension.
+- `threecxCdrReceiver.ingestRecord()` searches handoff events using normalized dialed phone, extension (when present), and a ±2-minute window around CDR `started_at`.
+- The query selects only one candidate using nearest timestamp and descending event ID as tie-breaker. It does not require a unique candidate or a provider-side handoff correlation token.
+- Once matched, the event metadata is stamped with the CDR call ID and the `support_3cx_calls` row is linked to that event/ticket.
+
+Impact:
+- If the same extension makes multiple calls to the same number within the matching window (for example, a retry or two parallel handoffs), multiple candidate events may exist. Nearest-time matching is a heuristic, not proof that the CDR belongs to that exact ticket handoff.
+- A wrong match can place the call outcome/duration against the wrong ticket event and link the CDR row to the wrong ticket. No production mis-link was observed.
+
+Required corrective design:
+1. Prefer a unique correlation token passed from dialer/handoff to CDR when the 3CX integration supports it.
+2. If no token exists, detect multiple plausible candidates and mark the CDR as unmatched/ambiguous for review rather than silently choosing one.
+3. Persist match method, candidate count, time delta and confidence; preserve raw CDR independently from ticket linkage.
+4. Do not overwrite a prior different CDR association on a handoff event.
+5. Test two same-number calls from one extension within ±2 minutes, duplicate CDR delivery, out-of-order CDR arrival, missing extension and timezone boundaries.
+
+### RT-14.3 — Positive controls in employee and call-history linkage
+
+- Employee deactivation increments `token_version` and evicts auth cache, so the inactive employee's existing session is revoked; the gap is the unhandled ticket workload, not session revocation.
+- Ticket/event/report/verification actor foreign keys generally use `ON DELETE SET NULL`, preserving the parent business record while allowing actor identity to disappear if the user row is hard-deleted.
+- Verification call attempts additionally snapshot caller name, employee ID, caller office, ticket office and zone at call time. This is stronger historical attribution than relying only on the mutable `users` row.
+- 3CX CDR rows are unique on `(call_id, history_id)` and upserted, supporting idempotent duplicate delivery at the CDR-row level.
+
+### RT-14 audit boundary
+
+Static source review only. No employee was transferred or deactivated; no ticket was reassigned; no 3CX call or CDR was generated or modified. Production employee records, active ticket assignments, office-phone mappings, 3CX configuration and actual CDR traffic were not inspected. RT-14.2 describes a source-level ambiguity under concurrent/closely spaced calls, not a confirmed production mis-link.
