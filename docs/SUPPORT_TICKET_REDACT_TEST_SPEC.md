@@ -218,3 +218,21 @@ Expected for ordinary field technician ticket-view capability:
 - A ticket-view user cannot retrieve report photos or general attachments unless the relevant capability permits it.
 - Filename guessing across ticket IDs and report IDs returns not found/denied.
 - Removing team membership immediately revokes report-photo retrieval.
+
+
+### RT-07A — Assignment eligibility and office boundary
+
+- Assign inactive user as primary or additional technician: request rejects with explicit validation error.
+- Assign active office employee without technician eligibility: request rejects.
+- Submit a list containing one valid and one invalid/ineligible additional ID: reject atomically; do not silently drop a member.
+- Test numeric and string IDs, duplicates, primary also repeated in additional list, empty list (clear team), and maximum team size.
+- Branch A user cannot read or mutate Branch B ticket even if a client submits a different office value.
+- Head Office organization-wide access is tested as a separate privileged policy; it must not be accidentally granted to branch users.
+- If cross-branch technician assignment is allowed, verify that assignment does not bypass the ticket's office visibility rules.
+
+### RT-08A — Verify concurrency controls are correctly scoped
+
+- Two concurrent `updateTicket` status transitions serialize through the existing ticket row lock; invalid second transition returns conflict and does not create a duplicate transition event.
+- Two concurrent report reviews have exactly one winner (see RT-06B).
+- Concurrent report submission vs ticket closure has a serialized result and cannot commit a report after closure (see RT-06A).
+- Confirm transaction rollback leaves ticket status, report status, events and attachments mutually consistent.
