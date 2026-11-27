@@ -172,3 +172,18 @@ Additional schema evidence: `sms_logs` stores recipient phone, message body, sta
 Expected: do not implement a guessed office filter. Either (a) explicitly approve global log access and restrict it to named high-trust permissions, or (b) add a reliable ownership field for future records and define a conservative policy for legacy rows that cannot be safely attributed. Tests must verify legacy unowned logs are not exposed to branch users under a branch-isolation policy.
 
 Retention note: inspected cleanup cron deletes SMS logs older than 90 days. Do not describe SMS logs as append-only or indefinite-retention.
+
+
+### RT-03A — Branch user customer search must not return other-office customers
+
+Fixture: one customer has a ticket in Branch A; another has a ticket only in Branch B; a third has no ticket; include a customer with tickets in both a branch and Corporate Office zone according to the existing office-scope rule.
+
+Expected:
+- Branch A user sees only customers with a ticket matching Branch A's established office/zone predicate.
+- Branch A user does not see Branch B-only or unassigned customers.
+- Head-office user retains the explicitly intended global search behavior.
+- Field technician receives the intersection of branch scope and authorized ticket assignment/team scope, not assignment-only global scope.
+- Missing/unrecognized work location is rejected before customer data is queried.
+- Search response does not include unnecessary sensitive fields beyond the approved customer-search projection.
+
+Assert both response rows and SQL parameters/predicates; do not accept frontend-only filtering.
