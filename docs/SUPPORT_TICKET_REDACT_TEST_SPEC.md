@@ -816,3 +816,15 @@ Expected: every HR document family has an explicit, tested create/read/update/de
 8. Verify logs do not persist raw attendance/user payloads or sensitive PIN/card values; confirm log permissions, retention and access control.
 
 Expected: no biometric data ingestion, device registration, command poll, command acknowledgement or cross-device user-sync action succeeds without cryptographically verified per-device identity and scope.
+
+
+### RT-18L — Reports, audit logs and approval scope tests
+
+1. Verify unauthenticated requests to leave-summary, audit-logs and system-logs return 401; authenticated users without their respective permissions return 403.
+2. Verify reports.view users see only the intended organization/branch/employee scope. If organization-wide, document that as explicit policy; if branch-scoped, assert cross-branch employee records never appear even when employee_id/date filters are manipulated.
+3. Verify audit.system_logs.view is granted only to approved audit/security roles. Confirm request_body, response_body, IP address, user agent and error details are redacted or role-gated according to policy.
+4. Verify system logs require both the route permission and the intended Super Admin predicate; custom role labels alone must not grant access. Test all_access and legacy admin cases separately.
+5. Verify app_errors stack traces are not returned to roles that should see only summarized operational errors.
+6. Approval letter: owner can read own approved request; other employee gets 403 without leave.approvals.view; approved approver/admin gets access; pending/rejected request returns no public letter; public JWT must be unexpired and bound to exact request ID and purpose.
+
+Expected: reporting/log visibility matches a documented global-vs-branch policy, raw audit payloads are tightly restricted, and approval letter access remains owner/permission/token scoped.
