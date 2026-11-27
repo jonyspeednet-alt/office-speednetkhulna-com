@@ -764,3 +764,15 @@ Expected: unauthorized callers are rejected before metadata probes; all object o
 9. If invoice/report permissions are intended to be branch- or portfolio-scoped, test a user with permission against own and foreign reseller IDs for invoice-by-bill, invoice-by-reseller, partner detail/lifetime reports, and all export/email routes.
 
 Expected: directory-only permission reveals no financial transaction/audit rows; invoice-view capability cannot distribute invoices externally; every export/email path applies an explicit data-scope and recipient policy before side effects.
+
+
+### RT-18H — Partner trend filter and static invoice projection tests
+
+1. Seed two partner types with distinct monthly bills, adjustments, payments, discounts, product charges and bill counts. Call `GET /partner-report/trends?partner_type=<type-A>`; assert headline projected/paid/discount/due/prev_due/product_charges/bill_count equal only type-A rows, or assert the API explicitly labels headline values organization-wide if that is the chosen policy.
+2. Repeat for type-B and `partner_type=all`; verify each category's results do not silently contain the other category's totals.
+3. Verify `bandwidth_by_type`, `partner_type_breakdown`, and headline totals use a documented consistent inclusion policy, including inactive resellers and historical bills.
+4. Verify SQL parameterization for partner type and normalized legacy/null partner types; invalid types must not broaden results unexpectedly.
+5. Test `GET /invoice/by-bill/:billId` with a user holding only `billing.invoice.static_view`; assert the response contains only the approved static invoice projection. Payment logs, internal correction metadata and audit actor details must be absent unless policy explicitly authorizes them.
+6. Test the same endpoint with `billing.invoice.view`; assert the richer projection is available only if intended by policy. Verify foreign reseller bill IDs against any branch/portfolio scope model.
+
+Expected: category-filtered trend figures reconcile with category-filtered source records, and static invoice access reveals no fields outside the approved invoice projection.
