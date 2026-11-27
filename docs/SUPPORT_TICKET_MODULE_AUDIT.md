@@ -242,13 +242,13 @@ The ticket stores a customer snapshot and comments/events/attachments/reports/ve
 
 A second pass traced the attachment storage path, technician ownership middleware, customer search and SMS log query. These findings were not fully represented in the first-pass risk register.
 
-### RT-01 — Ticket attachments retain a public static path
+### RT-01 — Attachment storage directory does not match the public static root
 
-The upload and work-report controllers store `/uploads/ticket_attachments/<filename>` in `ticket_attachments.file_path`, while the API response rewrites the returned path to the authenticated ticket attachment endpoint. The `/uploads` middleware authenticates `nid-` files specifically and passes other paths to the static file server. Ticket attachments live beneath that static root.
+The upload middleware writes files to `server/uploads/ticket_attachments` (`server/routes/supportRoutes.js`). The static mount in `server/middleware/index.js` resolves `path.join(__dirname, '../../uploads')` to the repository-level `uploads` directory, not `server/uploads`. `server/index.js` explicitly notes that there is no second `/uploads` mount. Meanwhile, `getTicketAttachment` reads from `server/uploads/ticket_attachments` and serves through an authenticated ticket route.
 
-**Assessment:** a public retrieval path appears to remain available even though the frontend is directed to the authenticated API. This is a potentially Critical/High confidentiality issue, but no unauthorized retrieval was performed and runtime exploitability has not been established. Verify only with a synthetic attachment in an isolated environment. The authenticated API's ticket-association check and private cache headers are positive controls but do not neutralize a separate public static route.
+**Correction to the first red-team hypothesis:** the inspected path configuration does not establish a public static bypass for ticket attachments. The path mismatch instead suggests the direct `/uploads/ticket_attachments/<filename>` URL will not map to the uploaded file through the current static mount, while the authenticated API route is designed to serve it. This is a likely functional/dead-link issue, not a confirmed confidentiality exposure. A deployment-specific alias or proxy mapping would need separate evidence before changing that conclusion.
 
-**Required action:** test direct static URL access without a session and as an unrelated user; then move private attachments outside the public static root or enforce equivalent authentication and ticket authorization. Review shared-cache behavior.
+**Required action:** in an isolated environment, upload a synthetic file; verify direct static URL does not expose it, and verify authenticated API retrieval succeeds only for authorized actors. Do not “fix” the mismatch by moving private attachments under a public static root. Keep private files outside public static serving and use the authenticated API route.
 
 ### RT-02 — Additional technician membership is not consistently recognized
 
