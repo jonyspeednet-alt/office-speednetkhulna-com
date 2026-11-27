@@ -236,3 +236,21 @@ Expected for ordinary field technician ticket-view capability:
 - Two concurrent report reviews have exactly one winner (see RT-06B).
 - Concurrent report submission vs ticket closure has a serialized result and cannot commit a report after closure (see RT-06A).
 - Confirm transaction rollback leaves ticket status, report status, events and attachments mutually consistent.
+
+
+### RT-09A — SMS abuse and cost controls
+
+- Repeated manual sends by one authorized user hit a per-user rate limit and a separate organization-wide daily cap.
+- Concurrent requests cannot exceed the configured global budget due to race-safe quota reservation.
+- Auto-SMS from repeated assignment/status transitions is subject to the same spend controls as manual sends.
+- Unauthorized user cannot send even if UI exposes the SMS control.
+- Gateway timeout/ambiguous response is recorded as unknown and reconciled; automatic blind retry must not duplicate a paid message.
+
+### RT-09B — SMS side-effect and audit consistency
+
+- Simulate gateway success followed by DB failure: endpoint must not return a misleading retry-safe failure; durable intent/provider result remains recoverable.
+- Simulate gateway timeout after provider acceptance: retry with the same idempotency key must not send a second message.
+- Simulate DB outage during auto-SMS logging: alert/reconciliation queue records the missing audit state; ticket event remains correlated.
+- Ticket-triggered SMS includes immutable ticket reference and provider message ID in its audit record.
+- Distinguish submitted/accepted/delivered/failed/unknown states; never infer delivered from HTTP success alone.
+- Verify message logs are readable only by the explicit SMS audit permission and appropriate office scope (coordinate with RT-04).
