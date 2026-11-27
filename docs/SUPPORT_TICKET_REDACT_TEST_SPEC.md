@@ -831,3 +831,16 @@ Expected: reporting/log visibility matches a documented global-vs-branch policy,
 
 
 **RT-18.7 test addendum:** include GET /api/profile/:id for a normal employee with each of employees.view, p_employees, users.edit.any and users.manage separately. Assert biometric_pin is absent from all general profile responses, including own profile, unless a separate device-enrollment workflow explicitly requires it. Verify non-owner profile access still follows the intended permission matrix and NID/address masking remains intact.
+
+### RT-18M — Asset office-scope and employee-history authorization tests
+
+1. Create assets in Head Office, Branch A and Branch B. A branch-scoped assets.view user must only list their allowed office assets even when office_id is omitted, set to another branch, duplicated or malformed.
+2. Verify summary/reports do not leak global counts, vendor spend, purchase totals, stock shortages, warranties or open issues to branch-scoped users. Central asset administrator may view all offices.
+3. Verify movements, warranties, issues, repairs, replacements, components, stock items/movements and history are scoped by the asset/item's office, not merely filtered in the UI.
+4. Attempt direct ID access/update/delete/component replace/issue status change on an asset in another office; expect 403/404 with no side effects.
+5. Attempt to move a branch asset to an unauthorized destination office and to move an asset from an unauthorized source office; both must be denied. Validate source and destination inside the same transaction.
+6. Verify assets.manage branch user cannot create/update an asset in an arbitrary office by posting another office_id. Central permission positive control may operate across offices.
+7. Employee history: self can view own history; unrelated employee denied; users.manage/users.edit.any/employees.create_edit positive cases follow intended policy. Verify audit request_body fields are redacted if they can contain credentials or sensitive personal data.
+8. Confirm no route relies on optional office_id or frontend filtering as the sole access control.
+
+Expected: branch asset access is server-enforced across all read/report/mutation paths, central admin remains intentionally global, and employee history access remains controller-authorized.
