@@ -949,3 +949,14 @@ Expected: route and controller permissions agree, employee absence visibility fo
 10. Browser login returns only HttpOnly cookie, not raw JWT in JSON; native-client token return follows the documented header/Fetch Metadata policy. Validate Secure/SameSite/Path/expiry in production-like configuration.
 
 Expected: authentication lifecycle revocation is honest and reliable, responses contain only intended fields, and logs/rate-limit controls preserve privacy while retaining operational effectiveness.
+
+### RT-18U — Frontend permission parity and localStorage minimization tests
+
+1. Verify PrivateRoute does not render protected layout until /auth/me confirms an active server session; stale/forged localStorage user must not authenticate a session.
+2. Test route permission values as boolean true/false, numeric 1/0, and string "1"/"0". Frontend display decision must match canonical server permission resolution; string "0" must never grant a visible page.
+3. Verify route-gated pages may render/deny in UI, but direct API requests remain independently protected regardless of routeConfig omissions or localStorage edits.
+4. After RT-18.18 response allowlist, assert localStorage user contains only safe display fields and permissions; no biometric_pin, NID number/image, private address, password/session secrets or other sensitive columns.
+5. Verify logout/cross-tab events clear user cache and do not rely on localStorage as session proof.
+6. Custom role named Super Admin with role_id must not gain frontend or backend bypass; legacy Super Admin and reserved Master Admin positive controls.
+
+Expected: frontend route visibility mirrors canonical permission semantics without being relied upon for security, and localStorage contains only minimal non-sensitive UI state.
