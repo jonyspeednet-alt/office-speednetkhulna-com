@@ -894,3 +894,16 @@ Expected: mandatory onboarding stages are enforced server-side and transactional
 10. Positive regression: office-work self CRUD cannot access another user's entry/session; performance and KPI routes enforce canViewOfficeWorkPerformance; calendar remains self-only without leave.manage.
 
 Expected: WhatsApp integration controls are isolated from generic report/leave permissions, marketing report visibility is explicit and server-scoped, and HR records have per-family ownership/reviewer/admin authorization.
+
+
+### RT-18Q — Leave entitlement permission compatibility tests
+
+1. Custom role with only canonical `leave.entitlements.manage`: GET /api/entitlements must load successfully and POST/PUT/DELETE must work according to the same capability.
+2. Legacy role with `p_manage_leaves`: preserve intended compatibility across GET and writes.
+3. Role with only `leave.manage`: verify intended access to entitlement CRUD; if not intended, remove it from route OR-list.
+4. Explicit deny of entitlement management must deny all four methods even if a legacy role default would otherwise grant access.
+5. Ensure route middleware and controller use the same shared permission resolver; no raw role-name or legacy-boolean divergence.
+6. Regression: non-approver cannot list or mutate another employee's leave; designated primary/final approvers can only act on assigned employees; global leave manager remains global.
+7. Regression: self-approval and self end-date modification are denied; only approved leave can be shortened and end_date cannot exceed original end_date.
+
+Expected: entitlement read/write authorization is consistent for canonical and legacy roles, and leave workflow ownership/approval controls remain intact.
