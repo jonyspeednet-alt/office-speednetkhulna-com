@@ -789,3 +789,16 @@ Expected: category-filtered trend figures reconcile with category-filtered sourc
 7. Test salary increment IDOR: creator A and creator B records; user A must not read/update/delete B's record unless holding explicit HR-wide manage permission. Verify list endpoint does not return all creators' `form_data` to a generation-only user.
 
 Expected: no general employee-directory response contains biometric PINs, NID scans remain owner/manager protected, and HR letter permissions match the intended generate/view/manage separation.
+
+
+### RT-18J — HR document family authorization matrix tests
+
+1. Build a route matrix for appointment, experience, no-dues, NOC, promotion, punishment, salary increment and termination documents. For each, test unauthenticated, authenticated without generation permission, creator, another HR generator, and explicit HR-wide manager.
+2. For each family, test list, full get-by-ID, update and delete separately; do not infer read/update/delete rights from create permission.
+3. For families intended HR-wide, assert only approved HR-wide roles can read or mutate other creators' records and every mutation records actor + before/after diff.
+4. For families intended creator/employee/branch scoped, create records by two users and assert cross-owner/cross-branch get/update/delete are denied in SQL, not only hidden in frontend.
+5. Verify termination-letter created_by scope remains enforced for list/get/update/delete; verify a separate authorized HR override if business policy requires one.
+6. Verify appointment-letter getMyLetters naming and UI labels match actual all-HR listing behavior; avoid exposing full form_data in list responses.
+7. Leave approval positive controls: owner can retrieve own approved letter; other employee denied without leave.approvals.view; authorized approver/admin can view; public token must match exact approval ID/purpose and expire.
+
+Expected: every HR document family has an explicit, tested create/read/update/delete and ownership policy; no accidental cross-record access is inherited from a create-only permission.
