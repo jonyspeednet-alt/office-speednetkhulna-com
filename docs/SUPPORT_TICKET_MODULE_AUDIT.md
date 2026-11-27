@@ -1357,3 +1357,82 @@ Recommended direction:
 ### RT-16 audit boundary
 
 Static repository review only. No PostgreSQL outage, 30-second network interruption, pool saturation, API restart, worker kill, SMS gateway request, WhatsApp delivery, router endpoint failure, sync crash, production job row or customer record was exercised. No production environment overrides, process supervisor state, deployed worker version, provider idempotency contract or provider delivery-reconciliation API was verified. The findings describe inspected source behaviour and testable failure scenarios, not observed production incidents.
+
+
+## RT-17 — Security boundary and privilege-escalation audit
+
+**Scope:** static review of RBAC role mutation routes/controllers, user permission override route/controller, permission resolution, employee role-change controls, and the internal WhatsApp worker API. This is not a live penetration test. No credentials were guessed, no user role or permission was changed, and no internal worker endpoint was called.
+
+### RT-17.1 — Role management permission can grant organization-wide all-access without the actor holding all-access
+
+**Severity: High — privilege escalation path in role administration**
+
+Evidence:
+- `server/routes/roleRoutes.js` gates role create/update/delete and role assignment with `requirePermission('permissions.manage')`; it does not require `system.all_access`.
+- `server/controllers/roleController.js::saveRole()` accepts the caller-supplied role permission object and writes it to `roles.permissions`, then synchronizes normalized `role_permissions`. The controller does not reject `all_access` / `system.all_access` grants from an actor who lacks all-access.
+- `server/controllers/roleController.js::assignRoleToUser()` resolves any existing role and assigns it to the target user, increments `token_version`, and does not perform the all-access-target / all-access-role checks found in the employee-controller path.
+- The separate employee creation/update path explicitly checks `canGrantAllAccess(req.user)` before assigning a role whose JSON grants all-access. That protection is not mirrored in role save/assign.
+- `permissionRegistry.resolvePermission()` treats `all_access` or `system.all_access` as a global permission bypass. `getEffectivePermissions()` loads normalized effective grants for role-linked users, so the exact exploitability depends on the live permission catalog containing the matching all-access permission entry and the actor being able to invoke role administration with `permissions.manage`.
+
+Impact:
+- If a non-all-access user has `permissions.manage`, and the all-access permission is represented in the normalized catalog, they may be able to add an all-access grant to a role and/or assign that role to another user. That user then receives the global permission bypass after token-version refresh.
+- This is a source-confirmed missing controller-side authorization check; the live catalog contents, actual role grants and whether any non-all-access account currently has `permissions.manage` were not inspected. Therefore treat the exploit path as High priority to verify, not as a confirmed production compromise.
+- A UI restriction is not a security boundary. The backend route and controller must enforce the actor's authority even for manually crafted requests.
+
+Required corrective design:
+1. Enforce a server-side invariant: only an actor with `system.all_access` may create, modify, assign or remove any role containing `all_access` / `system.all_access`.
+2. Apply the same rule to user-level permission overrides; reject any direct attempt to grant global bypass unless actor has global bypass.
+3. Make role update and role assignment authorization decisions against locked/current role and target-user rows inside the same transaction as the mutation.
+4. Prevent non-all-access role managers from modifying a role that currently grants all-access, including removing its bypass or changing its name/permissions.
+5. Audit actor, target role/user, old/new effective permission diff, and request ID; alert on any all-access grant.
+6. Test direct API calls, not only the Manage Permissions UI.
+
+### RT-17.2 — Internal WhatsApp worker API is a broad machine principal; queue and job ownership are not independently enforced
+
+**Severity: Medium — blast radius if worker credential is exposed or a worker is misconfigured**
+
+Positive controls:
+- `/api/internal/whatsapp-worker` is mounted under the API route registry and is not anonymous: every route passes `requireWorkerApiKey`.
+- The middleware rejects requests if the key is unset and compares SHA-256 digests with `crypto.timingSafeEqual`.
+- The worker service sends the key in the `x-worker-api-key` header.
+- The queue has separate `leave` and `support` lanes and the remote worker polls them independently.
+
+Evidence:
+- The same route-level worker key authorizes job polling, completion, failure and worker/session-state mutation.
+- `getNextWorkerJob()` accepts a caller-selected `queue` query/body value. Both `leave` and `support` are valid queues; there is no per-key queue scope.
+- `completeWorkerJob()` and `failWorkerJob()` accept a job ID and update any row in `processing` state. The queue records `worker_name`, but completion/failure does not verify that the supplied worker owns the current claim.
+- `claimNextJob()` records `worker_name`, but does not issue a unique lease/token. A stale worker with the shared API key can complete/fail a job claimed by another worker if it knows or obtains the ID.
+- The route has no explicit per-key rate limit or IP/network allowlist in the inspected route/controller. This does not bypass the API key, but it increases the impact of a leaked credential.
+- The worker API key is a long-lived bearer secret: no request timestamp, nonce, signature, key ID, or replay window is checked in the route.
+
+Impact:
+- Anyone possessing the key can claim either queue, mutate worker state, and complete/fail any currently-processing job. This includes cross-lane access between support and leave notifications.
+- If support and leave workers are intended to have different trust levels or run on separate hosts, the current shared credential and queue selector do not enforce that separation.
+- The ownership gap also allows a delayed/stale worker to acknowledge a job after another worker has reclaimed it. A status-only guard prevents changes to already-finished jobs, but not stale-owner completion while the job is again processing.
+- No evidence shows the key has leaked, the endpoint is internet-exposed, or separate trust domains currently exist. Deployment topology, reverse-proxy restrictions and actual secret rotation practices were not inspected.
+
+Required corrective design:
+1. Issue separate credentials/scopes for support and leave workers if they are separate trust domains; enforce queue authorization server-side, not only in worker configuration.
+2. Generate a cryptographically random key, store it only in secret management, support rotation with a bounded overlap window, and never log it.
+3. Add a per-claim random lease token or monotonically increasing lease generation; require it for complete/fail and reject stale owners.
+4. Bind the claimed job to worker identity and queue; validate job type/queue combinations before processing.
+5. Add network-level restriction where deployment permits, plus conservative per-key polling/state-update limits and audit logs.
+6. Test key missing/invalid, wrong queue, support key polling leave queue, wrong worker completion, stale lease completion, replayed completion/fail, and credential rotation.
+
+### RT-17.3 — Authentication and permission-resolution controls verified as positive controls
+
+The inspected source contains several meaningful protections:
+- JWT verification pins HS256 and requires a configured secret.
+- Token version is checked against the shared database; normal requests fail closed with 503 when shared auth state is unavailable.
+- Read hot-cache requests still re-check current token version and account status in PostgreSQL; write requests require fresh authentication resolution.
+- Permission changes and role updates increment token versions; role update evicts local caches after commit.
+- Explicit user-level denies remove legacy default grants.
+- Custom users with `role_id` do not receive a name-based Super Admin bypass; Master Admin identity is separately tied to reserved employee ID `SN-01`.
+- Employee update blocks assigning `SN-01` to a different employee ID and prevents ordinary managers from changing all-access users' security settings.
+- Worker API key comparison uses constant-time digest comparison.
+
+These controls reduce common stale-session and role-name bypass risks. They do not compensate for the role-administration authorization gap in RT-17.1 or the worker ownership gap in RT-17.2.
+
+### RT-17 audit boundary
+
+Static source review against repository `main` at commit `747c9c8ce3c6dbc865664e8f8a241532a76f1295). The documentation branch is separate. No production users, roles, permission catalog rows, permission overrides, JWTs, API keys, worker host/network rules, reverse-proxy configuration or audit logs were queried. No privilege-escalation request or worker API request was executed. The all-access role path depends on live catalog mapping and grants and must be verified in a controlled staging environment before claiming exploitability in production.
