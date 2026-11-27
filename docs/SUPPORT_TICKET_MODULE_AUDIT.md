@@ -380,3 +380,25 @@ Before implementation, confirm these operational policies:
 - No automated test suite was executed; the findings are static code observations.
 
 Next verification should begin with the isolated negative tests RT-01 and RT-02, then resolve the customer-search and SMS-log visibility policies before implementing branch-scope changes. Follow with a read-only production configuration/schema check. Do not add AI automation until assignment, timestamps and SLA data are dependable.
+
+
+## RT-02 follow-up — endpoint-level visibility and capability split
+
+A deeper route/controller trace confirms that changing only the shared `requireOwnTicket` predicate would be unsafe. The same guard protects read and write routes, including ticket update, comments, attachment upload, report submission and attachment retrieval. The route permission contract also grants update/assign capability to several of these write endpoints.
+
+Additional observations:
+- `GET /tickets/:id` returns comments, attachments, verification records/revisions, events and work reports in one response. Comments are currently selected without filtering `is_internal`.
+- `GET /tickets/:id/live-status` exposes customer PPPoE/router status and should be an explicit capability decision, not an accidental side effect of team membership.
+- `GET /tickets/my-summary`, `GET /tickets`, customer search and customer-comment history contain primary-assignee-only predicates in the inspected paths.
+- `POST /tickets/:id/reports` derives report author from authenticated `req.user.id`, which is the correct ownership source; the route currently relies on the primary-only guard and update/assign permission.
+- Ticket attachment upload and comment creation are write operations and must not become available to additional technicians merely because they gain read/report access.
+
+Proposed least-privilege default for the Option 2 policy:
+- Additional technician: ticket operational summary/details, non-internal comments, and work-report history; submit own work reports only.
+- Exclude internal comments, verification details/revisions, general ticket attachments, live router status, ticket mutation, comments write, attachment upload, assignment/revert/delete and report review unless separately authorized by an explicit permission.
+- Work-report photos remain available only as part of the submitting technician's own report and only through a ticket/report-scoped authorized retrieval path.
+- Re-evaluate current team membership on every request; removal/reassignment revokes access immediately.
+
+Implementation must split read membership, report submission and primary/privileged mutation guards. Do not broaden the existing `requireOwnTicket` guard globally. Tests must assert both allowed data and absence of excluded fields/records, not merely HTTP status.
+
+Audit boundary: these are static source observations and a proposed policy; no code or schema has been changed and no tests have been run.
