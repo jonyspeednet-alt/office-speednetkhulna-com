@@ -1436,3 +1436,42 @@ These controls reduce common stale-session and role-name bypass risks. They do n
 ### RT-17 audit boundary
 
 Static source review against repository `main` at commit `747c9c8ce3c6dbc865664e8f8a241532a76f1295). The documentation branch is separate. No production users, roles, permission catalog rows, permission overrides, JWTs, API keys, worker host/network rules, reverse-proxy configuration or audit logs were queried. No privilege-escalation request or worker API request was executed. The all-access role path depends on live catalog mapping and grants and must be verified in a controlled staging environment before claiming exploitability in production.
+
+
+## RT-18 — Whole-application API authorization audit (in progress)
+
+### RT-18.1 — Attendance API exposes privileged operations to any authenticated employee
+
+**Severity: High — source-confirmed authorization gap.**
+
+**Evidence reviewed (repository `main`, commit `747c9c8ce3c6dbc865664e8f8a241532a76f1295`):**
+- `server/routes/index.js` mounts `attendanceRoutes.js` at `/attendance`.
+- `server/routes/attendanceRoutes.js` applies `router.use(requireAuth)`, but the route handlers for daily summary, monthly matrix, raw punch logs, remote door unlock, device list/create/update/delete, device command, and manual attendance adjustment have no permission middleware.
+- `server/controllers/attendanceController.js` confirms these handlers do not perform equivalent permission checks:
+  - `getDailySummary` and `getMonthlyMatrix` query all active employees, with optional caller-selected filters but no caller authorization or office scope.
+  - `getRawLogs` returns punch/device logs and employee identifiers without permission or office scope.
+  - `adjustAttendance` accepts a caller-supplied `userId` and writes attendance for that user; `req.user.id` is only recorded as `adjusted_by`, not used to authorize the target.
+  - `remoteDoorUnlock` queues an unconditional door-open command.
+  - `sendDeviceCommand` queues `UNLOCK_DOOR`, `REBOOT`, `CHECK`, or `SYNC_USERS` for a caller-supplied device serial.
+  - `addDevice`, `updateDeviceConfig`, and `deleteDevice` mutate biometric device inventory/configuration.
+- In contrast, `getLateApprovals` and `approveLateArrival` perform designated-approver/global-permission checks, while `getMyAttendance` and `submitLateReason` scope records to `req.user.id`. These controls show that authorization was implemented selectively, not uniformly.
+
+**Impact:** any authenticated employee who can reach these routes may be able to read organization-wide attendance/punch data, alter another employee's attendance, or queue physical access/device commands. This is a server-side authorization gap, not merely a frontend visibility issue. Exact production reachability, employee account exposure, and biometric device connectivity were not tested; no live command or attendance update was attempted.
+
+**Required remediation design:**
+1. Define distinct capabilities for attendance self-service, attendance reporting, raw biometric log access, attendance adjustment, biometric device administration, and physical access commands. Do not grant all operations through one broad attendance permission.
+2. Enforce each capability on the server route and, for sensitive writes, repeat the check in the controller/service boundary so alternate invocation paths cannot bypass it.
+3. Restrict adjustment targets by explicit role/office policy; never infer authority from a supplied `userId`. Require reason, actor, before/after values, and immutable audit event.
+4. Restrict door unlock and device commands to a small dedicated capability; validate device identity/allowlist, command type, office/site, and record command outcome.
+5. Apply office scope to daily/monthly summaries and raw logs where the business policy requires branch isolation. Mask biometric PIN and other unnecessary identifiers from ordinary attendance views.
+6. Review frontend gates only after backend enforcement; UI checks are not security controls.
+
+**Audit boundary:** static review only. No production employee permissions, role grants, biometric device, device command queue, attendance record, or branch policy was inspected. No request was sent to production and no device command was queued.
+
+### RT-18.2 — Channel Partner Billing no-op permission middleware is dead code (not a live finding)
+
+`server/routes/channelPartnerBillingRoutes.js` defines a local `requirePermission()` middleware that always calls `next()`. However, `server/routes/index.js` does not mount this router. The active `/channel-partners` route mounts `channelPartnerRoutes.js`, which imports the real permission middleware from `checkPermission`. This no-op remains a maintenance hazard if someone mounts the dead router later, but it is **not counted as a current exploitable route**. The older `docs/SECURITY_AUDIT.md` also records this distinction.
+
+### RT-18 progress and remaining scope
+
+This pass has completed the Attendance route/controller review and checked the channel-partner billing false positive. Employee, leave, assets, procurement, partner portal, and other route families still require endpoint-by-endpoint authorization and object-scope review. Absence of a route-level permission is not automatically a finding where a controller applies an equivalent server-side check; every route must be traced before classification.
