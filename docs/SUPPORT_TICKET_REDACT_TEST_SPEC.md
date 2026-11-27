@@ -307,3 +307,23 @@ Expected: only values accepted by backend `isTruthyPermission()` display the pri
 - Run tests with two simulated API workers: a cache eviction on worker A must not allow worker B to accept an old token after shared `token_version` changes.
 - Simulate transient DB outage on both hot and fresh-auth paths; authentication must return 503 rather than trust stale cached permissions.
 - For read requests, verify the documented hot-cache window; for writes, verify current effective permissions are resolved before controller execution.
+
+
+### RT-10E — Core role seed must not silently undo administrator revocation
+
+Fixtures: linked users for Staff, HR, Manager and Admin roles; each role starts with its seeded baseline. Treat each role as customizable unless the product explicitly defines it as immutable.
+
+Test steps:
+1. Through the role editor, remove one seeded permission from Staff, HR and Manager, and remove `all_access` from a role_id-linked Admin role.
+2. Verify the role editor update commits the intended JSON and normalized `role_permissions` rows.
+3. Restart the application or invoke the isolated `ensureCoreRoles()` initialization path.
+4. Re-read role JSON, `role_permissions`, and `getEffectivePermissions()` for each holder.
+5. Verify role holders' sessions are invalidated if any effective permission changes as part of the chosen policy.
+
+Expected: for customizable roles, removed grants remain removed after restart. For immutable roles, the UI must prevent the apparent removal and clearly communicate the locked baseline; initialization must not silently restore hidden grants. Specifically, a removed Admin `all_access` must not reappear unless the role is explicitly immutable and the UI/audit trail makes that policy unmistakable.
+
+### RT-10F — Frontend Manage Permissions visibility must match backend truthiness
+
+Run `canManagePermissions()` with each value in top-level and nested `permissions`: `true`, `false`, `1`, `0`, `'1'`, `'0'`, `'true'`, `'false'`. Also test `system.all_access` and malformed/stale localStorage payloads.
+
+Expected: only backend-accepted grants (`true`, `1`, `'1'`) make the page visible. UI visibility never substitutes for server-side `requirePermission('permissions.manage')`; API requests remain denied when the backend resolves false.
