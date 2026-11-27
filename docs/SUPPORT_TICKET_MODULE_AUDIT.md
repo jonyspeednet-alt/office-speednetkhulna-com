@@ -1600,3 +1600,22 @@ Evidence on current `main`:
 - Frontend `SalaryIncrementLetterGenerator.jsx` uses the same permission to show the full list and edit/delete actions. This appears to be the intended HR letter-management workflow, so it is not classified as a confirmed IDOR. However, the permission name implies generation only; confirm whether every holder is intended to view and alter every employee's salary increment letter. If not, split generate/view/manage permissions and add record ownership or HR scope checks.
 
 **Audit boundary:** static source review only. No employee list, biometric terminal, NID image, HR letter or production API was accessed. No user roles or permission assignments were inspected; no tests were executed and no code or production state was changed.
+
+
+### RT-18.8 — HR document family permission and ownership consistency
+
+**Finding RT-18.8.1 — Medium policy checkpoint: shared HR-generation permission grants cross-creator read/update/delete across multiple document families, while termination letters are creator-scoped.**
+
+Current main route/controller review:
+- These routes use requirePermission('appointment_letters.generate') for every endpoint (create, list, next serial, get by ID, update, delete): appointment-letters, experience-certificates, no-dues-certificates, noc-letters, promotions, punishments and salary-increments.
+- Their corresponding getMyLetters/getMyCertificates queries list all creators' records; ID lookups select by record ID alone; update/delete statements generally target record ID alone. The appointment-letter controller explicitly documents this global list as intentional for Super Admin / HR, so this is not classified as a confirmed IDOR without contrary policy evidence.
+- In contrast, termination-letters uses a distinct termination_letters.generate permission and its controller filters list, get, update and delete by created_by = req.user.id. This is a meaningful scope difference inside the same HR document area.
+- The permission key appointment_letters.generate is therefore not merely create-only in actual API behavior: for the document families above it also authorizes viewing, editing and deleting other employees' generated records.
+
+**Impact / decision required:** a role designer may reasonably interpret “generate” as permission to create, not to view/edit/delete all records. The source shows the broader behavior is intentional at least for appointment letters, but does not establish the approved policy for every document family or current production grants. Do not label as an exploitable vulnerability until HR policy and live grants are verified.
+
+**Recommendation:** define a document capability matrix by family: create, list, read full form data, update, delete, and whether scope is own-created, assigned employee, branch, or HR-wide. Split capabilities if needed (e.g. hr.documents.create, hr.documents.view_all, hr.documents.manage_all) and enforce scope in SQL for every ID operation. Consider soft-delete/audit for disciplinary, promotion, salary, termination and NOC documents. Rename “My” list handlers if they intentionally return all HR records. Preserve termination creator scoping if that is the intended model.
+
+**Positive control — leave approval letter:** GET /api/approval/:id builds only approved leave data and then permits another employee's letter only to a legacy admin or a caller with leave.approvals.view; otherwise it requires ownership. The public render path requires a signed HS256 token bound to both purpose=approval-letter-public and the exact approval ID, with expiry. This is a stronger object-scope pattern to preserve.
+
+**Audit boundary:** static route/controller/permission mapping only. No production role grants, HR policy, employee documents or letter records inspected; no APIs called, no tests executed, and no code/production state changed.
