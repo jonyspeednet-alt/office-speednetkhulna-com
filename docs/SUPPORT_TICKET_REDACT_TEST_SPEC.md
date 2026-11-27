@@ -574,3 +574,69 @@ Expected: sync concurrency is bounded, duplicate same-router work is prevented, 
 4. Test filters and office scopes with the cursor predicate.
 
 Expected: deep history navigation does not require discarding a large prefix of rows; API clients retain deterministic ordering.
+
+
+## RT-16 — Failure, restart and recovery regression plan
+
+These tests must run against isolated test services/accounts and synthetic data. Never inject failures into the production SMS gateway, WhatsApp session, PostgreSQL database or live MikroTik routers.
+
+### RT-16A — PostgreSQL outage, timeout and ambiguous commit
+
+1. Run ticket create/update with PostgreSQL unavailable before connection acquisition; verify bounded failure and no partial ticket/event rows.
+2. Drop DB connectivity after BEGIN but before COMMIT; verify transaction rollback and connection release.
+3. Simulate successful COMMIT followed by a dropped HTTP response; retry the same idempotency key and assert the original ticket/result is returned exactly once.
+4. Simulate pool saturation and a 30-second DB outage; record pool wait, connection timeout, query timeout, request duration, 5xx response and recovery behaviour.
+5. Verify liveness and readiness are distinct: liveness may remain healthy while readiness reports DB/required queue-schema unavailable.
+6. Fail WhatsApp queue table initialization, then attempt ticket creation with WhatsApp notification requested; assert the ticket result is preserved and notification failure is visible/recoverable rather than silently disappearing.
+
+Expected: core transactions remain atomic; ambiguous committed requests are safely replayable; unavailable durable notification infrastructure is observable.
+
+### RT-16B — SMS provider ambiguity and outbox recovery
+
+1. Simulate provider rejection before acceptance; verify a definite failed delivery record.
+2. Simulate provider acceptance followed by dropped response/15-second timeout; verify delivery becomes unknown, not automatically failed.
+3. Retry an unknown delivery and assert the same stable event/idempotency identity is reused; no fresh random provider identity is silently substituted.
+4. Simulate provider acceptance followed by DB log-write failure; verify the durable outbox still contains the event and reconciliation can discover/update its provider state.
+5. Restart the API process after ticket commit but before notification dispatch; verify the pending outbox event is delivered after restart.
+6. Restart after provider acceptance but before local acknowledgement; verify the dispatcher reconciles rather than blindly sending again.
+7. Test a sequence of many legitimate individual ticket assignments by one employee; assert all notifications remain processable without a low per-user limiter.
+8. Verify global spend/balance alerts, throughput/backoff and any approved cap do not silently discard queued valid assignments.
+
+Expected: every committed notification event is durable, duplicate risk is explicit and auditable, and legitimate sequential assignment remains supported.
+
+### RT-16C — WhatsApp worker crash/reclaim boundary
+
+1. Enqueue a support send_text job and restart the worker before it is claimed; assert the pending DB row is processed after restart.
+2. Kill the worker before WhatsApp send; assert the stale job is reclaimed and delivered once.
+3. Simulate WhatsApp accepting the message, then kill the worker before /complete; assert the system records an ambiguous/at-least-once outcome and exposes duplicate risk.
+4. Make the completion endpoint unavailable after a successful send; verify the same recovery behaviour.
+5. Force an ordinary transient send exception; verify failure status, operator retry and retry policy are consistent.
+6. Crash/reclaim the same job repeatedly; assert the maximum attempt policy applies to stale reclaim and the job eventually reaches a dead-letter state.
+7. Run support and leave jobs concurrently with a deliberately slow leave send; assert the support lane remains responsive.
+8. Expire an old worker lease, claim the job with a new worker and then send a late completion from the old worker; assert the stale owner cannot complete the new lease.
+
+Expected: durable jobs survive restart; delivery guarantee is documented; stale workers and repeated crashes cannot bypass retry limits.
+
+### RT-16D — MikroTik sync upstream partial failure and crash consistency
+
+1. For REST protocol, return valid PPP secrets plus a non-OK active-session response; assert the sync does not set every customer offline.
+2. Repeat with timeout, malformed JSON and empty-but-valid active-session list; distinguish unknown from confirmed offline.
+3. Verify API and REST protocol failure semantics are equivalent for required online-state data.
+4. Kill sync before opening the customer transaction; assert no customer changes and run status is reconciled as interrupted.
+5. Kill during early, middle and final 50-row batch; assert the router's customer transaction rolls back completely.
+6. Kill immediately after customer transaction COMMIT but before run completion update; assert run status is reconciled without falsely claiming no data was applied.
+7. Simulate a successful sync of one router and failure of another; assert per-router status/counts and API partial-success response are truthful.
+8. Test implausible all-offline transitions and require degraded/second-read handling.
+
+Expected: upstream uncertainty never becomes false offline data; each router's customer writes are atomic; sync-run status accurately reflects uncertain crash outcomes.
+
+### RT-16E — Ticket-create idempotency and side-effect replay
+
+1. Submit two concurrent create requests with the same idempotency key and payload; assert one ticket and the same result returned to both.
+2. Reuse the same key with a different payload; assert conflict and no second write.
+3. Commit a ticket, drop the response, then retry; assert the original ticket is returned rather than an unresolved-ticket conflict.
+4. Submit different keys concurrently for the same customer; preserve the existing customer-row lock and one-unresolved-ticket rule.
+5. Restart after ticket commit and verify SMS/WhatsApp outbox events remain pending and deliverable.
+6. Verify notification replay does not create a second logical event or duplicate audit record.
+
+Expected: request retries are safe without weakening the existing duplicate-open-ticket protection.
