@@ -1740,3 +1740,37 @@ Evidence on current main:
 **Recommendation:** use the shared `isSuperAdmin()` / `resolvePermission()` policy only; do not parse role labels in controllers. Test a custom role_id-linked “Super Admin” and a legacy super admin separately.
 
 **Audit boundary:** static review of current main only. No purchase order, onboarding, reseller, role or approval records were read; no APIs or production writes were made; no tests were run. Actual role grants, required approval stages, branch procurement policy and legacy data consistency remain unverified.
+
+
+### RT-18.14 — WhatsApp administration, route-visit reporting and HR record scope
+
+**RT-18.14.1 — High: broad reporting permissions authorize control of the shared WhatsApp session.**
+- `server/routes/whatsappRoutes.js` gates status, QR retrieval, start, reconnect, stop, test message and test-image endpoints with the same OR-list: `users.manage`, `leave.manage`, or `reports.view`.
+- `server/controllers/whatsappController.js` exposes the current QR through `getWhatsAppQr()`, can start/reconnect/stop the shared WhatsApp client, and can send test notifications. There is no narrower controller-side permission check.
+- A user granted only `reports.view` or `leave.manage` can therefore access the QR and operate the shared WhatsApp integration. A QR code may allow pairing a device to the business account while a session is awaiting authentication; start/stop can disrupt office notifications.
+
+**Impact:** report viewers or leave managers receive integration-administration capabilities beyond the apparent purpose of their permission. This is a source-confirmed permission overreach; whether those roles are assigned in production is unknown. No QR was retrieved, no WhatsApp session was changed and no message was sent.
+
+**Recommendation:** use dedicated `whatsapp.status.view` and `whatsapp.manage` capabilities. Restrict QR retrieval and start/reconnect/stop to a small integration-admin group; audit actor, action and timestamp. Keep test-send separate from session control and consider an explicit destination/approval policy for test messages.
+
+**RT-18.14.2 — Medium policy checkpoint: route-visit reports and target listing are organization-wide for any authenticated employee.**
+- `server/routes/routeVisitRoutes.js` applies authentication only to GET `/reports/daily`, GET `/reports/monthly`, and GET `/targets`; it does not require `route_visit.verify` or another report-view permission.
+- `routeVisitController.dailyReport()` and `monthlyReport()` aggregate verified visits across all staff. Reports include staff names, sales, collections, bill-submission amounts, advance payments, areas and competitor information.
+- `listTargets()` returns target rows for all staff and has no caller-derived ownership filter. By contrast, `listVisits()` and `listRoutes()` use `scopeStaff()` so ordinary field staff see their own rows; users with route_visit.verify/manage see broader data. POST `/targets` is guarded by `route_visit.verify`.
+
+**Impact / policy decision:** any authenticated employee can read cross-staff marketing performance and target data despite the narrower ownership pattern on visit/route records. This may be intentional team transparency, but collection and sales figures are business-sensitive. No live role policy was inspected.
+
+**Recommendation:** define separate `route_visit.report.view` and `route_visit.targets.view` capabilities; default staff to own data, allow managers to see all. Apply server-derived staff/office scope to daily/monthly reports and target listing. Do not rely on client filters for confidentiality.
+
+**RT-18.14.3 — Medium policy checkpoint: HR suggestion, meeting-minutes and PIP endpoints expose global records under a document-generation permission.**
+- `employeeSuggestionRoutes.js`, `meetingMinutesRoutes.js` and `pipRoutes.js` each apply `appointment_letters.generate` router-wide to create, list, get-by-ID, update and delete.
+- Their controllers' `getMySuggestions()`, `getMyMinutes()`, and `getMyPips()` list all creators' rows despite the “My” names. Get/update/delete queries target record ID only, without creator/employee/branch ownership checks.
+- PIP and employee suggestion records may contain employee performance, grievance or personal details; meeting minutes may contain confidential HR/management discussions. A permission intended to generate appointment letters is not a clearly scoped read/edit/delete capability for these record types.
+
+**Impact / policy decision:** any user with appointment_letters.generate can read and mutate other creators' records in these families. This is a source-confirmed broad capability mapping; whether the permission is intentionally a global HR administrator permission must be confirmed. No production records were read.
+
+**Recommendation:** define per-family create, list, detail, update and delete capabilities. Scope ordinary creators to own submissions and assigned HR reviewers to their assigned cases; reserve global read/edit/delete for designated HR roles. Add audit trail and soft-delete for PIP/disciplinary-sensitive records.
+
+**Positive controls reviewed:** office-work personal task CRUD binds reads/writes/deletes/sessions to `req.user.id`; performance summary and KPI endpoints have controller-side `canViewOfficeWorkPerformance()` checks (users.manage/office_work.manage, with legacy name bypass only when no role_id). Calendar leave events are self-only unless `leave.manage` is resolved. These should not be misreported as unauthenticated access.
+
+**Audit boundary:** static route/controller review of current main. No WhatsApp QR/session/message, route visit/report/target, office-work entry, calendar event or HR record was accessed or changed. No tests were run; production role grants and intended visibility policies remain unverified.
