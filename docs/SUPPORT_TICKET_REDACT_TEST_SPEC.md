@@ -933,3 +933,19 @@ Expected: same-employee overlap and quota checks are serialized or database-enfo
 7. Positive controls: non-manager cannot view another employee's leave history/NID/address; user.manage and explicitly approved HR roles retain intended profile access.
 
 Expected: route and controller permissions agree, employee absence visibility follows HR policy, directory export/IP disclosure is separately governed where required, and biometric PIN is removed from generic profile/directory projections.
+
+
+### RT-18T — Authentication lifecycle and response minimization tests
+
+1. Login response and GET /auth/me must use an explicit allowlist. Assert biometric_pin, NID number/image, private addresses, password hash, token_version, reset/security fields and unrecognized future columns are absent.
+2. Confirm login response contains only intended identity, role and effective permissions; /auth/me returns equivalent safe shape. Verify no user-table schema additions silently flow into JSON.
+3. Assert logs redact password and do not contain raw phone, email or employee ID. Verify correlation IDs remain useful without exposing identifiers.
+4. Logout with healthy DB increments token_version, clears cookie and rejects copied bearer token.
+5. Simulate token_version update failure during logout: response must not claim global revocation succeeded; operational alert/retry path must be observable. After DB recovery, copied bearer token must remain rejected once revocation is reconciled.
+6. Password change requires current password, rejects weak/same password, increments token_version and invalidates all existing sessions; new password authenticates.
+7. Refresh must reject deactivated user, stale token_version, expired/over-30-day session and DB outage; it must not extend the absolute session start.
+8. Login limiter: five failed attempts for same resolved account lock aliases (phone/email/employee ID) to the same account key; successful login decrements/skips failure count; unknown identifiers remain generic; IP guard handles distributed account spray.
+9. Verify unlock-login requires the designated permission, audit event records actor, and supplied IP/identifier only clears the exact intended limiter key.
+10. Browser login returns only HttpOnly cookie, not raw JWT in JSON; native-client token return follows the documented header/Fetch Metadata policy. Validate Secure/SameSite/Path/expiry in production-like configuration.
+
+Expected: authentication lifecycle revocation is honest and reliable, responses contain only intended fields, and logs/rate-limit controls preserve privacy while retaining operational effectiveness.
