@@ -595,3 +595,32 @@ The core `updateTicket` flow locks the ticket row before applying status transit
 - Upload middleware runs before controller state validation, so rejected terminal-ticket uploads can leave disk files behind unless another cleanup mechanism exists; none is visible in the inspected route/controller path.
 
 The required atomicity and single-winner controls are specified under RT-06. This section records that the issue is localized to report workflows, not a blanket claim that all ticket status transitions are race-prone.
+
+
+## RT-09 — SMS spend control and delivery/audit consistency
+
+### Confirmed source behavior
+
+- `POST /send-sms` is guarded by `support.ticket.create` but has no route-level rate limiter. Other support routes define per-user abuse limiters for comments, call handoffs, attachments and device tokens; SMS send is not included.
+- `sendSmsPortal` calls the external SMS gateway first, then inserts the `sms_logs` row. If the gateway accepted/delivered the message but the subsequent database insert fails, the request returns a server error even though the external side effect may have happened. A client retry can send a duplicate and incur another charge.
+- `updateTicket` triggers automatic SMS on assignment and selected status transitions; these sends also have no per-user or organization-wide spend cap in the inspected flow.
+- Automatic sends call `logSms`, but `logSms` catches and only logs database errors. The user-facing ticket update can succeed while the SMS audit record is missing.
+- `logSms` accepts `reference_id` but does not persist it; current `sms_logs` schema has no ticket linkage. This weakens traceability and reconciliation between ticket events and SMS delivery attempts.
+- The portal log insertion is synchronous after gateway response, but does not persist provider `csms_id` or a stable idempotency key in the inspected schema.
+
+### Impact / classification
+
+Confirmed operational and financial-control weakness: a compromised or misused account with SMS-create permission can send repeated paid messages, and transient database failures can cause duplicate sends or missing audit entries. Actual spend exposure depends on provider balance, permission grants and gateway limits; those were not inspected.
+
+### Corrective design
+
+1. Add per-user and global rate limits, plus daily spend/segment caps; enforce at the server/provider boundary, not only UI.
+2. Persist an outbound-message intent before sending, with unique idempotency key, origin (manual/ticket), ticket reference where applicable, recipient, content hash, requested_by and lifecycle state.
+3. Send through a durable queue/outbox. Store provider message ID, gateway response, attempt count and final delivery state. Reconcile ambiguous timeouts instead of blindly resending.
+4. Keep message content/phone access behind an explicit SMS permission and branch/organization visibility policy; the separate RT-04 finding covers current global log visibility.
+5. Make the UI distinguish accepted, delivered (only if provider confirms delivery), failed and unknown/needs-reconciliation; do not label gateway acceptance as guaranteed delivery.
+6. Add alerting for high volume, repeated recipients, unusual send patterns, low balance and log persistence failure.
+
+### Boundary
+
+Static source inspection only. No SMS provider call, real customer message, provider account, spend data, delivery report or production permission grant was inspected.
