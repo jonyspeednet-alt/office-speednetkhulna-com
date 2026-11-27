@@ -1868,3 +1868,20 @@ This cross-check did not add a new confirmed authorization bypass. It records in
 **Positive controls in current source:** account-scoped and coarse IP-scoped failed-login limits use a shared PostgreSQL store with hashed keys; successful logins are excluded from failure counts; generic invalid-credential response avoids user/status enumeration; deactivated accounts cannot authenticate; passwords are bcrypt-verified and plaintext is not accepted; browser JWT is HttpOnly/SameSite=Strict cookie, default session lifetime 12h; persistent login is opt-in and limited to 7 days; refresh rechecks active status and token_version, preserves original session start and caps total session age at 30 days; password change verifies current password and increments token_version; JWT verification restricts algorithm to HS256; auth middleware checks shared DB session version and fails closed on DB unavailability.
 
 **Audit boundary:** static current-main source review only. No login, password-change, refresh, logout or /auth/me endpoint was called; no token was minted or invalidated; no auth logs or user records were accessed; no tests were run. Runtime cookie flags, reverse-proxy IP handling, log retention/access and deployed environment secrets were not inspected.
+
+### RT-18.19 — Frontend route-gate and session-verification parity cross-check
+
+**No frontend-only route-gate bypass of backend authorization was confirmed in this pass.**
+- PrivateRoute calls GET /api/auth/me and renders protected routes only after server-side session verification. A localStorage user object is treated as UI cache, not proof of session; API enforcement remains server-side.
+- App.jsx explicitly describes route permission checks as display-only. Many routeConfig entries have no frontend permission gate, but their corresponding APIs must enforce access; missing UI gate alone is not a server authorization bypass.
+- pageAccess.js mirrors the canonical Master Admin / legacy Super Admin distinction for display.
+
+**RT-18.19.1 — Existing RT-10.3 frontend/backend permission-value mismatch reconfirmed.**
+- App.jsx evaluates route permissions with JavaScript Boolean(u.all_access || p.all_access || p[r.permission] || ...). A string value such as "0" is truthy in JavaScript, even though backend permission resolution does not treat it as an allow.
+- This can render a protected page for a user whose API calls are denied (403). It is a UI parity defect, not a backend authorization bypass. Similar boolean coercion exists in page-access helpers; keep remediation consolidated with RT-10.3 rather than duplicating the finding.
+
+**RT-18.19.2 — Authenticated user data is persisted in browser localStorage.**
+- PrivateRoute stores the full data.user returned by /auth/me as JSON in localStorage and dispatches auth-change. Because /auth/me currently serializes broad users columns (RT-18.18.1), biometric PIN/NID/address fields may be persisted in a JavaScript-readable browser store. This is a consequence/amplifier of RT-18.18.1, not a separate access-control bypass.
+- Recommendation: first restrict /auth/me response to a minimal allowlist; then store only display/session fields in localStorage. Keep sensitive profile attributes out of long-lived browser storage.
+
+**Audit boundary:** static review of current main App.jsx, routeConfig.js, PrivateRoute.jsx, and pageAccess.js. No browser session, localStorage, UI page, API or production account was accessed. No tests were run. Frontend route gates are not treated as security controls; server route/controller enforcement remains authoritative.
