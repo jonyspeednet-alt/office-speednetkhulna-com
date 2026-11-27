@@ -908,3 +908,66 @@ Required controls:
 ### RT-12 audit boundary
 
 Static source review only. No production ticket was changed, cancelled, reopened or deleted. No production database rows, permissions, DB grants, backup archives or physical attachment files were inspected. The findings establish source behavior and schema policy, not the frequency of stale notes or any production hard-delete event.
+
+
+## RT-13 — Customer identity and ticket snapshot consistency
+
+### RT-13.1 — Ticket detail mixes historical snapshot with mutable live customer fields
+
+**Severity: Medium — confirmed response-shape/data-consistency risk**
+
+Evidence:
+- `createTicket()` reads customer identity/network/contact fields from `network_customers` and stores that row as JSONB in `support_tickets.customer_snapshot`.
+- `getTicket()` returns `t.*` (including the stored snapshot) but separately joins the current `network_customers` row and projects live `pppoe_username`, `package_profile`, VLAN/session fields, phone and address.
+- Ticket list/dashboard queries also join current customer fields. By contrast, parts of the notification path use `customer_snapshot` values, including the snapshot phone and network identifiers.
+- MikroTik sync updates the existing `network_customers` row in place for a matching `(router_id, pppoe_username)`, including live service, package, IP, online/disabled, parsed comment, VLAN/session and non-manual contact fields. Manual phone/address overrides are preserved by the sync upsert.
+
+Impact:
+- A ticket's historical snapshot can differ from the live fields returned alongside it. A customer contact or service change after ticket creation can make the ticket UI show current values while notification or historical evidence still uses the creation-time snapshot.
+- Different screens/actions may therefore represent different points in time without an explicit “snapshot at ticket creation” versus “current customer record” distinction.
+- This is not automatically wrong for operational status fields (online state, current IP/session); the defect is the absence of a consistent field-level contract for historical identity/contact/service evidence.
+
+Required corrective design:
+1. Define fields as either immutable-at-ticket-creation evidence or intentionally live operational context.
+2. Keep immutable ticket evidence sourced from `customer_snapshot` (or normalized snapshot columns); expose current values under an explicit `current_customer` object with a captured `last_synced_at`.
+3. Avoid returning ambiguous top-level live fields that silently shadow snapshot values. Use explicit names such as `customer_at_creation` and `current_customer`.
+4. Ensure SMS/WhatsApp templates deliberately select the intended time version: creation-time contact vs current contact. Log which source/version was used without unnecessarily copying sensitive data into logs.
+5. For manual contact correction, define whether it updates only the customer master, the current ticket snapshot, or both; preserve historical evidence and record who changed it and when.
+
+### RT-13.2 — Ticket creation reads customer data before acquiring its row lock
+
+**Severity: Medium — confirmed concurrency window**
+
+Evidence:
+- `createTicket()` first selects the customer row (including contact, PPPoE, package, network and snapshot fields) before beginning the transaction.
+- It then begins a transaction and executes `SELECT id FROM network_customers WHERE id=$1 FOR UPDATE`.
+- After the lock is acquired, the code does not re-select the customer row. It builds `customer_snapshot`, generated subject and notification fallback values from the earlier `customer.rows[0]`.
+- `syncDevice()` updates customer rows inside its own transaction using `INSERT ... ON CONFLICT (router_id,pppoe_username) DO UPDATE`. Manual customer contact updates can also change the row.
+
+Impact:
+- If a sync or contact update commits after the initial read but before the ticket creation lock is acquired, ticket creation can proceed after waiting for the lock while still using stale values captured before the update.
+- The ticket's snapshot and generated subject/notification inputs can therefore lag the customer row that exists at the moment the ticket is committed.
+- The existing row lock protects the duplicate-active-ticket check against competing ticket creation; it does not refresh the already-read customer object.
+
+Required corrective design:
+1. Begin the transaction before reading the customer.
+2. Read the complete customer row with `SELECT ... FOR UPDATE` once inside the transaction; use that locked row for validation, snapshot, subject and notification inputs.
+3. Keep the active-ticket check and ticket insert in the same transaction, preserving the current duplicate-ticket serialization.
+4. Add a concurrency test where a customer update commits while ticket creation is waiting for the row lock; the committed ticket snapshot must reflect the row version read after lock acquisition.
+5. If locking the customer during the full create transaction is too contentious, use an explicit version/updated_at check and retry rather than silently accepting stale data.
+
+### RT-13.3 — Customer foreign key prevents silent master-row deletion while tickets reference it
+
+**Severity: Positive control — source-level schema behavior**
+
+Evidence:
+- `support_tickets.customer_id` references `network_customers(id)` without an `ON DELETE CASCADE` or `ON DELETE SET NULL` clause in the table definition.
+- PostgreSQL's default NO ACTION behavior prevents deleting a referenced customer row while ticket rows still reference it, unless constraints are explicitly altered or deferred.
+
+Conclusion:
+- This is a useful referential-integrity safeguard against silently orphaning ticket-to-customer links.
+- It does not provide a customer merge workflow, historical snapshot policy or proof that production constraints have not been changed by later migrations.
+
+### RT-13 audit boundary
+
+Static source review only. No production customer record, ticket, MikroTik router or sync run was accessed or modified. No production sync was triggered. No production database constraints or data drift were inspected. The concurrency window and mixed-version response behavior are established from checked-in source paths, not observed production incidents.
