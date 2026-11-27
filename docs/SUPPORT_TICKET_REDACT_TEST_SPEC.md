@@ -844,3 +844,17 @@ Expected: reporting/log visibility matches a documented global-vs-branch policy,
 8. Confirm no route relies on optional office_id or frontend filtering as the sole access control.
 
 Expected: branch asset access is server-enforced across all read/report/mutation paths, central admin remains intentionally global, and employee history access remains controller-authorized.
+
+
+### RT-18N — Free-ID inventory and partner onboarding scope tests
+
+1. Call GET /api/internet-registration/free-ids as a normal authenticated employee with no provisioning permission; expect 403 or a count-only response with no raw user_id_ip values.
+2. Verify authorized central provisioning staff can list all branches; branch provisioning staff see only their allowed branch IDs. Manipulating branch_code/query params must not broaden scope.
+3. Verify GET /api/internet-registration and POST /api/internet-registration preserve intended own-registration behavior; support.router.manage may view all only if explicitly authorized.
+4. Verify /branches and /packages expose only approved non-sensitive reference data.
+5. Partner onboarding: create records from two submitters and multiple branches. For each permission alias in the route OR-list, verify its intended scope separately; a create/review/employee/letter permission must not silently grant view-all unless policy says so.
+6. Verify list without filters returns only the caller's allowed set; optional reseller_id, partner_type, mine=false, status, offset and limit cannot bypass scope.
+7. Verify GET /:id denies a foreign/unassigned onboarding record even if the caller can see their own or create a request. Reviewer/approver positive cases must be explicitly scoped.
+8. Verify list response excludes full form_data, NID, bank/payment details, agreement-sensitive fields and approval metadata unless the caller has a dedicated capability. Detail response uses a documented role projection.
+
+Expected: raw branch free-ID inventory is restricted to provisioning roles, and onboarding read access is based on server-derived ownership/reviewer/branch/global policy rather than broad permission aliases or client filters.
