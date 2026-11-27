@@ -1556,3 +1556,24 @@ The RT-18 review remains open until all mounted route families and their object 
 - Office-side `GET /invoice/by-bill/:billId` also selects by bill ID without a reseller ownership scope and is gated by global invoice-view permissions. This may be intended for central billing staff; if the permission is intended to be portfolio/branch scoped, it needs an authorization scope check as well.
 
 **Audit boundary:** static source review only. No live role grants or reseller assignments were inspected. No financial log, audit log or invoice endpoint was called. No external email was sent. Existing tests were inspected but not executed. These findings do not establish that a specific production user currently has the required permission combination.
+
+
+### RT-18.6 — Partner trend aggregation filter integrity
+
+**Finding RT-18.6.1 — Medium: partner_type filter is not applied to headline monthly financial aggregates.**
+
+Evidence on current `main`:
+- `server/routes/resellerRoutes.js` maps `GET /partner-report/trends` to `billing.monthly_summary.view`.
+- `server/controllers/reseller/partnerReport.js` (`getPartnerTrends`, lines 258–406; blob `895592124b0498e5c046cfe477fe0f3bf34d2dbf`) accepts `partner_type`.
+- The `monthly_bills` aggregation sums every reseller for the selected date range; it does not join `resellers` or filter by `partner_type`.
+- The `billing_logs` aggregation likewise sums every reseller for the selected date range, without reseller join/type filter.
+- By contrast, the bandwidth aggregation applies `partner_type`, and the separate partner-type bill breakdown also applies it.
+- The response assembles headline `projected`, `paid`, `discount`, `due`, `prev_due`, `product_charges`, and `bill_count` from the unfiltered all-reseller aggregates, while returning a filtered `bandwidth_by_type` and a filtered `partner_type_breakdown`.
+
+**Impact:** requesting a specific partner category returns organization-wide financial trend totals mixed with category-filtered bandwidth and category breakdown data. This is a report correctness / information-scope inconsistency, not a demonstrated row-level invoice disclosure. Because the route uses the global `billing.monthly_summary.view` permission, whether the caller is entitled to organization-wide totals is a separate policy question; the mismatch remains incorrect when the UI presents the response as a partner-type-filtered report.
+
+**Recommendation:** define whether headline trend values are intended to be global or category-filtered. If filtered, aggregate bills and logs through `monthly_bills.reseller_id` / `billing_logs.reseller_id` joined to `resellers` with the same normalized partner-type predicate, and keep parameters consistent. If global totals are intentional, rename/label them explicitly as organization-wide and avoid presenting them as filtered totals. Add parity tests comparing API totals to sums of the filtered detail rows for each partner type and the all-types view.
+
+**Audit boundary:** static source review only. No report endpoint was called and no production figures were read. No test suite was executed. This finding does not establish actual user-visible production mismatch without checking the deployed code version and UI rendering.
+
+**Additional policy checkpoint:** `GET /invoice/by-bill/:billId` accepts `billing.invoice.static_view` as an alternative to `billing.invoice.view`, while `getInvoiceByBillId()` returns invoice details plus payment/discount logs and retroactive-correction metadata. Confirm whether static-invoice viewers are intended to see these additional financial/audit fields. If not, split a minimal static invoice projection from the richer finance view; do not assume the permission name itself defines the policy.
