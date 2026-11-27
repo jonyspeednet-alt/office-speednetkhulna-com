@@ -861,3 +861,5 @@ Expected: raw branch free-ID inventory is restricted to provisioning roles, and 
 
 
 **RT-18J further test addendum:** include `/api/device-handovers` in the same create/list/get/update/delete permission and cross-creator test matrix. Verify whether `appointment_letters.generate` is intentionally HR-wide; if not, split view/manage scopes and enforce creator/branch/employee ownership on every ID query.
+
+**RT-18J further test addendum — employee awards:** include employee-of-the-year full CRUD and employee-of-the-month list/save/delete in the HR permission matrix. Verify each permission alias independently; only approved HR/award administrators should list or mutate historical award records. Verify `/latest` exposes only the intended announcement fields and no hidden HR data.
