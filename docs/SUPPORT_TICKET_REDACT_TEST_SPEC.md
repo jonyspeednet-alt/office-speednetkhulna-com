@@ -163,3 +163,12 @@ Test steps:
 
 Expected: additional technician sees only permitted team ticket/customer scope while membership is active; after removal, all such access is denied or omitted immediately.
 
+
+
+### RT-04A — SMS log schema cannot support trustworthy branch filtering
+
+Additional schema evidence: `sms_logs` stores recipient phone, message body, status, sender user ID and timestamp only. It has no ticket, customer or office ownership key. SMS sender inserts do not supply a ticket/office reference. The current log list is global. Sender's current office is not a safe historical ownership key because staff can transfer branches.
+
+Expected: do not implement a guessed office filter. Either (a) explicitly approve global log access and restrict it to named high-trust permissions, or (b) add a reliable ownership field for future records and define a conservative policy for legacy rows that cannot be safely attributed. Tests must verify legacy unowned logs are not exposed to branch users under a branch-isolation policy.
+
+Retention note: inspected cleanup cron deletes SMS logs older than 90 days. Do not describe SMS logs as append-only or indefinite-retention.
