@@ -13,6 +13,7 @@ This directory contains architecture, implementation, security, deployment and o
 
 ## Architecture and roadmap
 
+- [Whole-Application Security Assessment](WHOLE_APPLICATION_SECURITY_ASSESSMENT.md) — consolidated priority matrix, policy decisions, remediation phases, positive controls and production-verification boundaries.
 - [Security & Red-Team Audit — Handover Guide](SECURITY_AUDIT_HANDOVER.md) — starting point for continuing RT-01–RT-18, finding priorities, test status and handover checklist.
 
 - [Future-Ready Digital ISP — Gap Analysis](FUTURE_DIGITAL_ISP_GAP_ANALYSIS.md) — current repository evidence, capability matrix, gaps, target architecture, phased roadmap and unresolved decisions.
