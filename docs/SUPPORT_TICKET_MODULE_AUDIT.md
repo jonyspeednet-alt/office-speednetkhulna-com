@@ -1679,3 +1679,27 @@ Evidence on current main:
 **No separate biometric admin API discovered in the inspected route module:** biometricRoutes.js contains only the three unauthenticated ADMS protocol endpoints already covered by RT-18.9; no authenticated device-management route is defined there. This does not rule out management through another module or external device console.
 
 **Audit boundary:** static source review only. No asset endpoint was called, no inventory or employee history records were read, no role assignments/office mappings were inspected, no device contacted, no tests run and no code/production state changed.
+
+
+### RT-18.12 — Internet registration free-ID inventory and partner onboarding object scope
+
+**Finding RT-18.12.1 — Medium: any authenticated user can enumerate all branches' available internet free IDs.**
+
+Evidence on current main:
+- server/routes/internetRegistrationRoutes.js protects GET /, /branches, /packages and /free-ids with authMiddleware only. Only POST /free-ids and POST /free-ids/bulk require support.router.manage.
+- internetRegistrationController.getAvailableFreeIds() selects every available row from internet_branch_free_ids across all branches and returns branch_code, branch_name, free user_id_ip values and remarks. No permission check, creator filter, office scope or branch scope is applied.
+- The returned IDs are inventory/allocation identifiers, not merely static package metadata. Any authenticated account can enumerate the available pool and branch mapping.
+- getRegistrations() does apply a controller-side scope: users with support.router.manage see all registrations; other authenticated users see only rows where created_by = req.user.id. This is a positive control for registration records.
+
+**Impact:** internal user-ID allocation inventory for all branches is exposed to every authenticated employee. Whether these identifiers can be abused depends on downstream provisioning controls; no claim of customer account compromise is made. Branch scope is absent.
+
+**Recommendation:** add a dedicated permission such as internet_registration.free_ids.view / support.router.manage and derive allowed branch codes server-side for branch users. If all staff need a count, return counts only, not raw IDs. Keep raw ID allocation restricted to authorized provisioning staff and log access/export. Preserve the own-registration filter unless a documented organization-wide view permission is granted.
+
+**RT-18.12.2 — Medium policy checkpoint: partner onboarding read permission aliases allow broad cross-team visibility.**
+- GET /api/partner-onboarding and GET /:id accept a wide OR-list including reseller.list, reseller.profile, reseller.add, reseller.tasks.manage, reseller.requests.create/review/approve, reseller.status_noc.view, users.manage, employees.view and appointment_letters.generate.
+- listOnboardings() only applies filters supplied by the caller (status, partner_type, reseller_id, mine=true); it does not derive submitter, office, branch or assigned-reviewer scope from req.user. getOnboarding() selects the requested record by ID alone and returns full form_data plus approval rows.
+- Thus any holder of any one listed permission can read all onboarding records by omitting optional filters or guessing an ID. Some aliases (e.g. reseller.requests.create or appointment_letters.generate) sound narrower than unrestricted all-record read. However, the broad access may be intentional for central HR/partner operations; no production permission grants or approved workflow policy were inspected, so classify as policy-sensitive cross-record access, not confirmed IDOR.
+
+**Recommendation:** replace the large read OR-list with a dedicated onboarding.view_all capability and separate my-submissions / assigned-review / branch / global scopes. Enforce scope in SQL and get-by-ID, not optional query parameters. Return minimal list projections; keep NID, financial, agreement and approval data out of list responses unless needed. Verify that creator/submitter, assigned reviewer and status transition policies align across list, detail and update.
+
+**Audit boundary:** static route/controller review only. No registration or free-ID endpoint called, no actual ID pool or onboarding record accessed, no roles/branch mappings inspected, no tests run and no production/code changes made.
