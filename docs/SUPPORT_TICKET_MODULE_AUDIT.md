@@ -564,3 +564,34 @@ Confirmed API-level overexposure of internal comments and verification/history d
 ### Validation boundary
 
 Findings are based on static source review; no concurrent integration tests, file-system tests or production requests were executed.
+
+
+## RT-07 — Assignment eligibility and office-boundary policy
+
+### Findings
+
+- In `updateTicket`, both primary assignee resolution and additional-technician validation check that the user is active, but do not establish that the user has the required technician role/capability. This confirms the original ST-02 policy gap in the update path. The accepted team-membership policy needs a single authoritative eligibility predicate shared by create and update.
+- Additional technician IDs are converted to numbers, invalid values are filtered, and only active matching users are retained. The request can therefore partially succeed while silently dropping invalid/ineligible IDs; the API should either reject the entire invalid team request with explicit validation errors or return a clearly documented normalized result.
+- Existing ticket office guard checks the ticket against the caller's support office; branch users cannot access a ticket in another branch through guarded ticket routes. Head Office is intentionally exempt in `requireSupportOfficeTicket`. This is a deliberate policy bypass, not a confirmed vulnerability, but its breadth must be explicit and tested.
+- Ticket update takes a row lock (`SELECT ... FOR UPDATE`) before evaluating status transition rules and updating the ticket. This is a positive control: do not report the core updateTicket transition path as an unprotected race without contrary evidence.
+
+### Required decisions / controls
+
+1. Define a canonical technician eligibility rule for both primary and additional assignees (active + technician role/permission + any required office constraints).
+2. Decide whether cross-office technician assignment is permitted. If yes, define how branch ownership and ticket visibility interact; assignment must not silently override office scope.
+3. Reject invalid, inactive, duplicate-after-normalization, or ineligible team IDs explicitly; do not silently discard submitted members.
+4. Document Head Office's organization-wide access as a privileged capability and test it separately from branch-user behavior.
+
+### Boundary
+
+This is a code-level validation gap plus policy ambiguity. Production role assignments and intended cross-branch staffing policy were not inspected; do not claim unauthorized users are currently assigned in production.
+
+## RT-08 — Concurrent work-report review and report submission lifecycle
+
+The core `updateTicket` flow locks the ticket row before applying status transitions, which is a positive concurrency control. The report workflows do not consistently inherit that protection:
+
+- Report submission checks ticket status before `BEGIN` and without a row lock, then inserts the report in a later transaction. Ticket closure can race between check and insert.
+- Review reads report status before `BEGIN`; its update is not conditional on `status='submitted'` and its row count is not checked. Concurrent reviewers can both pass the initial check and append competing review events.
+- Upload middleware runs before controller state validation, so rejected terminal-ticket uploads can leave disk files behind unless another cleanup mechanism exists; none is visible in the inspected route/controller path.
+
+The required atomicity and single-winner controls are specified under RT-06. This section records that the issue is localized to report workflows, not a blanket claim that all ticket status transitions are race-prone.
