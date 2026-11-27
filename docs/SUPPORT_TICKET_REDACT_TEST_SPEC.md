@@ -878,3 +878,19 @@ Expected: raw branch free-ID inventory is restricted to provisioning roles, and 
 10. If procurement is branch-scoped, omit office_id and spoof another office/PO ID; server must enforce caller's derived office scope. Central procurement admin positive control remains global.
 
 Expected: mandatory onboarding stages are enforced server-side and transactionally, canonical super-admin semantics are consistent, and procurement access reflects an explicit view/create/approve/office policy.
+
+
+### RT-18P — WhatsApp, route-visit reporting and HR record scope tests
+
+1. A user with only reports.view cannot fetch WhatsApp QR, start/reconnect/stop the shared client, or send test messages. A user with only leave.manage is also denied. Dedicated WhatsApp status/admin capabilities work as intended.
+2. Verify QR retrieval is restricted to designated integration admins; all QR/session operations produce actor/action/time audit entries. Confirm no QR/session secret appears in general logs or responses to non-admin users.
+3. Route visits: ordinary staff can list only own visits/routes/targets and receive own-only daily/monthly reports if that is the policy. Manager/report-view permission can access the approved team/office scope.
+4. GET /route-visits/targets without filters must not expose every employee's targets to ordinary staff. Spoofing staff_id, month, from/to or area must not broaden server-derived scope.
+5. Daily/monthly reports: verify staff names, collections, sales, advance, bill submission and competitor data are restricted to intended audience. Test cross-branch staff and manager positive controls.
+6. POST /targets must remain restricted to designated managers; test route_visit.verify and route_visit.manage semantics separately to avoid permission mismatch.
+7. HR suggestions, meeting minutes and PIPs: create records for two employees/creators. A normal creator can list/get/update/delete only own records; assigned HR reviewer can access assigned scope; designated HR admin can access global scope.
+8. Verify appointment_letters.generate alone does not grant global PIP, suggestion or meeting-minutes access unless explicitly approved by the HR capability matrix. Test direct ID access/update/delete, not only UI filtering.
+9. Sensitive PIP/suggestion/minutes changes and deletions must be audited; consider soft-delete and restricted full-form projections.
+10. Positive regression: office-work self CRUD cannot access another user's entry/session; performance and KPI routes enforce canViewOfficeWorkPerformance; calendar remains self-only without leave.manage.
+
+Expected: WhatsApp integration controls are isolated from generic report/leave permissions, marketing report visibility is explicit and server-scoped, and HR records have per-family ownership/reviewer/admin authorization.
