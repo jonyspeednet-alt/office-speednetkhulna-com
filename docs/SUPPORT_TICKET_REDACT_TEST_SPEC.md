@@ -776,3 +776,16 @@ Expected: directory-only permission reveals no financial transaction/audit rows;
 6. Test the same endpoint with `billing.invoice.view`; assert the richer projection is available only if intended by policy. Verify foreign reseller bill IDs against any branch/portfolio scope model.
 
 Expected: category-filtered trend figures reconcile with category-filtered source records, and static invoice access reveals no fields outside the approved invoice projection.
+
+
+### RT-18I — Employee directory and HR letter authorization tests
+
+1. Authenticate as a normal employee with no `users.manage`, `users.edit.any` or `employees.create_edit` permission. Call both legacy `GET /api/employees` and paginated `GET /api/employees?page=1&limit=50`; verify no row includes `biometric_pin`, password/hash, NID scan filename or any other field outside the approved directory projection.
+2. Verify normal directory access follows an explicit directory-view policy; if employee directory is intended for all authenticated staff, verify only approved fields (e.g. display name/designation/department/profile photo) are returned. If not, assert 403 without a directory permission.
+3. Verify manager/HR endpoints that genuinely require biometric device enrollment data use a dedicated permission, return only the necessary record, and audit access. Confirm biometric_pin semantics with the device integration before deciding whether it must be treated as a secret.
+4. Test `GET /api/employees/:id`: ordinary user can read self only; another employee returns 403; `users.edit.any` and `users.manage` positive cases follow documented field projections. Verify biometric_pin is excluded unless a dedicated authorized flow explicitly requires it.
+5. Test NID static file path: unauthenticated denied; authenticated non-owner denied; owner allowed; `users.manage` allowed; revoked token denied across workers; DB outage fails closed; no-store header preserved. Verify malformed/encoded paths cannot bypass the `nid-` gate.
+6. For `/api/salary-increments`, test a user with only `appointment_letters.generate`: determine expected list/get/update/delete scope from policy. If permission is generation-only, assert list/get/mutation denied or scoped to own records; if HR-wide management is intended, require a separate documented HR role and verify access is limited to that role.
+7. Test salary increment IDOR: creator A and creator B records; user A must not read/update/delete B's record unless holding explicit HR-wide manage permission. Verify list endpoint does not return all creators' `form_data` to a generation-only user.
+
+Expected: no general employee-directory response contains biometric PINs, NID scans remain owner/manager protected, and HR letter permissions match the intended generate/view/manage separation.
