@@ -238,11 +238,49 @@ The ticket stores a customer snapshot and comments/events/attachments/reports/ve
 
 **Recommended fix:** confirm the organisation's retention requirements, access logging, backup retention and deletion/legal-hold rules. Avoid deleting evidence ad hoc; define a controlled archive/anonymisation process.
 
+## 4A. Red-team re-review — additional security findings
+
+A second pass traced the attachment storage path, technician ownership middleware, customer search and SMS log query. These findings were not fully represented in the first-pass risk register.
+
+### RT-01 — Ticket attachments retain a public static path
+
+The upload and work-report controllers store `/uploads/ticket_attachments/<filename>` in `ticket_attachments.file_path`, while the API response rewrites the returned path to the authenticated ticket attachment endpoint. The `/uploads` middleware authenticates `nid-` files specifically and passes other paths to the static file server. Ticket attachments live beneath that static root.
+
+**Assessment:** a public retrieval path appears to remain available even though the frontend is directed to the authenticated API. This is a potentially Critical/High confidentiality issue, but no unauthorized retrieval was performed and runtime exploitability has not been established. Verify only with a synthetic attachment in an isolated environment. The authenticated API's ticket-association check and private cache headers are positive controls but do not neutralize a separate public static route.
+
+**Required action:** test direct static URL access without a session and as an unrelated user; then move private attachments outside the public static root or enforce equivalent authentication and ticket authorization. Review shared-cache behavior.
+
+### RT-02 — Additional technician membership is not consistently recognized
+
+Ticket creation stores the first technician in `assigned_to` and additional members in `additional_technician_ids`. However, `requireOwnTicket`, field-technician ticket list filters and `getMySummary` use only `assigned_to`. Customer search and customer-comment access also use primary-assignee checks.
+
+**Assessment:** secondary team members may be recorded as assigned but be unable to see or act on the ticket through technician-scoped APIs. This is a confirmed code-level inconsistency; exact user impact depends on the current app workflow and route usage.
+
+**Required action:** define primary-vs-additional permissions, then apply one shared team-membership policy consistently across list, detail, comments, status, attachments, reports, live status and customer history. Add removal/reassignment regression tests.
+
+### RT-03 — Customer search lacks an office predicate for non-technician users
+
+The inspected customer search query applies a ticket-assignment predicate for field technicians but does not append support-office scope for ordinary users. Its route declaration also lacks `requireSupportOffice`.
+
+**Assessment:** cross-branch customer search is possible at the code-query level for users who pass the route permission check. Whether this is a vulnerability depends on the approved customer-visibility policy.
+
+**Required action:** confirm whether branch users may search company-wide customers. If not, apply the canonical office scope in the query and test returned fields, not only ticket IDs.
+
+### RT-04 — SMS log listing is global in the inspected implementation
+
+The `/sms-logs` route checks `support.ticket.view` but does not apply `requireSupportOffice`. `listSmsLogs` queries `sms_logs` without an office predicate or ticket join.
+
+**Assessment:** users with the view permission may receive global SMS log rows, including phone numbers and message content. This is a confirmed query shape; whether global access is intended remains a policy question. If the schema has no reliable office/ticket linkage, a safe branch filter cannot be fabricated.
+
+**Required action:** decide whether SMS logs are global or branch-owned, define the authorized roles, and add a trustworthy office association if branch scoping is required.
+
+The repeatable negative-test plan is documented in [Support Ticket Module — Red-Team Security Test Specification](SUPPORT_TICKET_REDACT_TEST_SPEC.md). No live probing or production data access was performed.
+
 ## 5. Positive design decisions worth preserving
 
 1. **Transactional duplicate-ticket protection:** customer row lock + active-ticket check prevents concurrent duplicate open tickets through the create path.
 2. **Explicit status transition map:** status changes are validated server-side, not trusted from UI controls.
-3. **Office scope is enforced in middleware and query predicates:** branch ticket access is not solely a frontend filter.
+3. **Office scope exists for core ticket access:** preserve the existing branch ticket guards, but do not assume every adjacent endpoint (customer search, SMS logs, attachments) currently follows the same boundary.
 4. **Technician capabilities are deliberately narrower:** field staff can update progress and submit work reports, while office staff retain close/verification/reassignment authority.
 5. **Event history captures operational changes:** assignment, status, notes, team changes and report actions can be audited.
 6. **Customer snapshot preserves historical context:** ticket details are not wholly dependent on the latest MikroTik sync.
@@ -341,4 +379,4 @@ Before implementation, confirm these operational policies:
 - No code, schema, runtime configuration or deployment was changed as part of this audit.
 - No automated test suite was executed; the findings are static code observations.
 
-Next verification should be a focused integration-test pass for ST-01 through ST-05, followed by a read-only production configuration/schema check. Do not add AI automation until assignment, timestamps and SLA data are dependable.
+Next verification should begin with the isolated negative tests RT-01 and RT-02, then resolve the customer-search and SMS-log visibility policies before implementing branch-scope changes. Follow with a read-only production configuration/schema check. Do not add AI automation until assignment, timestamps and SLA data are dependable.
