@@ -828,3 +828,6 @@ Expected: no biometric data ingestion, device registration, command poll, comman
 6. Approval letter: owner can read own approved request; other employee gets 403 without leave.approvals.view; approved approver/admin gets access; pending/rejected request returns no public letter; public JWT must be unexpired and bound to exact request ID and purpose.
 
 Expected: reporting/log visibility matches a documented global-vs-branch policy, raw audit payloads are tightly restricted, and approval letter access remains owner/permission/token scoped.
+
+
+**RT-18.7 test addendum:** include GET /api/profile/:id for a normal employee with each of employees.view, p_employees, users.edit.any and users.manage separately. Assert biometric_pin is absent from all general profile responses, including own profile, unless a separate device-enrollment workflow explicitly requires it. Verify non-owner profile access still follows the intended permission matrix and NID/address masking remains intact.
