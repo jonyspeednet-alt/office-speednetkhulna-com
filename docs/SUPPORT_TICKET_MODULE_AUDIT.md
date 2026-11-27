@@ -730,3 +730,18 @@ Required corrective design:
 5. Ensure any permission restoration under an explicitly immutable policy is visible, audited and accompanied by token-version invalidation for all role holders.
 
 This finding extends RT-10.1: the same seed-vs-customization conflict exists in both `ensureTechnicianRole()` and `ensureCoreRoles()`.
+
+
+### RT-10.7 — Logout reports success even when server-side session revocation fails
+
+**Severity: Medium — confirmed source behavior; exploitability depends on client/session handling**
+
+Evidence: `authController.logout()` attempts to increment the user's `token_version`. If the database update throws, the controller catches and logs the error, then continues to clear the browser cookie and returns HTTP 200 with `Logged out successfully`. The server-side JWT revocation therefore is not guaranteed. The auth middleware correctly fails closed with 503 while shared DB state is unavailable, but after the database recovers, a previously issued token may still match the unchanged `token_version` and become usable again. This matters most for copied/stolen bearer tokens or sessions held by another client; clearing one browser cookie does not revoke those copies.
+
+Required corrective design:
+1. Do not report logout as fully successful unless the server-side version bump succeeds, or return a clearly distinguishable partial/failure response that tells clients server-side revocation could not be confirmed.
+2. Keep local cookie clearing as best-effort client cleanup, but distinguish it from server-side revocation in response semantics and audit logs.
+3. Consider a durable session-revocation record if logout must work independently of a transient user-row update failure.
+4. Test DB failure during logout, then restore DB and replay the original token. The replay must remain invalid if logout returned success; otherwise logout must have returned an explicit failure/partial status and must not claim revocation.
+
+Boundary: source inspection only; no production outage or token replay was performed.
