@@ -1774,3 +1774,19 @@ Evidence on current main:
 **Positive controls reviewed:** office-work personal task CRUD binds reads/writes/deletes/sessions to `req.user.id`; performance summary and KPI endpoints have controller-side `canViewOfficeWorkPerformance()` checks (users.manage/office_work.manage, with legacy name bypass only when no role_id). Calendar leave events are self-only unless `leave.manage` is resolved. These should not be misreported as unauthenticated access.
 
 **Audit boundary:** static route/controller review of current main. No WhatsApp QR/session/message, route visit/report/target, office-work entry, calendar event or HR record was accessed or changed. No tests were run; production role grants and intended visibility policies remain unverified.
+
+
+### RT-18.15 — Leave entitlement canonical-permission compatibility and leave workflow positive controls
+
+**RT-18.15.1 — Low/Medium functional authorization mismatch: canonical entitlement permission is not recognized by the controller.**
+- `server/routes/entitlementRoutes.js` allows `leave.entitlements.manage` OR `leave.manage` through `requireAnyPermission()` for GET/POST/PUT/DELETE.
+- `server/controllers/entitlementController.getEntitlementsData()` then performs a second manual check using legacy `p_manage_leaves`, `permissions.p_manage_leaves`, raw `permissions.all_access`, and a legacy role-name check only when no `role_id` exists. It does not call canonical `resolvePermission()` for `leave.entitlements.manage`.
+- A custom role granted only canonical `leave.entitlements.manage` can pass the route middleware but be rejected by the controller with 403. The write handlers do not repeat this second check, so GET and write behavior can diverge for the same route-level permission grant.
+
+**Impact:** a legitimate canonical entitlement manager may be unable to load the management screen while POST/PUT/DELETE remain authorized. This is a functional authorization inconsistency, not a demonstrated unauthorized data disclosure. Exact behavior depends on how effective permissions are hydrated into legacy fields in production.
+
+**Recommendation:** use one shared canonical permission helper consistently. Either require `leave.entitlements.manage` in both route and controller or define an explicit legacy alias mapping. Add tests for canonical-only custom role, legacy p_manage_leaves role, leave.manage role and explicit deny.
+
+**Positive controls confirmed in leave workflow:** GET leave requests requires global leave.manage or the employee's designated primary/final approver; status mutation repeats this check and blocks self-approval; two-tier primary/final approval rules are enforced in controller; end-date shortening requires global manager or designated approver, blocks self-edit and only permits shortening an already approved leave. Leave form data and personal leave list are scoped to authenticated user. These are source-level positive controls; tests were not run.
+
+**Audit boundary:** static current-main review only. No leave entitlement or leave request records were read/changed, no endpoint called, no role grant tested and no tests executed.
