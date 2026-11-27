@@ -1655,3 +1655,6 @@ Reviewed on current main:
 **Policy checkpoints:** confirm reports.view is intentionally organization-wide; confirm audit.system_logs.view holders may see raw request/response bodies and network metadata; keep system log access restricted to intended Super Admin identities. If branch-level reporting is required, derive permitted office/employee IDs server-side rather than trusting optional query filters.
 
 **Audit boundary:** static route/controller review only. No report, audit-log or system-log endpoint was called; no production role grants or records inspected; no tests run and no code/production state changed.
+
+
+**RT-18.7 clarification after profile-route cross-check:** the same biometric_pin exposure also exists in GET /api/profile/:id. server/routes/profileRoutes.js requires fresh authentication; profileController.getUserProfile permits another employee's profile to users.manage, users.edit.any, p_employees or employees.view, and its explicit SELECT includes biometric_pin. The controller masks NID/address fields for non-managers but does not redact biometric_pin. Therefore this is not limited to the broad employee directory: any role allowed to view another employee's profile through those permissions also receives the field. Owner's own profile also contains it. Treat both employee list and profile response projections as affected paths.
