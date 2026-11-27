@@ -640,3 +640,45 @@ Expected: upstream uncertainty never becomes false offline data; each router's c
 6. Verify notification replay does not create a second logical event or duplicate audit record.
 
 Expected: request retries are safe without weakening the existing duplicate-open-ticket protection.
+
+
+## RT-17 — Security boundary and privilege-escalation regression plan
+
+All tests must use isolated test accounts, synthetic roles, disposable worker keys and a non-production WhatsApp queue. Never test privilege escalation against live staff accounts or real notification sessions.
+
+### RT-17A — Role administration cannot self-grant global bypass
+
+1. Create a synthetic actor with `permissions.manage` but without `system.all_access`; attempt to create a role containing `all_access` and `system.all_access`. Expect 403 and no role/permission rows.
+2. As the same actor, attempt to update an existing all-access role to add/remove grants or rename it. Expect 403 and no mutation.
+3. Attempt to assign an all-access role to a synthetic target user. Expect 403 and no role/token-version change.
+4. Attempt to assign an ordinary role to a target whose current role grants all-access. Expect 403 unless actor has all-access.
+5. Attempt direct `POST /permissions/update` with global-bypass keys for another user. Expect 403 and no override/grant row.
+6. Repeat all operations as an all-access actor; verify the intended operation succeeds, increments affected token versions and writes an audit event.
+7. Re-login / refresh the synthetic target and verify the effective permission set reflects committed state only.
+8. Verify unknown permission keys and legacy/canonical aliases cannot silently create a global bypass or leave JSONB and normalized `role_permissions` inconsistent.
+
+Expected: only an existing all-access principal can create, modify, assign or grant global bypass; UI and API enforce identical rules.
+
+### RT-17B — Worker credential and queue isolation
+
+1. Call each worker endpoint with no key and a wrong key; expect 401 (or 503 only when server key is intentionally unset) and no DB state change.
+2. Configure a support-scoped key and request `queue=leave`; expect denial. Repeat in reverse.
+3. Verify each key can only claim its authorized queue and only permitted job types.
+4. Claim a job as worker A, reclaim/reissue its lease to worker B, then attempt complete/fail with worker A's old lease. Expect conflict and no state change.
+5. Attempt complete/fail with a valid key but a job ID never claimed by that worker. Expect denial.
+6. Replay a completion/failure request after the job is terminal; verify idempotent safe response without mutating a newer lease.
+7. Rotate the key; old key must stop working after the documented overlap window, new key must work.
+8. Verify network restrictions and rate limits at the deployed reverse proxy/host layer, not only in unit tests.
+
+Expected: possession of one worker credential does not grant cross-queue or cross-worker control; stale claims cannot mutate current jobs.
+
+### RT-17C — Session and permission revocation parity
+
+1. Change a role grant and verify old JWT is rejected on both API instances.
+2. Revoke a direct permission override and verify old JWT is rejected.
+3. Demote/deactivate a user and verify all API instances reject the prior token.
+4. Simulate DB unavailability during auth; verify read/write requests fail closed rather than trusting worker-local permission cache.
+5. Verify custom role named `Super Admin` with `role_id` does not receive name-based bypass.
+6. Verify only the existing `SN-01` identity receives Master Admin bypass and no create/update API can assign that employee ID to a second user.
+
+Expected: revocation is consistent across instances and legacy compatibility does not reintroduce privilege escalation.
