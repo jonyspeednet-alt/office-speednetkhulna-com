@@ -518,3 +518,49 @@ Confirmed by static route/controller/middleware inspection. No production user p
 The route `GET /sms-logs` requires only `support.ticket.view`; it does not apply `requireSupportOffice`. The controller selects from `sms_logs` globally, and the schema has no office/ticket/customer ownership key. Therefore, a branch employee granted this permission can retrieve SMS recipient phone numbers and message bodies across the organization. Whether this is exploitable in the live account depends on production permission assignments, which were not inspected.
 
 Until ownership metadata and policy are implemented, do not treat `support.ticket.view` as sufficient authorization for global SMS content. Restrict the route to a separately defined organization-wide SMS-log permission (or equivalent explicit head-office policy), and test that branch users cannot access it. Do not infer branch from sender's current office.
+
+
+## RT-05 — Ticket detail and timeline expose internal/sensitive fields
+
+### Confirmed source behavior
+
+- `GET /tickets/:id` returns `t.*` plus customer PPPoE, package, VLAN, session, phone and address fields.
+- Its comments query selects `c.*` without filtering `is_internal`; therefore internal comments are included in the response.
+- It also returns all verification rows and revision history, all ticket attachments, all events and all work reports with their photos.
+- `GET /tickets/:id/comments` likewise selects all comments without an `is_internal=false` predicate and returns verification records in the same payload.
+- Current `requireOwnTicket` only verifies primary assignee for field technicians; it does not provide field-level visibility filtering. Office scope and ticket scope do not remove internal fields.
+
+### Impact / classification
+
+Confirmed API-level overexposure of internal comments and verification/history data to users who pass the ticket-view/ownership guards. Exact business impact depends on which roles are considered authorized to see these fields; no production permission/user data was inspected. Treat as High-priority confidentiality defect until policy explicitly confirms all assigned technicians may see all returned fields.
+
+### Corrective design
+
+- Define response projections by capability/role server-side; never return `t.*` to a restricted technician.
+- Exclude internal comments from all technician-facing read endpoints unless a distinct permission explicitly grants them.
+- Keep verification records/revisions behind a separate verification capability; do not embed them in generic ticket detail or timeline responses.
+- Split ordinary ticket attachments from report-linked photos; authorize retrieval per attachment category and report visibility.
+- Make event payload projection explicit; events may contain operational notes or metadata and should not be blindly exposed.
+- Add tests against both `getTicket` and `listTicketComments`; frontend hiding is not an acceptable control.
+
+## RT-06 — Work-report transaction and upload lifecycle edge cases
+
+### Confirmed source behavior
+
+1. `POST /tickets/:id/reports` runs multipart upload middleware before `submitWorkReport`. The controller then reads ticket status before opening its transaction and rejects terminal tickets. If a terminal ticket is submitted with a photo, the file may already have been written to disk before the rejection; no cleanup is visible in the inspected handler. This can leave orphaned files.
+2. Report submission reads ticket status outside the transaction and without `FOR UPDATE`, then begins a transaction and inserts the report. A concurrent request can resolve/close the ticket after the status check but before report insert, allowing a report to be committed against a terminal ticket.
+3. `POST /tickets/:id/attachments` also uploads before the controller checks ticket status; terminal-ticket rejection can leave an orphaned upload.
+4. `PATCH /tickets/:id/reports/:reportId` reads report status before `BEGIN`, then updates with `WHERE id=$4 AND ticket_id=$5` but no `status='submitted'` condition and does not check update row count. Two reviewers can both pass the initial read and both record review events; last update wins.
+5. General attachment retrieval selects all attachments for the ticket and authorizes by filename, with no separate report-photo capability. This is inconsistent with a least-privilege additional-technician policy.
+
+### Corrective design
+
+- Validate ticket state and lock the ticket row inside the same transaction before report insertion; commit report, linked attachment row and event atomically.
+- Ensure uploaded files are removed on every failed request/transaction, or stage uploads outside the permanent private directory and promote only after successful authorization/commit.
+- For review, begin transaction first, lock the report row (`FOR UPDATE`) and/or use a conditional update `WHERE status='submitted'`; require exactly one updated row before inserting a review event.
+- Ensure a failed or losing concurrent review cannot emit an event or leave a misleading response.
+- Enforce report photo visibility separately from general ticket attachment visibility.
+
+### Validation boundary
+
+Findings are based on static source review; no concurrent integration tests, file-system tests or production requests were executed.
