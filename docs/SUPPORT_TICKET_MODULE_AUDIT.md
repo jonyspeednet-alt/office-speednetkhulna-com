@@ -483,3 +483,31 @@ Further schema inspection narrows RT-04 from a generic missing WHERE clause to a
 - A cleanup cron deletes SMS logs older than 90 days; therefore SMS log retention is not indefinite in the inspected implementation. This does not establish retention policy for other support records.
 
 Conclusion: branch filtering cannot be implemented reliably from the current SMS log schema. First decide whether SMS logs are intentionally global. If branch isolation is required, add an explicit immutable ownership model (for example, nullable office snapshot plus optional ticket/customer linkage) and backfill only where trustworthy historical linkage exists. Do not infer historical branch ownership from phone number or mutable user office. Until that policy/schema change, restrict global SMS-log viewing to explicitly authorized roles and document the global visibility.
+
+
+## RT-03 — Customer search bypasses branch office scope (confirmed)
+
+### Evidence
+
+- Route `GET /customers/search` checks `support.ticket.view` or `support.ticket.create`, but does not run `requireSupportOffice`.
+- `searchCustomers` only adds an assignment predicate for field technicians. Ordinary branch staff with the view/create permission receive no office predicate.
+- The query searches `network_customers` globally and returns PPPoE username, router ID, package/service, remote address, disabled/online state, comments, VLAN/session fields, phone numbers and address.
+- The field-technician predicate itself uses only primary `assigned_to`, not additional team membership; this is the separate RT-02 consistency issue.
+- The neighboring customer-history endpoint does resolve office scope and applies it to ticket queries, showing that branch filtering is an established policy elsewhere in this module.
+
+### Impact
+
+A non-head-office employee with the relevant support permission can search and receive customer/network identifiers outside their branch. This is a branch-isolation and customer-data confidentiality defect, not merely a frontend filtering issue. Exact exposure depends on the permission grants assigned in production; production role assignments were not inspected.
+
+### Corrective design
+
+1. Add `requireSupportOffice` to the route before the controller.
+2. Apply `appendSupportOfficeScope` inside the customer search SQL using an `EXISTS` subquery on tickets for the customer; do not just filter the latest ticket or rely on client-provided office.
+3. Preserve the head-office policy already encoded by `appendSupportOfficeScope`.
+4. Decide how to treat customers with no ticket in the employee's branch: default deny/no result for branch staff; head office retains current global view.
+5. Keep field-tech assignment scoping as an additional predicate, not a replacement for branch scope. RT-02 team membership rules must be applied separately.
+6. Consider minimizing returned customer fields to only those needed to create or work a support ticket.
+
+### Validation boundary
+
+Confirmed by static route/controller/middleware inspection. No production user permissions or customer rows were queried, so actual number of exposed records is unknown. No code change or live access test was performed.
