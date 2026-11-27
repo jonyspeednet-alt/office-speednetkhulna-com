@@ -802,3 +802,17 @@ Expected: no general employee-directory response contains biometric PINs, NID sc
 7. Leave approval positive controls: owner can retrieve own approved letter; other employee denied without leave.approvals.view; authorized approver/admin can view; public token must match exact approval ID/purpose and expire.
 
 Expected: every HR document family has an explicit, tested create/read/update/delete and ownership policy; no accidental cross-record access is inherited from a create-only permission.
+
+
+### RT-18K — Biometric device authentication and command integrity tests
+
+1. Send each ADMS route with no credential, unknown SN, malformed credential, expired timestamp, duplicate nonce and invalid signature; all must be rejected before DB/device side effects.
+2. Enroll device A and device B with different secrets. Verify A cannot spoof B's serial, heartbeat, upload punches, poll B's commands, or acknowledge B's commands.
+3. Verify a valid registered device can heartbeat and poll only its own pending commands; unknown/deactivated devices cannot create rows or poll queues.
+4. Attempt forged ATTLOG for an employee using biometric_pin and employee_id; without valid device authentication no attendance_logs row or attendance recalculation may occur. With valid device auth, validate PIN mapping, timestamp bounds, replay/duplicate handling and allowed verify modes.
+5. Attempt unauthenticated OPERLOG/USER payload with arbitrary PIN, name and card; assert no SET_USER commands are queued. Valid device payload must be validated against authorized device sync policy before broadcast.
+6. Submit command ID belonging to another device with wrong SN or token; assert status cannot change. Test replayed acknowledgements and command IDs from stale sessions.
+7. Test network perimeter separately: only approved VPN/private IP ranges can reach listener; forwarded-IP headers cannot be trusted from arbitrary clients; proxy must strip/overwrite X-Forwarded-For.
+8. Verify logs do not persist raw attendance/user payloads or sensitive PIN/card values; confirm log permissions, retention and access control.
+
+Expected: no biometric data ingestion, device registration, command poll, command acknowledgement or cross-device user-sync action succeeds without cryptographically verified per-device identity and scope.
