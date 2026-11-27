@@ -1523,3 +1523,36 @@ The RT-18 review remains open until all mounted route families and their object 
 - This may be intentional central catalogue administration. Confirm whether ordinary billing operators should be able to modify shared catalogue pricing or whether a separate product-catalogue capability is required. Do not classify as a vulnerability without the intended policy.
 
 **Audit boundary:** static source review only. No employee role grants, reseller portfolio assignments, production payment rows, commission rows, product catalogue records or reconciliation records were queried. No cross-reseller API request, payment write, product import or financial operation was executed. Existing test source was inspected, but the test suite was not run.
+
+
+### RT-18.5 — Finance logs and invoice distribution authorization
+
+**Review result: two source-confirmed high-priority authorization-boundary gaps in the office reseller finance API.**
+
+**Evidence reviewed on current `main`:**
+- `server/routes/resellerRoutes.js` (blob `0bcb5671731042458765e352f899c2af4f701fb7`)
+- `server/controllers/reseller/billing.js` (blob `76c0d68e5f616586d06aeab1a18782f3ef260983`)
+- `server/controllers/reseller/invoice.js` (blob `40eecfbcec9e6412ffc9ff378ff3cdd3a7409cfb`)
+- `server/utilities/permissionRegistry.js` (blob `461b6a0fe947574b631f9778f29d2c36d908467c`)
+
+**RT-18.5.1 — High: reseller directory permission grants broad financial log visibility.**
+- `GET /billing-logs` accepts either `billing.logs.view` or `reseller.list`. `getBillingLogs()` applies a reseller predicate only when `req.params.resellerId` or `req.query.reseller_id` exists; the route has no reseller path parameter and the query parameter is optional. With no `reseller_id`, SQL has no WHERE clause and returns rows from all `billing_logs`, including amounts, descriptions and transaction metadata (`bl.*`).
+- `GET /financial-audit-logs` accepts `billing.logs.view`, `reseller.list`, or `audit.system_logs.view`. `getFinancialAuditLogs()` likewise adds a reseller filter only when optional `req.query.reseller_id` is supplied; otherwise it selects all rows from `reseller_financial_audit_logs`, including actor, request payload, route, method, IP and financial change metadata (`SELECT *`).
+- `permissionRegistry.js` maps `p_reseller_list` to `reseller.list` separately from `p_billing_logs` → `billing.logs.view`. This is not merely an alias for the financial permission.
+- **Impact:** an employee granted reseller directory visibility, but not financial log visibility, can read organization-wide transaction and financial audit records by calling these endpoints without `reseller_id`. Exact production role grants were not inspected.
+- **Recommendation:** remove `reseller.list` from both route gates. Require a dedicated financial-log permission for billing logs and a distinct audit permission for financial audit logs. If reseller-scoped access is required, derive allowed reseller IDs server-side and enforce them in SQL; do not rely on optional client filters. Replace `SELECT *` with explicit minimum columns and redact request payload/IP where not needed.
+- **Severity:** High, source-confirmed route/controller authorization gap. Production exploitability depends on whether any live role has `reseller.list` without the stronger permission; that role matrix remains unverified.
+
+**RT-18.5.2 — High: invoice-view permission also authorizes sending invoices to arbitrary email recipients.**
+- `POST /invoice/by-bill/:billId/send-email` is gated by `billing.invoice.static_view` or `billing.invoice.view`, the same capability used for reading a static/dynamic invoice.
+- `sendInvoiceEmailByBillId()` loads the bill by `billId`, constructs static and dynamic invoice links, accepts caller-provided `to_email`, optionally accepts an invoice snapshot attachment, and sends the email. The handler does not require a separate invoice-distribution permission or verify the recipient against a trusted reseller billing contact / approved recipient list.
+- **Impact:** an employee whose intended capability is invoice viewing can cause any selected invoice to be distributed to an arbitrary external address. This is a data-exfiltration path even if the employee can already view the invoice in the UI.
+- **Recommendation:** introduce a separate capability such as `billing.invoice.email` (or a tightly scoped distribution permission), enforce it server-side, and define recipient policy. Consider requiring an approved billing contact or explicit audited override. Log actor, bill/reseller, recipient, timestamp and attachment presence; avoid returning sensitive links to unauthorized callers. Apply the same review to `sendInvoiceEmailByReseller()`.
+- **Severity:** High, source-confirmed. No email was sent and no live SMTP/provider was contacted.
+
+**Positive controls / scope notes:**
+- Partner self-service `GET /api/partner/invoice/:billId` is scoped by both bill ID and `req.reseller.id`; partner payment history, dashboard and commission history use the reseller identity from the partner token.
+- Office-side reseller detail/lifetime reports use the supplied reseller ID in each relevant query, but their route permission is a global `billing.monthly_summary.view`; confirm whether that permission is intentionally organization-wide.
+- Office-side `GET /invoice/by-bill/:billId` also selects by bill ID without a reseller ownership scope and is gated by global invoice-view permissions. This may be intended for central billing staff; if the permission is intended to be portfolio/branch scoped, it needs an authorization scope check as well.
+
+**Audit boundary:** static source review only. No live role grants or reseller assignments were inspected. No financial log, audit log or invoice endpoint was called. No external email was sent. Existing tests were inspected but not executed. These findings do not establish that a specific production user currently has the required permission combination.
