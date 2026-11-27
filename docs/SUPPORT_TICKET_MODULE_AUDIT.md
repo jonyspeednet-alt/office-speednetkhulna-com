@@ -1790,3 +1790,20 @@ Evidence on current main:
 **Positive controls confirmed in leave workflow:** GET leave requests requires global leave.manage or the employee's designated primary/final approver; status mutation repeats this check and blocks self-approval; two-tier primary/final approval rules are enforced in controller; end-date shortening requires global manager or designated approver, blocks self-edit and only permits shortening an already approved leave. Leave form data and personal leave list are scoped to authenticated user. These are source-level positive controls; tests were not run.
 
 **Audit boundary:** static current-main review only. No leave entitlement or leave request records were read/changed, no endpoint called, no role grant tested and no tests executed.
+
+
+### RT-18.16 — Concurrent leave submission can bypass overlap and quota checks
+
+**Finding RT-18.16.1 — Medium workflow-integrity risk: concurrent submissions for the same employee are not serialized.**
+
+Evidence on current main:
+- `leaveSubmissionController.submitLeave()` starts a transaction and reads the employee's weekly-off/joining-date row using `SELECT weekly_off, joining_date FROM users WHERE id = $1` without `FOR UPDATE`.
+- For each submitted line, it checks existing non-rejected leave rows for date overlap, then separately reads previously used holiday/festival quota and calculates whether the new request exceeds annual limits.
+- It inserts all request rows and commits, but no per-user advisory lock, locked employee row, serializable transaction or checked-in exclusion constraint for overlapping date ranges was identified in the reviewed source.
+- Two concurrent requests from the same employee can both observe no overlapping request / the same remaining quota before either commits, then both insert. The transaction protects each individual batch from partial insertion, but does not serialize separate submissions from the same user.
+
+**Impact:** duplicate/overlapping leave requests or quota over-allocation may be accepted under concurrent submission. This is a concurrency risk inferred from transaction/query ordering, not a reproduced production incident. A production-only database constraint could mitigate part of this risk; production schema was not inspected.
+
+**Recommendation:** serialize submissions per employee inside the transaction (e.g. lock the employee row with `SELECT ... FOR UPDATE` before overlap/quota reads, or use a transaction-scoped advisory lock keyed by user ID). Re-check overlap and quota only after acquiring the lock. Consider a PostgreSQL exclusion constraint for overlapping non-rejected date ranges if compatible with half-day and grouped leave semantics. Keep batch insert atomic and return a clear conflict response for duplicate submissions.
+
+**Audit boundary:** static review only. No concurrent requests were sent, no leave rows or quotas were changed, no production database schema was inspected and no tests were run.
