@@ -920,3 +920,16 @@ Expected: entitlement read/write authorization is consistent for canonical and l
 7. Inspect actual production schema for exclusion/trigger/unique constraints before deciding whether the source-level gap is mitigated in production.
 
 Expected: same-employee overlap and quota checks are serialized or database-enforced, while different employees can submit concurrently and each multi-line request remains atomic.
+
+
+### RT-18S — Dashboard and phone-directory authorization regression tests
+
+1. Admin dashboard: test users with only reports.view, only leave.manage, only users.manage, legacy Admin without role_id, role_id-linked custom Admin, canonical Super Admin and all_access. Route and controller must agree on intended audience.
+2. Verify report-view/leave-manager users cannot receive recent leave records or staff-level details unless explicitly granted; split dashboard projections if these audiences differ.
+3. User dashboard: ordinary authenticated employee receives own entitlements/quota only. Confirm whether organization-wide onLeaveList is approved; if not, remove it or restrict it to a designated capability and minimize returned fields (e.g. omit leave type/photo if unnecessary).
+4. Phone directory: phone_directory.view can view permitted fields; test whether it should be allowed to export all records and see device IPs. If not, add separate phone_directory.export and/or network_inventory.view capabilities.
+5. Export endpoint must apply the same server-derived scope as directory listing, enforce maximum rows, audit bulk export and prevent query parameters from expanding access.
+6. Profile/directory biometric PIN: non-owner viewers must never receive biometric_pin regardless of users.manage, users.edit.any, p_employees or employees.view. Own profile behavior should also be reviewed; avoid exposing reusable device credentials through generic profile APIs.
+7. Positive controls: non-manager cannot view another employee's leave history/NID/address; user.manage and explicitly approved HR roles retain intended profile access.
+
+Expected: route and controller permissions agree, employee absence visibility follows HR policy, directory export/IP disclosure is separately governed where required, and biometric PIN is removed from generic profile/directory projections.
