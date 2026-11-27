@@ -1640,3 +1640,18 @@ Evidence on current main:
 **Recommendation:** treat device serial as an identifier, never an authenticator. Enroll each terminal with a high-entropy per-device credential; authenticate every push/poll/ack request with HMAC or equivalent, timestamp/nonce replay protection and constant-time comparison. Bind command acknowledgements to both device identity and an issued per-command token. Allowlist registered active serials; reject unknown devices and unknown command acknowledgements. Put the device listener behind VPN/private network or explicit firewall allowlists as defense in depth, not as the sole identity control. Separate attendance ingestion from device administration/user-sync commands; audit every accepted punch and device command with verified device identity. Redact raw payload logging and protect/rotate any logs containing employee identifiers.
 
 **Audit boundary:** source-only review. No biometric endpoint was called, no device serial or command was tested, no attendance row was inserted, and no device was contacted. No production firewall, reverse proxy, DNS exposure, VPN, device configuration, shared secret, or network ACL was inspected. Do not claim confirmed internet exposure or an actual attendance/device compromise.
+
+
+### RT-18.10 — Leave reports and audit/system log authorization review
+
+**Result: no new confirmed direct API authorization bypass found in this sampled group; three global-scope policy boundaries require explicit owner confirmation.**
+
+Reviewed on current main:
+- GET /api/reports/leave-summary: route requires auth + reports.view; controller repeats the same permission check. It returns all employee metadata (employee IDs/names) and approved leave summary records by default, with optional employee/date filters. This is consistent with an organization-wide reporting permission if that is the intended scope; no branch/employee scope is applied.
+- GET /api/audit-logs: requires auth + audit.system_logs.view. Controller paginates and returns audit rows including request_body, response_body, IP address, user agent, route, actor and error metadata. The dedicated permission is a positive control, but this is highly sensitive access and should be reserved for a narrowly defined audit/security role. No branch scoping is applied.
+- GET /api/system-logs: route requires audit.system_logs.view and controller additionally requires isSuperAdmin(req.user), then returns audit metadata, reseller financial audit fields, and app_errors including stack traces. The controller's Super Admin check is defense-in-depth. Note: permission-registry semantics for role_id-linked custom roles should be verified; do not assume a role merely named Super Admin gets bypass.
+- GET /api/approval/:id: controller fetches only approved leave data, then permits cross-employee viewing only for legacy admin or leave.approvals.view; otherwise owner-only. Public render endpoint requires a signed HS256 token bound to exact approval ID and purpose. Positive control; no bypass identified in source reviewed.
+
+**Policy checkpoints:** confirm reports.view is intentionally organization-wide; confirm audit.system_logs.view holders may see raw request/response bodies and network metadata; keep system log access restricted to intended Super Admin identities. If branch-level reporting is required, derive permitted office/employee IDs server-side rather than trusting optional query filters.
+
+**Audit boundary:** static route/controller review only. No report, audit-log or system-log endpoint was called; no production role grants or records inspected; no tests run and no code/production state changed.
