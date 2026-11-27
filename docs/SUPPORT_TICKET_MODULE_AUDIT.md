@@ -511,3 +511,10 @@ A non-head-office employee with the relevant support permission can search and r
 ### Validation boundary
 
 Confirmed by static route/controller/middleware inspection. No production user permissions or customer rows were queried, so actual number of exposed records is unknown. No code change or live access test was performed.
+
+
+### RT-04 follow-up — SMS log route is global as well as schema-unscoped
+
+The route `GET /sms-logs` requires only `support.ticket.view`; it does not apply `requireSupportOffice`. The controller selects from `sms_logs` globally, and the schema has no office/ticket/customer ownership key. Therefore, a branch employee granted this permission can retrieve SMS recipient phone numbers and message bodies across the organization. Whether this is exploitable in the live account depends on production permission assignments, which were not inspected.
+
+Until ownership metadata and policy are implemented, do not treat `support.ticket.view` as sufficient authorization for global SMS content. Restrict the route to a separately defined organization-wide SMS-log permission (or equivalent explicit head-office policy), and test that branch users cannot access it. Do not infer branch from sender's current office.
