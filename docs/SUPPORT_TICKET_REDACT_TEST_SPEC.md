@@ -266,3 +266,44 @@ Open implementation question: confirm typical and peak number of individual assi
 - Ticket-triggered SMS includes immutable ticket reference and provider message ID in its audit record.
 - Distinguish submitted/accepted/delivered/failed/unknown states; never infer delivered from HTTP success alone.
 - Verify message logs are readable only by the explicit SMS audit permission and appropriate office scope (coordinate with RT-04).
+
+### RT-10A — Permission revocation must survive restart
+
+Fixture: existing Technician role with at least one linked user; role initially has `p_support_view` and `p_support_update`.
+
+Test steps:
+1. Use the role editor/controller to remove `p_support_update` from the Technician role.
+2. Assert `role_permissions` contains no Technician grant for that permission and the role update increments `token_version` for all current holders.
+3. Run `initSupportTables()` / `ensureTechnicianRole()` a second time in an isolated test database.
+4. Assert the removed permission remains absent if Technician is defined as customizable; assert effective permission resolution returns false.
+5. Verify no existing token can retain a stale privilege after role permission changes or restart.
+6. Repeat the same analysis for `ensureCoreRoles()` and the Staff, HR, Manager and Admin seed baselines; document which seeded roles are immutable vs customizable.
+
+Expected: startup initialization must not silently restore a permission that an administrator intentionally revoked from a customizable role. If a role is immutable/system-managed, its locked baseline must be explicit in UI and documentation.
+
+### RT-10B — Explicit deny overrides are visible to administrators
+
+Fixtures: user with a role grant plus explicit user deny; user with role deny plus explicit allow; user with no override; legacy user with a hardcoded default plus explicit deny.
+
+Expected:
+- Manage Permissions API returns allow/deny override state separately from role-derived grants.
+- UI distinguishes effective access, inherited role grant and explicit user override.
+- A deny is not rendered as an indistinguishable empty checkbox/no override.
+- Admin can intentionally remove a deny or create an allow, with clear confirmation and resulting effective state.
+- Backend `resolvePermission()` remains authoritative; localStorage/UI changes never grant API access.
+
+### RT-10C — Frontend/backend truthiness parity
+
+Test `pageAccess.canManagePermissions()` with `true`, `false`, `1`, `0`, `'1'`, `'0'`, `'true'` and `'false'` in both top-level and nested permission maps.
+
+Expected: only values accepted by backend `isTruthyPermission()` display the privileged page; server-side `requirePermission('permissions.manage')` independently rejects all other values.
+
+### RT-10D — Technician permission boundary and session revocation
+
+- Technician with `support.ticket.update` but without `support.ticket.assign` can access only tickets allowed by the field-technician ownership policy.
+- Granting `support.ticket.assign` triggers token-version invalidation and changes the field-technician classification; verify that the resulting broader office visibility is intentional and displayed as a privilege-boundary warning.
+- Revoke `support.ticket.assign`; verify the next request cannot use stale assignment capability and the user returns to the field-technician scope.
+- User-level permission grant/revoke, role permission edit, role assignment, employee role/status change, password change and logout each invalidate the intended sessions.
+- Run tests with two simulated API workers: a cache eviction on worker A must not allow worker B to accept an old token after shared `token_version` changes.
+- Simulate transient DB outage on both hot and fresh-auth paths; authentication must return 503 rather than trust stale cached permissions.
+- For read requests, verify the documented hot-cache window; for writes, verify current effective permissions are resolved before controller execution.
