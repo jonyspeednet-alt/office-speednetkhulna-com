@@ -1030,3 +1030,168 @@ Required corrective design:
 ### RT-14 audit boundary
 
 Static source review only. No employee was transferred or deactivated; no ticket was reassigned; no 3CX call or CDR was generated or modified. Production employee records, active ticket assignments, office-phone mappings, 3CX configuration and actual CDR traffic were not inspected. RT-14.2 describes a source-level ambiguity under concurrent/closely spaced calls, not a confirmed production mis-link.
+
+
+## RT-15 — Support module performance and scalability
+
+Static source review of the ticket, dashboard, technician register, verification analytics, MikroTik sync and live-status cache paths. No production query plans, row counts, timings, database settings or memory profiles were available.
+
+### RT-15.1 — Multi-field wildcard ticket search has no matching search indexes in the checked-in support schema
+
+**Severity: Medium — likely degradation as ticket/customer history grows**
+
+Evidence:
+- `listTickets()` supports broad `q` search across ticket number, subject, description, resolution note, complaint number, live PPPoE username, phone, address, raw MikroTik comment, multiple JSONB snapshot keys, category names and employee names.
+- Search uses leading-wildcard patterns (`%term%`) with `ILIKE` across these fields.
+- The checked-in support schema explicitly creates B-tree indexes for customer PPPoE username, phone, ticket status/created_at, customer/created_at and office_name; it does not define a `pg_trgm` GIN/GiST search index for the broad substring predicates.
+- A normal B-tree index generally cannot accelerate arbitrary leading-wildcard substring matching. Expression/JSONB predicates and COALESCE expressions also need deliberate index/query design.
+- Each list request executes a separate COUNT query and page-data query. The COUNT query repeats joins and the complete filter predicate.
+
+Impact:
+- Broad text search can degrade toward scanning many candidate ticket/customer rows as history grows.
+- The count query can remain expensive even when only 10–50 page rows are returned.
+- This is a source-level index/query mismatch, not a measured production slowdown.
+
+Recommended direction:
+1. Capture representative `EXPLAIN (ANALYZE, BUFFERS)` plans for default queue, office queue, phone, PPPoE, ticket number and broad search using anonymized production-like data.
+2. Consider `pg_trgm` indexes only for fields with demonstrated search demand; avoid indiscriminately indexing every long text/JSONB field.
+3. Split exact/prefix identifiers (ticket number, complaint number, normalized phone, PPPoE) from broad fuzzy text search so common lookups can use selective indexes.
+4. If snapshot search is required, promote frequently searched immutable identifiers to normalized columns or targeted generated/expression indexes.
+5. Measure COUNT cost separately; consider a product-approved approximate/deferred count or cursor-based continuation if exact totals dominate latency.
+
+### RT-15.2 — Dashboard aggregates repeatedly scan ticket rows and use a non-sargable solved-date expression
+
+**Severity: Medium — repeated cost on a frequently opened endpoint**
+
+Evidence:
+- `getDashboard()` launches six queries in parallel: status counts, overdue count, average first-response seconds, old-solved count, active categories and active technicians.
+- The old-solved predicate wraps `closed_at`/`resolved_at` in `DATE(... AT TIME ZONE 'Asia/Dhaka')` and `COALESCE`; the checked-in support indexes do not include a matching expression index.
+- Overdue aggregation filters by `due_at < NOW()` plus non-terminal status, but the checked-in support schema does not create a `due_at` index.
+- Ticket list and dashboard office filters are combined with office scope, while the visible ticket indexes are single-purpose status/created_at and office_name indexes rather than a measured composite index for actual query shapes.
+- The active technician and category lists are fetched on every dashboard request even though these reference datasets change much less frequently than ticket counts.
+
+Impact:
+- Each dashboard load performs multiple aggregates over the scoped ticket set; concurrent office users multiply that work.
+- Old-solved and overdue counts may scan many rows when data volume increases.
+- Reference list queries add repeatable but avoidable DB work.
+
+Recommended direction:
+1. Capture query plans before adding indexes.
+2. Evaluate a partial index for active overdue tickets and a Dhaka solved-date expression/generated date column only if plans show benefit.
+3. Evaluate composite indexes aligned to measured office/status/created_at and assigned_to/office/status query shapes; do not guess index order.
+4. Cache category/technician reference lists briefly or load them separately from rapidly changing counters.
+5. If aggregate load becomes material, maintain a transactional/event-driven summary table or periodic rollup with reconciliation, rather than recomputing every metric on every page load.
+
+### RT-15.3 — Technician register repeats an expensive JSONB/LATERAL aggregation across four independent queries
+
+**Severity: Medium — report cost grows with monthly ticket volume**
+
+Evidence:
+- `buildReportQuery()` creates a `ticket_base` CTE with a per-ticket `LEFT JOIN LATERAL` that expands `additional_technician_ids` through `jsonb_array_elements_text`, unions the primary assignee, joins users, and aggregates names/IDs.
+- The same CTE text is embedded independently into count, summary, grouping and page-row SQL.
+- `getTechnicianSupportRegister()` executes all four queries concurrently with `Promise.all`.
+- The grouping query expands technician arrays again with `LATERAL unnest` and uses `COUNT(DISTINCT ticket_id)`.
+- The report is month-bounded, which is a useful guard, but a high-volume month can still make the four independent scans and per-ticket JSONB work expensive.
+
+Impact:
+- One user report request may perform four full monthly ticket-base computations concurrently.
+- Concurrent report users can multiply CPU, memory and DB connection demand.
+- CTE reuse inside one SQL statement does not mean these four separate SQL statements share a computed result.
+
+Recommended direction:
+1. Profile each of the four queries independently with realistic month volumes.
+2. Consider a normalized ticket-technician assignment table with `(ticket_id, user_id, assignment_type, assigned_at)` and suitable indexes, retaining JSONB only as a compatibility projection during migration.
+3. Alternatively build a bounded monthly report staging/summary dataset, refreshed with explicit freshness and reconciliation rules.
+4. Consider one SQL statement with shared base rows if plans demonstrate that it reduces repeated work; avoid assuming a CTE is materialized or cached.
+5. Cap report concurrency separately from interactive ticket operations.
+
+### RT-15.4 — Verification queue/report computes several per-ticket LATERAL aggregates before paging
+
+**Severity: Medium — potentially expensive as historical attempts/revisions accumulate**
+
+Evidence:
+- `buildBaseCte()` joins every eligible ticket to a latest-attempt LATERAL query, an attempt-count LATERAL aggregate and a revision-count LATERAL aggregate.
+- Filtering, summary counts, category summaries and target counts are then derived from the eligible/classified rows.
+- Only the detailed attempt-history JSON aggregation is deliberately performed after selecting page targets in report mode.
+- Supporting indexes exist for attempt `(ticket_id, started_at DESC, id DESC)`, caller/time and revision `(ticket_id, archived_at DESC)`; these are positive controls.
+- Queue mode also derives office options and category aggregates from classified eligible rows.
+
+Impact:
+- The indexes help each per-ticket lookup, but a large eligible ticket set still causes many index probes and repeated aggregation work before the final page is returned.
+- High historical attempt/revision counts and broad date/office filters can increase CPU and random I/O.
+
+Recommended direction:
+1. Verify plans for queue mode and report mode separately; their CTE and aggregate costs differ.
+2. Consider precomputed per-ticket verification counters/latest-attempt projection updated transactionally when an attempt/revision changes.
+3. Preserve a reconciliation query so denormalized counters can be repaired.
+4. Keep full attempt history page-scoped; never aggregate all attempt notes into the queue payload.
+5. Benchmark first-page, deep-page, no-date and maximum-range filters independently.
+
+### RT-15.5 — Live-status in-memory caches retain expired customer entries indefinitely
+
+**Severity: Medium — process memory can grow with distinct customer lookups**
+
+Evidence:
+- `supportLiveStatusController.js` stores customer responses in module-level `liveCache` and per-user request timestamps in `userStamps`.
+- Cache reads enforce a 90-second TTL, but expired entries are not periodically deleted or evicted; they remain until the same key is requested and overwritten.
+- `userStamps` prunes timestamps only when that same user makes another request. User keys that are no longer active remain in the map.
+- Cache/in-flight coalescing is process-local and has no maximum entry count or LRU policy.
+
+Impact:
+- A long-lived API process that sees many distinct customers can retain expired payloads indefinitely.
+- The map is not bounded by TTL alone; TTL controls freshness, not memory reclamation.
+- This is a source-level memory-retention risk, not an observed out-of-memory incident.
+
+Recommended direction:
+1. Add bounded LRU/TTL eviction or a periodic sweep that removes expired entries.
+2. Bound per-user throttle-map cardinality and remove idle keys safely.
+3. Expose cache size, eviction count, hit/miss rate and in-flight count as metrics.
+4. If the app runs multiple processes/instances, document that this cache is per-process and decide whether shared caching is actually needed; do not introduce Redis solely without measured need.
+
+### RT-15.6 — MikroTik full sync has unbounded router-level parallelism and no visible per-router overlap guard
+
+**Severity: Medium — load amplification during manual/repeated syncs**
+
+Evidence:
+- `syncConfiguredDevices()` uses `Promise.allSettled(devices.map(...))`, starting every configured router sync concurrently.
+- Each device fetches secrets and active sessions concurrently, with additional session/VLAN lookups in the service path.
+- `syncDevice()` then opens one DB transaction for the full router result and writes records in batches of 50; the transaction is not committed per batch.
+- The inspected sync service has no in-process or database-backed lock preventing two requests from syncing the same router simultaneously.
+- The API exposes both all-router sync and per-router sync endpoints.
+
+Impact:
+- As router count grows, remote API calls and DB transactions scale with all configured routers at once.
+- Repeated clicks or overlapping scheduled/manual requests can duplicate expensive router reads and concurrent upsert work for the same router.
+- One large router sync holds a transaction open across all 50-row batches; longer runs can increase lock/WAL pressure.
+- No production overlap, lock contention or connection exhaustion was measured.
+
+Recommended direction:
+1. Add a per-router single-flight/advisory lock with an explicit busy response and stale-lock recovery.
+2. Bound router sync concurrency (small configurable worker pool) rather than launching every router at once.
+3. Keep batch atomicity requirements explicit; if chunk commits are introduced, design checkpoint/resume and partial-sync visibility first.
+4. Record rows/sec, fetch duration, transaction duration, lock waits, failures and overlapping-run rejections.
+5. Preserve the user's legitimate bulk assignment workflow; these sync controls are unrelated to SMS throttling.
+
+### RT-15.7 — Offset pagination becomes increasingly expensive for deep history pages
+
+**Severity: Low/Medium — depends on history volume and access pattern**
+
+Evidence:
+- Ticket list, technician register, verification queue/report and router inventory use `LIMIT/OFFSET`.
+- Ticket list allows page size up to 200; technician register and verification paths also cap page size, but page numbers can still reach large offsets.
+- Ticket list sorts by `created_at DESC, id DESC`; report/verification sorts by date plus ID.
+- No keyset/cursor pagination path was identified in the reviewed endpoints.
+
+Impact:
+- PostgreSQL may need to walk and discard many earlier matching rows for deep pages.
+- Deep history browsing can become slower even when page size remains small.
+
+Recommended direction:
+1. Keep offset pagination for shallow pages if measured performance is acceptable.
+2. Add keyset pagination for high-volume chronological history using a stable composite cursor (timestamp/date + ID).
+3. Keep deterministic tie-breaking and preserve office/status filters in cursor predicates.
+4. Avoid changing API pagination semantics without checking all web/mobile clients.
+
+### RT-15 audit boundary
+
+Static source/schema review only. No production database connection, query plan, EXPLAIN ANALYZE, table statistics, row counts, index usage, PostgreSQL version/configuration, request concurrency, application heap profile, router sync, or live-status request was run. Index recommendations are hypotheses to validate against representative plans. No app code, database schema or production state was changed.
