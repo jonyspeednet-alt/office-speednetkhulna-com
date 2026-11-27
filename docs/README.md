@@ -15,6 +15,7 @@ This directory contains architecture, implementation, security, deployment and o
 
 - [Future-Ready Digital ISP — Gap Analysis](FUTURE_DIGITAL_ISP_GAP_ANALYSIS.md) — current repository evidence, capability matrix, gaps, target architecture, phased roadmap and unresolved decisions.
 - [Support Ticket Module — Technical & Operational Audit](SUPPORT_TICKET_MODULE_AUDIT.md) — current ticket workflow, backend enforcement, database model, integrations, confirmed code-path gaps, risk register and recommended implementation order.
+- [Support Ticket Module — Red-Team Security Test Specification](SUPPORT_TICKET_REDACT_TEST_SPEC.md) — isolated negative tests for attachment access, technician-team authorization, branch isolation, SMS logs and privacy boundaries.
 - [IT Assets Management Plan](it-assets-management-plan.md) — office IT asset and stock scope.
 - [Recurring Billing Rules Plan](RECURRING_BILLING_RULES_PLAN.md)
 - [Retroactive Bandwidth Correction Architecture](RETROACTIVE_BANDWIDTH_CORRECTION_ARCHITECTURE_PLAN.md)
