@@ -1807,3 +1807,14 @@ Evidence on current main:
 **Recommendation:** serialize submissions per employee inside the transaction (e.g. lock the employee row with `SELECT ... FOR UPDATE` before overlap/quota reads, or use a transaction-scoped advisory lock keyed by user ID). Re-check overlap and quota only after acquiring the lock. Consider a PostgreSQL exclusion constraint for overlapping non-rejected date ranges if compatible with half-day and grouped leave semantics. Keep batch insert atomic and return a clear conflict response for duplicate submissions.
 
 **Audit boundary:** static review only. No concurrent requests were sent, no leave rows or quotas were changed, no production database schema was inspected and no tests were run.
+
+
+### RT-18 final route-surface cross-check (no new bypass classified)
+
+The central route registry `server/routes/index.js` was rechecked against the reviewed route families. Additional public/partner surfaces were cross-checked for intended access boundaries:
+- Public employee verification endpoints intentionally expose a small allowlisted profile (public UUID, employee ID, name, designation, department, profile photo and active/inactive status). The newer QR flow uses a stable random UUID with a unique index; a legacy employee-ID lookup remains available and is rate-limited. The controller does not return the extra father/blood-group/joining-date fields referenced by the page, so those fields are not exposed by this API. Confirm that active/inactive status and employee photo are approved public disclosures; otherwise remove or reduce the legacy lookup and response fields.
+- Public approval-letter rendering requires a signed HS256 token bound to both approval ID and purpose, expires after seven days, only renders approved leave, escapes user-controlled HTML fields, and sets CSP/nosniff headers. This is a positive control; token revocation before expiry is not established.
+- Partner portal routes use partner-token middleware and sampled invoice/payment/commission queries were previously confirmed reseller-scoped. Keep this as a positive control, not proof that every partner endpoint has been exhaustively runtime-tested.
+- Active notice retrieval is intentionally public; it returns the active notice rather than employee/financial records.
+
+This cross-check did not add a new confirmed authorization bypass. It records intended public surfaces and the remaining disclosure-policy decisions. Static source only; no public or partner endpoint was called.
