@@ -863,3 +863,18 @@ Expected: raw branch free-ID inventory is restricted to provisioning roles, and 
 **RT-18J further test addendum:** include `/api/device-handovers` in the same create/list/get/update/delete permission and cross-creator test matrix. Verify whether `appointment_letters.generate` is intentionally HR-wide; if not, split view/manage scopes and enforce creator/branch/employee ownership on every ID query.
 
 **RT-18J further test addendum — employee awards:** include employee-of-the-year full CRUD and employee-of-the-month list/save/delete in the HR permission matrix. Verify each permission alias independently; only approved HR/award administrators should list or mutate historical award records. Verify `/latest` exposes only the intended announcement fields and no hidden HR data.
+
+### RT-18O — Procurement separation-of-duties and onboarding approval-state tests
+
+1. Onboarding status transition matrix: create draft/submitted/verified/rejected/approved records and attempt every transition directly through PATCH /:id/status. Reject skipped mandatory stages, invalid regressions and direct approval from draft/submitted unless policy explicitly allows them.
+2. Approval prerequisites: approval must fail until each required independent stage (onboarding officer, finance, technical/NOC, management) is approved by an eligible reviewer. Submitter must not approve own record or stage.
+3. Verify approval rows are authoritative: caller-supplied approver names/dates cannot impersonate another reviewer; server records authenticated actor and server timestamp.
+4. Atomicity: force approval-row insert failure and reseller-status update failure. The request must not leave onboarding approved while stage tracking/reseller status is inconsistent. Verify transaction rollback and reconciliation behavior.
+5. Concurrency: two reviewers attempt approval/rejection simultaneously; only one valid state transition wins. Lock onboarding and approval rows in the same transaction.
+6. Verify approving a record activates only its linked reseller, and rejection suspends only the intended linked reseller; duplicate/replayed requests are idempotent.
+7. Custom role named “Super Admin” with role_id and reseller.profile/reseller.add: cannot globally delete another user's onboarding unless canonical isSuperAdmin/system.all_access policy grants it. Legacy super admin and true all-access positive controls.
+8. Procurement: test list/detail/create/status separately. If permission split is adopted, procurement.view cannot create/approve; procurement.create cannot approve; procurement.approve cannot edit order lines. Test creator cannot approve own PO when maker-checker is required.
+9. Procurement status transition matrix must reject invalid transitions and concurrent stale updates; verify old/new status, actor and reason are auditable.
+10. If procurement is branch-scoped, omit office_id and spoof another office/PO ID; server must enforce caller's derived office scope. Central procurement admin positive control remains global.
+
+Expected: mandatory onboarding stages are enforced server-side and transactionally, canonical super-admin semantics are consistent, and procurement access reflects an explicit view/create/approve/office policy.
