@@ -194,13 +194,38 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
+      - name: Check if live server already serves this revision
+        id: live_check
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const sha = process.env.DEPLOY_SHA;
+          const url = process.env.DEPLOY_PUBLIC_URL;
+          let alreadyLive = false;
+          try {
+            const page = await fetch(`${url}/`, { cache: 'no-store' });
+            const html = await page.text();
+            if (page.ok && html.includes(`<meta name="app-release" content="${sha}"`)) {
+              const ready = await fetch(`${url}/api/health/ready`, { cache: 'no-store' });
+              if (ready.ok) alreadyLive = true;
+            }
+          } catch {}
+          console.log(`already_live=${alreadyLive}`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `already_live=${alreadyLive}\n`);
+          NODE
+        env:
+          DEPLOY_PUBLIC_URL: https://office.speednetkhulna.com
+          DEPLOY_SHA: ${{ github.sha }}
+
       - name: Checkout code
+        if: steps.live_check.outputs.already_live != 'true'
         uses: actions/checkout@v5
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Setup Node.js
+        if: steps.live_check.outputs.already_live != 'true'
         uses: actions/setup-node@v5
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -208,22 +233,26 @@ jobs:
           cache-dependency-path: server/package-lock.json
 
       - name: Install server dependencies (for deploy script)
+        if: steps.live_check.outputs.already_live != 'true'
         working-directory: server
         run: npm ci --omit=dev --no-audit --no-fund
 
       - name: Download verified client artifact
+        if: steps.live_check.outputs.already_live != 'true'
         uses: actions/download-artifact@v4
         with:
           name: production-client-${{ github.sha }}
           path: client/dist
 
       - name: Download verified partner artifact
+        if: steps.live_check.outputs.already_live != 'true'
         uses: actions/download-artifact@v4
         with:
           name: production-partner-${{ github.sha }}
           path: client-partner/dist
 
       - name: Run SSH deployment to production server
+        if: steps.live_check.outputs.already_live != 'true'
         run: node ops/github-deploy.cjs
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
@@ -236,6 +265,7 @@ jobs:
           DEPLOY_SHA: ${{ github.sha }}
 
       - name: Verify live revision and API readiness
+        if: steps.live_check.outputs.already_live != 'true'
         run: |
           node --input-type=module <<'NODE'
           const sha = process.env.DEPLOY_SHA;
