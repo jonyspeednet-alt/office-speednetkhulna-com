@@ -397,8 +397,9 @@ const EditEmployee = () => {
                                         </div>
                                         <div className="col-md-6">
                                             <label className="form-label-premium">Biometric PIN (SenseFace Device User ID)</label>
+                                            <small className="d-block text-muted mb-1">Leave blank to keep the current PIN. Enter a value to replace it. The saved PIN is not shown here.</small>
                                             <div className="input-group-premium">
-                                                <input type="text" name="biometric_pin" className="form-control-premium" value={formData.biometric_pin || ''} onChange={handleInputChange} disabled={!canManageAccount} placeholder="e.g. 101" />
+                                                <input type="text" name="biometric_pin" className="form-control-premium" value={formData.biometric_pin || ''} onChange={handleInputChange} disabled={!canManageAccount} placeholder="Leave blank to keep current PIN" autoComplete="off" />
                                                 <i className="fas fa-fingerprint input-icon-premium"></i>
                                             </div>
                                         </div>

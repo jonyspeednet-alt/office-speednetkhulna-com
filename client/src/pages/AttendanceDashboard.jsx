@@ -764,11 +764,6 @@ const AttendanceDashboard = () => {
                         <div className="fw-semibold text-dark">{row.full_name}</div>
                         <div className="small text-muted" style={{ fontSize: '0.78rem' }}>
                           <span>{row.employee_id}</span>
-                          {row.biometric_pin && (
-                            <span className="ms-1 badge bg-light text-secondary border" title="ডিভাইস পিন">
-                              PIN: {row.biometric_pin}
-                            </span>
-                          )}
                         </div>
                       </td>
                       <td>

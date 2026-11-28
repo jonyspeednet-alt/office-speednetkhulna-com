@@ -187,11 +187,4 @@ test('ADMS push controller writes no raw request data to disk or logs', () => {
   }
 });
 
-test('employee update keeps the stored PIN unless a non-empty replacement is supplied', () => {
-  // Source guard: the UI no longer receives the PIN, so an edit that omits it
-  // must not overwrite enrollment with NULL. Behavioural coverage of the full
-  // updateEmployee flow is tracked as a gap in the PR description.
-  const source = fs.readFileSync(path.join(__dirname, '..', 'controllers/employeeController.js'), 'utf8');
-  assert.match(source, /const pinToStore = biometric_pin !== undefined && String\(biometric_pin\)\.trim\(\) !== ''/);
-  assert.match(source, /: currentUserData\.biometric_pin;/);
-});
+// PIN preservation on update is covered by execution in biometric-pin-update-policy.test.cjs

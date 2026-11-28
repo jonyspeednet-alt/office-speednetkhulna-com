@@ -276,8 +276,9 @@ const handleGetRequest = async (req, res) => {
 
     // ZKTeco command format: C:ID:COMMAND
     // e.g. C:101:AC_UNCONDITIONAL_OPEN
+    // The payload may contain employee PIN/name/card data, so it is never logged.
     const zkTecoCmdStr = `C:${cmd.id}:${cmd.command_payload}`;
-    console.log(`[BIOMETRIC] Sent command to device ${sn}: ${zkTecoCmdStr}`);
+    console.log(`[BIOMETRIC] Sent command id=${cmd.id} type=${cmd.command_type} to device ${sn} (payloadLen=${String(cmd.command_payload).length})`);
 
     return res.status(200).send(zkTecoCmdStr);
   } catch (err) {
