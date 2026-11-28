@@ -37,6 +37,11 @@ export const getEmployeeById = async (id) => {
     return response.data;
 };
 
+export const revealEmployeeBiometricPin = async (id, signal) => {
+    const response = await apiClient.get(`${API_URL}/${id}/biometric-pin/reveal`, { signal });
+    return response.data.biometric_pin;
+};
+
 export const updateEmployee = async (id, formData) => {
     const response = await apiClient.put(`${API_URL}/${id}`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' }

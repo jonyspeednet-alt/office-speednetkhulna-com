@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { getUserProfile, getProfileHistory } from "../services/profileService";
 import { changePassword } from "../services/authService";
+import { revealEmployeeBiometricPin } from "../services/employeeService";
 import ImageWithFallback from "../components/ImageWithFallback";
 import EmployeeQRModal from "../components/EmployeeQRModal";
 import moment from "moment";
@@ -16,6 +17,51 @@ const resolveUploadUrl = (pic) => {
   const base = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
   const path = String(pic).startsWith("/") ? pic : `/uploads/${pic}`;
   return `${base}${path}`;
+};
+
+const BiometricPin = ({ employeeId, pinSet }) => {
+  const [pin, setPin] = useState(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const request = useRef(null);
+
+  useEffect(() => () => request.current?.abort(), []);
+  useEffect(() => {
+    if (pin === null) return;
+    const timer = setTimeout(() => setPin(null), 30000);
+    return () => clearTimeout(timer);
+  }, [pin]);
+
+  const reveal = async () => {
+    const controller = new AbortController();
+    request.current = controller;
+    setPending(true);
+    setError("");
+    try {
+      const value = await revealEmployeeBiometricPin(employeeId, controller.signal);
+      if (controller.signal.aborted) return;
+      setPin(value);
+      if (value === null) setError("No PIN is currently set. Refresh the profile to update the status.");
+    } catch {
+      if (!controller.signal.aborted) setError("Unable to show PIN.");
+    } finally {
+      if (!controller.signal.aborted) setPending(false);
+    }
+  };
+
+  return (
+    <div className="d-flex align-items-center justify-content-center justify-content-md-start flex-wrap gap-2 mb-2">
+      <span>Biometric PIN: {pinSet ? "Set" : "Not set"}</span>
+      {pinSet && (
+        <button type="button" className="btn btn-sm btn-outline-secondary" disabled={pending}
+          onClick={pin === null ? reveal : () => setPin(null)}>
+          {pin === null ? "Show PIN" : "Hide PIN"}
+        </button>
+      )}
+      {pin !== null && <span className="font-monospace">{pin}</span>}
+      {error && <span role="alert" className="text-danger">{error}</span>}
+    </div>
+  );
 };
 
 const Profile = () => {
@@ -375,6 +421,9 @@ const Profile = () => {
                     </span>
                   </div>
 
+                  {typeof user.device_pin_set === "boolean" && (
+                    <BiometricPin key={user.id} employeeId={user.id} pinSet={user.device_pin_set} />
+                  )}
                   <div className="user-meta d-flex justify-content-center justify-content-md-start flex-wrap gap-2 gap-md-3">
                     <span className="meta-pill">
                       <i className="fas fa-briefcase text-primary me-2"></i>

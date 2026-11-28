@@ -69,7 +69,7 @@ test('directory profile viewers cannot read others private leave reasons', async
         }
         return { rows: [{ id: own ? 7 : 8, full_name: 'Target', nid_number: 'private-nid', nid_pic: 'private-scan', present_address: 'private-address' }] };
       } },
-      '../utilities/permissionRegistry': { resolvePermission: (_, permission) => permission === 'employees.view' || (permission === 'leave.manage' && manage) },
+      '../utilities/permissionRegistry': { isSuperAdmin: () => false, resolvePermission: (_, permission) => permission === 'employees.view' || (permission === 'leave.manage' && manage) },
       '../utilities/publicEmployeeId': { ensurePublicEmployeeIds: async () => {} },
     });
     const res = response(); await controller.getUserProfile({ user: { id: 7 }, params: { id: own ? '7' : '8' }, query: {} }, res);

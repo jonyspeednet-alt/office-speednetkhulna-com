@@ -85,6 +85,7 @@ router.patch('/:id/status', authMiddleware, requireAnyPermission(['users.manage'
 router.post('/:id/reset-password', authMiddleware, requirePermission('users.manage'), employeeController.resetEmployeePassword);
 
 router.get('/:id/history', authMiddleware, employeeController.getProfileHistory);
+router.get('/:id/biometric-pin/reveal', requireFreshAuth, authMiddleware, employeeController.revealBiometricPin);
 
 router.get('/:id', requireFreshAuth, authMiddleware, employeeController.getEmployeeById);
 router.put('/:id', authMiddleware, requireAnyPermission(['users.manage', 'users.edit.any', 'employees.create_edit']), handleEmployeeUpload, employeeController.updateEmployee);

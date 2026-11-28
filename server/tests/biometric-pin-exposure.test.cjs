@@ -7,7 +7,7 @@ const path = require('node:path');
 const load = (file, mocks) => {
   const module = { exports: {} };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), {
-    module, require: (name) => Object.hasOwn(mocks, name) ? mocks[name] : require(name),
+    module, Buffer, require: (name) => Object.hasOwn(mocks, name) ? mocks[name] : require(name),
     __dirname: path.dirname(path.join(__dirname, '..', file)), process: { env: {} },
     console: { error() {}, log() {}, warn() {} }, setInterval: () => ({ unref() {} }),
   });
@@ -116,17 +116,18 @@ test('employee list queries never select biometric_pin and never return it, even
 
 // ---- profile ----------------------------------------------------------------
 
-test('profile SQL does not project biometric PIN and response carries no PIN key for any viewer', async () => {
-  for (const [viewerId, manage] of [[7, false], [9, true], [9, false]]) {
+test('profile returns only a PIN status boolean for Super Admin', async () => {
+  for (const [viewerId, manage, superAdmin] of [[7, false, false], [9, true, false], [9, false, false], [9, true, true]]) {
     const queries = [];
     const controller = load('controllers/profileController.js', {
       '../utilities/db': { query: async (sql) => {
         queries.push(sql);
-        if (/FROM users WHERE id/.test(sql)) return { rows: [userRow({ id: 7 })] };
+        if (/FROM users WHERE id/.test(sql)) return { rows: [userRow({ id: 7, ...(superAdmin && { device_pin_set: true }) })] };
         return { rows: [] };
       } },
       '../utilities/permissionRegistry': {
         // directory viewers can see others' profiles (employees.view), but only managers are 'managers'
+        isSuperAdmin: () => superAdmin,
         resolvePermission: (_, permission) => (permission === 'users.manage' && manage) || permission === 'employees.view',
       },
       '../utilities/publicEmployeeId': { ensurePublicEmployeeIds: async () => {} },
@@ -136,7 +137,9 @@ test('profile SQL does not project biometric PIN and response carries no PIN key
     assert.equal(res.code, 200);
     assertNoSensitiveKeys(res.body.user, `profile (viewer ${viewerId}, manage=${manage})`);
     const userSql = queries.find((q) => /FROM users WHERE id/.test(q));
-    assert.equal(/biometric_pin/.test(userSql), false);
+    assert.equal(res.body.user.device_pin_set, superAdmin ? true : undefined);
+    assert.equal(/biometric_pin/.test(userSql), superAdmin);
+    if (superAdmin) assert.match(userSql, /IS NOT NULL AS device_pin_set/);
   }
 });
 
@@ -150,13 +153,15 @@ test('attendance daily-summary and raw-log SELECT lists do not project biometric
 
 // ---- guard against reintroducing sensitive fields --------------------------
 
-test('no server controller response path selects or assigns biometric_pin into outgoing payloads', () => {
+test('PIN references are confined to enrollment, privileged reveal, status and redaction', () => {
   // Allowed occurrences: internal device-sync matching, server-side enrollment
   // writes, the RBAC-safe PIN search filter, and the strip helper itself.
   const allowed = new Set([
     'controllers/biometricPushController.js',
     'controllers/employeeController.js',
     'controllers/attendanceController.js',
+    'controllers/profileController.js',
+    'utilities/auditLogger.js',
     'utilities/sensitiveUserFields.js',
     'utilities/biometricPinPolicy.js', // write-value policy only; builds no response
   ]);
@@ -173,6 +178,28 @@ test('no server controller response path selects or assigns biometric_pin into o
       assert.ok(allowed.has(rel), `${rel} references biometric_pin outside the allowed server-side paths`);
     }
   }
+});
+
+test('PIN reveal requires Super Admin and redacts the response from audit storage', async () => {
+  const registry = require('../utilities/permissionRegistry');
+  let reads = 0;
+  const controller = load('controllers/employeeController.js', {
+    ...employeeDeps(async () => { reads++; return { rows: [{ biometric_pin: PIN }] }; }),
+    '../utilities/permissionRegistry': registry,
+  });
+  for (const user of [{ role: 'Admin' }, { role_name: 'Super Admin', role_id: 8 }, { permissions: { 'users.manage': true } }]) {
+    const res = response();
+    await controller.revealBiometricPin({ user, params: { id: '7' } }, res);
+    assert.equal(res.code, 403);
+  }
+  assert.equal(reads, 0);
+  const res = response();
+  await controller.revealBiometricPin({ user: { role: 'Super Admin' }, params: { id: '7' } }, res);
+  assert.equal(res.code, 200);
+  assert.equal(res.headers['Cache-Control'], 'no-store');
+  assert.equal(res.body.biometric_pin, PIN);
+  const audit = load('utilities/auditLogger.js', { './db': {} });
+  assert.equal(audit.sanitizeValue(res.body).biometric_pin, '[REDACTED]');
 });
 
 // ---- ADMS debug logging -----------------------------------------------------
