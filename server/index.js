@@ -82,6 +82,15 @@ initAppErrorsTable();
 const supportTablesReady = initSupportTables();
 initOfficeNoticeSchema().catch((err) => console.error('[Notice] startup schema check failed:', err.message));
 
+// Authentication readiness: login/refresh/me are not served until users.public_id exists.
+const { createAuthSchemaGate, bootAuthSchema } = require('./utilities/authSchemaReadiness');
+const { ensurePublicEmployeeIds } = require('./utilities/publicEmployeeId');
+const authSchemaGate = createAuthSchemaGate();
+bootAuthSchema({ ensure: () => ensurePublicEmployeeIds(), gate: authSchemaGate }).then((result) => {
+  if (result.ready) console.log(`[DB] users.public_id ready (attempt ${result.attempts})`);
+  else console.error(`[DB] users.public_id migration failed after ${result.attempts} attempts; auth endpoints stay 503`);
+});
+
 // Auto-migration: add token_version column if missing (best-effort)
 (async () => {
   try {
@@ -174,6 +183,7 @@ if (String(PORT) === '5000' || String(PORT) === '5002') {
 applyMiddleware(app);
 
 // Mount all API routes
+app.use(['/api/auth', '/auth'], authSchemaGate.middleware);
 app.use('/api', apiRoutes);
 
 // Mount ZKTeco Biometric Terminal Push routes directly at root or under /iclock

@@ -20,17 +20,22 @@ const response = () => ({
 });
 
 test('public employee IDs get a UUID default, existing-row backfill, and unique index', async () => {
+  // Statement order on one dedicated client: advisory lock, the 5 idempotent
+  // statements, unlock. Real-database behaviour is covered by public-id-migration.test.cjs.
   const queries = [];
+  const client = { query: async (sql) => { queries.push(sql); return { rows: [] }; }, release() {} };
   const migration = load('utilities/publicEmployeeId.js', {
-    './db': { query: async (sql) => { queries.push(sql); return { rows: [] }; } },
+    './db': { connect: async () => client },
   });
   await Promise.all([migration.ensurePublicEmployeeIds(), migration.ensurePublicEmployeeIds()]);
-  assert.equal(queries.length, 5);
-  assert.match(queries[0], /ADD COLUMN IF NOT EXISTS public_id UUID/);
-  assert.match(queries[1], /SET DEFAULT gen_random_uuid\(\)/);
-  assert.match(queries[2], /WHERE public_id IS NULL/);
-  assert.match(queries[3], /SET NOT NULL/);
-  assert.match(queries[4], /CREATE UNIQUE INDEX IF NOT EXISTS idx_users_public_id/);
+  assert.equal(queries.length, 7, 'lock + 5 statements + unlock, once per process');
+  assert.match(queries[0], /pg_advisory_lock/);
+  assert.match(queries[1], /ADD COLUMN IF NOT EXISTS public_id UUID/);
+  assert.match(queries[2], /SET DEFAULT gen_random_uuid\(\)/);
+  assert.match(queries[3], /WHERE public_id IS NULL/);
+  assert.match(queries[4], /SET NOT NULL/);
+  assert.match(queries[5], /CREATE UNIQUE INDEX IF NOT EXISTS idx_users_public_id/);
+  assert.match(queries[6], /pg_advisory_unlock/);
 });
 
 test('public employee profile resolves a stable UUID, not a mutable employee ID', async () => {
