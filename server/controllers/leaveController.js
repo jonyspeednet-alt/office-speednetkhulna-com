@@ -357,6 +357,7 @@ const getLeaveRequests = async (req, res) => {
     const allRequests = result.rows;
 
     // 4. Grouping Logic
+    const actorId = Number(req.user.id);
     const groupedRequests = {};
 
     allRequests.forEach(req => {
@@ -370,7 +371,6 @@ const getLeaveRequests = async (req, res) => {
       }
 
       if (!groupedRequests[groupKey]) {
-        const actorId = Number(req.user.id);
         const isOwn = Number(req.user_id) === actorId;
         const isPrimary = Number(req.designated_primary_id) === actorId;
         const isFinal = Number(req.designated_final_id) === actorId;

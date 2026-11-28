@@ -4,7 +4,7 @@ const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
 const bcrypt = require('bcrypt');
-const { resolvePermission, isTruthyPermission, getEffectivePermissions } = require('../utilities/permissionRegistry');
+const { resolvePermission, isTruthyPermission, getEffectivePermissions, isSuperAdmin } = require('../utilities/permissionRegistry');
 const { resolveBiometricPinWrite } = require('../utilities/biometricPinPolicy');
 const { BRANCHES, normalizeOfficeName } = require('../constants/branches');
 const { ensurePublicEmployeeIds } = require('../utilities/publicEmployeeId');
@@ -818,4 +818,23 @@ const getProfileHistory = async (req, res) => {
   }
 };
 
-module.exports = { getEmployees, getDepartments, getNextEmployeeId, addEmployee, getEmployeeById, updateEmployee, toggleEmployeeStatus, resetEmployeePassword, getProfileHistory };
+const revealBiometricPin = async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!isSuperAdmin(req.user)) return res.status(403).json({ message: 'Super Admin access required' });
+  const id = Number(req.params.id);
+  if (!/^\d+$/.test(req.params.id) || !Number.isSafeInteger(id) || id < 1) {
+    return res.status(400).json({ message: 'Invalid employee ID' });
+  }
+  try {
+    const { rows } = await pool.query(
+      "SELECT NULLIF(BTRIM(biometric_pin), '') AS biometric_pin FROM users WHERE id = $1",
+      [id],
+    );
+    if (!rows.length) return res.status(404).json({ message: 'Employee not found' });
+    return res.json({ biometric_pin: rows[0].biometric_pin });
+  } catch {
+    return res.status(500).json({ message: 'Unable to retrieve biometric PIN' });
+  }
+};
+
+module.exports = { getEmployees, getDepartments, getNextEmployeeId, addEmployee, getEmployeeById, updateEmployee, toggleEmployeeStatus, resetEmployeePassword, getProfileHistory, revealBiometricPin };
