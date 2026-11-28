@@ -271,4 +271,20 @@ test('liveness handler returns 200 OK independently of DB or auth schema readine
   assert.equal(res.body.message, 'Server is running');
 });
 
+test('USER_PUBLIC_COLUMNS includes required non-sensitive fields and excludes secrets', () => {
+  const { USER_PUBLIC_COLUMNS, NEVER_RETURNED_USER_FIELDS } = require('../utilities/sensitiveUserFields');
+  for (const required of ['emergency_phone', 'must_change_password', 'can_take_action']) {
+    assert.ok(USER_PUBLIC_COLUMNS.includes(required), `missing required field: ${required}`);
+  }
+  for (const secret of NEVER_RETURNED_USER_FIELDS) {
+    assert.equal(USER_PUBLIC_COLUMNS.includes(secret), false, `secret must not be in allowlist: ${secret}`);
+  }
+});
+
+test('request logger middleware strips query strings on ADMS paths', () => {
+  const middlewareSrc = fs.readFileSync(path.join(__dirname, '..', 'middleware', 'index.js'), 'utf8');
+  assert.equal(middlewareSrc.includes('${req.url}'), false, 'raw req.url must not be logged');
+  assert.ok(middlewareSrc.includes("split('?')[0]"), 'request logger must strip query strings');
+});
+
 test.after(() => {});

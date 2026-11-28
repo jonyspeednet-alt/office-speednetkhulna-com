@@ -21,8 +21,8 @@ const stripSensitiveUserFields = (row) => {
 // Mirrors the column list already used by profileController. Internal-only
 // columns (password, token_version, biometric_pin) are deliberately absent.
 const USER_PUBLIC_COLUMNS = Object.freeze([
-  'id', 'public_id', 'employee_id', 'full_name', 'father_name', 'email', 'phone',
-  'designation', 'department', 'role', 'role_id',
+  'id', 'public_id', 'employee_id', 'full_name', 'father_name', 'email', 'phone', 'emergency_phone',
+  'designation', 'department', 'role', 'role_id', 'can_take_action', 'must_change_password',
   "(SELECT r.name FROM roles r WHERE r.id = users.role_id) AS role_name",
   'status', 'joining_date', 'weekly_off', 'blood_group', 'work_location', 'employment_type',
   'reporting_manager', 'leave_approver_id', 'final_leave_approver_id',

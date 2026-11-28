@@ -554,3 +554,22 @@ Only the local, throwaway PostgreSQL 16 on 127.0.0.1 was used, and it has been s
 ### 4. Final Merge Readiness Verdict
 
 - **Status**: **Ready to merge (Phase 1)** — all Phase 1 security fixes, PostgreSQL 16 tests (286 passed, 0 failed, 0 skipped), liveness/readiness gates, client/partner builds, and GitHub Actions checks (`Build & Validate` + `Scan tracked secrets`) are green. Phase 2 items remain out of scope for PR #64.
+
+
+---
+
+## Pre-Merge Remediation & Independent Verification
+
+### 1. Findings Reproduced & Fixed
+
+1. **Authentication response compatibility (`server/utilities/sensitiveUserFields.js`) — Confirmed & Fixed**:
+   - **Root cause**: `USER_PUBLIC_COLUMNS` omitted `emergency_phone`, `must_change_password`, and `can_take_action`, which are consumed by `EditEmployee.jsx`, `Employees.jsx`, `Profile.jsx`, `SupportVerification.jsx`, and `middleware/auth.js`.
+   - **Fix**: Added `emergency_phone`, `must_change_password`, and `can_take_action` to `USER_PUBLIC_COLUMNS`. `password`, `token_version`, and `biometric_pin` remain excluded and stripped by `stripSensitiveUserFields`.
+2. **ADMS request/query-string logging (`server/middleware/index.js:89`) — Confirmed & Fixed**:
+   - **Root cause**: When `requestLogEnabled` was true, `console.log(\`[\${new Date().toISOString()}] \${req.method} \${req.url}\`)` logged raw `req.url` including query strings.
+   - **Fix**: Replaced `req.url` with `req.path || String(req.url || '').split('?')[0]` so query parameters are never logged.
+
+### 2. Tests & Verification
+
+- Added regression tests in `server/tests/public-id-migration.test.cjs` for `USER_PUBLIC_COLUMNS` and query-string stripping in `server/middleware/index.js`.
+- Local `node --test server/tests/public-id-migration.test.cjs`: 5 passed, 0 failed, 10 skipped (no local `ATTENDANCE_TEST_DATABASE_URL`).
