@@ -198,12 +198,16 @@ test('publicEmployeeId does not eagerly load utilities/db when a pool is injecte
   assert.equal(require.cache[dbPath], undefined, 'utilities/db must not be loaded when pool is injected');
 });
 
-test('health readiness gate: 503 when auth schema is incomplete or failed, 200 when both DB and auth schema are ready', async () => {
+test('health readiness gate: covers all DB/auth/grace-period states without leaking errors or triggering migration', async () => {
   const gate = createAuthSchemaGate();
   let dbOk = false;
+  let lastSuccessAt = 0;
   const handler = createReadinessHandler({
     probeDatabaseReady: async () => ({ ok: dbOk }),
     authSchemaGate: gate,
+    readyGracePeriodMs: 30000,
+    getLastReadySuccessAt: () => lastSuccessAt,
+    setLastReadySuccessAt: (ts) => { lastSuccessAt = ts; },
   });
 
   // 1. DB unavailable + auth incomplete -> 503
@@ -220,13 +224,15 @@ test('health readiness gate: 503 when auth schema is incomplete or failed, 200 w
   assert.equal(r2.code, 503);
   assert.equal(r2.body.database, 'ready');
   assert.equal(r2.body.auth_schema, 'not_ready');
+  assert.equal(gate.status().attempts, 0, 'readiness check must never trigger migration');
 
-  // 3. DB available + migration failed -> 503
-  gate.markFailed(new Error('secret-db-error-string'));
+  // 3. DB available + migration failed -> 503 (no raw error leaked)
+  gate.markFailed(new Error('postgres://user:secret@host/db secret-db-error-string'));
   const r3 = response();
   await handler({}, r3);
   assert.equal(r3.code, 503);
   assert.equal(JSON.stringify(r3.body).includes('secret-db-error-string'), false);
+  assert.equal(JSON.stringify(r3.body).includes('postgres://'), false);
 
   // 4. DB available + migration complete -> 200
   gate.markReady();
@@ -236,6 +242,24 @@ test('health readiness gate: 503 when auth schema is incomplete or failed, 200 w
   assert.equal(r4.body.status, 'OK');
   assert.equal(r4.body.database, 'ready');
   assert.equal(r4.body.auth_schema, 'ready');
+
+  // 5. DB unavailable + auth ready + grace period active -> 200 DEGRADED
+  dbOk = false;
+  const r5 = response();
+  await handler({}, r5);
+  assert.equal(r5.code, 200);
+  assert.equal(r5.body.status, 'DEGRADED');
+  assert.equal(r5.body.database, 'degraded');
+  assert.equal(r5.body.auth_schema, 'ready');
+
+  // 6. DB unavailable + auth ready + grace period expired -> 503
+  lastSuccessAt = Date.now() - 60000;
+  const r6 = response();
+  await handler({}, r6);
+  assert.equal(r6.code, 503);
+  assert.equal(r6.body.status, 'Error');
+  assert.equal(r6.body.database, 'unavailable');
+  assert.equal(r6.body.auth_schema, 'ready');
 });
 
 test.after(() => {});
