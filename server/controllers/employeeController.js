@@ -169,6 +169,7 @@ const maskEmployeeRow = (user, currentUserId, viewerIsManager) => {
     userInfo.nid_number = null;
     userInfo.present_address = null;
     userInfo.permanent_address = null;
+    userInfo.biometric_pin = null;
   }
   return userInfo;
 };
