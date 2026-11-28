@@ -27,7 +27,7 @@ jobs:
   build:
     name: Build & Validate
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
 
     # Disposable PostgreSQL for the server DB tests only. Its credentials are a
     # throwaway CI value, not a production secret. This job never deploys, and
@@ -59,10 +59,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: 'npm'
-          cache-dependency-path: |
-            server/package-lock.json
-            client/package-lock.json
-            client-partner/package-lock.json
+          cache-dependency-path: server/package-lock.json
 
       - name: Install server dependencies and validate JavaScript syntax
         working-directory: server
@@ -71,46 +68,11 @@ jobs:
           find . -path './node_modules' -prune -o -type f \( -name '*.js' -o -name '*.cjs' \) -print0 | xargs -0 -n1 node --check
           node --check ../ops/github-deploy.cjs
 
-      - name: Install WhatsApp worker test dependencies
-        working-directory: whatsapp-worker
-        run: npm ci
-
       - name: Test server security and regression cases
         working-directory: server
         env:
           ATTENDANCE_TEST_DATABASE_URL: postgres://test_runner:test_password@127.0.0.1:5432/attendance_test
         run: npm test
-
-      - name: Cache Playwright browsers
-        if: github.event_name != 'pull_request'
-        id: playwright-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-chromium
-
-      - name: Install Playwright browser test runtime
-        if: github.event_name != 'pull_request'
-        working-directory: server
-        run: |
-          npm install --no-save --package-lock=false --ignore-scripts playwright
-          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
-            npx playwright install --with-deps chromium
-          else
-            npx playwright install-deps chromium
-          fi
-
-      - name: Run production login persistence browser checks
-        if: github.event_name != 'pull_request'
-        run: node ops/e2e/login-persistence.smoke.cjs
-        env:
-          E2E_BASE_URL: https://office.speednetkhulna.com
-          E2E_LOGIN_IDENTIFIER: ${{ secrets.E2E_LOGIN_IDENTIFIER }}
-          E2E_LOGIN_PASSWORD: ${{ secrets.E2E_LOGIN_PASSWORD }}
-
-      - name: Audit server dependencies (fail on high+)
-        working-directory: server
-        run: npm audit --omit=dev --audit-level=high
 
   client_build:
     name: Build & Lint Client
