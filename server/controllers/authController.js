@@ -2,6 +2,7 @@ const pool = require("../utilities/db");
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcrypt");
 const { getAuthSecret } = require("../utilities/authSecret");
+const { stripSensitiveUserFields } = require("../utilities/sensitiveUserFields");
 const {
   isMasterAdminUser,
   getEffectivePermissions,
@@ -182,9 +183,8 @@ const login = async (req, res) => {
       role_name: effectiveRole,
     });
 
-    const { password: _, ...userInfo } = user;
-    // Never expose session-security internals (token_version) to clients
-    delete userInfo.token_version;
+    // Never expose password hash, session-security internals or biometric PIN
+    const userInfo = stripSensitiveUserFields(user);
     const enrichedUser = {
       ...userInfo,
       ...permissions, // Merge flags to top-level for direct access
@@ -413,8 +413,7 @@ const getMe = async (req, res) => {
       ...userData,
       role_name: userData.role_name || userData.role || req.user.role,
     });
-    const { password: _, ...userInfo } = userData;
-    delete userInfo.token_version;
+    const userInfo = stripSensitiveUserFields(userData);
     const effectiveRole = isSuperAdmin ? "Super Admin" : userInfo.role_name || userInfo.role || req.user.role;
     const enrichedUser = {
       ...userInfo,

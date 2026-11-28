@@ -1,6 +1,7 @@
 const pool = require('../utilities/db');
 const { resolvePermission } = require('../utilities/permissionRegistry');
 const { ensurePublicEmployeeIds } = require('../utilities/publicEmployeeId');
+const { stripSensitiveUserFields } = require('../utilities/sensitiveUserFields');
 
 /**
  * Helper: Calculate actual leave days excluding the weekly off-day.
@@ -64,7 +65,7 @@ const getUserProfile = async (req, res) => {
       (SELECT la.full_name FROM users la WHERE la.id = users.leave_approver_id) AS leave_approver_name,
       (SELECT fla.full_name FROM users fla WHERE fla.id = users.final_leave_approver_id) AS final_leave_approver_name,
       nid_number, nid_pic, present_address, permanent_address,
-      profile_pic, biometric_pin, office_start_time, office_end_time, grace_period_minutes,
+      profile_pic, office_start_time, office_end_time, grace_period_minutes,
       is_night_shift,
       created_at FROM users WHERE id = $1`;
     const userResult = await pool.query(userQuery, [targetUserId]);
@@ -73,7 +74,7 @@ const getUserProfile = async (req, res) => {
       return res.status(404).json({ message: 'User not found' });
     }
 
-    const user = userResult.rows[0];
+    const user = stripSensitiveUserFields(userResult.rows[0]);
     if (user.role_id && user.role_name) user.role = user.role_name;
     // Never expose secrets/hashes/session state, even to managers.
     delete user.password; // Security: remove password hash
@@ -95,7 +96,6 @@ const getUserProfile = async (req, res) => {
       user.nid_pic = null;
       user.present_address = null;
       user.permanent_address = null;
-      user.biometric_pin = null;
     }
 
     // 2. Filter Parameters for Leaves (invalid month/year → 400, never a PG 500)
