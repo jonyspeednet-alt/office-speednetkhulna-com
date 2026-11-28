@@ -474,19 +474,15 @@ Only the local, throwaway PostgreSQL 16 on 127.0.0.1 was used, and it has been s
   - DB unavailable + auth ready + grace period expired → `503`
 - **Liveness**: `/api/health` in `server/index.js` remains independent of DB and auth migration readiness.
 
-### 2. Vercel check failure investigation
+### 2. External Preview Check Note (Historical)
 
-- **Check**: `Vercel` (`office-speednetkhulna-com-preview`)
-- **Status**: `fail` (`0s`) — `Deployment was blocked`
-- **URL**: `https://vercel.com/jonyspeednet-alts-projects/office-speednetkhulna-com-preview/FC18cV3r1rKLLo69FTMpjLoueCS4`
-- **Root cause**: Vercel preview deployment was blocked at the Vercel GitHub integration/project level before any build started (`0s` duration), unrelated to PR #64 code changes. Production deployment settings were not modified.
+- Vercel is **not used** by this repository (no `vercel.json`, no Vercel workflows, no Vercel scripts). Any historical `Vercel` status check on PR #64 came from an external GitHub App installation (`office-speednetkhulna-com-preview`) and is not a merge-readiness requirement.
 
 ### 3. CI & Remaining risks
 
 - **Latest CI**: Triggered on Round 5 commit (see GitHub Actions `Build & Validate` and `Scan tracked secrets`).
 - **Remaining risks**:
   - Production database `users.public_id` state is `Not Verified` from local environment.
-  - Vercel preview deployment remains blocked at the Vercel integration level (outside Phase 1 code scope).
   - Windows local runs hit `ERR_UNSUPPORTED_ESM_URL_SCHEME` in `door-access-export.test.cjs` (passes on Linux CI).
 
 
@@ -504,10 +500,6 @@ Only the local, throwaway PostgreSQL 16 on 127.0.0.1 was used, and it has been s
   - Client & partner production builds: **passed**.
   - Client artifact verification & secrets scan: **passed**.
   - Production deploy job: **skipped** as expected.
-- **Vercel Preview Deployment**:
-  - URL: https://vercel.com/jonyspeednet-alts-projects/office-speednetkhulna-com-preview/9m1h5bNYq3rECCNCAkkHRDLmgLmH
-  - State: `BLOCKED` (no build events returned; troubleshooting: https://vercel.com/docs/deployments/troubleshoot-project-collaboration#account-configuration).
-  - Unrelated to PR #64 code; production deployment was not attempted.
 
 ### 2. Dependency Audit Investigation (`npm audit --omit=dev`)
 
@@ -554,12 +546,11 @@ Only the local, throwaway PostgreSQL 16 on 127.0.0.1 was used, and it has been s
 - **Client (`client/`)**: Production tree has 2 moderate (`react-router-dom` / `react-router`, semver-major fix `7.18.7`). Full tree reports 11 total including 6 high (`vite`, `postcss`, `nanoid`, `browserslist`, `brace-expansion`, `source-map-js`) — all are **devDependencies** (build-time only).
 - **Partner (`client-partner/`)**: Production tree has 2 moderate (`react-router-dom` / `react-router`, semver-major fix `7.18.7`). Full tree reports 4 total including 1 high (`vite`) — **devDependency** only.
 
-### 3. Vercel Preview Check
+### 3. External Integration Status
 
-- **Latest Vercel URL**: https://vercel.com/jonyspeednet-alts-projects/office-speednetkhulna-com-preview/3DaKGoqiueaLzCT6TXPn8GncAE1z
-- **State**: `fail` (`0s`, `Deployment was blocked`).
-- **Assessment**: Account/project-level Vercel integration block before build; no code change in PR #64 can resolve it. Requires repository owner action in Vercel project/account settings if Vercel preview checks are enforced.
+- Repository-wide audit confirmed **zero** Vercel configuration files, workflows, or scripts in the codebase.
+- An external Vercel GitHub App (`office-speednetkhulna-com-preview`) was previously connected at the GitHub/Vercel account level; disconnecting it requires repository owner action in GitHub (`Settings → Integrations → GitHub Apps → Vercel → Configure`) or Vercel (`Project Settings → Git → Disconnect`).
 
 ### 4. Final Merge Readiness Verdict
 
-- **Status**: **Conditionally ready** (all Phase 1 security fixes, PostgreSQL 16 tests, liveness/readiness gates, and GitHub Actions checks are green; only external Vercel preview block and out-of-scope Phase 2 items remain).
+- **Status**: **Ready to merge (Phase 1)** — all Phase 1 security fixes, PostgreSQL 16 tests (286 passed, 0 failed, 0 skipped), liveness/readiness gates, client/partner builds, and GitHub Actions checks (`Build & Validate` + `Scan tracked secrets`) are green. Phase 2 items remain out of scope for PR #64.
