@@ -82,12 +82,14 @@ jobs:
         run: npm test
 
       - name: Install Playwright browser test runtime
+        if: github.event_name != 'pull_request'
         working-directory: server
         run: |
           npm install --no-save --package-lock=false --ignore-scripts playwright
           npx playwright install --with-deps chromium
 
       - name: Run production login persistence browser checks
+        if: github.event_name != 'pull_request'
         run: node ops/e2e/login-persistence.smoke.cjs
         env:
           E2E_BASE_URL: https://office.speednetkhulna.com
