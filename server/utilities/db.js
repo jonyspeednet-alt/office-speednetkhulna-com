@@ -123,7 +123,10 @@ async function verifyTargetDatabase() {
   }
 }
 
-verifyTargetDatabase();
+// Skip DB connectivity check in test environments — tests mock or supply their own pool.
+if (process.env.NODE_ENV !== 'test') {
+  verifyTargetDatabase();
+}
 
 if (keepAlivePingIntervalMs > 0) {
   const timer = setInterval(async () => {
