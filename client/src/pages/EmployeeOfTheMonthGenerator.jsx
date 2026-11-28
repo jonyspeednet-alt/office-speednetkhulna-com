@@ -47,6 +47,7 @@ const EmployeeOfTheMonthGenerator = () => {
   const [publishAt, setPublishAt] = useState('');
   const [editingAwardMonth, setEditingAwardMonth] = useState('');
   const [awardMessage, setAwardMessage] = useState('');
+  const [showDetails, setShowDetails] = useState(false);
 
   // State for Landscape Certificate
   const [certData, setCertData] = useState({
@@ -1119,10 +1120,19 @@ const EmployeeOfTheMonthGenerator = () => {
 
       {/* Form Sidebar */}
       <div className="admin-sidebar-form no-print">
-        <div className="text-center mb-3 py-2" style={{ background: 'linear-gradient(135deg, #047857 0%, #064e3b 100%)', borderRadius: '8px', border: '1px solid #10b981' }}>
-          <h5 className="text-white fw-bold m-0" style={{ fontSize: '13px', letterSpacing: '0.5px' }}>
-            <i className="fas fa-award text-warning me-2"></i>Employee Of The Month Hub
+        <div className="d-flex align-items-center justify-content-between mb-3 px-2 py-2" style={{ background: 'linear-gradient(135deg, #047857 0%, #064e3b 100%)', borderRadius: '8px', border: '1px solid #10b981' }}>
+          <h5 className="text-white fw-bold m-0" style={{ fontSize: '13px', letterSpacing: '0.4px' }}>
+            <i className="fas fa-award text-warning me-2"></i>Employee Of The Month
           </h5>
+          <button
+            type="button"
+            className="btn btn-sm btn-outline-light py-0 px-2"
+            onClick={handleReset}
+            title="Reset to Default"
+            style={{ fontSize: '11px', borderColor: 'rgba(255,255,255,0.28)' }}
+          >
+            <i className="fas fa-undo"></i>
+          </button>
         </div>
 
         {/* Template Selector Tabs */}
@@ -1132,26 +1142,16 @@ const EmployeeOfTheMonthGenerator = () => {
             className={`btn btn-sm ${templateMode === 'photo_frame' ? 'btn-success fw-bold' : 'btn-outline-secondary text-light'}`}
             onClick={() => setTemplateMode('photo_frame')}
           >
-            <i className="fas fa-image me-1"></i>Photo Frame Poster
+            <i className="fas fa-image me-1"></i>Photo Frame
           </button>
           <button
             type="button"
             className={`btn btn-sm ${templateMode === 'certificate' ? 'btn-info fw-bold text-dark' : 'btn-outline-secondary text-light'}`}
             onClick={() => setTemplateMode('certificate')}
           >
-            <i className="fas fa-certificate me-1"></i>Certificate (Landscape)
+            <i className="fas fa-certificate me-1"></i>Certificate
           </button>
         </div>
-
-        <button className="btn btn-warning w-100 fw-bold mb-2 text-dark shadow-sm" onClick={() => window.print()}>
-          <i className="fas fa-print me-2"></i>Print / Save as PDF
-        </button>
-        <button className="btn btn-info w-100 fw-bold mb-2 text-dark shadow-sm" onClick={downloadCertificatePng}>
-          <i className="fas fa-image me-2"></i>Download PNG
-        </button>
-        <button className="btn btn-outline-secondary w-100 fw-bold mb-3 shadow-sm text-light" onClick={handleReset} style={{ fontSize: '12px' }}>
-          <i className="fas fa-undo me-2"></i>Reset to Default
-        </button>
 
         {/* DB Employee Selector — available for both templates */}
         <div className="sec sec-db">
@@ -1228,6 +1228,19 @@ const EmployeeOfTheMonthGenerator = () => {
           </div>
         </div>
 
+        {/* COLLAPSIBLE CUSTOMIZE DETAILS */}
+        <button
+          type="button"
+          className="btn btn-sm btn-outline-secondary w-100 d-flex align-items-center justify-content-between mb-3 text-light"
+          onClick={() => setShowDetails((prev) => !prev)}
+          style={{ borderColor: '#233e63', background: '#0b1523', fontSize: '12px', padding: '8px 12px' }}
+        >
+          <span><i className="fas fa-sliders-h me-2 text-info"></i>Customize Details</span>
+          <i className={`fas fa-chevron-${showDetails ? 'up' : 'down'}`} style={{ fontSize: '11px' }}></i>
+        </button>
+
+        {showDetails && (
+          <>
         {/* CONTROLS FOR PHOTO FRAME TEMPLATE */}
         {templateMode === 'photo_frame' && (
           <>
@@ -1354,9 +1367,11 @@ const EmployeeOfTheMonthGenerator = () => {
             </div>
           </>
         )}
+          </>
+        )}
 
         <div className="sec">
-          <div className="sec-title"><i className="fas fa-calendar-check me-1"></i>Monthly Winner Records</div>
+          <div className="sec-title"><i className="fas fa-calendar-check me-1"></i>Save &amp; Publish Winner</div>
           <div className="sec-body">
             {templateMode === 'certificate' ? (
               <>
@@ -1448,6 +1463,30 @@ const EmployeeOfTheMonthGenerator = () => {
               <div style={{ color: '#94a3b8', fontSize: 11 }}>No monthly winners saved yet.</div>
             )}
           </div>
+        </div>
+
+        {/* Sticky Export Bar */}
+        <div
+          style={{
+            position: 'sticky',
+            bottom: 0,
+            background: 'rgba(11, 21, 35, 0.96)',
+            backdropFilter: 'blur(8px)',
+            borderTop: '1px solid #1e3a5f',
+            padding: '10px 0 4px',
+            marginTop: '12px',
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '8px',
+            zIndex: 5,
+          }}
+        >
+          <button type="button" className="btn btn-warning btn-sm fw-bold text-dark shadow-sm" onClick={() => window.print()}>
+            <i className="fas fa-print me-1"></i>Print / PDF
+          </button>
+          <button type="button" className="btn btn-info btn-sm fw-bold text-dark shadow-sm" onClick={downloadCertificatePng}>
+            <i className="fas fa-image me-1"></i>Download PNG
+          </button>
         </div>
       </div>
 
@@ -1852,6 +1891,20 @@ const EmployeeOfTheMonthGenerator = () => {
                     </div>
 
                     <div className="footer-col-right">
+                      <img
+                        src="/director-signature.jpg"
+                        alt="Director Signature"
+                        style={{
+                          height: '58px',
+                          width: 'auto',
+                          maxWidth: '170px',
+                          objectFit: 'contain',
+                          display: 'block',
+                          margin: '0 auto -6px',
+                          mixBlendMode: 'multiply',
+                          pointerEvents: 'none',
+                        }}
+                      />
                       <div className="signature-line-bar"></div>
                       <div className="sig-label-top">{certData.signerTitle}</div>
                       <div className="sig-label-role">{certData.signerDesignation}</div>
