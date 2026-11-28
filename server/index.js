@@ -83,7 +83,7 @@ const supportTablesReady = initSupportTables();
 initOfficeNoticeSchema().catch((err) => console.error('[Notice] startup schema check failed:', err.message));
 
 // Authentication readiness: login/refresh/me are not served until users.public_id exists.
-const { createAuthSchemaGate, bootAuthSchema, createReadinessHandler } = require('./utilities/authSchemaReadiness');
+const { createAuthSchemaGate, bootAuthSchema, createReadinessHandler, createLivenessHandler } = require('./utilities/authSchemaReadiness');
 const { ensurePublicEmployeeIds } = require('./utilities/publicEmployeeId');
 const authSchemaGate = createAuthSchemaGate();
 bootAuthSchema({ ensure: () => ensurePublicEmployeeIds(), gate: authSchemaGate }).then((result) => {
@@ -218,14 +218,8 @@ app.get('/api/health/ready', readyProbeLimiter, createReadinessHandler({
     setLastReadySuccessAt: (ts) => { lastReadySuccessAt = ts; },
 }));
 
-app.get('/api/health', async (req, res) => {
-    // Public liveness only — no DB/pool/env detail (see /api/health/ready for internals)
-    res.json({
-        status: 'OK',
-        message: 'Server is running',
-        timestamp: new Date().toISOString()
-    });
-});
+// Public liveness only — no DB/pool/env detail (see /api/health/ready for internals)
+app.get('/api/health', createLivenessHandler());
 
 // ── Uploaded Files ─────────────────────────────────────────
 // NOTE: /uploads static serving lives in middleware/index.js (hardened:
