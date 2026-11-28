@@ -366,7 +366,7 @@ Files: `tests/public-id-migration.test.cjs` (10 tests), `tests/employee-privacy-
   1. `ATTENDANCE_TEST_DATABASE_URL` is set, or the suite skips with a reason.
   2. Host is loopback (`127.0.0.1`, `::1`, `localhost`). Anything else is refused.
   3. Database name matches `^attendance_test(_[a-z0-9]+)?$`. Names containing `prod`, `production`, `live`, `speednet` or `office_db` are refused, and `test` alone does not pass.
-  4. The server confirms `current_database()` matches and `host(inet_server_addr())` is loopback.
+  4. The server confirms `current_database()` matches. The server-side peer address is not checked: in GitHub Actions the service is reached through Docker port mapping, so the server sees a bridge-network address. The first CI run (`3972ff7`) failed for this reason (23 DB tests); the check was removed and the URL/name guard kept.
 - Error messages never include the URL, user or password (checked by a test that puts a secret in the URL).
 - The DB test files never load `utilities/db`, which can switch to main-DB credentials in production.
 
