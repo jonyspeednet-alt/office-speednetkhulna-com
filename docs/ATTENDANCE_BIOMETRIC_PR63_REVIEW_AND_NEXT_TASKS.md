@@ -296,3 +296,25 @@ Status labels: Completed / Partially Completed / Blocked / Not Started.
 **Test run (server, `node --test tests/*.test.cjs`):** 244 total, 242 pass, 2 fail, 0 skipped. The 2 failures are the pre-existing environment failures (`real spreadsheet worker…`, `dependency-compatibility`) caused by the blocked `xlsx` tarball (`cdn.sheetjs.com` 403). They also fail on `main`.
 
 **Safety:** No production device, database, attendance, credential, PIN or config was touched. No commands were sent to any device. No merge or deploy was done.
+
+## Round 2 — PR #64 follow-up (review findings)
+
+Status labels: Completed / Partially Completed / Blocked / Not Started.
+
+| Task | Status | Evidence |
+|---|---|---|
+| P0 Login request logging | Completed | `authController.login` no longer logs the request body, raw identifier, bcrypt result or DB error text. Bcrypt and server-error logs keep only `err.code`/`name`. Audit fields (`auditAction`, `auditError`) unchanged. `tests/auth-login-logging.test.cjs` (8 tests, real bcrypt + JWT, mocked DB). Markers `MARKPIN-TEST-101`, `MARKCARD-TEST-202`, `MARKNAME-TEST-303` and the password never appear in any logger call. On the previous controller 5 of 8 fail; success/failure behaviour tests pass on both. Residual: other controllers' error logs were not audited in this round. |
+| P0 PIN concurrency | Partially Completed | `employeeController.updateEmployee`: a blank/omitted PIN writes `biometric_pin=COALESCE($26::text, biometric_pin)`, so the stored value is kept. A replacement adds `AND biometric_pin IS NOT DISTINCT FROM <PIN read at start>`; `rowCount 0` returns 409. Verified against a real PostgreSQL 16 database (`tests/employee-pin-concurrency.test.cjs`, 9 tests). On the previous controller, cases 8 and 9 (stale overwrite) fail; the fixed code passes all 9. Gap: CI does not set `ATTENDANCE_TEST_DATABASE_URL`, so these 9 tests skip there. |
+| PIN controller tests (cases 1–9) | Partially Completed | All nine cases execute the real controller. Same CI gap as above. Case 6 (unauthorised) checks 403 and an unchanged PIN. |
+| Login execution tests | Completed | Same file as the logging test. Covers explicit SQL allowlist (no `SELECT *`, no `biometric_pin`), password and `token_version` selected server-side only, and the response has no password, `token_version` or PIN, while profile and permission fields are present. Real DB not used, as the task required. |
+| Excel export tests | Partially Completed | `client/src/utils/doorAccessExport.js` (pure helper) used by `DoorAccessLogs.jsx`. `tests/door-access-export.test.cjs` (4 tests) covers registered, unmatched and missing-field cases, and PIN absence. The `XLSX.writeFile` call itself is not tested. |
+| UI PIN audit | Completed | Remaining `biometric_pin` references in `client/src`: `EditEmployee.jsx` (input, blank = keep, value comes from form state, which is never populated from the API), `Employees.jsx` (input and initial `''`, same pattern), `utils/employeeForm.js` (field list). No display of a stored PIN remains. Unmatched punches show `Unknown / Unmatched punch`. |
+| PR #63 / #64 overlap | Completed | `main` = `9b44c54`. PR #63 head `94e89f3` = main + `2a16fc2`, `34aa16c`, `94e89f3`. PR #64 head = those commits + `220fb61` + the round-2 commit. PR #63 is therefore a strict subset of PR #64. Both target `main`. Recommendation: treat PR #64 as the canonical successor and close PR #63 only after a human decision. Nothing was closed or merged. |
+| Client lint / build | Blocked | `npm install` returns 403 from the sandbox npm registry, and ESLint 9 finds no flat config. Only an esbuild syntax check of the edited JSX passed. |
+| Phase 2 — RBAC split | Not Started | |
+| Phase 3 — ADMS authentication | Not Started | |
+| OPERLOG/USER integration test | Not Started | |
+
+**Test run (server, `node --test tests/*.test.cjs`, with `ATTENDANCE_TEST_DATABASE_URL` set to a disposable PostgreSQL 16 database):** 261 total, 259 pass, 2 fail, 0 skipped. The 2 failures are the pre-existing environment failures (`real spreadsheet worker…`, `dependency-compatibility`) caused by the blocked `xlsx` download. Without the database URL: 261 total, 250 pass, 2 fail, 9 skipped, all skips are the real-DB tests.
+
+**Safety:** only local, throwaway PostgreSQL on 127.0.0.1 was used. No production database, device, PIN, credential or config was touched. No device command was sent. No merge, close or force-push was done.
