@@ -5,7 +5,7 @@ const fsp = fs.promises;
 const path = require('path');
 const bcrypt = require('bcrypt');
 const { resolvePermission, isTruthyPermission, getEffectivePermissions } = require('../utilities/permissionRegistry');
-const { resolveBiometricPinForUpdate } = require('../utilities/biometricPinPolicy');
+const { resolveBiometricPinWrite } = require('../utilities/biometricPinPolicy');
 const { BRANCHES, normalizeOfficeName } = require('../constants/branches');
 const { ensurePublicEmployeeIds } = require('../utilities/publicEmployeeId');
 const { stripSensitiveUserFields } = require('../utilities/sensitiveUserFields');
@@ -554,6 +554,7 @@ const updateEmployee = async (req, res) => {
     }
     let query, values;
     let tokenVersionInc = '';
+    let pinWriteIsReplacement = false;
     let adminResetOther = false;
     if (isManager) {
       const roleText = roleChanged ? String(role || '').trim() : String(currentRoleName || '').trim();
@@ -587,11 +588,12 @@ const updateEmployee = async (req, res) => {
       // Admin-chosen passwords are known to the admin: force rotation + audit.
       adminResetOther = isManager && !isSelf && passwordChanged;
       const forceChangeSql = adminResetOther ? ', must_change_password = TRUE' : '';
-      query = `UPDATE users SET employee_id=$1, full_name=$2, father_name=$3, designation=$4, email=$5, phone=$6, joining_date=$7::date, password=$8, role=$9, role_id=$10, department=$11, can_take_action=$12, profile_pic=$13, emergency_phone=$14, nid_number=$15, nid_pic=$16, blood_group=$17, present_address=$18, permanent_address=$19, status=$20, reporting_manager=$21, leave_approver_id=$22, final_leave_approver_id=$23, work_location=$24, employment_type=$25, biometric_pin=$26, office_start_time=$27, office_end_time=$28, grace_period_minutes=$29, is_night_shift=$30${tokenVersionInc}${forceChangeSql} WHERE id=$31`;
-      // PIN is write-only from the UI: an empty or omitted value keeps the
-      // stored PIN, so editing an employee never silently clears enrollment.
-      const pinToStore = resolveBiometricPinForUpdate(biometric_pin, currentUserData.biometric_pin);
-      values = [employee_id, full_name, father_name, designation, email, phone, joining_date, newPassword, role, role_id, department, can_take_action, profile_pic, emergency_phone, nid_number, nid_pic, blood_group, present_address, permanent_address, updatedStatus, reporting_manager || null, leave_approver_id, final_leave_approver_id, work_location || null, employment_type || null, pinToStore, updatedOfficeStart, updatedOfficeEnd, updatedGraceMinutes, updatedNightShift, id];
+      query = `UPDATE users SET employee_id=$1, full_name=$2, father_name=$3, designation=$4, email=$5, phone=$6, joining_date=$7::date, password=$8, role=$9, role_id=$10, department=$11, can_take_action=$12, profile_pic=$13, emergency_phone=$14, nid_number=$15, nid_pic=$16, blood_group=$17, present_address=$18, permanent_address=$19, status=$20, reporting_manager=$21, leave_approver_id=$22, final_leave_approver_id=$23, work_location=$24, employment_type=$25, biometric_pin=COALESCE($26::text, biometric_pin), office_start_time=$27, office_end_time=$28, grace_period_minutes=$29, is_night_shift=$30${tokenVersionInc}${forceChangeSql} WHERE id=$31`;
+      // PIN is write-only from the UI. null = leave the column untouched (COALESCE).
+      // A replacement is compare-and-set against the PIN read at the start, below.
+      const pinWrite = resolveBiometricPinWrite(biometric_pin);
+      pinWriteIsReplacement = pinWrite !== null;
+      values = [employee_id, full_name, father_name, designation, email, phone, joining_date, newPassword, role, role_id, department, can_take_action, profile_pic, emergency_phone, nid_number, nid_pic, blood_group, present_address, permanent_address, updatedStatus, reporting_manager || null, leave_approver_id, final_leave_approver_id, work_location || null, employment_type || null, pinWrite, updatedOfficeStart, updatedOfficeEnd, updatedGraceMinutes, updatedNightShift, id];
     } else if (!isSelf && hasOverrideEdit) {
       // HR-style edit: profile fields only — no password/role/status/employee_id.
       // Non-managers cannot read NID/addresses (masked nulls in the form), so
@@ -611,6 +613,11 @@ const updateEmployee = async (req, res) => {
     // or promotion, nor apply a checked mutation to a newly privileged target.
     values.push(currentUserData.token_version || 0);
     query += ` AND COALESCE(token_version, 0) = $${values.length}`;
+    // PIN replacement is compare-and-set: a concurrent PIN change makes this update match 0 rows.
+    if (pinWriteIsReplacement) {
+      values.push(currentUserData.biometric_pin ?? null);
+      query += ` AND biometric_pin IS NOT DISTINCT FROM $${values.length}`;
+    }
     const updated = await pool.query(query, values);
     if (updated.rowCount === 0) {
       return res.status(409).json({ message: 'Employee security settings changed. Please reload and retry.' });

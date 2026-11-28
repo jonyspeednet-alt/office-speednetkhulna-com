@@ -158,6 +158,7 @@ test('no server controller response path selects or assigns biometric_pin into o
     'controllers/employeeController.js',
     'controllers/attendanceController.js',
     'utilities/sensitiveUserFields.js',
+    'utilities/biometricPinPolicy.js', // write-value policy only; builds no response
   ]);
   const root = path.join(__dirname, '..');
   const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
