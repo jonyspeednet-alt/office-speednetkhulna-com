@@ -5,7 +5,7 @@
 //  2. Host must be loopback (127.0.0.1, ::1, localhost). Remote hosts are refused.
 //  3. Database name must match ^attendance_test(_[a-z0-9]+)?$ and must not contain
 //     production-like words. A "test" substring alone is not enough.
-//  4. The server must confirm the same database name and a loopback peer address.
+//  4. The server must confirm the same database name (peer address is not checked; see below).
 //  5. Each test works in its own schema (attn_test_<random>). Nothing is created in
 //     or dropped from public or any other schema. Cleanup drops only that schema.
 // Errors never include the URL, user or password.
@@ -27,14 +27,12 @@ const parseTestUrl = (raw) => {
   return { url, dbName };
 };
 
+// The server-side peer address is NOT checked: in CI the service container is
+// reached through Docker port mapping, so the server sees a bridge-network address.
+// The loopback URL check above plus this database-name confirmation are the guard.
 const ensureSafeDatabase = async (adminPool, dbName) => {
-  const { rows } = await adminPool.query(
-    'SELECT current_database() AS db, host(inet_server_addr()) AS addr',
-  );
-  const row = rows[0];
-  if (row.db !== dbName) throw new Error('connected database does not match the guarded name');
-  const peer = row.addr || '';
-  if (peer && !LOOPBACK_HOSTS.has(peer)) throw new Error('server peer address is not loopback');
+  const { rows } = await adminPool.query('SELECT current_database() AS db');
+  if (rows[0].db !== dbName) throw new Error('connected database does not match the guarded name');
 };
 
 const skipReason = () => (process.env.ATTENDANCE_TEST_DATABASE_URL
