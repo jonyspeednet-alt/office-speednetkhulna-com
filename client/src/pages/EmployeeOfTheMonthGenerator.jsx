@@ -3,7 +3,7 @@ import moment from 'moment';
 import html2canvas from 'html2canvas';
 import BrandLogo from '../components/BrandLogo';
 import { getEmployees } from '../services/employeeService';
-import { deleteMonthlyAward, getMonthlyAwards, saveMonthlyAward } from '../services/employeeOfTheMonthService';
+import { deleteMonthlyAward, getMonthlyAwards, publishMonthlyAward, saveMonthlyAward } from '../services/employeeOfTheMonthService';
 
 const formatAwardMonth = (value) => {
   const parsed = moment(value, 'YYYY-MM', true);
@@ -43,6 +43,8 @@ const EmployeeOfTheMonthGenerator = () => {
   const [awardsLoading, setAwardsLoading] = useState(false);
   const [savingAward, setSavingAward] = useState(false);
   const [deletingAwardMonth, setDeletingAwardMonth] = useState('');
+  const [publishingMonth, setPublishingMonth] = useState('');
+  const [publishAt, setPublishAt] = useState('');
   const [editingAwardMonth, setEditingAwardMonth] = useState('');
   const [awardMessage, setAwardMessage] = useState('');
 
@@ -244,6 +246,10 @@ const EmployeeOfTheMonthGenerator = () => {
       setAwardMessage('Select the employee from the DB list so employee_id is saved.');
       return;
     }
+    if (!publishAt) {
+      setAwardMessage('Select a Publish Date first.');
+      return;
+    }
     const existing = monthlyAwards.find((record) => record.award_month === awardMonth);
     if (existing && editingAwardMonth !== awardMonth && !window.confirm(`${monthLabel} already has a saved winner (${existing.employee_name}). Replace that record with ${employeeName}?`)) {
       return;
@@ -256,15 +262,33 @@ const EmployeeOfTheMonthGenerator = () => {
         employee_id: selectedEmpId,
         employee_name: employeeName,
         certificate_data: { ...certData, employeeName, monthYear: monthLabel },
+        is_published: Boolean(publishAt),
+        publish_at: publishAt || null,
       });
       setMonthlyAwards((current) => [saved, ...current.filter((record) => record.award_month !== saved.award_month)]
         .sort((a, b) => b.award_month.localeCompare(a.award_month)));
       setEditingAwardMonth('');
-      setAwardMessage(`${editingAwardMonth ? 'Updated' : 'Saved'} ${monthLabel} — ${employeeName}.`);
+      setAwardMessage(`${editingAwardMonth ? 'Updated' : 'Saved'} ${monthLabel} — ${employeeName} (${saved.is_published ? (saved.publish_at ? `Scheduled ${saved.publish_at}` : 'Published') : 'Draft - Hidden'}).`);
     } catch (error) {
       setAwardMessage(error.response?.data?.message || 'Could not save the monthly winner.');
     } finally {
       setSavingAward(false);
+    }
+  };
+
+  const handleTogglePublish = async (record) => {
+    const month = String(record.award_month || '').slice(0, 7);
+    const nextPublished = !record.is_published;
+    setPublishingMonth(month);
+    setAwardMessage('');
+    try {
+      const updated = await publishMonthlyAward(month, { is_published: nextPublished, publish_at: null });
+      setMonthlyAwards((current) => current.map((r) => (r.award_month === updated.award_month ? updated : r)));
+      setAwardMessage(`${nextPublished ? 'Published' : 'Unpublished'} ${formatAwardMonth(month)} — ${updated.employee_name}.`);
+    } catch (error) {
+      setAwardMessage(error.response?.data?.message || 'Could not update publish status.');
+    } finally {
+      setPublishingMonth('');
     }
   };
 
@@ -1337,13 +1361,25 @@ const EmployeeOfTheMonthGenerator = () => {
             {templateMode === 'certificate' ? (
               <>
                 <p style={{ color: '#cbd5e1', fontSize: '11px', lineHeight: 1.45, margin: '0 0 9px' }}>
-                  Save the selected month, winner, and certificate details. Existing months require confirmation before replacement.
+                  Set the Publish Date (required). Staff will only see the winner on or after the selected date.
                 </p>
+                <div className="mb-2">
+                  <label style={{ display: 'block', color: '#94a3b8', fontSize: '10px', marginBottom: 3 }}>
+                    Publish Date <span style={{ color: '#f87171' }}>*</span>
+                  </label>
+                  <input
+                    type="date"
+                    className="form-control form-control-sm"
+                    value={publishAt}
+                    onChange={(e) => setPublishAt(e.target.value)}
+                    required
+                  />
+                </div>
                 <button
                   type="button"
                   className="btn btn-success w-100 fw-bold mb-2"
                   onClick={handleSaveAward}
-                  disabled={savingAward || awardsLoading || !certData.employeeName.trim()}
+                  disabled={savingAward || awardsLoading || !certData.employeeName.trim() || !publishAt}
                 >
                   <i className={`fas ${savingAward ? 'fa-spinner fa-spin' : 'fa-floppy-disk'} me-2`}></i>
                   {savingAward ? 'Saving...' : `${editingAwardMonth ? 'Update' : 'Save'} ${formatAwardMonth(awardMonth) || 'Monthly'} Winner`}
@@ -1362,7 +1398,7 @@ const EmployeeOfTheMonthGenerator = () => {
                 Choose Certificate (Landscape) to save a winner. You can load previous months from this list in either view.
               </p>
             )}
-            {awardMessage && <div role="status" style={{ color: ['Saved', 'Updated', 'Deleted', 'Loaded', 'Editing', 'Edit cancelled'].some((prefix) => awardMessage.startsWith(prefix)) ? '#86efac' : '#fca5a5', fontSize: '11px', marginBottom: 8 }}>{awardMessage}</div>}
+            {awardMessage && <div role="status" style={{ color: ['Saved', 'Updated', 'Published', 'Unpublished', 'Deleted', 'Loaded', 'Editing', 'Edit cancelled'].some((prefix) => awardMessage.startsWith(prefix)) ? '#86efac' : '#fca5a5', fontSize: '11px', marginBottom: 8 }}>{awardMessage}</div>}
             {awardsLoading ? (
               <div style={{ color: '#94a3b8', fontSize: '11px' }}><i className="fas fa-spinner fa-spin me-1"></i>Loading records...</div>
             ) : monthlyAwards.length ? (
@@ -1370,10 +1406,31 @@ const EmployeeOfTheMonthGenerator = () => {
                 {monthlyAwards.map((record) => (
                   <div key={record.award_month} style={{ padding: 8, border: '1px solid #2a4a7a', borderRadius: 5, background: '#0b1523', color: '#e2e8f0' }}>
                     <div style={{ minWidth: 0, marginBottom: 7 }}>
-                      <strong style={{ display: 'block', fontSize: 11 }}>{formatAwardMonth(record.award_month)}</strong>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                        <strong style={{ fontSize: 11 }}>{formatAwardMonth(record.award_month)}</strong>
+                        {record.is_published ? (
+                          record.publish_at && record.publish_at > new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' }) ? (
+                            <span className="badge bg-info text-dark" style={{ fontSize: 9 }}>Scheduled: {record.publish_at}</span>
+                          ) : (
+                            <span className="badge bg-success" style={{ fontSize: 9 }}>Published</span>
+                          )
+                        ) : (
+                          <span className="badge bg-secondary" style={{ fontSize: 9 }}>Draft (Hidden)</span>
+                        )}
+                      </div>
                       <span style={{ display: 'block', color: '#94a3b8', fontSize: 10, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{record.employee_name}</span>
                     </div>
-                    <div style={{ display: 'flex', gap: 5 }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${record.is_published ? 'btn-outline-secondary' : 'btn-success'}`}
+                        onClick={() => handleTogglePublish(record)}
+                        disabled={publishingMonth === String(record.award_month).slice(0, 7)}
+                        title={record.is_published ? 'Hide from staff profiles' : 'Announce on all staff profiles'}
+                      >
+                        <i className={`fas ${record.is_published ? 'fa-eye-slash' : 'fa-bullhorn'} me-1`}></i>
+                        {record.is_published ? 'Hide' : 'Publish'}
+                      </button>
                       <button type="button" className="btn btn-sm btn-outline-info" onClick={() => handleLoadAward(record)} title="View certificate">
                         <i className="fas fa-eye me-1"></i>View
                       </button>

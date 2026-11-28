@@ -1,10 +1,10 @@
 const pool = require('../utilities/db'); // Your PostgreSQL connection pool
 const { getCleanDays, ensureTwoTierLeaveColumns } = require('../utilities/leaveUtils');
 const { sendLeaveApprovalNotification } = require('../services/whatsappNotificationService');
-const { 
-  syncApprovedLeaveToAttendance, 
-  revertLeaveFromAttendance, 
-  cleanShortenedLeaveFromAttendance 
+const {
+  syncApprovedLeaveToAttendance,
+  revertLeaveFromAttendance,
+  cleanShortenedLeaveFromAttendance
 } = require('../utilities/attendanceCalculator');
 
 // Escape LIKE wildcards so search input can't inject %/_ patterns
@@ -231,12 +231,12 @@ const updateLeaveStatus = async (req, res) => {
 
       const statusMsg = effectiveStatus === 'Approved' ? 'Approved'
         : effectiveStatus === 'Primary Approved' ? 'Primary Approved'
-        : (effectiveStatus === 'Rejected' ? 'Rejected' : 'Pending Review');
-      
-      return res.status(200).json({ 
+          : (effectiveStatus === 'Rejected' ? 'Rejected' : 'Pending Review');
+
+      return res.status(200).json({
         success: true,
         status: effectiveStatus,
-        message: `Successfully updated to ${statusMsg}.` 
+        message: `Successfully updated to ${statusMsg}.`
       });
     } else {
       return res.status(500).json({ message: 'Update failed. No records modified.' });
@@ -267,7 +267,7 @@ const getLeaveRequests = async (req, res) => {
     const { search, month, year, status, page, limit } = req.query;
     console.log('[GetLeaves] req.query:', req.query);
     console.log(`[GetLeaves] Raw filters: search="${search}", month="${month}", year="${year}"`);
-    
+
     const now = new Date();
     const defaultMonth = now.getMonth() + 1;
     const defaultYear = now.getFullYear();
@@ -353,83 +353,82 @@ const getLeaveRequests = async (req, res) => {
 
     const result = await pool.query(query, params);
     console.log(`[GetLeaves] Found ${result.rows.length} raw records.`);
-    
+
     const allRequests = result.rows;
 
     // 4. Grouping Logic
-    const currentActorId = Number(req.user.id);
     const groupedRequests = {};
-    
+
     allRequests.forEach(req => {
-        let groupKey;
-        if (req.group_id && req.group_id.trim() !== '') {
-            groupKey = req.group_id;
-        } else {
-            // Use a simpler string key for grouping if group_id is missing
-            const appliedStr = req.applied_at ? req.applied_at.toString() : 'no-date';
-            groupKey = `${req.user_id}_${appliedStr}`;
-        }
+      let groupKey;
+      if (req.group_id && req.group_id.trim() !== '') {
+        groupKey = req.group_id;
+      } else {
+        // Use a simpler string key for grouping if group_id is missing
+        const appliedStr = req.applied_at ? req.applied_at.toString() : 'no-date';
+        groupKey = `${req.user_id}_${appliedStr}`;
+      }
 
-        if (!groupedRequests[groupKey]) {
-            const actorId = currentActorId;
-            const isOwn = Number(req.user_id) === actorId;
-            const isPrimary = Number(req.designated_primary_id) === actorId;
-            const isFinal = Number(req.designated_final_id) === actorId;
-            const stLower = String(req.status || '').trim().toLowerCase();
-            const canAct = !isOwn && (
-              (stLower === 'pending' && (canManageLeaves || isPrimary || (!req.designated_primary_id && isFinal)))
-              || (stLower === 'primary approved' && (canManageLeaves || isFinal))
-            );
-            const canRevert = !isOwn && (
-              (stLower === 'primary approved' && (canManageLeaves || isPrimary || isFinal))
-              || ((stLower === 'approved' || stLower === 'rejected') && (canManageLeaves || isFinal || (!req.designated_final_id && isPrimary)))
-            );
+      if (!groupedRequests[groupKey]) {
+        const actorId = Number(req.user.id);
+        const isOwn = Number(req.user_id) === actorId;
+        const isPrimary = Number(req.designated_primary_id) === actorId;
+        const isFinal = Number(req.designated_final_id) === actorId;
+        const stLower = String(req.status || '').trim().toLowerCase();
+        const canAct = !isOwn && (
+          (stLower === 'pending' && (canManageLeaves || isPrimary || (!req.designated_primary_id && isFinal)))
+          || (stLower === 'primary approved' && (canManageLeaves || isFinal))
+        );
+        const canRevert = !isOwn && (
+          (stLower === 'primary approved' && (canManageLeaves || isPrimary || isFinal))
+          || ((stLower === 'approved' || stLower === 'rejected') && (canManageLeaves || isFinal || (!req.designated_final_id && isPrimary)))
+        );
 
-            groupedRequests[groupKey] = {
-                user_info: {
-                    id: req.user_id,
-                    full_name: req.full_name,
-                    employee_id: req.employee_id,
-                    profile_pic: req.profile_pic,
-                    weekly_off: req.weekly_off || 'Friday'
-                },
-                applied_at: req.applied_at,
-                status: req.status,
-                can_act: canAct,
-                can_revert: canRevert,
-                primary_approver_name: req.primary_approver_name,
-                primary_action_at: req.primary_action_at,
-                primary_remark: req.primary_remark,
-                approver_name: req.approver_name,
-                action_at: req.action_at,
-                admin_remark: req.admin_remark,
-                designated_primary_id: req.designated_primary_id,
-                designated_primary_name: req.designated_primary_name,
-                designated_final_id: req.designated_final_id,
-                designated_final_name: req.designated_final_name,
-                reason: req.reason,
-                user_id: req.user_id,
-                first_id: req.id,
-                leaves: []
-            };
-        }
-        
-        // Calculate actual days
-        let actualDays = 0;
-        if (parseInt(req.leave_type_id) === 3) { // Half Day
-            actualDays = 0.5;
-        } else {
-            actualDays = getCleanDays(req.start_date, req.end_date, req.weekly_off || 'Friday');
-        }
-        
-        groupedRequests[groupKey].leaves.push({
-            ...req,
-            actual_days: actualDays
-        });
+        groupedRequests[groupKey] = {
+          user_info: {
+            id: req.user_id,
+            full_name: req.full_name,
+            employee_id: req.employee_id,
+            profile_pic: req.profile_pic,
+            weekly_off: req.weekly_off || 'Friday'
+          },
+          applied_at: req.applied_at,
+          status: req.status,
+          can_act: canAct,
+          can_revert: canRevert,
+          primary_approver_name: req.primary_approver_name,
+          primary_action_at: req.primary_action_at,
+          primary_remark: req.primary_remark,
+          approver_name: req.approver_name,
+          action_at: req.action_at,
+          admin_remark: req.admin_remark,
+          designated_primary_id: req.designated_primary_id,
+          designated_primary_name: req.designated_primary_name,
+          designated_final_id: req.designated_final_id,
+          designated_final_name: req.designated_final_name,
+          reason: req.reason,
+          user_id: req.user_id,
+          first_id: req.id,
+          leaves: []
+        };
+      }
+
+      // Calculate actual days
+      let actualDays = 0;
+      if (parseInt(req.leave_type_id) === 3) { // Half Day
+        actualDays = 0.5;
+      } else {
+        actualDays = getCleanDays(req.start_date, req.end_date, req.weekly_off || 'Friday');
+      }
+
+      groupedRequests[groupKey].leaves.push({
+        ...req,
+        actual_days: actualDays
+      });
     });
 
     const groupedArray = Object.values(groupedRequests).sort((a, b) => {
-        return new Date(b.applied_at) - new Date(a.applied_at);
+      return new Date(b.applied_at) - new Date(a.applied_at);
     });
 
     const totalItems = groupedArray.length;

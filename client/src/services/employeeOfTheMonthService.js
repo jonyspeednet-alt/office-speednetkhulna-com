@@ -10,6 +10,10 @@ export const saveMonthlyAward = async (awardMonth, data) => (
   await apiClient.put(`${API_URL}/${encodeURIComponent(awardMonth)}`, data)
 ).data;
 
+export const publishMonthlyAward = async (awardMonth, data) => (
+  await apiClient.patch(`${API_URL}/${encodeURIComponent(awardMonth)}/publish`, data)
+).data;
+
 export const deleteMonthlyAward = async (awardMonth) => (
   await apiClient.delete(`${API_URL}/${encodeURIComponent(awardMonth)}`)
 ).data;

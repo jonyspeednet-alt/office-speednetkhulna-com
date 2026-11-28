@@ -31,7 +31,9 @@ const listAwards = async (req, res) => {
     await ensureEmployeeOfTheMonthTable();
     const result = await pool.query(`
       SELECT TO_CHAR(award_month, 'YYYY-MM') AS award_month,
-             employee_id, employee_name, certificate_data, created_at, updated_at
+             employee_id, employee_name, certificate_data,
+             is_published, TO_CHAR(publish_at, 'YYYY-MM-DD') AS publish_at,
+             created_at, updated_at
       FROM employee_of_the_month_awards
       ORDER BY award_month DESC
     `);
@@ -48,9 +50,12 @@ const getLatestAward = async (_req, res) => {
     const result = await pool.query(`
       SELECT TO_CHAR(a.award_month, 'YYYY-MM') AS award_month,
              a.employee_id, a.employee_name, a.certificate_data,
+             a.is_published, TO_CHAR(a.publish_at, 'YYYY-MM-DD') AS publish_at,
              a.updated_at, u.profile_pic, u.designation, u.department
       FROM employee_of_the_month_awards a
       LEFT JOIN users u ON u.id = a.employee_id
+      WHERE a.is_published = TRUE
+        AND (a.publish_at IS NULL OR a.publish_at <= (NOW() AT TIME ZONE 'Asia/Dhaka')::date)
       ORDER BY a.award_month DESC
       LIMIT 1
     `);
@@ -83,20 +88,30 @@ const saveAward = async (req, res) => {
     const certificateData = normalizeCertificateData(req.body?.certificate_data);
     certificateData.employeeName = employeeName;
     certificateData.monthYear = certificateData.monthYear || awardMonth;
+    const rawPublishAt = req.body?.publish_at ? String(req.body.publish_at).trim() : null;
+    const publishAt = rawPublishAt && /^\d{4}-\d{2}-\d{2}$/.test(rawPublishAt) ? rawPublishAt : null;
+    if (!publishAt) {
+      return res.status(400).json({ message: 'Publish Date is required (YYYY-MM-DD)' });
+    }
+    const isPublished = req.body?.is_published !== undefined ? Boolean(req.body.is_published) : true;
     const userId = Number(req.user?.id) || null;
     const result = await pool.query(`
       INSERT INTO employee_of_the_month_awards
-        (award_month, employee_id, employee_name, certificate_data, created_by, updated_by)
-      VALUES ($1::date, $2, $3, $4::jsonb, $5, $5)
+        (award_month, employee_id, employee_name, certificate_data, is_published, publish_at, created_by, updated_by)
+      VALUES ($1::date, $2, $3, $4::jsonb, $5, $6::date, $7, $7)
       ON CONFLICT (award_month) DO UPDATE SET
         employee_id = EXCLUDED.employee_id,
         employee_name = EXCLUDED.employee_name,
         certificate_data = EXCLUDED.certificate_data,
+        is_published = EXCLUDED.is_published,
+        publish_at = EXCLUDED.publish_at,
         updated_by = EXCLUDED.updated_by,
         updated_at = NOW()
       RETURNING TO_CHAR(award_month, 'YYYY-MM') AS award_month,
-                employee_id, employee_name, certificate_data, created_at, updated_at
-    `, [`${awardMonth}-01`, employeeId, employeeName, JSON.stringify(certificateData), userId]);
+                employee_id, employee_name, certificate_data,
+                is_published, TO_CHAR(publish_at, 'YYYY-MM-DD') AS publish_at,
+                created_at, updated_at
+    `, [`${awardMonth}-01`, employeeId, employeeName, JSON.stringify(certificateData), isPublished, publishAt, userId]);
 
     res.json(result.rows[0]);
   } catch (error) {
@@ -126,4 +141,35 @@ const deleteAward = async (req, res) => {
   }
 };
 
-module.exports = { listAwards, getLatestAward, saveAward, deleteAward };
+const togglePublishAward = async (req, res) => {
+  try {
+    await ensureEmployeeOfTheMonthTable();
+    const awardMonth = String(req.params.awardMonth || '');
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(awardMonth)) {
+      return res.status(400).json({ message: 'A valid award month is required (YYYY-MM)' });
+    }
+    const isPublished = Boolean(req.body?.is_published);
+    const rawPublishAt = req.body?.publish_at ? String(req.body.publish_at).trim() : null;
+    const publishAt = isPublished && rawPublishAt && /^\d{4}-\d{2}-\d{2}$/.test(rawPublishAt) ? rawPublishAt : null;
+    const userId = Number(req.user?.id) || null;
+    const result = await pool.query(`
+      UPDATE employee_of_the_month_awards
+      SET is_published = $2,
+          publish_at = $3::date,
+          updated_by = $4,
+          updated_at = NOW()
+      WHERE award_month = $1::date
+      RETURNING TO_CHAR(award_month, 'YYYY-MM') AS award_month,
+                employee_id, employee_name, certificate_data,
+                is_published, TO_CHAR(publish_at, 'YYYY-MM-DD') AS publish_at,
+                created_at, updated_at
+    `, [`${awardMonth}-01`, isPublished, publishAt, userId]);
+    if (!result.rows.length) return res.status(404).json({ message: 'Monthly award record not found' });
+    res.json(result.rows[0]);
+  } catch (error) {
+    console.error('[employeeOfTheMonth] publish error:', error.message);
+    res.status(500).json({ message: 'Could not update publish status' });
+  }
+};
+
+module.exports = { listAwards, getLatestAward, saveAward, togglePublishAward, deleteAward };
