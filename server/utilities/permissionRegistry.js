@@ -16,6 +16,7 @@ const ALL_MENU_PERMISSIONS = [
   "p_my_leaves",
   "p_noc_view",
   "p_reports",
+  "p_notices",
   "p_request_bw",
   "p_requests_admin",
   "p_reseller_list",
