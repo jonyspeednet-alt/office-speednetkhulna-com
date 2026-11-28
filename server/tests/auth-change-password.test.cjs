@@ -14,7 +14,7 @@ const loadController = ({ query, compare, hash, evictAuthCache }) => {
         '../utilities/db': { query },
         jsonwebtoken: {},
         bcrypt: { compare, hash },
-        '../utilities/authSecret': { getAuthSecret: () => 'test-only-secret' },
+        '../utilities/authSecret': { getAuthSecret: () => 'test-only-secret' }, '../utilities/sensitiveUserFields': require('../utilities/sensitiveUserFields'),
         '../utilities/permissionRegistry': {
           isMasterAdminUser: () => false,
           getEffectivePermissions: async () => ({ permissions: {}, isSuperAdmin: false }),

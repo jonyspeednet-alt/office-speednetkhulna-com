@@ -14,7 +14,7 @@ const loadController = ({ query, compare = async () => true, sign, decode }) => 
         '../utilities/db': { query },
         jsonwebtoken: { sign, decode },
         bcrypt: { compare },
-        '../utilities/authSecret': { getAuthSecret: () => 'test-only-secret' },
+        '../utilities/authSecret': { getAuthSecret: () => 'test-only-secret' }, '../utilities/sensitiveUserFields': require('../utilities/sensitiveUserFields'),
         '../utilities/permissionRegistry': {
           isMasterAdminUser: () => false,
           getEffectivePermissions: async () => ({ permissions: {}, isSuperAdmin: false }),
