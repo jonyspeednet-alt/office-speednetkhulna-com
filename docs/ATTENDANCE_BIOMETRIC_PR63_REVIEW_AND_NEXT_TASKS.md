@@ -457,3 +457,34 @@ Only the local, throwaway PostgreSQL 16 on 127.0.0.1 was used, and it has been s
 - **Local result**: Skipped locally (`ATTENDANCE_TEST_DATABASE_URL` not set); verified in CI.
 - **GitHub Actions result**: Pending CI run on pushed commit.
 - **Remaining risk**: None.
+
+
+---
+
+## Round 5 — Final Verification & Remaining Fixes
+
+### 1. Readiness test coverage gap
+
+- **Added tests** in `server/tests/public-id-migration.test.cjs`:
+  - DB unavailable + auth incomplete → `503`
+  - DB available + auth incomplete → `503` (and `attempts === 0`, confirming readiness never triggers migration)
+  - DB available + migration failed → `503` (no raw error or connection string leaked)
+  - DB available + auth ready → `200 OK`
+  - DB unavailable + auth ready + grace period active → `200 DEGRADED`
+  - DB unavailable + auth ready + grace period expired → `503`
+- **Liveness**: `/api/health` in `server/index.js` remains independent of DB and auth migration readiness.
+
+### 2. Vercel check failure investigation
+
+- **Check**: `Vercel` (`office-speednetkhulna-com-preview`)
+- **Status**: `fail` (`0s`) — `Deployment was blocked`
+- **URL**: `https://vercel.com/jonyspeednet-alts-projects/office-speednetkhulna-com-preview/FC18cV3r1rKLLo69FTMpjLoueCS4`
+- **Root cause**: Vercel preview deployment was blocked at the Vercel GitHub integration/project level before any build started (`0s` duration), unrelated to PR #64 code changes. Production deployment settings were not modified.
+
+### 3. CI & Remaining risks
+
+- **Latest CI**: Triggered on Round 5 commit (see GitHub Actions `Build & Validate` and `Scan tracked secrets`).
+- **Remaining risks**:
+  - Production database `users.public_id` state is `Not Verified` from local environment.
+  - Vercel preview deployment remains blocked at the Vercel integration level (outside Phase 1 code scope).
+  - Windows local runs hit `ERR_UNSUPPORTED_ESM_URL_SCHEME` in `door-access-export.test.cjs` (passes on Linux CI).
