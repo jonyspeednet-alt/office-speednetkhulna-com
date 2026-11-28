@@ -17,7 +17,7 @@ env:
 
 concurrency:
   group: deploy-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   security:
@@ -240,7 +240,48 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - name: Verify the GitHub webhook deployment revision and readiness
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: server/package-lock.json
+
+      - name: Install server dependencies (for deploy script)
+        working-directory: server
+        run: npm ci --omit=dev --no-audit --no-fund
+
+      - name: Download verified client artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: production-client-${{ github.sha }}
+          path: client/dist
+
+      - name: Download verified partner artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: production-partner-${{ github.sha }}
+          path: client-partner/dist
+
+      - name: Run SSH deployment to production server
+        run: node ops/github-deploy.cjs
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PASSWORD: ${{ secrets.DEPLOY_PASSWORD }}
+          DEPLOY_HOST_FINGERPRINT: ${{ secrets.DEPLOY_HOST_FINGERPRINT }}
+          DEPLOY_ROOT: ${{ secrets.DEPLOY_ROOT }}
+          DEPLOY_PUBLIC_URL: https://office.speednetkhulna.com
+          DEPLOY_SHA: ${{ github.sha }}
+
+      - name: Verify live revision and API readiness
         run: |
           node --input-type=module <<'NODE'
           const sha = process.env.DEPLOY_SHA;
@@ -248,7 +289,8 @@ jobs:
           if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error('Invalid revision identifier');
 
           const started = Date.now();
-          const deadline = started + 20 * 60 * 1000;
+          // Tight 3-minute window — deploy already ran above, server should be live quickly
+          const deadline = started + 3 * 60 * 1000;
           let lastStatus = 0;
           let lastError = null;
           let attempt = 0;
@@ -261,20 +303,20 @@ jobs:
               if (page.ok && html.includes(`<meta name="app-release" content="${sha}"`)) {
                 const ready = await fetch(`${publicUrl}/api/health/ready`, { cache: 'no-store' });
                 if (ready.ok) {
-                  console.log(`Live revision ${sha} is serving pages and the API is ready`);
+                  console.log(`✓ Live revision ${sha.slice(0,8)} is serving and API is ready (attempt ${attempt}, ${Math.round((Date.now()-started)/1000)}s)`);
                   process.exit(0);
                 }
-                lastError = `API readiness endpoint returned HTTP ${ready.status}`;
+                lastError = `API readiness check returned HTTP ${ready.status}`;
               } else {
-                lastError = page.ok ? 'page HTML is missing the expected release marker' : `page returned HTTP ${page.status}`;
+                lastError = page.ok ? 'page HTML missing expected release marker' : `page returned HTTP ${page.status}`;
               }
             } catch (error) {
               lastError = error instanceof Error ? error.message : String(error);
             }
-            console.log(`Attempt ${attempt} at ${Math.round((Date.now() - started) / 1000)}s not verified yet: ${lastError}`);
-            await new Promise(resolve => setTimeout(resolve, 5000));
+            console.log(`Attempt ${attempt} at ${Math.round((Date.now()-started)/1000)}s: ${lastError}`);
+            await new Promise(r => setTimeout(r, 4000));
           }
-          throw new Error(`Deployment revision was not verified before timeout (last page HTTP ${lastStatus}${lastError ? `, last error: ${lastError}` : ''})`);
+          throw new Error(`Post-deploy verification timed out (last HTTP ${lastStatus}, last error: ${lastError})`);
           NODE
         env:
           DEPLOY_PUBLIC_URL: https://office.speednetkhulna.com
