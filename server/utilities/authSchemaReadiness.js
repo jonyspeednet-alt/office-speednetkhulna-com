@@ -95,4 +95,11 @@ const createReadinessHandler = ({
   });
 };
 
-module.exports = { createAuthSchemaGate, bootAuthSchema, createReadinessHandler };
+// Liveness handler: process availability only, independent of DB or auth schema readiness.
+const createLivenessHandler = () => (req, res) => res.json({
+  status: 'OK',
+  message: 'Server is running',
+  timestamp: new Date().toISOString(),
+});
+
+module.exports = { createAuthSchemaGate, bootAuthSchema, createReadinessHandler, createLivenessHandler };

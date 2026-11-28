@@ -8,7 +8,7 @@ const { Pool } = require('pg');
 const { skipReason, createIsolatedSchema } = require('./helpers/isolatedPg.cjs');
 const { createRolesAndUsers, insertUser } = require('./helpers/usersSchema.cjs');
 const { runPublicIdMigration, MIGRATION_STATEMENTS } = require('../utilities/publicEmployeeId');
-const { createAuthSchemaGate, bootAuthSchema, createReadinessHandler } = require('../utilities/authSchemaReadiness');
+const { createAuthSchemaGate, bootAuthSchema, createReadinessHandler, createLivenessHandler } = require('../utilities/authSchemaReadiness');
 
 const skip = skipReason();
 const PASSWORD = 'MARKPASS-MIG-7';
@@ -260,6 +260,15 @@ test('health readiness gate: covers all DB/auth/grace-period states without leak
   assert.equal(r6.body.status, 'Error');
   assert.equal(r6.body.database, 'unavailable');
   assert.equal(r6.body.auth_schema, 'ready');
+});
+
+test('liveness handler returns 200 OK independently of DB or auth schema readiness', async () => {
+  const liveness = createLivenessHandler();
+  const res = response();
+  await liveness({}, res);
+  assert.equal(res.code, 200);
+  assert.equal(res.body.status, 'OK');
+  assert.equal(res.body.message, 'Server is running');
 });
 
 test.after(() => {});
