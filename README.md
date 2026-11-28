@@ -344,3 +344,14 @@ Proprietary - Speed Net IT
 ---
 
 **Last Updated:** 2026-05-14 10:30 AM (Asia/Dhaka)
+
+---
+
+## Future Digital ISP Architecture (2026-11-27)
+
+This repository has grown beyond the original channel-partner billing project into Speed Net Khulna's office operations platform, including workforce, support, reseller/partner finance, assets/stock, procurement and integrations. It is **not**, by itself, evidence of a complete retail ISP billing, RADIUS provisioning, NOC or fiber-GIS platform.
+
+- **[Future-Ready Digital ISP — Gap Analysis](docs/FUTURE_DIGITAL_ISP_GAP_ANALYSIS.md)** — repository evidence, existing capabilities, gaps, target architecture, phased roadmap and first implementation candidate.
+- **[Documentation Index](docs/README.md)** — architecture, deployment, security and operations documentation.
+
+The assessment uses source/docs at commit `747c9c8ce3c6dbc865664e8f8a241532a76f1295`. The historical project status and production-health statements elsewhere in this README must be revalidated against the current deployed commit and live system before operational use. No application code or production configuration was changed for this assessment.
