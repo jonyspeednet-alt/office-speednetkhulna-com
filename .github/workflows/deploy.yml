@@ -81,12 +81,24 @@ jobs:
           ATTENDANCE_TEST_DATABASE_URL: postgres://test_runner:test_password@127.0.0.1:5432/attendance_test
         run: npm test
 
+      - name: Cache Playwright browsers
+        if: github.event_name != 'pull_request'
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-chromium
+
       - name: Install Playwright browser test runtime
         if: github.event_name != 'pull_request'
         working-directory: server
         run: |
           npm install --no-save --package-lock=false --ignore-scripts playwright
-          npx playwright install --with-deps chromium
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+            npx playwright install --with-deps chromium
+          else
+            npx playwright install-deps chromium
+          fi
 
       - name: Run production login persistence browser checks
         if: github.event_name != 'pull_request'
