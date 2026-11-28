@@ -27,6 +27,7 @@ const SENSITIVE_KEYS = new Set([
   'otp',
   'newpassword',
   'oldpassword',
+  'biometric_pin',
 ]);
 
 const safeJson = (value) => {

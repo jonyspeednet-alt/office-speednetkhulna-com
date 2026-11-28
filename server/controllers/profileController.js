@@ -1,5 +1,5 @@
 const pool = require('../utilities/db');
-const { resolvePermission } = require('../utilities/permissionRegistry');
+const { resolvePermission, isSuperAdmin } = require('../utilities/permissionRegistry');
 const { ensurePublicEmployeeIds } = require('../utilities/publicEmployeeId');
 const { stripSensitiveUserFields } = require('../utilities/sensitiveUserFields');
 
@@ -57,6 +57,9 @@ const getUserProfile = async (req, res) => {
     await ensurePublicEmployeeIds();
 
     // 1. Fetch User Details (explicit allowlist — never SELECT *)
+    const pinStatus = isSuperAdmin(req.user)
+      ? ", NULLIF(BTRIM(biometric_pin), '') IS NOT NULL AS device_pin_set"
+      : '';
     const userQuery = `SELECT id, public_id, employee_id, full_name, father_name, email, phone,
       designation, department, role, role_id,
       (SELECT r.name FROM roles r WHERE r.id = users.role_id) AS role_name,
@@ -67,7 +70,7 @@ const getUserProfile = async (req, res) => {
       nid_number, nid_pic, present_address, permanent_address,
       profile_pic, office_start_time, office_end_time, grace_period_minutes,
       is_night_shift,
-      created_at FROM users WHERE id = $1`;
+      created_at${pinStatus} FROM users WHERE id = $1`;
     const userResult = await pool.query(userQuery, [targetUserId]);
 
     if (userResult.rows.length === 0) {
