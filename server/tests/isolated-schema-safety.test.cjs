@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { skipReason, createIsolatedSchema, parseTestUrl } = require('./helpers/isolatedPg.cjs');
+const { skipReason, createIsolatedSchema, parseTestUrl, ensureSafeDatabase } = require('./helpers/isolatedPg.cjs');
 
 // Guard tests need no database: they must always run in CI.
 const SECRET = 'SECRETPW-DO-NOT-LOG-77';
@@ -31,6 +31,20 @@ test('guard accepts the approved loopback name with an optional suffix', () => {
   assert.equal(parseTestUrl('postgres://u:p@[::1]:5432/attendance_test').dbName, 'attendance_test');
 });
 
+test('server-side guard rejects wrong current_database() and remote peer in local mode', async () => {
+  const wrongDbPool = { query: async () => ({ rows: [{ db: 'office_db', server_addr: '127.0.0.1', client_addr: '127.0.0.1' }] }) };
+  await assert.rejects(ensureSafeDatabase(wrongDbPool, 'attendance_test', {}), /does not match/);
+
+  const remotePeerPool = { query: async () => ({ rows: [{ db: 'attendance_test', server_addr: '172.17.0.2', client_addr: '172.17.0.1' }] }) };
+  await assert.rejects(ensureSafeDatabase(remotePeerPool, 'attendance_test', {}), /remote or forwarded/);
+});
+
+test('server-side guard accepts Docker bridge peer only when GITHUB_ACTIONS=true', async () => {
+  const ciPeerPool = { query: async () => ({ rows: [{ db: 'attendance_test', server_addr: '172.17.0.2', client_addr: '172.17.0.1' }] }) };
+  await assert.doesNotReject(ensureSafeDatabase(ciPeerPool, 'attendance_test', { GITHUB_ACTIONS: 'true' }));
+  await assert.rejects(ensureSafeDatabase(ciPeerPool, 'attendance_test', { GITHUB_ACTIONS: 'false' }), /remote or forwarded/);
+});
+
 const withDb = (name, fn) => test(name, { skip: skipReason() }, fn);
 
 withDb('a test schema is created, used via search_path, and dropped on cleanup', async () => {
@@ -48,18 +62,21 @@ withDb('cleanup removes only its own schema; public and sibling schemas are unto
   const sentinel = await createIsolatedSchema();
   const other = await createIsolatedSchema();
   try {
-    await sentinel.adminPool.query('CREATE TABLE IF NOT EXISTS public.isolation_sentinel (id INT)');
+    const publicBefore = await other.adminPool.query(
+      `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name`,
+    );
+    await sentinel.pool.query('CREATE TABLE own_sentinel (id INT)');
     await other.pool.query('CREATE TABLE keep_me (id INT)');
     await other.pool.query('INSERT INTO keep_me VALUES (7)');
     await sentinel.cleanup();
     const kept = await other.pool.query('SELECT id FROM keep_me');
     assert.deepEqual(kept.rows, [{ id: 7 }]);
-    const pub = await other.adminPool.query(`SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'isolation_sentinel'`);
-    assert.equal(pub.rows.length, 1, 'public tables must not be dropped');
+    const publicAfter = await other.adminPool.query(
+      `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name`,
+    );
+    assert.deepEqual(publicAfter.rows, publicBefore.rows, 'public schema tables must remain untouched');
   } finally {
     await other.cleanup();
-    await sentinel.adminPool.query('DROP TABLE IF EXISTS public.isolation_sentinel').catch(() => {});
-    await sentinel.adminPool.end().catch(() => {});
   }
 });
 

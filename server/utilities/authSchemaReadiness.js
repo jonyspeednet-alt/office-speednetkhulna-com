@@ -37,4 +37,62 @@ const bootAuthSchema = async ({ ensure, gate, maxAttempts = 10, baseDelayMs = 50
   return { ready: false, attempts: maxAttempts };
 };
 
-module.exports = { createAuthSchemaGate, bootAuthSchema };
+// Readiness handler that checks both database connectivity and auth schema gate.
+// Never triggers migration itself and never exposes credentials or raw errors.
+const createReadinessHandler = ({
+  probeDatabaseReady,
+  authSchemaGate,
+  readyGracePeriodMs = 0,
+  getLastReadySuccessAt = () => 0,
+  setLastReadySuccessAt = () => {},
+}) => async (req, res) => {
+  const probe = await probeDatabaseReady();
+  const authReady = authSchemaGate.isReady();
+  const timestamp = new Date().toISOString();
+
+  if (!authReady) {
+    return res.status(503).json({
+      status: 'Error',
+      check: 'ready',
+      database: probe.ok ? 'ready' : 'unavailable',
+      auth_schema: 'not_ready',
+      message: 'Authentication schema is not ready',
+      timestamp,
+    });
+  }
+
+  if (probe.ok) {
+    setLastReadySuccessAt(Date.now());
+    return res.json({
+      status: 'OK',
+      check: 'ready',
+      database: 'ready',
+      auth_schema: 'ready',
+      timestamp,
+    });
+  }
+
+  const elapsed = Date.now() - getLastReadySuccessAt();
+  if (elapsed <= readyGracePeriodMs) {
+    return res.json({
+      status: 'DEGRADED',
+      check: 'ready',
+      database: 'degraded',
+      auth_schema: 'ready',
+      message: 'Database probe failed, serving within readiness grace window',
+      grace_remaining_ms: Math.max(0, readyGracePeriodMs - elapsed),
+      timestamp,
+    });
+  }
+
+  return res.status(503).json({
+    status: 'Error',
+    check: 'ready',
+    database: 'unavailable',
+    auth_schema: 'ready',
+    message: 'Database is not reachable',
+    timestamp,
+  });
+};
+
+module.exports = { createAuthSchemaGate, bootAuthSchema, createReadinessHandler };
