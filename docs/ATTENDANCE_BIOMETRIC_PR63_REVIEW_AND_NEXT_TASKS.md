@@ -274,3 +274,25 @@ At completion, report:
 5. **Finally:** Task 11 (spec status, docs index and hand-back).
 
 Do not claim full Attendance/Biometric remediation is complete until the relevant acceptance criteria above are met and the device-authentication rollout has been explicitly approved.
+
+---
+
+## Implementation status (Phase 1 pass, branch `security/attendance-biometric-phase1`)
+
+Status labels: Completed / Partially Completed / Blocked / Not Started.
+
+| Task | Status | Evidence / remaining gap |
+|---|---|---|
+| 1. Strip PIN/name/card from ADMS command logs | Completed | `biometricPushController.handleGetRequest` logs `id`, `type`, `payloadLen` only. Protocol response unchanged (test asserts full `C:id:payload`). `tests/biometric-command-logging.test.cjs` (3 tests). |
+| 2. Remove PIN from Door logs, Attendance dashboard, Edit form | Partially Completed | `DoorAccessLogs.jsx` Excel and badge use `Unknown / Unmatched punch`; `AttendanceDashboard.jsx` PIN badge removed; `EditEmployee.jsx` states blank = keep. Client build/lint could not run here (npm registry 403, ESLint config format). Only esbuild syntax check passed. Excel export has no execution test. `Employees.jsx` has a similar PIN input (not in task list) and was not changed. |
+| 3. Explicit column allowlists for login and `/auth/me` | Partially Completed | `SELECT *` and `SELECT u.*` removed. Columns reuse the production-verified list from `profileController`. Tests check SQL text and response JSON with mocked DB. No test against a real PostgreSQL schema. |
+| 4. Behavioural PIN preservation tests | Partially Completed | PIN decision moved to `utilities/biometricPinPolicy.js`. Cases 1–5 (omitted, blank, whitespace, replace, absent) executed in `tests/biometric-pin-update-policy.test.cjs`. Cases 6 (unauthorised caller) and 7 (failed/concurrent update) not written. The old regex-only source guard in `biometric-pin-exposure.test.cjs` was removed because the behavioural test replaces it. |
+| 7. Indirect-leak logging test | Partially Completed | Test fails if any console line contains PIN/name/card markers, including via intermediate strings. Does not yet cover serialized-object logging in other ADMS handlers. |
+| 8. OPERLOG/USER → `handleCData` integration test | Not Started | |
+| 5 (Phase 2). RBAC split (`attendance.*`, `biometric.devices.*`) | Not Started | |
+| Phase 3. ADMS authentication, device identity, command lease | Not Started | No device inventory or firmware evidence collected. |
+| 10. Logging test covers `/api` alias and error paths | Partially Completed | Error path covered. Alias routes not covered. |
+
+**Test run (server, `node --test tests/*.test.cjs`):** 244 total, 242 pass, 2 fail, 0 skipped. The 2 failures are the pre-existing environment failures (`real spreadsheet worker…`, `dependency-compatibility`) caused by the blocked `xlsx` tarball (`cdn.sheetjs.com` 403). They also fail on `main`.
+
+**Safety:** No production device, database, attendance, credential, PIN or config was touched. No commands were sent to any device. No merge or deploy was done.
