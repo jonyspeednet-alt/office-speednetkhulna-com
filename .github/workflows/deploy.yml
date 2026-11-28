@@ -100,6 +100,24 @@ jobs:
         working-directory: server
         run: npm audit --omit=dev --audit-level=high
 
+  client_build:
+    name: Build & Lint Client
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: client/package-lock.json
+
       - name: Install client dependencies
         working-directory: client
         run: npm ci
@@ -119,6 +137,50 @@ jobs:
           VITE_API_URL: https://office.speednetkhulna.com
           VITE_RELEASE_SHA: ${{ github.sha }}
 
+      - name: Verify client build artifact
+        run: |
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const root = path.resolve('client', 'dist');
+          const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+          if (!html.includes('Content-Security-Policy')) throw Error('client: missing production CSP');
+          if (!html.includes(process.env.GITHUB_SHA)) throw Error('client: missing release identifier');
+          const scripts = [...html.matchAll(/src="([^"]+\.js)"/g)];
+          if (!scripts.length) throw Error('client: missing JavaScript entry point');
+          for (const [, src] of scripts) {
+            const file = path.resolve(root, src.replace(/^\//, ''));
+            if (!file.startsWith(root + path.sep) || !fs.statSync(file).size) throw Error('client: invalid entry point');
+          }
+          console.log('Client production artifact verified');
+          NODE
+
+      - name: Save verified client artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-client-${{ github.sha }}
+          path: client/dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  partner_build:
+    name: Build Partner Client
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: client-partner/package-lock.json
+
       - name: Install partner client dependencies
         working-directory: client-partner
         run: npm ci
@@ -133,39 +195,35 @@ jobs:
         env:
           VITE_RELEASE_SHA: ${{ github.sha }}
 
-      - name: Verify both client build artifacts
+      - name: Verify partner build artifact
         run: |
           node - <<'NODE'
           const fs = require('node:fs');
           const path = require('node:path');
-          for (const name of ['client', 'client-partner']) {
-            const root = path.resolve(name, 'dist');
-            const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-            if (!html.includes('Content-Security-Policy')) throw Error(`${name}: missing production CSP`);
-            if (!html.includes(process.env.GITHUB_SHA)) throw Error(`${name}: missing release identifier`);
-            const scripts = [...html.matchAll(/src="([^"]+\.js)"/g)];
-            if (!scripts.length) throw Error(`${name}: missing JavaScript entry point`);
-            for (const [, src] of scripts) {
-              const file = path.resolve(root, src.replace(/^\//, ''));
-              if (!file.startsWith(root + path.sep) || !fs.statSync(file).size) throw Error(`${name}: invalid entry point`);
-            }
+          const root = path.resolve('client-partner', 'dist');
+          const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+          if (!html.includes('Content-Security-Policy')) throw Error('client-partner: missing production CSP');
+          if (!html.includes(process.env.GITHUB_SHA)) throw Error('client-partner: missing release identifier');
+          const scripts = [...html.matchAll(/src="([^"]+\.js)"/g)];
+          if (!scripts.length) throw Error('client-partner: missing JavaScript entry point');
+          for (const [, src] of scripts) {
+            const file = path.resolve(root, src.replace(/^\//, ''));
+            if (!file.startsWith(root + path.sep) || !fs.statSync(file).size) throw Error('client-partner: invalid entry point');
           }
-          console.log('Both production client artifacts verified');
+          console.log('Partner production artifact verified');
           NODE
 
-      - name: Save verified client artifacts
+      - name: Save verified partner artifact
         uses: actions/upload-artifact@v4
         with:
-          name: production-clients-${{ github.sha }}
-          path: |
-            client/dist/
-            client-partner/dist/
+          name: production-partner-${{ github.sha }}
+          path: client-partner/dist/
           if-no-files-found: error
           retention-days: 7
 
   deploy:
     name: Deploy verified main revision
-    needs: [build, security]
+    needs: [build, client_build, partner_build, security]
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 25
