@@ -61,6 +61,19 @@ jobs:
         working-directory: server
         run: npm test
 
+      - name: Install Playwright browser test runtime
+        working-directory: server
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts playwright
+          npx playwright install --with-deps chromium
+
+      - name: Run production login persistence browser checks
+        run: node ops/e2e/login-persistence.smoke.cjs
+        env:
+          E2E_BASE_URL: https://office.speednetkhulna.com
+          E2E_LOGIN_IDENTIFIER: ${{ secrets.E2E_LOGIN_IDENTIFIER }}
+          E2E_LOGIN_PASSWORD: ${{ secrets.E2E_LOGIN_PASSWORD }}
+
       - name: Audit server dependencies (fail on high+)
         working-directory: server
         run: npm audit --omit=dev --audit-level=high
