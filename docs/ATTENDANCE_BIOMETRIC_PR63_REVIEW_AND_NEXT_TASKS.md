@@ -488,3 +488,44 @@ Only the local, throwaway PostgreSQL 16 on 127.0.0.1 was used, and it has been s
   - Production database `users.public_id` state is `Not Verified` from local environment.
   - Vercel preview deployment remains blocked at the Vercel integration level (outside Phase 1 code scope).
   - Windows local runs hit `ERR_UNSUPPORTED_ESM_URL_SCHEME` in `door-access-export.test.cjs` (passes on Linux CI).
+
+
+---
+
+## Round 6 — Final Evidence, Dependency Audit Review & Documentation Reconciliation
+
+### 1. Reconciled Round 5 CI Evidence
+
+- **Commit**: `eb26352273f72bfa69ac6f330e905c7a67c766ed`
+- **CI Run**: https://github.com/jonyspeednet-alt/office-speednetkhulna-com/actions/runs/46122027283 (`success`)
+  - Server tests: **285 passed, 0 failed, 0 skipped** (using PostgreSQL 16 service).
+  - Login persistence browser checks: **passed**.
+  - Client lint: **passed** (0 errors, 41 warnings).
+  - Client & partner production builds: **passed**.
+  - Client artifact verification & secrets scan: **passed**.
+  - Production deploy job: **skipped** as expected.
+- **Vercel Preview Deployment**:
+  - URL: https://vercel.com/jonyspeednet-alts-projects/office-speednetkhulna-com-preview/9m1h5bNYq3rECCNCAkkHRDLmgLmH
+  - State: `BLOCKED` (no build events returned; troubleshooting: https://vercel.com/docs/deployments/troubleshoot-project-collaboration#account-configuration).
+  - Unrelated to PR #64 code; production deployment was not attempted.
+
+### 2. Dependency Audit Investigation (`npm audit --omit=dev`)
+
+- **Server (`server/`)**: 10 vulnerabilities (1 low, 9 moderate, 0 high, 0 critical):
+  - `nodemailer` (moderate, direct, `3.0.0 - 10.1.3`) — non-breaking fix available (`10.6.1`, `isSemVerMajor: false`).
+  - `whatsapp-web.js` (moderate, direct, `1.34.7 - 1.34.8`) and its transitive dependencies (`archiver`, `archiver-utils`, `glob`, `minimatch`, `rimraf`, `zip-stream`) — fix requires semver-major upgrade (`whatsapp-web.js@1.34.6`, `isSemVerMajor: true`).
+  - `fast-xml-parser` (low, transitive, `<=5.11.2`) and `google-gax` (moderate, transitive, `5.0.5 - 5.0.8`) — compatible fixes available.
+- **Client (`client/`) & Partner (`client-partner/`)**: 2 moderate vulnerabilities each (`react-router-dom` direct, `react-router` transitive, `6.0.0 - 7.17.0`) — fix requires semver-major upgrade to `7.18.7` (`isSemVerMajor: true`).
+- **Recommendation**: Do not force-upgrade `react-router-dom` or `whatsapp-web.js` inside PR #64. Handle `nodemailer` (`10.6.1`) and major framework upgrades in a dedicated dependency maintenance PR.
+
+### 3. Liveness Regression Test
+
+- Added `createLivenessHandler` in `server/utilities/authSchemaReadiness.js`, wired `/api/health` in `server/index.js`, and added an automated test in `server/tests/public-id-migration.test.cjs` confirming `/api/health` returns `200 OK` independently of DB or auth schema readiness.
+
+### 4. Remaining Phase 2 Work (Outside PR #64 Scope)
+
+- Attendance/biometric RBAC permission separation
+- ADMS device authentication & replay protection
+- Device-bound command ownership and acknowledgement
+- Production database `users.public_id` verification
+- Actual biometric device firmware compatibility
