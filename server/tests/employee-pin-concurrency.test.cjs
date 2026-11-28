@@ -1,16 +1,16 @@
 // Executes the real employeeController.updateEmployee against a real PostgreSQL
-// database. Requires ATTENDANCE_TEST_DATABASE_URL pointing at a DISPOSABLE database
-// (the test drops and recreates its tables). Without it the suite is skipped
+// database, inside a per-test disposable schema (see tests/helpers/isolatedPg.cjs).
+// Requires ATTENDANCE_TEST_DATABASE_URL (loopback, disposable). Otherwise skipped
 // explicitly; it never falls back to a model of the database.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
-const { Pool } = require('pg');
 
-const DB_URL = process.env.ATTENDANCE_TEST_DATABASE_URL || '';
-const skip = DB_URL ? false : 'ATTENDANCE_TEST_DATABASE_URL not set (disposable test DB required)';
+const { skipReason, createIsolatedSchema } = require('./helpers/isolatedPg.cjs');
+const { createRolesAndUsers } = require('./helpers/usersSchema.cjs');
+const skip = skipReason();
 
 const load = (file, mocks) => {
   const module = { exports: {} };
@@ -30,33 +30,13 @@ const load = (file, mocks) => {
   return module.exports;
 };
 
-const SCHEMA = `
-  DROP TABLE IF EXISTS users; DROP TABLE IF EXISTS roles;
-  CREATE TABLE roles (id SERIAL PRIMARY KEY, name TEXT);
-  CREATE TABLE users (
-    id SERIAL PRIMARY KEY, public_id TEXT, employee_id TEXT, full_name TEXT, father_name TEXT,
-    designation TEXT, email TEXT, phone TEXT, emergency_phone TEXT, present_address TEXT,
-    permanent_address TEXT, blood_group TEXT, nid_number TEXT, nid_pic TEXT, joining_date DATE,
-    password TEXT, role TEXT, role_id INT, department TEXT, can_take_action BOOLEAN DEFAULT FALSE,
-    profile_pic TEXT, status TEXT DEFAULT 'active', reporting_manager TEXT, leave_approver_id INT,
-    final_leave_approver_id INT, work_location TEXT, employment_type TEXT, biometric_pin TEXT,
-    office_start_time TEXT, office_end_time TEXT, grace_period_minutes INT, is_night_shift BOOLEAN DEFAULT FALSE,
-    token_version INT DEFAULT 0, must_change_password BOOLEAN DEFAULT FALSE, updated_at TIMESTAMPTZ,
-    updated_by INT, created_at TIMESTAMPTZ DEFAULT NOW()
-  );`;
+
 
 const OLD_PIN = '101';
 const NEW_PIN = '202';
 const INJECTED_PIN = '303'; // written by "another admin" between read and update
 
-let adminPool, appPool;
-
-const setup = async () => {
-  const dbName = new URL(DB_URL).pathname.slice(1);
-  if (!/test|tmp|scratch/i.test(dbName)) throw new Error(`refusing to run against database "${dbName}"`);
-  await adminPool.query(SCHEMA);
-  await adminPool.query(`INSERT INTO roles (id, name) VALUES (1, 'Admin'), (2, 'Staff')`);
-};
+let adminPool, appPool, isolated;
 
 const seedEmployee = async ({ pin = OLD_PIN, tokenVersion = 0 } = {}) => {
   const { rows } = await adminPool.query(
@@ -122,13 +102,18 @@ const profileBody = (emp, extra = {}) => ({
 const MANAGER = { id: 1, role: 'Admin', perms: ['users.manage', 'users.edit.any'] };
 const SELF_STAFF = { id: 999, role: 'staff', perms: [] };
 
+// Each test gets its own disposable schema; it is dropped (CASCADE) afterwards,
+// even on failure. No public or other schema is touched.
 const withDb = (name, fn) => test(name, { skip }, async () => {
-  if (!adminPool) {
-    adminPool = new Pool({ connectionString: DB_URL, max: 4 });
-    appPool = adminPool;
-    await setup();
+  isolated = await createIsolatedSchema();
+  adminPool = isolated.pool;
+  appPool = isolated.pool;
+  try {
+    await createRolesAndUsers(isolated.pool, { withPublicId: true });
+    await fn();
+  } finally {
+    await isolated.cleanup();
   }
-  await fn();
 });
 
 withDb('case 1: existing PIN, PIN omitted -> PIN unchanged', async () => {
@@ -205,4 +190,3 @@ withDb('case 9: blank-PIN profile update cannot overwrite a PIN set by another r
   assert.equal(await pinOf(emp.id), INJECTED_PIN, 'stale blank update must not restore OLD_PIN');
 });
 
-test.after(async () => { if (adminPool) await adminPool.end(); });
