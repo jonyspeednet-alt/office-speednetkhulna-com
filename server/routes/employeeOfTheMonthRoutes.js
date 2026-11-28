@@ -15,6 +15,7 @@ router.use(requireAnyPermission([
 ]));
 router.get('/', controller.listAwards);
 router.put('/:awardMonth', controller.saveAward);
+router.patch('/:awardMonth/publish', controller.togglePublishAward);
 router.delete('/:awardMonth', controller.deleteAward);
 
 module.exports = router;
