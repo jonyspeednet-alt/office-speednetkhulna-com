@@ -45,18 +45,13 @@ const buildCookieOptions = (req, maxAge) => {
 const login = async (req, res) => {
   try {
     // 0. Input Validation & Debugging
-    console.log("--- Login Request Received ---");
-    console.log("Request Body:", {
-      ...req.body,
-      password: req.body?.password ? "[REDACTED]" : undefined,
-    });
+    // Never log the request body or raw identifier: they contain credentials and personal identifiers.
 
     const { identifier, password } = req.body;
 
     if (!identifier || !password) {
       res.locals.auditAction = "LOGIN_FAILED_VALIDATION";
       res.locals.auditError = "Missing identifier or password";
-      console.log("Error: Missing identifier or password");
       return res
         .status(400)
         .json({ message: "Phone Number/Email and Password are required" });
@@ -72,7 +67,6 @@ const login = async (req, res) => {
       normalizedPhone = '0' + normalizedPhone.slice(3);
     }
 
-    console.log(`Processing Login for: '${rawIdentifier}' (norm phone: '${normalizedPhone}')`);
 
     // 1. Comprehensive lookup (employee_id, phone, normalized phone, email)
     const query = `
@@ -91,7 +85,6 @@ const login = async (req, res) => {
     if (!user) {
       res.locals.auditAction = "LOGIN_FAILED_USER_NOT_FOUND";
       res.locals.auditError = "User not found";
-      console.log(`Login Failed: User '${rawIdentifier}' not found in DB`);
       // Generic message — must not reveal whether the identifier exists (S7-class oracle)
       return res.status(401).json({ message: "Invalid login credentials" });
     }
@@ -102,7 +95,6 @@ const login = async (req, res) => {
     if (String(user.status || "").trim().toLowerCase() !== "active") {
       res.locals.auditAction = "LOGIN_FAILED_DEACTIVATED";
       res.locals.auditError = "Account deactivated";
-      console.log(`Login Failed: Account deactivated for '${rawIdentifier}'`);
       return res
         .status(401)
         .json({ message: "Invalid login credentials" });
@@ -114,26 +106,22 @@ const login = async (req, res) => {
     const dbPassword = user.password ? user.password.trim() : "";
 
     // ডিবাগিং লগ: সার্ভার কনসোলে পাসওয়ার্ড চেক করার জন্য
-    console.log("--- Password Verification ---");
 
     // First try bcrypt if it looks like a hash
     if (dbPassword.startsWith("$2")) {
       try {
         isMatch = await bcrypt.compare(inputPassword, dbPassword);
-        console.log(`Method: Bcrypt | Match: ${isMatch}`);
       } catch (err) {
-        console.error("Bcrypt Error:", err);
+        console.error("Login Error: bcrypt comparison failed", err?.code || "unknown");
         isMatch = false;
       }
     }
 
     // Plaintext passwords do not authenticate; migrate existing rows before deploy.
-    console.log("-------------------");
 
     if (!isMatch) {
       res.locals.auditAction = "LOGIN_FAILED_INVALID_PASSWORD";
       res.locals.auditError = "Invalid password";
-      console.log("Login Failed: Password mismatch");
       return res.status(401).json({ message: "Invalid login credentials" });
     }
 
@@ -215,7 +203,7 @@ const login = async (req, res) => {
   } catch (error) {
     res.locals.auditAction = "LOGIN_FAILED_SERVER_ERROR";
     res.locals.auditError = error.message;
-    console.error("Login Error:", error);
+    console.error("Login Error:", error?.name || "Error", error?.code || "");
     // Generic message — never leak DB/schema details to the client (M2)
     res.status(500).json({ message: "Server Error. Please try again later." });
   }
