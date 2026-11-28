@@ -318,3 +318,89 @@ Status labels: Completed / Partially Completed / Blocked / Not Started.
 **Test run (server, `node --test tests/*.test.cjs`, with `ATTENDANCE_TEST_DATABASE_URL` set to a disposable PostgreSQL 16 database):** 261 total, 259 pass, 2 fail, 0 skipped. The 2 failures are the pre-existing environment failures (`real spreadsheet worker…`, `dependency-compatibility`) caused by the blocked `xlsx` download. Without the database URL: 261 total, 250 pass, 2 fail, 9 skipped, all skips are the real-DB tests.
 
 **Safety:** only local, throwaway PostgreSQL on 127.0.0.1 was used. No production database, device, PIN, credential or config was touched. No device command was sent. No merge, close or force-push was done.
+
+## Round 3 — public_id migration risk and PostgreSQL CI (PR #64)
+
+Status labels: Completed / Partially Completed / Blocked / Not Started.
+
+Last reviewed PR head: `a9909b5`. Main at start of round: `9b44c54`.
+
+### 1. `public_id` migration: final implementation
+
+- **Problem found:** the allowlist commit (`220fb61`) made login and `/auth/me` select `public_id`. Only some controllers (profile, employee list, public profile) called the lazy `ensurePublicEmployeeIds()`, and `index.js` never called it at startup. On a database without the column, login would fail with `42703` until one of those endpoints ran.
+- **Convention found:** `index.js` already auto-migrates `token_version` and similar columns at startup, so startup migration follows the repository's existing convention. A separate migration system was not added.
+- **Final behaviour:** `utilities/publicEmployeeId.js` runs five idempotent statements on one dedicated client, inside `pg_advisory_lock(728441001)`. Existing `public_id` values are not rewritten; `UPDATE` only touches NULLs.
+- **Startup readiness:** `utilities/authSchemaReadiness.js` provides a gate. `index.js` runs `bootAuthSchema()` at startup (10 attempts, linear backoff). `/api/auth/*` and `/auth/*` are behind the gate and return `503` with `Retry-After: 5` until migration succeeds. No login SQL runs before then. If migration never succeeds, auth stays `503` and never reaches the missing column.
+- **Multiple instances:** PM2 runs two processes from the same file. The advisory lock serialises them, and the second run is a no-op.
+
+### 2. Test results: old schema and new schema
+
+| Case | Result (disposable PostgreSQL 16) |
+|---|---|
+| Old schema (no column): `SELECT public_id` | Fails with `42703`, which is the risk being fixed |
+| Old schema: migration adds column, backfills every row, NOT NULL, default, unique index | Pass |
+| Re-running migration keeps existing values | Pass |
+| Schema that already has `public_id` | Pass, values kept |
+| NOT NULL, default generation, duplicate rejection (`23502`, `23505`) | Pass |
+| Three concurrent instances | Pass, all rows filled with distinct UUIDs |
+| Conflicting column type (`INTEGER`) | Migration throws; `bootAuthSchema` gives `ready: false` with `lastErrorCode 42804` |
+| Gate before migration | `503`, and zero DB calls |
+| Startup migration, then login and `/auth/me` on the migrated schema | Both `200`, no password or token_version in response |
+| Migration never succeeds | Gate stays `503`, login not reached |
+
+Files: `tests/public-id-migration.test.cjs` (10 tests), `tests/employee-privacy-security.test.cjs` (updated: it mocked the old `db.query` path; it now checks lock → 5 statements → unlock order, 7 calls).
+
+**Production status: Not Verified.** This sandbox has no access to the production database, so the column's presence there is unknown. The migration is safe to re-run, and the gate makes the first login after deploy either succeed or return `503`.
+
+### 3. Test schema isolation
+
+- `tests/helpers/isolatedPg.cjs` creates `attn_test_<12 hex>` for each test, and each test's pool sets `search_path` to that schema (`options: -c search_path=…`).
+- Nothing is created in or dropped from `public` or any other schema. Cleanup is `DROP SCHEMA IF EXISTS "<own schema>" CASCADE`, run in `finally`.
+- Parallel `node --test` processes each get a different random schema.
+- Tests verify: schema created and dropped; sibling schema and `public.isolation_sentinel` survive another test's cleanup; two schemas do not see each other's rows; cleanup runs when the test body throws (`tests/isolated-schema-safety.test.cjs`, 8 tests).
+
+### 4. Destructive operation safety
+
+- Previous `employee-pin-concurrency.test.cjs` ran `DROP TABLE IF EXISTS users; DROP TABLE IF EXISTS roles;` in whatever database the URL named. That is removed. The file now uses isolated schemas.
+- Guard, checked before any DDL. All must hold:
+  1. `ATTENDANCE_TEST_DATABASE_URL` is set, or the suite skips with a reason.
+  2. Host is loopback (`127.0.0.1`, `::1`, `localhost`). Anything else is refused.
+  3. Database name matches `^attendance_test(_[a-z0-9]+)?$`. Names containing `prod`, `production`, `live`, `speednet` or `office_db` are refused, and `test` alone does not pass.
+  4. The server confirms `current_database()` matches and `host(inet_server_addr())` is loopback.
+- Error messages never include the URL, user or password (checked by a test that puts a secret in the URL).
+- The DB test files never load `utilities/db`, which can switch to main-DB credentials in production.
+
+### 5. PostgreSQL 16 CI setup
+
+- `.github/workflows/deploy.yml`, job `build` only: `services.postgres` with `image: postgres:16`, `POSTGRES_DB: attendance_test`, health check with `pg_isready`.
+- The `Test server security and regression cases` step sets `ATTENDANCE_TEST_DATABASE_URL` to the service at `127.0.0.1:5432`. The credential is a throwaway value that exists only in this disposable service, not a production secret.
+- The deploy job does not receive the URL. Its `needs: build` ordering is unchanged.
+- The URL is never printed by a test.
+
+### 6. Concurrency test CI evidence
+
+- Local (agent) result, with `ATTENDANCE_TEST_DATABASE_URL` set to disposable PostgreSQL 16: 9 of 9 executed, 0 skipped. The file is now in isolated schemas.
+- GitHub Actions result: see section 8. CI evidence is only given after the CI run on the pushed commit.
+
+### 7. Local test totals
+
+- With DB URL: 279 total, 277 pass, 2 fail, 0 skipped. The 2 failures are the pre-existing `real spreadsheet worker…` and `dependency-compatibility` tests, caused by the blocked `xlsx` download in this sandbox.
+- Without DB URL: 279 total, 254 pass, 2 fail, 23 skipped. All 23 are DB tests and each states its reason.
+
+### 8. Full CI workflow result
+
+Recorded after the round-3 commit was pushed. Each job's status and link are listed in the PR. Anything not shown there is marked "not confirmed".
+
+### 9. Remaining risks
+
+- **Production schema: Not Verified.** Whether `users.public_id` exists in production is unknown. The gate covers both states, but the first deploy may return `503` for auth for as long as migration takes.
+- **Migration runs in the app process.** A very long `UPDATE` on a large users table would delay readiness. The table is small, and the statement only touches NULL rows.
+- **Gate scope:** `/api/auth/*` returns `503` during startup, including logout and refresh. Clients must retry.
+- **Client lint and build:** still blocked in this sandbox (npm registry 403). CI is the only place they run.
+- **RBAC split, ADMS authentication, OPERLOG/USER integration:** Not Started, out of scope for this round.
+- **Excel `writeFile`** itself is still not tested.
+- **PR #63 vs #64:** PR #64 is a strict superset of PR #63 (`2a16fc2`, `34aa16c`, `94e89f3` are all in its history). Closing PR #63 is left to the owner. Nothing was closed, merged or force-pushed.
+
+### Safety
+
+Only the local, throwaway PostgreSQL 16 on 127.0.0.1 was used, and it has been stopped. No production database, schema, attendance record, device, PIN or credential was touched. No production deploy, device command, merge or close was done.
