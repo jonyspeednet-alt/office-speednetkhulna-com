@@ -95,6 +95,7 @@ const getUserProfile = async (req, res) => {
       user.nid_pic = null;
       user.present_address = null;
       user.permanent_address = null;
+      user.biometric_pin = null;
     }
 
     // 2. Filter Parameters for Leaves (invalid month/year → 400, never a PG 500)
