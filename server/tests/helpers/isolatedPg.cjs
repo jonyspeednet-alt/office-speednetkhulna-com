@@ -13,8 +13,17 @@ const crypto = require('node:crypto');
 const { Pool } = require('pg');
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', 'localhost']);
+const LOOPBACK_ADDRS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 const DB_NAME_RE = /^attendance_test(_[a-z0-9]+)?$/;
 const PRODLIKE_RE = /prod|production|live|speednet|office_db/i;
+
+const isGitHubActions = (env = process.env) => env.GITHUB_ACTIONS === 'true';
+
+const isLoopbackAddress = (addr) => {
+  if (!addr) return true; // Unix domain socket
+  const clean = String(addr).split('/')[0].trim();
+  return LOOPBACK_ADDRS.has(clean);
+};
 
 const parseTestUrl = (raw) => {
   let url;
@@ -27,12 +36,22 @@ const parseTestUrl = (raw) => {
   return { url, dbName };
 };
 
-// The server-side peer address is NOT checked: in CI the service container is
-// reached through Docker port mapping, so the server sees a bridge-network address.
-// The loopback URL check above plus this database-name confirmation are the guard.
-const ensureSafeDatabase = async (adminPool, dbName) => {
-  const { rows } = await adminPool.query('SELECT current_database() AS db');
-  if (rows[0].db !== dbName) throw new Error('connected database does not match the guarded name');
+// Server-side database identity check.
+// In local mode, both database name and peer/server addresses must be loopback
+// (rejects SSH tunnels / remote port-forwarded databases).
+// In GitHub Actions (GITHUB_ACTIONS=true), Docker service networking uses a
+// bridge-network address, so only the database name identity is enforced.
+const ensureSafeDatabase = async (adminPool, dbName, env = process.env) => {
+  const { rows } = await adminPool.query(
+    'SELECT current_database() AS db, inet_server_addr()::text AS server_addr, inet_client_addr()::text AS client_addr',
+  );
+  const row = rows[0] || {};
+  if (row.db !== dbName) throw new Error('connected database does not match the guarded name');
+  if (!isGitHubActions(env)) {
+    if (!isLoopbackAddress(row.server_addr) || !isLoopbackAddress(row.client_addr)) {
+      throw new Error('local test database must not be a remote or forwarded connection');
+    }
+  }
 };
 
 const skipReason = () => (process.env.ATTENDANCE_TEST_DATABASE_URL
@@ -66,4 +85,4 @@ const createIsolatedSchema = async () => {
   return { pool, schema, adminPool, cleanup };
 };
 
-module.exports = { skipReason, createIsolatedSchema, parseTestUrl, LOOPBACK_HOSTS };
+module.exports = { skipReason, createIsolatedSchema, parseTestUrl, ensureSafeDatabase, isLoopbackAddress, isGitHubActions, LOOPBACK_HOSTS };
