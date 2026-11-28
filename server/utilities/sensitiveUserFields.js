@@ -17,4 +17,29 @@ const stripSensitiveUserFields = (row) => {
   return out;
 };
 
-module.exports = { NEVER_RETURNED_USER_FIELDS, stripSensitiveUserFields };
+// Explicit users column allowlist for API responses (never SELECT *).
+// Mirrors the column list already used by profileController. Internal-only
+// columns (password, token_version, biometric_pin) are deliberately absent.
+const USER_PUBLIC_COLUMNS = Object.freeze([
+  'id', 'public_id', 'employee_id', 'full_name', 'father_name', 'email', 'phone',
+  'designation', 'department', 'role', 'role_id',
+  "(SELECT r.name FROM roles r WHERE r.id = users.role_id) AS role_name",
+  'status', 'joining_date', 'weekly_off', 'blood_group', 'work_location', 'employment_type',
+  'reporting_manager', 'leave_approver_id', 'final_leave_approver_id',
+  "(SELECT la.full_name FROM users la WHERE la.id = users.leave_approver_id) AS leave_approver_name",
+  "(SELECT fla.full_name FROM users fla WHERE fla.id = users.final_leave_approver_id) AS final_leave_approver_name",
+  'nid_number', 'nid_pic', 'present_address', 'permanent_address',
+  'profile_pic', 'office_start_time', 'office_end_time', 'grace_period_minutes',
+  'is_night_shift', 'created_at',
+]);
+
+// Login additionally needs the password hash and token_version for server-side
+// verification only; these never reach the response (see stripSensitiveUserFields).
+const LOGIN_INTERNAL_COLUMNS = Object.freeze(['password', 'token_version']);
+
+module.exports = {
+  NEVER_RETURNED_USER_FIELDS,
+  USER_PUBLIC_COLUMNS,
+  LOGIN_INTERNAL_COLUMNS,
+  stripSensitiveUserFields,
+};

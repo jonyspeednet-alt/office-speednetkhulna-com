@@ -2,7 +2,11 @@ const pool = require("../utilities/db");
 const jwt = require("jsonwebtoken");
 const bcrypt = require("bcrypt");
 const { getAuthSecret } = require("../utilities/authSecret");
-const { stripSensitiveUserFields } = require("../utilities/sensitiveUserFields");
+const {
+  stripSensitiveUserFields,
+  USER_PUBLIC_COLUMNS,
+  LOGIN_INTERNAL_COLUMNS,
+} = require("../utilities/sensitiveUserFields");
 const {
   isMasterAdminUser,
   getEffectivePermissions,
@@ -72,7 +76,7 @@ const login = async (req, res) => {
 
     // 1. Comprehensive lookup (employee_id, phone, normalized phone, email)
     const query = `
-      SELECT * FROM users
+      SELECT ${[...USER_PUBLIC_COLUMNS, ...LOGIN_INTERNAL_COLUMNS].join(', ')} FROM users
       WHERE LOWER(TRIM(COALESCE(email, ''))) = LOWER($1)
       OR LOWER(TRIM(COALESCE(employee_id, ''))) = LOWER($1)
       OR TRIM(phone) = $1
@@ -402,7 +406,7 @@ const getMe = async (req, res) => {
     // req.user already populated by authMiddleware
     const userId = req.user.id;
     const result = await pool.query(
-      `SELECT u.*, r.name as role_name FROM users u LEFT JOIN roles r ON u.role_id = r.id WHERE u.id = $1`,
+      `SELECT ${USER_PUBLIC_COLUMNS.join(', ')} FROM users WHERE id = $1`,
       [userId]
     );
     if (result.rows.length === 0) {

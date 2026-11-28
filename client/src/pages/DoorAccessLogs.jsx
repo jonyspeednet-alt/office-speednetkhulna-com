@@ -110,8 +110,8 @@ const DoorAccessLogs = () => {
       const data = feedLogs.map((log, i) => ({
         'ক্রমিক': i + 1,
         'Punch Time': formatTime(log.punch_time),
-        'Name': log.full_name || 'Unknown / Pin: ' + log.biometric_pin,
-        'Employee ID': log.employee_id || log.biometric_pin,
+        'Name': log.full_name || 'Unknown / Unmatched punch',
+        'Employee ID': log.employee_id || '-',
         'Department': log.department || '-',
         'Device': log.device_name || log.device_sn,
         'Location': log.device_location || '-',
@@ -434,7 +434,7 @@ const DoorAccessLogs = () => {
                             </>
                           ) : (
                             <span className="badge bg-secondary">
-                              PIN: {log.biometric_pin} (অপরিচিত/আনরেজিস্টার্ড)
+                              Unknown / Unmatched punch
                             </span>
                           )}
                         </td>
