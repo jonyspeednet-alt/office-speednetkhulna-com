@@ -13,6 +13,8 @@ This directory contains architecture, implementation, security, deployment and o
 
 ## Architecture and roadmap
 
+- [PR #63 Review & Next-Agent Tasks](ATTENDANCE_BIOMETRIC_PR63_REVIEW_AND_NEXT_TASKS.md) — source-verified review findings, required fixes, test acceptance criteria and safe rollout boundaries for the Attendance/Biometric remediation.
+
 - [Whole-Application Security Assessment](WHOLE_APPLICATION_SECURITY_ASSESSMENT.md) — consolidated priority matrix, policy decisions, remediation phases, positive controls and production-verification boundaries.
 - [Security & Red-Team Audit — Handover Guide](SECURITY_AUDIT_HANDOVER.md) — starting point for continuing RT-01–RT-18, finding priorities, test status and handover checklist.
 

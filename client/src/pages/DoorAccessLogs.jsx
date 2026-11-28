@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import Swal from 'sweetalert2';
 import * as XLSX from 'xlsx';
 import { getRawPunchLogs, getBiometricDevices } from '../services/attendanceService';
+import { buildFeedExportRows } from '../utils/doorAccessExport.js';
 
 const DoorAccessLogs = () => {
   const todayStr = useMemo(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date()), []);
@@ -107,16 +108,7 @@ const DoorAccessLogs = () => {
       XLSX.writeFile(wb, `Door_Access_Summary_${selectedDate}.xlsx`);
     } else {
       if (feedLogs.length === 0) return Swal.fire('তথ্য নেই', 'এক্সপোর্ট করার মতো কোনো ডেটা নেই।', 'info');
-      const data = feedLogs.map((log, i) => ({
-        'ক্রমিক': i + 1,
-        'Punch Time': formatTime(log.punch_time),
-        'Name': log.full_name || 'Unknown / Pin: ' + log.biometric_pin,
-        'Employee ID': log.employee_id || log.biometric_pin,
-        'Department': log.department || '-',
-        'Device': log.device_name || log.device_sn,
-        'Location': log.device_location || '-',
-        'Method': log.verify_mode || 'Face'
-      }));
+      const data = buildFeedExportRows(feedLogs, formatTime);
       const ws = XLSX.utils.json_to_sheet(data);
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'Door_Access_Feed');
@@ -434,7 +426,7 @@ const DoorAccessLogs = () => {
                             </>
                           ) : (
                             <span className="badge bg-secondary">
-                              PIN: {log.biometric_pin} (অপরিচিত/আনরেজিস্টার্ড)
+                              Unknown / Unmatched punch
                             </span>
                           )}
                         </td>

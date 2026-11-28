@@ -26,7 +26,7 @@ const request = (method = 'GET') => ({ method, originalUrl: '/api/protected', he
 const registry = { getEffectivePermissions: async () => ({ permissions: { 'billing.generate_bill': true }, isSuperAdmin: false }), isMasterAdminUser: () => false };
 const authMocks = (db, verify = () => ({ id: 7, token_version: 0 }), permissions = registry) => ({
   '../utilities/db': db, jsonwebtoken: { verify },
-  '../utilities/authSecret': { getAuthSecret: () => 'test-only-secret' },
+  '../utilities/authSecret': { getAuthSecret: () => 'test-only-secret' }, '../utilities/sensitiveUserFields': require('../utilities/sensitiveUserFields'),
   '../utilities/permissionRegistry': permissions, '../config/env': { requestLogEnabled: false },
 });
 
@@ -184,7 +184,7 @@ test('valid writes succeed and temporary-password writes remain blocked', async 
 
 const controllerMocks = (db) => ({
   '../utilities/db': db, jsonwebtoken: { sign: () => 'test-session' }, bcrypt: { hash: async () => '$2b$test-hash' },
-  '../utilities/authSecret': { getAuthSecret: () => 'test-only-secret' }, '../utilities/permissionRegistry': registry,
+  '../utilities/authSecret': { getAuthSecret: () => 'test-only-secret' }, '../utilities/sensitiveUserFields': require('../utilities/sensitiveUserFields'), '../utilities/permissionRegistry': registry,
   '../middleware/auth': { evictAuthCache() {} },
 });
 test('plaintext password rows cannot authenticate or issue a session', async () => {
@@ -235,7 +235,7 @@ test('partner loose logout does not attach revoked, missing-version or ancient s
     const auth = load('middleware/partnerAuth.js', {
       jsonwebtoken: { verify: () => ({ type: 'partner', reseller_id: 7, ...token }) },
       '../utilities/db': { query: async () => ({ rows: [{ id: 7, token_version: 0 }] }) },
-      '../utilities/authSecret': { getAuthSecret: () => 'test-only-secret' },
+      '../utilities/authSecret': { getAuthSecret: () => 'test-only-secret' }, '../utilities/sensitiveUserFields': require('../utilities/sensitiveUserFields'),
     });
     const req = request('POST'); let passed = false; await auth.requirePartnerLoose(req, response(), () => { passed = true; });
     assert.equal(passed, true); assert.equal(!!req.reseller, token.token_version === 0 && token.exp > Date.now() / 1000 - 86400);
