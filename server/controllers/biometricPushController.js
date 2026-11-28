@@ -3,7 +3,6 @@
 
 const pool = require('../utilities/db');
 const { recalculateDailyAttendance } = require('../utilities/attendanceCalculator');
-const fs = require('fs');
 
 /**
  * Helper to parse plain text body from ZKTeco devices (tab/newline separated or key=value)
@@ -29,14 +28,8 @@ const handleCData = async (req, res) => {
     const sn = req.query.SN || req.query.sn || 'UNKNOWN';
     const table = req.query.table || req.query.type || '';
     const rawBody = parsePushBody(req.body);
-
-    // Debug logging to a dedicated file
-    try {
-      fs.appendFileSync(
-        '/tmp/zkteco_debug.log',
-        `[${new Date().toISOString()}] ${req.method} /iclock/cdata SN=${sn} table=${table} query=${JSON.stringify(req.query)} bodyLen=${rawBody.length} body=${rawBody.substring(0, 300)}\n`
-      );
-    } catch (_) {}
+    // Raw query/body are never written to disk or logs: they can contain
+    // employee PIN/name/card data. Only size and table are recorded.
 
     console.log(`[BIOMETRIC] cdata request from SN=${sn}, table=${table}`);
 
@@ -211,7 +204,7 @@ const handleCData = async (req, res) => {
           const grp = grpMatch ? grpMatch[1].trim() : '1';
 
           if (pin) {
-            console.log(`[BIOMETRIC] Auto-Sync user detected from ${sn}: PIN=${pin}, Name=${name}, Card=${card}`);
+            console.log(`[BIOMETRIC] Auto-Sync user record received from SN=${sn}`);
 
             // Find all OTHER online devices
             const otherDevicesRes = await pool.query(
@@ -283,8 +276,9 @@ const handleGetRequest = async (req, res) => {
 
     // ZKTeco command format: C:ID:COMMAND
     // e.g. C:101:AC_UNCONDITIONAL_OPEN
+    // The payload may contain employee PIN/name/card data, so it is never logged.
     const zkTecoCmdStr = `C:${cmd.id}:${cmd.command_payload}`;
-    console.log(`[BIOMETRIC] Sent command to device ${sn}: ${zkTecoCmdStr}`);
+    console.log(`[BIOMETRIC] Sent command id=${cmd.id} type=${cmd.command_type} to device ${sn} (payloadLen=${String(cmd.command_payload).length})`);
 
     return res.status(200).send(zkTecoCmdStr);
   } catch (err) {
@@ -301,7 +295,7 @@ const handleDeviceCmd = async (req, res) => {
     const sn = req.query.SN || req.query.sn || 'UNKNOWN';
     const rawBody = parsePushBody(req.body);
 
-    console.log(`[BIOMETRIC] Command execution result from SN=${sn}: ${rawBody}`);
+    console.log(`[BIOMETRIC] Command execution result received from SN=${sn} (bodyLen=${rawBody.length})`);
 
     // Parse returned command ID: ID=101&Return=0
     const lines = rawBody.split(/[\r\n]+/).filter(Boolean);

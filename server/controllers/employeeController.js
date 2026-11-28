@@ -5,8 +5,10 @@ const fsp = fs.promises;
 const path = require('path');
 const bcrypt = require('bcrypt');
 const { resolvePermission, isTruthyPermission, getEffectivePermissions } = require('../utilities/permissionRegistry');
+const { resolveBiometricPinWrite } = require('../utilities/biometricPinPolicy');
 const { BRANCHES, normalizeOfficeName } = require('../constants/branches');
 const { ensurePublicEmployeeIds } = require('../utilities/publicEmployeeId');
+const { stripSensitiveUserFields } = require('../utilities/sensitiveUserFields');
 
 const UPLOADS_DIR = path.resolve(__dirname, '../../uploads');
 const BCRYPT_RE = /^\$2[aby]\$/;
@@ -162,14 +164,14 @@ const uniqueViolationResponse = (error) => {
 
 // Non-manager-safe row masking shared by list/detail responses.
 const maskEmployeeRow = (user, currentUserId, viewerIsManager) => {
-  const { password, ...userInfo } = user;
+  // biometric_pin is never returned in list/detail payloads, for any viewer.
+  const userInfo = stripSensitiveUserFields(user);
   if (Number(userInfo.id) !== currentUserId && !viewerIsManager) {
     userInfo.employee_id = null;
     // S1/S17: never expose NID / addresses to non-managers for other users
     userInfo.nid_number = null;
     userInfo.present_address = null;
     userInfo.permanent_address = null;
-    userInfo.biometric_pin = null;
   }
   return userInfo;
 };
@@ -204,7 +206,7 @@ const getEmployees = async (req, res) => {
     await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS leave_approver_id INTEGER REFERENCES users(id) ON DELETE SET NULL');
     await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS final_leave_approver_id INTEGER REFERENCES users(id) ON DELETE SET NULL');
     const { search, dept, status } = req.query;
-    const baseCols = 'SELECT id, public_id, employee_id, biometric_pin, full_name, father_name, designation, email, role, department, status, phone, blood_group, profile_pic, present_address, permanent_address, nid_number, joining_date, reporting_manager, leave_approver_id, final_leave_approver_id, work_location, employment_type, office_start_time, office_end_time, grace_period_minutes, is_night_shift FROM users';
+    const baseCols = 'SELECT id, public_id, employee_id, full_name, father_name, designation, email, role, department, status, phone, blood_group, profile_pic, present_address, permanent_address, nid_number, joining_date, reporting_manager, leave_approver_id, final_leave_approver_id, work_location, employment_type, office_start_time, office_end_time, grace_period_minutes, is_night_shift FROM users';
     const params = [];
     const conditions = [];
     const trimmedSearch = String(search ?? '').trim();
@@ -322,7 +324,7 @@ const addEmployee = async (req, res) => {
     }
     // The onboarding password is treated as the employee's normal password.
     // Explicit admin password resets remain temporary and still force rotation.
-    const query = 'INSERT INTO users (employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, joining_date, password, must_change_password, role, role_id, department, can_take_action, profile_pic, status, reporting_manager, leave_approver_id, final_leave_approver_id, work_location, employment_type, office_start_time, office_end_time, grace_period_minutes, is_night_shift, biometric_pin) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::date,$14,FALSE,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) RETURNING id, employee_id, biometric_pin';
+    const query = 'INSERT INTO users (employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, joining_date, password, must_change_password, role, role_id, department, can_take_action, profile_pic, status, reporting_manager, leave_approver_id, final_leave_approver_id, work_location, employment_type, office_start_time, office_end_time, grace_period_minutes, is_night_shift, biometric_pin) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::date,$14,FALSE,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30) RETURNING id, employee_id';
     const values = [employee_id, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, normalizeBloodGroup(blood_group), nid_number, nid_pic, j_date, pass, canonicalRoleName, role_id, department, can_take_action, profile_pic, userStatus, reporting_manager || null, validLeaveApproverId, validFinalLeaveApproverId, normalizeOfficeName(work_location), employment_type || null, start_time, end_time, grace_min, night_shift, biometric_pin];
     // If the ID was server-generated and the INSERT races on employee_id,
     // regenerate and retry up to 3 times before surfacing a 409.
@@ -374,9 +376,9 @@ const getEmployeeById = async (req, res) => {
     const targetUserId = parseInt(id, 10);
     if (Number.isNaN(targetUserId)) return res.status(400).json({ message: 'Invalid employee ID' });
     if (targetUserId !== currentUserId && !canEditAnyProfile(req.user)) return res.status(403).json({ message: 'Unauthorized' });
-    const result = await pool.query('SELECT u.id, u.employee_id, u.biometric_pin, u.full_name, u.father_name, u.designation, u.email, u.role, u.role_id, r.name AS role_name, u.department, u.status, u.phone, u.emergency_phone, u.blood_group, u.profile_pic, u.present_address, u.permanent_address, u.nid_number, u.joining_date, u.reporting_manager, u.leave_approver_id, u.final_leave_approver_id, u.work_location, u.employment_type, u.office_start_time, u.office_end_time, u.grace_period_minutes, u.is_night_shift, u.token_version FROM users u LEFT JOIN roles r ON u.role_id = r.id WHERE u.id = $1', [id]);
+    const result = await pool.query('SELECT u.id, u.employee_id, u.full_name, u.father_name, u.designation, u.email, u.role, u.role_id, r.name AS role_name, u.department, u.status, u.phone, u.emergency_phone, u.blood_group, u.profile_pic, u.present_address, u.permanent_address, u.nid_number, u.joining_date, u.reporting_manager, u.leave_approver_id, u.final_leave_approver_id, u.work_location, u.employment_type, u.office_start_time, u.office_end_time, u.grace_period_minutes, u.is_night_shift, u.token_version FROM users u LEFT JOIN roles r ON u.role_id = r.id WHERE u.id = $1', [id]);
     if (result.rows.length === 0) return res.status(404).json({ message: 'User not found' });
-    const user = result.rows[0];
+    const user = stripSensitiveUserFields(result.rows[0]);
     // Single source of truth for display: prefer the joined role name when
     // role_id is set, so Manage-Permissions assigns never look stale here.
     if (user.role_id && user.role_name) user.role = user.role_name;
@@ -552,6 +554,7 @@ const updateEmployee = async (req, res) => {
     }
     let query, values;
     let tokenVersionInc = '';
+    let pinWriteIsReplacement = false;
     let adminResetOther = false;
     if (isManager) {
       const roleText = roleChanged ? String(role || '').trim() : String(currentRoleName || '').trim();
@@ -585,8 +588,12 @@ const updateEmployee = async (req, res) => {
       // Admin-chosen passwords are known to the admin: force rotation + audit.
       adminResetOther = isManager && !isSelf && passwordChanged;
       const forceChangeSql = adminResetOther ? ', must_change_password = TRUE' : '';
-      query = `UPDATE users SET employee_id=$1, full_name=$2, father_name=$3, designation=$4, email=$5, phone=$6, joining_date=$7::date, password=$8, role=$9, role_id=$10, department=$11, can_take_action=$12, profile_pic=$13, emergency_phone=$14, nid_number=$15, nid_pic=$16, blood_group=$17, present_address=$18, permanent_address=$19, status=$20, reporting_manager=$21, leave_approver_id=$22, final_leave_approver_id=$23, work_location=$24, employment_type=$25, biometric_pin=$26, office_start_time=$27, office_end_time=$28, grace_period_minutes=$29, is_night_shift=$30${tokenVersionInc}${forceChangeSql} WHERE id=$31`;
-      values = [employee_id, full_name, father_name, designation, email, phone, joining_date, newPassword, role, role_id, department, can_take_action, profile_pic, emergency_phone, nid_number, nid_pic, blood_group, present_address, permanent_address, updatedStatus, reporting_manager || null, leave_approver_id, final_leave_approver_id, work_location || null, employment_type || null, biometric_pin ? String(biometric_pin).trim() : null, updatedOfficeStart, updatedOfficeEnd, updatedGraceMinutes, updatedNightShift, id];
+      query = `UPDATE users SET employee_id=$1, full_name=$2, father_name=$3, designation=$4, email=$5, phone=$6, joining_date=$7::date, password=$8, role=$9, role_id=$10, department=$11, can_take_action=$12, profile_pic=$13, emergency_phone=$14, nid_number=$15, nid_pic=$16, blood_group=$17, present_address=$18, permanent_address=$19, status=$20, reporting_manager=$21, leave_approver_id=$22, final_leave_approver_id=$23, work_location=$24, employment_type=$25, biometric_pin=COALESCE($26::text, biometric_pin), office_start_time=$27, office_end_time=$28, grace_period_minutes=$29, is_night_shift=$30${tokenVersionInc}${forceChangeSql} WHERE id=$31`;
+      // PIN is write-only from the UI. null = leave the column untouched (COALESCE).
+      // A replacement is compare-and-set against the PIN read at the start, below.
+      const pinWrite = resolveBiometricPinWrite(biometric_pin);
+      pinWriteIsReplacement = pinWrite !== null;
+      values = [employee_id, full_name, father_name, designation, email, phone, joining_date, newPassword, role, role_id, department, can_take_action, profile_pic, emergency_phone, nid_number, nid_pic, blood_group, present_address, permanent_address, updatedStatus, reporting_manager || null, leave_approver_id, final_leave_approver_id, work_location || null, employment_type || null, pinWrite, updatedOfficeStart, updatedOfficeEnd, updatedGraceMinutes, updatedNightShift, id];
     } else if (!isSelf && hasOverrideEdit) {
       // HR-style edit: profile fields only — no password/role/status/employee_id.
       // Non-managers cannot read NID/addresses (masked nulls in the form), so
@@ -606,6 +613,11 @@ const updateEmployee = async (req, res) => {
     // or promotion, nor apply a checked mutation to a newly privileged target.
     values.push(currentUserData.token_version || 0);
     query += ` AND COALESCE(token_version, 0) = $${values.length}`;
+    // PIN replacement is compare-and-set: a concurrent PIN change makes this update match 0 rows.
+    if (pinWriteIsReplacement) {
+      values.push(currentUserData.biometric_pin ?? null);
+      query += ` AND biometric_pin IS NOT DISTINCT FROM $${values.length}`;
+    }
     const updated = await pool.query(query, values);
     if (updated.rowCount === 0) {
       return res.status(409).json({ message: 'Employee security settings changed. Please reload and retry.' });

@@ -86,7 +86,8 @@ function applyMiddleware(app) {
     if (requestLogEnabled) {
         app.use((req, res, next) => {
             if (req.path.startsWith('/assets/') || req.path.startsWith('/uploads/')) return next();
-            console.log(`[${new Date().toISOString()}] ${req.method} ${req.url}`);
+            const safePath = req.path || String(req.url || '').split('?')[0];
+            console.log(`[${new Date().toISOString()}] ${req.method} ${safePath}`);
             next();
         });
     }

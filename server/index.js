@@ -82,6 +82,15 @@ initAppErrorsTable();
 const supportTablesReady = initSupportTables();
 initOfficeNoticeSchema().catch((err) => console.error('[Notice] startup schema check failed:', err.message));
 
+// Authentication readiness: login/refresh/me are not served until users.public_id exists.
+const { createAuthSchemaGate, bootAuthSchema, createReadinessHandler, createLivenessHandler } = require('./utilities/authSchemaReadiness');
+const { ensurePublicEmployeeIds } = require('./utilities/publicEmployeeId');
+const authSchemaGate = createAuthSchemaGate();
+bootAuthSchema({ ensure: () => ensurePublicEmployeeIds(), gate: authSchemaGate }).then((result) => {
+  if (result.ready) console.log(`[DB] users.public_id ready (attempt ${result.attempts})`);
+  else console.error(`[DB] users.public_id migration failed after ${result.attempts} attempts; auth endpoints stay 503`);
+});
+
 // Auto-migration: add token_version column if missing (best-effort)
 (async () => {
   try {
@@ -174,6 +183,7 @@ if (String(PORT) === '5000' || String(PORT) === '5002') {
 applyMiddleware(app);
 
 // Mount all API routes
+app.use(['/api/auth', '/auth'], authSchemaGate.middleware);
 app.use('/api', apiRoutes);
 
 // Mount ZKTeco Biometric Terminal Push routes directly at root or under /iclock
@@ -200,28 +210,16 @@ const readyProbeLimiter = readyRateLimit({
     handler: (req, res) => res.status(429).json({ status: 'Busy', check: 'ready' }),
 });
 
-app.get('/api/health/ready', readyProbeLimiter, async (req, res) => {
-    const probe = await probeDatabaseReady();
-    if (probe.ok) {
-        lastReadySuccessAt = Date.now();
-        // No pid/port/db-internals — topology intel stays server-side.
-        return res.json({ status: 'OK', check: 'ready', timestamp: new Date().toISOString() });
-    }
-    const elapsed = Date.now() - lastReadySuccessAt;
-    if (elapsed <= readyGracePeriodMs) {
-        return res.json({ status: 'DEGRADED', check: 'ready', message: 'Database probe failed, serving within readiness grace window', grace_remaining_ms: Math.max(0, readyGracePeriodMs - elapsed), timestamp: new Date().toISOString() });
-    }
-    return res.status(503).json({ status: 'Error', check: 'ready', message: 'Database is not reachable', timestamp: new Date().toISOString() });
-});
+app.get('/api/health/ready', readyProbeLimiter, createReadinessHandler({
+    probeDatabaseReady,
+    authSchemaGate,
+    readyGracePeriodMs,
+    getLastReadySuccessAt: () => lastReadySuccessAt,
+    setLastReadySuccessAt: (ts) => { lastReadySuccessAt = ts; },
+}));
 
-app.get('/api/health', async (req, res) => {
-    // Public liveness only — no DB/pool/env detail (see /api/health/ready for internals)
-    res.json({
-        status: 'OK',
-        message: 'Server is running',
-        timestamp: new Date().toISOString()
-    });
-});
+// Public liveness only — no DB/pool/env detail (see /api/health/ready for internals)
+app.get('/api/health', createLivenessHandler());
 
 // ── Uploaded Files ─────────────────────────────────────────
 // NOTE: /uploads static serving lives in middleware/index.js (hardened:

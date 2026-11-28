@@ -3,6 +3,11 @@ const jwt = require("jsonwebtoken");
 const bcrypt = require("bcrypt");
 const { getAuthSecret } = require("../utilities/authSecret");
 const {
+  stripSensitiveUserFields,
+  USER_PUBLIC_COLUMNS,
+  LOGIN_INTERNAL_COLUMNS,
+} = require("../utilities/sensitiveUserFields");
+const {
   isMasterAdminUser,
   getEffectivePermissions,
 } = require("../utilities/permissionRegistry");
@@ -40,18 +45,13 @@ const buildCookieOptions = (req, maxAge) => {
 const login = async (req, res) => {
   try {
     // 0. Input Validation & Debugging
-    console.log("--- Login Request Received ---");
-    console.log("Request Body:", {
-      ...req.body,
-      password: req.body?.password ? "[REDACTED]" : undefined,
-    });
+    // Never log the request body or raw identifier: they contain credentials and personal identifiers.
 
     const { identifier, password } = req.body;
 
     if (!identifier || !password) {
       res.locals.auditAction = "LOGIN_FAILED_VALIDATION";
       res.locals.auditError = "Missing identifier or password";
-      console.log("Error: Missing identifier or password");
       return res
         .status(400)
         .json({ message: "Phone Number/Email and Password are required" });
@@ -67,11 +67,10 @@ const login = async (req, res) => {
       normalizedPhone = '0' + normalizedPhone.slice(3);
     }
 
-    console.log(`Processing Login for: '${rawIdentifier}' (norm phone: '${normalizedPhone}')`);
 
     // 1. Comprehensive lookup (employee_id, phone, normalized phone, email)
     const query = `
-      SELECT * FROM users
+      SELECT ${[...USER_PUBLIC_COLUMNS, ...LOGIN_INTERNAL_COLUMNS].join(', ')} FROM users
       WHERE LOWER(TRIM(COALESCE(email, ''))) = LOWER($1)
       OR LOWER(TRIM(COALESCE(employee_id, ''))) = LOWER($1)
       OR TRIM(phone) = $1
@@ -86,7 +85,6 @@ const login = async (req, res) => {
     if (!user) {
       res.locals.auditAction = "LOGIN_FAILED_USER_NOT_FOUND";
       res.locals.auditError = "User not found";
-      console.log(`Login Failed: User '${rawIdentifier}' not found in DB`);
       // Generic message — must not reveal whether the identifier exists (S7-class oracle)
       return res.status(401).json({ message: "Invalid login credentials" });
     }
@@ -97,7 +95,6 @@ const login = async (req, res) => {
     if (String(user.status || "").trim().toLowerCase() !== "active") {
       res.locals.auditAction = "LOGIN_FAILED_DEACTIVATED";
       res.locals.auditError = "Account deactivated";
-      console.log(`Login Failed: Account deactivated for '${rawIdentifier}'`);
       return res
         .status(401)
         .json({ message: "Invalid login credentials" });
@@ -109,26 +106,22 @@ const login = async (req, res) => {
     const dbPassword = user.password ? user.password.trim() : "";
 
     // ডিবাগিং লগ: সার্ভার কনসোলে পাসওয়ার্ড চেক করার জন্য
-    console.log("--- Password Verification ---");
 
     // First try bcrypt if it looks like a hash
     if (dbPassword.startsWith("$2")) {
       try {
         isMatch = await bcrypt.compare(inputPassword, dbPassword);
-        console.log(`Method: Bcrypt | Match: ${isMatch}`);
       } catch (err) {
-        console.error("Bcrypt Error:", err);
+        console.error("Login Error: bcrypt comparison failed", err?.code || "unknown");
         isMatch = false;
       }
     }
 
     // Plaintext passwords do not authenticate; migrate existing rows before deploy.
-    console.log("-------------------");
 
     if (!isMatch) {
       res.locals.auditAction = "LOGIN_FAILED_INVALID_PASSWORD";
       res.locals.auditError = "Invalid password";
-      console.log("Login Failed: Password mismatch");
       return res.status(401).json({ message: "Invalid login credentials" });
     }
 
@@ -182,9 +175,8 @@ const login = async (req, res) => {
       role_name: effectiveRole,
     });
 
-    const { password: _, ...userInfo } = user;
-    // Never expose session-security internals (token_version) to clients
-    delete userInfo.token_version;
+    // Never expose password hash, session-security internals or biometric PIN
+    const userInfo = stripSensitiveUserFields(user);
     const enrichedUser = {
       ...userInfo,
       ...permissions, // Merge flags to top-level for direct access
@@ -211,7 +203,7 @@ const login = async (req, res) => {
   } catch (error) {
     res.locals.auditAction = "LOGIN_FAILED_SERVER_ERROR";
     res.locals.auditError = error.message;
-    console.error("Login Error:", error);
+    console.error("Login Error:", error?.name || "Error", error?.code || "");
     // Generic message — never leak DB/schema details to the client (M2)
     res.status(500).json({ message: "Server Error. Please try again later." });
   }
@@ -402,7 +394,7 @@ const getMe = async (req, res) => {
     // req.user already populated by authMiddleware
     const userId = req.user.id;
     const result = await pool.query(
-      `SELECT u.*, r.name as role_name FROM users u LEFT JOIN roles r ON u.role_id = r.id WHERE u.id = $1`,
+      `SELECT ${USER_PUBLIC_COLUMNS.join(', ')} FROM users WHERE id = $1`,
       [userId]
     );
     if (result.rows.length === 0) {
@@ -413,8 +405,7 @@ const getMe = async (req, res) => {
       ...userData,
       role_name: userData.role_name || userData.role || req.user.role,
     });
-    const { password: _, ...userInfo } = userData;
-    delete userInfo.token_version;
+    const userInfo = stripSensitiveUserFields(userData);
     const effectiveRole = isSuperAdmin ? "Super Admin" : userInfo.role_name || userInfo.role || req.user.role;
     const enrichedUser = {
       ...userInfo,
