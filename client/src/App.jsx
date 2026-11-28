@@ -41,6 +41,7 @@ const ManageLeaves = lazyWithRetry(() => import("./pages/ManageLeaves"));
 const ManageEntitlements = lazyWithRetry(() => import("./pages/ManageEntitlements"));
 const ManageMenus = lazyWithRetry(() => import("./pages/ManageMenus"));
 const ManagePermissions = lazyWithRetry(() => import("./pages/ManagePermissions"));
+const NoticeManagement = lazyWithRetry(() => import("./pages/NoticeManagement"));
 const Profile = lazyWithRetry(() => import("./pages/Profile"));
 const PhoneDirectory = lazyWithRetry(() => import("./pages/PhoneDirectory"));
 const LeaveReport = lazyWithRetry(() => import("./pages/LeaveReport"));
@@ -134,6 +135,7 @@ const routeComponentByKey = {
   ManageEntitlements,
   ManageMenus,
   ManagePermissions,
+  NoticeManagement,
   Profile,
   PhoneDirectory,
   LeaveReport,
