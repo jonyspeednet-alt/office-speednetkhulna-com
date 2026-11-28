@@ -13,6 +13,7 @@ This directory contains architecture, implementation, security, deployment and o
 
 ## Architecture and roadmap
 
+- [Attendance & Biometric Security Remediation Specification](ATTENDANCE_BIOMETRIC_SECURITY_REMEDIATION_SPEC.md) — implementation checklist for permission separation, biometric PIN data minimization, ZKTeco ADMS device authentication, command ownership, tests and rollout.
 - [Whole-Application Security Assessment](WHOLE_APPLICATION_SECURITY_ASSESSMENT.md) — consolidated priority matrix, policy decisions, remediation phases, positive controls and production-verification boundaries.
 - [Security & Red-Team Audit — Handover Guide](SECURITY_AUDIT_HANDOVER.md) — starting point for continuing RT-01–RT-18, finding priorities, test status and handover checklist.
 
