@@ -83,7 +83,7 @@ const supportTablesReady = initSupportTables();
 initOfficeNoticeSchema().catch((err) => console.error('[Notice] startup schema check failed:', err.message));
 
 // Authentication readiness: login/refresh/me are not served until users.public_id exists.
-const { createAuthSchemaGate, bootAuthSchema } = require('./utilities/authSchemaReadiness');
+const { createAuthSchemaGate, bootAuthSchema, createReadinessHandler } = require('./utilities/authSchemaReadiness');
 const { ensurePublicEmployeeIds } = require('./utilities/publicEmployeeId');
 const authSchemaGate = createAuthSchemaGate();
 bootAuthSchema({ ensure: () => ensurePublicEmployeeIds(), gate: authSchemaGate }).then((result) => {
@@ -210,19 +210,13 @@ const readyProbeLimiter = readyRateLimit({
     handler: (req, res) => res.status(429).json({ status: 'Busy', check: 'ready' }),
 });
 
-app.get('/api/health/ready', readyProbeLimiter, async (req, res) => {
-    const probe = await probeDatabaseReady();
-    if (probe.ok) {
-        lastReadySuccessAt = Date.now();
-        // No pid/port/db-internals — topology intel stays server-side.
-        return res.json({ status: 'OK', check: 'ready', timestamp: new Date().toISOString() });
-    }
-    const elapsed = Date.now() - lastReadySuccessAt;
-    if (elapsed <= readyGracePeriodMs) {
-        return res.json({ status: 'DEGRADED', check: 'ready', message: 'Database probe failed, serving within readiness grace window', grace_remaining_ms: Math.max(0, readyGracePeriodMs - elapsed), timestamp: new Date().toISOString() });
-    }
-    return res.status(503).json({ status: 'Error', check: 'ready', message: 'Database is not reachable', timestamp: new Date().toISOString() });
-});
+app.get('/api/health/ready', readyProbeLimiter, createReadinessHandler({
+    probeDatabaseReady,
+    authSchemaGate,
+    readyGracePeriodMs,
+    getLastReadySuccessAt: () => lastReadySuccessAt,
+    setLastReadySuccessAt: (ts) => { lastReadySuccessAt = ts; },
+}));
 
 app.get('/api/health', async (req, res) => {
     // Public liveness only — no DB/pool/env detail (see /api/health/ready for internals)

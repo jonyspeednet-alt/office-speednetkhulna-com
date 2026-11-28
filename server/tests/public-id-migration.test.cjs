@@ -8,7 +8,7 @@ const { Pool } = require('pg');
 const { skipReason, createIsolatedSchema } = require('./helpers/isolatedPg.cjs');
 const { createRolesAndUsers, insertUser } = require('./helpers/usersSchema.cjs');
 const { runPublicIdMigration, MIGRATION_STATEMENTS } = require('../utilities/publicEmployeeId');
-const { createAuthSchemaGate, bootAuthSchema } = require('../utilities/authSchemaReadiness');
+const { createAuthSchemaGate, bootAuthSchema, createReadinessHandler } = require('../utilities/authSchemaReadiness');
 
 const skip = skipReason();
 const PASSWORD = 'MARKPASS-MIG-7';
@@ -187,6 +187,55 @@ withSchema('migration never succeeds: gate stays 503 and auth is not served', as
   gate.middleware({}, res, () => { reached = true; });
   assert.equal(reached, false);
   assert.equal(res.code, 503);
+});
+
+test('publicEmployeeId does not eagerly load utilities/db when a pool is injected', async () => {
+  const dbPath = require.resolve('../utilities/db');
+  assert.equal(require.cache[dbPath], undefined, 'utilities/db must not be loaded on module import');
+  const fakeClient = { query: async () => ({ rows: [] }), release() {} };
+  const fakePool = { connect: async () => fakeClient };
+  await runPublicIdMigration(fakePool);
+  assert.equal(require.cache[dbPath], undefined, 'utilities/db must not be loaded when pool is injected');
+});
+
+test('health readiness gate: 503 when auth schema is incomplete or failed, 200 when both DB and auth schema are ready', async () => {
+  const gate = createAuthSchemaGate();
+  let dbOk = false;
+  const handler = createReadinessHandler({
+    probeDatabaseReady: async () => ({ ok: dbOk }),
+    authSchemaGate: gate,
+  });
+
+  // 1. DB unavailable + auth incomplete -> 503
+  const r1 = response();
+  await handler({}, r1);
+  assert.equal(r1.code, 503);
+  assert.equal(r1.body.database, 'unavailable');
+  assert.equal(r1.body.auth_schema, 'not_ready');
+
+  // 2. DB available + auth incomplete -> 503
+  dbOk = true;
+  const r2 = response();
+  await handler({}, r2);
+  assert.equal(r2.code, 503);
+  assert.equal(r2.body.database, 'ready');
+  assert.equal(r2.body.auth_schema, 'not_ready');
+
+  // 3. DB available + migration failed -> 503
+  gate.markFailed(new Error('secret-db-error-string'));
+  const r3 = response();
+  await handler({}, r3);
+  assert.equal(r3.code, 503);
+  assert.equal(JSON.stringify(r3.body).includes('secret-db-error-string'), false);
+
+  // 4. DB available + migration complete -> 200
+  gate.markReady();
+  const r4 = response();
+  await handler({}, r4);
+  assert.equal(r4.code, 200);
+  assert.equal(r4.body.status, 'OK');
+  assert.equal(r4.body.database, 'ready');
+  assert.equal(r4.body.auth_schema, 'ready');
 });
 
 test.after(() => {});

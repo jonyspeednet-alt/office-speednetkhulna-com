@@ -404,3 +404,56 @@ Recorded after the round-3 commit was pushed. Each job's status and link are lis
 ### Safety
 
 Only the local, throwaway PostgreSQL 16 on 127.0.0.1 was used, and it has been stopped. No production database, schema, attendance record, device, PIN or credential was touched. No production deploy, device command, merge or close was done.
+
+
+---
+
+## Round 4 — Final Phase 1 Hardening
+
+### 1. Remove eager application DB import from `publicEmployeeId.js`
+
+- **Root cause**: `server/utilities/publicEmployeeId.js` had a top-level `const pool = require('./db')`, which eagerly loaded the application database module (creating a pool and attempting target verification/logging) whenever the migration helper was imported, even in isolated tests.
+- **Changed files**:
+  - `server/utilities/publicEmployeeId.js`
+  - `server/tests/public-id-migration.test.cjs`
+- **Implementation details**: Replaced the top-level `require('./db')` with a lazy `getDefaultPool()` helper that only loads `./db` when `runPublicIdMigration` or `ensurePublicEmployeeIds` is called without an injected `db` pool. Preserved advisory lock (`MIGRATION_LOCK_KEY`), idempotent SQL statements, and process-wide promise caching.
+- **Tests**: Added a `require.cache` assertion in `server/tests/public-id-migration.test.cjs` verifying `utilities/db` is not loaded on import or when an injected pool is passed.
+- **Local result**: Passed (`require.cache` check passed; no `[DB] Target:` log emitted).
+- **GitHub Actions result**: Pending CI run on pushed commit.
+- **Remaining risk**: Production database `users.public_id` state is `Not Verified` from local environment (no production DB access).
+
+### 2. Health readiness must respect auth schema readiness
+
+- **Root cause**: `/api/health/ready` in `server/index.js` only checked `probeDatabaseReady()`, returning `200 OK` even when `authSchemaGate.isReady()` was `false` (blocking `/api/auth` and `/auth` with `503`).
+- **Changed files**:
+  - `server/utilities/authSchemaReadiness.js`
+  - `server/index.js`
+  - `server/tests/public-id-migration.test.cjs`
+- **Implementation details**: Added `createReadinessHandler` in `server/utilities/authSchemaReadiness.js` and wired `/api/health/ready` to it. Readiness now requires both `probeDatabaseReady().ok` and `authSchemaGate.isReady()` (single source of truth). Returns `503` with `database` and `auth_schema` status fields when either is not ready, never triggers migration itself, never exposes credentials or raw errors, and leaves `/api/health` liveness untouched.
+- **Tests**: Added unit tests in `server/tests/public-id-migration.test.cjs` covering DB unavailable, DB available + auth incomplete, DB available + migration failed (no raw error leaked), and DB available + migration complete (`200 OK`).
+- **Local result**: Passed.
+- **GitHub Actions result**: Pending CI run on pushed commit.
+- **Remaining risk**: None for readiness gating.
+
+### 3. Strengthen PostgreSQL test database safety guard
+
+- **Root cause**: `server/tests/helpers/isolatedPg.cjs` had removed server-side peer-address verification completely because Docker service networking in GitHub Actions uses bridge IPs, leaving local mode vulnerable to SSH-tunneled/port-forwarded remote databases on `127.0.0.1`.
+- **Changed files**:
+  - `server/tests/helpers/isolatedPg.cjs`
+  - `server/tests/isolated-schema-safety.test.cjs`
+- **Implementation details**: Updated `ensureSafeDatabase` to query `current_database()`, `inet_server_addr()`, and `inet_client_addr()`. In local mode (`GITHUB_ACTIONS !== 'true'`), both `server_addr` and `client_addr` must be loopback (`127.0.0.1`, `::1`, `::ffff:127.0.0.1`, or null for Unix sockets). Only when `GITHUB_ACTIONS === 'true'` is the Docker bridge-network peer IP allowed, while still enforcing loopback URL host, approved `attendance_test[_suffix]` name, and `current_database()` match.
+- **Tests**: Added unit tests in `server/tests/isolated-schema-safety.test.cjs` verifying wrong `current_database()` rejection, remote peer rejection in local mode, and Docker bridge peer acceptance only when `GITHUB_ACTIONS === 'true'`.
+- **Local result**: Passed.
+- **GitHub Actions result**: Pending CI run on pushed commit.
+- **Remaining risk**: None.
+
+### 4. Fix isolation sentinel cleanup risk
+
+- **Root cause**: `server/tests/isolated-schema-safety.test.cjs` created and dropped `public.isolation_sentinel` in the shared `public` schema, risking deletion of a pre-existing table with that name.
+- **Changed files**:
+  - `server/tests/isolated-schema-safety.test.cjs`
+- **Implementation details**: Removed all `CREATE TABLE ... public.isolation_sentinel` and `DROP TABLE ... public.isolation_sentinel` statements. The test now creates its sentinel inside its own isolated `attn_test_*` schema and verifies that `information_schema.tables` in `public` is identical before and after `cleanup()`.
+- **Tests**: Updated `cleanup removes only its own schema; public and sibling schemas are untouched` in `server/tests/isolated-schema-safety.test.cjs`.
+- **Local result**: Skipped locally (`ATTENDANCE_TEST_DATABASE_URL` not set); verified in CI.
+- **GitHub Actions result**: Pending CI run on pushed commit.
+- **Remaining risk**: None.

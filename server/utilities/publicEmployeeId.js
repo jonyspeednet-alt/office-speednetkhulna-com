@@ -1,4 +1,11 @@
-const pool = require('./db');
+let defaultPool = null;
+const getDefaultPool = () => {
+  if (!defaultPool) {
+    // Lazy-load application DB pool only when no pool is injected.
+    defaultPool = require('./db');
+  }
+  return defaultPool;
+};
 
 // Idempotent migration for users.public_id. Every statement is safe to re-run:
 // existing public_id values are never rewritten (UPDATE only touches NULLs).
@@ -13,7 +20,7 @@ const MIGRATION_STATEMENTS = [
   'CREATE UNIQUE INDEX IF NOT EXISTS idx_users_public_id ON users (public_id)',
 ];
 
-const runPublicIdMigration = async (db = pool) => {
+const runPublicIdMigration = async (db = getDefaultPool()) => {
   const client = await db.connect();
   try {
     await client.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK_KEY]);
@@ -33,7 +40,7 @@ const runPublicIdMigration = async (db = pool) => {
 // clears the cache so the next caller retries.
 let ensurePromise = null;
 
-const ensurePublicEmployeeIds = (db = pool) => {
+const ensurePublicEmployeeIds = (db = getDefaultPool()) => {
   if (!ensurePromise) {
     ensurePromise = runPublicIdMigration(db).catch((error) => {
       ensurePromise = null;
