@@ -12,6 +12,7 @@ export const protectedRouteConfig = [
   { path: '/manage-leaves', key: 'ManageLeaves' },
   { path: '/manage-entitlements', key: 'ManageEntitlements' },
   { path: '/manage-menus', key: 'ManageMenus' },
+  { path: '/notice-management', key: 'NoticeManagement', permission: 'notices.manage', legacy: 'p_notices' },
   { path: '/manage-permissions', key: 'ManagePermissions', permission: 'permissions.manage' },
   { path: '/profile', key: 'Profile' },
   { path: '/profile/:id', key: 'Profile' },
