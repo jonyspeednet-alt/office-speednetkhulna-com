@@ -529,3 +529,37 @@ Only the local, throwaway PostgreSQL 16 on 127.0.0.1 was used, and it has been s
 - Device-bound command ownership and acknowledgement
 - Production database `users.public_id` verification
 - Actual biometric device firmware compatibility
+
+
+---
+
+## Round 7 — Final Merge Readiness & Evidence Reconciliation
+
+### 1. Reconciled Round 6 CI Evidence
+
+- **Commit**: `5c6641a4b6335a6f0c6fb0651325ae25cf6dcf2d`
+- **CI Run**: https://github.com/jonyspeednet-alt/office-speednetkhulna-com/actions/runs/46122945047 (`success`)
+  - Build & Validate: `success` (6m51s)
+  - Scan tracked secrets: `success` (7s)
+  - Server tests: **286 passed, 0 failed, 0 skipped** (PostgreSQL 16.16)
+  - Browser login persistence checks: `passed`
+  - Client lint: `passed` (0 errors, 41 warnings)
+  - Client & partner builds: `passed`
+  - Artifact verification: `passed`
+  - Production deploy: `skipped`
+
+### 2. Dependency Audit Discrepancy (Production vs Full Tree)
+
+- **Server (`server/`)**: 10 total (1 low, 9 moderate, 0 high) in both production and full trees. `nodemailer` (`3.0.0 - 10.1.3`) has a non-breaking fix (`10.6.1`, `isSemVerMajor: false`), though `npm audit` without `--force` respects the declared range in `server/package.json`. `whatsapp-web.js` and its transitive dependencies require a semver-major upgrade (`isSemVerMajor: true`).
+- **Client (`client/`)**: Production tree has 2 moderate (`react-router-dom` / `react-router`, semver-major fix `7.18.7`). Full tree reports 11 total including 6 high (`vite`, `postcss`, `nanoid`, `browserslist`, `brace-expansion`, `source-map-js`) — all are **devDependencies** (build-time only).
+- **Partner (`client-partner/`)**: Production tree has 2 moderate (`react-router-dom` / `react-router`, semver-major fix `7.18.7`). Full tree reports 4 total including 1 high (`vite`) — **devDependency** only.
+
+### 3. Vercel Preview Check
+
+- **Latest Vercel URL**: https://vercel.com/jonyspeednet-alts-projects/office-speednetkhulna-com-preview/3DaKGoqiueaLzCT6TXPn8GncAE1z
+- **State**: `fail` (`0s`, `Deployment was blocked`).
+- **Assessment**: Account/project-level Vercel integration block before build; no code change in PR #64 can resolve it. Requires repository owner action in Vercel project/account settings if Vercel preview checks are enforced.
+
+### 4. Final Merge Readiness Verdict
+
+- **Status**: **Conditionally ready** (all Phase 1 security fixes, PostgreSQL 16 tests, liveness/readiness gates, and GitHub Actions checks are green; only external Vercel preview block and out-of-scope Phase 2 items remain).
