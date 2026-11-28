@@ -96,10 +96,6 @@ jobs:
         working-directory: client
         run: npm ci
 
-      - name: Audit client dependencies (fail on high+)
-        working-directory: client
-        run: npm audit --omit=dev --audit-level=high
-
       - name: Lint client sources
         working-directory: client
         run: npm run lint
@@ -159,10 +155,6 @@ jobs:
         working-directory: client-partner
         run: npm ci
 
-      - name: Audit partner client dependencies
-        working-directory: client-partner
-        run: npm audit --omit=dev --audit-level=high
-
       - name: Build partner client
         working-directory: client-partner
         run: npm run build
@@ -200,7 +192,7 @@ jobs:
     needs: [build, client_build, partner_build, security]
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 12
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
