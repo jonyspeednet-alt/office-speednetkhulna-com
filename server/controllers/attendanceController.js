@@ -33,6 +33,7 @@ const getDailySummary = async (req, res) => {
         u.grace_period_minutes,
         u.weekly_off,
         u.is_night_shift,
+        (NULLIF(BTRIM(u.biometric_pin), '') IS NOT NULL) AS has_biometric_pin,
         s.id AS summary_id,
         s.first_in,
         s.last_out,
