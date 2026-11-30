@@ -83,6 +83,12 @@ const server = http.createServer((req, res) => {
             res.end('ignored (' + event + ')\n');
             return;
         }
+        if (process.env.DEPLOY_WEBHOOK_ENABLED !== 'true') {
+            console.log(new Date().toISOString() + ' push ignored (GitHub Actions CI/CD handles deploy)');
+            res.writeHead(200, { 'Content-Type': 'text/plain' });
+            res.end('ignored (handled by GitHub Actions CI/CD)\n');
+            return;
+        }
         let payload;
         try {
             payload = JSON.parse(body.toString('utf8'));
