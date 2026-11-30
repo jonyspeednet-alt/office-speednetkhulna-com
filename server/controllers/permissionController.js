@@ -38,10 +38,48 @@ const updatePermission = async (req, res) => {
       await client.query('ROLLBACK');
       return res.status(404).json({ message: 'User not found' });
     }
-    const catalog = await client.query('SELECT id FROM permissions WHERE legacy_key = $1', [legacyKey]);
+    let catalog = await client.query('SELECT id FROM permissions WHERE legacy_key = $1', [legacyKey]);
     if (!catalog.rows.length) {
-      await client.query('ROLLBACK');
-      return res.status(400).json({ message: 'Unknown permission key' });
+      const canonicalKey = (LEGACY_TO_CANONICAL || {})[legacyKey];
+      if (!canonicalKey) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ message: 'Unknown permission key' });
+      }
+      const colRes = await client.query(
+        `SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'permissions'`,
+      );
+      const colSet = new Set(colRes.rows.map((r) => r.column_name));
+      const insertCols = [];
+      const insertVals = [];
+      if (colSet.has('code')) {
+        insertCols.push('code');
+        insertVals.push(canonicalKey);
+      }
+      if (colSet.has('legacy_key')) {
+        insertCols.push('legacy_key');
+        insertVals.push(legacyKey);
+      }
+      if (colSet.has('module')) {
+        insertCols.push('module');
+        insertVals.push(canonicalKey.split('.')[0] || 'general');
+      }
+      if (colSet.has('name')) {
+        insertCols.push('name');
+        insertVals.push(toTitle(legacyKey));
+      }
+      if (colSet.has('description')) {
+        insertCols.push('description');
+        insertVals.push(toTitle(legacyKey));
+      }
+      const placeholders = insertCols.map((_, idx) => `$${idx + 1}`).join(', ');
+      const conflictCol = colSet.has('code') ? 'code' : 'legacy_key';
+      catalog = await client.query(
+        `INSERT INTO permissions (${insertCols.join(', ')})
+         VALUES (${placeholders})
+         ON CONFLICT (${conflictCol}) DO UPDATE SET legacy_key = COALESCE(permissions.legacy_key, EXCLUDED.legacy_key)
+         RETURNING id`,
+        insertVals,
+      );
     }
     if (allow) {
       await client.query(`INSERT INTO user_permissions (user_id, permission_key)
