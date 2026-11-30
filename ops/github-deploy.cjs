@@ -74,7 +74,15 @@ for(const [name,port]of [['office-api-a','5002'],['office-api-b','5003']]){
 }
 PREFLIGHT
 mkdir -p "$APP/logs" "$APP/.deploy_backups"
-if ! mkdir "$APP/logs/github_deploy.lock" 2>/dev/null; then echo 'DEPLOY_STAGE deployment already running'; exit 1; fi
+LOCK_WAITED=0
+while ! mkdir "$APP/logs/github_deploy.lock" 2>/dev/null; do
+  if [ "$LOCK_WAITED" -ge 180 ]; then
+    echo 'DEPLOY_STAGE deployment already running'
+    exit 1
+  fi
+  sleep 5
+  LOCK_WAITED=$((LOCK_WAITED + 5))
+done
 LOG="$RELEASE/deployment.log"
 BACKUP="$APP/.deploy_backups/ci-$SHA-$(date +%Y%m%d%H%M%S)"
 MUTATED=0
