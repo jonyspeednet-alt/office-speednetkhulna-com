@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate, useLocation, Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { getEmployeeById, updateEmployee, getDepartments, getEmployees, resetEmployeePassword } from '../services/employeeService';
+import { getEmployeeById, updateEmployee, getDepartments, getEmployees, resetEmployeePassword, revealEmployeeBiometricPin } from '../services/employeeService';
 import { getRoles } from '../services/roleService';
 import apiClient from '../config/axiosConfig';
 import ImageWithFallback from './ImageWithFallback';
@@ -32,6 +32,8 @@ const EditEmployee = () => {
     const [initialSnapshot, setInitialSnapshot] = useState(null);
     const [saving, setSaving] = useState(false);
     const [resettingPassword, setResettingPassword] = useState(false);
+    const [revealedPin, setRevealedPin] = useState(null);
+    const [revealingPin, setRevealingPin] = useState(false);
     const [preview, setPreview] = useState(null);
     // Revoke blob: preview URLs on replace/unmount (server URLs must not be revoked).
     useEffect(() => {
@@ -80,6 +82,10 @@ const EditEmployee = () => {
         || hasServerPerm('users.edit.any') || hasServerPerm('p_edit_any_profile');
     const canManageAccount = hasServerPerm('users.manage') || hasServerPerm('p_manage_users');
     const canAssignAdmin = hasServerPerm('all_access') || hasServerPerm('system.all_access');
+    const canRevealBiometricPin = canAssignAdmin || (
+        !serverUser?.role_id
+        && ['super admin', 'superadmin'].includes(String(serverUser?.role_name || serverUser?.role || '').trim().toLowerCase())
+    );
     const roleOptions = React.useMemo(() => {
         const isPrivileged = (n) => ['admin', 'super admin', 'superadmin'].includes(String(n || '').trim().toLowerCase());
         const names = availableRoles.length > 0
@@ -136,6 +142,7 @@ const EditEmployee = () => {
 
     useEffect(() => {
         let cancelled = false;
+        setRevealedPin(null);
         const fetchData = async () => {
             try {
             const [empData, deptData, rolesData] = await Promise.all([
@@ -235,6 +242,23 @@ const EditEmployee = () => {
             });
         }
         setFormData({ ...formData, [e.target.name]: file });
+    };
+
+    const handleToggleRevealPin = async () => {
+        if (revealedPin !== null) {
+            setRevealedPin(null);
+            return;
+        }
+        setRevealingPin(true);
+        try {
+            const pin = await revealEmployeeBiometricPin(id);
+            setRevealedPin(pin || '');
+        } catch (error) {
+            const msg = error.response?.data?.message || 'Unable to reveal biometric PIN.';
+            Swal.fire('Error', msg, 'error');
+        } finally {
+            setRevealingPin(false);
+        }
     };
 
     const handleSubmit = async (e) => {
@@ -396,10 +420,43 @@ const EditEmployee = () => {
                                             </div>
                                         </div>
                                         <div className="col-md-6">
-                                            <label className="form-label-premium">Biometric PIN (SenseFace Device User ID)</label>
-                                            <small className="d-block text-muted mb-1">Leave blank to keep the current PIN. Enter a value to replace it. The saved PIN is not shown here.</small>
+                                            <div className="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-1">
+                                                <label className="form-label-premium mb-0 d-flex align-items-center gap-2">
+                                                    <span>Biometric PIN (SenseFace Device User ID)</span>
+                                                    {formData.has_biometric_pin ? (
+                                                        <span className="badge bg-success-subtle text-success border border-success-subtle">
+                                                            <i className="fas fa-check-circle me-1"></i>Saved
+                                                        </span>
+                                                    ) : (
+                                                        <span className="badge bg-secondary-subtle text-secondary border border-secondary-subtle">
+                                                            Not set
+                                                        </span>
+                                                    )}
+                                                </label>
+                                                {canRevealBiometricPin && formData.has_biometric_pin && (
+                                                    <button
+                                                        type="button"
+                                                        className="btn btn-sm btn-outline-secondary py-0 px-2"
+                                                        onClick={handleToggleRevealPin}
+                                                        disabled={revealingPin}
+                                                    >
+                                                        <i className={`fas ${revealedPin !== null ? 'fa-eye-slash' : 'fa-eye'} me-1`}></i>
+                                                        {revealingPin ? 'Loading...' : revealedPin !== null ? 'Hide PIN' : 'Show PIN'}
+                                                    </button>
+                                                )}
+                                            </div>
+                                            {revealedPin !== null && (
+                                                <div className="small mb-1">
+                                                    Current PIN: <code className="px-2 py-0.5 bg-light border rounded text-dark fw-semibold">{revealedPin || '(empty)'}</code>
+                                                </div>
+                                            )}
+                                            <small className="d-block text-muted mb-1">
+                                                {formData.has_biometric_pin
+                                                    ? 'A PIN is saved. Leave blank to keep it, or enter a new value to replace it.'
+                                                    : 'No PIN saved yet. Enter a SenseFace Device User ID to assign one.'}
+                                            </small>
                                             <div className="input-group-premium">
-                                                <input type="text" name="biometric_pin" className="form-control-premium" value={formData.biometric_pin || ''} onChange={handleInputChange} disabled={!canManageAccount} placeholder="Leave blank to keep current PIN" autoComplete="off" />
+                                                <input type="text" name="biometric_pin" className="form-control-premium" value={formData.biometric_pin || ''} onChange={handleInputChange} disabled={!canManageAccount} placeholder={formData.has_biometric_pin ? 'Leave blank to keep current PIN' : 'e.g. 187'} autoComplete="off" />
                                                 <i className="fas fa-fingerprint input-icon-premium"></i>
                                             </div>
                                         </div>
