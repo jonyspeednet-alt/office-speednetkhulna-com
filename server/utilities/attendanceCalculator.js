@@ -104,6 +104,7 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
            AND l.punch_time >= ($2::date + TIME '12:00:00') AT TIME ZONE 'Asia/Dhaka'
            AND l.punch_time < (($2::date + INTERVAL '1 day') + TIME '12:00:00') AT TIME ZONE 'Asia/Dhaka'
            AND (d.track_attendance IS NULL OR d.track_attendance = TRUE)
+           AND l.verify_mode IN ('Face', 'Fingerprint')
          ORDER BY l.punch_time ASC`,
         [userId, punchDateStr]
       );
@@ -115,6 +116,7 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
          WHERE l.user_id = $1 
            AND (l.punch_time AT TIME ZONE 'Asia/Dhaka')::date = $2::date
            AND (d.track_attendance IS NULL OR d.track_attendance = TRUE)
+           AND l.verify_mode IN ('Face', 'Fingerprint')
          ORDER BY l.punch_time ASC`,
         [userId, punchDateStr]
       );
