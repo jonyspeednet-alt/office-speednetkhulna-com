@@ -762,8 +762,25 @@ const AttendanceDashboard = () => {
                     <tr key={row.user_id}>
                       <td className="ps-3">
                         <div className="fw-semibold text-dark">{row.full_name}</div>
-                        <div className="small text-muted" style={{ fontSize: '0.78rem' }}>
+                        <div className="small text-muted d-flex align-items-center flex-wrap gap-1" style={{ fontSize: '0.78rem' }}>
                           <span>{row.employee_id}</span>
+                          {row.has_biometric_pin ? (
+                            <span
+                              className="badge bg-success-subtle text-success border border-success-subtle"
+                              style={{ fontSize: '0.68rem' }}
+                              title="Biometric PIN সেভ করা আছে"
+                            >
+                              <i className="fas fa-fingerprint me-1"></i>PIN Saved
+                            </span>
+                          ) : (
+                            <span
+                              className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle"
+                              style={{ fontSize: '0.68rem' }}
+                              title="Biometric PIN সেট করা নেই"
+                            >
+                              <i className="fas fa-fingerprint me-1"></i>No PIN
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td>
