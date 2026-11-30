@@ -20,6 +20,7 @@ export const getResellerStatusNoc = async (options = {}) => {
 
 export const submitBandwidthRequest = async (payload) => (await apiClient.post('/api/resellers/bandwidth-requests', payload)).data;
 export const getBandwidthRequests = async (status = '') => (await apiClient.get('/api/resellers/bandwidth-requests', { params: { status } })).data;
+export const getBandwidthReport = async (params = {}) => (await apiClient.get('/api/resellers/bandwidth-report', { params })).data;
 export const reviewBandwidthRequest = async (id, status, note = undefined) => (
   await apiClient.patch(`/api/resellers/bandwidth-requests/${id}/review`, {
     status,

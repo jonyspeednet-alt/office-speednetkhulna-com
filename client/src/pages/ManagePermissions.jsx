@@ -43,6 +43,7 @@ const permissionGroups = {
     "p_requests_admin",
     "p_approve_request",
     "p_tech_task",
+    "p_bandwidth_report",
     "p_billing_logs",
     "p_add_discount",
     "p_monthly_summary",

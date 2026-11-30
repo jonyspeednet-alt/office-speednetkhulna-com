@@ -27,6 +27,7 @@ export const protectedRouteConfig = [
   { path: '/reseller-list', key: 'ResellerList' },
   { path: '/reseller-profile/:id', key: 'ResellerProfile' },
   { path: '/tasks-engineer', key: 'TasksEngineer' },
+  { path: '/bandwidth-report', key: 'BandwidthReport', permission: 'reseller.bandwidth_report.view', legacy: 'p_bandwidth_report' },
   { path: '/billing-logs', key: 'BillingLogs' },
   { path: '/request-bw', key: 'RequestBw' },
   { path: '/requests-admin', key: 'RequestsAdmin' },

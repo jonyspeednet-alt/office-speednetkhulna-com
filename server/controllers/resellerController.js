@@ -4,7 +4,7 @@ const { listResellers, createReseller, getResellerProfile } = require("./reselle
 const { getResellerProfileDetails } = require("./reseller/details");
 const { updateReseller } = require("./reseller/update");
 const { getStatusNoc } = require("./reseller/status");
-const { createBandwidthRequest, listBandwidthRequests, reviewBandwidthRequest, applyApprovedRequest } = require("./reseller/bandwidth");
+const { createBandwidthRequest, listBandwidthRequests, reviewBandwidthRequest, applyApprovedRequest, getBandwidthReport } = require("./reseller/bandwidth");
 const { getBillingLogs, addBillingLog, addDiscount, getMonthlySummary, updateMonthlySummaryPayDate, finalizeResellerBill, getFinancialAuditLogs } = require("./reseller/billing");
 const { getInvoice, getInvoiceByBillId, sendInvoiceEmailByReseller, sendInvoiceEmailByBillId } = require("./reseller/invoice");
 const { getPartnerSheetList, ingestPartnerSheetWebhook } = require("./reseller/sheets");
@@ -129,6 +129,7 @@ module.exports = {
     listBandwidthRequests,
     reviewBandwidthRequest,
     applyApprovedRequest,
+    getBandwidthReport,
     getBillingLogs,
     addBillingLog,
     addDiscount,
