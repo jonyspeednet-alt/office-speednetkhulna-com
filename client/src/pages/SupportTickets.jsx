@@ -259,6 +259,8 @@ const SupportTickets = ({
   modalOnly = false,
   initialTicketId = null,
   initialVerificationTicket = null,
+  initialOpenCreate = false,
+  initialCreateCustomer = null,
   onModalClose,
 }) => {
   const qc = useQueryClient();
@@ -386,6 +388,28 @@ const SupportTickets = ({
     }
   }, [initialVerificationTicket, modalOnly]);
 
+  useEffect(() => {
+    if (!modalOnly || !initialOpenCreate) return;
+    setShowNewTicketModal(true);
+    if (initialCreateCustomer?.id) {
+      setSelectedCustomer(initialCreateCustomer);
+      setLookup(initialCreateCustomer.pppoe_username || initialCreateCustomer.phone || '');
+      setMatches([]);
+      setActiveIndex(-1);
+      const office = !isBranchOfficeUser
+        ? normalizeSupportOffice(initialCreateCustomer.office_name)
+        : '';
+      if (office && SUPPORT_OFFICES.some((b) => b.name === office)) {
+        setForm((prev) => ({ ...prev, office_name: office }));
+      }
+    } else {
+      setSelectedCustomer(null);
+      setLookup('');
+      setMatches([]);
+      setActiveIndex(-1);
+    }
+  }, [initialOpenCreate, initialCreateCustomer, modalOnly, isBranchOfficeUser]);
+
   // Browser back/forward: URL -> state (missing ?tab= means 'all')
   useEffect(() => {
     if (modalOnly) return;
@@ -440,7 +464,7 @@ const SupportTickets = ({
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const pageSize = 100;
 
   // Modals
   const [showNewTicketModal, setShowNewTicketModal] = useState(false);
@@ -471,6 +495,34 @@ const SupportTickets = ({
 
   // Edit / Re-Assign State
   const [viewingTicket, setViewingTicket] = useState(null);
+
+  const handleCloseNewTicketModal = useCallback(() => {
+    setShowNewTicketModal(false);
+    if (modalOnly && !verifyingTicket && !viewingTicket) {
+      onModalClose?.();
+    }
+  }, [modalOnly, verifyingTicket, viewingTicket, onModalClose]);
+
+  const openCreateModalForCustomer = useCallback((customer) => {
+    if (customer?.id) {
+      setSelectedCustomer(customer);
+      setLookup(customer.pppoe_username || customer.phone || '');
+      setMatches([]);
+      setActiveIndex(-1);
+      const office = !isBranchOfficeUser
+        ? normalizeSupportOffice(customer.office_name)
+        : '';
+      if (office && SUPPORT_OFFICES.some((b) => b.name === office)) {
+        setForm((prev) => ({ ...prev, office_name: office }));
+      }
+    } else {
+      setSelectedCustomer(null);
+      setLookup('');
+      setMatches([]);
+      setActiveIndex(-1);
+    }
+    setShowNewTicketModal(true);
+  }, [isBranchOfficeUser]);
   const [viewEditing, setViewEditing] = useState(false);
   const [viewForm, setViewForm] = useState({});
   const viewingTicketSaveVersionRef = useRef({});
@@ -892,7 +944,7 @@ const SupportTickets = ({
         notify.success('Support ticket created successfully.');
       }
       if (res?.sms_skipped) notify.warning('Ticket created, but SMS was skipped (no number / SMS disabled).');
-      setShowNewTicketModal(false);
+      handleCloseNewTicketModal();
       setSelectedCustomer(null); setLookup(''); setMatches([]);
       setActiveIndex(-1); setSearching(false);
       setConnMenuOpen(false); setConnSubOpen(false);
@@ -1066,18 +1118,18 @@ const SupportTickets = ({
     if (!showNewTicketModal && !closingTicket && !verifyingTicket && !editingTicket && !cancellingTicket && !showCreateTemplateModal && !viewingTemplate && !editingTemplate) return;
     const onKey = (e) => {
       if (e.key !== 'Escape') return;
-      if (editingTemplate) { setEditingTemplate(null); setNewTemplate({ template_name: '', template_type: 'Custom', message_body: '' }); }
+      if (showNewTicketModal) handleCloseNewTicketModal();
+      else if (editingTemplate) { setEditingTemplate(null); setNewTemplate({ template_name: '', template_type: 'Custom', message_body: '' }); }
       else if (viewingTemplate) setViewingTemplate(null);
       else if (showCreateTemplateModal) setShowCreateTemplateModal(false);
       else if (verifyingTicket) requestCloseVerification();
       else if (closingTicket) setClosingTicket(null);
       else if (cancellingTicket) { setCancellingTicket(null); setCancellationReason(''); }
       else if (editingTicket) setEditingTicket(null);
-      else if (showNewTicketModal) setShowNewTicketModal(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [showNewTicketModal, closingTicket, verifyingTicket, editingTicket, cancellingTicket, showCreateTemplateModal, viewingTemplate, editingTemplate, requestCloseVerification]);
+  }, [showNewTicketModal, closingTicket, verifyingTicket, editingTicket, cancellingTicket, showCreateTemplateModal, viewingTemplate, editingTemplate, requestCloseVerification, handleCloseNewTicketModal]);
 
   const handleSaveVerification = () => {
     const questions = getVerificationQuestions(verifyingTicket);
@@ -2027,12 +2079,6 @@ const SupportTickets = ({
           <div className="table-pagination-row">
             <div>Showing {totalItems === 0 ? 0 : (currentPage - 1) * pageSize + 1} to {Math.min(currentPage * pageSize, totalItems)} of {totalItems} entries {isPaginated ? '' : '(local)'}</div>
             <div className="d-flex align-items-center gap-2 flex-wrap">
-              <label className="small text-muted m-0" htmlFor="pageSizeSel">Per page</label>
-              <select id="pageSizeSel" className="form-select form-select-sm" style={{ width: '80px' }} value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setCurrentPage(1); }}>
-                <option value={10}>10</option>
-                <option value={20}>20</option>
-                <option value={50}>50</option>
-              </select>
               <div className="ticket-pager" role="group" aria-label="Ticket pagination">
                 <button className="btn btn-light border btn-sm" aria-label="First page" disabled={currentPage === 1} onClick={() => setCurrentPage(1)}>First</button>
                 <button className="btn btn-light border btn-sm" aria-label="Previous page" disabled={currentPage === 1} onClick={() => setCurrentPage(p => p - 1)}>Previous</button>
@@ -2268,9 +2314,13 @@ const SupportTickets = ({
 
       {/* --- MODAL 1: OPEN NEW SUPPORT TICKET (Page 3 of PDF) --- */}
       {showNewTicketModal && (
-        <div className="support-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) setShowNewTicketModal(false); }}>
+        <div
+          className="support-modal-backdrop"
+          style={verifyingTicket || viewingTicket ? { zIndex: 1080 } : undefined}
+          onMouseDown={(e) => { if (e.target === e.currentTarget) handleCloseNewTicketModal(); }}
+        >
           <div className="support-modal p-4" style={{ width: 'min(780px, 95%)' }} role="dialog" aria-modal="true" aria-labelledby="new-ticket-modal-title">
-            <button className="modal-close-btn" aria-label="Close dialog" onClick={() => setShowNewTicketModal(false)}>×</button>
+            <button className="modal-close-btn" aria-label="Close dialog" onClick={handleCloseNewTicketModal}>×</button>
             <h5 id="new-ticket-modal-title" className="fw-bold text-primary mb-3"><i className="fas fa-ticket me-2" /> New Support Ticket Entry</h5>
 
             <form onSubmit={handleCreateSubmit}>
@@ -2511,7 +2561,7 @@ const SupportTickets = ({
               </div>
 
               <div className="support-modal-footer d-flex justify-content-end gap-2 flex-wrap">
-                <button type="button" className="btn btn-light border" onClick={() => setShowNewTicketModal(false)}>Cancel</button>
+                <button type="button" className="btn btn-light border" onClick={handleCloseNewTicketModal}>Cancel</button>
                 <button type="submit" className="btn btn-primary px-4" disabled={createMut.isPending || selectedCustomerQ.isLoading || hasSelectedCustomerOpenTickets}>
                   {createMut.isPending ? 'Submitting...' : hasSelectedCustomerOpenTickets ? 'Resolve Existing Ticket First' : 'Submit Ticket'}
                 </button>
@@ -3653,22 +3703,40 @@ const SupportTickets = ({
                   <>
                     <p className="small text-muted m-0">গ্রাহক: {verifyingTicket.pppoe_username} ({verificationContactNumber})</p>
                     <p className="small text-muted m-0">ক্যাটাগরি: {VERIFICATION_TYPE_LABELS[verificationType]}</p>
-                    {verificationContactNumber && (
-                      <a
-                        className="btn btn-outline-success btn-sm mt-2"
-                        href={get3cxCallUri(verificationContactNumber)}
-                        aria-label={`${verificationContactNumber} নম্বরে কল করুন`}
-                        onClick={() => {
-                          const ticketId = verifyingTicket.id;
-                          supportService.log3cxCallHandoff(ticketId, 'verification')
-                            .then(() => qc.invalidateQueries({ queryKey: ['ticketComments', ticketId] }))
-                            .catch((error) => {
-                              notify.error(error?.response?.data?.message || '3CX opened, but the call attempt could not be saved.');
-                            });
-                        }}
-                      >
-                        <i className="fas fa-phone me-1" aria-hidden="true" /> কল করুন
-                      </a>
+                    {(verificationContactNumber || (canCreateTx && verifyingTicket.customer_id)) && (
+                      <div className="d-flex justify-content-center align-items-center gap-2 mt-2 flex-wrap">
+                        {verificationContactNumber && (
+                          <a
+                            className="btn btn-outline-success btn-sm"
+                            href={get3cxCallUri(verificationContactNumber)}
+                            aria-label={`${verificationContactNumber} নম্বরে কল করুন`}
+                            onClick={() => {
+                              const ticketId = verifyingTicket.id;
+                              supportService.log3cxCallHandoff(ticketId, 'verification')
+                                .then(() => qc.invalidateQueries({ queryKey: ['ticketComments', ticketId] }))
+                                .catch((error) => {
+                                  notify.error(error?.response?.data?.message || '3CX opened, but the call attempt could not be saved.');
+                                });
+                            }}
+                          >
+                            <i className="fas fa-phone me-1" aria-hidden="true" /> কল করুন
+                          </a>
+                        )}
+                        {canCreateTx && verifyingTicket.customer_id && (
+                          <button
+                            type="button"
+                            className="btn btn-outline-primary btn-sm"
+                            onClick={() => openCreateModalForCustomer({
+                              id: verifyingTicket.customer_id,
+                              pppoe_username: verifyingTicket.pppoe_username || '',
+                              phone: verificationContactNumber || undefined,
+                              office_name: verifyingTicket.office_name || undefined,
+                            })}
+                          >
+                            <i className="fas fa-ticket me-1" aria-hidden="true" /> নতুন টিকিট
+                          </button>
+                        )}
+                      </div>
                     )}
                   </>
                 ) : (
