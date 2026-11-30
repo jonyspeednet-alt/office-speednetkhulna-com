@@ -71,8 +71,8 @@ const handleCData = async (req, res) => {
       }
     }
 
-    // Determine client remote IP
-    const clientIp = (req.headers['x-forwarded-for'] || req.socket?.remoteAddress || '').split(',')[0].trim() || null;
+    // Determine client remote IP from hardened trust-proxy req.ip (never raw X-Forwarded-For)
+    const clientIp = req.ip ? String(req.ip).replace(/^::ffff:/, '') : null;
 
     await pool.query(
       `INSERT INTO biometric_devices (serial_number, device_name, model, location, purpose, track_attendance, ip_address, status, last_heartbeat, updated_at)
@@ -148,7 +148,8 @@ const handleCData = async (req, res) => {
             insertedCount++;
 
             // Only trigger attendance summary recalculation if device tracks attendance
-            if (userId && trackAttendance) {
+            // and the punch came from Face or Fingerprint (Card/Password stay access-only).
+            if (userId && trackAttendance && (verifyMode === 'Face' || verifyMode === 'Fingerprint')) {
               const punchDate = timeStr.split(' ')[0];
               affectedUsers.add(JSON.stringify({ userId, punchDate }));
 
@@ -197,13 +198,16 @@ const handleCData = async (req, res) => {
           const priMatch = line.match(/Pri=([^\t\r\n]*)/i);
           const grpMatch = line.match(/Grp=([^\t\r\n]*)/i);
 
-          const pin = pinMatch ? pinMatch[1].trim() : null;
-          const name = nameMatch ? nameMatch[1].trim() : '';
-          const card = cardMatch ? cardMatch[1].trim() : '';
-          const pri = priMatch ? priMatch[1].trim() : '0';
-          const grp = grpMatch ? grpMatch[1].trim() : '1';
+          const sanitizeField = (val, maxLen = 64) => String(val || '').replace(/[\t\r\n]/g, ' ').trim().slice(0, maxLen);
+          const pin = sanitizeField(pinMatch ? pinMatch[1] : '', 32);
+          const name = sanitizeField(nameMatch ? nameMatch[1] : '', 64);
+          const card = sanitizeField(cardMatch ? cardMatch[1] : '', 32);
+          const rawPri = sanitizeField(priMatch ? priMatch[1] : '0', 4);
+          const rawGrp = sanitizeField(grpMatch ? grpMatch[1] : '1', 8);
+          const pri = /^\d{1,2}$/.test(rawPri) ? rawPri : '0';
+          const grp = /^\d{1,4}$/.test(rawGrp) ? rawGrp : '1';
 
-          if (pin) {
+          if (/^[A-Za-z0-9_-]{1,32}$/.test(pin)) {
             console.log(`[BIOMETRIC] Auto-Sync user record received from SN=${sn}`);
 
             // Find all OTHER online devices
@@ -311,8 +315,8 @@ const handleDeviceCmd = async (req, res) => {
         await pool.query(
           `UPDATE biometric_device_commands 
            SET status = $1, response_text = $2, executed_at = NOW() 
-           WHERE id = $3`,
-          [status, line, cmdId]
+           WHERE id = $3 AND device_sn = $4`,
+          [status, line, cmdId, sn]
         );
       }
     }

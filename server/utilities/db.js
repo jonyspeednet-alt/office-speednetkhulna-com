@@ -37,11 +37,15 @@ const dbConfig = {
 };
 
 // Optional SSL for remote DB access (e.g. old server → new VPS over the internet).
-// Enable with DB_SSL=true in .env. Self-signed certs are accepted (rejectUnauthorized:false)
-// so the app keeps working until a proper CA-signed certificate is deployed.
+// Enable with DB_SSL=true in .env. Verifies server certificate by default;
+// set DB_SSL_REJECT_UNAUTHORIZED=false only if using a self-signed cert.
 if (String(process.env.DB_SSL) === 'true') {
-  dbConfig.ssl = { rejectUnauthorized: false };
-  console.log('[DB] SSL enabled for DB connection (rejectUnauthorized:false)');
+  const rejectUnauthorized = String(process.env.DB_SSL_REJECT_UNAUTHORIZED ?? 'true').toLowerCase() !== 'false';
+  dbConfig.ssl = {
+    rejectUnauthorized,
+    ...(process.env.DB_SSL_CA ? { ca: process.env.DB_SSL_CA } : {}),
+  };
+  console.log(`[DB] SSL enabled for DB connection (rejectUnauthorized:${rejectUnauthorized})`);
 }
 
 // Log the connection target (without password)
