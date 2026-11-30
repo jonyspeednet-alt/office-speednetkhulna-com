@@ -55,6 +55,7 @@ const ResellerStatusNoc = lazyWithRetry(() => import("./pages/ResellerStatusNoc"
 const ResellerList = lazyWithRetry(() => import("./pages/ResellerList"));
 const ResellerProfile = lazyWithRetry(() => import("./pages/ResellerProfile"));
 const TasksEngineer = lazyWithRetry(() => import("./pages/TasksEngineer"));
+const BandwidthReport = lazyWithRetry(() => import("./pages/BandwidthReport"));
 const BillingLogs = lazyWithRetry(() => import("./pages/BillingLogs"));
 const RequestBw = lazyWithRetry(() => import("./pages/RequestBw"));
 const RequestsAdmin = lazyWithRetry(() => import("./pages/RequestsAdmin"));
@@ -147,6 +148,7 @@ const routeComponentByKey = {
   ResellerList,
   ResellerProfile,
   TasksEngineer,
+  BandwidthReport,
   BillingLogs,
   RequestBw,
   RequestsAdmin,

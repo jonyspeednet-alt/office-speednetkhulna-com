@@ -390,9 +390,195 @@ const applyApprovedRequest = async (req, res) => {
   }
 };
 
+const BW_TYPE_SQL_VARIANTS = {
+  iig: ["iig", "iig_bw"],
+  bdix: ["bdix", "bdix_bw"],
+  ggc: ["ggc", "ggc_bw"],
+  fna: ["fna", "fna_bw"],
+  cdn: ["cdn", "cdn_bw"],
+  bcdn: ["bcdn", "bcdn_bw", "other"],
+  nttn: ["nttn", "nttn_capacity"],
+};
+
+const getBandwidthReport = async (req, res) => {
+  try {
+    await initialize();
+    const {
+      from = "",
+      to = "",
+      date_by = "effective",
+      engineer_status = "all",
+      partner_type = "all",
+      bw_type = "all",
+      change_type = "all",
+      search = "",
+    } = req.query;
+
+    const params = [];
+    const conditions = ["COALESCE(br.admin_status, 'pending') = 'approved'"];
+
+    const dateExpr =
+      String(date_by).toLowerCase() === "created"
+        ? "(br.created_at AT TIME ZONE 'Asia/Dhaka')::date"
+        : "COALESCE(br.implementation_date, br.requested_effective_date, (br.created_at AT TIME ZONE 'Asia/Dhaka')::date)";
+
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(from))) {
+      params.push(String(from));
+      conditions.push(`${dateExpr} >= $${params.length}::date`);
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(String(to))) {
+      params.push(String(to));
+      conditions.push(`${dateExpr} <= $${params.length}::date`);
+    }
+
+    const engFilter = String(engineer_status || "all").toLowerCase();
+    if (engFilter === "pending") {
+      conditions.push("COALESCE(LOWER(br.engineer_status), 'pending') NOT IN ('implemented', 'approved')");
+    } else if (engFilter === "implemented") {
+      conditions.push("COALESCE(LOWER(br.engineer_status), 'pending') IN ('implemented', 'approved')");
+    }
+
+    const ptFilter = String(partner_type || "all").toLowerCase();
+    if (["distribution_partner", "channel_partner", "mac_partner"].includes(ptFilter)) {
+      params.push(ptFilter);
+      conditions.push(`COALESCE(NULLIF(r.partner_type, ''), 'distribution_partner') = $${params.length}`);
+    }
+
+    const bwFilter = String(bw_type || "all").toLowerCase();
+    if (BW_TYPE_SQL_VARIANTS[bwFilter]) {
+      params.push(BW_TYPE_SQL_VARIANTS[bwFilter]);
+      conditions.push(`LOWER(COALESCE(br.bw_type, '')) = ANY($${params.length}::text[])`);
+    }
+
+    const chgFilter = String(change_type || "all").toLowerCase();
+    if (chgFilter === "increase" || chgFilter === "decrease") {
+      params.push(chgFilter);
+      conditions.push(`LOWER(COALESCE(br.change_type, '')) = $${params.length}`);
+    }
+
+    const q = String(search || "").trim();
+    if (q) {
+      params.push(`%${q}%`);
+      const p = `$${params.length}`;
+      conditions.push(
+        `(COALESCE(r.reseller_name, '') ILIKE ${p} OR COALESCE(r.company_name, '') ILIKE ${p} OR COALESCE(r.user_id, '') ILIKE ${p} OR COALESCE(r.pop_location, '') ILIKE ${p} OR COALESCE(br.tech_note, '') ILIKE ${p} OR COALESCE(br.admin_note, '') ILIKE ${p} OR COALESCE(br.reseller_note, '') ILIKE ${p} OR COALESCE(req_u.full_name, '') ILIKE ${p} OR COALESCE(impl_log.actor_user_name, '') ILIKE ${p})`,
+      );
+    }
+
+    const whereSql = `WHERE ${conditions.join(" AND ")}`;
+
+    const joinsSql = `
+       FROM bandwidth_requests br
+       JOIN resellers r ON r.id = br.reseller_id
+       LEFT JOIN users req_u ON req_u.id::text = br.requested_by::text
+       LEFT JOIN LATERAL (
+         SELECT actor_user_name
+         FROM reseller_financial_audit_logs rf
+         WHERE rf.reference_table = 'bandwidth_requests'
+           AND rf.reference_id = br.id
+         ORDER BY rf.id DESC
+         LIMIT 1
+       ) impl_log ON TRUE
+    `;
+
+    const rowsQuery = pool.query(
+      `SELECT
+        br.id,
+        br.reseller_id,
+        r.user_id AS reseller_code,
+        COALESCE(r.reseller_name, r.company_name) AS reseller_name,
+        COALESCE(r.company_name, '') AS company_name,
+        COALESCE(r.pop_location, '') AS pop_location,
+        COALESCE(NULLIF(r.partner_type, ''), 'distribution_partner') AS partner_type,
+        br.bw_type,
+        br.change_type,
+        COALESCE(br.amount, 0)::numeric AS requested_bw_mbps,
+        br.requested_effective_date,
+        br.implementation_date,
+        br.created_at,
+        br.admin_status,
+        COALESCE(br.engineer_status, 'pending') AS engineer_status,
+        br.reseller_note,
+        br.admin_note,
+        br.tech_note,
+        COALESCE(req_u.full_name, req_u.employee_id, '') AS requested_by_name,
+        COALESCE(impl_log.actor_user_name, '') AS implemented_by_name
+       ${joinsSql}
+       ${whereSql}
+       ORDER BY ${dateExpr} DESC, br.id DESC
+       LIMIT 1000`,
+      params,
+    );
+
+    const summaryQuery = pool.query(
+      `SELECT
+        COUNT(*)::int AS total_tasks,
+        COUNT(*) FILTER (WHERE COALESCE(LOWER(br.engineer_status), 'pending') NOT IN ('implemented', 'approved'))::int AS pending_tasks,
+        COUNT(*) FILTER (WHERE COALESCE(LOWER(br.engineer_status), 'pending') IN ('implemented', 'approved'))::int AS implemented_tasks,
+        COALESCE(SUM(CASE WHEN LOWER(COALESCE(br.change_type, '')) = 'increase' THEN COALESCE(br.amount, 0) ELSE 0 END), 0)::numeric AS total_increase_mbps,
+        COALESCE(SUM(CASE WHEN LOWER(COALESCE(br.change_type, '')) = 'decrease' THEN COALESCE(br.amount, 0) ELSE 0 END), 0)::numeric AS total_decrease_mbps,
+        COUNT(DISTINCT br.reseller_id)::int AS unique_resellers
+       ${joinsSql}
+       ${whereSql}`,
+      params,
+    );
+
+    const [rowsRes, summaryRes] = await Promise.all([rowsQuery, summaryQuery]);
+    const rows = rowsRes.rows;
+
+    const bwMap = new Map();
+    for (const row of rows) {
+      const key = normalizeBwType(row.bw_type);
+      if (!bwMap.has(key)) {
+        bwMap.set(key, {
+          bw_type: key,
+          count: 0,
+          pending_count: 0,
+          implemented_count: 0,
+          increase_mbps: 0,
+          decrease_mbps: 0,
+        });
+      }
+      const entry = bwMap.get(key);
+      entry.count += 1;
+      const isDone = ["implemented", "approved"].includes(String(row.engineer_status || "").toLowerCase());
+      if (isDone) entry.implemented_count += 1;
+      else entry.pending_count += 1;
+      const amt = parseAmount(row.requested_bw_mbps, 0);
+      if (String(row.change_type || "").toLowerCase() === "decrease") {
+        entry.decrease_mbps += amt;
+      } else {
+        entry.increase_mbps += amt;
+      }
+    }
+
+    const s = summaryRes.rows[0] || {};
+    const totalIncrease = parseAmount(s.total_increase_mbps, 0);
+    const totalDecrease = parseAmount(s.total_decrease_mbps, 0);
+
+    res.json({
+      rows,
+      summary: {
+        total_tasks: Number(s.total_tasks || 0),
+        pending_tasks: Number(s.pending_tasks || 0),
+        implemented_tasks: Number(s.implemented_tasks || 0),
+        total_increase_mbps: totalIncrease,
+        total_decrease_mbps: totalDecrease,
+        net_change_mbps: totalIncrease - totalDecrease,
+        unique_resellers: Number(s.unique_resellers || 0),
+        by_bw_type: Array.from(bwMap.values()),
+      },
+    });
+  } catch (error) {
+    console.error("getBandwidthReport:", error);
+    res.status(500).json({ message: "Failed to generate bandwidth report" });
+  }
+};
+
 module.exports = {
   createBandwidthRequest,
   listBandwidthRequests,
   reviewBandwidthRequest,
   applyApprovedRequest,
+  getBandwidthReport,
 };
