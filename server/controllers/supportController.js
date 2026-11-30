@@ -95,7 +95,7 @@ const listTickets = async (req, res) => {
     // in Solved views. Applies only when no explicit status filter is sent.
     const hideOldSolved = req.query.hideOldSolved === 'true';
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
-    const limitRaw = parseInt(req.query.limit, 10) || 50;
+    const limitRaw = parseInt(req.query.limit, 10) || 100;
     const limit = Math.min(200, Math.max(10, limitRaw));
     const offset = (page - 1) * limit;
     const isValidDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(Date.parse(s));
@@ -1819,7 +1819,7 @@ const listCustomerComments = async (req, res) => {
 const listSmsLogs = async (req, res) => {
   try {
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
-    const limitRaw = parseInt(req.query.limit, 10) || 50;
+    const limitRaw = parseInt(req.query.limit, 10) || 100;
     const limit = Math.min(200, Math.max(1, limitRaw));
     const offset = (page - 1) * limit;
     const q = String(req.query.q || '').trim();

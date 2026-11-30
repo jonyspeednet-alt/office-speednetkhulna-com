@@ -929,7 +929,20 @@ const SupportVerification = () => {
   const [exportState, setExportState] = useState(null);
   const [ticketModalId, setTicketModalId] = useState(null);
   const [verificationModalTicket, setVerificationModalTicket] = useState(null);
+  const [createTicketModalOpen, setCreateTicketModalOpen] = useState(false);
+  const [createTicketCustomer, setCreateTicketCustomer] = useState(null);
   const [showManual, setShowManual] = useState(false);
+
+  const canCreateTicket = useMemo(() => {
+    try {
+      const pageUser = JSON.parse(localStorage.getItem('user') || '{}');
+      const perms = pageUser?.permissions || {};
+      const isPower = Boolean(pageUser?.is_super_admin || pageUser?.all_access || perms.all_access || perms['system.all_access']);
+      return Boolean(isPower || perms['support.ticket.create'] || perms.p_support_create || pageUser?.['support.ticket.create'] || pageUser?.p_support_create);
+    } catch {
+      return false;
+    }
+  }, []);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedQueueSearch(queueSearch.trim()), 300);
@@ -1272,6 +1285,20 @@ const SupportVerification = () => {
           </div>
         </div>
         <div className="sv-header-actions">
+          {canCreateTicket && (
+            <button
+              type="button"
+              className="sv-button sv-button--start"
+              onClick={() => {
+                setCreateTicketCustomer(null);
+                setCreateTicketModalOpen(true);
+              }}
+              title="নতুন সাপোর্ট টিকিট তৈরি করুন"
+            >
+              <i className="fa-solid fa-plus" aria-hidden="true" />
+              <span>New Ticket</span>
+            </button>
+          )}
           <button
             type="button"
             className="sv-manual-trigger"
@@ -1797,6 +1824,28 @@ const SupportVerification = () => {
                                         {isOpen ? 'Close form' : 'Log outcome'}
                                       </button>
                                     )}
+                                    {canCreateTicket && firstValue(row, ['customer_id', 'customer.id', 'customer_snapshot.id']) && (
+                                      <button
+                                        type="button"
+                                        className="sv-button sv-button--log"
+                                        onClick={() => {
+                                          const customerId = firstValue(row, ['customer_id', 'customer.id', 'customer_snapshot.id']);
+                                          const username = firstValue(row, ['pppoe_username', 'customer_snapshot.pppoe_username']) || getCustomerName(row);
+                                          const office = firstValue(row, ['office_name', 'office']);
+                                          setCreateTicketCustomer({
+                                            id: customerId,
+                                            pppoe_username: username && username !== '—' ? String(username) : '',
+                                            phone: phoneNumber || undefined,
+                                            office_name: office ? String(office) : undefined,
+                                          });
+                                          setCreateTicketModalOpen(true);
+                                        }}
+                                        title="এই কাস্টমারের জন্য নতুন টিকিট তৈরি করুন"
+                                      >
+                                        <i className="fa-solid fa-ticket" aria-hidden="true" />
+                                        New ticket
+                                      </button>
+                                    )}
                                     {isOpen && (
                                       <form className="sv-outcome-form" onSubmit={(event) => submitOutcome(event, row)}>
                                         <label htmlFor={`sv-outcome-${ticketId}`}>Call outcome</label>
@@ -2180,16 +2229,20 @@ const SupportVerification = () => {
           )}
         </section>
       )}
-      {(ticketModalId || verificationModalTicket) && (
+      {(ticketModalId || verificationModalTicket || createTicketModalOpen) && (
         <div className="support-ticket-modal-route">
           <Suspense fallback={null}>
             <SupportTickets
               modalOnly
               initialTicketId={ticketModalId}
               initialVerificationTicket={verificationModalTicket}
+              initialOpenCreate={createTicketModalOpen}
+              initialCreateCustomer={createTicketCustomer}
               onModalClose={() => {
                 setTicketModalId(null);
                 setVerificationModalTicket(null);
+                setCreateTicketModalOpen(false);
+                setCreateTicketCustomer(null);
               }}
             />
           </Suspense>
