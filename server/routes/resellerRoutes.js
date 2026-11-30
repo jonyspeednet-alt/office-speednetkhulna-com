@@ -46,6 +46,7 @@ router.post('/bandwidth-requests', requirePermission('reseller.requests.create')
 router.get('/bandwidth-requests', requireAnyPermission(['reseller.requests.review', 'reseller.tasks.manage']), controller.listBandwidthRequests);
 router.patch('/bandwidth-requests/:id/review', requirePermission('reseller.requests.review'), controller.reviewBandwidthRequest);
 router.post('/bandwidth-requests/:id/apply', requireAnyPermission(['reseller.requests.review', 'reseller.tasks.manage']), controller.applyApprovedRequest);
+router.get('/bandwidth-report', requirePermission('reseller.bandwidth_report.view'), controller.getBandwidthReport);
 
 router.get('/billing-logs', requireAnyPermission(['billing.logs.view', 'reseller.list']), controller.getBillingLogs);
 router.get('/financial-audit-logs', requireAnyPermission(['billing.logs.view', 'reseller.list', 'audit.system_logs.view']), controller.getFinancialAuditLogs);

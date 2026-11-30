@@ -245,6 +245,26 @@ const getSidebarData = async (req, res) => {
       });
     }
 
+    const canAccessBandwidthReport =
+      isSuperAdmin
+      || (permissions && (
+        permissions['all_access']
+        || resolvePermission(req.user, 'reseller.bandwidth_report.view')
+      ));
+    const hasBandwidthReport = visibleMenus.some((m) => normalizeMenuLink(m.link) === '/bandwidth-report');
+    if (canAccessBandwidthReport && !hasBandwidthReport) {
+      const tasksEngMenu = visibleMenus.find((m) => normalizeMenuLink(m.link) === '/tasks-engineer');
+      visibleMenus.push({
+        id: 1018,
+        menu_name: 'Bandwidth Report',
+        link: '/bandwidth-report',
+        icon: 'fa-chart-bar',
+        category: tasksEngMenu?.category || 'Reseller Management',
+        parent_id: tasksEngMenu?.parent_id ?? null,
+        sort_order: tasksEngMenu ? (Number(tasksEngMenu.sort_order ?? 50) + 1) : 55,
+      });
+    }
+
     // Re-apply DB sort_order after unshift/push injections above so the
     // final nesting follows sort_order (injected entries keep their values).
     visibleMenus.sort((a, b) => (a.sort_order ?? 9999) - (b.sort_order ?? 9999));
