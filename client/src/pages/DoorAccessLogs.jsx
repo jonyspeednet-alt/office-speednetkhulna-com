@@ -507,20 +507,32 @@ const DoorAccessLogs = () => {
                   <i className="fas fa-history me-1"></i> প্রতিটি প্রবেশের ক্রম (Timeline):
                 </h6>
                 <div className="list-group">
-                  {selectedUserForDetail.entry_times && selectedUserForDetail.entry_times.map((timeStr, idx) => (
-                    <div key={idx} className="list-group-item d-flex justify-content-between align-items-center py-2">
-                      <div className="d-flex align-items-center gap-2">
-                        <span className="badge bg-secondary rounded-pill">{idx + 1}</span>
-                        <span className="fw-semibold">
-                          {idx === 0 ? 'দিনের প্রথম প্রবেশ (First-In)' : idx === selectedUserForDetail.entry_times.length - 1 ? 'দিনের শেষ প্রবেশ (Last-In)' : `প্রবেশ #${idx + 1}`}
+                  {(selectedUserForDetail.entry_details || (selectedUserForDetail.entry_times || []).map(t => ({ time: t }))).map((entry, idx, arr) => {
+                    const doorLabel = entry.device_name
+                      ? (entry.location && entry.location !== entry.device_name ? `${entry.device_name} (${entry.location})` : entry.device_name)
+                      : entry.device_sn || '';
+                    return (
+                      <div key={idx} className="list-group-item d-flex justify-content-between align-items-center py-2">
+                        <div className="d-flex align-items-center gap-2">
+                          <span className="badge bg-secondary rounded-pill">{idx + 1}</span>
+                          <div>
+                            <div className="fw-semibold">
+                              {idx === 0 ? 'দিনের প্রথম প্রবেশ (First-In)' : idx === arr.length - 1 ? 'দিনের শেষ প্রবেশ (Last-In)' : `প্রবেশ #${idx + 1}`}
+                            </div>
+                            {doorLabel && (
+                              <div className="small text-muted">
+                                <i className="fas fa-door-open me-1"></i>{doorLabel}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        <span className="badge bg-success bg-opacity-10 text-success border border-success px-3 py-1 fs-6">
+                          <i className="far fa-clock me-1"></i>
+                          {entry.time}
                         </span>
                       </div>
-                      <span className="badge bg-success bg-opacity-10 text-success border border-success px-3 py-1 fs-6">
-                        <i className="far fa-clock me-1"></i>
-                        {timeStr}
-                      </span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
               <div className="modal-footer bg-light">

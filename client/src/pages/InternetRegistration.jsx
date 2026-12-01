@@ -77,7 +77,7 @@ const InternetRegistration = () => {
     const branchCode = normalizeBranch(selectedBranchCode);
     const branchName = normalizeBranch(selectedBranchName);
     const isCorporateOrShonadanga =
-      branchCode === 'corp' || branchCode === 'shon' || branchName.includes('corporate') || branchName.includes('shonadanga');
+      branchCode === 'corp' || branchCode === 'shon' || branchName.includes('corporate') || branchName.includes('sonadanga') || branchName.includes('shonadanga');
     const isGollamariOrBoyra =
       branchCode === 'goll' || branchCode === 'boyr' || branchName.includes('gollamari') || branchName.includes('boyra');
 

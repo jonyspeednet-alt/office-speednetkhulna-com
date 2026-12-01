@@ -36,7 +36,7 @@ test('support office scope recognizes canonical office names and aliases, but fa
   assert.equal(headAlias.office, 'Corporate Office');
   assert.equal(headAlias.isHeadOffice, true);
   const branch = resolveSupportOffice({ work_location: 'Shonadanga Office' });
-  assert.equal(branch.office, 'Shonadanga Office');
+  assert.equal(branch.office, 'Sonadanga Office');
   assert.equal(branch.isHeadOffice, false);
   assert.equal(resolveSupportOffice({ work_location: 'Somewhere' }), null);
   assert.equal(resolveSupportOffice({ work_location: '' }), null);

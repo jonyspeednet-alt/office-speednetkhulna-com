@@ -203,9 +203,18 @@ const getRawLogs = async (req, res) => {
         COUNT(l.id) AS total_entries,
         MIN(l.punch_time) AS first_entry,
         MAX(l.punch_time) AS last_entry,
-        ARRAY_AGG(TO_CHAR(l.punch_time AT TIME ZONE 'Asia/Dhaka', 'HH12:MI:SS AM') ORDER BY l.punch_time ASC) AS entry_times
+        ARRAY_AGG(TO_CHAR(l.punch_time AT TIME ZONE 'Asia/Dhaka', 'HH12:MI:SS AM') ORDER BY l.punch_time ASC) AS entry_times,
+        JSON_AGG(
+          JSON_BUILD_OBJECT(
+            'time', TO_CHAR(l.punch_time AT TIME ZONE 'Asia/Dhaka', 'HH12:MI:SS AM'),
+            'device_sn', l.device_sn,
+            'device_name', COALESCE(d.device_name, l.device_sn),
+            'location', d.location
+          ) ORDER BY l.punch_time ASC
+        ) AS entry_details
       FROM attendance_logs l
       JOIN users u ON l.user_id = u.id
+      LEFT JOIN biometric_devices d ON l.device_sn = d.serial_number
       WHERE (l.punch_time AT TIME ZONE 'Asia/Dhaka')::date = $1::date
       ${department ? `AND u.department = '${department.replace(/'/g, "''")}'` : ''}
       GROUP BY u.id, u.employee_id, u.full_name, u.department, u.designation, u.profile_pic
