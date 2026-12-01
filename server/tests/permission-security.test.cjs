@@ -56,3 +56,81 @@ test('explicit denial removes legacy defaults from effective permissions', async
   assert.equal(registry.resolvePermission({ role: 'Staff', permissions }, 'leave.apply'), false);
   assert.equal(registry.resolvePermission({ role: 'Staff', permissions }, 'leave.my'), true);
 });
+
+test('non-all-access role managers cannot create, modify, delete, or assign all-access roles', async () => {
+  const registry = load('utilities/permissionRegistry.js', { './db': { query: async () => ({ rows: [] }) } });
+  const queries = [];
+  const client = {
+    query: async (sql, params) => {
+      queries.push({ sql, params });
+      if (sql.startsWith('SELECT id, permissions FROM roles')) return { rowCount: 1, rows: [{ id: 10, permissions: { all_access: true } }] };
+      if (sql.includes('FROM role_permissions')) return { rowCount: 0, rows: [] };
+      if (sql.startsWith('SELECT id FROM roles')) return { rowCount: 0, rows: [] };
+      if (sql.startsWith('INSERT INTO roles')) return { rowCount: 1, rows: [{ id: 11, name: params[0], permissions: JSON.parse(params[1]) }] };
+      return { rowCount: 0, rows: [] };
+    },
+    release() {},
+  };
+  const pool = {
+    connect: async () => client,
+    query: async (sql, params) => {
+      queries.push({ sql, params });
+      if (sql.startsWith('SELECT id, permissions FROM roles')) return { rowCount: 1, rows: [{ id: 10, permissions: { all_access: true } }] };
+      if (sql.startsWith('SELECT id, employee_id, role, role_id FROM users')) {
+        return params[0] === 99
+          ? { rowCount: 1, rows: [{ id: 99, employee_id: 'SN-01', role: 'Super Admin', role_id: null }] }
+          : { rowCount: 1, rows: [{ id: 20, employee_id: 'SN-20', role: 'Staff', role_id: 2 }] };
+      }
+      if (sql.startsWith('SELECT id, name, permissions FROM roles')) {
+        return params[0] === 10
+          ? { rowCount: 1, rows: [{ id: 10, name: 'Global Admin', permissions: { 'system.all_access': true } }] }
+          : { rowCount: 1, rows: [{ id: 2, name: 'Staff', permissions: { 'leave.apply': true } }] };
+      }
+      if (sql.startsWith('UPDATE users SET role_id')) return { rowCount: 1, rows: [] };
+      return { rowCount: 0, rows: [] };
+    },
+  };
+  const controller = load('controllers/roleController.js', {
+    '../utilities/db': pool,
+    '../utilities/permissionRegistry': registry,
+    '../middleware/auth': { evictAuthCache() {} },
+    '../utilities/profileHistory': { diffProfile: () => [], logProfileHistory() {} },
+  });
+
+  const delegated = { id: 5, role: 'HR', role_id: 3, permissions: { 'permissions.manage': true } };
+  const superUser = { id: 1, employee_id: 'SN-01', role: 'Super Admin', permissions: { all_access: true } };
+
+  // Create with all_access or system.all_access blocked for delegated manager
+  for (const perms of [{ all_access: true }, { 'system.all_access': true }]) {
+    const r = response();
+    await controller.saveRole({ user: delegated, body: { name: 'EscRole', permissions: perms } }, r);
+    assert.equal(r.code, 403);
+  }
+
+  // Updating or deleting an existing all-access role blocked for delegated manager
+  const rUpd = response();
+  await controller.saveRole({ user: delegated, body: { id: 10, name: 'Global Admin', permissions: { 'permissions.manage': true } } }, rUpd);
+  assert.equal(rUpd.code, 403);
+
+  const rDel = response();
+  await controller.deleteRole({ user: delegated, params: { id: 10 } }, rDel);
+  assert.equal(rDel.code, 403);
+
+  // Assigning an all-access role OR modifying an all-access user blocked for delegated manager
+  const rAssignEsc = response();
+  await controller.assignRoleToUser({ user: delegated, body: { user_id: 20, role_id: 10 } }, rAssignEsc);
+  assert.equal(rAssignEsc.code, 403);
+
+  const rDemoteAdmin = response();
+  await controller.assignRoleToUser({ user: delegated, body: { user_id: 99, role_id: 2 } }, rDemoteAdmin);
+  assert.equal(rDemoteAdmin.code, 403);
+
+  // All-access actor succeeds
+  const rOkCreate = response();
+  await controller.saveRole({ user: superUser, body: { name: 'Global Admin 2', permissions: { 'system.all_access': true } } }, rOkCreate);
+  assert.equal(rOkCreate.code, 201);
+
+  const rOkAssign = response();
+  await controller.assignRoleToUser({ user: superUser, body: { user_id: 20, role_id: 10 } }, rOkAssign);
+  assert.equal(rOkAssign.code, 200);
+});
