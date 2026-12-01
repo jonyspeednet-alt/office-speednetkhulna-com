@@ -1,4 +1,44 @@
 const pool = require('../utilities/db');
+const { isSuperAdmin, isTruthyPermission } = require('../utilities/permissionRegistry');
+
+const actorHasAllAccess = (user) => {
+  if (!user) return false;
+  if (isSuperAdmin(user)) return true;
+  const merged = { ...(user.permissions || {}), ...user };
+  return (
+    isTruthyPermission(merged.all_access) ||
+    isTruthyPermission(merged['system.all_access'])
+  );
+};
+
+const rolePayloadGrantsAllAccess = (permissions) => {
+  if (!permissions || typeof permissions !== 'object' || Array.isArray(permissions)) {
+    return false;
+  }
+  return (
+    isTruthyPermission(permissions.all_access) ||
+    isTruthyPermission(permissions['system.all_access'])
+  );
+};
+
+const roleRowGrantsAllAccess = async (dbClient, roleRow) => {
+  if (!roleRow) return false;
+  if (rolePayloadGrantsAllAccess(roleRow.permissions)) return true;
+  if (!roleRow.id) return false;
+  try {
+    const res = await dbClient.query(
+      `SELECT 1
+       FROM role_permissions rp
+       JOIN permissions p ON p.id = rp.permission_id
+       WHERE rp.role_id = $1 AND p.legacy_key IN ('all_access', 'system.all_access')
+       LIMIT 1`,
+      [roleRow.id]
+    );
+    return res.rowCount > 0;
+  } catch (_) {
+    return false;
+  }
+};
 
 // Get all roles
 const getRoles = async (req, res) => {
@@ -35,12 +75,37 @@ const saveRole = async (req, res) => {
   if (!name || !String(name).trim()) {
     return res.status(400).json({ message: 'Role name is required' });
   }
+  if (
+    permissions !== undefined &&
+    (typeof permissions !== 'object' || permissions === null || Array.isArray(permissions))
+  ) {
+    return res.status(400).json({ message: 'Invalid permissions object' });
+  }
   const trimmedName = String(name).trim();
+
+  // Server-side invariant: only existing all-access actors can grant global all-access.
+  if (rolePayloadGrantsAllAccess(permissions) && !actorHasAllAccess(req.user)) {
+    return res.status(403).json({
+      message: 'Only all-access administrators can grant global all-access',
+    });
+  }
 
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     if (id) {
+      const existingRes = await client.query('SELECT id, permissions FROM roles WHERE id = $1', [id]);
+      if (existingRes.rowCount === 0) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ message: 'Role not found' });
+      }
+      if ((await roleRowGrantsAllAccess(client, existingRes.rows[0])) && !actorHasAllAccess(req.user)) {
+        await client.query('ROLLBACK');
+        return res.status(403).json({
+          message: 'Only all-access administrators can modify a global all-access role',
+        });
+      }
+
       // FIX: Check duplicate name on UPDATE (exclude self)
       const dupCheck = await client.query(
         'SELECT id FROM roles WHERE LOWER(name) = LOWER($1) AND id != $2 LIMIT 1',
@@ -101,6 +166,16 @@ const saveRole = async (req, res) => {
 const deleteRole = async (req, res) => {
   const { id } = req.params;
   try {
+    const roleRes = await pool.query('SELECT id, permissions FROM roles WHERE id = $1', [id]);
+    if (roleRes.rowCount === 0) {
+      return res.status(404).json({ message: 'Role not found' });
+    }
+    if ((await roleRowGrantsAllAccess(pool, roleRes.rows[0])) && !actorHasAllAccess(req.user)) {
+      return res.status(403).json({
+        message: 'Only all-access administrators can delete a global all-access role',
+      });
+    }
+
     // Check if role is assigned to any user (via role_id)
     const userCheck = await pool.query('SELECT 1 FROM users WHERE role_id = $1 LIMIT 1', [id]);
     if (userCheck.rowCount > 0) {
@@ -141,13 +216,43 @@ const assignRoleToUser = async (req, res) => {
   }
 
   try {
-    const beforeRes = await pool.query('SELECT role, role_id FROM users WHERE id = $1', [user_id]);
-    const before = beforeRes.rows[0] || {};
+    const beforeRes = await pool.query(
+      'SELECT id, employee_id, role, role_id FROM users WHERE id = $1',
+      [user_id]
+    );
+    if (beforeRes.rowCount === 0) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+    const before = beforeRes.rows[0];
+    const actorIsAllAccess = actorHasAllAccess(req.user);
+
+    // Prevent non-all-access actors from modifying or demoting an existing all-access account.
+    if (!actorIsAllAccess) {
+      if (isSuperAdmin(before)) {
+        return res.status(403).json({
+          message: 'Only all-access administrators can modify a global all-access account',
+        });
+      }
+      if (before.role_id) {
+        const currentRoleRes = await pool.query('SELECT id, permissions FROM roles WHERE id = $1', [before.role_id]);
+        if (await roleRowGrantsAllAccess(pool, currentRoleRes.rows[0])) {
+          return res.status(403).json({
+            message: 'Only all-access administrators can modify a global all-access account',
+          });
+        }
+      }
+    }
+
     let roleName = null;
     if (role_id) {
-      const roleCheck = await pool.query('SELECT id, name FROM roles WHERE id = $1', [role_id]);
+      const roleCheck = await pool.query('SELECT id, name, permissions FROM roles WHERE id = $1', [role_id]);
       if (roleCheck.rowCount === 0) {
         return res.status(404).json({ message: 'Role not found' });
+      }
+      if ((await roleRowGrantsAllAccess(pool, roleCheck.rows[0])) && !actorIsAllAccess) {
+        return res.status(403).json({
+          message: 'Only all-access administrators can assign a global all-access role',
+        });
       }
       roleName = roleCheck.rows[0].name;
     }

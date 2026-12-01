@@ -146,14 +146,18 @@ const addDiscount = async (req, res) => {
  */
 const getBillingLogs = async (req, res) => {
     try {
-        const resellerId = req.params.resellerId || req.query.reseller_id;
+        const rawResellerId = req.params.resellerId || req.query.reseller_id;
         const { start, end } = req.query;
         const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 50));
         const offset = Math.max(0, parseInt(req.query.offset, 10) || 0);
         const params = [];
         let where = "";
-        if (resellerId) {
-            params.push(resellerId);
+        if (rawResellerId !== undefined && String(rawResellerId).trim() !== '') {
+            const parsedId = Number(rawResellerId);
+            if (!Number.isSafeInteger(parsedId) || parsedId <= 0) {
+                return res.status(400).json({ message: "Invalid reseller_id" });
+            }
+            params.push(parsedId);
             where = `WHERE bl.reseller_id = $1`;
         }
 
@@ -356,8 +360,12 @@ const getFinancialAuditLogs = async (req, res) => {
         const params = [];
         const conditions = [];
 
-        if (reseller_id) {
-            params.push(parseInt(reseller_id, 10));
+        if (reseller_id !== undefined && String(reseller_id).trim() !== '') {
+            const parsedId = Number(reseller_id);
+            if (!Number.isSafeInteger(parsedId) || parsedId <= 0) {
+                return res.status(400).json({ message: "Invalid reseller_id" });
+            }
+            params.push(parsedId);
             conditions.push(`reseller_id = $${params.length}`);
         }
         if (action_type) {
