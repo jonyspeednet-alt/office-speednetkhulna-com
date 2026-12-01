@@ -30,26 +30,22 @@ const verificationCallController = require('../controllers/supportVerificationCo
 const routerController = require('../controllers/supportRouterController');
 const liveController = require('../controllers/supportLiveStatusController');
 
-// Work photos from the technician app. Stored under server/uploads so the
-// existing /uploads static mount serves them to mobile clients.
+const { createValidatedDiskStorage } = require('../middleware/uploadMiddleware');
+
+// Work photos from the technician app.
 const ATTACHMENTS_DIR = path.join(__dirname, '..', 'uploads', 'ticket_attachments');
+const ATTACHMENT_EXT_BY_MIME = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif' };
 const attachmentUpload = multer({
-  storage: multer.diskStorage({
-    destination: (req, file, cb) => {
-      try {
-        if (!fs.existsSync(ATTACHMENTS_DIR)) fs.mkdirSync(ATTACHMENTS_DIR, { recursive: true });
-        cb(null, ATTACHMENTS_DIR);
-      } catch (err) { cb(err); }
-    },
-    filename: (req, file, cb) => {
-      const mime = String(file.mimetype || '').toLowerCase();
-      const extByMime = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif' };
-      cb(null, `ticket-${Date.now()}-${Math.round(Math.random() * 1E9)}${extByMime[mime] || ''}`);
+  storage: createValidatedDiskStorage({
+    destination: ATTACHMENTS_DIR,
+    filename: (req, file, mime) => {
+      return `ticket-${Date.now()}-${Math.round(Math.random() * 1E9)}${ATTACHMENT_EXT_BY_MIME[mime] || ''}`;
     },
   }),
   limits: { fileSize: 5 * 1024 * 1024, files: 1 },
   fileFilter: (req, file, cb) => {
-    if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(String(file.mimetype || '').toLowerCase())) {
+    const mime = String(file.mimetype || '').toLowerCase().split(';')[0].trim();
+    if (!ATTACHMENT_EXT_BY_MIME[mime]) {
       return cb(new Error('Only JPG/PNG/WebP/GIF images are allowed'), false);
     }
     cb(null, true);

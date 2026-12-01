@@ -1,6 +1,7 @@
 const multer = require('multer');
 const sharp = require('sharp');
 const path = require('path');
+const fs = require('fs');
 
 // Configure multer for memory storage to process the image before saving
 // S13: hard limits so one request can't fill the 512 MB PM2 heap before auth
@@ -82,9 +83,50 @@ const resizeAndSave = (targetDir, prefix, maxDim = 800) => {
   };
 };
 
+const createValidatedDiskStorage = ({ destination, filename, mode }) => ({
+  _handleFile(req, file, cb) {
+    memoryStorage._handleFile(req, file, async (err, info) => {
+      if (err) return cb(err);
+      const mime = String(file.mimetype || '').toLowerCase().split(';')[0].trim();
+      if (!imageSignatureMatches(info.buffer, mime)) {
+        const error = new Error('Image content does not match its declared type');
+        error.status = 400;
+        return cb(error);
+      }
+      try {
+        const destDir = typeof destination === 'function' ? await destination(req, file) : destination;
+        const outName = typeof filename === 'function' ? await filename(req, file, mime) : filename;
+        const fileMode = typeof mode === 'function' ? mode(req, file) : mode;
+        if (!fs.existsSync(destDir)) {
+          fs.mkdirSync(destDir, { recursive: true });
+        }
+        const outPath = path.join(destDir, outName);
+        const writeOpts = fileMode ? { flag: 'wx', mode: fileMode } : undefined;
+        await fs.promises.writeFile(outPath, info.buffer, writeOpts);
+        cb(null, {
+          destination: destDir,
+          filename: outName,
+          path: outPath,
+          size: info.size,
+        });
+      } catch (writeErr) {
+        cb(writeErr);
+      }
+    });
+  },
+  _removeFile(req, file, cb) {
+    if (file && file.path) {
+      fs.unlink(file.path, (err) => cb(err && err.code !== 'ENOENT' ? err : null));
+    } else {
+      cb(null);
+    }
+  },
+});
+
 module.exports = {
   upload,
   resizeAndSave,
+  createValidatedDiskStorage,
   IMAGE_DECODE_OPTIONS,
   IMAGE_DECODE_TIMEOUT_SECONDS,
   imageSignatureMatches,

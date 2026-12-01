@@ -36,9 +36,27 @@ test('identity scans require auth even with encoded names; malformed paths fail 
   assert.equal(res.code, 400);
   gate({ path: '/profile.jpg' }, res, () => next++);
   assert.equal(next, 1);
+  // Private subdirectories (seals, partner_onboarding, route_visits, partner) must require auth,
+  // including dot-segment traversal attempts like /public/../seals/ceo.png.
+  for (const url of [
+    '/seals/ceo.png',
+    '/%73eals/ceo.png',
+    '/public/../seals/ceo.png',
+    '/./partner_onboarding/doc.jpg',
+    '/route_visits/v.webp',
+    '/partner/av.png',
+  ]) {
+    res.code = 0;
+    gate({ path: url }, res, () => next++);
+    assert.equal(res.code, 401, `Expected 401 for ${url}`);
+  }
+  assert.equal(next, 1);
   const headers = {};
   staticOptions.setHeaders({ set: (key, value) => { headers[key] = value; } }, '/uploads/nid-scan.jpg');
   assert.equal(headers['Cache-Control'], 'private, no-store');
+  const sealHeaders = {};
+  staticOptions.setHeaders({ set: (key, value) => { sealHeaders[key] = value; } }, path.join(__dirname, '../../uploads/seals/ceo.png'));
+  assert.equal(sealHeaders['Cache-Control'], 'private, no-store');
 });
 
 test('private identity scans allow the owner or manager, reject other employees and DB failures', async () => {

@@ -98,6 +98,7 @@ test('both photo endpoints share limiter before multipart storage', () => {
     if (name === 'express-rate-limit') return { rateLimit: () => limiter, ipKeyGenerator: () => 'test' };
     if (name.endsWith('checkPermission')) return { requirePermission: () => gate, requireAnyPermission: () => gate };
     if (name.endsWith('technicianScope')) return { requireOwnTicket: gate };
+    if (name.endsWith('uploadMiddleware')) return { createValidatedDiskStorage: () => ({}) };
     if (name.includes('Controller')) return controller;
     return gate;
   });

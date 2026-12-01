@@ -37,12 +37,12 @@ const sanitizePayload = (obj) => {
 };
 
 const getReqMeta = (req) => {
-  // Prefer req.ip (trust proxy resolves it); raw XFF is client-controlled (S10).
-  const forwarded = req?.headers?.['x-forwarded-for'];
+  // Rely on Express's hardened `trust proxy` (loopback-only); never read raw
+  // X-Forwarded-For which any client can spoof (S10).
   return {
     route_path: req?.originalUrl || req?.url || null,
     http_method: req?.method || null,
-    ip_address: req?.ip || (forwarded ? String(forwarded).split(',')[0].trim() : null) || req?.socket?.remoteAddress || null,
+    ip_address: req?.ip || req?.socket?.remoteAddress || null,
   };
 };
 

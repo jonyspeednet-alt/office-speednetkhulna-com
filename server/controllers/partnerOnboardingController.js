@@ -6,32 +6,34 @@ const bcrypt = require('bcrypt');
 const { isSuperAdmin, resolvePermission } = require('../utilities/permissionRegistry');
 const { onboardingStatusError, canWriteOnboarding, prepareOnboardingApprovals } = require('../utilities/onboardingAuthorization');
 
+const { createValidatedDiskStorage } = require('../middleware/uploadMiddleware');
+
 // Ensure upload dir exists (also done in init, but belt-and-suspenders)
 const UPLOADS_DIR = path.resolve(__dirname, '../../uploads/partner_onboarding');
 const escapeLike = (s) => String(s).replace(/([%_\\])/g, '\\$1');
 try { if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true }); } catch (e) {}
 
-const storage = multer.diskStorage({
-  destination: function (req, file, cb) {
-    try {
-      if (!fs.existsSync(UPLOADS_DIR)) fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-      cb(null, UPLOADS_DIR);
-    } catch (err) { cb(err); }
+const ONBOARDING_EXT_BY_MIME = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+};
+const storage = createValidatedDiskStorage({
+  destination: UPLOADS_DIR,
+  filename: (req, file, mime) => {
+    const ext = ONBOARDING_EXT_BY_MIME[mime] || '.jpg';
+    return `${Date.now()}-${Math.round(Math.random() * 1E9)}${ext}`;
   },
-  filename: function (req, file, cb) {
-    const safe = String(file.originalname || 'photo.jpg').replace(/[^a-zA-Z0-9._-]/g, '_');
-    cb(null, Date.now() + '-' + Math.round(Math.random() * 1E9) + '-' + safe);
-  }
 });
-const ALLOWED_ONBOARDING_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 const ALLOWED_ONBOARDING_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif']);
 const upload = multer({
   storage,
-  limits: { fileSize: 2 * 1024 * 1024 },
+  limits: { fileSize: 2 * 1024 * 1024, files: 1 },
   fileFilter: (req, file, cb) => {
-    const mime = String(file.mimetype || '').toLowerCase();
+    const mime = String(file.mimetype || '').toLowerCase().split(';')[0].trim();
     const ext = String(file.originalname || '').toLowerCase().slice(String(file.originalname || '').lastIndexOf('.'));
-    if (!ALLOWED_ONBOARDING_MIME.has(mime) || !ALLOWED_ONBOARDING_EXT.has(ext)) return cb(new Error('Only JPG/PNG/WebP/GIF images allowed'), false);
+    if (!ONBOARDING_EXT_BY_MIME[mime] || !ALLOWED_ONBOARDING_EXT.has(ext)) return cb(new Error('Only JPG/PNG/WebP/GIF images allowed'), false);
     cb(null, true);
   }
 });
