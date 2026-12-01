@@ -98,7 +98,7 @@ test('edit form submits only changed editable fields and preserves masked/privat
   const initial = normalizeEmployeeForm({ id: 8, role: 'Staff', role_name: 'NOC Executive', blood_group: ' ab+ ', status: 'active', present_address: null, work_location: 'Sonadanga Office' });
   assert.equal(initial.blood_group, 'AB+');
   assert.equal(initial.status, 'Active');
-  assert.equal(initial.work_location, 'Shonadanga Office');
+  assert.equal(initial.work_location, 'Sonadanga Office');
   const privileges = { canEditProfile: true, canManageAccount: true, isOwnProfile: false };
   assert.deepEqual([...buildEmployeeUpdate(initial, initial, privileges)], []);
   const edited = { ...initial, blood_group: 'O-', emergency_phone: '01700000000', role_id: 999 };

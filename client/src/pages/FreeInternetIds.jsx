@@ -96,7 +96,7 @@ const FreeInternetIds = () => {
       const XLSX = await loadXlsx();
       const headerBranches = branches.length
         ? branches.map((branch) => branch.name)
-        : ['Boyra Office', 'Corporate Office', 'Gollamari Office', 'Shonadanga Office'];
+        : ['Boyra Office', 'Corporate Office', 'Gollamari Office', 'Sonadanga Office'];
 
       const worksheet = XLSX.utils.aoa_to_sheet([
         headerBranches,

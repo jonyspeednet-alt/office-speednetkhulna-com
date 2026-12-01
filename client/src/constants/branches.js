@@ -6,7 +6,7 @@
 // List of available branches for Free ID registration
 export const BRANCHES = [
   { id: 1, name: 'Corporate Office', code: 'CO', aliases: ['Head Office', 'Head Office (Corporate Office)', 'Khulna Head Office'] },
-  { id: 2, name: 'Shonadanga Office', code: 'SHA', aliases: ['Sonadanga Office', 'Sonadanga Branch', 'Shonadanga Branch'] },
+  { id: 2, name: 'Sonadanga Office', code: 'SHA', aliases: ['Shonadanga Office', 'Sonadanga Branch', 'Shonadanga Branch'] },
   { id: 3, name: 'Gollamari Office', code: 'GOL', aliases: [] },
   { id: 4, name: 'Boyra Office', code: 'BOY', aliases: [] }
 ];
