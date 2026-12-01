@@ -50,3 +50,28 @@ test('image conversion supplies a pixel ceiling, single-frame decoding and codec
   assert.equal(calls[1].seconds, 10);
   assert.match(req.body.imageFilename, /^photo-\d+\.webp$/);
 });
+
+test('createValidatedDiskStorage rejects spoofed image bytes before writing to disk', async () => {
+  const { createValidatedDiskStorage } = load();
+  const os = require('node:os');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'upload-val-'));
+  try {
+    const diskStorage = createValidatedDiskStorage({
+      destination: tmpDir,
+      filename: (_req, _file, mime) => `test-${mime.split('/')[1]}.jpg`,
+    });
+    const bad = { mimetype: 'image/jpeg', buffer: Buffer.from('<script>alert(1)</script>') };
+    await assert.rejects(
+      new Promise((resolve, reject) => diskStorage._handleFile({}, bad, (err, info) => (err ? reject(err) : resolve(info)))),
+      /does not match/
+    );
+    assert.equal(fs.readdirSync(tmpDir).length, 0);
+
+    const good = { mimetype: 'image/jpeg', buffer: Buffer.from([255, 216, 255, 224, 0, 16]) };
+    const info = await new Promise((resolve, reject) => diskStorage._handleFile({}, good, (err, res) => (err ? reject(err) : resolve(res))));
+    assert.equal(info.filename, 'test-jpeg.jpg');
+    assert.equal(fs.existsSync(info.path), true);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

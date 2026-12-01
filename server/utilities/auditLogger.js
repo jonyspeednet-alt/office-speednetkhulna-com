@@ -83,10 +83,8 @@ const sanitizeValue = (value, depth = 0) => {
 };
 
 const getIpAddress = (req) => {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (forwarded) {
-    return String(forwarded).split(',')[0].trim();
-  }
+  // Rely on Express's hardened `trust proxy` (loopback-only) rather than raw
+  // X-Forwarded-For, which any client can spoof to forge audit-log IPs.
   return req.ip || req.socket?.remoteAddress || null;
 };
 

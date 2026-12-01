@@ -113,6 +113,7 @@ test('employee, profile and permissions personal-data reads set fresh auth befor
       '../controllers/employeeController': { getEmployees: metadata, getEmployeeById: metadata },
       '../controllers/profileController': { getUserProfile: metadata },
       '../controllers/permissionController': { getManagePermissionsData: metadata },
+      '../middleware/uploadMiddleware': { createValidatedDiskStorage: () => ({}) },
       multer, path, fs: {},
     });
     for (const route of file === 'permissionRoutes.js' ? ['/manage'] : ['/', '/:id']) routes.push(registered.get(route));

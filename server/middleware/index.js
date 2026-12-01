@@ -48,12 +48,24 @@ function applyMiddleware(app) {
     app.use(bodyParser.urlencoded({ extended: true, limit: '2mb' }));
     app.use(bodyParser.json({ limit: '2mb' }));
 
-    // NID gate: files prefixed nid- (employee NID scans) require a login
-    // session. Everything else stays public (profile photos, directory).
+    // NID gate + private subdirectory gate:
+    // - files prefixed nid- (employee NID scans) require a fresh login session + nidAccess.
+    // - sensitive subdirectories (seals, partner_onboarding, route_visits, partner) require login.
+    // Everything else stays public (profile photos, directory).
     // Lazy require avoids any middleware/auth load-order coupling.
+    const PRIVATE_UPLOAD_DIRS = new Set(['seals', 'partner_onboarding', 'route_visits', 'partner']);
     app.use('/uploads', (req, res, next) => {
         try {
-            const base = decodeURIComponent(String(req.path || '')).split('/').pop();
+            const decoded = decodeURIComponent(String(req.path || ''));
+            if (decoded.includes('\0')) {
+                return res.status(400).json({ message: 'Invalid upload path' });
+            }
+            // Normalize dot-segments (e.g. /public/../seals/x.png) before checking
+            // directory/filename so traversal cannot bypass the gate into express.static.
+            const normalized = path.posix.normalize('/' + decoded.replace(/\\/g, '/'));
+            const segments = normalized.split('/').filter(Boolean);
+            const firstDir = segments.length > 1 ? segments[0].toLowerCase() : '';
+            const base = segments[segments.length - 1] || '';
             if (base && base.startsWith('nid-')) {
                 // Sensitive documents must honor revocation across all workers.
                 req.requireFreshAuth = true;
@@ -62,18 +74,23 @@ function applyMiddleware(app) {
                     return require('./nidAccess')(req, res, next);
                 });
             }
+            if (PRIVATE_UPLOAD_DIRS.has(firstDir)) {
+                return require('./auth')(req, res, next);
+            }
         } catch (_) { return res.status(400).json({ message: 'Invalid upload path' }); }
         return next();
     });
 
     // Static uploads (S12): never let an uploaded file execute as same-origin
     // script — nosniff always, attachment for non-image content.
-    app.use('/uploads', express.static(path.join(__dirname, '../../uploads'), {
+    const uploadsRoot = path.join(__dirname, '../../uploads');
+    app.use('/uploads', express.static(uploadsRoot, {
         maxAge: '1d',
         etag: true,
         setHeaders: (res, filePath) => {
             res.set('X-Content-Type-Options', 'nosniff');
-            if (path.basename(filePath).startsWith('nid-')) {
+            const relDir = path.relative(uploadsRoot, filePath).split(path.sep)[0].toLowerCase();
+            if (path.basename(filePath).startsWith('nid-') || PRIVATE_UPLOAD_DIRS.has(relDir)) {
                 res.set('Cache-Control', 'private, no-store');
             }
             if (!/\.(png|jpe?g|gif|webp|avif|bmp|ico)$/i.test(filePath || '')) {
