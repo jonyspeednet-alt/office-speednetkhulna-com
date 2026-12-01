@@ -414,7 +414,7 @@ const MonthlyAttendanceSheet = () => {
               >
                 <option value="">সকল অফিস</option>
                 <option value="Khulna Main Office">Khulna Main Office</option>
-                <option value="Shonadanga Office">Shonadanga Office</option>
+                <option value="Sonadanga Office">Sonadanga Office</option>
                 <option value="Boyra Office">Boyra Office</option>
               </select>
             </div>

@@ -133,7 +133,7 @@ test('office and field-technician scope stay in the parameterized report query',
   assert.match(countQuery.sql, /b\.category_id = \$5/);
   assert.match(countQuery.sql, /\$6 = ANY\(COALESCE\(b\.technician_ids/);
   assert.equal(countQuery.params[0], '2026-10');
-  assert.deepEqual(Array.from(countQuery.params[1]), ['shonadanga office', 'sonadanga office', 'sonadanga branch', 'shonadanga branch']);
+  assert.deepEqual(Array.from(countQuery.params[1]), ['sonadanga office', 'shonadanga office', 'sonadanga branch', 'shonadanga branch']);
   assert.deepEqual(Array.from(countQuery.params[2]), ['corporate office', 'head office', 'head office (corporate office)', 'khulna head office']);
   assert.equal(countQuery.params[3], 77);
 
