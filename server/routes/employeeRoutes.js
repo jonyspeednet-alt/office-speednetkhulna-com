@@ -5,7 +5,7 @@ const authMiddleware = require('../middleware/auth');
 const { requirePermission, requireAnyPermission } = require('../middleware/checkPermission');
 const multer = require('multer');
 const path = require('path');
-const fs = require('fs');
+const { createValidatedDiskStorage } = require('../middleware/uploadMiddleware');
 
 const UPLOADS_DIR = path.resolve(__dirname, '../../uploads');
 const requireFreshAuth = (req, res, next) => {
@@ -13,53 +13,35 @@ const requireFreshAuth = (req, res, next) => {
     next();
 };
 
-const storage = multer.diskStorage({
-    destination: function (req, file, cb) {
-        try {
-            if (!fs.existsSync(UPLOADS_DIR)) {
-                fs.mkdirSync(UPLOADS_DIR, { recursive: true });
-            }
-            cb(null, UPLOADS_DIR);
-        } catch (err) {
-            console.error('Multer destination error:', err);
-            cb(err);
-        }
-    },
-    filename: function (req, file, cb) {
+const EXT_BY_MIME = {
+    'image/jpeg': '.jpg',
+    'image/png': '.png',
+    'image/webp': '.webp',
+    'image/gif': '.gif',
+};
+
+const storage = createValidatedDiskStorage({
+    destination: UPLOADS_DIR,
+    filename: (req, file, mime) => {
         // S12: never reuse the client filename (x.html / x.svg → same-origin
         // script). Random name + extension from an image allowlist only.
-        const mime = String(file.mimetype || '').toLowerCase();
-        const extByMime = {
-            'image/jpeg': '.jpg',
-            'image/png': '.png',
-            'image/webp': '.webp',
-            'image/gif': '.gif',
-        };
-        const ext = extByMime[mime] || '';
+        const ext = EXT_BY_MIME[mime] || '';
         const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
         // NID scans get an identifiable prefix so the static mount can
         // gate them behind auth (profile photos stay public for the directory).
         const prefix = file.fieldname === 'nid_pic' ? 'nid-' : '';
-        const filename = prefix + uniqueSuffix + ext;
-        if (prefix) {
-            // Create private before multer opens it: nginx must never read NID scans.
-            try {
-                const fd = fs.openSync(path.join(UPLOADS_DIR, filename), 'wx', 0o600);
-                fs.closeSync(fd);
-            } catch (err) { return cb(err); }
-        }
-        cb(null, filename);
-    }
+        return prefix + uniqueSuffix + ext;
+    },
+    // Create NID scans private: nginx must never read NID scans.
+    mode: (req, file) => (file.fieldname === 'nid_pic' ? 0o600 : undefined),
 });
-// S12: image allowlist + 5 MB cap. Note: fileFilter runs on the
-// client-declared mimetype — the static mount (nosniff + attachment for
-// non-images) is the backstop, not this filter.
+// S12: image allowlist + magic-byte verification + 5 MB cap.
 const upload = multer({
     storage,
     limits: { fileSize: 5 * 1024 * 1024, files: 2 },
     fileFilter: (req, file, cb) => {
-        const mime = String(file.mimetype || '').toLowerCase();
-        if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(mime)) {
+        const mime = String(file.mimetype || '').toLowerCase().split(';')[0].trim();
+        if (!EXT_BY_MIME[mime]) {
             return cb(new Error('Only JPG/PNG/WebP/GIF images are allowed'), false);
         }
         cb(null, true);
