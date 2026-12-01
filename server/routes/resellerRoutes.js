@@ -48,8 +48,8 @@ router.patch('/bandwidth-requests/:id/review', requirePermission('reseller.reque
 router.post('/bandwidth-requests/:id/apply', requireAnyPermission(['reseller.requests.review', 'reseller.tasks.manage']), controller.applyApprovedRequest);
 router.get('/bandwidth-report', requirePermission('reseller.bandwidth_report.view'), controller.getBandwidthReport);
 
-router.get('/billing-logs', requireAnyPermission(['billing.logs.view', 'reseller.list']), controller.getBillingLogs);
-router.get('/financial-audit-logs', requireAnyPermission(['billing.logs.view', 'reseller.list', 'audit.system_logs.view']), controller.getFinancialAuditLogs);
+router.get('/billing-logs', requirePermission('billing.logs.view'), controller.getBillingLogs);
+router.get('/financial-audit-logs', requireAnyPermission(['billing.logs.view', 'audit.system_logs.view']), controller.getFinancialAuditLogs);
 router.post('/billing-logs', requirePermission('billing.generate_bill'), controller.addBillingLog);
 router.post('/resellers/:id/discounts', requirePermission('billing.discount.add'), controller.addDiscount);
 

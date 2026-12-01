@@ -74,6 +74,18 @@ test('reseller money mutations reject log/summary viewers and retain discount pe
   let passed = false;
   discount.args.find((arg) => arg?.permissions)({ user: { id: 7, role_id: 3, permissions: { p_add_discount: true } } }, response(), () => { passed = true; });
   assert.ok(passed);
+
+  // Directory-only reseller.list must not access billing-logs or financial-audit-logs
+  for (const logPath of ['/billing-logs', '/financial-audit-logs']) {
+    const route = routes.find((r) => r.method === 'get' && r.args[0] === logPath);
+    const check = route.args.find((arg) => arg?.permissions);
+    const res = response();
+    check({ user: { id: 7, role_id: 3, permissions: { 'reseller.list': true } } }, res, () => {});
+    assert.equal(res.code, 403, `GET ${logPath} must reject reseller.list`);
+    let allowed = false;
+    check({ user: { id: 7, role_id: 3, permissions: { 'billing.logs.view': true } } }, response(), () => { allowed = true; });
+    assert.ok(allowed, `GET ${logPath} must allow billing.logs.view`);
+  }
 });
 
 test('onboarding viewers cannot mutate, creators cannot forge approval stages', () => {
