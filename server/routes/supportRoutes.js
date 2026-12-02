@@ -77,7 +77,7 @@ router.get('/tickets', requirePermission('support.ticket.view'), requireSupportO
 router.get('/tickets/my-summary', requirePermission('support.ticket.view'), requireSupportOffice, controller.getMySummary);
 router.post('/tickets', requirePermission('support.ticket.create'), requireSupportOffice, controller.createTicket);
 router.get('/tickets/:id', requirePermission('support.ticket.view'), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, controller.getTicket);
-router.post('/tickets/:id/call-handoffs', requirePermission('support.ticket.view'), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, callHandoffLimiter, controller.log3cxCallHandoff);
+router.post('/tickets/:id/call-handoffs', requireAnyPermission(['support.ticket.update', 'support.ticket.assign']), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, callHandoffLimiter, controller.log3cxCallHandoff);
 router.get('/tickets/:id/live-status', requirePermission('support.ticket.view'), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, liveController.getTicketLiveStatus);
 router.patch('/tickets/:id', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, controller.updateTicket);
 router.delete('/tickets/:id', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, controller.deleteTicket);

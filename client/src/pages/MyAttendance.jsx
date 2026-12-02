@@ -152,7 +152,7 @@ const MyAttendance = () => {
         </div>
 
         <div className="d-flex align-items-center gap-2">
-          <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => shiftMonth(-1)}>
+          <button type="button" className="btn btn-outline-secondary btn-sm" style={{ minWidth: '38px', minHeight: '38px' }} onClick={() => shiftMonth(-1)} aria-label="Previous month">
             <i className="fas fa-chevron-left"></i>
           </button>
           <input
@@ -160,9 +160,9 @@ const MyAttendance = () => {
             className="form-control form-control-sm"
             value={selectedMonth}
             onChange={(e) => setSelectedMonth(e.target.value)}
-            style={{ width: '160px' }}
+            style={{ width: '160px', minHeight: '38px' }}
           />
-          <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => shiftMonth(1)}>
+          <button type="button" className="btn btn-outline-secondary btn-sm" style={{ minWidth: '38px', minHeight: '38px' }} onClick={() => shiftMonth(1)} aria-label="Next month">
             <i className="fas fa-chevron-right"></i>
           </button>
         </div>
@@ -244,7 +244,7 @@ const MyAttendance = () => {
       <div className="card border-0 shadow-sm">
         <div className="card-header bg-white border-bottom py-2 px-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
           <span className="fw-semibold text-secondary small">দৈনিক হাজিরার তালিকা ({filteredRecords.length} দিন)</span>
-          <div className="btn-group btn-group-sm">
+          <div className="d-flex flex-wrap gap-1">
             {[
               { key: 'All', label: 'সকল' },
               { key: 'Present', label: 'Present' },
@@ -255,7 +255,8 @@ const MyAttendance = () => {
               <button
                 key={tab.key}
                 type="button"
-                className={`btn ${statusFilter === tab.key ? 'btn-primary' : 'btn-outline-secondary'}`}
+                className={`btn btn-sm ${statusFilter === tab.key ? 'btn-primary' : 'btn-outline-secondary'}`}
+                style={{ minHeight: '36px' }}
                 onClick={() => setStatusFilter(tab.key)}
               >
                 {tab.label}
@@ -267,7 +268,7 @@ const MyAttendance = () => {
           {error && (
             <div className="alert alert-danger m-3">হাজিরার তথ্য লোড করতে সমস্যা হয়েছে।</div>
           )}
-          <div className="table-responsive">
+          <div className="table-responsive d-none d-md-block">
             <table className="table table-hover align-middle mb-0">
               <thead className="table-light">
                 <tr>
@@ -363,6 +364,83 @@ const MyAttendance = () => {
                 ))}
               </tbody>
             </table>
+          </div>
+
+          {/* Mobile Card View (< 768px) */}
+          <div className="d-md-none p-2 d-flex flex-column gap-2" style={{ backgroundColor: '#f8fafc' }}>
+            {isLoading ? (
+              <div className="text-center py-4 text-muted bg-white rounded-3 border">লোড হচ্ছে...</div>
+            ) : filteredRecords.length === 0 ? (
+              <div className="text-center py-4 text-muted bg-white rounded-3 border">এই ফিল্টারে কোনো হাজিরার রেকর্ড নেই।</div>
+            ) : (
+              filteredRecords.map((r) => (
+                <div key={`m-${r.date_str}`} className="bg-white border rounded-3 p-3 shadow-sm">
+                  <div className="d-flex justify-content-between align-items-center gap-2 pb-2 mb-2 border-bottom">
+                    <div>
+                      <span className="fw-bold text-dark">{r.date_str}</span>
+                      <span className="text-muted small ms-2">({moment(r.date_str).format('dddd')})</span>
+                    </div>
+                    <div>
+                      {r.status === 'Present' && <span className="badge bg-success">Present</span>}
+                      {r.status === 'Late' && <span className="badge bg-warning text-dark">Late</span>}
+                      {r.status === 'Half-Day' && <span className="badge bg-info text-dark">Half-Day</span>}
+                      {r.status === 'Leave' && <span className="badge bg-primary">Leave {r.leave_type ? `(${r.leave_type})` : ''}</span>}
+                      {r.status === 'Weekend' && <span className="badge bg-secondary">Weekend</span>}
+                      {r.status === 'Weekend Duty' && <span className="badge text-white" style={{ backgroundColor: '#6f42c1' }}>Weekend Duty</span>}
+                      {r.status === 'Absent' && <span className="badge bg-danger">Absent</span>}
+                    </div>
+                  </div>
+                  <div className="row g-2 text-center small">
+                    <div className="col-4">
+                      <div className="text-muted" style={{ fontSize: '11px' }}>ইন-টাইম</div>
+                      <div className="fw-semibold text-success">
+                        {r.first_in ? new Date(r.first_in).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }) : '--'}
+                      </div>
+                    </div>
+                    <div className="col-4">
+                      <div className="text-muted" style={{ fontSize: '11px' }}>আউট-টাইম</div>
+                      <div className="fw-semibold text-dark">
+                        {r.last_out ? new Date(r.last_out).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }) : '--'}
+                      </div>
+                    </div>
+                    <div className="col-4">
+                      <div className="text-muted" style={{ fontSize: '11px' }}>কাজের সময়</div>
+                      <div className="fw-semibold text-dark">{formatDuration(r.work_minutes)}</div>
+                    </div>
+                  </div>
+                  {(r.late_minutes > 0 || r.late_approval_status === 'Pending' || r.late_approval_status === 'Approved' || (r.notes && !r.late_approval_remark)) && (
+                    <div className="mt-2 pt-2 border-top small">
+                      {r.late_minutes > 0 && (
+                        <span className="badge bg-warning-subtle text-danger border border-warning me-2">+{r.late_minutes}মি. লেট</span>
+                      )}
+                      {r.late_approval_status === 'Pending' && (
+                        <div className="mt-1">
+                          <div className="text-danger fw-semibold">অ্যাপ্রুভারের অনুমোদন বাকি</div>
+                          {r.late_reason && <div className="text-muted">কারণ: {r.late_reason}</div>}
+                          {r.id && (
+                            <button
+                              type="button"
+                              className="btn btn-outline-primary btn-sm mt-2 w-100"
+                              style={{ minHeight: '38px' }}
+                              onClick={() => handleSubmitReason(r)}
+                            >
+                              <i className="fas fa-comment-dots me-1"></i>
+                              {r.late_reason ? 'কারণ পরিবর্তন করুন' : 'কারণ পাঠান'}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                      {r.late_approval_status === 'Approved' && (
+                        <div className="text-success mt-1">অনুমোদিত ({r.late_approved_by_name || 'Approver'}): {r.late_approval_remark}</div>
+                      )}
+                      {r.notes && !r.late_approval_remark && (
+                        <div className="text-muted mt-1">{r.notes}</div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
           </div>
         </div>
       </div>

@@ -1087,8 +1087,10 @@
   .sv-category-progress-item strong,
   .sv-category-progress-empty { font-size: 12px; }
   .sv-kpi-icon { width: 32px; height: 32px; flex-basis: 32px; font-size: 13px; }
-  .sv-tabs { margin-top: 17px; }
-  .sv-tabs button { min-height: 44px; flex: 1 1 30%; justify-content: center; padding: 0 8px; font-size: 12px; }
+  .sv-tabs { margin-top: 17px; gap: 6px; }
+  .sv-tabs button { min-height: 44px; flex: 1 1 46%; justify-content: center; padding: 8px 10px; font-size: 12px; line-height: 1.25; text-align: center; }
+  .sv-copy-button { min-width: 36px; min-height: 36px; display: inline-flex; align-items: center; justify-content: center; }
+  .sv-ticket-link { min-height: 36px; padding: 4px 10px; display: inline-flex; align-items: center; }
   .sv-filter-panel { padding: 12px; }
   .sv-filter-heading { align-items: flex-start; }
   .sv-filter-heading h2 { font-size: 15px; }
@@ -1115,9 +1117,9 @@
   .sv-table-scroll { overflow: visible; }
   .sv-table.sv-queue-table,
   .sv-table.sv-report-table {
-    display: block;
-    width: 100%;
-    min-width: 0;
+    display: block !important;
+    width: 100% !important;
+    min-width: 0 !important;
   }
   .sv-table thead {
     position: absolute;

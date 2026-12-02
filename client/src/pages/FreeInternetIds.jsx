@@ -233,10 +233,10 @@ const FreeInternetIds = () => {
         </form>
         <div className="bulk-upload-box">
           <div className="bulk-upload-actions">
-            <button type="button" className="btn btn-outline-secondary btn-sm" onClick={handleDownloadTemplate}>
+            <button type="button" className="btn btn-outline-secondary btn-sm d-inline-flex align-items-center" style={{ minHeight: '38px' }} onClick={handleDownloadTemplate}>
               Download Template
             </button>
-            <label className="btn btn-outline-primary btn-sm mb-0">
+            <label className="btn btn-outline-primary btn-sm mb-0 d-inline-flex align-items-center" style={{ minHeight: '38px' }}>
               Upload Sheet
               <input
                 type="file"

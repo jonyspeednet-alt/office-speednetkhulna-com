@@ -611,21 +611,22 @@
 
 @media (max-width: 640px) {
   .history-page { padding: 8px 8px 24px; }
-  .history-topbar { align-items: flex-start; padding-left: 16px; }
+  .history-topbar { align-items: flex-start; padding-left: 0; }
   .history-heading { gap: 7px; }
   .history-title-block { gap: 6px; }
   .history-title-copy h2 { font-size: 15px; }
-  .history-title-copy p { font-size: 10px; }
+  .history-title-copy p { font-size: 11px; }
   .history-hero-icon { width: 27px; height: 27px; flex-basis: 27px; font-size: 12px; }
-  .history-actions { gap: 4px; }
+  .history-actions { gap: 6px; }
+  .history-back,
   .history-report-link,
-  .history-print { min-height: 28px; padding: 4px 7px; font-size: 10px; }
+  .history-print { min-height: 38px; padding: 6px 10px; font-size: 12px; }
   .history-report-link { font-size: 0; }
-  .history-report-link i { font-size: 12px; }
+  .history-report-link i { font-size: 13px; }
   .history-toolbar { align-items: stretch; flex-direction: column; gap: 6px; }
   .history-filter-tools { justify-content: flex-end; }
   .history-filter-toggle,
-  .history-filter-reset { min-height: 31px; }
+  .history-filter-reset { min-height: 38px; padding: 6px 12px; }
   .history-filter-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .history-date-range-group,
   .history-solved-dates-group { grid-column: auto; }

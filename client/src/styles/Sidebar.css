@@ -109,18 +109,36 @@
     justify-content: center;
 }
 .role-badge {
-    font-size: 10px;
+    font-size: 9.5px;
     font-weight: 700;
     color: var(--side-text-active);
     text-transform: uppercase;
-    letter-spacing: 0.6px;
+    letter-spacing: 0.45px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    padding: 2px 8px;
+    padding: 2px 7px;
     background: var(--side-active-bg);
     border-radius: 20px;
-    max-width: 110px;
+    max-width: 145px;
+}
+.sidebar-close-btn {
+    display: none;
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    border: 1px solid var(--side-border);
+    background: var(--side-hover);
+    color: var(--side-text);
+    align-items: center;
+    justify-content: center;
+    font-size: 16px;
+    cursor: pointer;
+    flex-shrink: 0;
+}
+.sidebar-close-btn:hover {
+    background: var(--side-active-bg);
+    color: var(--side-text-active);
 }
 
 .user-profile-section {
@@ -498,21 +516,74 @@
 }
 .footer-text { color: var(--side-text-secondary); font-size: 10.5px; margin: 0; opacity: 0.65; font-weight: 500; }
 
-/* Hamburger */
+/* Mobile top bar & Hamburger */
+.mobile-topbar {
+    display: none;
+    position: sticky;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 54px;
+    padding: 0 12px;
+    background: var(--side-bg, #ffffff);
+    border-bottom: 1px solid var(--side-border, #e2e8f0);
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    z-index: 1038;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06);
+}
+.mobile-topbar-brand {
+    display: flex;
+    align-items: center;
+    text-decoration: none;
+    min-width: 0;
+}
+.mobile-topbar-logo {
+    height: 30px;
+    width: auto;
+    object-fit: contain;
+    filter: var(--side-brand-glow);
+}
+.mobile-topbar-right {
+    display: flex;
+    align-items: center;
+    margin-left: auto;
+}
+.mobile-topbar-role {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    color: var(--side-text-active, #2563eb);
+    background: var(--side-active-bg, #eff6ff);
+    padding: 4px 10px;
+    border-radius: 999px;
+    white-space: nowrap;
+}
 .mobile-toggle {
-    display: none; position: fixed; top: 12px; left: 12px;
-    width: 42px; height: 42px; background: #2563eb; color: #fff;
-    border: none; border-radius: 50%; font-size: 17px; cursor: pointer;
-    z-index: 1038; align-items: center; justify-content: center;
-    box-shadow: 0 4px 14px rgba(37, 99, 235, 0.4);
-    transition: background 0.2s, transform 0.2s, box-shadow 0.2s;
+    display: inline-flex;
+    width: 42px;
+    height: 42px;
+    background: #2563eb;
+    color: #fff;
+    border: none;
+    border-radius: 10px;
+    font-size: 17px;
+    cursor: pointer;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    box-shadow: 0 2px 8px rgba(37, 99, 235, 0.28);
+    transition: background 0.2s, transform 0.2s;
 }
 
+body.certificate-generator-active .mobile-topbar,
 body.certificate-generator-active .mobile-toggle,
 body.certificate-generator-active .sidebar-overlay {
     display: none !important;
 }
-.mobile-toggle:hover { background: #1d4ed8; transform: scale(1.05); box-shadow: 0 6px 18px rgba(37, 99, 235, 0.5); }
+.mobile-toggle:hover { background: #1d4ed8; }
 
 .sidebar-overlay {
     display: none; position: fixed; inset: 0;
@@ -532,13 +603,28 @@ body.certificate-generator-active .sidebar-overlay {
     .sidebar.active {
         transform: translateX(0);
         box-shadow: 0 0 60px rgba(0,0,0,0.25);
-        width: 265px; max-width: 85vw;
+        width: 280px; max-width: 86vw;
         border-radius: 0 16px 16px 0;
         overflow-y: auto;
     }
-    .mobile-toggle { display: flex; }
+    .sidebar-brand {
+        padding: 12px 12px 10px;
+        gap: 6px;
+    }
+    .brand-logo {
+        height: 30px;
+    }
+    .sidebar-close-btn {
+        display: inline-flex;
+    }
+    .quick-action-btn {
+        width: 42px;
+        height: 42px;
+        font-size: 15px;
+    }
+    .mobile-topbar { display: flex; }
     .sidebar-overlay { display: block; }
-    .pending-toast { top: 72px; right: 12px; width: calc(100vw - 24px); }
+    .pending-toast { top: 64px; right: 12px; width: calc(100vw - 24px); }
 }
 
 /* Body scroll-lock support class for when the mobile drawer is open */

@@ -43,30 +43,55 @@ const LeaveCalendar = () => {
   };
 
   return (
-    <div className="container-fluid p-4">
-      <div className="mb-4">
+    <div className="container-fluid p-3 p-md-4" style={{ overflowX: 'hidden' }}>
+      <div className="mb-3 mb-md-4">
         <h3 className="fw-bold text-dark mb-1">Leave Calendar</h3>
-        <p className="text-muted small">A visual overview of approved leaves</p>
+        <p className="text-muted small mb-0">A visual overview of approved leaves</p>
       </div>
 
-      <div className="card border-0 shadow-sm rounded-4 p-4 bg-white">
+      <div className="card border-0 shadow-sm rounded-4 p-2 p-md-4 bg-white">
         <style>{`
           .fc .fc-toolbar-title { font-size: 1.5em; font-weight: 700; color: #2b3674; }
           .fc .fc-button-primary { background-color: #4318ff; border-color: #4318ff; }
           .fc .fc-button-primary:hover { background-color: #3614cc; border-color: #3614cc; }
+          @media (max-width: 767.98px) {
+            .fc .fc-header-toolbar {
+              flex-wrap: wrap;
+              gap: 8px;
+              margin-bottom: 12px !important;
+            }
+            .fc .fc-toolbar-title {
+              font-size: 1.1rem;
+            }
+            .fc .fc-button {
+              min-height: 36px;
+              padding: 5px 10px;
+              font-size: 0.8rem;
+            }
+            .fc .fc-col-header-cell-cushion {
+              font-size: 0.75rem;
+              padding: 6px 2px;
+            }
+            .fc .fc-daygrid-day-number {
+              font-size: 0.78rem;
+              padding: 4px 6px;
+            }
+          }
         `}</style>
-        <FullCalendar
-          plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
-          initialView="dayGridMonth"
-          headerToolbar={{
-            left: 'prev,next today',
-            center: 'title',
-            right: 'dayGridMonth,timeGridWeek,timeGridDay'
-          }}
-          events={fetchEvents}
-          eventClick={handleEventClick}
-          height="auto"
-        />
+        <div style={{ overflowX: 'auto' }}>
+          <FullCalendar
+            plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin]}
+            initialView="dayGridMonth"
+            headerToolbar={{
+              left: 'prev,next today',
+              center: 'title',
+              right: 'dayGridMonth,timeGridWeek,timeGridDay'
+            }}
+            events={fetchEvents}
+            eventClick={handleEventClick}
+            height="auto"
+          />
+        </div>
       </div>
     </div>
   );
