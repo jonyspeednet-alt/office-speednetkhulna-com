@@ -476,17 +476,21 @@ const getBandwidthReport = async (req, res) => {
 
     const whereSql = `WHERE ${conditions.join(" AND ")}`;
 
-    const joinsSql = `
+    const baseJoinsSql = `
        FROM bandwidth_requests br
        JOIN resellers r ON r.id = br.reseller_id
+    `;
+
+    const actorJoinsSql = `
        LEFT JOIN users req_u ON req_u.id::text = br.requested_by::text
        LEFT JOIN users app_u ON app_u.id::text = br.approved_by::text
        LEFT JOIN users impl_u ON impl_u.id::text = br.implemented_by::text
        LEFT JOIN LATERAL (
          SELECT user_name, created_at
          FROM audit_logs al
-         WHERE al.success = TRUE
-           AND al.route_path ~ ('/bandwidth-requests/' || br.id || '/review(\\?|$)')
+         WHERE br.approved_at IS NULL
+           AND al.success = TRUE
+           AND al.route_path = ('/api/resellers/bandwidth-requests/' || br.id || '/review')
            AND LOWER(COALESCE(al.request_body->>'status', '')) = 'approved'
          ORDER BY al.id DESC
          LIMIT 1
@@ -494,7 +498,8 @@ const getBandwidthReport = async (req, res) => {
        LEFT JOIN LATERAL (
          SELECT actor_user_name, created_at
          FROM reseller_financial_audit_logs rf
-         WHERE rf.reference_table = 'bandwidth_requests'
+         WHERE rf.reseller_id = br.reseller_id
+           AND rf.reference_table = 'bandwidth_requests'
            AND rf.reference_id = br.id
          ORDER BY rf.id DESC
          LIMIT 1
@@ -502,12 +507,17 @@ const getBandwidthReport = async (req, res) => {
        LEFT JOIN LATERAL (
          SELECT created_at
          FROM billing_logs bl
-         WHERE bl.request_id = br.id
+         WHERE br.implemented_at IS NULL
+           AND bl.reseller_id = br.reseller_id
+           AND bl.request_id = br.id
            AND bl.log_type = 'bandwidth_change'
          ORDER BY bl.id DESC
          LIMIT 1
        ) bl_log ON TRUE
     `;
+
+    const joinsSql = `${baseJoinsSql}${actorJoinsSql}`;
+    const summaryJoinsSql = q ? joinsSql : baseJoinsSql;
 
     const rowsQuery = pool.query(
       `SELECT
@@ -550,7 +560,7 @@ const getBandwidthReport = async (req, res) => {
         COALESCE(SUM(CASE WHEN LOWER(COALESCE(br.change_type, '')) = 'increase' THEN COALESCE(br.amount, 0) ELSE 0 END), 0)::numeric AS total_increase_mbps,
         COALESCE(SUM(CASE WHEN LOWER(COALESCE(br.change_type, '')) = 'decrease' THEN COALESCE(br.amount, 0) ELSE 0 END), 0)::numeric AS total_decrease_mbps,
         COUNT(DISTINCT br.reseller_id)::int AS unique_resellers
-       ${joinsSql}
+       ${summaryJoinsSql}
        ${whereSql}`,
       params,
     );
