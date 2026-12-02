@@ -165,12 +165,16 @@ const SupportHistory = () => {
   const historyUser = (() => { try { return JSON.parse(localStorage.getItem('user') || '{}'); } catch { return {}; } })();
   const historyPerms = historyUser.permissions || {};
   const cfg = FILTERS[filter] || FILTERS.all;
-  // Admin-only undo: solved/closed mistake revert (server re-checks this).
-  const historyIsAdmin = Boolean(
+  // Admin or support.ticket.revert holder can undo solved/closed tickets (server re-checks).
+  const canRevertSolved = Boolean(
     historyUser.is_super_admin ||
     historyUser.all_access ||
     historyPerms.all_access ||
     historyPerms['system.all_access'] ||
+    historyPerms['support.ticket.revert'] ||
+    historyPerms.p_support_revert ||
+    historyUser['support.ticket.revert'] ||
+    historyUser.p_support_revert ||
     ['admin', 'super admin', 'superadmin'].includes(String(historyUser.role_name || historyUser.role || '').trim().toLowerCase())
   );
   const qc = useQueryClient();
@@ -650,14 +654,14 @@ const SupportHistory = () => {
                           >
                             <i className="fas fa-eye" aria-hidden="true" />
                           </button>
-                          {isSolved && historyIsAdmin && (
+                          {isSolved && canRevertSolved && (
                             <button
                               type="button"
                               className="btn-table-action text-danger"
-                              aria-label={`Revert solved ticket ${t.ticket_no || t.id} (Admin only)`}
+                              aria-label={`Revert solved ticket ${t.ticket_no || t.id}`}
                               onClick={() => handleRevert(t)}
                               disabled={revertMut.isPending}
-                              title="Undo solve — only Admin can revert"
+                              title="Undo solve — revert ticket"
                             >
                               <i className="fas fa-rotate-left" aria-hidden="true" />
                             </button>
@@ -769,7 +773,7 @@ const SupportHistory = () => {
                     >
                       <i className="fas fa-eye" aria-hidden="true" /> Open Ticket
                     </button>
-                    {isSolved && historyIsAdmin && (
+                    {isSolved && canRevertSolved && (
                       <button
                         type="button"
                         className="btn btn-outline-danger"
