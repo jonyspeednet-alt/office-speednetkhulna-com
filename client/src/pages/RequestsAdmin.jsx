@@ -4,7 +4,7 @@ import { getBandwidthRequests, reviewBandwidthRequest } from '../services/resell
 import { confirmAction } from '../utils/confirm';
 import { notify } from '../utils/notify';
 
-const rateKeyByType = { IIG: 'rate_iig', BDIX: 'rate_bdix', GGC: 'rate_ggc', FNA: 'rate_fna', CDN: 'rate_cdn', OTHER: 'rate_bcdn', BCDN: 'rate_bcdn', NTTN: 'rate_nttn' };
+const rateKeyByType = { IIG: 'rate_iig', BDIX: 'rate_bdix', GGC: 'rate_ggc', FNA: 'rate_fna', CDN: 'rate_cdn', OTHER: 'rate_bcdn', BCDN: 'rate_bcdn', NCDN: 'rate_ncdn', PNI: 'rate_pni', NTTN: 'rate_nttn' };
 const filterMeta = {
   pending: { title: 'Pending Flow', subtitle: 'Fresh requests waiting for review', icon: 'fa-hourglass-half' },
   rejected: { title: 'Rejected Vault', subtitle: 'Restore requests back to queue', icon: 'fa-rotate-left' },
@@ -19,7 +19,7 @@ const emptyMessageByStatus = {
 const prettyType = (value) => {
   const raw = String(value || '').trim().toUpperCase();
   if (!raw) return 'IIG';
-  if (raw === 'BCDN') return 'Other';
+  if (raw === 'OTHER' || raw === 'BCDN') return 'BCDN';
   if (raw.endsWith('_BW')) return raw.replace('_BW', '');
   return raw;
 };

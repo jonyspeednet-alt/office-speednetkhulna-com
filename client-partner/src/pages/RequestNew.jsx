@@ -10,7 +10,9 @@ const ROWS = [
   { label: 'GGC', bw: 'ggc_bw', rate: 'rate_ggc' },
   { label: 'FNA', bw: 'fna_bw', rate: 'rate_fna' },
   { label: 'CDN', bw: 'cdn_bw', rate: 'rate_cdn' },
-  { label: 'Other', bw: 'bcdn_bw', rate: 'rate_bcdn' },
+  { label: 'BCDN', bw: 'bcdn_bw', rate: 'rate_bcdn' },
+  { label: 'NCDN', bw: 'ncdn_bw', rate: 'rate_ncdn' },
+  { label: 'PNI', bw: 'pni_bw', rate: 'rate_pni' },
   { label: 'NTTN', bw: 'nttn_capacity', rate: 'rate_nttn' },
 ];
 

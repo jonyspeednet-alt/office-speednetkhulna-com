@@ -11,8 +11,10 @@ const bwLabel = (raw) => {
   if (s.includes('bdix')) return 'BDIX';
   if (s.includes('ggc')) return 'GGC';
   if (s.includes('fna')) return 'FNA';
+  if (s.includes('bcdn') || s.includes('other')) return 'BCDN';
+  if (s.includes('ncdn')) return 'NCDN';
+  if (s.includes('pni')) return 'PNI';
   if (s.includes('cdn')) return 'CDN';
-  if (s.includes('bcdn') || s.includes('other')) return 'Other';
   if (s.includes('nttn')) return 'NTTN';
   return String(raw || '').toUpperCase();
 };
@@ -305,7 +307,9 @@ const TasksEngineer = () => {
                     <th className="text-uppercase small text-muted">GGC</th>
                     <th className="text-uppercase small text-muted">FNA</th>
                     <th className="text-uppercase small text-muted">CDN</th>
-                    <th className="text-uppercase small text-muted">Other</th>
+                    <th className="text-uppercase small text-muted">BCDN</th>
+                    <th className="text-uppercase small text-muted">NCDN</th>
+                    <th className="text-uppercase small text-muted">PNI</th>
                     <th className="text-uppercase small text-muted">NTTN</th>
                   </>
                 ) : activeTab === 'channel_partner' ? (
@@ -335,6 +339,8 @@ const TasksEngineer = () => {
                       <td><span className="badge bg-info bg-opacity-10 text-info">{num(res.fna_bw)} Mbps</span></td>
                       <td><span className="badge bg-danger bg-opacity-10 text-danger">{num(res.cdn_bw)} Mbps</span></td>
                       <td><span className="badge bg-secondary bg-opacity-10 text-secondary">{num(res.bcdn_bw)} Mbps</span></td>
+                      <td><span className="badge bg-info bg-opacity-10 text-info">{num(res.ncdn_bw)} Mbps</span></td>
+                      <td><span className="badge bg-primary bg-opacity-10 text-primary">{num(res.pni_bw)} Mbps</span></td>
                       <td><span className="badge bg-dark bg-opacity-10 text-dark">{num(res.nttn_capacity)} Mbps</span></td>
                     </>
                   ) : activeTab === 'channel_partner' ? (

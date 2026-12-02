@@ -127,6 +127,10 @@ const normalizeBwType = (raw) => {
     bcdn: "bcdn_bw",
     bcdn_bw: "bcdn_bw",
     other: "bcdn_bw",
+    ncdn: "ncdn_bw",
+    ncdn_bw: "ncdn_bw",
+    pni: "pni_bw",
+    pni_bw: "pni_bw",
     nttn: "nttn_capacity",
     nttn_capacity: "nttn_capacity",
   };
@@ -213,6 +217,10 @@ const normalizeBillBwType = (raw) => {
     BCDN: "BCDN",
     BCDN_BW: "BCDN",
     OTHER: "BCDN",
+    NCDN: "NCDN",
+    NCDN_BW: "NCDN",
+    PNI: "PNI",
+    PNI_BW: "PNI",
     NTTN: "NTTN",
     NTTN_CAPACITY: "NTTN",
   };
@@ -226,6 +234,8 @@ const BILL_BW_MAP = {
   FNA: { col: "fna_bw", rate: "rate_fna" },
   CDN: { col: "cdn_bw", rate: "rate_cdn" },
   BCDN: { col: "bcdn_bw", rate: "rate_bcdn" },
+  NCDN: { col: "ncdn_bw", rate: "rate_ncdn" },
+  PNI: { col: "pni_bw", rate: "rate_pni" },
   NTTN: { col: "nttn_capacity", rate: "rate_nttn" },
 };
 

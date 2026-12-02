@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../services/api.js';
 
-const BW_LABELS = ['IIG', 'BDIX', 'GGC', 'FNA', 'CDN', 'Other', 'NTTN'];
+const BW_LABELS = ['IIG', 'BDIX', 'GGC', 'FNA', 'CDN', 'BCDN', 'NCDN', 'PNI', 'NTTN'];
 
 const toDateInput = (v) => (v ? new Date(v).toISOString().slice(0, 10) : '');
 const todayPlus = (days) => {

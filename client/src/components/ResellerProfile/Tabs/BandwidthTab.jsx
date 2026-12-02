@@ -10,14 +10,16 @@ const BandwidthTab = ({ reseller, can, rateChangeLogs, onRateChangeClick }) => {
             { label: 'GGC', bw: reseller.ggc_bw, rate: reseller.rate_ggc, icon: 'fa-google', color: 'text-warning' },
             { label: 'FNA', bw: reseller.fna_bw, rate: reseller.rate_fna, icon: 'fa-network-wired', color: 'text-info' },
             { label: 'CDN', bw: reseller.cdn_bw, rate: reseller.rate_cdn, icon: 'fa-server', color: 'text-danger' },
-            { label: 'Other', bw: reseller.bcdn_bw, rate: reseller.rate_bcdn, icon: 'fa-hdd', color: 'text-secondary' },
+            { label: 'BCDN', bw: reseller.bcdn_bw, rate: reseller.rate_bcdn, icon: 'fa-hdd', color: 'text-secondary' },
+            { label: 'NCDN', bw: reseller.ncdn_bw, rate: reseller.rate_ncdn, icon: 'fa-cloud', color: 'text-info' },
+            { label: 'PNI', bw: reseller.pni_bw, rate: reseller.rate_pni, icon: 'fa-project-diagram', color: 'text-primary' },
             { label: 'NTTN', bw: reseller.nttn_capacity, rate: reseller.rate_nttn, icon: 'fa-broadcast-tower', color: 'text-dark', extra: reseller.nttn_type }
         ];
         return arr.filter((x) => Number(x.bw || 0) > 0);
     }, [reseller]);
 
     const bwBarData = useMemo(() => ({
-        labels: ['IIG', 'BDIX', 'GGC', 'FNA', 'CDN', 'Other', 'NTTN'],
+        labels: ['IIG', 'BDIX', 'GGC', 'FNA', 'CDN', 'BCDN', 'NCDN', 'PNI', 'NTTN'],
         datasets: [{
             label: 'Allocated (Mbps)',
             data: [
@@ -27,9 +29,11 @@ const BandwidthTab = ({ reseller, can, rateChangeLogs, onRateChangeClick }) => {
                 Number(reseller.fna_bw || 0),
                 Number(reseller.cdn_bw || 0),
                 Number(reseller.bcdn_bw || 0),
+                Number(reseller.ncdn_bw || 0),
+                Number(reseller.pni_bw || 0),
                 Number(reseller.nttn_capacity || 0)
             ],
-            backgroundColor: ['#4318ff', '#05cd99', '#ffb547', '#0dcaf0', '#e31a1a', '#6c757d', '#212529'],
+            backgroundColor: ['#4318ff', '#05cd99', '#ffb547', '#0dcaf0', '#e31a1a', '#6c757d', '#8b5cf6', '#0d9488', '#212529'],
             borderRadius: 5,
             barPercentage: 0.6
         }]
@@ -42,15 +46,17 @@ const BandwidthTab = ({ reseller, can, rateChangeLogs, onRateChangeClick }) => {
         const fna = Number(reseller.fna_bw || 0);
         const cdn = Number(reseller.cdn_bw || 0);
         const bcdn = Number(reseller.bcdn_bw || 0);
+        const ncdn = Number(reseller.ncdn_bw || 0);
+        const pni = Number(reseller.pni_bw || 0);
         const nttn = Number(reseller.nttn_capacity || 0);
-        const used = iig + bdix + ggc + fna + cdn + bcdn;
+        const used = iig + bdix + ggc + fna + cdn + bcdn + ncdn + pni;
         const free = Math.max(0, nttn - used);
 
         return {
-            labels: ['IIG', 'BDIX', 'GGC', 'FNA', 'CDN', 'Other', 'Available'],
+            labels: ['IIG', 'BDIX', 'GGC', 'FNA', 'CDN', 'BCDN', 'NCDN', 'PNI', 'Available'],
             datasets: [{
-                data: [iig, bdix, ggc, fna, cdn, bcdn, free],
-                backgroundColor: ['#4318ff', '#05cd99', '#ffb547', '#0dcaf0', '#e31a1a', '#6c757d', '#e9ecef'],
+                data: [iig, bdix, ggc, fna, cdn, bcdn, ncdn, pni, free],
+                backgroundColor: ['#4318ff', '#05cd99', '#ffb547', '#0dcaf0', '#e31a1a', '#6c757d', '#8b5cf6', '#0d9488', '#e9ecef'],
                 borderWidth: 0
             }]
         };
@@ -137,7 +143,7 @@ const BandwidthTab = ({ reseller, can, rateChangeLogs, onRateChangeClick }) => {
                             <thead className="table-light">
                                 <tr>
                                     <th>Effective Date</th>
-                                    <th>IIG</th><th>BDIX</th><th>GGC</th><th>FNA</th><th>CDN</th><th>Other</th><th>NTTN</th>
+                                    <th>IIG</th><th>BDIX</th><th>GGC</th><th>FNA</th><th>CDN</th><th>BCDN</th><th>NCDN</th><th>PNI</th><th>NTTN</th>
                                     <th>Changed By</th>
                                     <th>Note</th>
                                 </tr>
@@ -150,7 +156,9 @@ const BandwidthTab = ({ reseller, can, rateChangeLogs, onRateChangeClick }) => {
                                         { key: 'ggc', label: 'GGC' },
                                         { key: 'fna', label: 'FNA' },
                                         { key: 'cdn', label: 'CDN' },
-                                        { key: 'bcdn', label: 'Other' },
+                                        { key: 'bcdn', label: 'BCDN' },
+                                        { key: 'ncdn', label: 'NCDN' },
+                                        { key: 'pni', label: 'PNI' },
                                         { key: 'nttn', label: 'NTTN' },
                                     ];
                                     return (

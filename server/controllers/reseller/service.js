@@ -24,6 +24,8 @@ const getResellerRecurringMonthlyTotal = (reseller = {}) => {
     parseAmount(reseller.fna_bw, 0) * parseAmount(reseller.rate_fna, 0) +
     parseAmount(reseller.cdn_bw, 0) * parseAmount(reseller.rate_cdn, 0) +
     parseAmount(reseller.bcdn_bw, 0) * parseAmount(reseller.rate_bcdn, 0) +
+    parseAmount(reseller.ncdn_bw, 0) * parseAmount(reseller.rate_ncdn, 0) +
+    parseAmount(reseller.pni_bw, 0) * parseAmount(reseller.rate_pni, 0) +
     parseAmount(reseller.nttn_capacity, 0) * parseAmount(reseller.rate_nttn, 0);
 
   const realIpTotal =
@@ -382,6 +384,8 @@ const calculateMonthlyBillBreakdown = async (
               COALESCE(fna_bw,0)::numeric AS fna_bw,
               COALESCE(cdn_bw,0)::numeric AS cdn_bw,
               COALESCE(bcdn_bw,0)::numeric AS bcdn_bw,
+              COALESCE(ncdn_bw,0)::numeric AS ncdn_bw,
+              COALESCE(pni_bw,0)::numeric AS pni_bw,
               COALESCE(nttn_capacity,0)::numeric AS nttn_capacity,
               COALESCE(rate_iig,0)::numeric AS rate_iig,
               COALESCE(rate_bdix,0)::numeric AS rate_bdix,
@@ -389,6 +393,8 @@ const calculateMonthlyBillBreakdown = async (
               COALESCE(rate_fna,0)::numeric AS rate_fna,
               COALESCE(rate_cdn,0)::numeric AS rate_cdn,
               COALESCE(rate_bcdn,0)::numeric AS rate_bcdn,
+              COALESCE(rate_ncdn,0)::numeric AS rate_ncdn,
+              COALESCE(rate_pni,0)::numeric AS rate_pni,
               COALESCE(rate_nttn,0)::numeric AS rate_nttn,
               COALESCE(otc_charge,0)::numeric AS otc_charge,
               ${hasResellerOtcAppliedMonthColumn() ? `otc_charge_applied_month,` : `NULL::date AS otc_charge_applied_month,`}
@@ -443,9 +449,9 @@ const calculateMonthlyBillBreakdown = async (
     const changeLogResult = await pool.query(
       `SELECT effective_date::date AS effective_date,
               prev_rate_iig, prev_rate_bdix, prev_rate_ggc, prev_rate_fna,
-              prev_rate_cdn, prev_rate_bcdn, prev_rate_nttn,
+              prev_rate_cdn, prev_rate_bcdn, prev_rate_ncdn, prev_rate_pni, prev_rate_nttn,
               rate_iig, rate_bdix, rate_ggc, rate_fna,
-              rate_cdn, rate_bcdn, rate_nttn
+              rate_cdn, rate_bcdn, rate_ncdn, rate_pni, rate_nttn
        FROM reseller_rate_change_logs
        WHERE reseller_id = $1
        ORDER BY effective_date ASC`,
@@ -461,6 +467,8 @@ const calculateMonthlyBillBreakdown = async (
         FNA: ["prev_rate_fna", "rate_fna"],
         CDN: ["prev_rate_cdn", "rate_cdn"],
         BCDN: ["prev_rate_bcdn", "rate_bcdn"],
+        NCDN: ["prev_rate_ncdn", "rate_ncdn"],
+        PNI: ["prev_rate_pni", "rate_pni"],
         NTTN: ["prev_rate_nttn", "rate_nttn"],
       };
       for (const [bwType, [prevCol, nextCol]] of Object.entries(rateColMap)) {

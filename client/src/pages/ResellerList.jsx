@@ -221,7 +221,9 @@ const ResellerList = () => {
                         <th>GGC</th>
                         <th>FNA</th>
                         <th>CDN</th>
-                        <th>Other</th>
+                        <th>BCDN</th>
+                        <th>NCDN</th>
+                        <th>PNI</th>
                       </>
                     ) : (
                       <th>Total Users</th>
@@ -302,6 +304,8 @@ const ResellerList = () => {
                           <td><div className="corporate-badge">{bw(r.fna_bw)} <span style={{ fontSize: '0.65rem' }}>M</span></div></td>
                           <td><div className="corporate-badge">{bw(r.cdn_bw)} <span style={{ fontSize: '0.65rem' }}>M</span></div></td>
                           <td><div className="corporate-badge">{bw(r.bcdn_bw)} <span style={{ fontSize: '0.65rem' }}>M</span></div></td>
+                          <td><div className="corporate-badge">{bw(r.ncdn_bw)} <span style={{ fontSize: '0.65rem' }}>M</span></div></td>
+                          <td><div className="corporate-badge">{bw(r.pni_bw)} <span style={{ fontSize: '0.65rem' }}>M</span></div></td>
                         </>
                       ) : (
                         <td>

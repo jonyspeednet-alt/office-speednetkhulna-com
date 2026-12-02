@@ -53,6 +53,8 @@ const getResellerProfileDetails = async (req, res) => {
         COALESCE(r.fna_bw,0)::numeric AS fna_bw,
         COALESCE(r.cdn_bw,0)::numeric AS cdn_bw,
         COALESCE(r.bcdn_bw,0)::numeric AS bcdn_bw,
+        COALESCE(r.ncdn_bw,0)::numeric AS ncdn_bw,
+        COALESCE(r.pni_bw,0)::numeric AS pni_bw,
         COALESCE(r.nttn_capacity,0)::numeric AS nttn_capacity,
         COALESCE(r.rate_iig,0)::numeric AS rate_iig,
         COALESCE(r.rate_bdix,0)::numeric AS rate_bdix,
@@ -60,6 +62,8 @@ const getResellerProfileDetails = async (req, res) => {
         COALESCE(r.rate_fna,0)::numeric AS rate_fna,
         COALESCE(r.rate_cdn,0)::numeric AS rate_cdn,
         COALESCE(r.rate_bcdn,0)::numeric AS rate_bcdn,
+        COALESCE(r.rate_ncdn,0)::numeric AS rate_ncdn,
+        COALESCE(r.rate_pni,0)::numeric AS rate_pni,
         COALESCE(r.rate_nttn,0)::numeric AS rate_nttn,
         COALESCE(r.nttn_type,'') AS nttn_type,
         COALESCE(r.nttn_link,'') AS nttn_link,
@@ -299,7 +303,7 @@ const getResellerProfileDetails = async (req, res) => {
     safeReseller.previous_month_due      = previousDueCurrentMonth;
     safeReseller.current_projected_bill  = projectedBillCurrentMonth;
     if (!canViewFinancials) {
-      ["rate_iig","rate_bdix","rate_ggc","rate_fna","rate_cdn","rate_bcdn","rate_nttn",
+      ["rate_iig","rate_bdix","rate_ggc","rate_fna","rate_cdn","rate_bcdn","rate_ncdn","rate_pni","rate_nttn",
        "previous_month_due","current_projected_bill","security_deposit",
        "next_pay_date","otc_charge","real_ip_price"].forEach((k) => {
         safeReseller[k] = null;

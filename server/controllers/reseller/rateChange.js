@@ -23,6 +23,8 @@ const changeResellerRate = async (req, res) => {
       rate_fna,
       rate_cdn,
       rate_bcdn,
+      rate_ncdn,
+      rate_pni,
       rate_nttn,
     } = req.body;
 
@@ -42,6 +44,8 @@ const changeResellerRate = async (req, res) => {
       rate_fna,
       rate_cdn,
       rate_bcdn,
+      rate_ncdn,
+      rate_pni,
       rate_nttn,
     ].some((v) => v !== undefined && v !== null && v !== "");
     if (!hasAnyRate) {
@@ -51,7 +55,7 @@ const changeResellerRate = async (req, res) => {
     }
 
     const beforeResult = await pool.query(
-      `SELECT rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_nttn FROM resellers WHERE id = $1`,
+      `SELECT rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_ncdn, rate_pni, rate_nttn FROM resellers WHERE id = $1`,
       [id],
     );
     if (!beforeResult.rows.length) {
@@ -69,6 +73,8 @@ const changeResellerRate = async (req, res) => {
       rate_fna: parseR(rate_fna, Number(before.rate_fna || 0)),
       rate_cdn: parseR(rate_cdn, Number(before.rate_cdn || 0)),
       rate_bcdn: parseR(rate_bcdn, Number(before.rate_bcdn || 0)),
+      rate_ncdn: parseR(rate_ncdn, Number(before.rate_ncdn || 0)),
+      rate_pni: parseR(rate_pni, Number(before.rate_pni || 0)),
       rate_nttn: parseR(rate_nttn, Number(before.rate_nttn || 0)),
     };
 
@@ -84,9 +90,11 @@ const changeResellerRate = async (req, res) => {
           rate_fna  = $4,
           rate_cdn  = $5,
           rate_bcdn = $6,
-          rate_nttn = $7,
+          rate_ncdn = $7,
+          rate_pni  = $8,
+          rate_nttn = $9,
           last_activity_date = NOW()
-         WHERE id = $8`,
+         WHERE id = $10`,
         [
           newRates.rate_iig,
           newRates.rate_bdix,
@@ -94,6 +102,8 @@ const changeResellerRate = async (req, res) => {
           newRates.rate_fna,
           newRates.rate_cdn,
           newRates.rate_bcdn,
+          newRates.rate_ncdn,
+          newRates.rate_pni,
           newRates.rate_nttn,
           id,
         ],
@@ -102,9 +112,9 @@ const changeResellerRate = async (req, res) => {
       const logResult = await client.query(
         `INSERT INTO reseller_rate_change_logs
           (reseller_id, changed_by_id, changed_by, changed_by_role, effective_date, note,
-           rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_nttn,
-           prev_rate_iig, prev_rate_bdix, prev_rate_ggc, prev_rate_fna, prev_rate_cdn, prev_rate_bcdn, prev_rate_nttn)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
+           rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_ncdn, rate_pni, rate_nttn,
+           prev_rate_iig, prev_rate_bdix, prev_rate_ggc, prev_rate_fna, prev_rate_cdn, prev_rate_bcdn, prev_rate_ncdn, prev_rate_pni, prev_rate_nttn)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
          RETURNING id`,
         [
           id,
@@ -119,6 +129,8 @@ const changeResellerRate = async (req, res) => {
           newRates.rate_fna,
           newRates.rate_cdn,
           newRates.rate_bcdn,
+          newRates.rate_ncdn,
+          newRates.rate_pni,
           newRates.rate_nttn,
           Number(before.rate_iig || 0),
           Number(before.rate_bdix || 0),
@@ -126,6 +138,8 @@ const changeResellerRate = async (req, res) => {
           Number(before.rate_fna || 0),
           Number(before.rate_cdn || 0),
           Number(before.rate_bcdn || 0),
+          Number(before.rate_ncdn || 0),
+          Number(before.rate_pni || 0),
           Number(before.rate_nttn || 0),
         ],
       );
@@ -137,6 +151,8 @@ const changeResellerRate = async (req, res) => {
         FNA: newRates.rate_fna,
         CDN: newRates.rate_cdn,
         BCDN: newRates.rate_bcdn,
+        NCDN: newRates.rate_ncdn,
+        PNI: newRates.rate_pni,
         NTTN: newRates.rate_nttn,
       };
       for (const [bwType, newRate] of Object.entries(bwTypeMap)) {
@@ -163,6 +179,8 @@ const changeResellerRate = async (req, res) => {
         "rate_fna",
         "rate_cdn",
         "rate_bcdn",
+        "rate_ncdn",
+        "rate_pni",
         "rate_nttn",
       ].forEach((k) => {
         const prev = Number(before[k] || 0);
