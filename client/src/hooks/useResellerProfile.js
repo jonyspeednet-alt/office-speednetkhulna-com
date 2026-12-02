@@ -76,6 +76,8 @@ export const useResellerProfile = (profileId) => {
         fna_bw: Number(r.fna_bw || 0),
         cdn_bw: Number(r.cdn_bw || 0),
         bcdn_bw: Number(r.bcdn_bw || 0),
+        ncdn_bw: Number(r.ncdn_bw || 0),
+        pni_bw: Number(r.pni_bw || 0),
         nttn_capacity: Number(r.nttn_capacity || 0),
         nttn_type: r.nttn_type || "",
         nttn_link: r.nttn_link || "",
@@ -86,6 +88,8 @@ export const useResellerProfile = (profileId) => {
         rate_fna: Number(r.rate_fna || 0),
         rate_cdn: Number(r.rate_cdn || 0),
         rate_bcdn: Number(r.rate_bcdn || 0),
+        rate_ncdn: Number(r.rate_ncdn || 0),
+        rate_pni: Number(r.rate_pni || 0),
         rate_nttn: Number(r.rate_nttn || 0),
         monthly_rate: Number(r.current_projected_bill || 0),
         due_amount: Number(r.previous_month_due || 0),
@@ -250,6 +254,8 @@ export const useResellerProfile = (profileId) => {
       rate_fna: Number(r.rate_fna || 0),
       rate_cdn: Number(r.rate_cdn || 0),
       rate_bcdn: Number(r.rate_bcdn || 0),
+      rate_ncdn: Number(r.rate_ncdn || 0),
+      rate_pni: Number(r.rate_pni || 0),
       rate_nttn: Number(r.rate_nttn || 0),
     });
     setShowRateChange(true);

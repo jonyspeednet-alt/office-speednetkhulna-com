@@ -16,9 +16,13 @@ const BW_LABELS = {
   fna_bw: 'FNA',
   cdn: 'CDN',
   cdn_bw: 'CDN',
-  bcdn: 'Other',
-  bcdn_bw: 'Other',
-  other: 'Other',
+  bcdn: 'BCDN',
+  bcdn_bw: 'BCDN',
+  other: 'BCDN',
+  ncdn: 'NCDN',
+  ncdn_bw: 'NCDN',
+  pni: 'PNI',
+  pni_bw: 'PNI',
   nttn: 'NTTN',
   nttn_capacity: 'NTTN',
 };
@@ -445,7 +449,9 @@ const BandwidthReport = () => {
                 <option value="ggc">GGC</option>
                 <option value="fna">FNA</option>
                 <option value="cdn">CDN</option>
-                <option value="bcdn">Other</option>
+                <option value="bcdn">BCDN</option>
+                <option value="ncdn">NCDN</option>
+                <option value="pni">PNI</option>
                 <option value="nttn">NTTN</option>
               </select>
             </div>

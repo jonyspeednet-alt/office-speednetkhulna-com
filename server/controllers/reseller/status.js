@@ -20,6 +20,8 @@ const getStatusNoc = async (req, res) => {
                 fna_bw,
                 cdn_bw,
                 bcdn_bw,
+                ncdn_bw,
+                pni_bw,
                 nttn_capacity,
                 pop_location,
                 status,

@@ -22,6 +22,8 @@ const RATE_COL_MAP = {
   FNA: "rate_fna",
   CDN: "rate_cdn",
   BCDN: "rate_bcdn",
+  NCDN: "rate_ncdn",
+  PNI: "rate_pni",
   NTTN: "rate_nttn",
 };
 
@@ -33,6 +35,8 @@ const RATE_LOG_COL_MAP = {
   FNA:  ["prev_rate_fna",  "rate_fna"],
   CDN:  ["prev_rate_cdn",  "rate_cdn"],
   BCDN: ["prev_rate_bcdn", "rate_bcdn"],
+  NCDN: ["prev_rate_ncdn", "rate_ncdn"],
+  PNI:  ["prev_rate_pni",  "rate_pni"],
   NTTN: ["prev_rate_nttn", "rate_nttn"],
 };
 
@@ -113,6 +117,8 @@ async function fetchResellerForCalc(client, resellerId, forUpdate = false) {
             COALESCE(fna_bw,0)::numeric AS fna_bw,
             COALESCE(cdn_bw,0)::numeric AS cdn_bw,
             COALESCE(bcdn_bw,0)::numeric AS bcdn_bw,
+            COALESCE(ncdn_bw,0)::numeric AS ncdn_bw,
+            COALESCE(pni_bw,0)::numeric AS pni_bw,
             COALESCE(nttn_capacity,0)::numeric AS nttn_capacity,
             COALESCE(rate_iig,0)::numeric AS rate_iig,
             COALESCE(rate_bdix,0)::numeric AS rate_bdix,
@@ -120,6 +126,8 @@ async function fetchResellerForCalc(client, resellerId, forUpdate = false) {
             COALESCE(rate_fna,0)::numeric AS rate_fna,
             COALESCE(rate_cdn,0)::numeric AS rate_cdn,
             COALESCE(rate_bcdn,0)::numeric AS rate_bcdn,
+            COALESCE(rate_ncdn,0)::numeric AS rate_ncdn,
+            COALESCE(rate_pni,0)::numeric AS rate_pni,
             COALESCE(rate_nttn,0)::numeric AS rate_nttn,
             COALESCE(real_ip_count,0)::int AS real_ip_count,
             COALESCE(real_ip_price,0)::numeric AS real_ip_price,
@@ -438,7 +446,7 @@ const applyRetroactiveCorrection = async (req, res) => {
       } else if (corr.correction_type === "rate") {
         // Fetch current rates from resellers table
         const currentRatesRes = await client.query(
-          `SELECT rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_nttn FROM resellers WHERE id = $1`,
+          `SELECT rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_ncdn, rate_pni, rate_nttn FROM resellers WHERE id = $1`,
           [resellerId],
         );
         const currentRates = currentRatesRes.rows[0] || {};
@@ -452,15 +460,14 @@ const applyRetroactiveCorrection = async (req, res) => {
         );
 
         // Insert into reseller_rate_change_logs (preserve prev & new for all types)
-        const logCols = RATE_LOG_COL_MAP;
         const rateLogRes = await client.query(
           `INSERT INTO reseller_rate_change_logs
              (reseller_id, changed_by_id, changed_by, changed_by_role, effective_date, note,
-              rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_nttn,
-              prev_rate_iig, prev_rate_bdix, prev_rate_ggc, prev_rate_fna, prev_rate_cdn, prev_rate_bcdn, prev_rate_nttn)
+              rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_ncdn, rate_pni, rate_nttn,
+              prev_rate_iig, prev_rate_bdix, prev_rate_ggc, prev_rate_fna, prev_rate_cdn, prev_rate_bcdn, prev_rate_ncdn, prev_rate_pni, prev_rate_nttn)
            VALUES ($1,$2,$3,$4,$5,$6,
-             $7,$8,$9,$10,$11,$12,$13,
-             $14,$15,$16,$17,$18,$19,$20)
+             $7,$8,$9,$10,$11,$12,$13,$14,$15,
+             $16,$17,$18,$19,$20,$21,$22,$23,$24)
            RETURNING id`,
           [
             resellerId,
@@ -476,6 +483,8 @@ const applyRetroactiveCorrection = async (req, res) => {
             corr.bw_type === "FNA"  ? corr.new_rate : parseAmount(currentRates.rate_fna, 0),
             corr.bw_type === "CDN"  ? corr.new_rate : parseAmount(currentRates.rate_cdn, 0),
             corr.bw_type === "BCDN" ? corr.new_rate : parseAmount(currentRates.rate_bcdn, 0),
+            corr.bw_type === "NCDN" ? corr.new_rate : parseAmount(currentRates.rate_ncdn, 0),
+            corr.bw_type === "PNI"  ? corr.new_rate : parseAmount(currentRates.rate_pni, 0),
             corr.bw_type === "NTTN" ? corr.new_rate : parseAmount(currentRates.rate_nttn, 0),
             // prev rates
             parseAmount(currentRates.rate_iig, 0),
@@ -484,6 +493,8 @@ const applyRetroactiveCorrection = async (req, res) => {
             parseAmount(currentRates.rate_fna, 0),
             parseAmount(currentRates.rate_cdn, 0),
             parseAmount(currentRates.rate_bcdn, 0),
+            parseAmount(currentRates.rate_ncdn, 0),
+            parseAmount(currentRates.rate_pni, 0),
             parseAmount(currentRates.rate_nttn, 0),
           ],
         );

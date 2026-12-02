@@ -23,6 +23,8 @@ const BW_COLORS = {
   fna: '#0dcaf0',
   cdn: '#e31a1a',
   bcdn: '#6c757d',
+  ncdn: '#8b5cf6',
+  pni: '#0d9488',
   nttn: '#212529',
 };
 
@@ -114,10 +116,10 @@ const PartnerReport = () => {
     const labels = [];
     const datasets = [];
     const typeLabels = { distribution_partner: 'Distribution', channel_partner: 'Channel', mac_partner: 'MAC' };
-    const bwKeys = ['iig', 'bdix', 'ggc', 'fna', 'cdn', 'bcdn'];
-    const bwLabels = ['IIG', 'BDIX', 'GGC', 'FNA', 'CDN', 'Other'];
+    const bwKeys = ['iig', 'bdix', 'ggc', 'fna', 'cdn', 'bcdn', 'ncdn', 'pni'];
+    const bwLabels = ['IIG', 'BDIX', 'GGC', 'FNA', 'CDN', 'BCDN', 'NCDN', 'PNI'];
 
-    const filtered = bwByType.length > 0 ? bwByType : [{ partner_type: 'all', iig: summary?.bandwidth?.iig || 0, bdix: summary?.bandwidth?.bdix || 0, ggc: summary?.bandwidth?.ggc || 0, fna: summary?.bandwidth?.fna || 0, cdn: summary?.bandwidth?.cdn || 0, bcdn: summary?.bandwidth?.bcdn || 0 }];
+    const filtered = bwByType.length > 0 ? bwByType : [{ partner_type: 'all', iig: summary?.bandwidth?.iig || 0, bdix: summary?.bandwidth?.bdix || 0, ggc: summary?.bandwidth?.ggc || 0, fna: summary?.bandwidth?.fna || 0, cdn: summary?.bandwidth?.cdn || 0, bcdn: summary?.bandwidth?.bcdn || 0, ncdn: summary?.bandwidth?.ncdn || 0, pni: summary?.bandwidth?.pni || 0 }];
 
     filtered.forEach((bt) => {
       labels.push(typeLabels[bt.partner_type] || bt.partner_type);
@@ -214,15 +216,15 @@ const PartnerReport = () => {
 
   const exportToExcel = () => {
     const wsData = [
-      ['Partner Name', 'Company', 'Type', 'Total BW (Mbps)', 'IIG', 'BDIX', 'GGC', 'FNA', 'CDN', 'Other', 'NTTN', 'Monthly Bill (৳)', 'Paid (৳)', 'Due (৳)'],
+      ['Partner Name', 'Company', 'Type', 'Total BW (Mbps)', 'IIG', 'BDIX', 'GGC', 'FNA', 'CDN', 'BCDN', 'NCDN', 'PNI', 'NTTN', 'Monthly Bill (৳)', 'Paid (৳)', 'Due (৳)'],
       ...filteredPartners.map((p) => [
         p.name, p.company,
         p.partner_type === 'channel_partner' ? 'Channel' : p.partner_type === 'mac_partner' ? 'MAC' : 'Distribution',
-        p.total_bw, p.iig_bw, p.bdix_bw, p.ggc_bw, p.fna_bw, p.cdn_bw, p.bcdn_bw, p.nttn_capacity,
+        p.total_bw, p.iig_bw, p.bdix_bw, p.ggc_bw, p.fna_bw, p.cdn_bw, p.bcdn_bw, p.ncdn_bw, p.pni_bw, p.nttn_capacity,
         p.projected, p.paid, p.due,
       ]),
       [],
-      ['', '', '', '', '', '', '', '', '', '', 'TOTAL', summary?.total_projected, summary?.total_paid, summary?.total_due],
+      ['', '', '', '', '', '', '', '', '', '', '', '', 'TOTAL', summary?.total_projected, summary?.total_paid, summary?.total_due],
     ];
     const ws = XLSX.utils.aoa_to_sheet(wsData);
     const wb = XLSX.utils.book_new();
@@ -377,7 +379,9 @@ const PartnerReport = () => {
             <div className="pr-bw-card ggc"><div className="bw-label">GGC</div><div className="bw-value">{money(summary.bandwidth?.ggc)}</div><div className="bw-unit">Mbps</div></div>
             <div className="pr-bw-card fna"><div className="bw-label">FNA</div><div className="bw-value">{money(summary.bandwidth?.fna)}</div><div className="bw-unit">Mbps</div></div>
             <div className="pr-bw-card cdn"><div className="bw-label">CDN</div><div className="bw-value">{money(summary.bandwidth?.cdn)}</div><div className="bw-unit">Mbps</div></div>
-            <div className="pr-bw-card other"><div className="bw-label">Other</div><div className="bw-value">{money(summary.bandwidth?.bcdn)}</div><div className="bw-unit">Mbps</div></div>
+            <div className="pr-bw-card other"><div className="bw-label">BCDN</div><div className="bw-value">{money(summary.bandwidth?.bcdn)}</div><div className="bw-unit">Mbps</div></div>
+            <div className="pr-bw-card fna"><div className="bw-label">NCDN</div><div className="bw-value">{money(summary.bandwidth?.ncdn)}</div><div className="bw-unit">Mbps</div></div>
+            <div className="pr-bw-card bdix"><div className="bw-label">PNI</div><div className="bw-value">{money(summary.bandwidth?.pni)}</div><div className="bw-unit">Mbps</div></div>
             <div className="pr-bw-card nttn"><div className="bw-label">NTTN</div><div className="bw-value">{money(summary.bandwidth?.nttn)}</div><div className="bw-unit">Mbps</div></div>
           </div>
         )}
@@ -560,7 +564,9 @@ const PartnerReport = () => {
                             <th style={{ color: '#ffb547' }}>GGC</th>
                             <th style={{ color: '#0dcaf0' }}>FNA</th>
                             <th style={{ color: '#e31a1a' }}>CDN</th>
-                            <th style={{ color: '#6c757d' }}>Other</th>
+                            <th style={{ color: '#6c757d' }}>BCDN</th>
+                            <th style={{ color: '#8b5cf6' }}>NCDN</th>
+                            <th style={{ color: '#0d9488' }}>PNI</th>
                             <th style={{ color: '#000' }}>NTTN</th>
                             <th style={{ color: '#7c3aed' }}>Projected</th>
                             <th style={{ color: '#059669' }}>Paid</th>
@@ -579,6 +585,8 @@ const PartnerReport = () => {
                                 <td style={{ textAlign: 'right' }}>{row.fna}</td>
                                 <td style={{ textAlign: 'right' }}>{row.cdn}</td>
                                 <td style={{ textAlign: 'right' }}>{row.bcdn}</td>
+                                <td style={{ textAlign: 'right' }}>{row.ncdn}</td>
+                                <td style={{ textAlign: 'right' }}>{row.pni}</td>
                                 <td style={{ textAlign: 'right' }}>{row.nttn}</td>
                                 <td style={{ textAlign: 'right', fontWeight: 700 }}>{row.bw_total}</td>
                                 <td style={{ textAlign: 'right', fontWeight: 600, color: '#7c3aed' }}>৳{Number(row.projected).toLocaleString()}</td>
@@ -596,6 +604,8 @@ const PartnerReport = () => {
                             <td style={{ textAlign: 'right' }}>{detailData.monthly_history.reduce((s, r) => s + r.fna, 0)}</td>
                             <td style={{ textAlign: 'right' }}>{detailData.monthly_history.reduce((s, r) => s + r.cdn, 0)}</td>
                             <td style={{ textAlign: 'right' }}>{detailData.monthly_history.reduce((s, r) => s + r.bcdn, 0)}</td>
+                            <td style={{ textAlign: 'right' }}>{detailData.monthly_history.reduce((s, r) => s + r.ncdn, 0)}</td>
+                            <td style={{ textAlign: 'right' }}>{detailData.monthly_history.reduce((s, r) => s + r.pni, 0)}</td>
                             <td style={{ textAlign: 'right' }}>{detailData.monthly_history.reduce((s, r) => s + r.nttn, 0)}</td>
                             <td style={{ textAlign: 'right' }}>{detailData.monthly_history.reduce((s, r) => s + r.bw_total, 0)}</td>
                             <td style={{ textAlign: 'right', color: '#7c3aed' }}>৳{detailData.monthly_history.reduce((s, r) => s + Number(r.projected), 0).toLocaleString()}</td>

@@ -147,7 +147,9 @@ export const exportBandwidthReportExcel = async ({
     { header: 'GGC Net', width: 11 },
     { header: 'FNA Net', width: 11 },
     { header: 'CDN Net', width: 11 },
-    { header: 'Other Net', width: 11 },
+    { header: 'BCDN Net', width: 11 },
+    { header: 'NCDN Net', width: 11 },
+    { header: 'PNI Net', width: 11 },
     { header: 'NTTN Net', width: 11 },
     { header: 'BW Breakdown', width: 38 },
   ];
@@ -176,7 +178,9 @@ export const exportBandwidthReportExcel = async ({
     GGC: 0,
     FNA: 0,
     CDN: 0,
-    Other: 0,
+    BCDN: 0,
+    NCDN: 0,
+    PNI: 0,
     NTTN: 0,
   };
 
@@ -186,7 +190,9 @@ export const exportBandwidthReportExcel = async ({
     const ggc = g.bw_net_map.GGC || 0;
     const fna = g.bw_net_map.FNA || 0;
     const cdn = g.bw_net_map.CDN || 0;
-    const other = g.bw_net_map.Other || 0;
+    const bcdn = g.bw_net_map.BCDN || 0;
+    const ncdn = g.bw_net_map.NCDN || 0;
+    const pni = g.bw_net_map.PNI || 0;
     const nttn = g.bw_net_map.NTTN || 0;
 
     totals.tasks += g.total_tasks;
@@ -200,7 +206,9 @@ export const exportBandwidthReportExcel = async ({
     totals.GGC += ggc;
     totals.FNA += fna;
     totals.CDN += cdn;
-    totals.Other += other;
+    totals.BCDN += bcdn;
+    totals.NCDN += ncdn;
+    totals.PNI += pni;
     totals.NTTN += nttn;
 
     const row = wsSummary.addRow([
@@ -221,7 +229,9 @@ export const exportBandwidthReportExcel = async ({
       ggc,
       fna,
       cdn,
-      other,
+      bcdn,
+      ncdn,
+      pni,
       nttn,
       g.bw_summary,
     ]);
@@ -235,11 +245,11 @@ export const exportBandwidthReportExcel = async ({
 
       if (colNum === 1 || (colNum >= 7 && colNum <= 9)) {
         cell.alignment = { vertical: 'middle', horizontal: 'center' };
-      } else if (colNum >= 10 && colNum <= 19) {
+      } else if (colNum >= 10 && colNum <= 21) {
         cell.alignment = { vertical: 'middle', horizontal: 'right' };
         cell.numFmt = colNum >= 12 ? '+#,##0;-#,##0;0' : '#,##0';
       } else {
-        cell.alignment = { vertical: 'middle', horizontal: 'left', wrapText: colNum === 20 };
+        cell.alignment = { vertical: 'middle', horizontal: 'left', wrapText: colNum === 22 };
       }
 
       if (colNum === 3) {
@@ -278,7 +288,9 @@ export const exportBandwidthReportExcel = async ({
     totals.GGC,
     totals.FNA,
     totals.CDN,
-    totals.Other,
+    totals.BCDN,
+    totals.NCDN,
+    totals.PNI,
     totals.NTTN,
     '',
   ]);
@@ -289,7 +301,7 @@ export const exportBandwidthReportExcel = async ({
     cell.border = SUBTOTAL_BORDER;
     if (colNum >= 7 && colNum <= 9) {
       cell.alignment = { vertical: 'middle', horizontal: 'center' };
-    } else if (colNum >= 10 && colNum <= 19) {
+    } else if (colNum >= 10 && colNum <= 21) {
       cell.alignment = { vertical: 'middle', horizontal: 'right' };
       cell.numFmt = colNum >= 12 ? '+#,##0;-#,##0;0' : '#,##0';
     } else {
@@ -297,7 +309,7 @@ export const exportBandwidthReportExcel = async ({
     }
   });
 
-  autoFitColumnsAndRowHeights(wsSummary, summaryCols.map((c) => c.width), { 19: 48 });
+  autoFitColumnsAndRowHeights(wsSummary, summaryCols.map((c) => c.width), { 21: 48 });
 
   // =========================================================================
   // SHEET 2: Client Grouped Tasks

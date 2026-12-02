@@ -157,6 +157,8 @@ const createReseller = async (req, res) => {
       fna_bw,
       cdn_bw,
       bcdn_bw,
+      ncdn_bw,
+      pni_bw,
       nttn_bw,
       nttn_capacity,
       rate_iig,
@@ -165,6 +167,8 @@ const createReseller = async (req, res) => {
       rate_fna,
       rate_cdn,
       rate_bcdn,
+      rate_ncdn,
+      rate_pni,
       rate_nttn,
       nttn_type,
       nttn_link,
@@ -228,6 +232,8 @@ const createReseller = async (req, res) => {
       fna_bw: parseAmount(fna_bw, 0),
       cdn_bw: parseAmount(cdn_bw, 0),
       bcdn_bw: parseAmount(bcdn_bw, 0),
+      ncdn_bw: parseAmount(ncdn_bw, 0),
+      pni_bw: parseAmount(pni_bw, 0),
       nttn_capacity: parseAmount(nttn_capacity ?? nttn_bw, 0),
     };
 
@@ -238,6 +244,8 @@ const createReseller = async (req, res) => {
       rate_fna: parseAmount(rate_fna, 0),
       rate_cdn: parseAmount(rate_cdn, 0),
       rate_bcdn: parseAmount(rate_bcdn, 0),
+      rate_ncdn: parseAmount(rate_ncdn, 0),
+      rate_pni: parseAmount(rate_pni, 0),
       rate_nttn: parseAmount(rate_nttn, 0),
     };
     const otcCharge = parseAmount(otc_charge, 0);
@@ -286,6 +294,8 @@ const createReseller = async (req, res) => {
       bw.fna_bw,
       bw.cdn_bw,
       bw.bcdn_bw,
+      bw.ncdn_bw,
+      bw.pni_bw,
       bw.nttn_capacity,
       nttnTypeText || null,
       nttn_link || null,
@@ -298,6 +308,8 @@ const createReseller = async (req, res) => {
       rate.rate_fna,
       rate.rate_cdn,
       rate.rate_bcdn,
+      rate.rate_ncdn,
+      rate.rate_pni,
       rate.rate_nttn,
       next_pay_date || null,
       String(status || "active").toLowerCase(),
@@ -313,84 +325,84 @@ const createReseller = async (req, res) => {
         ? hasResellerPartnerTypeColumn() && hasResellerOtcAppliedMonthColumn()
           ? `INSERT INTO resellers (
               user_id, reseller_name, company_name, pop_location, contact_no,
-              iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, bcdn_bw, nttn_capacity,
+              iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, bcdn_bw, ncdn_bw, pni_bw, nttn_capacity,
               nttn_type, nttn_link, connection_type, latitude, longitude,
-              rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_nttn,
+              rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_ncdn, rate_pni, rate_nttn,
               next_pay_date, status, security_deposit, otc_charge, real_ip_count, real_ip_price, otc_charge_applied_month, partner_type, password, joining_date, created_at, last_activity_date
             ) VALUES (
               $1,$2,$3,$4,$5,
-              $6,$7,$8,$9,$10,$11,$12,
-              $13,$14,$15,$16,$17,
-              $18,$19,$20,$21,$22,$23,$24,
-              $25,$26,$27,$28,$29,$30,$31,$32,$33,$34,NOW(),NOW()
+              $6,$7,$8,$9,$10,$11,$12,$13,$14,
+              $15,$16,$17,$18,$19,
+              $20,$21,$22,$23,$24,$25,$26,$27,$28,
+              $29,$30,$31,$32,$33,$34,$35,$36,$37,$38,NOW(),NOW()
             ) RETURNING id`
           : hasResellerPartnerTypeColumn()
             ? `INSERT INTO resellers (
                 user_id, reseller_name, company_name, pop_location, contact_no,
-                iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, bcdn_bw, nttn_capacity,
+                iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, bcdn_bw, ncdn_bw, pni_bw, nttn_capacity,
                 nttn_type, nttn_link, connection_type, latitude, longitude,
-                rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_nttn,
+                rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_ncdn, rate_pni, rate_nttn,
                 next_pay_date, status, security_deposit, otc_charge, real_ip_count, real_ip_price, partner_type, password, joining_date, created_at, last_activity_date
               ) VALUES (
                 $1,$2,$3,$4,$5,
-                $6,$7,$8,$9,$10,$11,$12,
-                $13,$14,$15,$16,$17,
-                $18,$19,$20,$21,$22,$23,$24,
-                $25,$26,$27,$28,$29,$30,$31,$32,$33,NOW(),NOW()
+                $6,$7,$8,$9,$10,$11,$12,$13,$14,
+                $15,$16,$17,$18,$19,
+                $20,$21,$22,$23,$24,$25,$26,$27,$28,
+                $29,$30,$31,$32,$33,$34,$35,$36,$37,NOW(),NOW()
               ) RETURNING id`
             : `INSERT INTO resellers (
               user_id, reseller_name, company_name, pop_location, contact_no,
-              iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, bcdn_bw, nttn_capacity,
+              iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, bcdn_bw, ncdn_bw, pni_bw, nttn_capacity,
               nttn_type, nttn_link, connection_type, latitude, longitude,
-              rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_nttn,
+              rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_ncdn, rate_pni, rate_nttn,
               next_pay_date, status, security_deposit, otc_charge, real_ip_count, real_ip_price, password, joining_date, created_at, last_activity_date
             ) VALUES (
               $1,$2,$3,$4,$5,
-              $6,$7,$8,$9,$10,$11,$12,
-              $13,$14,$15,$16,$17,
-              $18,$19,$20,$21,$22,$23,$24,
-              $25,$26,$27,$28,$29,$30,$31,$32,NOW(),NOW()
+              $6,$7,$8,$9,$10,$11,$12,$13,$14,
+              $15,$16,$17,$18,$19,
+              $20,$21,$22,$23,$24,$25,$26,$27,$28,
+              $29,$30,$31,$32,$33,$34,$35,$36,NOW(),NOW()
             ) RETURNING id`
         : hasResellerPartnerTypeColumn() && hasResellerOtcAppliedMonthColumn()
           ? `INSERT INTO resellers (
               user_id, reseller_name, company_name, pop_location, contact_no,
-              iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, bcdn_bw, nttn_capacity,
+              iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, bcdn_bw, ncdn_bw, pni_bw, nttn_capacity,
               nttn_type, nttn_link, connection_type, latitude, longitude,
-              rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_nttn,
+              rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_ncdn, rate_pni, rate_nttn,
               next_pay_date, status, security_deposit, otc_charge, real_ip_count, real_ip_price, otc_charge_applied_month, partner_type, password, created_at, last_activity_date
             ) VALUES (
               $1,$2,$3,$4,$5,
-              $6,$7,$8,$9,$10,$11,$12,
-              $13,$14,$15,$16,$17,
-              $18,$19,$20,$21,$22,$23,$24,
-              $25,$26,$27,$28,$29,$30,$31,$32,$33,NOW(),NOW()
+              $6,$7,$8,$9,$10,$11,$12,$13,$14,
+              $15,$16,$17,$18,$19,
+              $20,$21,$22,$23,$24,$25,$26,$27,$28,
+              $29,$30,$31,$32,$33,$34,$35,$36,$37,NOW(),NOW()
             ) RETURNING id`
           : hasResellerPartnerTypeColumn()
             ? `INSERT INTO resellers (
               user_id, reseller_name, company_name, pop_location, contact_no,
-              iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, bcdn_bw, nttn_capacity,
+              iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, bcdn_bw, ncdn_bw, pni_bw, nttn_capacity,
               nttn_type, nttn_link, connection_type, latitude, longitude,
-              rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_nttn,
+              rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_ncdn, rate_pni, rate_nttn,
               next_pay_date, status, security_deposit, otc_charge, real_ip_count, real_ip_price, partner_type, password, created_at, last_activity_date
             ) VALUES (
               $1,$2,$3,$4,$5,
-              $6,$7,$8,$9,$10,$11,$12,
-              $13,$14,$15,$16,$17,
-              $18,$19,$20,$21,$22,$23,$24,
-              $25,$26,$27,$28,$29,$30,$31,$32,NOW(),NOW()
+              $6,$7,$8,$9,$10,$11,$12,$13,$14,
+              $15,$16,$17,$18,$19,
+              $20,$21,$22,$23,$24,$25,$26,$27,$28,
+              $29,$30,$31,$32,$33,$34,$35,$36,NOW(),NOW()
             ) RETURNING id`
             : `INSERT INTO resellers (
               user_id, reseller_name, company_name, pop_location, contact_no,
-              iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, bcdn_bw, nttn_capacity,
+              iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, bcdn_bw, ncdn_bw, pni_bw, nttn_capacity,
               nttn_type, nttn_link, connection_type, latitude, longitude,
-              rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_nttn,
+              rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_ncdn, rate_pni, rate_nttn,
               next_pay_date, status, security_deposit, otc_charge, real_ip_count, real_ip_price, password, created_at, last_activity_date
             ) VALUES (
               $1,$2,$3,$4,$5,
-              $6,$7,$8,$9,$10,$11,$12,
-              $13,$14,$15,$16,$17,
-              $18,$19,$20,$21,$22,$23,$24,
-              $25,$26,$27,$28,$29,$30,$31,NOW(),NOW()
+              $6,$7,$8,$9,$10,$11,$12,$13,$14,
+              $15,$16,$17,$18,$19,
+              $20,$21,$22,$23,$24,$25,$26,$27,$28,
+              $29,$30,$31,$32,$33,$34,$35,NOW(),NOW()
             ) RETURNING id`,
       hasResellerJoiningDateColumn()
         ? hasResellerPartnerTypeColumn() && hasResellerOtcAppliedMonthColumn()
@@ -624,8 +636,10 @@ const getResellerProfile = async (req, res) => {
         COALESCE(r.fna_bw,0)::numeric AS fna_bw,
         COALESCE(r.cdn_bw,0)::numeric AS cdn_bw,
         COALESCE(r.bcdn_bw,0)::numeric AS bcdn_bw,
+        COALESCE(r.ncdn_bw,0)::numeric AS ncdn_bw,
+        COALESCE(r.pni_bw,0)::numeric AS pni_bw,
         COALESCE(r.nttn_capacity,0)::numeric AS nttn_capacity,
-        (COALESCE(r.iig_bw,0) + COALESCE(r.bdix_bw,0) + COALESCE(r.ggc_bw,0) + COALESCE(r.fna_bw,0) + COALESCE(r.cdn_bw,0) + COALESCE(r.bcdn_bw,0))::numeric AS current_bw_mbps,
+        (COALESCE(r.iig_bw,0) + COALESCE(r.bdix_bw,0) + COALESCE(r.ggc_bw,0) + COALESCE(r.fna_bw,0) + COALESCE(r.cdn_bw,0) + COALESCE(r.bcdn_bw,0) + COALESCE(r.ncdn_bw,0) + COALESCE(r.pni_bw,0))::numeric AS current_bw_mbps,
         0::numeric AS monthly_rate,
         fn_reseller_previous_due(r.id, DATE_TRUNC('month', CURRENT_DATE)::date) AS due_amount,
         r.next_pay_date,

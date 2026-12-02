@@ -234,10 +234,10 @@ const EditProfileModal = ({ editForm, setEditForm, saving, onSubmit, onClose }) 
                             />
                         </div>
 
-                        {['iig', 'bdix', 'ggc', 'fna', 'cdn', 'bcdn', 'nttn'].map((k) => (
+                        {['iig', 'bdix', 'ggc', 'fna', 'cdn', 'bcdn', 'ncdn', 'pni', 'nttn'].map((k) => (
                             <React.Fragment key={k}>
                                 <div className="col-md-3">
-                                    <label className="form-label text-uppercase">{k === 'bcdn' ? 'Other' : k} BW (Mbps)</label>
+                                    <label className="form-label text-uppercase">{k} BW (Mbps)</label>
                                     <input
                                         type="number"
                                         className="form-control"
@@ -246,7 +246,7 @@ const EditProfileModal = ({ editForm, setEditForm, saving, onSubmit, onClose }) 
                                     />
                                 </div>
                                 <div className="col-md-3">
-                                    <label className="form-label text-uppercase text-muted">{k === 'bcdn' ? 'Other' : k} Rate (Tk) <small className="text-warning">→ separate button</small></label>
+                                    <label className="form-label text-uppercase text-muted">{k} Rate (Tk) <small className="text-warning">→ separate button</small></label>
                                     <input
                                         type="number"
                                         className="form-control form-control-sm bg-light text-muted"

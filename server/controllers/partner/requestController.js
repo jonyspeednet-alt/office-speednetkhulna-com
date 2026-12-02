@@ -6,7 +6,7 @@ const pool = require("../../utilities/db");
 const { normalizeChangeType, parseAmount } = require("../reseller/utils");
 
 // Bandwidth labels the portal exposes (stored verbatim in bandwidth_requests.bw_type)
-const BW_LABELS = ["IIG", "BDIX", "GGC", "FNA", "CDN", "Other", "NTTN"];
+const BW_LABELS = ["IIG", "BDIX", "GGC", "FNA", "CDN", "BCDN", "NCDN", "PNI", "NTTN"];
 
 const todayPlusDaysStr = (days) => {
   const d = new Date();

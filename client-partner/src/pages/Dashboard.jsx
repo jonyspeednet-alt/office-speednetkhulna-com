@@ -13,7 +13,9 @@ const BW_ROWS = [
   { key: 'ggc_bw', rate: 'rate_ggc', label: 'GGC', icon: 'fa-google', color: 'text-warning', fab: true },
   { key: 'fna_bw', rate: 'rate_fna', label: 'FNA', icon: 'fa-network-wired', color: 'text-info' },
   { key: 'cdn_bw', rate: 'rate_cdn', label: 'CDN', icon: 'fa-server', color: 'text-danger' },
-  { key: 'bcdn_bw', rate: 'rate_bcdn', label: 'Other', icon: 'fa-hdd', color: 'text-secondary' },
+  { key: 'bcdn_bw', rate: 'rate_bcdn', label: 'BCDN', icon: 'fa-hdd', color: 'text-secondary' },
+  { key: 'ncdn_bw', rate: 'rate_ncdn', label: 'NCDN', icon: 'fa-cloud', color: 'text-info' },
+  { key: 'pni_bw', rate: 'rate_pni', label: 'PNI', icon: 'fa-project-diagram', color: 'text-primary' },
 ];
 
 const MODAL_TITLES = {
@@ -87,7 +89,7 @@ export default function Dashboard() {
   }
   const s = data.stats;
   const totalBw =
-    r.iig_bw + r.bdix_bw + r.ggc_bw + r.fna_bw + r.cdn_bw + r.bcdn_bw;
+    (r.iig_bw || 0) + (r.bdix_bw || 0) + (r.ggc_bw || 0) + (r.fna_bw || 0) + (r.cdn_bw || 0) + (r.bcdn_bw || 0) + (r.ncdn_bw || 0) + (r.pni_bw || 0);
   const nttnPercent = r.nttn_capacity > 0 ? (totalBw / r.nttn_capacity) * 100 : 0;
   const barColor = nttnPercent > 95 ? 'bg-danger' : nttnPercent > 80 ? 'bg-warning' : 'bg-primary';
 

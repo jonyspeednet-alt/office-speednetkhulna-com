@@ -10,7 +10,9 @@ const bwTypes = [
   ['GGC', 'ggc_bw'],
   ['FNA', 'fna_bw'],
   ['CDN', 'cdn_bw'],
-  ['Other', 'bcdn_bw'],
+  ['BCDN', 'bcdn_bw'],
+  ['NCDN', 'ncdn_bw'],
+  ['PNI', 'pni_bw'],
   ['NTTN', 'nttn_capacity']
 ];
 
@@ -39,7 +41,7 @@ const RequestBw = () => {
 
   const totalBwNoNttn = useMemo(() => {
     if (!selected) return 0;
-    return Number(selected.iig_bw || 0) + Number(selected.bdix_bw || 0) + Number(selected.ggc_bw || 0) + Number(selected.fna_bw || 0) + Number(selected.cdn_bw || 0) + Number(selected.bcdn_bw || 0);
+    return Number(selected.iig_bw || 0) + Number(selected.bdix_bw || 0) + Number(selected.ggc_bw || 0) + Number(selected.fna_bw || 0) + Number(selected.cdn_bw || 0) + Number(selected.bcdn_bw || 0) + Number(selected.ncdn_bw || 0) + Number(selected.pni_bw || 0);
   }, [selected]);
 
   const onResellerChange = (id) => {
@@ -118,7 +120,7 @@ const RequestBw = () => {
               <h1 className="fw-bold text-primary m-0">{totalBwNoNttn}</h1>
               <span className="badge bg-primary bg-opacity-10 text-primary">Mbps</span>
             </div>
-            <p className="text-muted small text-center mb-0">This total includes IIG, BDIX, GGC, FNA, CDN, and Other.</p>
+            <p className="text-muted small text-center mb-0">This total includes IIG, BDIX, GGC, FNA, CDN, BCDN, NCDN, and PNI.</p>
           </div>
         </div>
 

@@ -1,8 +1,8 @@
 const pool = require("../../utilities/db");
 const { getDhakaMonthYm, normalizedPartnerTypeSql, normalizeBwType } = require("./utils");
 
-const BW_KEYS = ["iig_bw", "bdix_bw", "ggc_bw", "fna_bw", "cdn_bw", "bcdn_bw", "nttn_capacity"];
-const BW_LABELS = { iig_bw: "iig", bdix_bw: "bdix", ggc_bw: "ggc", fna_bw: "fna", cdn_bw: "cdn", bcdn_bw: "bcdn", nttn_capacity: "nttn" };
+const BW_KEYS = ["iig_bw", "bdix_bw", "ggc_bw", "fna_bw", "cdn_bw", "bcdn_bw", "ncdn_bw", "pni_bw", "nttn_capacity"];
+const BW_LABELS = { iig_bw: "iig", bdix_bw: "bdix", ggc_bw: "ggc", fna_bw: "fna", cdn_bw: "cdn", bcdn_bw: "bcdn", ncdn_bw: "ncdn", pni_bw: "pni", nttn_capacity: "nttn" };
 
 function reconstructBwHistory(currentBw, implementedRequests, monthList) {
   const bw = {};
@@ -96,8 +96,8 @@ const getPartnerReport = async (req, res) => {
     // 1. Fetch resellers
     const resellerResult = await pool.query(
       `SELECT id, reseller_name, company_name, partner_type, status,
-              iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, bcdn_bw, nttn_capacity,
-              rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_nttn
+              iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, bcdn_bw, ncdn_bw, pni_bw, nttn_capacity,
+              rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_ncdn, rate_pni, rate_nttn
        FROM resellers ${whereClause}`,
       params
     );
@@ -112,12 +112,15 @@ const getPartnerReport = async (req, res) => {
         acc.fna += Number(r.fna_bw || 0);
         acc.cdn += Number(r.cdn_bw || 0);
         acc.bcdn += Number(r.bcdn_bw || 0);
+        acc.ncdn += Number(r.ncdn_bw || 0);
+        acc.pni += Number(r.pni_bw || 0);
         acc.nttn += Number(r.nttn_capacity || 0);
         acc.total += Number(r.iig_bw || 0) + Number(r.bdix_bw || 0) + Number(r.ggc_bw || 0) +
-                     Number(r.fna_bw || 0) + Number(r.cdn_bw || 0) + Number(r.bcdn_bw || 0);
+                     Number(r.fna_bw || 0) + Number(r.cdn_bw || 0) + Number(r.bcdn_bw || 0) +
+                     Number(r.ncdn_bw || 0) + Number(r.pni_bw || 0);
         return acc;
       },
-      { iig: 0, bdix: 0, ggc: 0, fna: 0, cdn: 0, bcdn: 0, nttn: 0, total: 0 }
+      { iig: 0, bdix: 0, ggc: 0, fna: 0, cdn: 0, bcdn: 0, ncdn: 0, pni: 0, nttn: 0, total: 0 }
     );
 
     // 3. Partner type counts
@@ -197,6 +200,8 @@ const getPartnerReport = async (req, res) => {
           Number(r.fna_bw || 0) * Number(r.rate_fna || 0) +
           Number(r.cdn_bw || 0) * Number(r.rate_cdn || 0) +
           Number(r.bcdn_bw || 0) * Number(r.rate_bcdn || 0) +
+          Number(r.ncdn_bw || 0) * Number(r.rate_ncdn || 0) +
+          Number(r.pni_bw || 0) * Number(r.rate_pni || 0) +
           Number(r.nttn_capacity || 0) * Number(r.rate_nttn || 0);
       }
 
@@ -210,7 +215,8 @@ const getPartnerReport = async (req, res) => {
 
       const totalBw =
         Number(r.iig_bw || 0) + Number(r.bdix_bw || 0) + Number(r.ggc_bw || 0) +
-        Number(r.fna_bw || 0) + Number(r.cdn_bw || 0) + Number(r.bcdn_bw || 0);
+        Number(r.fna_bw || 0) + Number(r.cdn_bw || 0) + Number(r.bcdn_bw || 0) +
+        Number(r.ncdn_bw || 0) + Number(r.pni_bw || 0);
 
       return {
         id: r.id,
@@ -224,6 +230,8 @@ const getPartnerReport = async (req, res) => {
         fna_bw: Number(r.fna_bw || 0),
         cdn_bw: Number(r.cdn_bw || 0),
         bcdn_bw: Number(r.bcdn_bw || 0),
+        ncdn_bw: Number(r.ncdn_bw || 0),
+        pni_bw: Number(r.pni_bw || 0),
         nttn_capacity: Number(r.nttn_capacity || 0),
         projected: Math.round(projected * 100) / 100,
         paid: Math.round(paid * 100) / 100,
@@ -329,6 +337,8 @@ const getPartnerTrends = async (req, res) => {
               SUM(COALESCE(fna_bw, 0)) AS fna,
               SUM(COALESCE(cdn_bw, 0)) AS cdn,
               SUM(COALESCE(bcdn_bw, 0)) AS bcdn,
+              SUM(COALESCE(ncdn_bw, 0)) AS ncdn,
+              SUM(COALESCE(pni_bw, 0)) AS pni,
               SUM(COALESCE(nttn_capacity, 0)) AS nttn
        FROM resellers ${bwWhere}
        GROUP BY ptype`,
@@ -392,10 +402,13 @@ const getPartnerTrends = async (req, res) => {
       fna: Number(r.fna || 0),
       cdn: Number(r.cdn || 0),
       bcdn: Number(r.bcdn || 0),
+      ncdn: Number(r.ncdn || 0),
+      pni: Number(r.pni || 0),
       nttn: Number(r.nttn || 0),
       total:
         Number(r.iig || 0) + Number(r.bdix || 0) + Number(r.ggc || 0) +
-        Number(r.fna || 0) + Number(r.cdn || 0) + Number(r.bcdn || 0),
+        Number(r.fna || 0) + Number(r.cdn || 0) + Number(r.bcdn || 0) +
+        Number(r.ncdn || 0) + Number(r.pni || 0),
     }));
 
     res.json({ trends, bandwidth_by_type: bandwidthByType });
@@ -415,8 +428,8 @@ const getPartnerDetailReport = async (req, res) => {
     const profileResult = await pool.query(
       `SELECT id, reseller_name, company_name, partner_type, status,
               pop_location, contact_no, connection_type,
-              iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, bcdn_bw, nttn_capacity, nttn_type, nttn_link,
-              rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_nttn,
+              iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, bcdn_bw, ncdn_bw, pni_bw, nttn_capacity, nttn_type, nttn_link,
+              rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_ncdn, rate_pni, rate_nttn,
               security_deposit, otc_charge, real_ip_count, real_ip_price,
               next_pay_date, joining_date, created_at
        FROM resellers WHERE id = $1`,
@@ -454,6 +467,8 @@ const getPartnerDetailReport = async (req, res) => {
         Number(profile.fna_bw || 0) * Number(profile.rate_fna || 0) +
         Number(profile.cdn_bw || 0) * Number(profile.rate_cdn || 0) +
         Number(profile.bcdn_bw || 0) * Number(profile.rate_bcdn || 0) +
+        Number(profile.ncdn_bw || 0) * Number(profile.rate_ncdn || 0) +
+        Number(profile.pni_bw || 0) * Number(profile.rate_pni || 0) +
         Number(profile.nttn_capacity || 0) * Number(profile.rate_nttn || 0);
     }
 
@@ -544,6 +559,8 @@ const getPartnerDetailReport = async (req, res) => {
       fna_bw: profile.fna_bw,
       cdn_bw: profile.cdn_bw,
       bcdn_bw: profile.bcdn_bw,
+      ncdn_bw: profile.ncdn_bw,
+      pni_bw: profile.pni_bw,
       nttn_capacity: profile.nttn_capacity,
     };
     const bwHistory = reconstructBwHistory(currentBw, bwRequestsResult.rows, monthList);
@@ -562,6 +579,8 @@ const getPartnerDetailReport = async (req, res) => {
         fna: bw.fna || 0,
         cdn: bw.cdn || 0,
         bcdn: bw.bcdn || 0,
+        ncdn: bw.ncdn || 0,
+        pni: bw.pni || 0,
         nttn: bw.nttn || 0,
         bw_total: bw.total || 0,
       };
@@ -586,11 +605,14 @@ const getPartnerDetailReport = async (req, res) => {
           fna: Number(profile.fna_bw || 0),
           cdn: Number(profile.cdn_bw || 0),
           bcdn: Number(profile.bcdn_bw || 0),
+          ncdn: Number(profile.ncdn_bw || 0),
+          pni: Number(profile.pni_bw || 0),
           nttn: Number(profile.nttn_capacity || 0),
           nttn_type: profile.nttn_type || "",
           total:
             Number(profile.iig_bw || 0) + Number(profile.bdix_bw || 0) + Number(profile.ggc_bw || 0) +
-            Number(profile.fna_bw || 0) + Number(profile.cdn_bw || 0) + Number(profile.bcdn_bw || 0),
+            Number(profile.fna_bw || 0) + Number(profile.cdn_bw || 0) + Number(profile.bcdn_bw || 0) +
+            Number(profile.ncdn_bw || 0) + Number(profile.pni_bw || 0),
         },
         rates: {
           iig: Number(profile.rate_iig || 0),
@@ -599,6 +621,8 @@ const getPartnerDetailReport = async (req, res) => {
           fna: Number(profile.rate_fna || 0),
           cdn: Number(profile.rate_cdn || 0),
           bcdn: Number(profile.rate_bcdn || 0),
+          ncdn: Number(profile.rate_ncdn || 0),
+          pni: Number(profile.rate_pni || 0),
           nttn: Number(profile.rate_nttn || 0),
         },
       },
@@ -639,8 +663,8 @@ const getPartnerLifetimeReport = async (req, res) => {
     // 1. Partner profile + current bandwidth
     const profileResult = await pool.query(
       `SELECT id, reseller_name, company_name, partner_type, status,
-              iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, bcdn_bw, nttn_capacity, nttn_type,
-              rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_nttn,
+              iig_bw, bdix_bw, ggc_bw, fna_bw, cdn_bw, bcdn_bw, ncdn_bw, pni_bw, nttn_capacity, nttn_type,
+              rate_iig, rate_bdix, rate_ggc, rate_fna, rate_cdn, rate_bcdn, rate_ncdn, rate_pni, rate_nttn,
               joining_date
        FROM resellers WHERE id = $1`,
       [id]
@@ -663,12 +687,13 @@ const getPartnerLifetimeReport = async (req, res) => {
     );
 
     // Compute BW summary per type
-    const bwTypes = ["iig", "bdix", "ggc", "fna", "cdn", "bcdn", "nttn"];
+    const bwTypes = ["iig", "bdix", "ggc", "fna", "cdn", "bcdn", "ncdn", "pni", "nttn"];
     const bwSummary = {};
     bwTypes.forEach((t) => { bwSummary[t] = { increase: 0, decrease: 0 }; });
 
     bwRequestsResult.rows.forEach((r) => {
-      const t = (r.bw_type || "").toLowerCase().replace("_bw", "").replace("capacity", "");
+      const rawT = (r.bw_type || "").toLowerCase().replace("_bw", "").replace("capacity", "").replace("_", "");
+      const t = rawT === "other" ? "bcdn" : rawT;
       if (!bwSummary[t]) return;
       const amt = Number(r.amount || 0);
       if (r.change_type === "increase") bwSummary[t].increase += amt;
@@ -682,6 +707,8 @@ const getPartnerLifetimeReport = async (req, res) => {
       fna: Number(p.fna_bw || 0),
       cdn: Number(p.cdn_bw || 0),
       bcdn: Number(p.bcdn_bw || 0),
+      ncdn: Number(p.ncdn_bw || 0),
+      pni: Number(p.pni_bw || 0),
       nttn: Number(p.nttn_capacity || 0),
     };
 
@@ -769,7 +796,7 @@ const getPartnerLifetimeReport = async (req, res) => {
       },
       current_bandwidth: currentBw,
       bw_summary: bwTypes.map((t) => ({
-        type: t.toUpperCase().replace("BCDN", "Other"),
+        type: t.toUpperCase(),
         current: currentBw[t],
         increase: bwSummary[t].increase,
         decrease: bwSummary[t].decrease,
@@ -799,6 +826,8 @@ const getPartnerLifetimeReport = async (req, res) => {
         fna: Number(p.rate_fna || 0),
         cdn: Number(p.rate_cdn || 0),
         bcdn: Number(p.rate_bcdn || 0),
+        ncdn: Number(p.rate_ncdn || 0),
+        pni: Number(p.rate_pni || 0),
         nttn: Number(p.rate_nttn || 0),
       },
     });
