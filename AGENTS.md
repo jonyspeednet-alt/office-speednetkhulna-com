@@ -331,13 +331,24 @@ Periodically (every few days), use a heartbeat to review recent daily files, dis
 
 This is a starting point. Add your own conventions, style, and rules as you figure out what works.
 
+### Workspace Architecture Snapshot
+
+- `server/` — Express 5 + PostgreSQL API, cron jobs, biometric push, 3CX CDR, static hosting (`office` & `partner` portals)
+- `client/` — Office Management React + Vite SPA (`office.speednetkhulna.com`)
+- `client-partner/` — Channel Partner Portal React + Vite SPA (`partner.speednetkhulna.com`)
+- `technician-app/` — Expo React Native mobile app for field technicians
+- `whatsapp-worker/` — Standalone `whatsapp-web.js` + Puppeteer worker (PM2 port `4010`)
+- `speednetkhulna.com/` — Public website static assets
+- `docs/` — Architecture, security, and operational runbooks (see `docs/README.md`)
+- `ops/` — Deployment and DB tunnel scripts (never commit `ops/deploy.env` or `secrets/`)
+
 
 <!-- autoclaw:skill-path-guidance -->
 ## Installing Skills
 
 When creating or installing a new skill, always place it in:
 
-`C:\Users\Speed Net IT\.openclaw-autoclaw\skills/<skill-name>/SKILL.md`
+`C:\Users\SN-IT\.openclaw-autoclaw\skills/<skill-name>/SKILL.md`
 
 This is the managed skills directory. The agent will automatically discover
 any skill placed here — no extra configuration needed. Do NOT install skills

@@ -17,9 +17,9 @@ The 503 error occurs when the database SSH tunnel is not running. The applicatio
    (starts DB tunnel + backend + frontend; auto-installs missing server deps)
 
 #### Manual Fix
-1. Start the database tunnel:
+1. Start the database tunnel from the repository root:
    ```powershell
-   powershell -ExecutionPolicy Bypass -File "c:\Users\Speed Net IT\Documents\office.speednetkhulna.com\ops\start_db_tunnel.ps1" -PlinkPath "c:\Users\Speed Net IT\Documents\office.speednetkhulna.com\ops\plink.exe" -LogPath "c:\Users\Speed Net IT\Documents\office.speednetkhulna.com\ops\logs\local-db-tunnel.log"
+   powershell -ExecutionPolicy Bypass -File ".\ops\start_db_tunnel.ps1" -PlinkPath ".\ops\plink.exe" -LogPath ".\ops\logs\local-db-tunnel.log"
    ```
 
 2. Verify the tunnel is running:
@@ -43,7 +43,7 @@ The 503 error occurs when the database SSH tunnel is not running. The applicatio
    - Trigger: At system startup
    - Action: Start a program
      - Program: `powershell.exe`
-     - Arguments: `-ExecutionPolicy Bypass -WindowStyle Hidden -File "c:\Users\Speed Net IT\Documents\office.speednetkhulna.com\ops\db_tunnel_watchdog.ps1" -PlinkPath "c:\Users\Speed Net IT\Documents\office.speednetkhulna.com\ops\plink.exe" -LogPath "c:\Users\Speed Net IT\Documents\office.speednetkhulna.com\ops\logs\local-db-tunnel.log" -Port 5433`
+     - Arguments: `-ExecutionPolicy Bypass -WindowStyle Hidden -File "<repo-root>\ops\db_tunnel_watchdog.ps1" -PlinkPath "<repo-root>\ops\plink.exe" -LogPath "<repo-root>\ops\logs\local-db-tunnel.log" -Port 5433`
    - Run whether user is logged on or not
    - Run with highest privileges
 
@@ -65,11 +65,11 @@ The 503 error occurs when the database SSH tunnel is not running. The applicatio
    ```
    Expected: Should show at least one plink process
 
-3. **Check Backend Health:**
+3. **Check Local Backend Health:**
    ```powershell
-   Invoke-WebRequest -Uri "http://localhost:5001/api/health" -UseBasicParsing
+   Invoke-WebRequest -Uri "http://localhost:5000/api/health" -UseBasicParsing
    ```
-   Expected: Status 200 OK with database status "Connected"
+   Expected: Status 200 OK
 
 4. **Check Production Server:**
    ```powershell
@@ -116,13 +116,11 @@ Verify SSH port ${SSH_PORT} is open and credentials are correct.
 ### Architecture Overview
 
 ```
-[Browser] → [Nginx/Apache on [REDACTED]]
+[Browser] → [Nginx / Reverse Proxy]
               ↓
-         [Node.js Backend on ports 5000/5001]
+         [PM2: office-api-a (:5002) & office-api-b (:5003)]
               ↓
-         [SSH Tunnel on port 5433]
-              ↓
-         [PostgreSQL on [REDACTED]:5432]
+         [PostgreSQL (:5432) | Local dev via SSH Tunnel (:5433)]
 ```
 
 ### Contact
@@ -153,11 +151,20 @@ broken by CRLF line endings (`/usr/bin/env: 'bash\r'` = Windows line endings upl
    ```bash
    /home/officemgt/office_app/scripts/auto_restart.sh
    ```
-3. Verify:
-   ```bash
-   curl -sS http://127.0.0.1:5000/api/health/ready
-   curl -sS http://127.0.0.1:5001/api/health/ready
-   ```
+### Verify
+```bash
+curl -sS http://127.0.0.1:5002/api/health/ready
+curl -sS http://127.0.0.1:5003/api/health/ready
+```
+
+### WhatsApp Worker (`whatsapp-worker` on `:4010`)
+- Logs are written to `logs/whatsapp-worker-out.log` and `logs/whatsapp-worker-error.log`.
+- Check status / restart:
+  ```bash
+  pm2 status whatsapp-worker
+  pm2 logs whatsapp-worker --lines 100
+  pm2 restart whatsapp-worker
+  ```
 
 ### If PM2 daemon is dead (`pm2 list` spawns empty)
 ```bash
@@ -180,5 +187,5 @@ sed -i "s/\r$//" /home/officemgt/office_app/scripts/*.sh
 `.gitattributes` now forces `*.sh text eol=lf`, so fresh deploys stay LF.
 
 ---
-**Last Updated:** Aug 22, 2026
-**Issue Fixed:** Production 502 upstream unavailable (PM2 daemon + missing crons + CRLF)
+**Last Updated:** 2026-12-02
+**Updated:** Current PM2 ports (`5002`/`5003` + `whatsapp-worker` `4010`), local dev port (`5000`), and repo-relative paths
