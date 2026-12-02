@@ -1286,9 +1286,12 @@ const isSupportAdmin = (user) => {
   return SUPPORT_ADMIN_ROLES.has(String(user.role_name || user.role || '').trim().toLowerCase());
 };
 
+const canRevertSolvedTicket = (user) =>
+  isSupportAdmin(user) || resolvePermission(user, 'support.ticket.revert');
+
 const revertSolvedTicket = async (req, res) => {
-  if (!isSupportAdmin(req.user)) {
-    return fail(res, 'Only an admin can revert a solved/closed ticket.', 403);
+  if (!canRevertSolvedTicket(req.user)) {
+    return fail(res, 'Only an admin or authorized user can revert a solved/closed ticket.', 403);
   }
   const id = parseInt(req.params.id, 10);
   if (isNaN(id)) return fail(res, 'Invalid ticket ID', 400);

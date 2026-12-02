@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useState, useRef, useMemo, useCallback } from 'react';
+import React, { useEffect, useState, useRef, useMemo, useCallback } from 'react';
 import Sortable from 'sortablejs';
 import { Modal, Button } from 'react-bootstrap';
 import { getMenus, saveMenu, deleteMenu, updateMenuOrder } from '../services/menuService';
@@ -19,7 +19,7 @@ const KNOWN_PERMISSION_KEYS = new Set([
   'p_tech_task', 'p_billing_logs', 'p_add_discount', 'p_monthly_summary',
   'p_generate_bill', 'p_invoice', 'p_view_static_invoice', 'p_add_reseller', 'p_noc_view',
   // support
-  'p_support_view', 'p_support_create', 'p_support_update', 'p_support_assign',
+  'p_support_view', 'p_support_create', 'p_support_update', 'p_support_assign', 'p_support_revert',
   'p_support_mikrotik_sync', 'p_support_router_manage',
   // hr_documents
   'p_appointment_letter', 'p_termination_letter',

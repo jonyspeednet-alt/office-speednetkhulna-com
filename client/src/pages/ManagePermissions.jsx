@@ -53,7 +53,7 @@ const permissionGroups = {
     "p_add_reseller",
     "p_noc_view",
   ],
-  support: ["p_support_view", "p_support_create", "p_support_update", "p_support_assign", "p_support_mikrotik_sync", "p_support_router_manage"],
+  support: ["p_support_view", "p_support_create", "p_support_update", "p_support_assign", "p_support_revert", "p_support_mikrotik_sync", "p_support_router_manage"],
   hr_documents: ["p_appointment_letter", "p_termination_letter"],
   assets: ["p_assets_view", "p_assets_manage"],
   officeWork: ["p_office_work"],
