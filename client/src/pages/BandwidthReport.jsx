@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getBandwidthReport } from '../services/resellerService';
 import { exportBandwidthReportExcel } from '../utils/bandwidthReportExcel';
+import { formatDateTime } from '../utils/formatters';
 import { notify } from '../utils/notify';
 
 const BW_LABELS = {
@@ -67,16 +68,48 @@ const renderNotes = (row) => {
   const tech = String(row.tech_note || '').trim();
   const admin = String(row.admin_note || '').trim();
   const reqNote = String(row.reseller_note || '').trim();
+  const reqActor = String(row.requested_by_name || '').trim() || (row.requested_by == null ? 'Partner Portal' : '');
+  const apprActor = String(row.approved_by_name || '').trim();
+  const implActor = String(row.implemented_by_name || '').trim();
+
   const items = [];
-  if (tech) items.push({ label: 'Tech', text: tech, cls: 'text-dark' });
-  if (admin && admin !== tech) items.push({ label: 'Admin', text: admin, cls: 'text-primary' });
-  if (reqNote && reqNote !== admin && reqNote !== tech) items.push({ label: 'Req', text: reqNote, cls: 'text-muted' });
+  if (tech) {
+    items.push({
+      label: 'Tech',
+      text: tech,
+      cls: 'text-dark',
+      meta: [implActor, formatDateTime(row.implemented_at)].filter(Boolean).join(' • '),
+    });
+  }
+  if (admin && admin !== tech) {
+    items.push({
+      label: 'Admin',
+      text: admin,
+      cls: 'text-primary',
+      meta: [apprActor, formatDateTime(row.approved_at)].filter(Boolean).join(' • '),
+    });
+  }
+  if (reqNote && reqNote !== admin && reqNote !== tech) {
+    items.push({
+      label: 'Req',
+      text: reqNote,
+      cls: 'text-muted',
+      meta: [reqActor, formatDateTime(row.created_at)].filter(Boolean).join(' • '),
+    });
+  }
   if (!items.length) return <span className="text-muted">—</span>;
   return (
     <div className="d-flex flex-column gap-1">
       {items.map((it) => (
         <div key={it.label} className={it.cls}>
-          <span className="fw-semibold">{it.label}:</span> {it.text}
+          <div>
+            <span className="fw-semibold">{it.label}:</span> {it.text}
+          </div>
+          {it.meta && (
+            <div className="text-muted" style={{ fontSize: '0.7rem' }}>
+              {it.meta}
+            </div>
+          )}
         </div>
       ))}
     </div>
@@ -84,21 +117,59 @@ const renderNotes = (row) => {
 };
 
 const renderActors = (row) => {
-  const reqBy = String(row.requested_by_name || '').trim();
+  const reqBy = String(row.requested_by_name || '').trim() || (row.requested_by == null ? 'Partner Portal' : '');
+  const reqAt = formatDateTime(row.created_at);
+  const apprBy = String(row.approved_by_name || '').trim();
+  const apprAt = formatDateTime(row.approved_at);
   const implBy = String(row.implemented_by_name || '').trim();
-  if (!reqBy && !implBy) return <span className="text-muted">—</span>;
+  const implAt = formatDateTime(row.implemented_at);
+
+  if (!reqBy && !reqAt && !apprBy && !apprAt && !implBy && !implAt) {
+    return <span className="text-muted">—</span>;
+  }
   return (
     <div className="d-flex flex-column gap-1">
-      {reqBy && (
+      {(reqBy || reqAt) && (
         <div className="text-muted">
-          <span className="fw-semibold text-dark">Req:</span> {reqBy}
+          <span className="fw-semibold text-dark">Req:</span> {reqBy || '—'}
+          {reqAt && <div style={{ fontSize: '0.7rem' }}>{reqAt}</div>}
         </div>
       )}
-      {implBy && (
+      {(apprBy || apprAt) && (
+        <div className="text-primary">
+          <span className="fw-semibold">Appr:</span> {apprBy || 'Admin'}
+          {apprAt && <div className="text-muted" style={{ fontSize: '0.7rem' }}>{apprAt}</div>}
+        </div>
+      )}
+      {(implBy || implAt) && (
         <div className="text-success">
-          <span className="fw-semibold">Impl:</span> {implBy}
+          <span className="fw-semibold">Impl:</span> {implBy || 'Engineer'}
+          {implAt && <div className="text-muted" style={{ fontSize: '0.7rem' }}>{implAt}</div>}
         </div>
       )}
+    </div>
+  );
+};
+
+const renderStatusCell = (row, isDone) => {
+  const implAt = formatDateTime(row.implemented_at);
+  const apprAt = formatDateTime(row.approved_at);
+  return (
+    <div className="d-flex flex-column align-items-start gap-1">
+      {isDone ? (
+        <span className="badge bg-success bg-opacity-10 text-success border border-success-subtle">
+          Implemented
+        </span>
+      ) : (
+        <span className="badge bg-warning bg-opacity-10 text-warning border border-warning-subtle">
+          Pending
+        </span>
+      )}
+      {isDone && implAt ? (
+        <span className="text-muted" style={{ fontSize: '0.7rem' }}>{implAt}</span>
+      ) : !isDone && apprAt ? (
+        <span className="text-muted" style={{ fontSize: '0.7rem' }}>Appr: {apprAt}</span>
+      ) : null}
     </div>
   );
 };
@@ -563,14 +634,14 @@ const BandwidthReport = () => {
                   </div>
                 )}
                 <div className="table-responsive">
-                  <table className="table table-sm table-hover align-middle mb-0" style={{ tableLayout: 'fixed', minWidth: 940 }}>
+                  <table className="table table-sm table-hover align-middle mb-0" style={{ tableLayout: 'fixed', minWidth: 1020 }}>
                     <colgroup>
-                      <col style={{ width: '85px' }} />
-                      <col style={{ width: '125px' }} />
-                      <col style={{ width: '110px' }} />
-                      <col style={{ width: '205px' }} />
-                      <col style={{ width: '115px' }} />
-                      <col style={{ width: '165px' }} />
+                      <col style={{ width: '80px' }} />
+                      <col style={{ width: '120px' }} />
+                      <col style={{ width: '100px' }} />
+                      <col style={{ width: '195px' }} />
+                      <col style={{ width: '140px' }} />
+                      <col style={{ width: '215px' }} />
                       <col />
                     </colgroup>
                     <thead>
@@ -606,11 +677,7 @@ const BandwidthReport = () => {
                               <span className="text-muted ms-2">(Req: {fmtDate(row.created_at)})</span>
                             </td>
                             <td>
-                              {isDone ? (
-                                <span className="badge bg-success bg-opacity-10 text-success border border-success-subtle">Implemented</span>
-                              ) : (
-                                <span className="badge bg-warning bg-opacity-10 text-warning border border-warning-subtle">Pending</span>
-                              )}
+                              {renderStatusCell(row, isDone)}
                             </td>
                             <td className="small text-break">
                               {renderActors(row)}
@@ -682,15 +749,7 @@ const BandwidthReport = () => {
                         <small className="text-muted">Req: {fmtDate(row.created_at)}</small>
                       </td>
                       <td>
-                        {isDone ? (
-                          <span className="badge bg-success bg-opacity-10 text-success border border-success-subtle">
-                            Implemented
-                          </span>
-                        ) : (
-                          <span className="badge bg-warning bg-opacity-10 text-warning border border-warning-subtle">
-                            Pending
-                          </span>
-                        )}
+                        {renderStatusCell(row, isDone)}
                       </td>
                       <td className="small" style={{ minWidth: 140 }}>
                         {renderActors(row)}

@@ -240,14 +240,19 @@ const reviewBandwidthRequest = async (req, res) => {
       ? req.body.note || null
       : existing.admin_note;
 
+    const actorId = req.user?.id || null;
+    const isApproving = status === "approved";
+
     const result = await pool.query(
       `UPDATE bandwidth_requests
        SET admin_status = $1,
            engineer_status = $2,
-           admin_note = $3
+           admin_note = $3,
+           approved_by = CASE WHEN $5 THEN $6::integer ELSE NULL END,
+           approved_at = CASE WHEN $5 THEN NOW() ELSE NULL END
        WHERE id = $4
        RETURNING *`,
-      [status, nextEngineerStatus, nextAdminNote, id],
+      [status, nextEngineerStatus, nextAdminNote, id, isApproving, actorId],
     );
 
     res.json(result.rows[0]);
@@ -319,9 +324,13 @@ const applyApprovedRequest = async (req, res) => {
 
     await client.query(
       `UPDATE bandwidth_requests
-       SET engineer_status = 'implemented', implementation_date = $1::date, tech_note = COALESCE($2, tech_note)
+       SET engineer_status = 'implemented',
+           implementation_date = $1::date,
+           tech_note = COALESCE($2, tech_note),
+           implemented_by = $4,
+           implemented_at = NOW()
        WHERE id = $3`,
-      [implDate, req.body?.note || null, id],
+      [implDate, req.body?.note || null, id, req.user?.id || null],
     );
 
     await client.query(
@@ -461,7 +470,7 @@ const getBandwidthReport = async (req, res) => {
       params.push(`%${q}%`);
       const p = `$${params.length}`;
       conditions.push(
-        `(COALESCE(r.reseller_name, '') ILIKE ${p} OR COALESCE(r.company_name, '') ILIKE ${p} OR COALESCE(r.user_id, '') ILIKE ${p} OR COALESCE(r.pop_location, '') ILIKE ${p} OR COALESCE(br.tech_note, '') ILIKE ${p} OR COALESCE(br.admin_note, '') ILIKE ${p} OR COALESCE(br.reseller_note, '') ILIKE ${p} OR COALESCE(req_u.full_name, '') ILIKE ${p} OR COALESCE(impl_log.actor_user_name, '') ILIKE ${p})`,
+        `(COALESCE(r.reseller_name, '') ILIKE ${p} OR COALESCE(r.company_name, '') ILIKE ${p} OR COALESCE(r.user_id, '') ILIKE ${p} OR COALESCE(r.pop_location, '') ILIKE ${p} OR COALESCE(br.tech_note, '') ILIKE ${p} OR COALESCE(br.admin_note, '') ILIKE ${p} OR COALESCE(br.reseller_note, '') ILIKE ${p} OR COALESCE(req_u.full_name, '') ILIKE ${p} OR COALESCE(app_u.full_name, '') ILIKE ${p} OR COALESCE(app_log.user_name, '') ILIKE ${p} OR COALESCE(impl_u.full_name, '') ILIKE ${p} OR COALESCE(impl_log.actor_user_name, '') ILIKE ${p})`,
       );
     }
 
@@ -471,14 +480,33 @@ const getBandwidthReport = async (req, res) => {
        FROM bandwidth_requests br
        JOIN resellers r ON r.id = br.reseller_id
        LEFT JOIN users req_u ON req_u.id::text = br.requested_by::text
+       LEFT JOIN users app_u ON app_u.id::text = br.approved_by::text
+       LEFT JOIN users impl_u ON impl_u.id::text = br.implemented_by::text
        LEFT JOIN LATERAL (
-         SELECT actor_user_name
+         SELECT user_name, created_at
+         FROM audit_logs al
+         WHERE al.success = TRUE
+           AND al.route_path ~ ('/bandwidth-requests/' || br.id || '/review(\\?|$)')
+           AND LOWER(COALESCE(al.request_body->>'status', '')) = 'approved'
+         ORDER BY al.id DESC
+         LIMIT 1
+       ) app_log ON TRUE
+       LEFT JOIN LATERAL (
+         SELECT actor_user_name, created_at
          FROM reseller_financial_audit_logs rf
          WHERE rf.reference_table = 'bandwidth_requests'
            AND rf.reference_id = br.id
          ORDER BY rf.id DESC
          LIMIT 1
        ) impl_log ON TRUE
+       LEFT JOIN LATERAL (
+         SELECT created_at
+         FROM billing_logs bl
+         WHERE bl.request_id = br.id
+           AND bl.log_type = 'bandwidth_change'
+         ORDER BY bl.id DESC
+         LIMIT 1
+       ) bl_log ON TRUE
     `;
 
     const rowsQuery = pool.query(
@@ -496,13 +524,17 @@ const getBandwidthReport = async (req, res) => {
         br.requested_effective_date,
         br.implementation_date,
         br.created_at,
+        br.requested_by,
         br.admin_status,
         COALESCE(br.engineer_status, 'pending') AS engineer_status,
         br.reseller_note,
         br.admin_note,
         br.tech_note,
-        COALESCE(req_u.full_name, req_u.employee_id, '') AS requested_by_name,
-        COALESCE(impl_log.actor_user_name, '') AS implemented_by_name
+        COALESCE(NULLIF(req_u.full_name, ''), NULLIF(req_u.employee_id, ''), '') AS requested_by_name,
+        COALESCE(NULLIF(app_u.full_name, ''), NULLIF(app_u.employee_id, ''), NULLIF(app_log.user_name, ''), '') AS approved_by_name,
+        COALESCE(br.approved_at, app_log.created_at) AS approved_at,
+        COALESCE(NULLIF(impl_u.full_name, ''), NULLIF(impl_u.employee_id, ''), NULLIF(impl_log.actor_user_name, ''), '') AS implemented_by_name,
+        COALESCE(br.implemented_at, impl_log.created_at, bl_log.created_at) AS implemented_at
        ${joinsSql}
        ${whereSql}
        ORDER BY ${dateExpr} DESC, br.id DESC

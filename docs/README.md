@@ -6,10 +6,13 @@ This directory contains architecture, implementation, security, deployment and o
 
 ## Application stack
 
-- **Frontend:** React (Vite-based applications)
-- **Backend:** Node.js + Express
+- **Office Frontend (`client/`):** React 18 + Vite 5 + React Query + Bootstrap 5
+- **Partner Portal (`client-partner/`):** React 18 + Vite 5 (host-based routing via `server/`)
+- **Technician Mobile App (`technician-app/`):** Expo (`~53`) + React Native (`0.79`) + FCM
+- **Backend (`server/`):** Node.js (`>=22.12`) + Express 5
+- **WhatsApp Worker (`whatsapp-worker/`):** Standalone `whatsapp-web.js` + Puppeteer service
 - **Database:** PostgreSQL
-- **Deployment:** See the current deployment and incident runbooks; hosting details in older docs may be stale.
+- **Deployment:** PM2 (`ecosystem.config.js`) + GitHub Actions (`.github/workflows/deploy.yml`). See the current deployment and incident runbooks; hosting details in older docs may be stale.
 
 ## Architecture and roadmap
 
@@ -41,8 +44,15 @@ This directory contains architecture, implementation, security, deployment and o
 - [Environment Setup](SETUP_ENV.md)
 - [TLS / DNS Cutover Runbook](TLS_DNS_CUTOVER_RUNBOOK.md)
 
+## Security & Red-Team Audits
+
+- [2026-12-01 Security Red-Team Audit](security/SECURITY_RED_TEAM_AUDIT_2026-12-01.md) — full-stack security red-team audit deliverables ([Executive Summary](security/EXECUTIVE_SECURITY_SUMMARY.md), [API Authorization](security/API_AUTHORIZATION_AUDIT.md), [External Attack Surface](security/EXTERNAL_ATTACK_SURFACE.md), [VPS Infrastructure](security/VPS_INFRASTRUCTURE_AUDIT.md), [Remediation Roadmap](security/SECURITY_REMEDIATION_ROADMAP.md), [Regression Test Plan](security/SECURITY_REGRESSION_TEST_PLAN.md))
+- [Whole-Application Security Assessment](WHOLE_APPLICATION_SECURITY_ASSESSMENT.md) — consolidated priority matrix, policy decisions, remediation phases, positive controls and production-verification boundaries
+- [Security & Red-Team Audit — Handover Guide](SECURITY_AUDIT_HANDOVER.md) — starting point for continuing RT-01–RT-18, finding priorities, test status and handover checklist
+- [Security](SECURITY.md)
+
 ## Assessment notes
 
 Documentation can describe historical plans or a previous deployment snapshot. For production decisions, verify the current deployed commit, database schema, feature flags, credentials and external-system ownership. The Future Digital ISP gap analysis is a repository inspection, not a live production or network audit.
 
-> Last reviewed: 2026-11-27
+> Last reviewed: 2026-12-02

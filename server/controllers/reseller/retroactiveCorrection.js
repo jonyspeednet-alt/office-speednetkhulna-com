@@ -394,10 +394,12 @@ const applyRetroactiveCorrection = async (req, res) => {
         const bwReqRes = await client.query(
           `INSERT INTO bandwidth_requests (
              reseller_id, bw_type, change_type, amount, requested_effective_date, implementation_date,
-             admin_status, engineer_status, requested_by, admin_note, tech_note, created_at
+             admin_status, engineer_status, requested_by, approved_by, approved_at,
+             implemented_by, implemented_at, admin_note, tech_note, created_at
            ) VALUES (
              $1, $2, $3, $4, $5::date, $5::date,
-             'approved', 'implemented', $6, $7, $8, NOW()
+             'approved', 'implemented', $6, $6, NOW(),
+             $6, NOW(), $7, $8, NOW()
            ) RETURNING id`,
           [
             resellerId,

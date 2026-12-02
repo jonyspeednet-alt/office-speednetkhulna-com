@@ -320,7 +320,10 @@ export const exportBandwidthReportExcel = async ({
     { header: 'Created At', width: 20 },
     { header: 'Status', width: 13 },
     { header: 'Requested By', width: 20 },
+    { header: 'Approved By', width: 20 },
+    { header: 'Approved At', width: 20 },
     { header: 'Implemented By', width: 20 },
+    { header: 'Implemented At', width: 20 },
     { header: 'Technical Note', width: 32 },
     { header: 'Admin Note', width: 26 },
     { header: 'Reseller Note', width: 26 },
@@ -355,8 +358,11 @@ export const exportBandwidthReportExcel = async ({
         fmtDate(r.implementation_date),
         formatDateTime(r.created_at) || '',
         isDone ? 'Implemented' : 'Pending',
-        r.requested_by_name || '',
+        r.requested_by_name || (r.requested_by == null ? 'Partner Portal' : ''),
+        r.approved_by_name || '',
+        formatDateTime(r.approved_at) || '',
         r.implemented_by_name || '',
+        formatDateTime(r.implemented_at) || '',
         r.tech_note || '',
         r.admin_note || '',
         r.reseller_note || '',
@@ -376,7 +382,7 @@ export const exportBandwidthReportExcel = async ({
           cell.numFmt = '#,##0';
           cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF0F172A' } };
         } else {
-          cell.alignment = { vertical: 'middle', horizontal: 'left', wrapText: colNum >= 15 };
+          cell.alignment = { vertical: 'middle', horizontal: 'left', wrapText: colNum >= 18 };
         }
 
         if (colNum === 7) {
@@ -412,6 +418,9 @@ export const exportBandwidthReportExcel = async ({
       `${g.implemented_tasks} Impl / ${g.pending_tasks} Pend`,
       '',
       '',
+      '',
+      '',
+      '',
       g.bw_summary,
       '',
       '',
@@ -424,7 +433,7 @@ export const exportBandwidthReportExcel = async ({
       cell.alignment = {
         vertical: 'middle',
         horizontal: colNum === 8 ? 'right' : colNum === 12 ? 'center' : 'left',
-        wrapText: colNum === 15,
+        wrapText: colNum === 18,
       };
     });
 
@@ -433,7 +442,7 @@ export const exportBandwidthReportExcel = async ({
     spacer.height = 8;
   });
 
-  autoFitColumnsAndRowHeights(wsDetail, detailCols.map((c) => c.width), { 14: 45, 15: 38, 16: 38 });
+  autoFitColumnsAndRowHeights(wsDetail, detailCols.map((c) => c.width), { 17: 45, 18: 38, 19: 38 });
 
   const buffer = await wb.xlsx.writeBuffer();
   const blob = new Blob([buffer], {
