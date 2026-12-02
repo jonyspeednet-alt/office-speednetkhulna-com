@@ -541,9 +541,25 @@ const getBandwidthReport = async (req, res) => {
         br.admin_note,
         br.tech_note,
         COALESCE(NULLIF(req_u.full_name, ''), NULLIF(req_u.employee_id, ''), '') AS requested_by_name,
-        COALESCE(NULLIF(app_u.full_name, ''), NULLIF(app_u.employee_id, ''), NULLIF(app_log.user_name, ''), '') AS approved_by_name,
-        COALESCE(br.approved_at, app_log.created_at) AS approved_at,
-        COALESCE(NULLIF(impl_u.full_name, ''), NULLIF(impl_u.employee_id, ''), NULLIF(impl_log.actor_user_name, ''), '') AS implemented_by_name,
+        COALESCE(
+          NULLIF(app_u.full_name, ''),
+          NULLIF(app_u.employee_id, ''),
+          NULLIF(app_log.user_name, ''),
+          CASE WHEN COALESCE(br.admin_note, '') LIKE 'Retroactive correction:%' THEN NULLIF(req_u.full_name, '') ELSE NULL END,
+          ''
+        ) AS approved_by_name,
+        COALESCE(
+          br.approved_at,
+          app_log.created_at,
+          CASE WHEN COALESCE(br.admin_note, '') LIKE 'Retroactive correction:%' THEN br.created_at ELSE NULL END
+        ) AS approved_at,
+        COALESCE(
+          NULLIF(impl_u.full_name, ''),
+          NULLIF(impl_u.employee_id, ''),
+          NULLIF(impl_log.actor_user_name, ''),
+          CASE WHEN COALESCE(br.admin_note, '') LIKE 'Retroactive correction:%' OR COALESCE(br.tech_note, '') LIKE 'Retroactive %' THEN NULLIF(req_u.full_name, '') ELSE NULL END,
+          ''
+        ) AS implemented_by_name,
         COALESCE(br.implemented_at, impl_log.created_at, bl_log.created_at) AS implemented_at
        ${joinsSql}
        ${whereSql}
