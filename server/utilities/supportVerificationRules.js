@@ -39,7 +39,9 @@ const getVerificationQuestionKeys = (ticket = {}) => {
     return ['problem_resolved', 'representative_satisfied'];
   }
   if (categoryId === 915 || category.includes('shifting')) return ['work_received', 'payment_made'];
-  if (categoryId === 904 || category.includes('new_connection')) return ['connection_usable'];
+  if (categoryId === 904 || category.includes('new_connection')) {
+    return ['speed_received', 'services_understood', 'payment_made', 'team_satisfied'];
+  }
   if (categoryId === 912 || ticket.is_qc_support === true || category.includes('qc')) {
     return ['connection_problem', 'speednet_rating'];
   }

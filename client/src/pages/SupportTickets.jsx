@@ -93,7 +93,10 @@ const VERIFICATION_QUESTION_SETS = {
     { key: 'payment_made', text: 'Shifting বাবদ কোনো payment করেছেন কি?' },
   ],
   new_connection: [
-    { key: 'connection_usable', text: 'আপনার নতুন connection স্বাভাবিকভাবে ব্যবহার করতে পারছেন কি?' },
+    { key: 'speed_received', text: 'কাঙ্ক্ষিত speed বুঝে পেয়েছেন কি?' },
+    { key: 'services_understood', text: 'FTP সার্ভার, YouTube, Facebook, Gaming Ping, Live TV, Streaming সার্ভার, Customer Care Number, Payment System বুঝে পেয়েছেন কি?' },
+    { key: 'payment_made', text: 'Service বাবদ কোনো payment করেছেন কি?' },
+    { key: 'team_satisfied', text: 'Service team-এর ব্যবহারে সন্তুষ্ট কি?' },
   ],
   qc: [
     { key: 'connection_problem', text: 'Connection ব্যবহার করতে কোনো problem পাচ্ছেন কি?' },
@@ -3687,7 +3690,7 @@ const SupportTickets = ({
           : '*';
         const callScripts = {
           shifting: `আসসালামু আলাইকুম ${customerName} স্যার, Speednet থেকে বলছি। আপনার গ্রাহক ID ${customerId}; ${serviceDate}-এ shifting করেছিলেন। Shifting-এর কাজটি সঠিকভাবে বুঝে পেয়েছেন কি? Shifting বাবদ কোনো payment করেছেন কি? ধন্যবাদ স্যার, Speednet-এর সঙ্গে থাকার জন্য।`,
-          new_connection: `আসসালামু আলাইকুম ${customerName} স্যার, Speednet থেকে বলছি। সেবা সংক্রান্ত বিষয়ে কথা বলার সময় হবে কি? স্যার, ${serviceMonth} মাসে আপনার গ্রাহক ID ${customerId}-তে নতুন connection নিয়েছিলেন। নতুন connection স্বাভাবিকভাবে ব্যবহার করতে পারছেন কি? ধন্যবাদ স্যার, Speednet-এর সঙ্গে থাকার জন্য।`,
+          new_connection: `আসসালামু আলাইকুম স্যার, Speednet থেকে বলছি। স্যার, আপনি একটি নতুন connection নিয়েছিলেন; গ্রাহক ID ${customerId}।\n১. কাঙ্ক্ষিত speed বুঝে পেয়েছেন কি?\n২. FTP সার্ভার, YouTube, Facebook, Gaming Ping, Live TV, Streaming সার্ভার, Customer Care Number, Payment System বুঝে পেয়েছেন কি?\n৩. Service বাবদ কোনো payment করেছেন কি?\n৪. Service team-এর ব্যবহারে সন্তুষ্ট কি?\nধন্যবাদ স্যার, Speednet-এর সঙ্গে থাকার জন্য।`,
           qc: `আসসালামু আলাইকুম ${customerName} স্যার, Speednet থেকে বলছি। সেবা সংক্রান্ত বিষয়ে কথা বলার সময় হবে কি? স্যার, আপনার গ্রাহক ID ${customerId}; connection ব্যবহার করতে কোনো problem পাচ্ছেন কি? আমাদের service-কে ১০-এর মধ্যে কত rating দেবেন? ধন্যবাদ স্যার, Speednet-এর সঙ্গে থাকার জন্য।`,
           support: `আসসালামু আলাইকুম ${customerName} স্যার, Speednet থেকে বলছি। সেবা সংক্রান্ত বিষয়ে কথা বলার সময় হবে কি? স্যার, ${serviceDate}-এ একটি support নিয়েছিলেন। Support-টি বুঝে পেয়েছেন কি? Support বাবদ কোনো payment করেছেন কি? আমাদের support team-এর ব্যবহারে সন্তুষ্ট কি? ধন্যবাদ স্যার, Speednet-এর সঙ্গে থাকার জন্য।`,
           on_call_support: `আসসালামু আলাইকুম স্যার/ম্যাডাম। আপনি ${complaintDate} তারিখে একটি complaint করেছিলেন। সমস্যাটির সমাধান হয়েছে কি? (হ্যাঁ/না)। আমাদের প্রতিনিধির ব্যবহারে কি আপনি সন্তুষ্ট? (হ্যাঁ/না)।`,
@@ -3824,7 +3827,7 @@ const SupportTickets = ({
                 <label className="form-label fw-bold small">
                   {verificationType === 'on_call_support' ? 'On-Call Support Script' : 'কথোপকথনের script'}
                 </label>
-                <textarea className="form-control mb-3" rows="4" readOnly value={callScripts[verificationType]} />
+                <textarea className="form-control mb-3" rows={verificationType === 'new_connection' ? 6 : 4} readOnly value={callScripts[verificationType]} />
 
                 <div className="verification-report-comments">
                   <label className="form-label fw-bold small" htmlFor="verification-feedback">

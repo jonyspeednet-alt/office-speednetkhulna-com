@@ -7,7 +7,7 @@ const { hasVerificationAnswers } = require('../utilities/supportVerificationRule
 
 const MAX_LIMIT = 100;
 const DEFAULT_LIMIT = 50;
-const STALE_ATTEMPT_MINUTES = 30;
+const STALE_ATTEMPT_MINUTES = 10;
 const CATEGORY_ALIAS_MAP = {
   shifting_connection: 'shifting',
   '915': 'shifting',

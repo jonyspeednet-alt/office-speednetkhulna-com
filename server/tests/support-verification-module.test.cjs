@@ -86,7 +86,12 @@ const headOfficeRequest = (query = {}) => ({
 
 test('category answer keys follow the verification categories', () => {
   assert.deepEqual(getVerificationQuestionKeys({ category_id: 915 }), ['work_received', 'payment_made']);
-  assert.deepEqual(getVerificationQuestionKeys({ category_id: 904 }), ['connection_usable']);
+  assert.deepEqual(getVerificationQuestionKeys({ category_id: 904 }), [
+    'speed_received',
+    'services_understood',
+    'payment_made',
+    'team_satisfied',
+  ]);
   assert.deepEqual(getVerificationQuestionKeys({ category_id: 912 }), ['connection_problem', 'speednet_rating']);
   assert.deepEqual(getVerificationQuestionKeys({ category_id: 918 }), ['problem_resolved', 'representative_satisfied']);
   assert.deepEqual(getVerificationQuestionKeys({ is_on_call: true, category_id: 905 }), ['problem_resolved', 'representative_satisfied']);
@@ -511,4 +516,66 @@ test('cancelling an active attempt records cancellation without marking it aband
   assert.equal(queries.find(({ sql }) => sql.includes('UPDATE support_verification_call_attempts')).values[0], 'cancelled');
   const event = queries.find(({ sql }) => sql.includes('INSERT INTO support_ticket_events'));
   assert.equal(event.values[1], 'Verification call outcome: cancelled');
+});
+
+test('active attempt from another caller within 10 minutes returns 409 conflict', async () => {
+  const queries = [];
+  const controller = makeController({
+    clientHandler: async (sql, values = []) => {
+      queries.push({ sql, values });
+      if (sql.includes('SELECT t.id, t.ticket_no')) return { rows: [defaultTicket], rowCount: 1 };
+      if (sql.includes('SELECT * FROM support_verifications')) return { rows: [], rowCount: 0 };
+      if (sql.includes('SELECT id, caller_id, outcome')) {
+        return {
+          rows: [{ id: 31, caller_id: 99, outcome: 'in_progress', is_stale: false }],
+          rowCount: 1,
+        };
+      }
+      return { rows: [], rowCount: 1 };
+    },
+  });
+
+  const res = makeResponse();
+  await controller.startVerificationCallAttempt(headOfficeRequest(), res);
+  assert.equal(res.statusCode, 409);
+  assert.equal(res.body.message, 'Another caller already has this ticket in progress.');
+  assert.equal(queries.some(({ sql }) => sql.includes("SET outcome = 'abandoned'")), false);
+  assert.equal(queries.some(({ sql }) => sql.includes('INSERT INTO support_verification_call_attempts')), false);
+  assert.equal(queries.some(({ sql }) => sql === 'ROLLBACK'), true);
+});
+
+test('stale attempt older than 10 minutes is marked abandoned and allows new caller to claim', async () => {
+  const queries = [];
+  const controller = makeController({
+    clientHandler: async (sql, values = []) => {
+      queries.push({ sql, values });
+      if (sql.includes('SELECT t.id, t.ticket_no')) return { rows: [defaultTicket], rowCount: 1 };
+      if (sql.includes('SELECT * FROM support_verifications')) return { rows: [], rowCount: 0 };
+      if (sql.includes('SELECT id, caller_id, outcome')) {
+        return {
+          rows: [{ id: 31, caller_id: 99, outcome: 'in_progress', is_stale: true }],
+          rowCount: 1,
+        };
+      }
+      if (sql.includes('INSERT INTO support_verification_call_attempts')) {
+        return { rows: [{ id: 32, ticket_id: 7, caller_id: 42, outcome: 'in_progress' }], rowCount: 1 };
+      }
+      return { rows: [], rowCount: 1 };
+    },
+  });
+
+  const res = makeResponse();
+  await controller.startVerificationCallAttempt(headOfficeRequest(), res);
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.data.attempt.id, 32);
+  assert.equal(res.body.data.resumed, false);
+
+  const staleSelect = queries.find(({ sql }) => sql.includes('SELECT id, caller_id, outcome'));
+  assert.match(staleSelect.sql, /INTERVAL '10 minutes' AS is_stale/);
+
+  const abandonUpdate = queries.find(({ sql }) => sql.includes("SET outcome = 'abandoned'"));
+  assert.ok(abandonUpdate, 'expected stale attempt to be updated to abandoned');
+  assert.deepEqual(Array.from(abandonUpdate.values), [31]);
+  assert.match(abandonUpdate.sql, /Automatically closed after inactivity timeout/);
+  assert.equal(queries.some(({ sql }) => sql === 'COMMIT'), true);
 });
