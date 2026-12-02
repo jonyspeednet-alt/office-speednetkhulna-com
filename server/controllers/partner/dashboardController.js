@@ -125,6 +125,8 @@ const getDashboard = async (req, res) => {
         fna_bw: parseAmount(reseller.fna_bw, 0),
         cdn_bw: parseAmount(reseller.cdn_bw, 0),
         bcdn_bw: parseAmount(reseller.bcdn_bw, 0),
+        ncdn_bw: parseAmount(reseller.ncdn_bw, 0),
+        pni_bw: parseAmount(reseller.pni_bw, 0),
         nttn_capacity: parseAmount(reseller.nttn_capacity, 0),
         rate_iig: parseAmount(reseller.rate_iig, 0),
         rate_bdix: parseAmount(reseller.rate_bdix, 0),
@@ -132,6 +134,8 @@ const getDashboard = async (req, res) => {
         rate_fna: parseAmount(reseller.rate_fna, 0),
         rate_cdn: parseAmount(reseller.rate_cdn, 0),
         rate_bcdn: parseAmount(reseller.rate_bcdn, 0),
+        rate_ncdn: parseAmount(reseller.rate_ncdn, 0),
+        rate_pni: parseAmount(reseller.rate_pni, 0),
         rate_nttn: parseAmount(reseller.rate_nttn, 0),
       },
       stats: {

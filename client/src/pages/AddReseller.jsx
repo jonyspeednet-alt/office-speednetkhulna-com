@@ -20,6 +20,8 @@ const init = {
   fna_bw: "0",
   cdn_bw: "0",
   bcdn_bw: "0",
+  ncdn_bw: "0",
+  pni_bw: "0",
   nttn_bw: "0",
   rate_iig: "0",
   rate_bdix: "0",
@@ -27,6 +29,8 @@ const init = {
   rate_fna: "0",
   rate_cdn: "0",
   rate_bcdn: "0",
+  rate_ncdn: "0",
+  rate_pni: "0",
   rate_nttn: "0",
   nttn_type: [],
   nttn_link: "",
@@ -141,9 +145,23 @@ const BW_ROWS = [
   {
     bwKey: "bcdn_bw",
     rateKey: "rate_bcdn",
-    label: "Other",
+    label: "BCDN",
     color: "#6b7280",
     bg: "#f9fafb",
+  },
+  {
+    bwKey: "ncdn_bw",
+    rateKey: "rate_ncdn",
+    label: "NCDN",
+    color: "#7c3aed",
+    bg: "#f5f3ff",
+  },
+  {
+    bwKey: "pni_bw",
+    rateKey: "rate_pni",
+    label: "PNI",
+    color: "#0d9488",
+    bg: "#f0fdfa",
   },
   {
     bwKey: "nttn_bw",
@@ -337,6 +355,8 @@ const AddReseller = () => {
       num(form.fna_bw) * num(form.rate_fna) +
       num(form.cdn_bw) * num(form.rate_cdn) +
       num(form.bcdn_bw) * num(form.rate_bcdn) +
+      num(form.ncdn_bw) * num(form.rate_ncdn) +
+      num(form.pni_bw) * num(form.rate_pni) +
       num(form.nttn_bw) * num(form.rate_nttn) +
       num(form.real_ip_count) * num(form.real_ip_price);
 

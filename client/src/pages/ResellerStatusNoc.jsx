@@ -113,7 +113,9 @@ const ResellerStatusNoc = () => {
                 <th>GGC</th>
                 <th>FNA</th>
                 <th>CDN</th>
-                <th>Other</th>
+                <th>BCDN</th>
+                <th>NCDN</th>
+                <th>PNI</th>
                 <th>NTTN</th>
                 <th>Location</th>
                 <th className="text-end">Action</th>
@@ -121,9 +123,9 @@ const ResellerStatusNoc = () => {
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan="11" className="text-center py-5 text-muted">Loading...</td></tr>
+                <tr><td colSpan="13" className="text-center py-5 text-muted">Loading...</td></tr>
               ) : filteredRows.length === 0 ? (
-                <tr><td colSpan="11" className="text-center py-5 text-muted">{statusView === 'inactive' ? 'No inactive resellers found' : 'No resellers in this section'}</td></tr>
+                <tr><td colSpan="13" className="text-center py-5 text-muted">{statusView === 'inactive' ? 'No inactive resellers found' : 'No resellers in this section'}</td></tr>
               ) : filteredRows.map((r) => (
                 <tr key={r.id}>
                   <td>
@@ -137,6 +139,8 @@ const ResellerStatusNoc = () => {
                   <td><span className="badge bg-info bg-opacity-10 text-info" style={{ fontSize: 12, minWidth: 80 }}>{bw(r.fna_bw)}</span></td>
                   <td><span className="badge bg-danger bg-opacity-10 text-danger" style={{ fontSize: 12, minWidth: 80 }}>{bw(r.cdn_bw)}</span></td>
                   <td><span className="badge bg-secondary bg-opacity-10 text-secondary" style={{ fontSize: 12, minWidth: 80 }}>{bw(r.bcdn_bw)}</span></td>
+                  <td><span className="badge bg-info bg-opacity-10 text-info" style={{ fontSize: 12, minWidth: 80 }}>{bw(r.ncdn_bw)}</span></td>
+                  <td><span className="badge bg-primary bg-opacity-10 text-primary" style={{ fontSize: 12, minWidth: 80 }}>{bw(r.pni_bw)}</span></td>
                   <td><span className="badge bg-dark bg-opacity-10 text-dark" style={{ fontSize: 12, minWidth: 80 }}>{bw(r.nttn_capacity)}</span></td>
                   <td><small className="text-muted"><i className="fas fa-map-marker-alt me-1" /> {r.pop_location || '-'}</small></td>
                   <td className="text-end">

@@ -159,6 +159,8 @@ const listBandwidthRequests = async (req, res) => {
         COALESCE(r.rate_fna,0)::numeric AS rate_fna,
         COALESCE(r.rate_cdn,0)::numeric AS rate_cdn,
         COALESCE(r.rate_bcdn,0)::numeric AS rate_bcdn,
+        COALESCE(r.rate_ncdn,0)::numeric AS rate_ncdn,
+        COALESCE(r.rate_pni,0)::numeric AS rate_pni,
         COALESCE(r.rate_nttn,0)::numeric AS rate_nttn,
         br.bw_type,
         br.change_type,
@@ -406,6 +408,8 @@ const BW_TYPE_SQL_VARIANTS = {
   fna: ["fna", "fna_bw"],
   cdn: ["cdn", "cdn_bw"],
   bcdn: ["bcdn", "bcdn_bw", "other"],
+  ncdn: ["ncdn", "ncdn_bw"],
+  pni: ["pni", "pni_bw"],
   nttn: ["nttn", "nttn_capacity"],
 };
 

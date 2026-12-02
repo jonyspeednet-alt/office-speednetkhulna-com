@@ -10,7 +10,9 @@ const RateChangeModal = ({ reseller, rateChangeForm, setRateChangeForm, rateChan
         { key: 'ggc', label: 'GGC', icon: 'fa-google', color: 'text-warning', bwKey: 'ggc_bw' },
         { key: 'fna', label: 'FNA', icon: 'fa-network-wired', color: 'text-info', bwKey: 'fna_bw' },
         { key: 'cdn', label: 'CDN', icon: 'fa-server', color: 'text-danger', bwKey: 'cdn_bw' },
-        { key: 'bcdn', label: 'Other', icon: 'fa-hdd', color: 'text-secondary', bwKey: 'bcdn_bw' },
+        { key: 'bcdn', label: 'BCDN', icon: 'fa-hdd', color: 'text-secondary', bwKey: 'bcdn_bw' },
+        { key: 'ncdn', label: 'NCDN', icon: 'fa-cloud', color: 'text-info', bwKey: 'ncdn_bw' },
+        { key: 'pni', label: 'PNI', icon: 'fa-project-diagram', color: 'text-primary', bwKey: 'pni_bw' },
         { key: 'nttn', label: 'NTTN', icon: 'fa-broadcast-tower', color: 'text-dark', bwKey: 'nttn_capacity' },
     ];
 

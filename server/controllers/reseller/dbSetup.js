@@ -210,6 +210,8 @@ const initRateChangeLogTable = async () => {
       rate_fna      NUMERIC(14,2) NULL,
       rate_cdn      NUMERIC(14,2) NULL,
       rate_bcdn     NUMERIC(14,2) NULL,
+      rate_ncdn     NUMERIC(14,2) NULL,
+      rate_pni      NUMERIC(14,2) NULL,
       rate_nttn     NUMERIC(14,2) NULL,
       prev_rate_iig  NUMERIC(14,2) NULL,
       prev_rate_bdix NUMERIC(14,2) NULL,
@@ -217,10 +219,17 @@ const initRateChangeLogTable = async () => {
       prev_rate_fna  NUMERIC(14,2) NULL,
       prev_rate_cdn  NUMERIC(14,2) NULL,
       prev_rate_bcdn NUMERIC(14,2) NULL,
+      prev_rate_ncdn NUMERIC(14,2) NULL,
+      prev_rate_pni  NUMERIC(14,2) NULL,
       prev_rate_nttn NUMERIC(14,2) NULL,
       created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `);
+  for (const col of ["rate_ncdn", "rate_pni", "prev_rate_ncdn", "prev_rate_pni"]) {
+    await pool.query(
+      `ALTER TABLE reseller_rate_change_logs ADD COLUMN IF NOT EXISTS ${col} NUMERIC(14,2) NULL`,
+    ).catch(() => {});
+  }
   await pool.query(
     `CREATE INDEX IF NOT EXISTS idx_reseller_rate_change_logs_reseller ON reseller_rate_change_logs (reseller_id, effective_date DESC)`,
   );
@@ -499,6 +508,11 @@ const initialize = async () => {
         await pool.query(
           `ALTER TABLE bandwidth_requests ADD COLUMN IF NOT EXISTS implemented_at TIMESTAMPTZ`
         );
+        for (const col of ["ncdn_bw", "rate_ncdn", "pni_bw", "rate_pni"]) {
+          await pool.query(
+            `ALTER TABLE resellers ADD COLUMN IF NOT EXISTS ${col} NUMERIC(14,2) NOT NULL DEFAULT 0`
+          );
+        }
       } catch (err) {
         console.warn("bandwidth_requests tracking columns init warning:", err.message);
       }
