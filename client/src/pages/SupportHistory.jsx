@@ -518,7 +518,7 @@ const SupportHistory = () => {
         <div className="history-state">No records found{debouncedQ ? ` for "${debouncedQ}"` : ''}.</div>
       ) : (
         <div className="support-table-card">
-          <div className="table-responsive">
+          <div className="table-responsive d-none d-md-block">
             <table className="ticket-management-table history-matching-table">
               <thead>
                 <tr>
@@ -669,6 +669,120 @@ const SupportHistory = () => {
                 })}
               </tbody>
             </table>
+          </div>
+
+          {/* Mobile Card View (< 768px) */}
+          <div className="mobile-ticket-list d-md-none">
+            {rows.map((t) => {
+              const pill = statusPill(t.status);
+              const end = t.closed_at || t.resolved_at;
+              const handledBy = t.assigned_to_name ||
+                (hasOnCallSupport(t) ? t.created_by_name || t.created_by_username : '') ||
+                (t.assigned_to ? `ID:${t.assigned_to}` : 'Unassigned');
+              const note = t.resolution_note || t.description;
+              const customer = t.pppoe_username || t.customer_snapshot?.pppoe_username || '—';
+              const issue = getProblemCategoryLabel(t);
+              const office = t.office_name || t.zone || 'Corporate Office';
+              const priority = t.priority || 'Low';
+              const noteLabel = t.resolution_note ? 'Resolution' : 'Remarks';
+              const isSolved = ['closed', 'resolved'].includes(t.status);
+              const hasVerification = Boolean(t.verification_id);
+              const verified = isPersistedVerified(t);
+              const callPhone = t.phone || t.complaint_no;
+
+              return (
+                <article
+                  key={`m-${t.id}`}
+                  className="mobile-ticket-card"
+                  onClick={() => openTicket(t.id)}
+                >
+                  <div className="mobile-ticket-top">
+                    <div className="d-flex align-items-center gap-2 flex-wrap">
+                      <span className="mobile-ticket-id">{t.ticket_no || `#${t.id}`}</span>
+                      {hasQcSupport(t) && <span className="support-flag-badge qc">QC</span>}
+                      {hasOnCallSupport(t) && <span className="support-flag-badge on-call">On-Call</span>}
+                    </div>
+                    <div className="mobile-ticket-badges">
+                      <span className={`hst-prio ${(priority || 'low').toLowerCase()}`}>{priority}</span>
+                      <span className={pill.cls}>{pill.label}</span>
+                    </div>
+                  </div>
+
+                  <div className="mobile-ticket-customer">
+                    <div className="mobile-ticket-customer-name">
+                      <span>{customer}</span>
+                      {callPhone && (
+                        <a
+                          href={`tel:${String(callPhone).replace(/[^\d+]/g, '')}`}
+                          className="mobile-ticket-phone-link"
+                          onClick={(e) => e.stopPropagation()}
+                          aria-label={`Call ${customer}`}
+                        >
+                          <i className="fas fa-phone-alt" aria-hidden="true" />
+                          <span>{callPhone}</span>
+                        </a>
+                      )}
+                    </div>
+                    {t.complaint_no && t.complaint_no !== t.phone && (
+                      <div className="mobile-ticket-sub">Complaint: {t.complaint_no}</div>
+                    )}
+                  </div>
+
+                  <div className="mobile-ticket-problem">
+                    <span>{issue}</span>
+                    <span className="mobile-ticket-office">
+                      • <i className="fas fa-building me-1" aria-hidden="true" />{office}
+                    </span>
+                  </div>
+
+                  {note && (
+                    <div className="mobile-ticket-address">
+                      <strong className="me-1">{noteLabel}:</strong>{note}
+                    </div>
+                  )}
+
+                  <div className="mobile-ticket-meta">
+                    <span>
+                      <i className="far fa-clock me-1" aria-hidden="true" />
+                      {end ? `${fmtHistoryPrimaryDT(end)} (${fmtDur(t.created_at, end)})` : fmtDur(t.created_at, null)}
+                    </span>
+                    <span>
+                      <i className="fas fa-user-check me-1" aria-hidden="true" />
+                      {handledBy}
+                    </span>
+                  </div>
+
+                  {isSolved && (
+                    <div className="d-flex align-items-center">
+                      <span className={`history-verification-status ${verified ? 'verified' : hasVerification ? 'incomplete' : 'not-called'}`}>
+                        <i className={`fas ${verified ? 'fa-circle-check' : hasVerification ? 'fa-circle-exclamation' : 'fa-minus-circle'}`} aria-hidden="true" />
+                        {verified ? 'Verified' : hasVerification ? 'Not verified' : 'Not called'}
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="mobile-ticket-actions" onClick={(e) => e.stopPropagation()}>
+                    <button
+                      type="button"
+                      className="btn btn-outline-primary"
+                      onClick={() => openTicket(t.id)}
+                    >
+                      <i className="fas fa-eye" aria-hidden="true" /> Open Ticket
+                    </button>
+                    {isSolved && historyIsAdmin && (
+                      <button
+                        type="button"
+                        className="btn btn-outline-danger"
+                        onClick={() => handleRevert(t)}
+                        disabled={revertMut.isPending}
+                      >
+                        <i className="fas fa-rotate-left" aria-hidden="true" /> Revert
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
           </div>
         </div>
       )}

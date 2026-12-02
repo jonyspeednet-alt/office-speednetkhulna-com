@@ -61,6 +61,10 @@ const get3cxCallUri = (phone) => {
   const number = String(phone || '').replace(/[^\d+]/g, '');
   return /^\+?\d+$/.test(number) ? `dial:${number}` : undefined;
 };
+const getTelCallUri = (phone) => {
+  const number = String(phone || '').replace(/[^\d+]/g, '');
+  return /^\+?\d+$/.test(number) ? `tel:${number}` : undefined;
+};
 
 const STATUS = { 
   new: 'Pending', 
@@ -754,6 +758,20 @@ const SupportTickets = ({
     queryKey: ['supportDashboard', selectedZone],
     queryFn: () => getSupportDashboard({ office: selectedZone })
   });
+  const canUse3cxDialer = Boolean(dashboard.data?.caller_has_3cx_extension);
+  const lastCallHandoffAtRef = useRef({});
+  const handle3cxCallClick = useCallback((ticketId, source) => {
+    if (!canUse3cxDialer || !ticketId) return;
+    const key = `${ticketId}:${source}`;
+    const now = Date.now();
+    if (now - (lastCallHandoffAtRef.current[key] || 0) < 10000) return;
+    lastCallHandoffAtRef.current[key] = now;
+    supportService.log3cxCallHandoff(ticketId, source)
+      .then(() => qc.invalidateQueries({ queryKey: ['ticketComments', ticketId] }))
+      .catch((error) => {
+        notify.error(error?.response?.data?.message || '3CX opened, but the call attempt could not be saved.');
+      });
+  }, [canUse3cxDialer, qc]);
 
   const filterParams = useMemo(() => {
     // Tab overwrites status dropdown (dropdown disabled while tab is active — see Status select below).
@@ -1822,7 +1840,7 @@ const SupportTickets = ({
       {/* 5. Main Tickets Table */}
       {activeTab !== 'sms' ? (
         <div className="support-table-card">
-          <div className="table-responsive">
+          <div className="table-responsive d-none d-md-block">
             <table className="ticket-management-table">
               <thead>
                 <tr>
@@ -2076,6 +2094,142 @@ const SupportTickets = ({
                 )}
               </tbody>
             </table>
+          </div>
+
+          {/* Mobile Card View (< 768px) */}
+          <div className="mobile-ticket-list d-md-none">
+            {tickets.isLoading || tickets.isPlaceholderData ? (
+              <div className="mobile-ticket-empty text-muted">Loading tickets...</div>
+            ) : tickets.isError ? (
+              <div className="mobile-ticket-empty">
+                <div className="text-danger fw-bold mb-1">Failed to load tickets</div>
+                <div className="text-muted small mb-3">{tickets.error?.response?.data?.message || tickets.error?.message || 'Unknown error.'}</div>
+                <div className="d-flex justify-content-center gap-2">
+                  <button className="btn btn-sm btn-outline-secondary" onClick={handleResetFilters}>Clear filters</button>
+                  <button className="btn btn-sm btn-outline-primary" onClick={() => tickets.refetch()}>Retry</button>
+                </div>
+              </div>
+            ) : paginatedList.length === 0 ? (
+              <div className="mobile-ticket-empty text-muted">No support tickets found matching current filters.</div>
+            ) : (
+              paginatedList.map((t) => {
+                const statusBadge = getStatusBadge(t.status);
+                const addr = t.address || t.customer_snapshot?.address || '';
+                const end = t.closed_at || t.resolved_at;
+                const durLabel = end ? 'Solved' : 'Duration';
+                const durValue = t.created_at ? fmtDur(t.created_at, end) : '-';
+                const isAssigned = !!(t.assigned_to_name || t.assigned_to);
+                const assigneeName = t.assigned_to_name || (t.assigned_to ? `ID:${t.assigned_to}` : 'Unassigned');
+                const team = resolveTeamNames(t.additional_technician_ids, technicians)
+                  .filter((m) => Number(m.id) !== Number(t.assigned_to));
+                const callPhone = t.phone || t.complaint_no;
+                const shortName = getCustomerShortName(t.pppoe_username || t.customer_snapshot?.pppoe_username);
+                const canClose = !isTerminalStatus(t.status) || (t.status === 'resolved' && canAssignTx);
+
+                return (
+                  <article
+                    key={`m-${t.id}`}
+                    className="mobile-ticket-card"
+                    onClick={() => setViewingTicket(t)}
+                  >
+                    <div className="mobile-ticket-top">
+                      <span className="mobile-ticket-id">{t.ticket_no || '—'}</span>
+                      <div className="mobile-ticket-badges">
+                        <span className={`badge-priority-${t.priority || 'low'}`}>{t.priority || 'Low'}</span>
+                        <span className={statusBadge.cls}>{statusBadge.label}</span>
+                      </div>
+                    </div>
+
+                    <div className="mobile-ticket-customer">
+                      <div className="mobile-ticket-customer-name">
+                        <span>{shortName}</span>
+                        {callPhone && (
+                          <a
+                            href={`tel:${String(callPhone).replace(/[^\d+]/g, '')}`}
+                            className="mobile-ticket-phone-link"
+                            onClick={(e) => e.stopPropagation()}
+                            aria-label={`Call ${shortName}`}
+                          >
+                            <i className="fas fa-phone-alt" aria-hidden="true" />
+                            <span>{callPhone}</span>
+                          </a>
+                        )}
+                      </div>
+                      <div className="mobile-ticket-sub">
+                        <span>{t.pppoe_username || '—'}</span>
+                        {t.complaint_no && t.complaint_no !== t.phone && (
+                          <span>• Complaint: {t.complaint_no}</span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="mobile-ticket-problem">
+                      <span>{getProblemCategoryLabel(t)}</span>
+                      {hasQcSupport(t) && (
+                        <span className="support-flag-badge qc">
+                          <i className="fas fa-clipboard-check me-1" aria-hidden="true" />QC Support
+                        </span>
+                      )}
+                      <span className="mobile-ticket-office">
+                        • <i className="fas fa-building me-1" aria-hidden="true" />
+                        {t.office_name || t.zone || 'Corporate Office'}
+                      </span>
+                    </div>
+
+                    {addr && (
+                      <div className="mobile-ticket-address">
+                        <i className="fas fa-map-marker-alt text-danger me-1" aria-hidden="true" />
+                        {addr}
+                      </div>
+                    )}
+
+                    <div className="mobile-ticket-meta">
+                      <span>
+                        <i className="far fa-clock me-1" aria-hidden="true" />
+                        {fmt(t.created_at)} ({durLabel}: {durValue})
+                      </span>
+                      <span>
+                        <i className={`fas ${isAssigned ? 'fa-user-check' : 'fa-user'} me-1`} aria-hidden="true" />
+                        {assigneeName}{team.length > 0 ? ` +${team.length}` : ''}
+                      </span>
+                    </div>
+
+                    <div className="mobile-ticket-actions" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        className="btn btn-outline-primary"
+                        onClick={() => setViewingTicket(t)}
+                      >
+                        <i className="fas fa-eye" aria-hidden="true" /> Details
+                      </button>
+                      {canClose && (
+                        <button
+                          type="button"
+                          className="btn btn-success"
+                          onClick={() => openClosingModal(t)}
+                        >
+                          <i className="fas fa-check-circle" aria-hidden="true" /> Solved / Close
+                        </button>
+                      )}
+                      {canAssignTx && !isTerminalStatus(t.status) && (
+                        <button
+                          type="button"
+                          className="btn btn-outline-danger"
+                          style={{ flex: '0 0 auto', paddingInline: '12px' }}
+                          aria-label={`Cancel ticket ${t.ticket_no || t.id}`}
+                          onClick={() => {
+                            setCancellationReason('');
+                            setCancellingTicket(t);
+                          }}
+                        >
+                          <i className="fas fa-trash" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  </article>
+                );
+              })
+            )}
           </div>
 
           {/* Server-side Pagination */}
@@ -2747,16 +2901,9 @@ const SupportTickets = ({
                           <>
                             <a
                               className="ticket-premium-iconBtn"
-                              title={`Call ${viewingTicket.phone} with 3CX`}
-                              href={get3cxCallUri(viewingTicket.phone)}
-                              onClick={() => {
-                                const ticketId = viewingTicket.id;
-                                supportService.log3cxCallHandoff(ticketId, 'ticket')
-                                  .then(() => qc.invalidateQueries({ queryKey: ['ticketComments', ticketId] }))
-                                  .catch((error) => {
-                                    notify.error(error?.response?.data?.message || '3CX opened, but the call attempt could not be saved.');
-                                  });
-                              }}
+                              title={canUse3cxDialer ? `Call ${viewingTicket.phone} with 3CX` : `Call ${viewingTicket.phone}`}
+                              href={canUse3cxDialer ? get3cxCallUri(viewingTicket.phone) : getTelCallUri(viewingTicket.phone)}
+                              onClick={canUse3cxDialer ? () => handle3cxCallClick(viewingTicket.id, 'ticket') : undefined}
                             ><i className="fas fa-phone" /></a>
                             <a
                               className="ticket-premium-iconBtn text-success"
@@ -3711,16 +3858,9 @@ const SupportTickets = ({
                         {verificationContactNumber && (
                           <a
                             className="btn btn-outline-success btn-sm"
-                            href={get3cxCallUri(verificationContactNumber)}
+                            href={canUse3cxDialer ? get3cxCallUri(verificationContactNumber) : getTelCallUri(verificationContactNumber)}
                             aria-label={`${verificationContactNumber} নম্বরে কল করুন`}
-                            onClick={() => {
-                              const ticketId = verifyingTicket.id;
-                              supportService.log3cxCallHandoff(ticketId, 'verification')
-                                .then(() => qc.invalidateQueries({ queryKey: ['ticketComments', ticketId] }))
-                                .catch((error) => {
-                                  notify.error(error?.response?.data?.message || '3CX opened, but the call attempt could not be saved.');
-                                });
-                            }}
+                            onClick={canUse3cxDialer ? () => handle3cxCallClick(verifyingTicket.id, 'verification') : undefined}
                           >
                             <i className="fas fa-phone me-1" aria-hidden="true" /> কল করুন
                           </a>

@@ -299,17 +299,39 @@
   .filter-search-combo { flex-basis: 100%; max-width: 100% !important; }
 }
 
-/* Small phones: full width layout, compact searchbar + side-by-side toggle buttons */
+/* Small phones: stack search dropdown above input+button for full readability & touch targets */
 @media (max-width: 575.98px) {
-  .st-searchbar-icon { padding-left: 8px; }
-  .st-searchbar-select {
-    flex-basis: 88px;
-    width: 88px;
-    font-size: 11.5px;
-    padding-left: 4px;
+  .st-searchbar {
+    flex-wrap: wrap;
+    height: auto;
+    border-radius: 10px;
   }
-  .st-searchbar-input { font-size: 12px; padding: 0 6px; }
-  .st-searchbar-btn { padding: 0 10px; font-size: 12px; }
+  .st-searchbar-icon {
+    display: none;
+  }
+  .st-searchbar-select {
+    flex: 1 1 100%;
+    width: 100%;
+    height: 40px;
+    font-size: 13px;
+    padding: 0 12px;
+    border-right: 0;
+    border-bottom: 1px solid #e2e8f0;
+    background-color: #f8fafc;
+  }
+  .st-searchbar-input {
+    flex: 1 1 0%;
+    min-width: 0;
+    height: 42px;
+    font-size: 13px;
+    padding: 0 12px;
+  }
+  .st-searchbar-btn {
+    height: 42px;
+    padding: 0 16px;
+    font-size: 13px;
+    border-radius: 0 0 9px 0;
+  }
 
   .filter-header-bar {
     flex-direction: column;
@@ -324,8 +346,9 @@
   .filter-toggle-btns-wrap button {
     flex: 1 1 50%;
     justify-content: center;
+    min-height: 40px;
     padding: 8px 10px;
-    font-size: 12px;
+    font-size: 12.5px;
   }
   .filter-date-range-wrap {
     flex-wrap: wrap;
@@ -1530,14 +1553,151 @@ button.ticket-on-call-control:hover {
     gap: 4px;
   }
   .ticket-pager button {
-    padding: 6px 10px;
-    font-size: 12px;
-    min-height: 34px;
+    padding: 8px 12px;
+    font-size: 12.5px;
+    min-height: 40px;
   }
   .ticket-pager-indicator {
     padding: 6px 8px;
-    font-size: 11.5px;
+    font-size: 12px;
   }
+}
+
+/* Mobile Ticket Card View (< 768px) */
+.mobile-ticket-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  background: #f8fafc;
+}
+.mobile-ticket-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 12px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.mobile-ticket-card:active {
+  border-color: #93c5fd;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.1);
+}
+.mobile-ticket-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #f1f5f9;
+}
+.mobile-ticket-id {
+  font-size: 14px;
+  font-weight: 800;
+  color: #1d4ed8;
+}
+.mobile-ticket-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.mobile-ticket-customer {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.mobile-ticket-customer-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+  text-transform: capitalize;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.mobile-ticket-sub {
+  font-size: 12px;
+  color: #475569;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.mobile-ticket-phone-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #1d4ed8;
+  font-weight: 600;
+  text-decoration: none;
+  padding: 2px 8px;
+  background: #eff6ff;
+  border-radius: 999px;
+  font-size: 12px;
+}
+.mobile-ticket-problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #1e293b;
+}
+.mobile-ticket-office {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #64748b;
+}
+.mobile-ticket-address {
+  font-size: 12.5px;
+  color: #334155;
+  line-height: 1.4;
+  background: #f8fafc;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid #f1f5f9;
+  overflow-wrap: anywhere;
+}
+.mobile-ticket-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+  font-size: 11.5px;
+  color: #64748b;
+  padding-top: 4px;
+}
+.mobile-ticket-actions {
+  display: flex;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #f1f5f9;
+}
+.mobile-ticket-actions .btn {
+  flex: 1 1 0%;
+  min-height: 42px;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.mobile-ticket-empty {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 28px 16px;
+  text-align: center;
 }
 
 /* New-ticket customer lookup dropdown */

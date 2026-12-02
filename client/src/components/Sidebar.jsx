@@ -356,6 +356,19 @@ const Sidebar = () => {
     return links;
   }, [getCleanLink, menuData]);
 
+  const allQueryLinks = useMemo(() => {
+    const queryLinks = [];
+    Object.values(menuData || {}).forEach((menus) => {
+      (Array.isArray(menus) ? menus : []).forEach((m) => {
+        if (m?.link && String(m.link).includes('?')) queryLinks.push(m.link);
+        (Array.isArray(m?.children) ? m.children : []).forEach((c) => {
+          if (c?.link && String(c.link).includes('?')) queryLinks.push(c.link);
+        });
+      });
+    });
+    return queryLinks;
+  }, [menuData]);
+
   const isActive = useCallback((path) => {
     if (!path) return false;
     const currentPath = location.pathname.toLowerCase();
@@ -368,8 +381,19 @@ const Sidebar = () => {
       return currentPath === targetPath && currentQuery.includes(targetQuery);
     }
 
-    // Exact match
-    if (currentPath === targetPath) return true;
+    // Exact match — skip if a query-specific sibling link matches the current URL
+    if (currentPath === targetPath) {
+      if (currentQuery) {
+        const hasQuerySiblingMatch = allQueryLinks.some((ql) => {
+          const [qPathRaw, qQueryRaw] = String(ql).split('?');
+          const qPath = getCleanLink(qPathRaw).toLowerCase();
+          const qQuery = (qQueryRaw || '').toLowerCase();
+          return qPath === currentPath && qQuery && currentQuery.includes(qQuery);
+        });
+        if (hasQuerySiblingMatch) return false;
+      }
+      return true;
+    }
 
     // Nested sub-path match: ONLY if currentPath is NOT an exact match for another known menu link
     if (targetPath !== '/' && targetPath !== '/dashboard' && currentPath.startsWith(`${targetPath}/`)) {
@@ -378,7 +402,7 @@ const Sidebar = () => {
     }
 
     return false;
-  }, [allKnownLinks, getCleanLink, location.pathname, location.search]);
+  }, [allKnownLinks, allQueryLinks, getCleanLink, location.pathname, location.search]);
 
   const toggleSidebar = () => setIsOpen(!isOpen);
 
@@ -534,16 +558,33 @@ const Sidebar = () => {
         </Link>
       )}
 
-      <button className="mobile-toggle" onClick={toggleSidebar} aria-label="Toggle navigation menu" aria-expanded={isOpen} aria-controls="sidebar">
-        <i className="fa-solid fa-bars" aria-hidden="true"></i>
-      </button>
+      <header className="mobile-topbar">
+        <button className="mobile-toggle" onClick={toggleSidebar} aria-label="Toggle navigation menu" aria-expanded={isOpen} aria-controls="sidebar">
+          <i className="fa-solid fa-bars" aria-hidden="true"></i>
+        </button>
+        <Link to="/dashboard" className="mobile-topbar-brand" aria-label="Speed Net Dashboard">
+          <BrandLogo className="mobile-topbar-logo" alt="Speed Net" />
+        </Link>
+        <div className="mobile-topbar-right">
+          <span className="mobile-topbar-role">{userRole || 'Portal'}</span>
+        </div>
+      </header>
 
       <div className={`sidebar-overlay ${isOpen ? 'active' : ''}`} onClick={toggleSidebar}></div>
 
       <div className={`sidebar ${isOpen ? 'active' : ''} ${isDarkMode ? 'dark-mode' : ''}`} id="sidebar">
         <div className="sidebar-brand">
           <BrandLogo className="brand-logo" alt="Speed Net" />
-          <div className="role-badge" title={userRole || 'Speed Net'}>{userRole || 'Speed Net'} {t('sidebar.portal')}</div>
+          <div className="role-badge" title={`${userRole || 'Speed Net'} ${t('sidebar.portal')}`}>{userRole || 'Speed Net'} {t('sidebar.portal')}</div>
+          <button
+            type="button"
+            className="sidebar-close-btn"
+            onClick={() => setIsOpen(false)}
+            aria-label="Close navigation menu"
+            title="Close menu"
+          >
+            <i className="fa-solid fa-xmark" aria-hidden="true"></i>
+          </button>
         </div>
 
         <div className="user-profile-section">

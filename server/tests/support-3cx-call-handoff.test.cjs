@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function makeHarness({ ticket = { id: 7, phone: '+8801712345678' } } = {}) {
+function makeHarness({ ticket = { id: 7, phone: '+8801712345678' }, extension = '101', fieldTech = false } = {}) {
   const queries = [];
   const pool = {
     async query(sql, values = []) {
@@ -12,7 +12,9 @@ function makeHarness({ ticket = { id: 7, phone: '+8801712345678' } } = {}) {
       if (sql.includes('FROM support_tickets t') && sql.includes('LEFT JOIN network_customers')) {
         return ticket ? { rows: [ticket], rowCount: 1 } : { rows: [], rowCount: 0 };
       }
-      if (sql.includes('FROM office_phones')) return { rows: [{ extension: '101' }], rowCount: 1 };
+      if (sql.includes('FROM office_phones')) {
+        return extension ? { rows: [{ extension }], rowCount: 1 } : { rows: [], rowCount: 0 };
+      }
       if (sql.includes('INSERT INTO support_ticket_events')) {
         return {
           rows: [{
@@ -46,7 +48,7 @@ function makeHarness({ ticket = { id: 7, phone: '+8801712345678' } } = {}) {
             serverError: (res) => res.status(500).json({ message: 'Server error' }),
           };
         }
-        if (name.endsWith('/technicianScope')) return { isFieldTechnician: () => false, blockFieldTechnician: () => {} };
+        if (name.endsWith('/technicianScope')) return { isFieldTechnician: () => fieldTech, blockFieldTechnician: () => {} };
         if (name.endsWith('/mikrotikSupportService')) return { syncConfiguredDevices: async () => {} };
         if (name.endsWith('/branches')) return { normalizeOfficeName: (office) => office, ALLOWED_OFFICE_NAMES: new Set(['Corporate Office']) };
         if (name.endsWith('/supportOfficeScope')) return { resolveSupportOffice: () => null, appendSupportOfficeScope: () => {} };
@@ -98,5 +100,17 @@ test('3CX handoff rejects tickets without a usable phone number', async () => {
   const h = makeHarness({ ticket: { id: 7, phone: null } });
   await h.run();
   assert.equal(h.res.statusCode, 409);
-  assert.equal(h.queries.length, 1);
+  assert.equal(h.queries.length, 2);
+});
+
+test('3CX handoff rejects field technicians and users without an assigned 3CX extension', async () => {
+  const tech = makeHarness({ fieldTech: true });
+  await tech.run();
+  assert.equal(tech.res.statusCode, 403);
+  assert.equal(tech.queries.length, 0);
+
+  const noExt = makeHarness({ extension: null });
+  await noExt.run();
+  assert.equal(noExt.res.statusCode, 403);
+  assert.equal(noExt.queries.length, 1);
 });

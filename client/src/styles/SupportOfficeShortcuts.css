@@ -52,5 +52,15 @@
   .support-office-shortcuts {
     align-items: flex-start;
     flex-direction: column;
+    padding: 10px;
+  }
+  .support-office-shortcuts-list {
+    gap: 8px;
+    width: 100%;
+  }
+  .support-office-shortcuts-list button {
+    min-height: 38px;
+    padding: 7px 13px;
+    font-size: 12.5px;
   }
 }
