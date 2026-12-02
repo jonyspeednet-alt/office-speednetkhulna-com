@@ -299,6 +299,7 @@ const SupportTickets = ({
   const pageIsAdmin = Boolean(pageIsPower || ['admin', 'super admin', 'superadmin'].includes(String(pageUser.role_name || pageUser.role || '').trim().toLowerCase()));
   const hasTx = (...keys) => pageIsPower || keys.some((k) => pagePerms[k] || pageUser[k]);
   const canAssignTx = hasTx('support.ticket.assign', 'p_support_assign');
+  const canRevertTx = pageIsAdmin || hasTx('support.ticket.revert', 'p_support_revert');
   const canCreateTx = hasTx('support.ticket.create', 'p_support_create');
   const canSyncTx = hasTx('support.mikrotik.sync', 'p_support_mikrotik_sync');
   // Field techs (update without assign): view + status-forward + notes +
@@ -3657,12 +3658,12 @@ const SupportTickets = ({
                   {viewingTicket.status === 'resolved' && canAssignTx && (
                     <button className="btn btn-success btn-sm" onClick={() => { const t = viewingTicket; setViewingTicket(null); openClosingModal(t); }}><i className="fas fa-check-circle me-1" /> Close with report</button>
                   )}
-                  {['closed','resolved'].includes(viewingTicket.status) && pageIsAdmin && (
+                  {['closed','resolved'].includes(viewingTicket.status) && canRevertTx && (
                     <button
                       className="btn btn-outline-danger btn-sm"
                       onClick={() => handleRevertTicket(viewingTicket)}
                       disabled={revertMut.isPending}
-                      title="Undo an accidental solve/close (Admin only)"
+                      title="Undo an accidental solve/close"
                     >
                       <i className="fas fa-rotate-left me-1" />
                       {revertMut.isPending ? 'Reverting...' : 'Revert solve (Admin)'}

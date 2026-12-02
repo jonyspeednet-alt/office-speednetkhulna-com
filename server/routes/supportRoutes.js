@@ -81,8 +81,8 @@ router.post('/tickets/:id/call-handoffs', requireAnyPermission(['support.ticket.
 router.get('/tickets/:id/live-status', requirePermission('support.ticket.view'), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, liveController.getTicketLiveStatus);
 router.patch('/tickets/:id', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, controller.updateTicket);
 router.delete('/tickets/:id', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, controller.deleteTicket);
-// Admin-only undo of an accidental solve/close (controller enforces admin).
-router.post('/tickets/:id/revert', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, controller.revertSolvedTicket);
+// Admin or support.ticket.revert holder can undo an accidental solve/close.
+router.post('/tickets/:id/revert', requireAnyPermission(['support.ticket.revert','support.ticket.update','support.ticket.assign']), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, controller.revertSolvedTicket);
 router.get('/tickets/:id/comments', requirePermission('support.ticket.view'), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, controller.listTicketComments);
 router.post('/tickets/:id/comments', requireAnyPermission(['support.ticket.update','support.ticket.assign']), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, commentLimiter, controller.addTicketComment);
 router.get('/customers/:customerId/comments', requirePermission('support.ticket.view'), requireSupportOffice, controller.listCustomerComments);
