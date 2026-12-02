@@ -322,7 +322,7 @@ export default function RouteVisits() {
             </select>
           </div>
 
-          <div className="table-responsive">
+          <div className="table-responsive d-none d-md-block">
             <table className="rv-table">
               <thead><tr><th>Date</th><th>Area</th><th>Type</th><th>Party</th><th>Outcome</th><th>Status</th><th>Sale/Coll</th><th>Action</th></tr></thead>
               <tbody>
@@ -348,6 +348,44 @@ export default function RouteVisits() {
                 ))}
               </tbody>
             </table>
+          </div>
+
+          <div className="d-md-none d-flex flex-column gap-2">
+            {visits.length === 0 ? (
+              <div className="text-center text-muted py-4 border rounded-3 bg-white">No visits found.</div>
+            ) : (
+              visits.map((v) => (
+                <div key={`m-${v.id}`} className="border rounded-3 p-3 bg-white shadow-sm">
+                  <div className="d-flex justify-content-between align-items-center gap-2 mb-1">
+                    <span className="fw-bold text-primary">{v.visit_date?.slice(0, 10)} • {v.area}</span>
+                    <span className={`badge ${v.status === 'verified' ? 'bg-success' : v.status === 'rejected' ? 'bg-danger' : 'bg-warning text-dark'}`}>
+                      {v.status}
+                    </span>
+                  </div>
+                  <div className="fw-semibold text-dark">{v.shop_name || v.owner_name || '—'}</div>
+                  <div className="small text-muted mb-1">
+                    {v.visit_type} {v.phone ? `• ${v.phone}` : ''}
+                  </div>
+                  <div className="small text-secondary mb-2">
+                    Outcome: <strong>{v.outcome || '—'}</strong> • Sale/Coll: <strong>{v.day_sale}/{v.collection_amount}</strong>
+                    {Number(v.bill_amount) > 0 ? ` (sub ${v.bill_amount})` : ''}
+                  </div>
+                  <div className="d-flex flex-wrap gap-2">
+                    {canVerify && v.status === 'pending' && (
+                      <>
+                        <button type="button" className="btn btn-sm btn-success flex-fill" style={{ minHeight: '38px' }} onClick={() => verifyMut.mutate({ id: v.id, action: 'verify' })}>Verify</button>
+                        <button type="button" className="btn btn-sm btn-outline-danger flex-fill" style={{ minHeight: '38px' }} onClick={() => verifyMut.mutate({ id: v.id, action: 'reject' })}>Reject</button>
+                      </>
+                    )}
+                    {v.gps_lat && (
+                      <a className="btn btn-sm btn-outline-primary flex-fill d-inline-flex align-items-center justify-content-center" style={{ minHeight: '38px' }} target="_blank" rel="noreferrer" href={`https://maps.google.com/?q=${v.gps_lat},${v.gps_lng}`}>
+                        Open Map
+                      </a>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </>
       )}

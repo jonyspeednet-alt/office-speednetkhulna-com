@@ -217,7 +217,7 @@ const InternetRegistration = () => {
     <div className="internet-registration-page">
       <form onSubmit={handleSubmit} className="paper-form">
         <div className="free-id-topbar">
-          <Link className="btn btn-sm btn-outline-primary" to="/internet-registration/free-ids">
+          <Link className="btn btn-sm btn-outline-primary d-inline-flex align-items-center" style={{ minHeight: '38px' }} to="/internet-registration/free-ids">
             Browse Free IDs
           </Link>
           {selectedFreeIdPoolId && (

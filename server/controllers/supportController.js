@@ -297,6 +297,18 @@ const listTickets = async (req, res) => {
   } catch (error) { return serverError(res, error); }
 };
 
+const getUser3cxExtension = async (userId) => {
+  if (!userId) return null;
+  const result = await pool.query(
+    `SELECT extension FROM office_phones
+     WHERE assign_to::text = $1 AND NULLIF(TRIM(extension), '') IS NOT NULL
+     ORDER BY id DESC
+     LIMIT 1`,
+    [String(userId)]
+  );
+  return result.rows[0]?.extension ? String(result.rows[0].extension).trim() : null;
+};
+
 const getDashboard = async (req, res) => {
   try {
     const officeRaw = String(req.query.office || req.query.zone || '').trim();
@@ -326,6 +338,9 @@ const getDashboard = async (req, res) => {
       pool.query(`SELECT u.id, u.full_name, u.phone, u.profile_pic FROM users u LEFT JOIN roles r ON u.role_id = r.id WHERE LOWER(u.status)='active' AND (LOWER(TRIM(u.role))='technician' OR LOWER(r.name)='technician') ORDER BY u.full_name`)
     ]);
 
+    const callerExtension = isFieldTechnician(req.user)
+      ? null
+      : await getUser3cxExtension(req.user?.id).catch(() => null);
     const statusCounts = Object.fromEntries(counts.rows.map((r) => [r.status, r.count]));
     return success(res, {
       counts: statusCounts,
@@ -334,7 +349,8 @@ const getDashboard = async (req, res) => {
       avgResponseSeconds: Number(responseTimeRes.rows[0].seconds || 0),
       overdue: overdueRes.rows[0].overdue,
       categories: categories.rows,
-      technicians: technicians.rows
+      technicians: technicians.rows,
+      caller_has_3cx_extension: Boolean(callerExtension),
     });
   } catch (error) { return serverError(res, error); }
 };
@@ -587,7 +603,11 @@ const getTicket = async (req, res) => {
       [req.params.id]
     ).catch(() => ({ rows: [] }));
 
-    return success(res, { ticket: ticket.rows[0], events: events.rows, verification: verification.rows[0] || null, verification_history: verificationHistory.rows, attachments: attachments.rows, comments: comments.rows, reports: reports.rows });
+    const callerExtension = isFieldTechnician(req.user)
+      ? null
+      : await getUser3cxExtension(req.user?.id).catch(() => null);
+
+    return success(res, { ticket: ticket.rows[0], events: events.rows, verification: verification.rows[0] || null, verification_history: verificationHistory.rows, attachments: attachments.rows, comments: comments.rows, reports: reports.rows, caller_has_3cx_extension: Boolean(callerExtension) });
   } catch (error) { return serverError(res, error); }
 };
 
@@ -597,6 +617,14 @@ const log3cxCallHandoff = async (req, res) => {
     const source = String(req.body?.source || '');
     if (!Number.isSafeInteger(ticketId) || ticketId <= 0) return fail(res, 'Invalid ticket ID', 400);
     if (!['ticket', 'verification'].includes(source)) return fail(res, 'Invalid call source', 400);
+    if (isFieldTechnician(req.user)) {
+      return fail(res, '3CX calling is not enabled for field technicians', 403);
+    }
+
+    const extension = await getUser3cxExtension(req.user?.id);
+    if (!extension) {
+      return fail(res, 'No 3CX extension is assigned to your account', 403);
+    }
 
     const ticket = await pool.query(
       `SELECT t.id,
@@ -611,13 +639,6 @@ const log3cxCallHandoff = async (req, res) => {
     const phone = String(ticket.rows[0].phone || '').replace(/[^\d+]/g, '');
     if (!/^\+?\d{6,20}$/.test(phone)) return fail(res, 'Ticket does not have a valid customer phone number', 409);
 
-    const phoneExtension = await pool.query(
-      `SELECT extension FROM office_phones
-       WHERE assign_to::text = $1 AND NULLIF(TRIM(extension), '') IS NOT NULL
-       ORDER BY id DESC
-       LIMIT 1`,
-      [String(req.user?.id || '')]
-    );
     const event = await pool.query(
       `INSERT INTO support_ticket_events (ticket_id, event_type, message, metadata, created_by)
        VALUES ($1, 'call_handoff', '3CX dialer opened; call outcome not verified', $2::jsonb, $3)
@@ -627,7 +648,7 @@ const log3cxCallHandoff = async (req, res) => {
         phone,
         source,
         outcome: 'not_verified',
-        extension: phoneExtension.rows[0]?.extension || null,
+        extension,
       }), req.user?.id || null]
     );
     return success(res, event.rows[0], 201);

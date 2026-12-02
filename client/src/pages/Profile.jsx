@@ -790,7 +790,8 @@ const Profile = () => {
                       </div>
                       {user.phone && (
                         <button
-                          className="btn btn-sm btn-light border ms-2 rounded-circle flex-shrink-0"
+                          className="btn btn-sm btn-light border ms-2 rounded-circle flex-shrink-0 d-inline-flex align-items-center justify-content-center"
+                          style={{ width: '38px', height: '38px' }}
                           onClick={() => copyText("phone", user.phone)}
                           title="Copy Phone Number"
                           aria-label="Copy phone number"
@@ -1692,13 +1693,27 @@ const Profile = () => {
         }
 
         @media (max-width: 767.98px) {
+          .profile-page-wrapper { overflow-x: hidden; }
           .profile-page-wrapper .profile-banner-bg { height: 110px; }
           .profile-page-wrapper .profile-info-content { margin-top: -55px; }
           .profile-page-wrapper .profile-avatar { width: 100px; height: 100px; border-width: 4px; }
           .profile-page-wrapper .user-name { font-size: 1.35rem; }
           .profile-page-wrapper .btn-modern-primary, .profile-page-wrapper .btn-modern-outline {
+            min-height: 40px;
             padding: 8px 14px;
             font-size: 0.85rem;
+          }
+          .profile-page-wrapper .profile-nav-pills {
+            min-width: 0;
+            width: 100%;
+            display: flex !important;
+            flex-wrap: wrap !important;
+            gap: 6px;
+          }
+          .profile-page-wrapper .profile-tab-link {
+            flex: 1 1 auto;
+            text-align: center;
+            min-height: 38px;
           }
         }
 

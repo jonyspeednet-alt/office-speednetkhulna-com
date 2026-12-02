@@ -231,19 +231,19 @@ const UserDashboard = () => {
               <span className="text-muted small">Manage, assign and resolve customer support tickets</span>
             </div>
             {canSupport && (
-              <div className="row g-3 mb-3">
+              <div className="row g-2 g-sm-3 mb-3">
                 {supportStats.map((s) => (
                   <div className="col-6 col-md-4 col-xl" key={s.label}>
-                    <div className="d-flex align-items-center gap-3 p-3 rounded-3 h-100"
+                    <div className="d-flex align-items-center gap-2 gap-sm-3 p-2 p-sm-3 rounded-3 h-100"
                          style={{ backgroundColor: 'var(--surface-muted)' }}>
                       <div className="rounded-circle d-flex align-items-center justify-content-center flex-shrink-0"
-                           style={{ width: '44px', height: '44px', backgroundColor: s.bg, color: s.fg, fontSize: '18px' }}>
+                           style={{ width: '38px', height: '38px', backgroundColor: s.bg, color: s.fg, fontSize: '16px' }}>
                         <i className={`fas ${s.icon}`}></i>
                       </div>
-                      <div className="min-width-0">
-                        <div className="text-muted small">{s.label}</div>
+                      <div className="min-w-0 flex-grow-1">
+                        <div className="text-muted small text-truncate">{s.label}</div>
                         <div className="fw-bold text-dark fs-5 lh-1">{s.value}</div>
-                        <div className="text-muted" style={{ fontSize: '11px' }}>{s.sub}</div>
+                        <div className="text-muted text-truncate" style={{ fontSize: '11px' }}>{s.sub}</div>
                       </div>
                     </div>
                   </div>
@@ -252,17 +252,17 @@ const UserDashboard = () => {
             )}
             <div className="d-flex gap-2 flex-wrap">
               {canSupport && (
-                <Link to="/support" className="btn btn-primary btn-sm rounded-pill px-4">
+                <Link to="/support" className="btn btn-primary btn-sm rounded-pill px-4 d-inline-flex align-items-center" style={{ minHeight: '38px' }}>
                   <i className="fas fa-arrow-right me-2"></i>Open Support
                 </Link>
               )}
               {canCreateTicket && (
-                <Link to="/support" className="btn btn-success btn-sm rounded-pill px-4">
+                <Link to="/support" className="btn btn-success btn-sm rounded-pill px-4 d-inline-flex align-items-center" style={{ minHeight: '38px' }}>
                   <i className="fas fa-plus me-2"></i>New Ticket
                 </Link>
               )}
               {canNocView && (
-                <Link to="/reseller-status-noc" className="btn btn-outline-primary btn-sm rounded-pill px-4">
+                <Link to="/reseller-status-noc" className="btn btn-outline-primary btn-sm rounded-pill px-4 d-inline-flex align-items-center" style={{ minHeight: '38px' }}>
                   <i className="fas fa-network-wired me-2"></i>NOC Status
                 </Link>
               )}
@@ -286,22 +286,22 @@ const UserDashboard = () => {
                     {myWork.pendingReports} report{Number(myWork.pendingReports) === 1 ? '' : 's'} pending review
                   </span>
                 )}
-                <Link to="/support?tab=my" className="btn btn-primary btn-sm rounded-pill px-4">
+                <Link to="/support?tab=my" className="btn btn-primary btn-sm rounded-pill px-4 d-inline-flex align-items-center" style={{ minHeight: '38px' }}>
                   <i className="fas fa-arrow-right me-2"></i>My Tickets
                 </Link>
               </div>
             </div>
-            <div className="row g-3 mb-3">
+            <div className="row g-2 g-sm-3 mb-3">
               {myStats.map((s) => (
                 <div className="col-6 col-md-3" key={s.label}>
-                  <div className="d-flex align-items-center gap-3 p-3 rounded-3 h-100"
+                  <div className="d-flex align-items-center gap-2 gap-sm-3 p-2 p-sm-3 rounded-3 h-100"
                        style={{ backgroundColor: 'var(--surface-muted)' }}>
                     <div className="rounded-circle d-flex align-items-center justify-content-center flex-shrink-0"
-                         style={{ width: '44px', height: '44px', backgroundColor: s.bg, color: s.fg, fontSize: '18px' }}>
+                         style={{ width: '38px', height: '38px', backgroundColor: s.bg, color: s.fg, fontSize: '16px' }}>
                       <i className={`fas ${s.icon}`}></i>
                     </div>
-                    <div className="min-width-0">
-                      <div className="text-muted small">{s.label}</div>
+                    <div className="min-w-0 flex-grow-1">
+                      <div className="text-muted small text-truncate">{s.label}</div>
                       <div className="fw-bold text-dark fs-5 lh-1">{s.value}</div>
                     </div>
                   </div>
@@ -314,12 +314,12 @@ const UserDashboard = () => {
                   <Link
                     key={tk.id}
                     to={`/support?ticket=${tk.id}`}
-                    className="list-group-item list-group-item-action d-flex justify-content-between align-items-center gap-2 px-1"
+                    className="list-group-item list-group-item-action d-flex justify-content-between align-items-center gap-2 px-1 py-2"
                   >
-                    <span className="text-truncate">
+                    <div className="min-w-0 flex-grow-1">
                       <strong className="text-primary me-2">#{tk.ticket_no || tk.id}</strong>
-                      <span className="text-dark">{tk.subject || tk.customer || ''}</span>
-                    </span>
+                      <span className="text-dark small">{tk.subject || tk.customer || ''}</span>
+                    </div>
                     <span className="badge rounded-pill bg-light text-dark text-capitalize flex-shrink-0">
                       {String(tk.status || '').replace(/_/g, ' ')}
                     </span>
