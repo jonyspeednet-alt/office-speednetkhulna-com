@@ -4,6 +4,7 @@ const { isFieldTechnician, blockFieldTechnician } = require('../middleware/techn
 const { syncConfiguredDevices } = require('../services/mikrotikSupportService');
 const { normalizeOfficeName, ALLOWED_OFFICE_NAMES } = require('../constants/branches');
 const { resolveSupportOffice, appendSupportOfficeScope } = require('../middleware/supportOfficeScope');
+const { resolvePermission } = require('../utilities/permissionRegistry');
 const { getVerificationQuestionKeys, hasVerificationAnswers } = require('../utilities/supportVerificationRules');
 
 const allowedStatuses = new Set(['new','assigned','in_progress','waiting_customer','waiting_vendor','resolved','verification_pending','closed','reopened','cancelled']);
