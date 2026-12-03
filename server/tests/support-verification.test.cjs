@@ -91,6 +91,7 @@ function makeHarness({ existing = null, category = 'other', categoryId = null, i
       if (name.endsWith('/mikrotikSupportService')) return { syncConfiguredDevices: async () => {} };
       if (name.endsWith('/branches')) return { normalizeOfficeName: (office) => office, ALLOWED_OFFICE_NAMES: new Set(['Corporate Office']) };
       if (name.endsWith('/supportOfficeScope')) return { resolveSupportOffice: () => null, appendSupportOfficeScope: () => {} };
+      if (name.endsWith('/permissionRegistry')) return { resolvePermission: () => false };
       throw new Error(`Unexpected dependency ${name}`);
     },
   });

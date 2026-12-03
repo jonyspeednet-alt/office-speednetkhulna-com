@@ -27,6 +27,7 @@ function loadController(pool) {
         return { resolveSupportOffice: () => null, appendSupportOfficeScope: () => {} };
       }
       if (name.endsWith('/supportVerificationRules')) return { getVerificationQuestionKeys: () => [], hasVerificationAnswers: () => false };
+      if (name.endsWith('/permissionRegistry')) return { resolvePermission: () => false };
       throw new Error(`Unexpected dependency ${name}`);
     },
   });
