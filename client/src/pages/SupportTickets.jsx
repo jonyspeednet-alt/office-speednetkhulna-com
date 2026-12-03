@@ -1357,7 +1357,7 @@ const SupportTickets = ({
     // CONTRACT: subject is backend auto-generated — never send from frontend.
     // CONTRACT: connection_subtype is required iff connection_type === 'Conseal', omitted otherwise.
     const rest = { ...form };
-    rest.is_qc_support = Boolean(form.is_qc_support);
+    rest.is_qc_support = false;
     rest.is_on_call = Boolean(form.is_on_call);
     rest.resolution_type = rest.is_on_call ? 'on_call' : 'field_visit';
     delete rest.subject;
@@ -1436,7 +1436,6 @@ const SupportTickets = ({
       return;
     }
     if (vf.category_id && String(vf.category_id) !== String(viewingTicket.category_id || '')) data.category_id = vf.category_id;
-    if (Boolean(vf.is_qc_support) !== hasQcSupport(viewingTicket)) data.is_qc_support = Boolean(vf.is_qc_support);
     if (Boolean(vf.is_on_call) !== hasOnCallSupport(viewingTicket)) {
       data.is_on_call = Boolean(vf.is_on_call);
       data.resolution_type = data.is_on_call ? 'on_call' : 'field_visit';
@@ -1485,7 +1484,7 @@ const SupportTickets = ({
     if (!_payload.assigned_to) _payload.assigned_to = '';
     // Don't send category_id when '' (prevents accidental NULL-clear).
     if (_payload.category_id === '') delete _payload.category_id;
-    _payload.is_qc_support = Boolean(editForm.is_qc_support);
+    delete _payload.is_qc_support;
     _payload.is_on_call = Boolean(editForm.is_on_call);
     _payload.resolution_type = _payload.is_on_call ? 'on_call' : 'field_visit';
     updateMut.mutate({ id: editingTicket.id, data: _payload });
@@ -2620,10 +2619,6 @@ const SupportTickets = ({
                   <fieldset className="support-flags-fieldset">
                     <legend className="form-label fw-bold small mb-2">ADDITIONAL SUPPORT (OPTIONAL)</legend>
                     <div className="support-flag-options">
-                      <label className={`support-flag-option qc${form.is_qc_support ? ' active' : ''}`}>
-                        <input type="checkbox" checked={Boolean(form.is_qc_support)} onChange={(e) => setForm((prev) => ({ ...prev, is_qc_support: e.target.checked }))} />
-                        <span><i className="fas fa-clipboard-check me-2" aria-hidden="true" />QC Support</span>
-                      </label>
                       <label className={`support-flag-option on-call${form.is_on_call ? ' active' : ''}`}>
                         <input type="checkbox" checked={Boolean(form.is_on_call)} onChange={(e) => setForm((prev) => ({ ...prev, is_on_call: e.target.checked }))} />
                         <span><i className="fas fa-headset me-2" aria-hidden="true" />On-Call Support</span>
@@ -2794,10 +2789,6 @@ const SupportTickets = ({
                   <fieldset className="support-flags-fieldset mt-3">
                     <legend className="reassign-field-label">Additional support (optional)</legend>
                     <div className="support-flag-options">
-                      <label className={`support-flag-option qc${editForm.is_qc_support ? ' active' : ''}`}>
-                        <input type="checkbox" checked={Boolean(editForm.is_qc_support)} onChange={(e) => setEditForm((prev) => ({ ...prev, is_qc_support: e.target.checked }))} />
-                        <span><i className="fas fa-clipboard-check me-2" aria-hidden="true" />QC Support</span>
-                      </label>
                       <label className={`support-flag-option on-call${editForm.is_on_call ? ' active' : ''}`}>
                         <input type="checkbox" checked={Boolean(editForm.is_on_call)} onChange={(e) => setEditForm((prev) => ({ ...prev, is_on_call: e.target.checked }))} />
                         <span><i className="fas fa-headset me-2" aria-hidden="true" />On-Call Support</span>
@@ -3190,10 +3181,6 @@ const SupportTickets = ({
                         <fieldset className="support-flags-fieldset mt-2">
                           <legend className="ticket-premium-fLabel">Additional support</legend>
                           <div className="support-flag-options compact">
-                            <label className={`support-flag-option qc${viewForm.is_qc_support ? ' active' : ''}`}>
-                              <input type="checkbox" checked={Boolean(viewForm.is_qc_support)} onChange={(e) => setViewForm((prev) => ({ ...prev, is_qc_support: e.target.checked }))} />
-                              <span>QC Support</span>
-                            </label>
                             <label className={`support-flag-option on-call${viewForm.is_on_call ? ' active' : ''}`}>
                               <input type="checkbox" checked={Boolean(viewForm.is_on_call)} onChange={(e) => setViewForm((prev) => ({ ...prev, is_on_call: e.target.checked }))} />
                               <span>On-Call Support</span>
