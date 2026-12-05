@@ -58,8 +58,16 @@ test('public employee profile resolves a stable UUID, not a mutable employee ID'
   assert.equal(res.body.employee_id, 'CURRENT-ID');
 });
 
-test('directory profile viewers cannot read others private leave reasons', async () => {
-  for (const [own, manage] of [[false, false], [false, true], [true, false]]) {
+test('profile leave history is limited to the employee, assigned approvers, and Super Admin', async () => {
+  const cases = [
+    { viewer: 'directory viewer', allowed: false },
+    { viewer: 'unassigned leave manager', manage: true, primaryId: 9, finalId: 10, allowed: false },
+    { viewer: 'primary approver', primaryId: 7, allowed: true },
+    { viewer: 'final approver', finalId: 7, allowed: true },
+    { viewer: 'employee', own: true, allowed: true },
+    { viewer: 'Super Admin', superAdmin: true, allowed: true },
+  ];
+  for (const { viewer, allowed, own, manage, primaryId, finalId, superAdmin } of cases) {
     let historyQueries = 0;
     const controller = load('controllers/profileController.js', {
       '../utilities/db': { query: async (sql) => {
@@ -67,14 +75,15 @@ test('directory profile viewers cannot read others private leave reasons', async
           historyQueries += 1;
           return { rows: [{ id: 3, reason: 'private medical reason', status: 'Pending' }] };
         }
-        return { rows: [{ id: own ? 7 : 8, full_name: 'Target', nid_number: 'private-nid', nid_pic: 'private-scan', present_address: 'private-address' }] };
+        return { rows: [{ id: own ? 7 : 8, full_name: 'Target', leave_approver_id: primaryId, final_leave_approver_id: finalId, nid_number: 'private-nid', nid_pic: 'private-scan', present_address: 'private-address' }] };
       } },
-      '../utilities/permissionRegistry': { isSuperAdmin: () => false, resolvePermission: (_, permission) => permission === 'employees.view' || (permission === 'leave.manage' && manage) },
+      '../utilities/permissionRegistry': { isSuperAdmin: () => Boolean(superAdmin), resolvePermission: (_, permission) => permission === 'employees.view' || (permission === 'leave.manage' && manage) },
       '../utilities/publicEmployeeId': { ensurePublicEmployeeIds: async () => {} },
     });
     const res = response(); await controller.getUserProfile({ user: { id: 7 }, params: { id: own ? '7' : '8' }, query: {} }, res);
-    assert.equal(res.code, 200); assert.equal(historyQueries, own || manage ? 1 : 0);
-    assert.equal(res.body.leaves.length, own || manage ? 1 : 0);
+    assert.equal(res.code, 200, viewer);
+    assert.equal(historyQueries, allowed ? 1 : 0, viewer);
+    assert.equal(res.body.leaves.length, allowed ? 1 : 0, viewer);
     if (!own) { assert.equal(res.body.user.nid_number, null); assert.equal(res.body.user.nid_pic, null); }
   }
 });
