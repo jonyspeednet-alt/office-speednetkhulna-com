@@ -5,9 +5,10 @@ import { getEmployeeById, updateEmployee, getDepartments, getEmployees, resetEmp
 import { getRoles } from '../services/roleService';
 import apiClient from '../config/axiosConfig';
 import ImageWithFallback from './ImageWithFallback';
+import EmployeeDropdown from './EmployeeDropdown';
 import Swal from 'sweetalert2';
 import moment from 'moment';
-import { normalizeEmployeeForm, buildEmployeeUpdate } from '../utils/employeeForm';
+import { normalizeEmployeeForm, buildEmployeeUpdate, compareEmployeeNames } from '../utils/employeeForm';
 import { BRANCHES } from '../constants/branches';
 import '../styles/EditEmployee.css';
 
@@ -28,6 +29,9 @@ const EditEmployee = () => {
     const [loading, setLoading] = useState(true);
     const [departments, setDepartments] = useState([]);
     const [allEmployees, setAllEmployees] = useState([]);
+    const employeeOptions = allEmployees
+        .filter(e => String(e.status || 'Active').toLowerCase() === 'active' && Number(e.id) !== Number(id))
+        .sort(compareEmployeeNames);
     const [formData, setFormData] = useState({});
     const [initialSnapshot, setInitialSnapshot] = useState(null);
     const [saving, setSaving] = useState(false);
@@ -519,38 +523,22 @@ const EditEmployee = () => {
                                         <div className="col-md-6">
                                             <label className="form-label-premium">Reporting Manager</label>
                                             <div className="input-group-premium">
-                                                <select name="reporting_manager" className="form-control-premium" value={formData.reporting_manager || ''} onChange={handleInputChange} disabled={!isPowerUser}>
-                                                    {formData.reporting_manager && <option value={formData.reporting_manager}>{formData.reporting_manager}</option>}
-                                                    <option value="">Select</option>
-                                                    {allEmployees.filter(e => String(e.status || 'Active').toLowerCase() === 'active' && Number(e.id) !== Number(id)).map(emp => (
-                                                        <option key={emp.id} value={emp.full_name}>{emp.full_name} ({emp.designation || '—'})</option>
-                                                    ))}
-                                                </select>
-                                                <i className="fas fa-user-tie input-icon-premium"></i>
+                                                <EmployeeDropdown label="Reporting Manager" name="reporting_manager" employees={employeeOptions}
+                                                    value={formData.reporting_manager || ''} onChange={handleInputChange} disabled={!isPowerUser} byName />
                                             </div>
                                         </div>
                                         <div className="col-md-6">
                                             <label className="form-label-premium">Primary Leave Approver (প্রাথমিক অনুমোদনকারী)</label>
                                             <div className="input-group-premium">
-                                                <select name="leave_approver_id" className="form-control-premium" value={formData.leave_approver_id || ''} onChange={handleInputChange} disabled={!isPowerUser}>
-                                                    <option value="">Select</option>
-                                                    {allEmployees.filter(e => String(e.status || 'Active').toLowerCase() === 'active' && Number(e.id) !== Number(id)).map(emp => (
-                                                        <option key={emp.id} value={String(emp.id)}>{emp.full_name} ({emp.designation || '—'})</option>
-                                                    ))}
-                                                </select>
-                                                <i className="fas fa-calendar-check input-icon-premium"></i>
+                                                <EmployeeDropdown label="Primary Leave Approver" name="leave_approver_id" employees={employeeOptions}
+                                                    value={formData.leave_approver_id || ''} onChange={handleInputChange} disabled={!isPowerUser} />
                                             </div>
                                         </div>
                                         <div className="col-md-6">
                                             <label className="form-label-premium">Final Leave Approver (চূড়ান্ত অনুমোদনকারী)</label>
                                             <div className="input-group-premium">
-                                                <select name="final_leave_approver_id" className="form-control-premium" value={formData.final_leave_approver_id || ''} onChange={handleInputChange} disabled={!isPowerUser}>
-                                                    <option value="">Select</option>
-                                                    {allEmployees.filter(e => String(e.status || 'Active').toLowerCase() === 'active' && Number(e.id) !== Number(id)).map(emp => (
-                                                        <option key={emp.id} value={String(emp.id)}>{emp.full_name} ({emp.designation || '—'})</option>
-                                                    ))}
-                                                </select>
-                                                <i className="fas fa-user-check input-icon-premium"></i>
+                                                <EmployeeDropdown label="Final Leave Approver" name="final_leave_approver_id" employees={employeeOptions}
+                                                    value={formData.final_leave_approver_id || ''} onChange={handleInputChange} disabled={!isPowerUser} />
                                             </div>
                                         </div>
                                         <div className="col-md-6">

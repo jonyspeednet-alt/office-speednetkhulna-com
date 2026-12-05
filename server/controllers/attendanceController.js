@@ -2,6 +2,7 @@
 // Admin & Employee Attendance Reporting and Management
 
 const pool = require('../utilities/db');
+const { isSuperAdmin } = require('../utilities/permissionRegistry');
 const { 
   ensureLateApprovalColumns,
   getAttendanceSettings, 
@@ -750,13 +751,6 @@ const getMonthlyMatrix = async (req, res) => {
   }
 };
 
-const hasGlobalAttendanceOrLeaveManage = (user = {}) => {
-  const { role, role_id, p_manage_leaves, permissions } = user;
-  const roleLower = (role || '').toLowerCase();
-  const isPrivileged = (!role_id && (roleLower === 'admin' || roleLower === 'super admin' || roleLower === 'superadmin')) || (permissions && permissions.all_access);
-  const flag = (v) => v === true || v === 1 || v === '1';
-  return isPrivileged || flag(p_manage_leaves) || flag(permissions?.p_manage_leaves) || flag(permissions?.['leave.manage']) || flag(permissions?.['attendance.manage']);
-};
 
 const getLateApprovals = async (req, res) => {
   try {
@@ -764,7 +758,7 @@ const getLateApprovals = async (req, res) => {
     const userId = req.user?.id;
     if (!userId) return res.status(403).json({ message: 'Unauthorized' });
 
-    const isGlobal = hasGlobalAttendanceOrLeaveManage(req.user);
+    const isGlobal = isSuperAdmin(req.user);
     if (!isGlobal) {
       const appRes = await pool.query(
         "SELECT 1 FROM users WHERE (leave_approver_id = $1 OR final_leave_approver_id = $1) AND LOWER(COALESCE(status, 'active')) = 'active' LIMIT 1",
@@ -858,7 +852,7 @@ const approveLateArrival = async (req, res) => {
       return res.status(403).json({ message: 'নিজের দেরিতে উপস্থিতি নিজে অনুমোদন করা যাবে না।' });
     }
 
-    const isGlobal = hasGlobalAttendanceOrLeaveManage(req.user);
+    const isGlobal = isSuperAdmin(req.user);
     const isApprover = Number(record.leave_approver_id) === Number(actorId) || Number(record.final_leave_approver_id) === Number(actorId);
     if (!isGlobal && !isApprover) {
       return res.status(403).json({ message: 'Unauthorized' });

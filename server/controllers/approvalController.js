@@ -4,9 +4,11 @@ const jwt = require('jsonwebtoken');
 const pool = require('../utilities/db');
 const { getCleanDays, getDayName } = require('../utilities/leaveUtils');
 const { getAuthSecret } = require('../utilities/authSecret');
-const { resolvePermission } = require('../utilities/permissionRegistry');
+const { isSuperAdmin } = require('../utilities/permissionRegistry');
 
-const buildApprovalPayload = async (requestId) => {
+const buildApprovalPayload = async (requestId, viewerId = null) => {
+  const viewerScope = viewerId === null ? '' :
+    'AND (lr.user_id = $2 OR u.leave_approver_id = $2 OR u.final_leave_approver_id = $2)';
   const query = `
     SELECT lr.*,
            u.full_name, u.employee_id, u.designation, u.department, u.weekly_off,
@@ -18,10 +20,10 @@ const buildApprovalPayload = async (requestId) => {
     JOIN leave_types lt ON lr.leave_type_id = lt.id
     LEFT JOIN users pa ON lr.primary_approved_by = pa.id
     LEFT JOIN users adm ON lr.approved_by = adm.id
-    WHERE lr.id = $1 AND lr.status = 'Approved'
+    WHERE lr.id = $1 AND lr.status = 'Approved' ${viewerScope}
   `;
 
-  const result = await pool.query(query, [requestId]);
+  const result = await pool.query(query, viewerId === null ? [requestId] : [requestId, viewerId]);
   if (result.rows.length === 0) return null;
 
   const data = result.rows[0];
@@ -270,21 +272,9 @@ const renderApprovalHtml = (payload) => {
 const getApprovalData = async (req, res) => {
   try {
     const requestId = parseInt(req.params.id, 10);
-    const { id: currentUserId, role, role_id } = req.user;
-    const roleLower = String(role || '').toLowerCase();
-    const payload = await buildApprovalPayload(requestId);
+    const payload = await buildApprovalPayload(requestId, isSuperAdmin(req.user) ? null : req.user.id);
     if (!payload) {
       return res.status(404).json({ message: 'Approval letter not found or not approved.' });
-    }
-
-    const data = payload.info;
-    // Name-based bypass only applies to legacy users without a role_id — a
-    // role_id-linked role needs the actual permission (or all_access) ticked
-    // to view someone else's letter.
-    const isLegacyAdmin = !role_id && (roleLower === 'admin' || roleLower === 'super admin' || roleLower === 'superadmin');
-    const canViewOthers = isLegacyAdmin || resolvePermission(req.user, 'leave.approvals.view');
-    if (!canViewOthers && data.user_id !== currentUserId) {
-      return res.status(403).json({ message: 'Unauthorized access.' });
     }
 
     return res.json(payload);

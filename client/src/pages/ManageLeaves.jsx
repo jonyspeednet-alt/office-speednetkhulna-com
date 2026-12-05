@@ -1,4 +1,5 @@
 import React, { useMemo, useState, useEffect, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import moment from 'moment';
 import Swal from 'sweetalert2';
@@ -34,6 +35,8 @@ const statusLabel = (status) => {
 
 const ManageLeaves = () => {
   const queryClient = useQueryClient();
+  let viewerId = null;
+  try { viewerId = JSON.parse(localStorage.getItem('user') || '{}')?.id ?? null; } catch { /* ignore */ }
   const [activeSection, setActiveSection] = useState('leaves'); // 'leaves' | 'lateApprovals'
   const [lateStatusFilter, setLateStatusFilter] = useState('Pending');
   const [lateSearch, setLateSearch] = useState('');
@@ -65,7 +68,7 @@ const ManageLeaves = () => {
   }, [debouncedSearch, filters.month, filters.year, activeStatus]);
 
   const { data: lateData, isLoading: lateLoading } = useQuery({
-    queryKey: ['lateApprovals', lateStatusFilter],
+    queryKey: ['lateApprovals', viewerId, lateStatusFilter],
     queryFn: () => getLateApprovals({ status: lateStatusFilter }),
     retry: false,
   });
@@ -111,7 +114,7 @@ const ManageLeaves = () => {
   };
 
   const { data, isLoading: loading, error: fetchError } = useQuery({
-    queryKey: ['leaveRequests', debouncedSearch, filters.month, filters.year, activeStatus, page],
+    queryKey: ['leaveRequests', viewerId, debouncedSearch, filters.month, filters.year, activeStatus, page],
     queryFn: () =>
       getLeaveRequests({
         search: debouncedSearch,
@@ -121,7 +124,7 @@ const ManageLeaves = () => {
         page,
         limit: PAGE_SIZE
       }),
-    placeholderData: (prev) => prev,
+    placeholderData: (prev, previousQuery) => previousQuery?.queryKey[1] === viewerId ? prev : undefined,
   });
 
   // Leave WhatsApp sender number (login maintenance): status + QR + reconnect.
@@ -176,9 +179,9 @@ const ManageLeaves = () => {
   const statusMutation = useMutation({
     mutationFn: ({ id, status }) => updateLeaveStatus(id, status),
     onMutate: async ({ id, status }) => {
-      const previousQueries = queryClient.getQueriesData({ queryKey: ['leaveRequests'] });
+      const previousQueries = queryClient.getQueriesData({ queryKey: ['leaveRequests', viewerId] });
       setBusyActionId(id);
-      queryClient.setQueriesData({ queryKey: ['leaveRequests'] }, (oldData) => {
+      queryClient.setQueriesData({ queryKey: ['leaveRequests', viewerId] }, (oldData) => {
         if (!oldData || !Array.isArray(oldData.items)) return oldData;
         return {
           ...oldData,
@@ -516,8 +519,22 @@ const ManageLeaves = () => {
                 {!lateLoading && filteredLateItems.map((item) => (
                   <tr key={item.id}>
                     <td>
-                      <div className="fw-semibold">{item.full_name}</div>
-                      <small className="text-muted">{item.employee_id} • {item.department}</small>
+                      {item.user_id ? (
+                        <Link
+                          to={`/profile/${item.user_id}`}
+                          state={{ from: '/manage-leaves' }}
+                          className="text-decoration-none mlv-late-employee-link"
+                          title={t('employees.viewProfile', 'View profile')}
+                        >
+                          <div className="fw-semibold">{item.full_name}</div>
+                          <small className="text-muted">{item.employee_id} • {item.department}</small>
+                        </Link>
+                      ) : (
+                        <>
+                          <div className="fw-semibold">{item.full_name}</div>
+                          <small className="text-muted">{item.employee_id} • {item.department}</small>
+                        </>
+                      )}
                     </td>
                     <td><strong>{item.attendance_date}</strong></td>
                     <td>
@@ -701,19 +718,37 @@ const ManageLeaves = () => {
                               )}
                             </td>
                             <td>
-                              <div className="mlv-employee">
-                                <ImageWithFallback
-                                  src={group.user_info?.profile_pic ? `/uploads/${group.user_info.profile_pic}` : null}
-                                  fallbackName={group.user_info?.full_name || t('manageLeaves.employeeFallback')}
-                                  className="mlv-avatar"
-                                  width="44px"
-                                  height="44px"
-                                />
-                                <div>
-                                  <strong>{group.user_info?.full_name || t('manageLeaves.unknownEmployee')}</strong>
-                                  <small>{t('manageLeaves.idLabel')}: {group.user_info?.employee_id || '-'}</small>
-                                </div>
-                              </div>
+                              {(() => {
+                                const profileUserId = group.user_info?.id ?? group.user_id;
+                                const content = (
+                                  <>
+                                    <ImageWithFallback
+                                      src={group.user_info?.profile_pic ? `/uploads/${group.user_info.profile_pic}` : null}
+                                      fallbackName={group.user_info?.full_name || t('manageLeaves.employeeFallback')}
+                                      className="mlv-avatar"
+                                      width="44px"
+                                      height="44px"
+                                    />
+                                    <div>
+                                      <strong>{group.user_info?.full_name || t('manageLeaves.unknownEmployee')}</strong>
+                                      <small>{t('manageLeaves.idLabel')}: {group.user_info?.employee_id || '-'}</small>
+                                    </div>
+                                  </>
+                                );
+                                return profileUserId ? (
+                                  <Link
+                                    to={`/profile/${profileUserId}`}
+                                    state={{ from: '/manage-leaves' }}
+                                    className="mlv-employee mlv-employee-link"
+                                    onClick={(event) => event.stopPropagation()}
+                                    title={t('employees.viewProfile', 'View profile')}
+                                  >
+                                    {content}
+                                  </Link>
+                                ) : (
+                                  <div className="mlv-employee">{content}</div>
+                                );
+                              })()}
                             </td>
                             <td>
                               <div className="mlv-detail">
