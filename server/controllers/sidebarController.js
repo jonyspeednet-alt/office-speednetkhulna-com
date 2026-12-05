@@ -96,6 +96,7 @@ const getSidebarData = async (req, res) => {
       );
       isLeaveApprover = appRes.rows.length > 0;
     } catch { /* column may not exist yet */ }
+    const canManageLeaves = isSuperAdmin || isLeaveApprover;
 
     // 3. Filter Menus based on RBAC permissions
     const visibleMenus = allMenus.filter(menu => {
@@ -107,9 +108,9 @@ const getSidebarData = async (req, res) => {
         return false;
       }
 
+      if (normalizedLink === '/manage-leaves') return canManageLeaves;
       if (isSuperAdmin || (permissions && permissions['all_access'])) return true;
       if (ALWAYS_VISIBLE_LINKS.has(normalizedLink)) return true;
-      if (normalizedLink === '/manage-leaves' && isLeaveApprover) return true;
       // MikroTik Routers is strictly gated: only roles explicitly granted
       // router-manage (or super admin / all_access via resolvePermission)
       // see it. mikrotik-sync alone only permits the sync API, never the
@@ -140,6 +141,18 @@ const getSidebarData = async (req, res) => {
         parent_id: null,
         sort_order: 20,
         children: [],
+      });
+    }
+
+    if (canManageLeaves && !visibleMenus.some(menu => normalizeMenuLink(menu.link) === '/manage-leaves')) {
+      visibleMenus.push({
+        id: 'assigned-manage-leaves',
+        menu_name: 'Manage Leaves',
+        link: '/manage-leaves',
+        icon: 'fa-calendar-check',
+        category: 'Leave Management',
+        parent_id: null,
+        sort_order: 24,
       });
     }
 
