@@ -5,6 +5,12 @@
 # eslint vs eslint-plugin-*, vite vs @vitejs/plugin-react) and therefore need a
 # coordinated migration with manual testing. Minor/patch updates are batched into
 # one PR per directory via the `groups` blocks.
+#
+# 2026-12-05: the open MAJOR bumps that were reviewed and closed as "not needed
+# yet" are now ignored per package, so Dependabot does not recreate them every
+# Monday. Remove the matching `ignore` entry when that migration is actually
+# planned (see PRs #32, #33, #37, #38, #40, #44, #45, #48). Minor/patch updates
+# and security fixes are still opened as usual.
 version: 2
 updates:
   - package-ecosystem: "npm"
@@ -26,6 +32,12 @@ updates:
       - dependency-name: "body-parser"
         update-types: ["version-update:semver-major"]
       - dependency-name: "ejs"
+        update-types: ["version-update:semver-major"]
+      # dotenv 16 -> 18 (#44) and whatwg-url 16 -> 17 (#38): no security fix in
+      # the release notes, behaviour changes need a planned migration.
+      - dependency-name: "dotenv"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "whatwg-url"
         update-types: ["version-update:semver-major"]
   - package-ecosystem: "npm"
     directory: "/client"
@@ -52,6 +64,18 @@ updates:
       # @vitejs/plugin-react majors require a newer vite than the pinned one.
       - dependency-name: "@vitejs/plugin-react"
         update-types: ["version-update:semver-major"]
+      # Closed as not needed on 2026-12-05: react-router-dom 6 -> 7 (#33),
+      # @fullcalendar/react 6 -> 7 (#32), cross-env 7 -> 10 (#37),
+      # eslint-plugin-react-hooks 5 -> 7 (#45). All are majors that need a
+      # coordinated migration, not an automatic bump.
+      - dependency-name: "react-router-dom"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@fullcalendar/react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "cross-env"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "eslint-plugin-react-hooks"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "npm"
     directory: "/whatsapp-worker"
     schedule:
@@ -71,6 +95,9 @@ updates:
       - dependency-name: "body-parser"
         update-types: ["version-update:semver-major"]
       - dependency-name: "ejs"
+        update-types: ["version-update:semver-major"]
+      # dotenv 16 -> 18 (#40): major with no security fix.
+      - dependency-name: "dotenv"
         update-types: ["version-update:semver-major"]
   - package-ecosystem: "npm"
     directory: "/client-partner"
@@ -94,6 +121,9 @@ updates:
         update-types: ["version-update:semver-major"]
       # @vitejs/plugin-react majors require a newer vite than the pinned one.
       - dependency-name: "@vitejs/plugin-react"
+        update-types: ["version-update:semver-major"]
+      # react-router-dom 6 -> 7 (#48): major, needs a planned migration.
+      - dependency-name: "react-router-dom"
         update-types: ["version-update:semver-major"]
   - package-ecosystem: "npm"
     directory: "/technician-app"
