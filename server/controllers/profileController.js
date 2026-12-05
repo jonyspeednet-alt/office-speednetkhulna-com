@@ -111,9 +111,9 @@ const getUserProfile = async (req, res) => {
       return res.status(400).json({ message: 'Invalid year', field: 'year' });
     }
     const filterYear = year || currentYear;
-    // Directory/profile visibility does not grant access to private leave
-    // reasons and history. Match the leave administration endpoint's grant.
-    if (!isOwnProfile && !resolvePermission(req.user, 'leave.manage')) {
+    const isAssignedApprover = [user.leave_approver_id, user.final_leave_approver_id]
+      .some(approverId => approverId != null && Number(approverId) === Number(currentUserId));
+    if (!isOwnProfile && !isSuperAdmin(req.user) && !isAssignedApprover) {
       return res.json({ user, leaves: [], filteredTotalDays: 0, filters: { month, year: filterYear } });
     }
 

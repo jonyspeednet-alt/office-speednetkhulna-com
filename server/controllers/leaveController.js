@@ -1,4 +1,5 @@
 const pool = require('../utilities/db'); // Your PostgreSQL connection pool
+const { isSuperAdmin } = require('../utilities/permissionRegistry');
 const { getCleanDays, ensureTwoTierLeaveColumns } = require('../utilities/leaveUtils');
 const { sendLeaveApprovalNotification } = require('../services/whatsappNotificationService');
 const {
@@ -10,14 +11,7 @@ const {
 // Escape LIKE wildcards so search input can't inject %/_ patterns
 const escapeLike = (s) => String(s).replace(/([%_\\])/g, '\\$1');
 
-const hasPermission = (value) => value === true || value === 1 || value === '1';
-
-const hasGlobalLeaveManage = (user = {}) => {
-  const { role, role_id, p_manage_leaves, permissions } = user;
-  const roleLower = (role || '').toLowerCase();
-  const isPrivileged = (!role_id && (roleLower === 'admin' || roleLower === 'super admin' || roleLower === 'superadmin')) || (permissions && permissions.all_access);
-  return isPrivileged || hasPermission(p_manage_leaves) || hasPermission(permissions?.p_manage_leaves) || hasPermission(permissions?.['leave.manage']);
-};
+const hasGlobalLeaveManage = isSuperAdmin;
 
 const isDesignatedLeaveApprover = async (approverId, targetUserId = null) => {
   if (!approverId) return false;

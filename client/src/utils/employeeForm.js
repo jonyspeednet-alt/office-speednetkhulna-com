@@ -1,5 +1,8 @@
 import { normalizeOfficeName } from '../constants/branches.js';
 
+export const compareEmployeeNames = (a, b) =>
+  (a.full_name || '').trim().localeCompare((b.full_name || '').trim(), 'en', { sensitivity: 'base' });
+
 const profileFields = [
   'full_name', 'father_name', 'designation', 'department', 'email', 'phone',
   'emergency_phone', 'blood_group', 'nid_number', 'joining_date',

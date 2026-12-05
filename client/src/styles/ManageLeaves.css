@@ -339,6 +339,26 @@
   color: #627d98;
 }
 
+.mlv-employee-link {
+  text-decoration: none;
+  color: inherit;
+}
+
+.mlv-employee-link:hover strong {
+  color: #1d4ed8;
+  text-decoration: underline;
+}
+
+.mlv-late-employee-link {
+  display: inline-block;
+  color: #102a43;
+}
+
+.mlv-late-employee-link:hover .fw-semibold {
+  color: #1d4ed8;
+  text-decoration: underline;
+}
+
 .mlv-detail strong {
   display: block;
   color: #0f2744;
