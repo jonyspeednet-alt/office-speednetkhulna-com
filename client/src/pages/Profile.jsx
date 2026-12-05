@@ -443,6 +443,12 @@ const Profile = () => {
                         {tenureText} • Joined {joiningText}
                       </span>
                     )}
+                    {user.reporting_manager && (
+                      <span className="meta-pill" title="Reporting Manager">
+                        <i className="fas fa-user-tie text-info me-2"></i>
+                        Reporting Manager: {user.reporting_manager}
+                      </span>
+                    )}
                     {user.leave_approver_name && (
                       <span className="meta-pill" title="Primary Leave Approver (প্রাথমিক অনুমোদনকারী)">
                         <i className="fas fa-calendar-check text-primary me-2"></i>

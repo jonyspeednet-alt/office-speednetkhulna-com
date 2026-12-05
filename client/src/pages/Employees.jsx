@@ -5,6 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import Swal from 'sweetalert2';
 import ImageWithFallback from '../components/ImageWithFallback';
 import EmployeeQRModal from '../components/EmployeeQRModal';
+import EmployeeDropdown from '../components/EmployeeDropdown';
 import { getEmployees, getDepartments, getNextEmployeeId, addEmployee, toggleEmployeeStatus } from '../services/employeeService';
 import { getRoles } from '../services/roleService';
 import { getSidebarMenus } from '../services/sidebarService';
@@ -15,6 +16,8 @@ import '../styles/AdminDashboard.css';
 import '../styles/Employees.css';
 
 // Encode each '/'-separated segment (spaces etc.) while preserving slashes + query/hash.
+import { compareEmployeeNames } from '../utils/employeeForm';
+
 const encodeUploadSegments = (p) => String(p).split('/').map((seg) => (seg ? encodeURIComponent(seg) : seg)).join('/');
 const encodeUploadPath = (p) => {
   const m = String(p).match(/^([^?#]*)(\?[^#]*)?(#.*)?$/);
@@ -49,6 +52,7 @@ const Employees = () => {
   const FILTER_KEY = 'employees-filters';
   const SCROLL_KEY = 'employees-scroll';
   const HIGHLIGHT_KEY = 'employees-highlight';
+  const RETURN_PAGE_KEY = 'employees-return-page';
   const getInitialFilters = () => {
     try {
       const saved = sessionStorage.getItem(FILTER_KEY);
@@ -74,9 +78,6 @@ const Employees = () => {
   const restoredRef = useRef(false);
   // Guards out-of-order list responses: only the latest request may publish data.
   const listSeqRef = useRef(0);
-  // Last-known totalPages (updated by the clamp effect); the outgoing list
-  // request is clamped to it so we never fire with a page beyond range.
-  const knownTotalPagesRef = useRef(1);
   // Add-button trigger for focus return when the modal closes.
   const addBtnRef = useRef(null);
   const addModalWasOpenRef = useRef(false);
@@ -187,6 +188,7 @@ const Employees = () => {
     try {
       sessionStorage.setItem(SCROLL_KEY, String(window.scrollY || 0));
       sessionStorage.setItem(HIGHLIGHT_KEY, String(userId));
+      sessionStorage.setItem(RETURN_PAGE_KEY, JSON.stringify({ page: safePage, pageSize }));
     } catch { /* ignore */ }
   };
 
@@ -244,11 +246,20 @@ const Employees = () => {
   }, [filters]);
 
   const PAGE_SIZES = [20, 50, 100];
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(50);
+  const [returnPage] = useState(() => {
+    try { return highlightId ? JSON.parse(sessionStorage.getItem(RETURN_PAGE_KEY)) : null; }
+    catch { return null; }
+  });
+  const [page, setPage] = useState(Number.isSafeInteger(returnPage?.page) && returnPage.page > 0 ? returnPage.page : 1);
+  const [pageSize, setPageSize] = useState(PAGE_SIZES.includes(returnPage?.pageSize) ? returnPage.pageSize : 50);
 
-  // Reset to first page whenever the server-side filter changes
-  useEffect(() => { setPage(1); }, [debouncedSearch, filters.dept, filters.status, pageSize]);
+  const filterKey = JSON.stringify([debouncedSearch, filters.dept, filters.status, pageSize]);
+  const previousFilterKey = useRef(filterKey);
+  useEffect(() => {
+    if (previousFilterKey.current === filterKey) return;
+    previousFilterKey.current = filterKey;
+    setPage(1);
+  }, [filterKey]);
 
   const { data: departments = [], isError: deptIsError, refetch: refetchDepts } = useQuery({
     queryKey: ['departments'],
@@ -258,12 +269,12 @@ const Employees = () => {
   });
   const deptList = Array.isArray(departments) ? departments : [];
 
-  // Clamp the outgoing request page the same way safePage does (uses last-known totalPages).
-  const requestPage = Math.min(page, Math.max(1, knownTotalPagesRef.current || 1));
+  const requestPage = page;
   const listKey = ['employees', debouncedSearch, filters.dept, filters.status, requestPage, pageSize];
   const {
     data: employeesPayload,
     isLoading: loading,
+    isPlaceholderData,
     isError,
     error: employeesError,
     refetch: refetchEmployees,
@@ -304,10 +315,8 @@ const Employees = () => {
   const safePage = Math.min(page, totalPages);
   // Clamp page if the result set shrank below the current page
   useEffect(() => {
-    knownTotalPagesRef.current = totalPages;
-    if (page > totalPages) setPage(totalPages);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [totalPages]);
+    if (employeesPayload && !isPlaceholderData && page > totalPages) setPage(totalPages);
+  }, [employeesPayload, isPlaceholderData, page, totalPages]);
   const showCapWarning = normalized.paginated && totalCount > normalized.rows.length;
 
   // Global counts for metric buttons (unpaginated, same search/dept filter)
@@ -550,10 +559,11 @@ const Employees = () => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Restore scroll after data loads; highlight row that was just edited
+  const highlightedRowVisible = employees.some(employee => String(employee.id) === highlightId);
+
+  // Restore the list position after returning from an employee profile or edit.
   useEffect(() => {
-    if (loading || restoredRef.current) return;
-    restoredRef.current = true;
+    if (loading || isPlaceholderData || page !== safePage || restoredRef.current) return;
     let cancelled = false;
     let delayTimer = null;
     let clearTimer = null;
@@ -561,10 +571,12 @@ const Employees = () => {
     try { y = parseInt(sessionStorage.getItem(SCROLL_KEY) || '0', 10) || 0; } catch { y = 0; }
     const doRestore = () => {
       if (cancelled) return;
+      restoredRef.current = true;
+      try { sessionStorage.removeItem(RETURN_PAGE_KEY); } catch { /* ignore */ }
       if (highlightId) {
-        const el = document.getElementById(`emp-row-${highlightId}`);
+        const el = highlightedRowVisible ? document.getElementById(`emp-row-${highlightId}`) : null;
         if (el) {
-          el.scrollIntoView({ block: 'center', behavior: 'auto' });
+          el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
           // highlight few seconds then clear
           clearTimer = setTimeout(() => {
             if (cancelled) return;
@@ -593,7 +605,7 @@ const Employees = () => {
       if (delayTimer) clearTimeout(delayTimer);
       if (clearTimer) clearTimeout(clearTimer);
     };
-  }, [loading, employees.length, highlightId, location.pathname, navigate]);
+  }, [loading, isPlaceholderData, page, safePage, highlightedRowVisible, highlightId, location.pathname, navigate]);
 
   // Return focus to the Add button when the modal closes (a11y); guarded no-op on first mount.
   useEffect(() => {
@@ -1135,7 +1147,7 @@ const Employees = () => {
                 <label className="emp-form-label">{t('employees.reportingManager')}</label>
                 <input list="emp-manager-list" name="reporting_manager" className={`emp-form-input${errors.reporting_manager ? ' is-invalid' : ''}`} value={formData.reporting_manager || ''} onChange={handleInputChange} placeholder={t('employees.select')} autoComplete="off" />
                 <datalist id="emp-manager-list">
-                  {statsRows.filter(e => String(e.status || 'Active').toLowerCase() === 'active').map((emp) => (
+                  {statsRows.filter(e => String(e.status || 'Active').toLowerCase() === 'active').sort(compareEmployeeNames).map((emp) => (
                     <option key={emp.id} value={emp.full_name}>{emp.designation || ''}</option>
                   ))}
                 </datalist>
@@ -1143,21 +1155,15 @@ const Employees = () => {
               </div>
               <div className="col-md-6">
                 <label className="emp-form-label">Primary Leave Approver (প্রাথমিক অনুমোদনকারী)</label>
-                <select name="leave_approver_id" className="emp-form-input" value={formData.leave_approver_id || ''} onChange={handleInputChange}>
-                  <option value="">{t('employees.select')}</option>
-                  {statsRows.filter(e => String(e.status || 'Active').toLowerCase() === 'active').map((emp) => (
-                    <option key={emp.id} value={String(emp.id)}>{emp.full_name}{emp.designation ? ` (${emp.designation})` : ''}</option>
-                  ))}
-                </select>
+                <EmployeeDropdown label="Primary Leave Approver" name="leave_approver_id"
+                  employees={statsRows.filter(e => String(e.status || 'Active').toLowerCase() === 'active').sort(compareEmployeeNames)}
+                  placeholder={t('employees.select')} value={formData.leave_approver_id || ''} onChange={handleInputChange} />
               </div>
               <div className="col-md-6">
                 <label className="emp-form-label">Final Leave Approver (চূড়ান্ত অনুমোদনকারী)</label>
-                <select name="final_leave_approver_id" className="emp-form-input" value={formData.final_leave_approver_id || ''} onChange={handleInputChange}>
-                  <option value="">{t('employees.select')}</option>
-                  {statsRows.filter(e => String(e.status || 'Active').toLowerCase() === 'active').map((emp) => (
-                    <option key={emp.id} value={String(emp.id)}>{emp.full_name}{emp.designation ? ` (${emp.designation})` : ''}</option>
-                  ))}
-                </select>
+                <EmployeeDropdown label="Final Leave Approver" name="final_leave_approver_id"
+                  employees={statsRows.filter(e => String(e.status || 'Active').toLowerCase() === 'active').sort(compareEmployeeNames)}
+                  placeholder={t('employees.select')} value={formData.final_leave_approver_id || ''} onChange={handleInputChange} />
               </div>
               <div className="col-md-6">
                 <label className="emp-form-label required">{t('employees.workLocation')}</label>
