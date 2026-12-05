@@ -449,7 +449,7 @@ const ManageLeaves = () => {
         </div>
       )}
 
-      <div className="d-flex flex-wrap gap-2 mb-3">
+      <div className="d-flex flex-wrap gap-2 mb-3 mlv-section-tabs">
         <button
           type="button"
           className={`btn btn-sm ${activeSection === 'leaves' ? 'btn-primary' : 'btn-outline-primary'}`}
@@ -477,13 +477,13 @@ const ManageLeaves = () => {
             <div className="d-flex flex-wrap align-items-center gap-2">
               <input
                 type="text"
-                className="form-control form-control-sm"
+                className="form-control form-control-sm mlv-late-search"
                 placeholder="নাম বা আইডি খুঁজুন..."
                 value={lateSearch}
                 onChange={(e) => setLateSearch(e.target.value)}
-                style={{ width: '190px' }}
+                style={{ width: '190px', maxWidth: '100%' }}
               />
-              <div className="btn-group btn-group-sm">
+              <div className="btn-group btn-group-sm mlv-late-filter">
                 {['Pending', 'Approved', 'All'].map((st) => (
                   <button
                     key={st}
@@ -498,7 +498,7 @@ const ManageLeaves = () => {
             </div>
           </header>
           <div className="table-responsive">
-            <table className="table align-middle mb-0 mlv-table">
+            <table className="table align-middle mb-0 mlv-table mlv-responsive">
               <thead>
                 <tr>
                   <th>এমপ্লয়ি</th>
@@ -518,7 +518,7 @@ const ManageLeaves = () => {
                 )}
                 {!lateLoading && filteredLateItems.map((item) => (
                   <tr key={item.id}>
-                    <td>
+                    <td className="mlv-cell-employee">
                       {item.user_id ? (
                         <Link
                           to={`/profile/${item.user_id}`}
@@ -536,17 +536,17 @@ const ManageLeaves = () => {
                         </>
                       )}
                     </td>
-                    <td><strong>{item.attendance_date}</strong></td>
-                    <td>
+                    <td data-label="তারিখ"><strong>{item.attendance_date}</strong></td>
+                    <td data-label="শিফট ও ইন-টাইম">
                       <div className="fw-semibold text-success">
                         {item.first_in ? new Date(item.first_in).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }) : '--'}
                       </div>
                       <span className="badge bg-warning-subtle text-danger border border-warning">+{item.late_minutes}মি. লেট</span>
                     </td>
-                    <td>
+                    <td data-label="আউট-টাইম">
                       {item.last_out ? new Date(item.last_out).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }) : <span className="text-muted">--</span>}
                     </td>
-                    <td>
+                    <td data-label="স্ট্যাটাস / রিমার্ক">
                       {item.late_approval_status === 'Approved' ? (
                         <div>
                           <span className="badge bg-success">Present (অনুমোদিত)</span>
@@ -564,7 +564,7 @@ const ManageLeaves = () => {
                         </div>
                       )}
                     </td>
-                    <td className="text-end">
+                    <td className="text-end mlv-cell-actions">
                       {item.late_approval_status === 'Pending' ? (
                         <button
                           type="button"
@@ -651,7 +651,7 @@ const ManageLeaves = () => {
               </p>
             </header>
             <div className="table-responsive">
-              <table className="table align-middle mb-0 mlv-table">
+              <table className="table align-middle mb-0 mlv-table mlv-responsive">
                 <thead>
                   <tr>
                     <th className="expand-col"></th>
@@ -717,7 +717,7 @@ const ManageLeaves = () => {
                                 <i className="fas fa-circle static-dot"></i>
                               )}
                             </td>
-                            <td>
+                            <td className="mlv-cell-employee">
                               {(() => {
                                 const profileUserId = group.user_info?.id ?? group.user_id;
                                 const content = (
@@ -750,7 +750,7 @@ const ManageLeaves = () => {
                                 );
                               })()}
                             </td>
-                            <td>
+                            <td data-label={t('manageLeaves.leaveDetails')}>
                               <div className="mlv-detail">
                                 <strong>{hasMultipleRows ? t('manageLeaves.segments', { count: leaves.length }) : leaves[0].leave_type_name}</strong>
                                 <button
@@ -764,16 +764,16 @@ const ManageLeaves = () => {
                                 </button>
                               </div>
                             </td>
-                            <td>
+                            <td data-label={t('manageLeaves.dateRange')}>
                               <strong>
                                 {moment(minStart).format('DD MMM')} - {moment(maxEnd).format('DD MMM, YYYY')}
                               </strong>
                               {hasMultipleRows && <small>{t('manageLeaves.groupedLines', { count: leaves.length })}</small>}
                             </td>
-                            <td>
+                            <td data-label={t('manageLeaves.days')}>
                               <span className="mlv-days-badge">{totalDays}</span>
                             </td>
-                            <td>
+                            <td data-label={t('manageLeaves.status')}>
                               <span className={`mlv-status ${statusClass}`}>{statusLabel(group.status)}</span>
                               {(group.primary_approver_name || group.approver_name) && (
                                 <div className="small text-muted mt-1" style={{ fontSize: '11px' }}>
@@ -782,7 +782,7 @@ const ManageLeaves = () => {
                                 </div>
                               )}
                             </td>
-                            <td className="text-end" onClick={(event) => event.stopPropagation()}>
+                            <td className="text-end mlv-cell-actions" onClick={(event) => event.stopPropagation()}>
                               <div className="mlv-actions">
                                 {(group.status === 'Pending' || group.status === 'Primary Approved') && (
                                   <>
@@ -848,7 +848,7 @@ const ManageLeaves = () => {
                               <tr key={leaf.id} className="mlv-sub-row">
                                 <td></td>
                                 <td></td>
-                                <td>
+                                <td data-label={t('manageLeaves.leaveDetails')}>
                                   <div className="mlv-sub-detail">
                                     <span className="line-mark"></span>
                                     <div>
@@ -857,10 +857,10 @@ const ManageLeaves = () => {
                                     </div>
                                   </div>
                                 </td>
-                                <td>
+                                <td data-label={t('manageLeaves.dateRange')}>
                                   {moment(leaf.start_date).format('DD MMM')} - {moment(leaf.end_date).format('DD MMM, YYYY')}
                                 </td>
-                                <td>{leaf.actual_days}</td>
+                                <td data-label={t('manageLeaves.days')}>{leaf.actual_days}</td>
                                 <td></td>
                                 <td className="text-end">
                                   {leaf.status === 'Approved' && (
@@ -914,7 +914,7 @@ const ManageLeaves = () => {
             <>
               <div className="modal-backdrop fade show" style={{ position: 'fixed', top: 0, left: 0, width: '100%', height: '100%', backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 1080 }} onClick={() => setEarlyReturn(null)}></div>
               <div style={{ position: 'fixed', top: 0, left: 0, width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1090, pointerEvents: 'none' }}>
-                <div style={{ background: '#fff', borderRadius: '16px', boxShadow: '0 20px 60px rgba(0,0,0,0.25)', width: '100%', maxWidth: '520px', margin: '0 16px', pointerEvents: 'auto' }}>
+                <div style={{ background: '#fff', borderRadius: '16px', boxShadow: '0 20px 60px rgba(0,0,0,0.25)', width: '100%', maxWidth: '520px', maxHeight: '92vh', overflowY: 'auto', margin: '0 16px', pointerEvents: 'auto' }}>
                   <div style={{ padding: '1.25rem 1.5rem 0' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <h5 style={{ margin: 0, fontWeight: 800, fontSize: '1.15rem' }}>
@@ -937,7 +937,7 @@ const ManageLeaves = () => {
                         <label style={{ display: 'block', fontWeight: 700, fontSize: '0.85rem', color: '#374151', marginBottom: '0.35rem' }}>{t('manageLeaves.actualReturnDate', 'Actual Return Date')}</label>
                         <input
                           type="date"
-                          style={{ width: '100%', border: '1px solid #d1d5db', borderRadius: '10px', padding: '0.55rem 0.85rem', fontSize: '0.92rem', outline: 'none', boxSizing: 'border-box' }}
+                          style={{ width: '100%', border: '1px solid #d1d5db', borderRadius: '10px', padding: '0.55rem 0.85rem', fontSize: '16px', outline: 'none', boxSizing: 'border-box' }}
                           value={returnDate}
                           onChange={(e) => setReturnDate(e.target.value)}
                           min={earlyReturn.startDate}
@@ -948,7 +948,7 @@ const ManageLeaves = () => {
                       <div style={{ marginBottom: '0.25rem' }}>
                         <label style={{ display: 'block', fontWeight: 700, fontSize: '0.85rem', color: '#374151', marginBottom: '0.35rem' }}>{t('manageLeaves.reasonOptional', 'Reason (optional)')}</label>
                         <textarea
-                          style={{ width: '100%', border: '1px solid #d1d5db', borderRadius: '10px', padding: '0.55rem 0.85rem', fontSize: '0.92rem', outline: 'none', resize: 'vertical', boxSizing: 'border-box' }}
+                          style={{ width: '100%', border: '1px solid #d1d5db', borderRadius: '10px', padding: '0.55rem 0.85rem', fontSize: '16px', outline: 'none', resize: 'vertical', boxSizing: 'border-box' }}
                           rows="2"
                           value={returnReason}
                           onChange={(e) => setReturnReason(e.target.value)}
