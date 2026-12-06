@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import Swal from 'sweetalert2';
 import * as XLSX from 'xlsx';
@@ -16,7 +16,7 @@ const DoorAccessLogs = () => {
   const [selectedDate, setSelectedDate] = useState(todayStr);
 
   const handleShiftDay = (delta) => {
-    const parts = selectedDate.split('-').map(Number);
+    const parts = (selectedDate || todayStr).split('-').map(Number);
     const d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + delta, 12, 0, 0));
     setSelectedDate(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(d));
     setPage(1);
@@ -24,6 +24,8 @@ const DoorAccessLogs = () => {
   const [department, setDepartment] = useState('');
   const [deviceSn, setDeviceSn] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
+  const [departments, setDepartments] = useState([]);
   const [activeTab, setActiveTab] = useState('summary'); // 'summary' (Per Person) or 'feed' (Live Feed)
 
   const [loading, setLoading] = useState(false);
@@ -38,34 +40,41 @@ const DoorAccessLogs = () => {
   const [page, setPage] = useState(1);
   const limit = 50;
 
-  const fetchLogs = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await getRawPunchLogs({
-        date: selectedDate,
-        department,
-        deviceSn,
-        search: searchTerm,
-        page,
-        limit
-      });
-      if (res.success) {
-        setFeedLogs(res.data || []);
-        setUserSummaries(res.userSummaries || []);
-        setTotalCount(res.totalCount || 0);
-        setUniqueUsersCount(res.uniqueUsersCount || 0);
-      }
-    } catch (err) {
-      console.error('Error fetching door access logs:', err);
-      Swal.fire('ত্রুটি!', 'ডোর এক্সেস লগ লোড করা যায়নি।', 'error');
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedDate, department, deviceSn, searchTerm, page]);
-
   useEffect(() => {
+    let current = true;
+    const fetchLogs = async () => {
+      setLoading(true);
+      try {
+        const res = await getRawPunchLogs({
+          date: selectedDate,
+          department,
+          deviceSn,
+          search: appliedSearch,
+          page,
+          limit
+        });
+        if (current && res.success) {
+          setDepartments(res.departments || []);
+          setFeedLogs(res.data || []);
+          setUserSummaries(res.userSummaries || []);
+          setTotalCount(res.totalCount || 0);
+          setUniqueUsersCount(res.uniqueUsersCount || 0);
+        }
+      } catch (err) {
+        if (!current) return;
+        setFeedLogs([]);
+        setUserSummaries([]);
+        setTotalCount(0);
+        setUniqueUsersCount(0);
+        console.error('Error fetching door access logs:', err);
+        Swal.fire('ত্রুটি!', 'ডোর এক্সেস লগ লোড করা যায়নি।', 'error');
+      } finally {
+        if (current) setLoading(false);
+      }
+    };
     fetchLogs();
-  }, [fetchLogs]);
+    return () => { current = false; };
+  }, [selectedDate, department, deviceSn, appliedSearch, page]);
 
   useEffect(() => {
     getBiometricDevices()
@@ -78,7 +87,7 @@ const DoorAccessLogs = () => {
   const handleSearchSubmit = (e) => {
     e.preventDefault();
     setPage(1);
-    fetchLogs();
+    setAppliedSearch(searchTerm.trim());
   };
 
   const formatTime = (isoString) => {
@@ -136,7 +145,7 @@ const DoorAccessLogs = () => {
           <Link to="/attendance/monthly" className="btn btn-outline-success">
             <i className="fas fa-calendar-alt me-1"></i> মাসিক শিট
           </Link>
-          <button onClick={handleExportExcel} className="btn btn-primary">
+          <button onClick={handleExportExcel} className="btn btn-primary" disabled={loading}>
             <i className="fas fa-file-excel me-1"></i> এক্সপোর্ট
           </button>
         </div>
@@ -207,7 +216,7 @@ const DoorAccessLogs = () => {
                   type="date"
                   className="form-control text-center fw-medium"
                   value={selectedDate}
-                  onChange={(e) => { setSelectedDate(e.target.value); setPage(1); }}
+                  onChange={(e) => { setSelectedDate(e.target.value || todayStr); setPage(1); }}
                 />
                 <button
                   type="button"
@@ -243,13 +252,7 @@ const DoorAccessLogs = () => {
                 onChange={(e) => { setDepartment(e.target.value); setPage(1); }}
               >
                 <option value="">সকল বিভাগ</option>
-                <option value="IT">IT</option>
-                <option value="Support">Support</option>
-                <option value="Billing">Billing</option>
-                <option value="Accounts">Accounts</option>
-                <option value="HR">HR</option>
-                <option value="Marketing">Marketing</option>
-                <option value="Operations">Operations</option>
+                {departments.map(name => <option key={name} value={name}>{name}</option>)}
               </select>
             </div>
             <div className="col-6 col-md-4 col-lg-3">
@@ -262,7 +265,7 @@ const DoorAccessLogs = () => {
                 <option value="">সকল ডিভাইস</option>
                 {devices.map(d => (
                   <option key={d.serial_number} value={d.serial_number}>
-                    {d.device_name || d.serial_number} ({d.location || 'Door'})
+                    {d.device_name || 'Door'} ({d.location || 'Door'}) — {d.serial_number}
                   </option>
                 ))}
               </select>

@@ -140,8 +140,37 @@ const getRawLogs = async (req, res) => {
     const offset = (parseInt(page, 10) - 1) * parseInt(limit, 10);
     const targetDate = date || getDhakaTodayStr();
 
-    let query = `
-      SELECT 
+    const logSource = `
+      FROM attendance_logs l
+      LEFT JOIN biometric_devices d ON l.device_sn = d.serial_number
+      LEFT JOIN users u ON l.user_id = u.id
+    `;
+    let filters = "WHERE (l.punch_time AT TIME ZONE 'Asia/Dhaka')::date = $1::date";
+    const params = [targetDate];
+
+    if (userId) {
+      params.push(userId);
+      filters += ` AND l.user_id = $${params.length}`;
+    }
+
+    if (deviceSn) {
+      params.push(deviceSn);
+      filters += ` AND l.device_sn = $${params.length}`;
+    }
+
+    if (department) {
+      params.push(department);
+      filters += ` AND BTRIM(u.department) = $${params.length}`;
+    }
+
+    if (typeof search === 'string' && search.trim()) {
+      params.push(`%${search.trim().replace(/([%_\\])/g, '\\$1')}%`);
+      const term = `$${params.length}`;
+      filters += ` AND (u.full_name ILIKE ${term} OR u.employee_id::text ILIKE ${term} OR l.biometric_pin ILIKE ${term})`;
+    }
+
+    const query = `
+      SELECT
         l.id,
         l.device_sn,
         d.device_name,
@@ -155,42 +184,15 @@ const getRawLogs = async (req, res) => {
         u.department,
         u.designation,
         u.profile_pic
-      FROM attendance_logs l
-      LEFT JOIN biometric_devices d ON l.device_sn = d.serial_number
-      LEFT JOIN users u ON l.user_id = u.id
-      WHERE (l.punch_time AT TIME ZONE 'Asia/Dhaka')::date = $1::date
+      ${logSource}
+      ${filters}
+      ORDER BY l.punch_time DESC, l.id DESC
+      LIMIT $${params.length + 1} OFFSET $${params.length + 2}
     `;
-    const params = [targetDate];
-
-    if (userId) {
-      params.push(userId);
-      query += ` AND l.user_id = $${params.length}`;
-    }
-
-    if (deviceSn) {
-      params.push(deviceSn);
-      query += ` AND l.device_sn = $${params.length}`;
-    }
-
-    if (department) {
-      params.push(department);
-      query += ` AND u.department = $${params.length}`;
-    }
-
-    if (search) {
-      params.push(`%${search.trim()}%`);
-      query += ` AND (u.full_name ILIKE $${params.length} OR u.employee_id ILIKE $${params.length} OR l.biometric_pin ILIKE $${params.length})`;
-    }
-
-    // Clone query for total count
-    const countRes = await pool.query(`SELECT COUNT(*) FROM (${query}) AS sub`, params);
+    const countRes = await pool.query(`SELECT COUNT(*) ${logSource} ${filters}`, params);
     const totalCount = parseInt(countRes.rows[0]?.count || 0, 10);
 
-    // Apply pagination
-    query += ` ORDER BY l.punch_time DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
-    params.push(limit, offset);
-
-    const result = await pool.query(query, params);
+    const result = await pool.query(query, [...params, limit, offset]);
 
     // Also get daily summary per employee: Who entered how many times today
     const summaryQuery = `
@@ -213,21 +215,25 @@ const getRawLogs = async (req, res) => {
             'location', d.location
           ) ORDER BY l.punch_time ASC
         ) AS entry_details
-      FROM attendance_logs l
-      JOIN users u ON l.user_id = u.id
-      LEFT JOIN biometric_devices d ON l.device_sn = d.serial_number
-      WHERE (l.punch_time AT TIME ZONE 'Asia/Dhaka')::date = $1::date
-      ${department ? `AND u.department = '${department.replace(/'/g, "''")}'` : ''}
+      ${logSource}
+      ${filters} AND u.id IS NOT NULL
       GROUP BY u.id, u.employee_id, u.full_name, u.department, u.designation, u.profile_pic
       ORDER BY total_entries DESC, u.full_name ASC
     `;
-    const summaryRes = await pool.query(summaryQuery, [targetDate]);
+    const summaryRes = await pool.query(summaryQuery, params);
+    const departments = await pool.query(`
+      SELECT DISTINCT BTRIM(department) AS department
+      FROM users
+      WHERE BTRIM(department) <> ''
+      ORDER BY department
+    `);
 
     return res.json({ 
       success: true, 
       date: targetDate,
       totalCount,
       uniqueUsersCount: summaryRes.rows.length,
+      departments: departments.rows.map(row => row.department),
       data: result.rows,
       userSummaries: summaryRes.rows
     });
