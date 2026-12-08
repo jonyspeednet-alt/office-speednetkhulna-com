@@ -107,7 +107,7 @@ audit_logs_dump.txt
 # PHP proxy files (use Nginx/Apache config instead)
 proxy_*.php
 
-# Deploy secrets (gitignored — use deploy.env.example as template)
+# Local deployment configuration
 ops/deploy.env
 
 # Playwright
@@ -149,7 +149,7 @@ user_phone_login_credentials.txt
 # Test spreadsheets
 *.xlsx
 
-# One-off scripts (keep deploy_all_full.* only)
+# One-off scripts
 run_*.js
 debug_*.js
 test_*.js
