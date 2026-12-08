@@ -4,7 +4,7 @@ import path from 'path'
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
-  const releaseSha = loadEnv(mode, process.cwd(), 'VITE_').VITE_RELEASE_SHA;
+  const releaseSha = process.env.VITE_RELEASE_SHA || loadEnv(mode, process.cwd(), 'VITE_').VITE_RELEASE_SHA;
   if (releaseSha && !/^[a-f\d]{7,40}$/i.test(releaseSha)) {
     throw new Error('VITE_RELEASE_SHA must be a hexadecimal Git commit SHA.');
   }
