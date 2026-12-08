@@ -39,7 +39,7 @@
     "nodemailer": "10.6.3",
     "pdfkit": "^0.21.0",
     "pg": "^8.23.1",
-    "puppeteer": "25.14.0",
+    "puppeteer": "26.0.0",
     "qrcode-terminal": "^0.12.0",
     "sharp": "0.35.6",
     "ssh2": "^1.17.0",
