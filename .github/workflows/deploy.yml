@@ -1,0 +1,318 @@
+name: CI/CD Deploy
+run-name: ${{ github.event_name == 'pull_request' && 'PR validation (build only)' || (github.event_name == 'workflow_dispatch' && format('Manual deploy - {0}', inputs.reason || 'no reason given') || 'Validation only (no deploy)') }}
+
+# Deployment is manual by owner decision: a push to main validates the commit,
+# and production changes only when someone runs this workflow on purpose.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: 'Why deploy now (recorded in the run name)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '22'
+  PUPPETEER_SKIP_DOWNLOAD: 'true'
+
+# Validation runs keep cancelling each other on rapid pushes; a manual deploy
+# gets its own group so a concurrent push can never cancel it mid-flight.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+jobs:
+  security:
+    name: Scan tracked secrets
+    uses: ./.github/workflows/secrets-scan.yml
+
+  build:
+    name: Build & Validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # Disposable PostgreSQL for the server DB tests only. Its credentials are a
+    # throwaway CI value, not a production secret. This job never deploys, and
+    # the deploy job does not receive this URL.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: test_runner
+          POSTGRES_PASSWORD: test_password
+          POSTGRES_DB: attendance_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test_runner -d attendance_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: server/package-lock.json
+
+      - name: Install server dependencies and validate JavaScript syntax
+        working-directory: server
+        run: |
+          npm ci
+          find . -path './node_modules' -prune -o -type f \( -name '*.js' -o -name '*.cjs' \) -print0 | xargs -0 -n1 node --check
+          node --check ../ops/github-deploy.cjs
+
+      - name: Test server security and regression cases
+        working-directory: server
+        env:
+          ATTENDANCE_TEST_DATABASE_URL: postgres://test_runner:test_password@127.0.0.1:5432/attendance_test
+        run: npm test
+
+  client_build:
+    name: Build & Lint Client
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: client/package-lock.json
+
+      - name: Install client dependencies
+        working-directory: client
+        run: npm ci
+
+      - name: Lint client sources
+        working-directory: client
+        run: npm run lint
+
+      - name: Build client
+        working-directory: client
+        run: npm run build
+        env:
+          VITE_API_URL: https://office.speednetkhulna.com
+          VITE_RELEASE_SHA: ${{ github.sha }}
+
+      - name: Verify client build artifact
+        run: |
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const root = path.resolve('client', 'dist');
+          const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+          if (!html.includes('Content-Security-Policy')) throw Error('client: missing production CSP');
+          if (!html.includes(process.env.GITHUB_SHA)) throw Error('client: missing release identifier');
+          const scripts = [...html.matchAll(/src="([^"]+\.js)"/g)];
+          if (!scripts.length) throw Error('client: missing JavaScript entry point');
+          for (const [, src] of scripts) {
+            const file = path.resolve(root, src.replace(/^\//, ''));
+            if (!file.startsWith(root + path.sep) || !fs.statSync(file).size) throw Error('client: invalid entry point');
+          }
+          console.log('Client production artifact verified');
+          NODE
+
+      - name: Save verified client artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-client-${{ github.sha }}
+          path: client/dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  partner_build:
+    name: Build Partner Client
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: client-partner/package-lock.json
+
+      - name: Install partner client dependencies
+        working-directory: client-partner
+        run: npm ci
+
+      - name: Build partner client
+        working-directory: client-partner
+        run: npm run build
+        env:
+          VITE_RELEASE_SHA: ${{ github.sha }}
+
+      - name: Verify partner build artifact
+        run: |
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const root = path.resolve('client-partner', 'dist');
+          const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+          if (!html.includes('Content-Security-Policy')) throw Error('client-partner: missing production CSP');
+          if (!html.includes(process.env.GITHUB_SHA)) throw Error('client-partner: missing release identifier');
+          const scripts = [...html.matchAll(/src="([^"]+\.js)"/g)];
+          if (!scripts.length) throw Error('client-partner: missing JavaScript entry point');
+          for (const [, src] of scripts) {
+            const file = path.resolve(root, src.replace(/^\//, ''));
+            if (!file.startsWith(root + path.sep) || !fs.statSync(file).size) throw Error('client-partner: invalid entry point');
+          }
+          console.log('Partner production artifact verified');
+          NODE
+
+      - name: Save verified partner artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-partner-${{ github.sha }}
+          path: client-partner/dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy:
+    name: Deploy verified main revision
+    needs: [build, client_build, partner_build, security]
+    # Manual only: never triggered by a push, merge or release. Someone must
+    # open Actions -> CI/CD Deploy -> Run workflow on main.
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Check if live server already serves this revision
+        id: live_check
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const sha = process.env.DEPLOY_SHA;
+          const url = process.env.DEPLOY_PUBLIC_URL;
+          let alreadyLive = false;
+          try {
+            const page = await fetch(`${url}/`, { cache: 'no-store' });
+            const html = await page.text();
+            if (page.ok && html.includes(`<meta name="app-release" content="${sha}"`)) {
+              const ready = await fetch(`${url}/api/health/ready`, { cache: 'no-store' });
+              if (ready.ok) alreadyLive = true;
+            }
+          } catch {}
+          console.log(`already_live=${alreadyLive}`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `already_live=${alreadyLive}\n`);
+          NODE
+        env:
+          DEPLOY_PUBLIC_URL: https://office.speednetkhulna.com
+          DEPLOY_SHA: ${{ github.sha }}
+
+      - name: Checkout code
+        if: steps.live_check.outputs.already_live != 'true'
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        if: steps.live_check.outputs.already_live != 'true'
+        uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+          cache-dependency-path: server/package-lock.json
+
+      - name: Install server dependencies (for deploy script)
+        if: steps.live_check.outputs.already_live != 'true'
+        working-directory: server
+        run: npm ci --omit=dev --no-audit --no-fund
+
+      - name: Download verified client artifact
+        if: steps.live_check.outputs.already_live != 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: production-client-${{ github.sha }}
+          path: client/dist
+
+      - name: Download verified partner artifact
+        if: steps.live_check.outputs.already_live != 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: production-partner-${{ github.sha }}
+          path: client-partner/dist
+
+      - name: Run SSH deployment to production server
+        if: steps.live_check.outputs.already_live != 'true'
+        run: node ops/github-deploy.cjs
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PASSWORD: ${{ secrets.DEPLOY_PASSWORD }}
+          DEPLOY_HOST_FINGERPRINT: ${{ secrets.DEPLOY_HOST_FINGERPRINT }}
+          DEPLOY_ROOT: ${{ secrets.DEPLOY_ROOT }}
+          DEPLOY_PUBLIC_URL: https://office.speednetkhulna.com
+          DEPLOY_SHA: ${{ github.sha }}
+
+      - name: Verify live revision and API readiness
+        if: steps.live_check.outputs.already_live != 'true'
+        run: |
+          node --input-type=module <<'NODE'
+          const sha = process.env.DEPLOY_SHA;
+          const publicUrl = process.env.DEPLOY_PUBLIC_URL;
+          if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error('Invalid revision identifier');
+
+          const started = Date.now();
+          // Tight 3-minute window — deploy already ran above, server should be live quickly
+          const deadline = started + 3 * 60 * 1000;
+          let lastStatus = 0;
+          let lastError = null;
+          let attempt = 0;
+          while (Date.now() < deadline) {
+            attempt += 1;
+            try {
+              const page = await fetch(`${publicUrl}/`, { cache: 'no-store' });
+              lastStatus = page.status;
+              const html = await page.text();
+              if (page.ok && html.includes(`<meta name="app-release" content="${sha}"`)) {
+                const ready = await fetch(`${publicUrl}/api/health/ready`, { cache: 'no-store' });
+                if (ready.ok) {
+                  console.log(`✓ Live revision ${sha.slice(0,8)} is serving and API is ready (attempt ${attempt}, ${Math.round((Date.now()-started)/1000)}s)`);
+                  process.exit(0);
+                }
+                lastError = `API readiness check returned HTTP ${ready.status}`;
+              } else {
+                lastError = page.ok ? 'page HTML missing expected release marker' : `page returned HTTP ${page.status}`;
+              }
+            } catch (error) {
+              lastError = error instanceof Error ? error.message : String(error);
+            }
+            console.log(`Attempt ${attempt} at ${Math.round((Date.now()-started)/1000)}s: ${lastError}`);
+            await new Promise(r => setTimeout(r, 4000));
+          }
+          throw new Error(`Post-deploy verification timed out (last HTTP ${lastStatus}, last error: ${lastError})`);
+          NODE
+        env:
+          DEPLOY_PUBLIC_URL: https://office.speednetkhulna.com
+          DEPLOY_SHA: ${{ github.sha }}
