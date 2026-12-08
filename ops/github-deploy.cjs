@@ -51,7 +51,7 @@ if(!app)throw Error('Expected API process missing');
 for(const k of Object.keys(app.pm2_env))if(/^(MAIN_DB_|DB_|EXPECTED_DB_NAME|STRICT_DB_)/.test(k))process.env[k]=String(app.pm2_env[k]);
 process.env.DB_KEEPALIVE_PING_INTERVAL_MS='0';process.env.STRICT_DB_TARGET='true';
 const pool=require('./server/utilities/db');
-(async()=>{try{const result=await pool.query('SELECT current_database() AS name');if(result.rows[0].name!==pool.expectedDatabase)throw Error('Database target mismatch');await pool.query(fs.readFileSync('./server/migrations/20261005_reconciliation_statuses.sql','utf8'));}finally{await pool.end();}})().catch(()=>{process.exitCode=1;});
+(async()=>{try{const result=await pool.query('SELECT current_database() AS name');if(result.rows[0].name!==pool.expectedDatabase)throw Error('Database target mismatch');await pool.query(fs.readFileSync('./server/migrations/20261005_reconciliation_statuses.sql','utf8'));}finally{await pool.end();}})().catch(err=>{console.error(err&&err.stack?err.stack:String(err));process.exitCode=1;});
 `;
   // Commands log privately on the server. CI receives fixed, non-sensitive stages only.
   return `set -euo pipefail
@@ -92,6 +92,20 @@ LOG="$RELEASE/deployment.log"
 BACKUP="$APP/.deploy_backups/ci-$SHA-$(date +%Y%m%d%H%M%S)"
 MUTATED=0
 ready() { curl --fail --silent --max-time 10 "http://127.0.0.1:$1/api/health/ready" >/dev/null 2>&1; }
+wait_port() {
+ local port=$1 healthy=0
+ for attempt in $(seq 1 45); do if ready "$port"; then healthy=1; break; fi; sleep 2; done
+ test "$healthy" = 1
+}
+wait_public() {
+ local target=$1 ok=0
+ for attempt in $(seq 1 12); do
+  if curl --fail --silent --max-time 15 "$target" >/dev/null 2>&1; then ok=1; break; fi
+  sleep 2
+ done
+ test "$ok" = 1
+}
+reload_one() { pm2 reload "$APP/ecosystem.config.js" --only "$1" --env production >>"$LOG" 2>&1; }
 reload() { pm2 reload "$APP/ecosystem.config.js" --only office-api-a,office-api-b --env production >>"$LOG" 2>&1; }
 sync_server() { rsync -a --delete --exclude '.env*' --exclude '/.wwebjs_*' --exclude /secrets/ --exclude /uploads/ --exclude /reports/ --exclude /logs/ --exclude /data/ "$1/" "$APP/server/" >>"$LOG" 2>&1; }
 finish() {
@@ -132,15 +146,13 @@ cd "$APP"
 node <<'MIGRATION' >>"$LOG" 2>&1
 ${migration}
 MIGRATION
-echo 'DEPLOY_STAGE reloading API workers'
-reload
-for port in 5002 5003; do
- healthy=0
- for attempt in $(seq 1 45); do if ready "$port"; then healthy=1; break; fi; sleep 2; done
- test "$healthy" = 1
-done
-curl --fail --silent --max-time 15 "$PUBLIC/api/health/ready" >/dev/null 2>&1
-curl --fail --silent --max-time 15 "$PUBLIC/" >/dev/null 2>&1
+echo 'DEPLOY_STAGE reloading api workers'
+reload_one office-api-a
+wait_port 5002
+reload_one office-api-b
+wait_port 5003
+wait_public "$PUBLIC/api/health/ready"
+wait_public "$PUBLIC/"
 echo 'DEPLOY_STAGE deployment verified'
 `;
 }
