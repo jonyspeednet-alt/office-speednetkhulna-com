@@ -132,5 +132,5 @@ GitHub Actions ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)) 
 
 See [`docs/README.md`](docs/README.md) for the full documentation index, including:
 - **Setup & Operations:** [`docs/SETUP_ENV.md`](docs/SETUP_ENV.md) · [`docs/DB_BACKUP_RESTORE.md`](docs/DB_BACKUP_RESTORE.md) · [`docs/INCIDENT_PLAYBOOK.md`](docs/INCIDENT_PLAYBOOK.md) · [`QUICK_START_GUIDE.md`](QUICK_START_GUIDE.md) · [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md)
-- **Deployment:** [`docs/GITHUB_DEPLOYMENT.md`](docs/GITHUB_DEPLOYMENT.md) · [`docs/DEPLOY_RULES_PERMANENT.md`](docs/DEPLOY_RULES_PERMANENT.md) · [`docs/TLS_DNS_CUTOVER_RUNBOOK.md`](docs/TLS_DNS_CUTOVER_RUNBOOK.md)
+- **Deployment:** [`docs/DEPLOY_RULES_PERMANENT.md`](docs/DEPLOY_RULES_PERMANENT.md) · [`docs/TLS_DNS_CUTOVER_RUNBOOK.md`](docs/TLS_DNS_CUTOVER_RUNBOOK.md)
 - **Modules & Security:** [`docs/PARTNER_PORTAL_RUNBOOK.md`](docs/PARTNER_PORTAL_RUNBOOK.md) · [`docs/3cx-cdr-integration.md`](docs/3cx-cdr-integration.md) · [`docs/SECURITY.md`](docs/SECURITY.md) · [`docs/WHOLE_APPLICATION_SECURITY_ASSESSMENT.md`](docs/WHOLE_APPLICATION_SECURITY_ASSESSMENT.md) · [`technician-app/README.md`](technician-app/README.md)

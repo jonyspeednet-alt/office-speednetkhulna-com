@@ -1,19 +1,9 @@
-name: CI/CD Deploy
-run-name: ${{ github.event_name == 'pull_request' && 'PR validation (build only)' || (github.event_name == 'workflow_dispatch' && format('Manual deploy - {0}', inputs.reason || 'no reason given') || 'Validation only (no deploy)') }}
-
-# Deployment is manual by owner decision: a push to main validates the commit,
-# and production changes only when someone runs this workflow on purpose.
+name: CI Validation
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
-  workflow_dispatch:
-    inputs:
-      reason:
-        description: 'Why deploy now (recorded in the run name)'
-        required: false
-        type: string
 
 permissions:
   contents: read
@@ -22,11 +12,9 @@ env:
   NODE_VERSION: '22'
   PUPPETEER_SKIP_DOWNLOAD: 'true'
 
-# Validation runs keep cancelling each other on rapid pushes; a manual deploy
-# gets its own group so a concurrent push can never cancel it mid-flight.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+  cancel-in-progress: true
 
 jobs:
   security:
@@ -75,7 +63,6 @@ jobs:
         run: |
           npm ci
           find . -path './node_modules' -prune -o -type f \( -name '*.js' -o -name '*.cjs' \) -print0 | xargs -0 -n1 node --check
-          node --check ../ops/github-deploy.cjs
 
       - name: Test server security and regression cases
         working-directory: server
@@ -195,124 +182,3 @@ jobs:
           path: client-partner/dist/
           if-no-files-found: error
           retention-days: 7
-
-  deploy:
-    name: Deploy verified main revision
-    needs: [build, client_build, partner_build, security]
-    # Manual only: never triggered by a push, merge or release. Someone must
-    # open Actions -> CI/CD Deploy -> Run workflow on main.
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 12
-    steps:
-      - name: Check if live server already serves this revision
-        id: live_check
-        run: |
-          node --input-type=module <<'NODE'
-          import fs from 'node:fs';
-          const sha = process.env.DEPLOY_SHA;
-          const url = process.env.DEPLOY_PUBLIC_URL;
-          let alreadyLive = false;
-          try {
-            const page = await fetch(`${url}/`, { cache: 'no-store' });
-            const html = await page.text();
-            if (page.ok && html.includes(`<meta name="app-release" content="${sha}"`)) {
-              const ready = await fetch(`${url}/api/health/ready`, { cache: 'no-store' });
-              if (ready.ok) alreadyLive = true;
-            }
-          } catch {}
-          console.log(`already_live=${alreadyLive}`);
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, `already_live=${alreadyLive}\n`);
-          NODE
-        env:
-          DEPLOY_PUBLIC_URL: https://office.speednetkhulna.com
-          DEPLOY_SHA: ${{ github.sha }}
-
-      - name: Checkout code
-        if: steps.live_check.outputs.already_live != 'true'
-        uses: actions/checkout@v5
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-
-      - name: Setup Node.js
-        if: steps.live_check.outputs.already_live != 'true'
-        uses: actions/setup-node@v5
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: 'npm'
-          cache-dependency-path: server/package-lock.json
-
-      - name: Install server dependencies (for deploy script)
-        if: steps.live_check.outputs.already_live != 'true'
-        working-directory: server
-        run: npm ci --omit=dev --no-audit --no-fund
-
-      - name: Download verified client artifact
-        if: steps.live_check.outputs.already_live != 'true'
-        uses: actions/download-artifact@v4
-        with:
-          name: production-client-${{ github.sha }}
-          path: client/dist
-
-      - name: Download verified partner artifact
-        if: steps.live_check.outputs.already_live != 'true'
-        uses: actions/download-artifact@v4
-        with:
-          name: production-partner-${{ github.sha }}
-          path: client-partner/dist
-
-      - name: Run SSH deployment to production server
-        if: steps.live_check.outputs.already_live != 'true'
-        run: node ops/github-deploy.cjs
-        env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-          DEPLOY_PASSWORD: ${{ secrets.DEPLOY_PASSWORD }}
-          DEPLOY_HOST_FINGERPRINT: ${{ secrets.DEPLOY_HOST_FINGERPRINT }}
-          DEPLOY_ROOT: ${{ secrets.DEPLOY_ROOT }}
-          DEPLOY_PUBLIC_URL: https://office.speednetkhulna.com
-          DEPLOY_SHA: ${{ github.sha }}
-
-      - name: Verify live revision and API readiness
-        if: steps.live_check.outputs.already_live != 'true'
-        run: |
-          node --input-type=module <<'NODE'
-          const sha = process.env.DEPLOY_SHA;
-          const publicUrl = process.env.DEPLOY_PUBLIC_URL;
-          if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error('Invalid revision identifier');
-
-          const started = Date.now();
-          // Tight 3-minute window — deploy already ran above, server should be live quickly
-          const deadline = started + 3 * 60 * 1000;
-          let lastStatus = 0;
-          let lastError = null;
-          let attempt = 0;
-          while (Date.now() < deadline) {
-            attempt += 1;
-            try {
-              const page = await fetch(`${publicUrl}/`, { cache: 'no-store' });
-              lastStatus = page.status;
-              const html = await page.text();
-              if (page.ok && html.includes(`<meta name="app-release" content="${sha}"`)) {
-                const ready = await fetch(`${publicUrl}/api/health/ready`, { cache: 'no-store' });
-                if (ready.ok) {
-                  console.log(`✓ Live revision ${sha.slice(0,8)} is serving and API is ready (attempt ${attempt}, ${Math.round((Date.now()-started)/1000)}s)`);
-                  process.exit(0);
-                }
-                lastError = `API readiness check returned HTTP ${ready.status}`;
-              } else {
-                lastError = page.ok ? 'page HTML missing expected release marker' : `page returned HTTP ${page.status}`;
-              }
-            } catch (error) {
-              lastError = error instanceof Error ? error.message : String(error);
-            }
-            console.log(`Attempt ${attempt} at ${Math.round((Date.now()-started)/1000)}s: ${lastError}`);
-            await new Promise(r => setTimeout(r, 4000));
-          }
-          throw new Error(`Post-deploy verification timed out (last HTTP ${lastStatus}, last error: ${lastError})`);
-          NODE
-        env:
-          DEPLOY_PUBLIC_URL: https://office.speednetkhulna.com
-          DEPLOY_SHA: ${{ github.sha }}
