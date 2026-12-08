@@ -15,7 +15,7 @@ Write-Host "✅ Installed pre-commit hook to $hookDst"
 # Check for deploy.env
 $deployEnv = Join-Path $root 'ops/deploy.env'
 if (-not (Test-Path $deployEnv)) {
-  Write-Warning "⚠️  ops/deploy.env not found. Copy ops/deploy.env.example to ops/deploy.env and fill in secrets."
+  Write-Warning "Local deployment configuration is unavailable."
 }
 
 Write-Host "✅ Pre-commit hook installed. Secrets will now be blocked from commits."

@@ -32,7 +32,7 @@ for FILE in $(git diff --cached --name-only); do
   fi
 
   case "$FILE" in
-    .git/hooks/*|ops/pre-commit-hook.sh|ops/deploy.env.example) continue ;;
+    .git/hooks/*|ops/pre-commit-hook.sh) continue ;;
   esac
 
   CONTENT=$(git show :"$FILE" 2>/dev/null || true)
