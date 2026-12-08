@@ -247,18 +247,21 @@ const MonthlyAttendanceSheet = () => {
         status = isOffDay ? 'Weekend' : 'Absent';
       }
 
+      const worked = Number(record?.work_minutes || 0);
+
       if (status === 'Present') present++;
       else if (status === 'Late') { late++; present++; }
       else if (status === 'Half-Day') { halfDay++; present += 0.5; }
       else if (status === 'Leave') leave++;
-      else if (status === 'Weekend' || status === 'Weekend Duty') weekend++;
+      else if (status === 'Weekend Duty') present++;
+      else if (status === 'Weekend') weekend++;
       else if (!isFuture) absent++;
 
-      const worked = Number(record?.work_minutes || 0);
-      if (worked > 0) {
+      // 'Weekend' means a short off-day visit (not a full duty day); it is not counted.
+      if (worked > 0 && status !== 'Weekend') {
         totalWorkMinutes += worked;
-        if (status === 'Weekend Duty' || status === 'Overtime' || status === 'Holiday' || status === 'Weekend') {
-          // Off-day / holiday work is 100% extra duty
+        if (status === 'Overtime' || status === 'Holiday') {
+          // Holiday / overtime work is extra duty
         } else if (status === 'Half-Day') {
           totalExpectedMinutes += Math.round(dailyShiftMinutes / 2);
         } else {

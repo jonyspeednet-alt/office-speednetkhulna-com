@@ -8,7 +8,9 @@ const {
   getAttendanceSettings, 
   recalculateDailyAttendance,
   getDhakaTodayStr,
-  getDhakaDayOfWeek 
+  getDhakaDayOfWeek,
+  getShiftMinutes,
+  isFullWeekendDuty
 } = require('../utilities/attendanceCalculator');
 
 /**
@@ -520,7 +522,17 @@ const adjustAttendance = async (req, res) => {
 
     if (firstInTs) {
       if (isOffDay) {
-        resolvedStatus = 'Weekend Duty';
+        if (status === 'Weekend Duty' || status === 'Weekend') {
+          // Admin explicitly picked the off-day status; honor it.
+          resolvedStatus = status;
+        } else {
+          // Otherwise derive it: Weekend Duty needs a full shift, else Weekend.
+          const shiftM = getShiftMinutes(
+            startTimeStr,
+            userRow.office_end_time ? String(userRow.office_end_time) : settings.officeEndTime
+          );
+          resolvedStatus = isFullWeekendDuty(workMinutes, shiftM, graceMin) ? 'Weekend Duty' : 'Weekend';
+        }
       } else if (!status || status === 'Present' || status === 'Late' || status === 'Half-Day' || status === 'Absent' || status === 'Leave' || status === 'Weekend') {
         const [startH, startM] = startTimeStr.split(':').map(Number);
         const expectedStartTs = `${date}T${String(startH).padStart(2, '0')}:${String(startM || 0).padStart(2, '0')}:00+06:00`;

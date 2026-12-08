@@ -84,18 +84,22 @@ const MyAttendance = () => {
     const dailyShiftMin = endMins > startMins ? (endMins - startMins) : ((24 * 60 - startMins) + endMins) || 600;
 
     for (const r of records) {
+      const worked = Number(r.work_minutes || 0);
+
       if (r.status === 'Present' || r.status === 'Late') present++;
       else if (r.status === 'Half-Day') { halfDay++; present += 0.5; }
       else if (r.status === 'Leave') leave++;
+      else if (r.status === 'Weekend Duty') present++;
       else if (r.status === 'Absent') {
         absent++;
         if (r.late_approval_status === 'Pending') pendingLate++;
       }
-      const worked = Number(r.work_minutes || 0);
-      if (worked > 0) {
+
+      // 'Weekend' means a short off-day visit (not a full duty day); it is not counted.
+      if (worked > 0 && r.status !== 'Weekend') {
         totalWorkMin += worked;
-        if (r.status === 'Weekend Duty' || r.status === 'Overtime' || r.status === 'Holiday' || r.status === 'Weekend') {
-          // 100% extra duty
+        if (r.status === 'Overtime' || r.status === 'Holiday') {
+          // extra duty
         } else if (r.status === 'Half-Day') {
           totalExpectedMin += Math.round(dailyShiftMin / 2);
         } else {
