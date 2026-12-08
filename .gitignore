@@ -87,6 +87,11 @@ outputs/
 
 # Generated tool directories
 .kilocode/
+/.aistudio/
+/.playwright-mcp/
+/.kilo/
+/SOUL.md
+/HEARTBEAT.md
 
 # PM2 logs
 pm2_logs*.txt
