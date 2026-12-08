@@ -25,6 +25,33 @@ const getDhakaTodayStr = () => {
 };
 
 /**
+ * Parse "HH:MM" or "HH:MM:SS" into minutes since midnight (null if invalid).
+ */
+const timeToMinutes = (t) => {
+  const [h, m] = String(t || '').split(':').map(Number);
+  return Number.isFinite(h) ? h * 60 + (Number.isFinite(m) ? m : 0) : null;
+};
+
+/**
+ * Scheduled shift length in minutes, handling overnight shifts.
+ */
+const getShiftMinutes = (startTime, endTime, fallback = 600) => {
+  const start = timeToMinutes(startTime);
+  const end = timeToMinutes(endTime);
+  if (start === null || end === null) return fallback;
+  return end > start ? end - start : ((24 * 60 - start) + end);
+};
+
+/**
+ * Weekend Duty counts as a normal working day only when a full shift (minus the
+ * grace period) was worked. Shorter weekend visits stay a plain weekend day.
+ */
+const isFullWeekendDuty = (workMinutes, shiftMinutes, graceMinutes) => {
+  const threshold = Math.max(1, shiftMinutes - (Number(graceMinutes) || 0));
+  return Number(workMinutes || 0) >= threshold;
+};
+
+/**
  * Fetch attendance settings from database
  */
 const getAttendanceSettings = async () => {
@@ -170,9 +197,25 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
     let status = 'Present';
     let lateApprovalStatus = null;
 
-    // 4. Calculate Status based on weekday vs weekly off / overtime
+    // 4. Work duration first, because the weekly-off decision depends on it.
+    let workMinutes = 0;
+    const dhakaToday = getDhakaTodayStr();
+    let calculatedNotes = null;
+
+    if (lastOut) {
+      const workDurationMs = lastOut.getTime() - firstIn.getTime();
+      workMinutes = Math.max(0, Math.floor(workDurationMs / (1000 * 60)));
+    }
+
+    const shiftMinutes = getShiftMinutes(effectiveStartTime, effectiveEndTime);
+
+    // 5. Calculate Status based on weekday vs weekly off / weekend duty
     if (isUserWeeklyOff) {
-      status = 'Weekend Duty';
+      // Weekend Duty is a normal working day, but only when a full shift was
+      // worked. Anything shorter is a plain weekend (e.g. a quick office visit).
+      status = (lastOut && isFullWeekendDuty(workMinutes, shiftMinutes, effectiveGraceMinutes))
+        ? 'Weekend Duty'
+        : 'Weekend';
       lateMinutes = 0;
       earlyExitMinutes = 0;
     } else {
@@ -197,16 +240,8 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
       }
     }
 
-    // 5. Calculate Last-Out & Work Duration & Early Exit
-    let workMinutes = 0;
-    const dhakaToday = getDhakaTodayStr();
-    let calculatedNotes = null;
-
+    // 6. Early exit check (regular work days only) / missing out-punch note
     if (lastOut) {
-      const workDurationMs = lastOut.getTime() - firstIn.getTime();
-      workMinutes = Math.max(0, Math.floor(workDurationMs / (1000 * 60)));
-
-      // On regular work days, check early exit against scheduled end time
       if (!isUserWeeklyOff) {
         const [endH, endM, endS] = effectiveEndTime.split(':').map(Number);
         let endDateStr = punchDateStr;
@@ -224,11 +259,9 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
           earlyExitMinutes = Math.floor(earlyMs / (1000 * 60));
         }
       }
-    } else {
+    } else if (punchDateStr < dhakaToday) {
       // Missing Out Punch or Still in office:
-      if (punchDateStr < dhakaToday) {
-        calculatedNotes = 'আউট পাঞ্চ অনুপস্থিত (Missing Out)';
-      }
+      calculatedNotes = 'আউট পাঞ্চ অনুপস্থিত (Missing Out)';
     }
 
     await ensureLateApprovalColumns();
@@ -459,5 +492,8 @@ module.exports = {
   revertLeaveFromAttendance,
   cleanShortenedLeaveFromAttendance,
   getDhakaDayOfWeek,
-  getDhakaTodayStr
+  getDhakaTodayStr,
+  timeToMinutes,
+  getShiftMinutes,
+  isFullWeekendDuty
 };

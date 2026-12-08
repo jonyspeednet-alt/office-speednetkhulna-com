@@ -15,11 +15,15 @@ npm-debug.log*
 *.sql
 !migrations/20261005_reconciliation_statuses.sql
 !migrations/20261015_support_reports_menu.sql
+!migrations/20261208_attendance_status_constraint.sql
 *.sql.gz
 
 # WhatsApp Auth (server)
 .wwebjs_auth/
 .wwebjs_cache/
+
+# Backfill audit logs
+scripts/backfill-logs/
 
 # OS files
 .DS_Store
