@@ -1,6 +1,6 @@
 # Speed Net Khulna — Office Management & ISP Operations Platform
 
-[![Deploy](https://github.com/jonyspeednet-alt/office-speednetkhulna-com/actions/workflows/deploy.yml/badge.svg)](https://github.com/jonyspeednet-alt/office-speednetkhulna-com/actions/workflows/deploy.yml)
+[![CI](https://github.com/jonyspeednet-alt/office-speednetkhulna-com/actions/workflows/deploy.yml/badge.svg)](https://github.com/jonyspeednet-alt/office-speednetkhulna-com/actions/workflows/deploy.yml)
 
 Full-stack ERP, HR, support ticketing, and channel partner billing platform for **Speed Net Khulna** (`office.speednetkhulna.com` & `partner.speednetkhulna.com`).
 
@@ -8,18 +8,15 @@ Full-stack ERP, HR, support ticketing, and channel partner billing platform for 
 
 ## 🏗️ Repository Architecture
 
-This monorepo houses the backend API, web portals, mobile app, and background workers:
+This repository contains the backend API, web portals, and background workers.
 
 | Directory | Description | Stack / Runtime |
 |---|---|---|
 | [`server/`](server/) | Core REST API, cron jobs, biometric push receiver, 3CX CDR webhook, PDF/Excel exports, and host-based static serving | Node.js (`>=22.12`), Express 5, PostgreSQL |
 | [`client/`](client/) | Internal Office Management SPA (`office.speednetkhulna.com`) | React 18, Vite 5, React Query, Bootstrap 5 |
 | [`client-partner/`](client-partner/) | Channel Partner Portal SPA (`partner.speednetkhulna.com`), served by `server/` via host-based routing | React 18, Vite 5, Bootstrap 5 |
-| [`technician-app/`](technician-app/) | Field Technician mobile app (Android & iOS) for assigned tickets, status updates, and photo attachments | Expo (`~53`), React Native (`0.79`), FCM |
 | [`whatsapp-worker/`](whatsapp-worker/) | Standalone WhatsApp automation service for approvals and notifications | `whatsapp-web.js`, Puppeteer, Express (`:4010`) |
-| [`speednetkhulna.com/`](speednetkhulna.com/) | Public company website static assets | HTML / CSS / PHP |
-| [`docs/`](docs/) | Architecture plans, security audits, deployment guides, and operational runbooks | Markdown |
-| [`ops/`](ops/) | Deployment scripts and operational utilities | Node.js / Shell |
+| [`docs/`](docs/) | Developer documentation | Markdown |
 
 ---
 
@@ -80,11 +77,8 @@ cd client-partner && npm install && npm run dev
 # WhatsApp Worker
 cd whatsapp-worker && npm install && npm start
 
-# Technician Mobile App (Expo)
-cd technician-app && npm install && npx expo start
 ```
 
-> **Windows Shortcut:** [`run-local.bat`](run-local.bat) automates starting the DB tunnel (if configured), backend (`:5000`), and frontend (`:5173`).
 
 ---
 
@@ -107,29 +101,6 @@ cd client-partner && npm run build
 
 ---
 
-## 🚢 Deployment & Production
+## Continuous integration
 
-### Process Management (PM2)
-Production processes are defined in [`ecosystem.config.js`](ecosystem.config.js) with `TZ=Asia/Dhaka`:
-- `office-api-a` (port `5002`) & `office-api-b` (port `5003`) — Main API & static frontends
-- `whatsapp-worker` (port `4010`) — Standalone WhatsApp Web worker
-
-### CI/CD Pipeline
-GitHub Actions ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)) runs on pushes and PRs to `main`:
-1. **Tracked Secrets Scan** ([`secrets-scan.yml`](.github/workflows/secrets-scan.yml))
-2. **Server Build & Validate** (Node 22 syntax check + `npm test` against PostgreSQL 16)
-3. **Client & Partner Builds** (`client` lint/build + `client-partner` build)
-4. **SSH Deploy** to production on `main`
-
-### Health Endpoints
-- `GET /api/health` — Public liveness check
-- `GET /api/health/live` — Process liveness
-- `GET /api/health/ready` — Readiness probe (DB connectivity & pool status)
-
----
-
-## 📚 Documentation
-
-See [`docs/README.md`](docs/README.md) for the full documentation index, including:
-- **Setup & Operations:** [`docs/SETUP_ENV.md`](docs/SETUP_ENV.md) · [`docs/DB_BACKUP_RESTORE.md`](docs/DB_BACKUP_RESTORE.md) · [`docs/INCIDENT_PLAYBOOK.md`](docs/INCIDENT_PLAYBOOK.md) · [`QUICK_START_GUIDE.md`](QUICK_START_GUIDE.md) · [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md)
-- **Modules & Security:** [`docs/3cx-cdr-integration.md`](docs/3cx-cdr-integration.md) · [`docs/SECURITY.md`](docs/SECURITY.md) · [`docs/WHOLE_APPLICATION_SECURITY_ASSESSMENT.md`](docs/WHOLE_APPLICATION_SECURITY_ASSESSMENT.md) · [`technician-app/README.md`](technician-app/README.md)
+GitHub Actions runs server tests, frontend builds, and secret scanning on pushes and pull requests to `main`.
