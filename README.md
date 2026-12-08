@@ -113,7 +113,6 @@ cd client-partner && npm run build
 Production processes are defined in [`ecosystem.config.js`](ecosystem.config.js) with `TZ=Asia/Dhaka`:
 - `office-api-a` (port `5002`) & `office-api-b` (port `5003`) — Main API & static frontends
 - `whatsapp-worker` (port `4010`) — Standalone WhatsApp Web worker
-- `github-webhook` — Pull-model deploy webhook listener
 
 ### CI/CD Pipeline
 GitHub Actions ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)) runs on pushes and PRs to `main`:

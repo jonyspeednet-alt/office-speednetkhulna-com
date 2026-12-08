@@ -64,10 +64,6 @@ rsync -a --delete .deploy_backups/ci-<sha>-<ts>/client-partner/dist/ client-part
 pm2 reload ecosystem.config.js --only office-api-a,office-api-b --env production
 ```
 
-## Push webhook
-
-The old push-driven webhook (`/deploy-webhook` → `github-webhook` on port 4567 → `server/scripts/deploy_from_github.sh`) is disabled. See [GitHub Auto-Deploy (retired)](GITHUB_AUTO_DEPLOY.md) for the history and the steps to bring it back.
-
 ## Requirements on the server
 
 Production environment file, Node >= 22.12, npm, PM2 with both API workers, rsync and curl. GitHub repository secrets: `DEPLOY_HOST`, `DEPLOY_PORT`, `DEPLOY_USER`, `DEPLOY_PASSWORD`, `DEPLOY_HOST_FINGERPRINT` (pinned `SHA256:` host key), `DEPLOY_ROOT`.
