@@ -6,7 +6,12 @@ const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
-const { Client } = require('../server/node_modules/ssh2');
+let Client;
+try {
+  Client = require('ssh2').Client;
+} catch {
+  Client = require('../server/node_modules/ssh2').Client;
+}
 const quote = value => "'" + String(value).replace(/'/g, "'\\''") + "'";
 
 function settings(env) {
