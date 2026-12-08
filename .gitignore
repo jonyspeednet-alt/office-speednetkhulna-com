@@ -208,3 +208,10 @@ speednetkhulna.com/assets.zip
 
 # Reviewed schema-only migration; database dumps remain ignored.
 !server/migrations/20261005_reconciliation_statuses.sql
+
+# Local notes and tool metadata
+/QUICK_START_GUIDE.md
+/TROUBLESHOOTING.md
+/docs/README.md
+/ops/README.md
+/metadata.json
