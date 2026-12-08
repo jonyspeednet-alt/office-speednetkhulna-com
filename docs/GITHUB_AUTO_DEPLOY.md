@@ -1,4 +1,29 @@
-# GitHub Auto-Deploy (pull model)
+> **Status: RETIRED (2026-12-08).** Push-driven auto-deploy is disabled by owner
+> decision. Merging to `main` no longer deploys anything; production changes only
+> through a manual run of **Actions → CI/CD Deploy → Run workflow**. See
+> [GitHub deployment (manual)](GITHUB_DEPLOYMENT.md).
+>
+> This page is kept as the record of how the pull-model deploy worked and as the
+> restore procedure if it is ever needed again.
+
+## Why it was retired
+
+Two deploy paths ran at the same time (this webhook and the GitHub Actions SSH
+job). Deliveries returned HTTP 200 within a second, but the detached
+`deploy_from_github.sh` did not make the site live — GitHub Actions had to finish
+the deploy every time. A silent second path is worse than no second path: it
+looked healthy while doing nothing, and it was the only path that also shipped
+`whatsapp-worker/`.
+
+## Restore procedure
+
+1. Re-enable the GitHub push webhook (Settings → Webhooks, or `PATCH /repos/<owner>/<repo>/hooks/<id>` with `{"active": true}`).
+2. Start the listener on the server: `pm2 start ecosystem.config.js --only github-webhook --env production && pm2 save`.
+3. Re-add the nginx `location /deploy-webhook` proxy to `127.0.0.1:4567` if it was removed.
+4. Push a trivial commit to `main` and confirm `logs/github_deploy_*.log` ends with `DONE: auto-deploy <sha> live`.
+5. Remove the Actions deploy job (or keep it as the manual fallback) so only one path deploys.
+
+# GitHub Auto-Deploy (pull model) — original design
 
 Push to `main` → GitHub webhook → server pulls + builds + rolling-reloads PM2.
 Runner-to-server SSH is NOT used (US runners can't reach port 22 — ISP edge block).

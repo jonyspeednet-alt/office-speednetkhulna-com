@@ -1,12 +1,19 @@
 name: CI/CD Deploy
-run-name: ${{ github.event_name == 'pull_request' && 'PR validation (build only)' || 'Deploy main revision' }}
+run-name: ${{ github.event_name == 'pull_request' && 'PR validation (build only)' || (github.event_name == 'workflow_dispatch' && format('Manual deploy - {0}', inputs.reason || 'no reason given') || 'Validation only (no deploy)') }}
 
+# Deployment is manual by owner decision: a push to main validates the commit,
+# and production changes only when someone runs this workflow on purpose.
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      reason:
+        description: 'Why deploy now (recorded in the run name)'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -15,9 +22,11 @@ env:
   NODE_VERSION: '22'
   PUPPETEER_SKIP_DOWNLOAD: 'true'
 
+# Validation runs keep cancelling each other on rapid pushes; a manual deploy
+# gets its own group so a concurrent push can never cancel it mid-flight.
 concurrency:
-  group: deploy-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
   security:
@@ -190,7 +199,9 @@ jobs:
   deploy:
     name: Deploy verified main revision
     needs: [build, client_build, partner_build, security]
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    # Manual only: never triggered by a push, merge or release. Someone must
+    # open Actions -> CI/CD Deploy -> Run workflow on main.
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:

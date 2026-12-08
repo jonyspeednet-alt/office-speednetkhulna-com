@@ -40,8 +40,8 @@ This directory contains architecture, implementation, security, deployment and o
 
 ## Deployment and environment
 
-- [GitHub Deployment](GITHUB_DEPLOYMENT.md)
-- [GitHub Auto Deploy](GITHUB_AUTO_DEPLOY.md)
+- [GitHub Deployment — manual only](GITHUB_DEPLOYMENT.md)
+- [GitHub Auto Deploy — retired](GITHUB_AUTO_DEPLOY.md)
 - [Deployment Rules](DEPLOY_RULES_PERMANENT.md)
 - [Environment Setup](SETUP_ENV.md)
 - [TLS / DNS Cutover Runbook](TLS_DNS_CUTOVER_RUNBOOK.md)
