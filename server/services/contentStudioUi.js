@@ -7,6 +7,11 @@ const assetBindings = {
   'brand-logo.png': ['LOGO', 'image/png', 'base64'],
 };
 
+// The Office reverse proxy serves dotted asset paths from its static root.
+function assetRoute(path) {
+  return path.replaceAll('.', '-');
+}
+
 function extractString(source, name) {
   const declaration = new RegExp(`^const ${name}\\s*=\\s*`, 'm').exec(source);
   if (!declaration) throw new Error(`Missing Studio source constant: ${name}`);
@@ -21,14 +26,14 @@ function prepareContentStudioUi(source, renderedHtml = extractString(source, 'HT
   const scope = '/api/content-studio';
   const bundledAssetPath = /\/(?:fonts\/bengali-serif\.ttf|office-zip\.js|bunny-watermark\.png|brand-logo\.png)(?![\w./-])/g;
   let html = renderedHtml
-    .replace(bundledAssetPath, path => `${scope}/ui${path}`)
+    .replace(bundledAssetPath, path => `${scope}/ui${assetRoute(path)}`)
     .replace(/\/api\/(?!content-studio\/)/g, `${scope}/studio/`);
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gi)];
   if (scripts.length !== 1) throw new Error('Expected a single embedded Studio UI script');
   const reload = 'onclick="window.location.reload()"';
   if (!html.includes(reload)) throw new Error('Studio refresh button has changed');
   html = html
-    .replace(scripts[0][0], `<script src="${scope}/ui/studio.js" defer></script>`)
+    .replace(scripts[0][0], `<script src="${scope}/ui/studio-js" defer></script>`)
     .replace(reload, 'data-studio-reload');
   if (/\son[a-z]+\s*=/i.test(html)) throw new Error('Unsupported inline Studio event handler');
 
@@ -36,10 +41,10 @@ function prepareContentStudioUi(source, renderedHtml = extractString(source, 'HT
   new Script(javascript, { filename: 'content-studio-ui.js' });
 
   const assets = new Map([
-    ['studio.js', { type: 'application/javascript', body: Buffer.from(javascript) }],
+    ['studio-js', { type: 'application/javascript', body: Buffer.from(javascript) }],
   ]);
   for (const [path, [constant, type, encoding]] of Object.entries(assetBindings)) {
-    assets.set(path, { type, body: Buffer.from(extractString(source, constant), encoding) });
+    assets.set(assetRoute(path), { type, body: Buffer.from(extractString(source, constant), encoding) });
   }
 
   return { html, assets };
