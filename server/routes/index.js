@@ -7,6 +7,7 @@ router.use('/public', require('./publicRoutes'));
 
 // ── Auth ────────────────────────────────────────────────────
 router.use('/auth', require('./auth'));
+router.use('/content-studio', require('./contentStudioMediaRoutes'));
 
 // ── Dashboard ───────────────────────────────────────────────
 router.use('/dashboard/admin', require('./adminDashboardRoutes'));

@@ -14,6 +14,7 @@ npm-debug.log*
 # Database
 *.sql
 !migrations/20261005_reconciliation_statuses.sql
+!migrations/20261209_content_studio_storage.sql
 !migrations/20261015_support_reports_menu.sql
 !migrations/20261208_attendance_status_constraint.sql
 *.sql.gz
