@@ -671,6 +671,12 @@ const Sidebar = () => {
             );
           })}
 
+          {user?.is_super_admin && import.meta.env.VITE_CONTENT_STUDIO_ENABLED === 'true' && (
+            <a className="side-link" href="/api/content-studio/ui">
+              <i className="fa-solid fa-photo-film" aria-hidden="true"></i>
+              <span>Content Studio</span>
+            </a>
+          )}
           <div className="nav-label">{t('sidebar.account')}</div>
           <Link
             to="/profile"
