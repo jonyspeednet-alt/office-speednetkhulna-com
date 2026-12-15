@@ -3,11 +3,14 @@ import apiClient from '../config/axiosConfig';
 const API_URL = '/api/employees';
 
 export const getEmployees = async (params = {}) => {
-    const { search, dept, status, page, limit } = params || {};
+    const { search, dept, status, workLocation, bloodGroup, sort, page, limit } = params || {};
     const query = {};
     const trimmedSearch = typeof search === 'string' ? search.trim() : search;
     if (trimmedSearch) query.search = trimmedSearch;
     if (dept) query.dept = dept;
+    if (workLocation) query.workLocation = workLocation;
+    if (bloodGroup) query.bloodGroup = bloodGroup;
+    if (sort && sort !== 'default') query.sort = sort;
     if (status && String(status).toLowerCase() !== 'all') query.status = String(status).toLowerCase();
     if (page) query.page = page;
     if (limit) query.limit = limit;

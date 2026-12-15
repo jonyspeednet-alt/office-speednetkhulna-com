@@ -1,0 +1,97 @@
+/* ============================================================
+   TimeLeaveNav — Shared Employee Time & Leave Navigation Bar
+   Uses global design tokens from tokens.css (light + dark).
+   ============================================================ */
+
+.tln-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.tln-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tln-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.tln-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 38px;
+  padding: 0 0.9rem;
+  border-radius: 9px;
+  color: var(--text-muted);
+  text-decoration: none;
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 150ms var(--ease, ease), color 150ms var(--ease, ease);
+}
+
+.tln-tab:hover {
+  color: var(--text);
+  background: var(--surface-muted);
+}
+
+.tln-tab.is-active {
+  background: var(--brand);
+  color: #ffffff;
+}
+
+.tln-tab:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.tln-tab i {
+  font-size: 0.82rem;
+}
+
+@media (max-width: 767.98px) {
+  .tln-nav {
+    margin-bottom: 0.85rem;
+  }
+
+  .tln-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .tln-tab {
+    min-height: 44px;
+    padding: 0 0.5rem;
+    font-size: 0.8rem;
+    gap: 0.35rem;
+  }
+
+  .tln-tab i {
+    font-size: 0.78rem;
+  }
+}
+
+@media (max-width: 420px) {
+  .tln-tab {
+    flex-direction: column;
+    gap: 0.18rem;
+    padding: 0.35rem 0.25rem;
+    font-size: 0.72rem;
+  }
+}

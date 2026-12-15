@@ -32,7 +32,7 @@ function startLoginVelocityAlertCron() {
       for (const row of r.rows) {
         const msg = `[VelocityAlert] ${row.fails} failed logins from ${row.ip_address} across ~${row.accounts} account(s) in ${WINDOW_MIN}min — possible stuffing/victim-lock wave`;
         console.warn(msg);
-        Promise.resolve(logAppError('velocity-alert', new Error(msg), { routePath: '/api/auth/login' })).catch(() => {});
+        logAppError('velocity-alert', new Error(msg), { routePath: '/api/auth/login' }).catch(() => {});
       }
 
       const v = await db.query(
@@ -51,7 +51,7 @@ function startLoginVelocityAlertCron() {
         if (!row.account) continue;
         const msg = `[VelocityAlert] account '${row.account}' failed from ${row.ips} IPs (${row.fails} tries) in ${WINDOW_MIN}min — possible targeted lock/spray`;
         console.warn(msg);
-        Promise.resolve(logAppError('velocity-alert', new Error(msg), { routePath: '/api/auth/login' })).catch(() => {});
+        logAppError('velocity-alert', new Error(msg), { routePath: '/api/auth/login' }).catch(() => {});
       }
     } catch (error) {
       console.error('=== Login Velocity Alert Cron Failed ===', error.message);

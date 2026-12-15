@@ -13,6 +13,7 @@ import { toDhakaDateInputValue, getDhakaDateYmd } from "../utils/formatters";
 export const useResellerProfile = (profileId) => {
   const [data, setData] = useState(null);
   const [loadError, setLoadError] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
 
   // Modal visibility states
@@ -47,18 +48,35 @@ export const useResellerProfile = (profileId) => {
 
   // Synchronous ref guard to prevent race conditions (faster than useState)
   const submittingRef = useRef(false);
-  const genIdempotencyKey = () => crypto.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  const genIdempotencyKey = () =>
+    crypto.randomUUID?.() ||
+    `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
+  const loadRateChangeLogs = useCallback(async () => {
+    if (!profileId) return;
+    try {
+      const logs = await getResellerRateChangeLogs(profileId);
+      setRateChangeLogs(Array.isArray(logs) ? logs : []);
+    } catch (_) {
+      setRateChangeLogs([]);
+    }
+  }, [profileId]);
 
   const load = useCallback(async () => {
     if (!profileId) return;
     setLoadError("");
+    setRefreshing(true);
     try {
       const payload = await getResellerProfileDetails(profileId);
       setData(payload);
       const r = payload.reseller;
-      const partnersData = Array.isArray(payload.partners) && payload.partners.length > 0
-        ? payload.partners.map((p) => ({ partner_name: p.partner_name || '', contact_no: p.contact_no || '' }))
-        : [{ partner_name: r.name || '', contact_no: r.phone || '' }];
+      const partnersData =
+        Array.isArray(payload.partners) && payload.partners.length > 0
+          ? payload.partners.map((p) => ({
+              partner_name: p.partner_name || "",
+              contact_no: p.contact_no || "",
+            }))
+          : [{ partner_name: r.name || "", contact_no: r.phone || "" }];
       setEditForm({
         name: r.name || "",
         company_name: r.company_name || "",
@@ -82,17 +100,6 @@ export const useResellerProfile = (profileId) => {
         nttn_type: r.nttn_type || "",
         nttn_link: r.nttn_link || "",
         connection_type: r.connection_type || "",
-        rate_iig: Number(r.rate_iig || 0),
-        rate_bdix: Number(r.rate_bdix || 0),
-        rate_ggc: Number(r.rate_ggc || 0),
-        rate_fna: Number(r.rate_fna || 0),
-        rate_cdn: Number(r.rate_cdn || 0),
-        rate_bcdn: Number(r.rate_bcdn || 0),
-        rate_ncdn: Number(r.rate_ncdn || 0),
-        rate_pni: Number(r.rate_pni || 0),
-        rate_nttn: Number(r.rate_nttn || 0),
-        monthly_rate: Number(r.current_projected_bill || 0),
-        due_amount: Number(r.previous_month_due || 0),
         next_pay_date: toDhakaDateInputValue(r.next_pay_date),
         security_deposit: Number(r.security_deposit || 0),
         otc_charge: Number(r.otc_charge || 0),
@@ -102,26 +109,28 @@ export const useResellerProfile = (profileId) => {
         profit_share_percentage: Number(r.profit_share_percentage || 0),
         joining_date: toDhakaDateInputValue(r.joining_date || r.created_at),
       });
+
+      if (
+        r.partner_type !== "channel_partner" &&
+        payload?.permissions?.can_view_financials
+      ) {
+        loadRateChangeLogs();
+      } else {
+        setRateChangeLogs([]);
+      }
     } catch (e) {
       setData(null);
-      setLoadError(e?.response?.data?.message || "Profile data load failed");
+      setLoadError(
+        e?.response?.data?.message || "পার্টনারের প্রোফাইল লোড করা যায়নি",
+      );
+    } finally {
+      setRefreshing(false);
     }
-  }, [profileId]);
-
-  const loadRateChangeLogs = useCallback(async () => {
-    if (!profileId) return;
-    try {
-      const logs = await getResellerRateChangeLogs(profileId);
-      setRateChangeLogs(logs || []);
-    } catch (_) {
-      /* ignore */
-    }
-  }, [profileId]);
+  }, [profileId, loadRateChangeLogs]);
 
   useEffect(() => {
     load();
-    loadRateChangeLogs();
-  }, [load, loadRateChangeLogs]);
+  }, [load]);
 
   const submitPayment = async (e) => {
     e.preventDefault();
@@ -139,14 +148,14 @@ export const useResellerProfile = (profileId) => {
         effective_date: `${paymentDate}T${new Date().toTimeString().slice(0, 8)}`,
         idempotency_key: idempotencyKey,
       });
-      toast.success("Payment saved successfully!");
+      toast.success("পেমেন্ট সফলভাবে সংরক্ষিত হয়েছে");
       setShowPay(false);
       setPaymentAmount("");
       setPaymentMethod("Cash");
       setPaymentNote("");
       await load();
     } catch (err) {
-      toast.error(err?.response?.data?.message || "Failed to save payment");
+      toast.error(err?.response?.data?.message || "পেমেন্ট সেভ করা যায়নি");
     } finally {
       setPaymentSaving(false);
       submittingRef.current = false;
@@ -167,13 +176,13 @@ export const useResellerProfile = (profileId) => {
         idempotency_key: idempotencyKey,
       };
       await addDiscount(profileId, payload);
-      toast.success("Discount saved successfully!");
+      toast.success("ডিসকাউন্ট সফলভাবে সংরক্ষিত হয়েছে");
       setShowDiscount(false);
       setDiscountAmount("");
       setDiscountNote("");
       await load();
     } catch (err) {
-      toast.error(err?.response?.data?.message || "Failed to save discount");
+      toast.error(err?.response?.data?.message || "ডিসকাউন্ট সেভ করা যায়নি");
     } finally {
       setDiscountSaving(false);
       submittingRef.current = false;
@@ -196,13 +205,15 @@ export const useResellerProfile = (profileId) => {
         effective_date: `${productChargeDate}T${new Date().toTimeString().slice(0, 8)}`,
         idempotency_key: idempotencyKey,
       });
-      toast.success("Product charge added successfully!");
+      toast.success("প্রোডাক্ট চার্জ যোগ করা হয়েছে");
       setShowProductCharge(false);
       setProductChargeAmount("");
       setProductChargeNote("");
       await load();
     } catch (err) {
-      toast.error(err?.response?.data?.message || "Failed to add product charge");
+      toast.error(
+        err?.response?.data?.message || "প্রোডাক্ট চার্জ যোগ করা যায়নি",
+      );
     } finally {
       setProductChargeSaving(false);
       submittingRef.current = false;
@@ -215,12 +226,39 @@ export const useResellerProfile = (profileId) => {
     try {
       const payload = { ...editForm };
       if (!String(payload.password || "").trim()) delete payload.password;
-      // Send partners array if it exists in editForm
+
+      // Never send ignored/bypassed computed or rate fields from general profile edit
+      delete payload.monthly_rate;
+      delete payload.due_amount;
+      [
+        "rate_iig",
+        "rate_bdix",
+        "rate_ggc",
+        "rate_fna",
+        "rate_cdn",
+        "rate_bcdn",
+        "rate_ncdn",
+        "rate_pni",
+        "rate_nttn",
+      ].forEach((k) => delete payload[k]);
+
       if (Array.isArray(payload.partners)) {
-        payload.partners = payload.partners.filter((p) => p.partner_name.trim() || p.contact_no.trim());
+        const cleaned = payload.partners.filter(
+          (p) =>
+            String(p.partner_name || "").trim() ||
+            String(p.contact_no || "").trim(),
+        );
+        payload.partners = cleaned;
+        if (cleaned.length > 0) {
+          if (cleaned[0].partner_name.trim()) {
+            payload.name = cleaned[0].partner_name.trim();
+          }
+          payload.phone = cleaned[0].contact_no.trim();
+        }
       } else {
         delete payload.partners;
       }
+
       if (payload.partner_type !== "channel_partner") {
         delete payload.channel_user_count;
       }
@@ -232,12 +270,12 @@ export const useResellerProfile = (profileId) => {
       }
 
       await updateReseller(profileId, payload);
-      toast.success("Profile updated successfully!");
+      toast.success("প্রোফাইল সফলভাবে আপডেট হয়েছে");
       setShowEdit(false);
       await load();
     } catch (err) {
       console.error("Update failed:", err);
-      toast.error(err?.response?.data?.message || "Failed to update");
+      toast.error(err?.response?.data?.message || "আপডেট করা যায়নি");
     } finally {
       setSaving(false);
     }
@@ -268,17 +306,18 @@ export const useResellerProfile = (profileId) => {
       const result = await changeResellerRate(profileId, rateChangeForm);
       setShowRateChange(false);
       await load();
-      await loadRateChangeLogs();
       if (
         result?.new_projected_bill !== undefined &&
         result?.new_projected_bill !== null
       ) {
         toast.success(
-          `Rate changed successfully! New Projected Bill: ${Number(result.new_projected_bill).toLocaleString("en-BD", { minimumFractionDigits: 2 })} Tk`,
+          `রেট আপডেট হয়েছে! নতুন প্রজেক্টেড বিল: ৳${Number(result.new_projected_bill).toLocaleString("en-BD", { minimumFractionDigits: 2 })}`,
         );
+      } else {
+        toast.success("ব্যান্ডউইথ রেট সফলভাবে আপডেট হয়েছে");
       }
     } catch (err) {
-      toast.error(err?.response?.data?.message || "Failed to save rate change");
+      toast.error(err?.response?.data?.message || "রেট পরিবর্তন সেভ করা যায়নি");
     } finally {
       setRateChangeSaving(false);
     }
@@ -287,6 +326,7 @@ export const useResellerProfile = (profileId) => {
   return {
     data,
     loadError,
+    refreshing,
     saving,
     load,
     // Modal states

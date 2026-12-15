@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useEffect, useRef } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import moment from 'moment';
 import Swal from 'sweetalert2';
@@ -10,16 +10,22 @@ import { getLateApprovals, approveLateArrival } from '../services/attendanceServ
 import { getWhatsAppSessions, reconnectWhatsAppSession, disconnectWhatsAppSession } from '../services/supportService';
 import { formatDateTime } from '../utils/formatters';
 import { t } from '../i18n';
-import '../styles/AdminDashboard.css';
 import '../styles/ManageLeaves.css';
 
 const STATUS_TABS = ['All', 'Pending', 'Primary Approved', 'Approved', 'Rejected'];
+const LATE_STATUS_TABS = [
+  { key: 'Pending', label: 'অপেক্ষমান (Pending)' },
+  { key: 'Approved', label: 'অনুমোদিত (Approved)' },
+  { key: 'All', label: 'সকল' },
+];
+
 const statusPriority = (status) => {
   const s = String(status || '').toLowerCase();
   if (s === 'pending') return 0;
   if (s === 'primary approved') return 1;
   return 2;
 };
+
 const PAGE_SIZE = 20;
 const now = new Date();
 const DEFAULT_MONTH = String(now.getMonth() + 1);
@@ -33,23 +39,55 @@ const statusLabel = (status) => {
   return t('manageLeaves.statusAll');
 };
 
+const getStatusClass = (status) => {
+  const normalized = String(status || '').toLowerCase();
+  if (normalized === 'approved') return 'is-approved';
+  if (normalized === 'rejected') return 'is-rejected';
+  return 'is-pending';
+};
+
+const formatClockTime = (value) => {
+  if (!value) return '--';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return '--';
+  return parsed.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+};
+
 const ManageLeaves = () => {
   const queryClient = useQueryClient();
+  const [searchParams] = useSearchParams();
+
   let viewerId = null;
-  try { viewerId = JSON.parse(localStorage.getItem('user') || '{}')?.id ?? null; } catch { /* ignore */ }
-  const [activeSection, setActiveSection] = useState('leaves'); // 'leaves' | 'lateApprovals'
+  try {
+    viewerId = JSON.parse(localStorage.getItem('user') || '{}')?.id ?? null;
+  } catch {
+    /* ignore */
+  }
+
+  const initialStatusParam = searchParams.get('status');
+  const initialStatus = STATUS_TABS.includes(initialStatusParam) ? initialStatusParam : 'All';
+
+  const [activeSection, setActiveSection] = useState('leaves');
   const [lateStatusFilter, setLateStatusFilter] = useState('Pending');
   const [lateSearch, setLateSearch] = useState('');
-  const [activeStatus, setActiveStatus] = useState('All');
+  const [activeStatus, setActiveStatus] = useState(initialStatus);
   const [expandedGroups, setExpandedGroups] = useState({});
   const [filters, setFilters] = useState({ search: '', month: DEFAULT_MONTH, year: DEFAULT_YEAR });
   const [debouncedSearch, setDebouncedSearch] = useState(filters.search);
   const [page, setPage] = useState(1);
   const [busyActionId, setBusyActionId] = useState(null);
-  const [earlyReturn, setEarlyReturn] = useState(null); // { leaveId, groupId, startDate, currentEndDate }
+  const [earlyReturn, setEarlyReturn] = useState(null);
   const [returnDate, setReturnDate] = useState('');
   const [returnReason, setReturnReason] = useState('');
   const [showWaModal, setShowWaModal] = useState(false);
+
+  useEffect(() => {
+    const statusParam = searchParams.get('status');
+    if (statusParam && STATUS_TABS.includes(statusParam)) {
+      setActiveStatus(statusParam);
+      setActiveSection('leaves');
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     if (earlyReturn) {
@@ -73,13 +111,19 @@ const ManageLeaves = () => {
     retry: false,
   });
 
-  const lateItems = lateData?.items || [];
-  const filteredLateItems = lateSearch.trim()
-    ? lateItems.filter((i) =>
-      `${i.full_name || ''} ${i.employee_id || ''} ${i.department || ''}`.toLowerCase().includes(lateSearch.trim().toLowerCase())
-    )
-    : lateItems;
-  const pendingLateCount = lateStatusFilter === 'Pending' ? lateItems.length : lateItems.filter((i) => i.late_approval_status === 'Pending').length;
+  const lateItems = useMemo(() => lateData?.items || [], [lateData?.items]);
+  const filteredLateItems = useMemo(() => {
+    if (!lateSearch.trim()) return lateItems;
+    const q = lateSearch.trim().toLowerCase();
+    return lateItems.filter((i) =>
+      `${i.full_name || ''} ${i.employee_id || ''} ${i.department || ''}`.toLowerCase().includes(q)
+    );
+  }, [lateItems, lateSearch]);
+
+  const pendingLateCount =
+    lateStatusFilter === 'Pending'
+      ? lateItems.length
+      : lateItems.filter((i) => i.late_approval_status === 'Pending').length;
 
   const handleApproveLate = async (item) => {
     const res = await Swal.fire({
@@ -87,7 +131,7 @@ const ManageLeaves = () => {
       html: `<div class="text-start small mb-2">
         <div><strong>এমপ্লয়ি:</strong> ${item.full_name} (${item.employee_id})</div>
         <div><strong>তারিখ:</strong> ${item.attendance_date}</div>
-        <div><strong>ইন-টাইম:</strong> ${item.first_in ? new Date(item.first_in).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }) : '--'} <span class="text-danger fw-bold">(+${item.late_minutes}মি. লেট)</span></div>
+        <div><strong>ইন-টাইম:</strong> ${formatClockTime(item.first_in)} <span class="text-danger fw-bold">(+${item.late_minutes}মি. লেট)</span></div>
       </div>`,
       input: 'textarea',
       inputLabel: 'কারণ / রিমার্ক (বাধ্যতামূলক)',
@@ -101,13 +145,19 @@ const ManageLeaves = () => {
       showCancelButton: true,
       confirmButtonText: 'Accept (Present করুন)',
       cancelButtonText: 'বাতিল',
-      confirmButtonColor: '#198754',
+      confirmButtonColor: '#059669',
     });
     if (!res.isConfirmed) return;
     try {
       await approveLateArrival(item.id, res.value.trim());
       queryClient.invalidateQueries({ queryKey: ['lateApprovals'] });
-      Swal.fire({ icon: 'success', title: 'অনুমোদিত!', text: `${item.full_name} এর উপস্থিতি Present হিসেবে আপডেট হয়েছে।`, timer: 1600, showConfirmButton: false });
+      Swal.fire({
+        icon: 'success',
+        title: 'অনুমোদিত!',
+        text: `${item.full_name} এর উপস্থিতি Present হিসেবে আপডেট হয়েছে।`,
+        timer: 1600,
+        showConfirmButton: false,
+      });
     } catch (err) {
       Swal.fire('ত্রুটি', err?.response?.data?.message || 'অনুমোদন করতে সমস্যা হয়েছে।', 'error');
     }
@@ -122,42 +172,58 @@ const ManageLeaves = () => {
         year: filters.year,
         status: activeStatus,
         page,
-        limit: PAGE_SIZE
+        limit: PAGE_SIZE,
       }),
-    placeholderData: (prev, previousQuery) => previousQuery?.queryKey[1] === viewerId ? prev : undefined,
+    placeholderData: (prev, previousQuery) => (previousQuery?.queryKey[1] === viewerId ? prev : undefined),
   });
 
-  // Leave WhatsApp sender number (login maintenance): status + QR + reconnect.
-  // Poll fast while unconnected so a fresh QR appears within seconds;
-  // slow down once connected.
   const waLeaveQ = useQuery({
     queryKey: ['waLeaveSession'],
     queryFn: getWhatsAppSessions,
     refetchInterval: (query) => (query.state.data?.sessions?.leave?.connected ? 30000 : 5000),
     retry: false,
   });
-  // Timestamp of the last Connect press — drives the inline "preparing" state
-  // (worker boots Chrome + WhatsApp Web first, so the QR needs ~30-60s).
+
   const waConnectAt = useRef(0);
   const waLeaveMut = useMutation({
     mutationFn: () => reconnectWhatsAppSession('leave'),
-    onMutate: () => { waConnectAt.current = Date.now(); },
-    // No success popup: the card itself shows live progress (standard inline
-    // feedback instead of a "queued" toast).
+    onMutate: () => {
+      waConnectAt.current = Date.now();
+    },
     onError: (err) => {
-      Swal.fire({ title: 'WhatsApp', text: err?.response?.data?.message || err.message || 'Connect failed.', icon: 'error' });
+      Swal.fire({
+        title: 'WhatsApp',
+        text: err?.response?.data?.message || err.message || 'Connect failed.',
+        icon: 'error',
+      });
     },
   });
+
   const waDisconnectMut = useMutation({
     mutationFn: () => disconnectWhatsAppSession('leave'),
     onSuccess: (res) => {
-      Swal.fire({ title: 'WhatsApp', text: res?.message || 'Disconnect queued — number will unlink shortly.', icon: 'success', timer: 2000, showConfirmButton: false });
+      Swal.fire({
+        title: 'WhatsApp',
+        text: res?.message || 'Disconnect queued — number will unlink shortly.',
+        icon: 'success',
+        timer: 2000,
+        showConfirmButton: false,
+      });
       setTimeout(() => waLeaveQ.refetch(), 4000);
     },
     onError: (err) => {
-      Swal.fire({ title: 'WhatsApp', text: err?.response?.data?.message || err.message || 'Disconnect failed.', icon: 'error' });
+      Swal.fire({
+        title: 'WhatsApp',
+        text: err?.response?.data?.message || err.message || 'Disconnect failed.',
+        icon: 'error',
+      });
     },
   });
+
+  const waLeave = waLeaveQ.data?.sessions?.leave || {};
+  const waConnecting =
+    waLeaveMut.isPending || (Date.now() - waConnectAt.current < 90000 && !waLeave.connected && !waLeave.hasQr);
+
   const confirmDisconnectLeave = async () => {
     const r = await Swal.fire({
       title: 'Disconnect WhatsApp?',
@@ -169,10 +235,7 @@ const ManageLeaves = () => {
     });
     if (r.isConfirmed) waDisconnectMut.mutate();
   };
-  const waLeave = waLeaveQ.data?.sessions?.leave || {};
-  // Inline progress after Connect: worker boots a browser first, QR follows.
-  const waConnecting = waLeaveMut.isPending
-    || (Date.now() - waConnectAt.current < 90000 && !waLeave.connected && !waLeave.hasQr);
+
   const requests = useMemo(() => data?.items || [], [data?.items]);
   const pagination = data?.pagination || { page: 1, total_pages: 1, total_items: requests.length };
 
@@ -192,9 +255,9 @@ const ManageLeaves = () => {
               status,
               leaves: Array.isArray(group.leaves)
                 ? group.leaves.map((leaf) => ({ ...leaf, status }))
-                : group.leaves
+                : group.leaves,
             };
-          })
+          }),
         };
       });
       return { previousQueries };
@@ -207,24 +270,24 @@ const ManageLeaves = () => {
         text: t('manageLeaves.updateSuccess'),
         icon: 'success',
         timer: 1400,
-        showConfirmButton: false
+        showConfirmButton: false,
       });
     },
     onError: (err, _variables, context) => {
       if (context?.previousQueries) {
-        context.previousQueries.forEach(([queryKey, data]) => {
-          queryClient.setQueryData(queryKey, data);
+        context.previousQueries.forEach(([queryKey, prevData]) => {
+          queryClient.setQueryData(queryKey, prevData);
         });
       }
       Swal.fire({
         title: t('manageLeaves.updateFailedTitle'),
         text: err.message || t('manageLeaves.updateFailed'),
-        icon: 'error'
+        icon: 'error',
       });
     },
     onSettled: () => {
       setBusyActionId(null);
-    }
+    },
   });
 
   const stats = useMemo(
@@ -250,7 +313,6 @@ const ManageLeaves = () => {
       if (byPending !== 0) return byPending;
       return Number(b?.first_id || 0) - Number(a?.first_id || 0);
     });
-
     return base;
   }, [requests]);
 
@@ -268,19 +330,12 @@ const ManageLeaves = () => {
     setExpandedGroups((prev) => ({ ...prev, [groupId]: !prev[groupId] }));
   };
 
-  const getStatusClass = (status) => {
-    const normalized = String(status || '').toLowerCase();
-    if (normalized === 'approved') return 'approved';
-    if (normalized === 'rejected') return 'rejected';
-    return 'pending';
-  };
-
   const openReasonModal = (text) => {
     Swal.fire({
       title: t('manageLeaves.leaveReasonTitle'),
       text: text || t('manageLeaves.noReason'),
       icon: 'info',
-      confirmButtonColor: '#1756d9'
+      confirmButtonColor: '#2563eb',
     });
   };
 
@@ -292,7 +347,13 @@ const ManageLeaves = () => {
       setEarlyReturn(null);
       await queryClient.invalidateQueries({ queryKey: ['leaveRequests'], exact: false });
       await queryClient.refetchQueries({ queryKey: ['leaveRequests'], exact: false, type: 'active' });
-      Swal.fire({ title: 'Updated', text: `End date changed to ${returnDate}`, icon: 'success', timer: 1400, showConfirmButton: false });
+      Swal.fire({
+        title: 'Updated',
+        text: `End date changed to ${returnDate}`,
+        icon: 'success',
+        timer: 1400,
+        showConfirmButton: false,
+      });
     } catch (err) {
       Swal.fire({ title: 'Failed', text: err.message, icon: 'error' });
     } finally {
@@ -310,7 +371,7 @@ const ManageLeaves = () => {
           ? t('manageLeaves.actionReject')
           : t('manageLeaves.actionPending');
 
-    const confirmColor = status === 'Approved' ? '#0f9d58' : status === 'Rejected' ? '#dc3545' : '#f59f00';
+    const confirmColor = status === 'Approved' ? '#059669' : status === 'Rejected' ? '#dc2626' : '#d97706';
 
     const result = await Swal.fire({
       title: t('manageLeaves.confirmTitle'),
@@ -319,7 +380,7 @@ const ManageLeaves = () => {
       showCancelButton: true,
       confirmButtonColor: confirmColor,
       confirmButtonText: t('manageLeaves.confirmYes'),
-      cancelButtonText: t('manageLeaves.cancel')
+      cancelButtonText: t('manageLeaves.cancel'),
     });
 
     if (result.isConfirmed) {
@@ -328,433 +389,634 @@ const ManageLeaves = () => {
   };
 
   const error = fetchError?.response?.data?.message || fetchError?.message;
+  const waTone = waLeave.connected ? 'is-online' : waLeave.hasQr ? 'is-qr' : 'is-offline';
+
+  const renderEmployeeCell = (group) => {
+    const profileUserId = group.user_info?.id ?? group.user_id;
+    const inner = (
+      <>
+        <ImageWithFallback
+          src={group.user_info?.profile_pic ? `/uploads/${group.user_info.profile_pic}` : null}
+          fallbackName={group.user_info?.full_name || t('manageLeaves.employeeFallback')}
+          className="mlv-avatar"
+          width="40px"
+          height="40px"
+        />
+        <div className="mlv-emp-meta">
+          <span className="mlv-emp-name">{group.user_info?.full_name || t('manageLeaves.unknownEmployee')}</span>
+          <span className="mlv-emp-sub">
+            {t('manageLeaves.idLabel')}: {group.user_info?.employee_id || '-'}
+          </span>
+        </div>
+      </>
+    );
+
+    if (profileUserId) {
+      return (
+        <Link
+          to={`/profile/${profileUserId}`}
+          state={{ from: '/manage-leaves' }}
+          className="mlv-employee mlv-employee-link"
+          onClick={(event) => event.stopPropagation()}
+          title={t('employees.viewProfile', 'View profile')}
+        >
+          {inner}
+        </Link>
+      );
+    }
+
+    return <div className="mlv-employee">{inner}</div>;
+  };
+
+  const renderGroupActions = (group, leaves, hasMultipleRows, isMobile = false) => {
+    const isBusy = statusMutation.isPending && busyActionId === group.first_id;
+    const isPendingStage = group.status === 'Pending' || group.status === 'Primary Approved';
+
+    if (isPendingStage) {
+      return (
+        <>
+          <button
+            type="button"
+            className="mlv-act-btn ok"
+            title={group.status === 'Primary Approved' ? 'Final Approve' : t('manageLeaves.approve')}
+            disabled={isBusy}
+            onClick={() => handleStatusUpdate(group.first_id, 'Approved')}
+          >
+            <i className="fas fa-check" aria-hidden="true" />
+            {isMobile && <span>{group.status === 'Primary Approved' ? 'Final Approve' : t('manageLeaves.approve')}</span>}
+          </button>
+          <button
+            type="button"
+            className="mlv-act-btn danger"
+            title={t('manageLeaves.reject')}
+            disabled={isBusy}
+            onClick={() => handleStatusUpdate(group.first_id, 'Rejected')}
+          >
+            <i className="fas fa-xmark" aria-hidden="true" />
+            {isMobile && <span>{t('manageLeaves.reject')}</span>}
+          </button>
+        </>
+      );
+    }
+
+    return (
+      <>
+        <button
+          type="button"
+          className="mlv-act-btn warn"
+          title={t('manageLeaves.movePending')}
+          disabled={isBusy}
+          onClick={() => handleStatusUpdate(group.first_id, 'Pending')}
+        >
+          <i className="fas fa-rotate-left" aria-hidden="true" />
+          {isMobile && <span>{t('manageLeaves.movePending')}</span>}
+        </button>
+        {group.status === 'Approved' && !hasMultipleRows && (
+          <button
+            type="button"
+            className="mlv-act-btn info"
+            title="Short Return"
+            disabled={busyActionId === group.first_id}
+            onClick={() => {
+              const leaf = leaves[0];
+              setEarlyReturn({ leaveId: leaf.id, startDate: leaf.start_date, currentEnd: leaf.end_date });
+            }}
+          >
+            <i className="fas fa-calendar-minus" aria-hidden="true" />
+            {isMobile && <span>Short Return</span>}
+          </button>
+        )}
+        {group.status === 'Approved' && (
+          <a
+            href={`/approval/${group.first_id}`}
+            target="_blank"
+            rel="noreferrer"
+            className="mlv-act-btn info"
+            title={t('manageLeaves.printApproval')}
+          >
+            <i className="fas fa-print" aria-hidden="true" />
+            {isMobile && <span>Print</span>}
+          </a>
+        )}
+      </>
+    );
+  };
 
   return (
-    <>
-      <section className="mlv-hero">
-        <div>
-          <span className="mlv-label">
-            <i className="fas fa-calendar-check"></i>
-            {t('manageLeaves.heroTag')}
-          </span>
-          <h1>{t('manageLeaves.heroTitle')}</h1>
-          <p>{t('manageLeaves.heroSubtitle')}</p>
-          <div className="mlv-meta">
-            <span>
-              <i className="fas fa-building"></i>
-              Speed Net Khulna
-            </span>
-            <span>
-              <i className="fas fa-calendar-day"></i>
-              {moment().format('DD MMMM, YYYY')}
-            </span>
+    <div className="mlv-shell">
+      <header className="mlv-header">
+        <div className="mlv-header-copy">
+          <h1 className="mlv-title">{t('manageLeaves.heroTitle')}</h1>
+          <p className="mlv-subtitle">
+            <span>Speed Net Khulna</span>
+            <span className="mlv-sep" aria-hidden="true">·</span>
+            <span>{moment().format('DD MMMM, YYYY')}</span>
+          </p>
+        </div>
+
+        <div className="mlv-header-right">
+          {!waLeaveQ.isError && waLeave.connected && (
+            <button
+              type="button"
+              className="mlv-wa-chip"
+              onClick={() => setShowWaModal(true)}
+              title={`Leave WhatsApp connected (${waLeave.account?.number || 'Active'}) — click to manage`}
+            >
+              <span className="mlv-wa-dot is-online" aria-hidden="true" />
+              <span>WhatsApp</span>
+              {waLeave.account?.number && (
+                <span className="mlv-wa-chip-num">{waLeave.account.number}</span>
+              )}
+            </button>
+          )}
+
+          <div className="mlv-mode-tabs" role="tablist" aria-label="Approval queues">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeSection === 'leaves'}
+              className={`mlv-mode-tab ${activeSection === 'leaves' ? 'is-active' : ''}`}
+              onClick={() => setActiveSection('leaves')}
+            >
+              <i className="fas fa-calendar-check" aria-hidden="true" />
+              <span>ছুটির আবেদন</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeSection === 'lateApprovals'}
+              className={`mlv-mode-tab ${activeSection === 'lateApprovals' ? 'is-active' : ''}`}
+              onClick={() => setActiveSection('lateApprovals')}
+            >
+              <i className="fas fa-user-clock" aria-hidden="true" />
+              <span>দেরিতে উপস্থিতি</span>
+              {pendingLateCount > 0 && <span className="mlv-count-dot">{pendingLateCount}</span>}
+            </button>
           </div>
         </div>
-        <div className="mlv-kpi-grid">
-          <article className="mlv-kpi total">
-            <span>{t('manageLeaves.total')}</span>
-            <strong>{stats.total}</strong>
-          </article>
-          <article className="mlv-kpi pending">
-            <span>{t('manageLeaves.pending')}</span>
-            <strong>{stats.pending}</strong>
-          </article>
-          <article className="mlv-kpi approved">
-            <span>{t('manageLeaves.approved')}</span>
-            <strong>{stats.approved}</strong>
-          </article>
-          <article className="mlv-kpi rejected">
-            <span>{t('manageLeaves.rejected')}</span>
-            <strong>{stats.rejected}</strong>
-          </article>
-        </div>
-      </section>
+      </header>
 
-      <section className="mlv-wa-card mlv-wa-compact">
-        <span className="mlv-wa-dot" style={{ background: waLeave.connected ? '#16a34a' : (waLeave.hasQr ? '#f59e0b' : '#dc2626') }} />
-        <div className="mlv-wa-title">
-          <strong>Leave WhatsApp</strong>
-          <span className="mlv-wa-state" style={{ color: waLeave.connected ? '#16a34a' : (waLeave.hasQr ? '#b45309' : '#dc2626') }}>
-            {waLeaveQ.isLoading ? 'Loading...' : waLeave.connected ? (waLeave.account?.number || 'Connected') : (waLeave.state === 'qr' || waLeave.hasQr ? 'Scan QR' : (waLeave.state || 'Disconnected'))}
-          </span>
-        </div>
-        {!waLeave.connected && waLeave.hasQr && waLeave.qr && !waLeaveQ.isError && (
-          <QRCode value={waLeave.qr} size={72} level="M" aria-label="Leave WhatsApp QR" />
-        )}
-        {waConnecting && !waLeaveQ.isError && (
-          <span className="small text-muted">Starting secure session — QR appears in about a minute…</span>
-        )}
-        {!waLeaveQ.isError && (
-          <button type="button" className="mlv-btn secondary mlv-wa-btn" disabled={waLeaveMut.isPending || waConnecting} onClick={() => waLeaveMut.mutate()}>
-            <i className={`fas ${waConnecting ? 'fa-spinner fa-spin' : 'fa-sync'}`}></i>
-            {waConnecting ? 'Connecting…' : (waLeave.connected ? 'Reconnect' : 'Connect')}
-          </button>
-        )}
-        {waLeave.connected && (
-          <button type="button" className="mlv-btn secondary mlv-wa-btn" disabled={waDisconnectMut.isPending} onClick={confirmDisconnectLeave} title="Unlink this WhatsApp number">
-            <i className="fas fa-unlink"></i>
-            Disconnect
-          </button>
-        )}
-        <button type="button" className="mlv-btn secondary mlv-wa-btn" onClick={() => setShowWaModal(true)} title="Open QR details">
-          <i className="fas fa-expand"></i>
+      <section className="mlv-kpi-strip" aria-label="Leave summary">
+        <button
+          type="button"
+          className={`mlv-kpi-btn ${activeSection === 'leaves' && activeStatus === 'All' ? 'is-active' : ''}`}
+          onClick={() => {
+            setActiveSection('leaves');
+            setActiveStatus('All');
+          }}
+        >
+          <span className="mlv-kpi-label">{t('manageLeaves.total')}</span>
+          <strong className="mlv-kpi-value">{stats.total}</strong>
+        </button>
+        <button
+          type="button"
+          className={`mlv-kpi-btn ${activeSection === 'leaves' && activeStatus === 'Pending' ? 'is-active' : ''}`}
+          onClick={() => {
+            setActiveSection('leaves');
+            setActiveStatus('Pending');
+          }}
+        >
+          <span className="mlv-kpi-label">{t('manageLeaves.pending')}</span>
+          <strong className="mlv-kpi-value tone-pending">{stats.pending}</strong>
+        </button>
+        <button
+          type="button"
+          className={`mlv-kpi-btn ${activeSection === 'leaves' && activeStatus === 'Approved' ? 'is-active' : ''}`}
+          onClick={() => {
+            setActiveSection('leaves');
+            setActiveStatus('Approved');
+          }}
+        >
+          <span className="mlv-kpi-label">{t('manageLeaves.approved')}</span>
+          <strong className="mlv-kpi-value tone-approved">{stats.approved}</strong>
+        </button>
+        <button
+          type="button"
+          className={`mlv-kpi-btn ${activeSection === 'leaves' && activeStatus === 'Rejected' ? 'is-active' : ''}`}
+          onClick={() => {
+            setActiveSection('leaves');
+            setActiveStatus('Rejected');
+          }}
+        >
+          <span className="mlv-kpi-label">{t('manageLeaves.rejected')}</span>
+          <strong className="mlv-kpi-value tone-rejected">{stats.rejected}</strong>
         </button>
       </section>
 
-      {showWaModal && (
-        <div className="mlv-modal-backdrop" onClick={(e) => { if (e.target === e.currentTarget) setShowWaModal(false); }}>
-          <div className="mlv-modal" role="dialog" aria-modal="true" aria-label="Leave WhatsApp connection">
-            <button type="button" className="mlv-modal-close" aria-label="Close dialog" onClick={() => setShowWaModal(false)}>×</button>
-            <h3><i className="fab fa-whatsapp" style={{ color: '#16a34a' }}></i> Leave WhatsApp Number</h3>
-            <p className="mlv-modal-sub">HR leave approval sender</p>
-            <div className="mlv-modal-status">
-              <span className="mlv-wa-dot" style={{ background: waLeave.connected ? '#16a34a' : (waLeave.hasQr ? '#f59e0b' : '#dc2626') }} />
-              <strong style={{ color: waLeave.connected ? '#16a34a' : (waLeave.hasQr ? '#b45309' : '#dc2626') }}>
-                {waLeave.connected ? 'Connected' : (waLeave.state === 'qr' || waLeave.hasQr ? 'Scan QR to connect' : (waLeave.state || 'Disconnected'))}
-              </strong>
-            </div>
-            <div className="mlv-modal-account">
-              {waLeave.account?.number
-                ? <span>Number: <strong>{waLeave.account.number}</strong>{waLeave.account?.name ? ` (${waLeave.account.name})` : ''}</span>
-                : <span className="text-muted">Number will appear after login</span>}
-              {waLeave.lastSeenAt && <span className="text-muted"> • last seen {formatDateTime(waLeave.lastSeenAt)}</span>}
-            </div>
-            {waLeave.error && <div className="small text-danger mb-2">{waLeave.error}</div>}
-            {!waLeave.connected && waLeave.hasQr && waLeave.qr ? (
-              <div className="mlv-modal-qr">
-                <QRCode value={waLeave.qr} size={220} level="M" aria-label="Leave WhatsApp QR" />
-                <small className="text-muted">Scan with the office WhatsApp account</small>
-              </div>
-            ) : !waLeave.connected ? (
-              <div className="small text-muted mb-3">
-                {waConnecting
-                  ? 'Starting secure session — the browser is opening WhatsApp Web, QR appears in about a minute…'
-                  : 'Press Connect to generate a fresh QR.'}
-              </div>
-            ) : null}
-            <div className="mlv-modal-actions">
-              <button type="button" className="mlv-btn secondary" onClick={() => setShowWaModal(false)}>Close</button>
-              {waLeave.connected && (
-                <button type="button" className="mlv-btn secondary" disabled={waDisconnectMut.isPending} onClick={confirmDisconnectLeave}>
-                  <i className="fas fa-unlink"></i>
-                  Disconnect
-                </button>
+      {!waLeaveQ.isLoading && (!waLeave.connected || waLeave.hasQr || waConnecting) && (
+        <section className="mlv-wa-strip" aria-label="Leave WhatsApp notification sender">
+          <div className="mlv-wa-left">
+            <span className={`mlv-wa-dot ${waTone}`} aria-hidden="true" />
+            <div className="mlv-wa-info">
+              <strong>Leave WhatsApp</strong>
+              <span className={`mlv-wa-state ${waTone}`}>
+                {waLeaveQ.isError
+                  ? 'Unavailable'
+                  : waLeave.state === 'qr' || waLeave.hasQr
+                    ? 'Scan QR'
+                    : waLeave.state || 'Disconnected'}
+              </span>
+              {waConnecting && !waLeaveQ.isError && (
+                <span className="mlv-wa-note">Starting secure session — QR appears shortly…</span>
               )}
-              <button type="button" className="mlv-btn primary" disabled={waLeaveMut.isPending || waConnecting} onClick={() => waLeaveMut.mutate()}>
-                <i className={`fas ${waConnecting ? 'fa-spinner fa-spin' : 'fa-sync'}`}></i>
-                {waConnecting ? 'Connecting…' : (waLeave.connected ? 'Reconnect' : 'Connect')}
-              </button>
             </div>
+            {!waLeave.connected && waLeave.hasQr && waLeave.qr && !waLeaveQ.isError && (
+              <div className="mlv-wa-mini-qr">
+                <QRCode value={waLeave.qr} size={56} level="M" aria-label="Leave WhatsApp QR" />
+              </div>
+            )}
           </div>
-        </div>
+
+          <div className="mlv-wa-right">
+            {!waLeaveQ.isError && (
+              <button
+                type="button"
+                className="mlv-btn secondary compact"
+                disabled={waLeaveMut.isPending || waConnecting}
+                onClick={() => waLeaveMut.mutate()}
+              >
+                <i className={`fas ${waConnecting ? 'fa-spinner fa-spin' : 'fa-sync'}`} aria-hidden="true" />
+                <span>{waConnecting ? 'Connecting…' : 'Connect'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="mlv-btn secondary compact icon-only"
+              onClick={() => setShowWaModal(true)}
+              title="Open QR details"
+              aria-label="Open WhatsApp QR details"
+            >
+              <i className="fas fa-expand" aria-hidden="true" />
+            </button>
+          </div>
+        </section>
       )}
 
-      <div className="d-flex flex-wrap gap-2 mb-3 mlv-section-tabs">
-        <button
-          type="button"
-          className={`btn btn-sm ${activeSection === 'leaves' ? 'btn-primary' : 'btn-outline-primary'}`}
-          onClick={() => setActiveSection('leaves')}
-        >
-          <i className="fas fa-calendar-check me-1"></i> ছুটির আবেদন (Leave Requests)
-        </button>
-        <button
-          type="button"
-          className={`btn btn-sm ${activeSection === 'lateApprovals' ? 'btn-warning text-dark fw-semibold' : 'btn-outline-warning text-dark'}`}
-          onClick={() => setActiveSection('lateApprovals')}
-        >
-          <i className="fas fa-user-clock me-1"></i> দেরিতে উপস্থিতি অনুমোদন (Late Approvals)
-          {pendingLateCount > 0 && <span className="badge bg-danger ms-2">{pendingLateCount}</span>}
-        </button>
-      </div>
-
       {activeSection === 'lateApprovals' ? (
-        <section className="mlv-table-card">
-          <header className="d-flex flex-wrap justify-content-between align-items-center gap-2">
-            <div>
-              <h2>দেরিতে উপস্থিতি অনুমোদন (Late Approvals)</h2>
-              <p>দেরিতে পাঞ্চ করা এমপ্লয়িদের কারণ লিখে অনুমোদন করলে উপস্থিতি Present হবে</p>
-            </div>
-            <div className="d-flex flex-wrap align-items-center gap-2">
-              <input
-                type="text"
-                className="form-control form-control-sm mlv-late-search"
-                placeholder="নাম বা আইডি খুঁজুন..."
-                value={lateSearch}
-                onChange={(e) => setLateSearch(e.target.value)}
-                style={{ width: '190px', maxWidth: '100%' }}
-              />
-              <div className="btn-group btn-group-sm mlv-late-filter">
-                {['Pending', 'Approved', 'All'].map((st) => (
-                  <button
-                    key={st}
-                    type="button"
-                    className={`btn ${lateStatusFilter === st ? 'btn-primary' : 'btn-outline-secondary'}`}
-                    onClick={() => setLateStatusFilter(st)}
-                  >
-                    {st === 'Pending' ? 'অপেক্ষমান (Pending)' : st === 'Approved' ? 'অনুমোদিত (Approved)' : 'সকল'}
-                  </button>
-                ))}
+        <section className="mlv-panel" aria-label="Late attendance approvals">
+          <div className="mlv-toolbar">
+            <div className="mlv-toolbar-top">
+              <div className="mlv-panel-heading">
+                <h2>দেরিতে উপস্থিতি অনুমোদন (Late Approvals)</h2>
+                <p>দেরিতে পাঞ্চ করা এমপ্লয়িদের কারণ লিখে অনুমোদন করলে উপস্থিতি Present হবে</p>
+              </div>
+              <div className="mlv-late-controls">
+                <div className="mlv-search-box mlv-late-search">
+                  <i className="fas fa-search" aria-hidden="true" />
+                  <input
+                    type="text"
+                    className="mlv-input"
+                    placeholder="নাম বা আইডি খুঁজুন..."
+                    value={lateSearch}
+                    onChange={(e) => setLateSearch(e.target.value)}
+                  />
+                </div>
               </div>
             </div>
-          </header>
-          <div className="table-responsive">
-            <table className="table align-middle mb-0 mlv-table mlv-responsive">
-              <thead>
-                <tr>
-                  <th>এমপ্লয়ি</th>
-                  <th>তারিখ</th>
-                  <th>শিফট ও ইন-টাইম</th>
-                  <th>আউট-টাইম</th>
-                  <th>স্ট্যাটাস / রিমার্ক</th>
-                  <th className="text-end">অ্যাকশন</th>
-                </tr>
-              </thead>
-              <tbody>
-                {lateLoading && (
-                  <tr><td colSpan="6" className="text-center py-4">লোড হচ্ছে...</td></tr>
-                )}
-                {!lateLoading && filteredLateItems.length === 0 && (
-                  <tr><td colSpan="6" className="text-center py-5 text-muted">কোনো পেন্ডিং বা দেরির রেকর্ড পাওয়া যায়নি।</td></tr>
-                )}
-                {!lateLoading && filteredLateItems.map((item) => (
-                  <tr key={item.id}>
-                    <td className="mlv-cell-employee">
-                      {item.user_id ? (
-                        <Link
-                          to={`/profile/${item.user_id}`}
-                          state={{ from: '/manage-leaves' }}
-                          className="text-decoration-none mlv-late-employee-link"
-                          title={t('employees.viewProfile', 'View profile')}
-                        >
-                          <div className="fw-semibold">{item.full_name}</div>
-                          <small className="text-muted">{item.employee_id} • {item.department}</small>
-                        </Link>
-                      ) : (
-                        <>
-                          <div className="fw-semibold">{item.full_name}</div>
-                          <small className="text-muted">{item.employee_id} • {item.department}</small>
-                        </>
-                      )}
-                    </td>
-                    <td data-label="তারিখ"><strong>{item.attendance_date}</strong></td>
-                    <td data-label="শিফট ও ইন-টাইম">
-                      <div className="fw-semibold text-success">
-                        {item.first_in ? new Date(item.first_in).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }) : '--'}
-                      </div>
-                      <span className="badge bg-warning-subtle text-danger border border-warning">+{item.late_minutes}মি. লেট</span>
-                    </td>
-                    <td data-label="আউট-টাইম">
-                      {item.last_out ? new Date(item.last_out).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }) : <span className="text-muted">--</span>}
-                    </td>
-                    <td data-label="স্ট্যাটাস / রিমার্ক">
-                      {item.late_approval_status === 'Approved' ? (
-                        <div>
-                          <span className="badge bg-success">Present (অনুমোদিত)</span>
-                          <div className="small text-muted mt-1">{item.late_approval_remark}</div>
-                          {item.late_approved_by_name && <small className="text-muted">by {item.late_approved_by_name}</small>}
-                        </div>
-                      ) : (
-                        <div>
-                          <span className="badge bg-danger">Absent (অনুমোদন বাকি)</span>
-                          {item.late_reason && (
-                            <div className="small text-muted mt-1">
-                              <strong>এমপ্লয়ির কারণ:</strong> {item.late_reason}
+          </div>
+
+          <div className="mlv-status-bar" role="tablist" aria-label="Late approval status filter">
+            {LATE_STATUS_TABS.map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={lateStatusFilter === tab.key}
+                className={`mlv-status-tab ${lateStatusFilter === tab.key ? 'is-active' : ''}`}
+                onClick={() => setLateStatusFilter(tab.key)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {lateLoading ? (
+            <div style={{ padding: '0.5rem 0' }}>
+              {[1, 2, 3].map((k) => (
+                <div key={k} className="mlv-skeleton-row" />
+              ))}
+            </div>
+          ) : filteredLateItems.length === 0 ? (
+            <div className="mlv-empty">
+              <i className="fas fa-user-clock" aria-hidden="true" />
+              <p>কোনো পেন্ডিং বা দেরির রেকর্ড পাওয়া যায়নি।</p>
+            </div>
+          ) : (
+            <>
+              <div className="mlv-table-wrap">
+                <table className="mlv-table">
+                  <thead>
+                    <tr>
+                      <th>এমপ্লয়ি</th>
+                      <th>তারিখ</th>
+                      <th>শিফট ও ইন-টাইম</th>
+                      <th>আউট-টাইম</th>
+                      <th>স্ট্যাটাস / রিমার্ক</th>
+                      <th className="is-right">অ্যাকশন</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredLateItems.map((item) => (
+                      <tr key={item.id} className="mlv-main-row">
+                        <td>
+                          {item.user_id ? (
+                            <Link
+                              to={`/profile/${item.user_id}`}
+                              state={{ from: '/manage-leaves' }}
+                              className="mlv-employee mlv-employee-link"
+                              title={t('employees.viewProfile', 'View profile')}
+                            >
+                              <div className="mlv-emp-meta">
+                                <span className="mlv-emp-name">{item.full_name}</span>
+                                <span className="mlv-emp-sub">
+                                  {item.employee_id} · {item.department}
+                                </span>
+                              </div>
+                            </Link>
+                          ) : (
+                            <div className="mlv-emp-meta">
+                              <span className="mlv-emp-name">{item.full_name}</span>
+                              <span className="mlv-emp-sub">
+                                {item.employee_id} · {item.department}
+                              </span>
                             </div>
                           )}
+                        </td>
+                        <td>
+                          <span className="mlv-date-main">{item.attendance_date}</span>
+                        </td>
+                        <td>
+                          <div className="mlv-late-time">{formatClockTime(item.first_in)}</div>
+                          <span className="mlv-late-delta">+{item.late_minutes}মি. লেট</span>
+                        </td>
+                        <td>
+                          <span className="mlv-date-main">{formatClockTime(item.last_out)}</span>
+                        </td>
+                        <td>
+                          {item.late_approval_status === 'Approved' ? (
+                            <div>
+                              <span className="mlv-status is-approved">Present (অনুমোদিত)</span>
+                              {item.late_approval_remark && (
+                                <div className="mlv-remark-text">{item.late_approval_remark}</div>
+                              )}
+                              {item.late_approved_by_name && (
+                                <div className="mlv-approver-meta">by {item.late_approved_by_name}</div>
+                              )}
+                            </div>
+                          ) : (
+                            <div>
+                              <span className="mlv-status is-rejected">Absent (অনুমোদন বাকি)</span>
+                              {item.late_reason && (
+                                <div className="mlv-remark-text">
+                                  <strong>এমপ্লয়ির কারণ:</strong> {item.late_reason}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          {item.late_approval_status === 'Pending' ? (
+                            <button
+                              type="button"
+                              className="mlv-btn success compact"
+                              onClick={() => handleApproveLate(item)}
+                            >
+                              <i className="fas fa-check" aria-hidden="true" />
+                              <span>Accept (Present)</span>
+                            </button>
+                          ) : (
+                            <span className="mlv-status is-approved">Done</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="mlv-mobile-list">
+                {filteredLateItems.map((item) => (
+                  <article key={item.id} className="mlv-mcard">
+                    <div className="mlv-mcard-top">
+                      <div className="mlv-emp-meta">
+                        {item.user_id ? (
+                          <Link
+                            to={`/profile/${item.user_id}`}
+                            state={{ from: '/manage-leaves' }}
+                            className="mlv-employee-link"
+                          >
+                            <span className="mlv-emp-name">{item.full_name}</span>
+                          </Link>
+                        ) : (
+                          <span className="mlv-emp-name">{item.full_name}</span>
+                        )}
+                        <span className="mlv-emp-sub">
+                          {item.employee_id} · {item.department}
+                        </span>
+                      </div>
+                      <span
+                        className={`mlv-status ${
+                          item.late_approval_status === 'Approved' ? 'is-approved' : 'is-rejected'
+                        }`}
+                      >
+                        {item.late_approval_status === 'Approved' ? 'Present' : 'Absent'}
+                      </span>
+                    </div>
+
+                    <div className="mlv-mcard-grid">
+                      <div className="mlv-mcard-kv">
+                        <span className="mlv-mcard-k">তারিখ</span>
+                        <span className="mlv-mcard-v">{item.attendance_date}</span>
+                      </div>
+                      <div className="mlv-mcard-kv">
+                        <span className="mlv-mcard-k">ইন-টাইম</span>
+                        <span className="mlv-mcard-v">
+                          {formatClockTime(item.first_in)}{' '}
+                          <span className="mlv-late-delta">(+{item.late_minutes}মি.)</span>
+                        </span>
+                      </div>
+                      <div className="mlv-mcard-kv">
+                        <span className="mlv-mcard-k">আউট-টাইম</span>
+                        <span className="mlv-mcard-v">{formatClockTime(item.last_out)}</span>
+                      </div>
+                      {(item.late_reason || item.late_approval_remark) && (
+                        <div className="mlv-mcard-kv is-full">
+                          <span className="mlv-mcard-k">
+                            {item.late_approval_status === 'Approved' ? 'অনুমোদন রিমার্ক' : 'এমপ্লয়ির কারণ'}
+                          </span>
+                          <span className="mlv-mcard-v">
+                            {item.late_approval_status === 'Approved' ? item.late_approval_remark : item.late_reason}
+                          </span>
                         </div>
                       )}
-                    </td>
-                    <td className="text-end mlv-cell-actions">
-                      {item.late_approval_status === 'Pending' ? (
+                    </div>
+
+                    {item.late_approval_status === 'Pending' && (
+                      <div className="mlv-mcard-actions">
                         <button
                           type="button"
-                          className="btn btn-sm btn-success"
+                          className="mlv-btn success"
                           onClick={() => handleApproveLate(item)}
                         >
-                          <i className="fas fa-check me-1"></i> Accept (Present)
+                          <i className="fas fa-check" aria-hidden="true" />
+                          <span>Accept (Present করুন)</span>
                         </button>
-                      ) : (
-                        <span className="text-success small fw-semibold"><i className="fas fa-check-circle me-1"></i> Done</span>
-                      )}
-                    </td>
-                  </tr>
+                      </div>
+                    )}
+                  </article>
                 ))}
-              </tbody>
-            </table>
-          </div>
+              </div>
+            </>
+          )}
         </section>
       ) : (
         <>
-          <section className="mlv-toolbar">
-            <form onSubmit={(e) => e.preventDefault()} className="mlv-filter-form">
-              <div className="mlv-input with-icon">
-                <i className="fas fa-search"></i>
-                <input
-                  type="text"
-                  name="search"
-                  placeholder={t('manageLeaves.searchPlaceholder')}
-                  value={filters.search}
-                  onChange={handleFilterChange}
-                />
-              </div>
-              <select name="month" value={filters.month} onChange={handleFilterChange}>
-                {Array.from({ length: 12 }, (_, idx) => (
-                  <option key={idx + 1} value={idx + 1}>
-                    {moment(idx + 1, 'M').format('MMMM')}
-                  </option>
-                ))}
-              </select>
-              <select name="year" value={filters.year} onChange={handleFilterChange}>
-                {Array.from({ length: 6 }, (_, idx) => {
-                  const year = new Date().getFullYear() - 3 + idx;
-                  return (
-                    <option key={year} value={year}>
-                      {year}
-                    </option>
-                  );
-                })}
-              </select>
-              <button type="button" className="mlv-btn secondary" onClick={handleReset}>
-                <i className="fas fa-rotate"></i>
-                {t('manageLeaves.reset')}
-              </button>
-            </form>
+          {error && (
+            <div className="mlv-alert" role="alert">
+              <i className="fas fa-circle-exclamation" aria-hidden="true" />
+              <span>{error}</span>
+            </div>
+          )}
 
-            <div className="mlv-status-tabs" role="tablist" aria-label={t('manageLeaves.errorAria')}>
+          <section className="mlv-panel" aria-label="Leave requests list">
+            <div className="mlv-toolbar">
+              <div className="mlv-toolbar-top">
+                <div className="mlv-panel-heading">
+                  <h2>{t('manageLeaves.listTitle')}</h2>
+                  <p>
+                    {loading
+                      ? t('manageLeaves.loadingData')
+                      : `${t('manageLeaves.groupFound', { count: filteredRequests.length })} · Total: ${pagination.total_items}`}
+                  </p>
+                </div>
+              </div>
+
+              <form onSubmit={(e) => e.preventDefault()} className="mlv-filter-row">
+                <div className="mlv-search-box">
+                  <i className="fas fa-search" aria-hidden="true" />
+                  <input
+                    type="text"
+                    name="search"
+                    className="mlv-input"
+                    placeholder={t('manageLeaves.searchPlaceholder')}
+                    value={filters.search}
+                    onChange={handleFilterChange}
+                  />
+                </div>
+                <select name="month" className="mlv-select" value={filters.month} onChange={handleFilterChange}>
+                  {Array.from({ length: 12 }, (_, idx) => (
+                    <option key={idx + 1} value={idx + 1}>
+                      {moment(idx + 1, 'M').format('MMMM')}
+                    </option>
+                  ))}
+                </select>
+                <select name="year" className="mlv-select" value={filters.year} onChange={handleFilterChange}>
+                  {Array.from({ length: 6 }, (_, idx) => {
+                    const year = new Date().getFullYear() - 3 + idx;
+                    return (
+                      <option key={year} value={year}>
+                        {year}
+                      </option>
+                    );
+                  })}
+                </select>
+                <button type="button" className="mlv-btn secondary" onClick={handleReset}>
+                  <i className="fas fa-rotate" aria-hidden="true" />
+                  <span>{t('manageLeaves.reset')}</span>
+                </button>
+              </form>
+            </div>
+
+            <div className="mlv-status-bar" role="tablist" aria-label={t('manageLeaves.errorAria')}>
               {STATUS_TABS.map((status) => (
                 <button
                   key={status}
                   type="button"
-                  className={`mlv-status-tab ${activeStatus === status ? 'active' : ''}`}
+                  role="tab"
+                  aria-selected={activeStatus === status}
+                  className={`mlv-status-tab ${activeStatus === status ? 'is-active' : ''}`}
                   onClick={() => setActiveStatus(status)}
                 >
                   {statusLabel(status)}
                 </button>
               ))}
             </div>
-          </section>
 
-          {error && (
-            <section className="mlv-error">
-              <i className="fas fa-circle-exclamation"></i>
-              <span>{error}</span>
-            </section>
-          )}
+            {loading ? (
+              <div style={{ padding: '0.5rem 0' }} aria-busy="true">
+                {[1, 2, 3, 4].map((k) => (
+                  <div key={k} className="mlv-skeleton-row" />
+                ))}
+              </div>
+            ) : filteredRequests.length === 0 ? (
+              <div className="mlv-empty">
+                <i className="fas fa-folder-open" aria-hidden="true" />
+                <p>{t('manageLeaves.noRecords')}</p>
+              </div>
+            ) : (
+              <>
+                <div className="mlv-table-wrap">
+                  <table className="mlv-table">
+                    <thead>
+                      <tr>
+                        <th className="mlv-expand-cell" />
+                        <th>{t('manageLeaves.employee')}</th>
+                        <th>{t('manageLeaves.leaveDetails')}</th>
+                        <th>{t('manageLeaves.dateRange')}</th>
+                        <th>{t('manageLeaves.days')}</th>
+                        <th>{t('manageLeaves.status')}</th>
+                        <th className="is-right">{t('manageLeaves.actions')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredRequests.map((group, index) => {
+                        const leaves = Array.isArray(group.leaves) ? group.leaves : [];
+                        if (leaves.length === 0) return null;
 
-          <section className="mlv-table-card">
-            <header>
-              <h2>{t('manageLeaves.listTitle')}</h2>
-              <p>
-                {loading
-                  ? t('manageLeaves.loadingData')
-                  : `${t('manageLeaves.groupFound', { count: filteredRequests.length })} | Total: ${pagination.total_items}`}
-              </p>
-            </header>
-            <div className="table-responsive">
-              <table className="table align-middle mb-0 mlv-table mlv-responsive">
-                <thead>
-                  <tr>
-                    <th className="expand-col"></th>
-                    <th>{t('manageLeaves.employee')}</th>
-                    <th>{t('manageLeaves.leaveDetails')}</th>
-                    <th>{t('manageLeaves.dateRange')}</th>
-                    <th>{t('manageLeaves.days')}</th>
-                    <th>{t('manageLeaves.status')}</th>
-                    <th className="text-end">{t('manageLeaves.actions')}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {loading && (
-                    <tr>
-                      <td colSpan="7" className="text-center py-5">
-                        <div className="spinner-border text-primary" role="status">
-                          <span className="visually-hidden">{t('manageLeaves.loading')}</span>
-                        </div>
-                      </td>
-                    </tr>
-                  )}
+                        const groupId = `group_${group.first_id || index}`;
+                        const isExpanded = Boolean(expandedGroups[groupId]);
+                        const hasMultipleRows = leaves.length > 1;
+                        const totalDays = leaves.reduce((sum, item) => sum + Number(item.actual_days || 0), 0);
+                        const minStart = leaves.reduce(
+                          (minDate, current) =>
+                            !minDate || new Date(current.start_date) < new Date(minDate) ? current.start_date : minDate,
+                          null
+                        );
+                        const maxEnd = leaves.reduce(
+                          (maxDate, current) =>
+                            !maxDate || new Date(current.end_date) > new Date(maxDate) ? current.end_date : maxDate,
+                          null
+                        );
+                        const statusClass = getStatusClass(group.status);
 
-                  {!loading && filteredRequests.length === 0 && (
-                    <tr>
-                      <td colSpan="7" className="text-center py-5 text-muted">
-                        <i className="fas fa-folder-open d-block mb-3 fs-1 opacity-25"></i>
-                        {t('manageLeaves.noRecords')}
-                      </td>
-                    </tr>
-                  )}
-
-                  {!loading &&
-                    filteredRequests.map((group, index) => {
-                      const leaves = Array.isArray(group.leaves) ? group.leaves : [];
-                      if (leaves.length === 0) return null;
-
-                      const groupId = `group_${group.first_id || index}`;
-                      const isExpanded = Boolean(expandedGroups[groupId]);
-                      const hasMultipleRows = leaves.length > 1;
-                      const totalDays = leaves.reduce((sum, item) => sum + Number(item.actual_days || 0), 0);
-                      const minStart = leaves.reduce(
-                        (minDate, current) =>
-                          !minDate || new Date(current.start_date) < new Date(minDate) ? current.start_date : minDate,
-                        null
-                      );
-                      const maxEnd = leaves.reduce(
-                        (maxDate, current) =>
-                          !maxDate || new Date(current.end_date) > new Date(maxDate) ? current.end_date : maxDate,
-                        null
-                      );
-                      const statusClass = getStatusClass(group.status);
-
-                      return (
-                        <React.Fragment key={groupId}>
-                          <tr
-                            className={`mlv-main-row ${isExpanded ? 'expanded' : ''}`}
-                            onClick={() => hasMultipleRows && toggleGroup(groupId)}
-                          >
-                            <td className="expand-col">
-                              {hasMultipleRows ? (
-                                <i className={`fas fa-chevron-right ${isExpanded ? 'rotated' : ''}`}></i>
-                              ) : (
-                                <i className="fas fa-circle static-dot"></i>
-                              )}
-                            </td>
-                            <td className="mlv-cell-employee">
-                              {(() => {
-                                const profileUserId = group.user_info?.id ?? group.user_id;
-                                const content = (
-                                  <>
-                                    <ImageWithFallback
-                                      src={group.user_info?.profile_pic ? `/uploads/${group.user_info.profile_pic}` : null}
-                                      fallbackName={group.user_info?.full_name || t('manageLeaves.employeeFallback')}
-                                      className="mlv-avatar"
-                                      width="44px"
-                                      height="44px"
-                                    />
-                                    <div>
-                                      <strong>{group.user_info?.full_name || t('manageLeaves.unknownEmployee')}</strong>
-                                      <small>{t('manageLeaves.idLabel')}: {group.user_info?.employee_id || '-'}</small>
-                                    </div>
-                                  </>
-                                );
-                                return profileUserId ? (
-                                  <Link
-                                    to={`/profile/${profileUserId}`}
-                                    state={{ from: '/manage-leaves' }}
-                                    className="mlv-employee mlv-employee-link"
-                                    onClick={(event) => event.stopPropagation()}
-                                    title={t('employees.viewProfile', 'View profile')}
-                                  >
-                                    {content}
-                                  </Link>
+                        return (
+                          <React.Fragment key={groupId}>
+                            <tr
+                              className={`mlv-main-row ${hasMultipleRows ? 'is-expandable' : ''} ${
+                                isExpanded ? 'is-expanded' : ''
+                              }`}
+                              onClick={() => hasMultipleRows && toggleGroup(groupId)}
+                            >
+                              <td className="mlv-expand-cell">
+                                {hasMultipleRows ? (
+                                  <i
+                                    className={`fas fa-chevron-right mlv-expand-icon ${isExpanded ? 'is-open' : ''}`}
+                                    aria-hidden="true"
+                                  />
                                 ) : (
-                                  <div className="mlv-employee">{content}</div>
-                                );
-                              })()}
-                            </td>
-                            <td data-label={t('manageLeaves.leaveDetails')}>
-                              <div className="mlv-detail">
-                                <strong>{hasMultipleRows ? t('manageLeaves.segments', { count: leaves.length }) : leaves[0].leave_type_name}</strong>
+                                  <span className="mlv-single-dot" aria-hidden="true" />
+                                )}
+                              </td>
+                              <td>{renderEmployeeCell(group)}</td>
+                              <td>
+                                <span className="mlv-detail-title">
+                                  {hasMultipleRows
+                                    ? t('manageLeaves.segments', { count: leaves.length })
+                                    : leaves[0].leave_type_name}
+                                </span>
                                 <button
                                   type="button"
+                                  className="mlv-reason-link"
                                   onClick={(event) => {
                                     event.stopPropagation();
                                     openReasonModal(group.reason);
@@ -762,136 +1024,240 @@ const ManageLeaves = () => {
                                 >
                                   {t('manageLeaves.viewReason')}
                                 </button>
-                              </div>
-                            </td>
-                            <td data-label={t('manageLeaves.dateRange')}>
-                              <strong>
-                                {moment(minStart).format('DD MMM')} - {moment(maxEnd).format('DD MMM, YYYY')}
-                              </strong>
-                              {hasMultipleRows && <small>{t('manageLeaves.groupedLines', { count: leaves.length })}</small>}
-                            </td>
-                            <td data-label={t('manageLeaves.days')}>
-                              <span className="mlv-days-badge">{totalDays}</span>
-                            </td>
-                            <td data-label={t('manageLeaves.status')}>
-                              <span className={`mlv-status ${statusClass}`}>{statusLabel(group.status)}</span>
-                              {(group.primary_approver_name || group.approver_name) && (
-                                <div className="small text-muted mt-1" style={{ fontSize: '11px' }}>
-                                  {group.primary_approver_name && <div>প্রাথমিক: {group.primary_approver_name}</div>}
-                                  {group.approver_name && <div>{group.status === 'Rejected' ? 'বাতিলকারী' : 'চূড়ান্ত'}: {group.approver_name}</div>}
-                                </div>
-                              )}
-                            </td>
-                            <td className="text-end mlv-cell-actions" onClick={(event) => event.stopPropagation()}>
-                              <div className="mlv-actions">
-                                {(group.status === 'Pending' || group.status === 'Primary Approved') && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      className="ok"
-                                      title={group.status === 'Primary Approved' ? 'Final Approve' : t('manageLeaves.approve')}
-                                      disabled={statusMutation.isPending && busyActionId === group.first_id}
-                                      onClick={() => handleStatusUpdate(group.first_id, 'Approved')}
-                                    >
-                                      <i className="fas fa-check"></i>
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className="danger"
-                                      title={t('manageLeaves.reject')}
-                                      disabled={statusMutation.isPending && busyActionId === group.first_id}
-                                      onClick={() => handleStatusUpdate(group.first_id, 'Rejected')}
-                                    >
-                                      <i className="fas fa-xmark"></i>
-                                    </button>
-                                  </>
+                              </td>
+                              <td>
+                                <span className="mlv-date-main">
+                                  {moment(minStart).format('DD MMM')} – {moment(maxEnd).format('DD MMM, YYYY')}
+                                </span>
+                                {hasMultipleRows && (
+                                  <span className="mlv-date-sub">
+                                    {t('manageLeaves.groupedLines', { count: leaves.length })}
+                                  </span>
                                 )}
+                              </td>
+                              <td>
+                                <span className="mlv-days-num">{totalDays}</span>
+                              </td>
+                              <td>
+                                <span className={`mlv-status ${statusClass}`}>{statusLabel(group.status)}</span>
+                                {(group.primary_approver_name || group.approver_name) && (
+                                  <div className="mlv-approver-meta">
+                                    {group.primary_approver_name && <div>প্রাথমিক: {group.primary_approver_name}</div>}
+                                    {group.approver_name && (
+                                      <div>
+                                        {group.status === 'Rejected' ? 'বাতিলকারী' : 'চূড়ান্ত'}: {group.approver_name}
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </td>
+                              <td style={{ textAlign: 'right' }} onClick={(event) => event.stopPropagation()}>
+                                <div className="mlv-actions">
+                                  {renderGroupActions(group, leaves, hasMultipleRows, false)}
+                                </div>
+                              </td>
+                            </tr>
 
-                                {group.status !== 'Pending' && group.status !== 'Primary Approved' && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      className="warn"
-                                      title={t('manageLeaves.movePending')}
-                                      disabled={statusMutation.isPending && busyActionId === group.first_id}
-                                      onClick={() => handleStatusUpdate(group.first_id, 'Pending')}
-                                    >
-                                      <i className="fas fa-rotate-left"></i>
-                                    </button>
-                                    {group.status === 'Approved' && !hasMultipleRows && (
+                            {isExpanded &&
+                              leaves.map((leaf) => (
+                                <tr key={leaf.id} className="mlv-sub-row">
+                                  <td />
+                                  <td />
+                                  <td>
+                                    <div className="mlv-sub-detail">
+                                      <span className="mlv-sub-mark" aria-hidden="true" />
+                                      <div>
+                                        <span className="mlv-detail-title">{leaf.leave_type_name}</span>
+                                        {Number(leaf.leave_type_id) === 3 && leaf.half_day_period && (
+                                          <span className="mlv-date-sub">{leaf.half_day_period}</span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </td>
+                                  <td>
+                                    <span className="mlv-date-main">
+                                      {moment(leaf.start_date).format('DD MMM')} –{' '}
+                                      {moment(leaf.end_date).format('DD MMM, YYYY')}
+                                    </span>
+                                  </td>
+                                  <td>
+                                    <span className="mlv-days-num">{leaf.actual_days}</span>
+                                  </td>
+                                  <td />
+                                  <td style={{ textAlign: 'right' }}>
+                                    {leaf.status === 'Approved' && (
                                       <button
                                         type="button"
-                                        className="info"
+                                        className="mlv-act-btn info"
                                         title="Short Return"
-                                        disabled={busyActionId === group.first_id}
-                                        onClick={() => {
-                                          const leaf = leaves[0];
-                                          setEarlyReturn({ leaveId: leaf.id, startDate: leaf.start_date, currentEnd: leaf.end_date });
-                                        }}
+                                        disabled={busyActionId === leaf.id}
+                                        onClick={() =>
+                                          setEarlyReturn({
+                                            leaveId: leaf.id,
+                                            startDate: leaf.start_date,
+                                            currentEnd: leaf.end_date,
+                                          })
+                                        }
                                       >
-                                        <i className="fas fa-calendar-minus"></i>
+                                        <i className="fas fa-calendar-minus" aria-hidden="true" />
                                       </button>
                                     )}
-                                    {group.status === 'Approved' && (
-                                      <a href={`/approval/${group.first_id}`} target="_blank" rel="noreferrer" title={t('manageLeaves.printApproval')}>
-                                        <i className="fas fa-print"></i>
-                                      </a>
-                                    )}
-                                  </>
+                                  </td>
+                                </tr>
+                              ))}
+                          </React.Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="mlv-mobile-list">
+                  {filteredRequests.map((group, index) => {
+                    const leaves = Array.isArray(group.leaves) ? group.leaves : [];
+                    if (leaves.length === 0) return null;
+
+                    const groupId = `group_${group.first_id || index}`;
+                    const isExpanded = Boolean(expandedGroups[groupId]);
+                    const hasMultipleRows = leaves.length > 1;
+                    const totalDays = leaves.reduce((sum, item) => sum + Number(item.actual_days || 0), 0);
+                    const minStart = leaves.reduce(
+                      (minDate, current) =>
+                        !minDate || new Date(current.start_date) < new Date(minDate) ? current.start_date : minDate,
+                      null
+                    );
+                    const maxEnd = leaves.reduce(
+                      (maxDate, current) =>
+                        !maxDate || new Date(current.end_date) > new Date(maxDate) ? current.end_date : maxDate,
+                      null
+                    );
+                    const statusClass = getStatusClass(group.status);
+
+                    return (
+                      <article key={groupId} className="mlv-mcard">
+                        <div className="mlv-mcard-top">
+                          {renderEmployeeCell(group)}
+                          <span className={`mlv-status ${statusClass}`}>{statusLabel(group.status)}</span>
+                        </div>
+
+                        <div className="mlv-mcard-grid">
+                          <div className="mlv-mcard-kv">
+                            <span className="mlv-mcard-k">{t('manageLeaves.leaveDetails')}</span>
+                            <span className="mlv-mcard-v">
+                              {hasMultipleRows
+                                ? t('manageLeaves.segments', { count: leaves.length })
+                                : leaves[0].leave_type_name}
+                            </span>
+                            <button
+                              type="button"
+                              className="mlv-reason-link"
+                              onClick={() => openReasonModal(group.reason)}
+                            >
+                              {t('manageLeaves.viewReason')}
+                            </button>
+                          </div>
+
+                          <div className="mlv-mcard-kv">
+                            <span className="mlv-mcard-k">{t('manageLeaves.days')}</span>
+                            <span className="mlv-mcard-v">{totalDays}</span>
+                          </div>
+
+                          <div className="mlv-mcard-kv is-full">
+                            <span className="mlv-mcard-k">{t('manageLeaves.dateRange')}</span>
+                            <span className="mlv-mcard-v">
+                              {moment(minStart).format('DD MMM')} – {moment(maxEnd).format('DD MMM, YYYY')}
+                            </span>
+                          </div>
+
+                          {(group.primary_approver_name || group.approver_name) && (
+                            <div className="mlv-mcard-kv is-full">
+                              <span className="mlv-mcard-k">অনুমোদন তথ্য</span>
+                              <div className="mlv-approver-meta" style={{ marginTop: 0 }}>
+                                {group.primary_approver_name && <div>প্রাথমিক: {group.primary_approver_name}</div>}
+                                {group.approver_name && (
+                                  <div>
+                                    {group.status === 'Rejected' ? 'বাতিলকারী' : 'চূড়ান্ত'}: {group.approver_name}
+                                  </div>
                                 )}
                               </div>
-                            </td>
-                          </tr>
+                            </div>
+                          )}
+                        </div>
 
-                          {isExpanded &&
-                            leaves.map((leaf) => (
-                              <tr key={leaf.id} className="mlv-sub-row">
-                                <td></td>
-                                <td></td>
-                                <td data-label={t('manageLeaves.leaveDetails')}>
-                                  <div className="mlv-sub-detail">
-                                    <span className="line-mark"></span>
-                                    <div>
-                                      <strong>{leaf.leave_type_name}</strong>
-                                      {Number(leaf.leave_type_id) === 3 && leaf.half_day_period && <small>{leaf.half_day_period}</small>}
+                        {hasMultipleRows && (
+                          <div>
+                            <button
+                              type="button"
+                              className="mlv-mcard-expand"
+                              onClick={() => toggleGroup(groupId)}
+                              aria-expanded={isExpanded}
+                            >
+                              <span>{t('manageLeaves.groupedLines', { count: leaves.length })}</span>
+                              <i
+                                className={`fas fa-chevron-right mlv-expand-icon ${isExpanded ? 'is-open' : ''}`}
+                                aria-hidden="true"
+                              />
+                            </button>
+
+                            {isExpanded && (
+                              <div className="mlv-mcard-sublist">
+                                {leaves.map((leaf) => (
+                                  <div key={leaf.id} className="mlv-mcard-subitem">
+                                    <div className="mlv-mcard-submeta">
+                                      <strong>
+                                        {leaf.leave_type_name}
+                                        {Number(leaf.leave_type_id) === 3 && leaf.half_day_period
+                                          ? ` (${leaf.half_day_period})`
+                                          : ''}
+                                      </strong>
+                                      <span>
+                                        {moment(leaf.start_date).format('DD MMM')} –{' '}
+                                        {moment(leaf.end_date).format('DD MMM, YYYY')} · {leaf.actual_days}d
+                                      </span>
                                     </div>
+                                    {leaf.status === 'Approved' && (
+                                      <button
+                                        type="button"
+                                        className="mlv-act-btn info"
+                                        title="Short Return"
+                                        disabled={busyActionId === leaf.id}
+                                        onClick={() =>
+                                          setEarlyReturn({
+                                            leaveId: leaf.id,
+                                            startDate: leaf.start_date,
+                                            currentEnd: leaf.end_date,
+                                          })
+                                        }
+                                      >
+                                        <i className="fas fa-calendar-minus" aria-hidden="true" />
+                                      </button>
+                                    )}
                                   </div>
-                                </td>
-                                <td data-label={t('manageLeaves.dateRange')}>
-                                  {moment(leaf.start_date).format('DD MMM')} - {moment(leaf.end_date).format('DD MMM, YYYY')}
-                                </td>
-                                <td data-label={t('manageLeaves.days')}>{leaf.actual_days}</td>
-                                <td></td>
-                                <td className="text-end">
-                                  {leaf.status === 'Approved' && (
-                                    <button
-                                      type="button"
-                                      className="mlv-btn-sub-action"
-                                      title="Short Return"
-                                      disabled={busyActionId === leaf.id}
-                                      onClick={() => setEarlyReturn({ leaveId: leaf.id, startDate: leaf.start_date, currentEnd: leaf.end_date })}
-                                    >
-                                      <i className="fas fa-calendar-minus"></i>
-                                    </button>
-                                  )}
-                                </td>
-                              </tr>
-                            ))}
-                        </React.Fragment>
-                      );
-                    })}
-                </tbody>
-              </table>
-            </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        <div className="mlv-mcard-actions">
+                          {renderGroupActions(group, leaves, hasMultipleRows, true)}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+
             {!loading && pagination.total_pages > 1 && (
-              <div className="d-flex align-items-center justify-content-between px-3 py-3 border-top">
-                <small className="text-muted">
+              <div className="mlv-pagination">
+                <span className="mlv-page-info">
                   Page {pagination.page} of {pagination.total_pages}
-                </small>
-                <div className="btn-group">
+                </span>
+                <div className="mlv-page-btns">
                   <button
                     type="button"
-                    className="btn btn-sm btn-outline-secondary"
+                    className="mlv-btn secondary compact"
                     disabled={pagination.page <= 1}
                     onClick={() => setPage((p) => Math.max(1, p - 1))}
                   >
@@ -899,7 +1265,7 @@ const ManageLeaves = () => {
                   </button>
                   <button
                     type="button"
-                    className="btn btn-sm btn-outline-secondary"
+                    className="mlv-btn secondary compact"
                     disabled={pagination.page >= pagination.total_pages}
                     onClick={() => setPage((p) => Math.min(pagination.total_pages, p + 1))}
                   >
@@ -909,73 +1275,205 @@ const ManageLeaves = () => {
               </div>
             )}
           </section>
-
-          {earlyReturn && (
-            <>
-              <div className="modal-backdrop fade show" style={{ position: 'fixed', top: 0, left: 0, width: '100%', height: '100%', backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 1080 }} onClick={() => setEarlyReturn(null)}></div>
-              <div style={{ position: 'fixed', top: 0, left: 0, width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1090, pointerEvents: 'none' }}>
-                <div style={{ background: '#fff', borderRadius: '16px', boxShadow: '0 20px 60px rgba(0,0,0,0.25)', width: '100%', maxWidth: '520px', maxHeight: '92vh', overflowY: 'auto', margin: '0 16px', pointerEvents: 'auto' }}>
-                  <div style={{ padding: '1.25rem 1.5rem 0' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <h5 style={{ margin: 0, fontWeight: 800, fontSize: '1.15rem' }}>
-                        <i className="fas fa-calendar-minus" style={{ color: '#0ea5e9', marginRight: '0.5rem' }}></i>
-                        {t('manageLeaves.shortReturnTitle', 'Short Return')}
-                      </h5>
-                      <button type="button" style={{ background: 'none', border: 'none', fontSize: '1.3rem', cursor: 'pointer', color: '#9ca3af', padding: '0.25rem' }} onClick={() => setEarlyReturn(null)} disabled={busyActionId === earlyReturn?.leaveId}>&times;</button>
-                    </div>
-                    <p style={{ margin: '0.35rem 0 0', color: '#6b7280', fontSize: '0.88rem' }}>{t('manageLeaves.shortReturnSubtitle', 'Set the actual return date for this leave.')}</p>
-                  </div>
-                  <form onSubmit={(e) => { e.preventDefault(); if (!returnDate) { Swal.fire({ title: 'Error', text: 'Please select a return date', icon: 'warning' }); return; } handleEarlyReturn(); }}>
-                    <div style={{ padding: '1rem 1.5rem' }}>
-                      <div style={{ marginBottom: '1rem' }}>
-                        <label style={{ display: 'block', fontWeight: 700, fontSize: '0.85rem', color: '#374151', marginBottom: '0.35rem' }}>{t('manageLeaves.currentPeriod', 'Current Period')}</label>
-                        <div style={{ backgroundColor: '#f3f4f6', borderRadius: '10px', padding: '0.55rem 0.85rem', fontSize: '0.92rem', fontWeight: 600, color: '#1f2937' }}>
-                          {moment(earlyReturn.startDate).format('DD MMM')} - {moment(earlyReturn.currentEnd).format('DD MMM, YYYY')}
-                        </div>
-                      </div>
-                      <div style={{ marginBottom: '1rem' }}>
-                        <label style={{ display: 'block', fontWeight: 700, fontSize: '0.85rem', color: '#374151', marginBottom: '0.35rem' }}>{t('manageLeaves.actualReturnDate', 'Actual Return Date')}</label>
-                        <input
-                          type="date"
-                          style={{ width: '100%', border: '1px solid #d1d5db', borderRadius: '10px', padding: '0.55rem 0.85rem', fontSize: '16px', outline: 'none', boxSizing: 'border-box' }}
-                          value={returnDate}
-                          onChange={(e) => setReturnDate(e.target.value)}
-                          min={earlyReturn.startDate}
-                          max={earlyReturn.currentEnd}
-                          required
-                        />
-                      </div>
-                      <div style={{ marginBottom: '0.25rem' }}>
-                        <label style={{ display: 'block', fontWeight: 700, fontSize: '0.85rem', color: '#374151', marginBottom: '0.35rem' }}>{t('manageLeaves.reasonOptional', 'Reason (optional)')}</label>
-                        <textarea
-                          style={{ width: '100%', border: '1px solid #d1d5db', borderRadius: '10px', padding: '0.55rem 0.85rem', fontSize: '16px', outline: 'none', resize: 'vertical', boxSizing: 'border-box' }}
-                          rows="2"
-                          value={returnReason}
-                          onChange={(e) => setReturnReason(e.target.value)}
-                          placeholder={t('manageLeaves.reasonPlaceholder', 'e.g. Employee returned early')}
-                        />
-                      </div>
-                    </div>
-                    <div style={{ padding: '0.75rem 1.5rem 1.25rem', display: 'flex', justifyContent: 'flex-end', gap: '0.65rem' }}>
-                      <button type="button" style={{ border: '1px solid #e5e7eb', borderRadius: '999px', padding: '0.5rem 1.3rem', fontSize: '0.88rem', fontWeight: 600, cursor: 'pointer', background: '#fff', color: '#374151' }} onClick={() => setEarlyReturn(null)} disabled={busyActionId === earlyReturn?.leaveId}>
-                        {t('manageLeaves.cancel', 'Cancel')}
-                      </button>
-                      <button
-                        type="submit"
-                        style={{ border: 'none', borderRadius: '999px', padding: '0.5rem 1.3rem', fontSize: '0.88rem', fontWeight: 700, cursor: 'pointer', background: '#06b6d4', color: '#fff' }}
-                        disabled={busyActionId === earlyReturn?.leaveId}
-                      >
-                        {busyActionId === earlyReturn?.leaveId ? t('manageLeaves.saving', 'Saving...') : t('manageLeaves.confirm', 'Confirm')}
-                      </button>
-                    </div>
-                  </form>
-                </div>
-              </div>
-            </>
-          )}
         </>
       )}
-    </>
+
+      {showWaModal && (
+        <div
+          className="mlv-modal-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowWaModal(false);
+          }}
+        >
+          <div className="mlv-modal is-centered" role="dialog" aria-modal="true" aria-label="Leave WhatsApp connection">
+            <button
+              type="button"
+              className="mlv-modal-close is-corner"
+              aria-label="Close dialog"
+              onClick={() => setShowWaModal(false)}
+            >
+              ×
+            </button>
+            <h3 className="mlv-modal-title">
+              <i className="fab fa-whatsapp" style={{ color: '#16a34a' }} aria-hidden="true" />
+              <span>Leave WhatsApp Number</span>
+            </h3>
+            <p className="mlv-modal-sub">HR leave approval sender</p>
+
+            <div className="mlv-modal-status">
+              <span className={`mlv-wa-dot ${waTone}`} aria-hidden="true" />
+              <strong className={`mlv-wa-state ${waTone}`}>
+                {waLeave.connected
+                  ? 'Connected'
+                  : waLeave.state === 'qr' || waLeave.hasQr
+                    ? 'Scan QR to connect'
+                    : waLeave.state || 'Disconnected'}
+              </strong>
+            </div>
+
+            <div className="mlv-modal-account">
+              {waLeave.account?.number ? (
+                <span>
+                  Number: <strong>{waLeave.account.number}</strong>
+                  {waLeave.account?.name ? ` (${waLeave.account.name})` : ''}
+                </span>
+              ) : (
+                <span>Number will appear after login</span>
+              )}
+              {waLeave.lastSeenAt && <span> · last seen {formatDateTime(waLeave.lastSeenAt)}</span>}
+            </div>
+
+            {waLeave.error && (
+              <div className="mlv-alert" style={{ textAlign: 'left', marginBottom: '1rem' }}>
+                <i className="fas fa-circle-exclamation" aria-hidden="true" />
+                <span>{waLeave.error}</span>
+              </div>
+            )}
+
+            {!waLeave.connected && waLeave.hasQr && waLeave.qr ? (
+              <div className="mlv-modal-qr">
+                <QRCode value={waLeave.qr} size={220} level="M" aria-label="Leave WhatsApp QR" />
+                <small>Scan with the office WhatsApp account</small>
+              </div>
+            ) : !waLeave.connected ? (
+              <p className="mlv-modal-sub" style={{ marginBottom: '1rem' }}>
+                {waConnecting
+                  ? 'Starting secure session — the browser is opening WhatsApp Web, QR appears in about a minute…'
+                  : 'Press Connect to generate a fresh QR.'}
+              </p>
+            ) : null}
+
+            <div className="mlv-modal-actions">
+              <button type="button" className="mlv-btn secondary" onClick={() => setShowWaModal(false)}>
+                Close
+              </button>
+              {waLeave.connected && (
+                <button
+                  type="button"
+                  className="mlv-btn secondary"
+                  disabled={waDisconnectMut.isPending}
+                  onClick={confirmDisconnectLeave}
+                >
+                  <i className="fas fa-unlink" aria-hidden="true" />
+                  <span>Disconnect</span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="mlv-btn primary"
+                disabled={waLeaveMut.isPending || waConnecting}
+                onClick={() => waLeaveMut.mutate()}
+              >
+                <i className={`fas ${waConnecting ? 'fa-spinner fa-spin' : 'fa-sync'}`} aria-hidden="true" />
+                <span>{waConnecting ? 'Connecting…' : waLeave.connected ? 'Reconnect' : 'Connect'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {earlyReturn && (
+        <div
+          className="mlv-modal-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && busyActionId !== earlyReturn?.leaveId) {
+              setEarlyReturn(null);
+            }
+          }}
+        >
+          <div className="mlv-modal" role="dialog" aria-modal="true" aria-label="Short return">
+            <div className="mlv-modal-head">
+              <div>
+                <h3 className="mlv-modal-title">
+                  <i className="fas fa-calendar-minus" style={{ color: 'var(--brand)' }} aria-hidden="true" />
+                  <span>{t('manageLeaves.shortReturnTitle', 'Short Return')}</span>
+                </h3>
+                <p className="mlv-modal-sub">
+                  {t('manageLeaves.shortReturnSubtitle', 'Set the actual return date for this leave.')}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="mlv-modal-close"
+                aria-label="Close dialog"
+                onClick={() => setEarlyReturn(null)}
+                disabled={busyActionId === earlyReturn?.leaveId}
+              >
+                ×
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!returnDate) {
+                  Swal.fire({ title: 'Error', text: 'Please select a return date', icon: 'warning' });
+                  return;
+                }
+                handleEarlyReturn();
+              }}
+            >
+              <div className="mlv-modal-field">
+                <span className="mlv-modal-label">{t('manageLeaves.currentPeriod', 'Current Period')}</span>
+                <div className="mlv-period-box">
+                  {moment(earlyReturn.startDate).format('DD MMM')} – {moment(earlyReturn.currentEnd).format('DD MMM, YYYY')}
+                </div>
+              </div>
+
+              <div className="mlv-modal-field">
+                <label className="mlv-modal-label" htmlFor="mlv-return-date">
+                  {t('manageLeaves.actualReturnDate', 'Actual Return Date')}
+                </label>
+                <input
+                  id="mlv-return-date"
+                  type="date"
+                  className="mlv-input"
+                  value={returnDate}
+                  onChange={(e) => setReturnDate(e.target.value)}
+                  min={earlyReturn.startDate}
+                  max={earlyReturn.currentEnd}
+                  required
+                />
+              </div>
+
+              <div className="mlv-modal-field">
+                <label className="mlv-modal-label" htmlFor="mlv-return-reason">
+                  {t('manageLeaves.reasonOptional', 'Reason (optional)')}
+                </label>
+                <textarea
+                  id="mlv-return-reason"
+                  className="mlv-input"
+                  rows="2"
+                  value={returnReason}
+                  onChange={(e) => setReturnReason(e.target.value)}
+                  placeholder={t('manageLeaves.reasonPlaceholder', 'e.g. Employee returned early')}
+                />
+              </div>
+
+              <div className="mlv-modal-actions">
+                <button
+                  type="button"
+                  className="mlv-btn secondary"
+                  onClick={() => setEarlyReturn(null)}
+                  disabled={busyActionId === earlyReturn?.leaveId}
+                >
+                  {t('manageLeaves.cancel', 'Cancel')}
+                </button>
+                <button
+                  type="submit"
+                  className="mlv-btn primary"
+                  disabled={busyActionId === earlyReturn?.leaveId}
+                >
+                  {busyActionId === earlyReturn?.leaveId
+                    ? t('manageLeaves.saving', 'Saving...')
+                    : t('manageLeaves.confirm', 'Confirm')}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
   );
 };
 

@@ -3,28 +3,61 @@ const { resolvePermission, isSuperAdmin } = require('../utilities/permissionRegi
 const { ensurePublicEmployeeIds } = require('../utilities/publicEmployeeId');
 const { stripSensitiveUserFields } = require('../utilities/sensitiveUserFields');
 
+const DHAKA_TZ = 'Asia/Dhaka';
+const DAY_NAME_TO_INDEX = {
+  sunday: 0,
+  monday: 1,
+  tuesday: 2,
+  wednesday: 3,
+  thursday: 4,
+  friday: 5,
+  saturday: 6,
+};
+
+const getDhakaCurrentYear = () => {
+  const yearStr = new Intl.DateTimeFormat('en-CA', {
+    timeZone: DHAKA_TZ,
+    year: 'numeric',
+  }).format(new Date());
+  return Number(yearStr) || new Date().getUTCFullYear();
+};
+
+const toCalendarUtcMs = (value) => {
+  if (!value) return NaN;
+  if (typeof value === 'string') {
+    const match = value.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (match) {
+      return Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    }
+  }
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return NaN;
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: DHAKA_TZ,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(d);
+  const [y, m, day] = parts.split('-').map(Number);
+  return Date.UTC(y, m - 1, day);
+};
+
 /**
- * Helper: Calculate actual leave days excluding the weekly off-day.
+ * Helper: Calculate actual leave days excluding the weekly off-day (pure calendar-day UTC math).
  */
-const getCleanDays = (startStr, endStr, weeklyOffDay) => {
-  const start = new Date(startStr);
-  const end = new Date(endStr);
-  start.setHours(0, 0, 0, 0);
-  end.setHours(0, 0, 0, 0);
+const getCleanDays = (startStr, endStr, weeklyOffDay = 'Friday') => {
+  const startMs = toCalendarUtcMs(startStr);
+  const endMs = toCalendarUtcMs(endStr);
+  if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs < startMs) return 0;
 
-  if (end < start) return 0;
-
+  const offIndex = DAY_NAME_TO_INDEX[String(weeklyOffDay || 'Friday').trim().toLowerCase()] ?? 5;
+  const ONE_DAY_MS = 86_400_000;
   let days = 0;
-  const current = new Date(start);
 
-  while (current <= end) {
-    // Weekday rendered in Asia/Dhaka so the count never shifts with server TZ.
-    // (start_date is DATE — EXTRACT bucketing below needs no tz conversion.)
-    const dayName = current.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'Asia/Dhaka' });
-    if (dayName !== weeklyOffDay) {
+  for (let ms = startMs; ms <= endMs; ms += ONE_DAY_MS) {
+    if (new Date(ms).getUTCDay() !== offIndex) {
       days++;
     }
-    current.setDate(current.getDate() + 1);
   }
   return days;
 };
@@ -60,7 +93,7 @@ const getUserProfile = async (req, res) => {
     const pinStatus = isSuperAdmin(req.user)
       ? ", NULLIF(BTRIM(biometric_pin), '') IS NOT NULL AS device_pin_set"
       : '';
-    const userQuery = `SELECT id, public_id, employee_id, full_name, father_name, email, phone,
+    const userQuery = `SELECT id, public_id, employee_id, full_name, father_name, email, phone, emergency_phone,
       designation, department, role, role_id,
       (SELECT r.name FROM roles r WHERE r.id = users.role_id) AS role_name,
       status, joining_date, weekly_off, blood_group, work_location, employment_type,
@@ -84,8 +117,10 @@ const getUserProfile = async (req, res) => {
     delete user.token_version; // Security: session-invalidaton counter, not profile data
 
     // Mask employee_id if viewer doesn't have permission.
-    // Visible (blurred or clear) to: own profile, users with 'users.edit.any' OR 'p_employees' permission.
+    // Visible to: own profile, users with 'users.edit.any', 'users.manage', OR 'p_employees' permission.
+    const viewerIsManager = resolvePermission(req.user, 'users.manage');
     const canSeeId = isOwnProfile ||
+      viewerIsManager ||
       resolvePermission(req.user, 'users.edit.any') ||
       resolvePermission(req.user, 'p_employees');
     if (!canSeeId) {
@@ -93,8 +128,8 @@ const getUserProfile = async (req, res) => {
     }
     // S1/S17 (mirror maskEmployeeRow): never expose NID / addresses of OTHER
     // users to non-managers — nid_pic filename alone enables /uploads access.
-    const viewerIsManager = resolvePermission(req.user, 'users.manage');
-    if (!isOwnProfile && !viewerIsManager) {
+    const canViewRestricted = isOwnProfile || viewerIsManager;
+    if (!canViewRestricted) {
       user.nid_number = null;
       user.nid_pic = null;
       user.present_address = null;
@@ -103,7 +138,7 @@ const getUserProfile = async (req, res) => {
 
     // 2. Filter Parameters for Leaves (invalid month/year → 400, never a PG 500)
     const { month, year } = req.query;
-    const currentYear = new Date().getFullYear();
+    const currentYear = getDhakaCurrentYear();
     if (month !== undefined && month !== '' && !(Number.isInteger(Number(month)) && Number(month) >= 1 && Number(month) <= 12)) {
       return res.status(400).json({ message: 'Invalid month (1-12)', field: 'month' });
     }
@@ -113,8 +148,17 @@ const getUserProfile = async (req, res) => {
     const filterYear = year || currentYear;
     const isAssignedApprover = [user.leave_approver_id, user.final_leave_approver_id]
       .some(approverId => approverId != null && Number(approverId) === Number(currentUserId));
-    if (!isOwnProfile && !isSuperAdmin(req.user) && !isAssignedApprover) {
-      return res.json({ user, leaves: [], filteredTotalDays: 0, filters: { month, year: filterYear } });
+    const canViewLeaves = isOwnProfile || isSuperAdmin(req.user) || isAssignedApprover;
+
+    const viewerAccess = {
+      isOwnProfile,
+      canViewEmployeeId: canSeeId,
+      canViewRestricted,
+      canViewLeaves,
+    };
+
+    if (!canViewLeaves) {
+      return res.json({ user, leaves: [], filteredTotalDays: 0, filters: { month, year: filterYear }, viewerAccess });
     }
 
     // 3. Fetch Leave History
@@ -155,13 +199,13 @@ const getUserProfile = async (req, res) => {
       }
     } catch { /* non-blocking if columns not yet migrated */ }
 
-    // 4. Calculate Filtered Total Days (Approved only)
+    // 4. Calculate Filtered Total Days (Approved only — Universal Friday weekly off)
     let filteredTotalDays = 0;
-    const weeklyOff = user.weekly_off || 'Friday';
+    const weeklyOff = 'Friday';
 
     leaves.forEach(leave => {
       if (leave.status === 'Approved') {
-        if (parseInt(leave.leave_type_id) === 3) { // Half Day
+        if (parseInt(leave.leave_type_id, 10) === 3) { // Half Day
           filteredTotalDays += 0.5;
         } else {
           filteredTotalDays += getCleanDays(leave.start_date, leave.end_date, weeklyOff);
@@ -173,7 +217,8 @@ const getUserProfile = async (req, res) => {
       user,
       leaves,
       filteredTotalDays,
-      filters: { month, year: filterYear }
+      filters: { month, year: filterYear },
+      viewerAccess,
     });
 
   } catch (error) {

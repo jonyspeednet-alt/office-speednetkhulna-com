@@ -1,23 +1,215 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import apiClient from "../config/axiosConfig";
 import { getUserProfile, getProfileHistory } from "../services/profileService";
 import { changePassword } from "../services/authService";
 import { revealEmployeeBiometricPin } from "../services/employeeService";
 import ImageWithFallback from "../components/ImageWithFallback";
 import EmployeeQRModal from "../components/EmployeeQRModal";
-import moment from "moment";
 import { normalizeOfficeName } from "../constants/branches";
-import { t } from "../i18n";
-import "../styles/AdminDashboard.css";
 import "../styles/Profile.css";
+
+const DHAKA_TZ = "Asia/Dhaka";
+
+const BN_MONTHS = [
+  "জানুয়ারি",
+  "ফেব্রুয়ারি",
+  "মার্চ",
+  "এপ্রিল",
+  "মে",
+  "জুন",
+  "জুলাই",
+  "আগস্ট",
+  "সেপ্টেম্বর",
+  "অক্টোবর",
+  "নভেম্বর",
+  "ডিসেম্বর",
+];
+
+const HISTORY_FIELD_LABELS = {
+  full_name: "নাম",
+  father_name: "পিতার নাম",
+  email: "ইমেইল",
+  phone: "ফোন নম্বর",
+  emergency_phone: "জরুরি নম্বর",
+  designation: "পদবি",
+  department: "বিভাগ",
+  work_location: "অফিস শাখা",
+  blood_group: "রক্তের গ্রুপ",
+  employment_type: "চাকরির ধরন",
+  joining_date: "যোগদানের তারিখ",
+  status: "অবস্থা",
+  role: "রোল",
+  role_id: "রোল",
+  employee_id: "কর্মী আইডি",
+  office_start_time: "অফিস শুরু",
+  office_end_time: "অফিস শেষ",
+  grace_period_minutes: "গ্রেস টাইম",
+  is_night_shift: "নাইট শিফট",
+  reporting_manager: "রিপোর্টিং ম্যানেজার",
+  leave_approver_id: "প্রাথমিক অনুমোদনকারী",
+  final_leave_approver_id: "চূড়ান্ত অনুমোদনকারী",
+  nid_number: "এনআইডি নম্বর",
+  nid_pic: "এনআইডি ছবি",
+  present_address: "বর্তমান ঠিকানা",
+  permanent_address: "স্থায়ী ঠিকানা",
+  profile_pic: "প্রোফাইল ছবি",
+  biometric_pin: "বায়োমেট্রিক পিন",
+};
+
+const getDhakaCurrentYear = () => {
+  try {
+    const y = new Intl.DateTimeFormat("en-CA", {
+      timeZone: DHAKA_TZ,
+      year: "numeric",
+    }).format(new Date());
+    return Number(y) || new Date().getUTCFullYear();
+  } catch {
+    return new Date().getFullYear();
+  }
+};
+
+const encodeUploadSegments = (p) =>
+  String(p)
+    .split("/")
+    .map((seg) => (seg ? encodeURIComponent(seg) : seg))
+    .join("/");
+
+const encodeUploadPath = (p) => {
+  const m = String(p).match(/^([^?#]*)(\?[^#]*)?(#.*)?$/);
+  if (!m) return String(p);
+  return `${encodeUploadSegments(m[1])}${m[2] || ""}${m[3] || ""}`;
+};
 
 const resolveUploadUrl = (pic) => {
   if (!pic || pic === "default.png") return null;
   if (/^https?:\/\//i.test(pic)) return pic;
   if (String(pic).startsWith("/api/")) return pic;
   const base = (import.meta.env.VITE_API_URL || "").replace(/\/$/, "");
-  const path = String(pic).startsWith("/") ? pic : `/uploads/${pic}`;
+  const path = String(pic).startsWith("/")
+    ? encodeUploadPath(pic)
+    : `/uploads/${encodeUploadSegments(pic)}`;
   return `${base}${path}`;
+};
+
+const toCalendarUtcMs = (value) => {
+  if (!value) return NaN;
+  if (typeof value === "string") {
+    const m = value.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  }
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) return NaN;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: DHAKA_TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(d);
+  const [y, mo, day] = parts.split("-").map(Number);
+  return Date.UTC(y, mo - 1, day);
+};
+
+const formatDateShort = (value) => {
+  const ms = toCalendarUtcMs(value);
+  if (Number.isNaN(ms)) return "—";
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(ms));
+};
+
+const formatDateTime = (value) => {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "—";
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+    timeZone: DHAKA_TZ,
+  }).format(d);
+};
+
+const formatShiftTime = (timeStr) => {
+  if (!timeStr) return "";
+  const [hStr, mStr] = String(timeStr).split(":");
+  const h = parseInt(hStr, 10);
+  if (Number.isNaN(h) || !mStr) return "";
+  const ampm = h >= 12 ? "PM" : "AM";
+  const h12 = h % 12 || 12;
+  return `${String(h12).padStart(2, "0")}:${mStr.slice(0, 2)} ${ampm}`;
+};
+
+const formatShiftRange = (start, end) => {
+  const s = formatShiftTime(start || "09:30:00");
+  const e = formatShiftTime(end || "19:30:00");
+  if (!s || !e) return "09:30 AM – 07:30 PM";
+  return `${s} – ${e}`;
+};
+
+const computeTenureText = (joiningDate) => {
+  const startMs = toCalendarUtcMs(joiningDate);
+  if (Number.isNaN(startMs)) return null;
+  const todayMs = toCalendarUtcMs(new Date());
+  if (startMs > todayMs) return null;
+
+  const s = new Date(startMs);
+  const n = new Date(todayMs);
+  let years = n.getUTCFullYear() - s.getUTCFullYear();
+  let months = n.getUTCMonth() - s.getUTCMonth();
+  if (n.getUTCDate() < s.getUTCDate()) months -= 1;
+  if (months < 0) {
+    years -= 1;
+    months += 12;
+  }
+  if (years < 0) return null;
+  if (years === 0 && months === 0) return "১ মাসের কম";
+  if (years === 0) return `${months} মাস`;
+  if (months === 0) return `${years} বছর`;
+  return `${years} বছর ${months} মাস`;
+};
+
+const getLeaveRowDays = (leave) => {
+  if (parseInt(leave.leave_type_id, 10) === 3) return "0.5";
+  const startMs = toCalendarUtcMs(leave.start_date);
+  const endMs = toCalendarUtcMs(leave.end_date);
+  if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs < startMs) return "—";
+  const ONE_DAY_MS = 86_400_000;
+  let days = 0;
+  // Universal Friday Weekly Off (getUTCDay() === 5)
+  for (let ms = startMs; ms <= endMs; ms += ONE_DAY_MS) {
+    if (new Date(ms).getUTCDay() !== 5) days += 1;
+  }
+  return String(days);
+};
+
+const copyToClipboard = async (value) => {
+  if (!value) return false;
+  try {
+    await navigator.clipboard.writeText(String(value));
+    return true;
+  } catch {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = String(value);
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
 };
 
 const BiometricPin = ({ employeeId, pinSet }) => {
@@ -42,25 +234,30 @@ const BiometricPin = ({ employeeId, pinSet }) => {
       const value = await revealEmployeeBiometricPin(employeeId, controller.signal);
       if (controller.signal.aborted) return;
       setPin(value);
-      if (value === null) setError("No PIN is currently set. Refresh the profile to update the status.");
+      if (value === null) setError("কোনো পিন সেট করা নেই।");
     } catch {
-      if (!controller.signal.aborted) setError("Unable to show PIN.");
+      if (!controller.signal.aborted) setError("পিন লোড করা যায়নি।");
     } finally {
       if (!controller.signal.aborted) setPending(false);
     }
   };
 
   return (
-    <div className="profile-biometric mb-1">
-      <span>Biometric PIN: {pinSet ? "Set" : "Not set"}</span>
+    <div className="pf-biometric">
+      <i className="fas fa-fingerprint" aria-hidden="true"></i>
+      <span>বায়োমেট্রিক পিন: <strong>{pinSet ? "সেট আছে" : "সেট নেই"}</strong></span>
       {pinSet && (
-        <button type="button" className="btn btn-sm btn-outline-secondary" disabled={pending}
-          onClick={pin === null ? reveal : () => setPin(null)}>
-          {pin === null ? "Show PIN" : "Hide PIN"}
+        <button
+          type="button"
+          className="pf-inline-btn"
+          disabled={pending}
+          onClick={pin === null ? reveal : () => setPin(null)}
+        >
+          {pending ? "লোড হচ্ছে..." : pin === null ? "পিন দেখুন" : "লুকান"}
         </button>
       )}
-      {pin !== null && <span className="font-monospace">{pin}</span>}
-      {error && <span role="alert" className="text-danger">{error}</span>}
+      {pin !== null && <code className="pf-pin-code">{pin}</code>}
+      {error && <span role="alert" className="pf-inline-error">{error}</span>}
     </div>
   );
 };
@@ -69,71 +266,138 @@ const Profile = () => {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const currentUser = (() => {
+
+  // Server-authoritative logged-in user & permissions (shares cache with Employees/Sidebar)
+  const { data: meData } = useQuery({
+    queryKey: ["me"],
+    queryFn: async () => (await apiClient.get("/api/auth/me")).data,
+    staleTime: 1000 * 60 * 5,
+    retry: false,
+  });
+
+  const cachedLocalUser = useMemo(() => {
     try {
       return JSON.parse(localStorage.getItem("user") || "{}");
     } catch {
       return {};
     }
-  })();
+  }, []);
+
+  const currentUser = meData?.user || cachedLocalUser;
   const currentUserId = Number(currentUser?.id || 0);
-  const [loading, setLoading] = useState(true);
+
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [leavesRefreshing, setLeavesRefreshing] = useState(false);
   const [profileData, setProfileData] = useState(null);
   const [loadError, setLoadError] = useState(null);
-  const [activeTab, setActiveTab] = useState("overview");
-  const [filters, setFilters] = useState({
+  const [activeTab, setActiveTab] = useState(() =>
+    location.hash === "#password" ? "security" : "overview"
+  );
+  const [filters, setFilters] = useState(() => ({
     month: "",
-    year: new Date().getFullYear(),
-  });
-  const [pwForm, setPwForm] = useState({
-    current: "",
-    newPass: "",
-    confirm: "",
-  });
+    year: getDhakaCurrentYear(),
+  }));
+
+  const [pwForm, setPwForm] = useState({ current: "", newPass: "", confirm: "" });
   const [pwLoading, setPwLoading] = useState(false);
   const [pwError, setPwError] = useState("");
   const [pwSuccess, setPwSuccess] = useState("");
+  const [pwShow, setPwShow] = useState({ current: false, newPass: false, confirm: false });
+
   const [showQRModal, setShowQRModal] = useState(false);
+  const [showNidModal, setShowNidModal] = useState(false);
   const [historyData, setHistoryData] = useState(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [nidRevealed, setNidRevealed] = useState(false);
   const [copiedField, setCopiedField] = useState("");
-  const [pwShow, setPwShow] = useState({ current: false, newPass: false, confirm: false });
+
   const fetchSeqRef = useRef(0);
+  const loadedTargetKeyRef = useRef(null);
+  const copyTimerRef = useRef(null);
+
+  useEffect(() => () => {
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+  }, []);
+
+  // Reset per-profile ephemeral state whenever target profile route changes
+  useEffect(() => {
+    setHistoryData(null);
+    setHistoryLoading(false);
+    setNidRevealed(false);
+    setShowNidModal(false);
+    setShowQRModal(false);
+    setCopiedField("");
+    setPwForm({ current: "", newPass: "", confirm: "" });
+    setPwError("");
+    setPwSuccess("");
+    setFilters({ month: "", year: getDhakaCurrentYear() });
+    setActiveTab(location.hash === "#password" ? "security" : "overview");
+  }, [id, location.hash]);
+
+  // Escape key closes NID lightbox modal
+  useEffect(() => {
+    if (!showNidModal) return;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setShowNidModal(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showNidModal]);
 
   const goBackToEmployees = () => {
     const pid = id || profileData?.user?.id;
-    try { if (pid) sessionStorage.setItem('employees-highlight', String(pid)); } catch { /* ignore */ }
-    const cameFromEmployees = location.state?.from === '/employees' ||
-      (document.referrer && document.referrer.includes('/employees'));
-    if (cameFromEmployees && window.history.length > 1 && location.key !== 'default') {
+    try {
+      if (pid) sessionStorage.setItem("employees-highlight", String(pid));
+    } catch {
+      /* ignore */
+    }
+    const cameFromEmployees =
+      location.state?.from === "/employees" ||
+      (document.referrer && document.referrer.includes("/employees"));
+    if (cameFromEmployees && window.history.length > 1 && location.key !== "default") {
       navigate(-1);
     } else {
-      navigate('/employees', { state: pid ? { highlightId: String(pid) } : undefined });
+      navigate("/employees", { state: pid ? { highlightId: String(pid) } : undefined });
     }
   };
 
-  const fetchProfile = useCallback(async () => {
-    const seq = ++fetchSeqRef.current;
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const data = await getUserProfile(id, filters.month, filters.year);
-      if (seq !== fetchSeqRef.current) return;
-      setProfileData(data);
-    } catch (error) {
-      if (seq !== fetchSeqRef.current) return;
-      console.error(t("profile.loadFailed"), error);
-      const status = Number(error?.response?.status || 0);
-      if (!error?.response) setLoadError({ kind: 'network', message: error?.message || '' });
-      else if (status === 404) setLoadError({ kind: 'notfound' });
-      else if (status === 403) setLoadError({ kind: 'forbidden', message: error?.response?.data?.message || '' });
-      else setLoadError({ kind: 'server', message: error?.response?.data?.message || '' });
-      setProfileData(null);
-    } finally {
-      if (seq === fetchSeqRef.current) setLoading(false);
-    }
-  }, [filters.month, filters.year, id]);
+  const fetchProfile = useCallback(
+    async ({ silent = false } = {}) => {
+      const seq = ++fetchSeqRef.current;
+      const targetKey = String(id || "self");
+      const sameProfileAlreadyLoaded = loadedTargetKeyRef.current === targetKey;
+
+      if (silent || sameProfileAlreadyLoaded) {
+        setLeavesRefreshing(true);
+      } else {
+        setInitialLoading(true);
+        setProfileData(null);
+      }
+      setLoadError(null);
+
+      try {
+        const data = await getUserProfile(id, filters.month, filters.year);
+        if (seq !== fetchSeqRef.current) return;
+        loadedTargetKeyRef.current = targetKey;
+        setProfileData(data);
+      } catch (error) {
+        if (seq !== fetchSeqRef.current) return;
+        const status = Number(error?.response?.status || 0);
+        if (!error?.response) setLoadError({ kind: "network", message: error?.message || "" });
+        else if (status === 404) setLoadError({ kind: "notfound" });
+        else if (status === 403)
+          setLoadError({ kind: "forbidden", message: error?.response?.data?.message || "" });
+        else setLoadError({ kind: "server", message: error?.response?.data?.message || "" });
+        if (!sameProfileAlreadyLoaded) setProfileData(null);
+      } finally {
+        if (seq === fetchSeqRef.current) {
+          setInitialLoading(false);
+          setLeavesRefreshing(false);
+        }
+      }
+    },
+    [filters.month, filters.year, id]
+  );
 
   useEffect(() => {
     fetchProfile();
@@ -142,79 +406,112 @@ const Profile = () => {
   useEffect(() => {
     const handleProfileUpdated = (e) => {
       if (!e?.detail?.id || String(e.detail.id) === String(id)) {
-        fetchProfile();
+        setHistoryData(null);
+        fetchProfile({ silent: true });
       }
     };
-    window.addEventListener('profile-updated', handleProfileUpdated);
-    return () => window.removeEventListener('profile-updated', handleProfileUpdated);
+    window.addEventListener("profile-updated", handleProfileUpdated);
+    return () => window.removeEventListener("profile-updated", handleProfileUpdated);
   }, [fetchProfile, id]);
 
   useEffect(() => {
     if (location.state?.updated) {
-      fetchProfile();
+      setHistoryData(null);
+      fetchProfile({ silent: true });
     }
   }, [fetchProfile, location.state?.updated]);
 
+  // Fetch Change History lazily on tab open, cancelling stale results on profile switch
   useEffect(() => {
     if (activeTab !== "history" || historyData) return;
     const pid = id || profileData?.user?.id;
     if (!pid) return;
+    let cancelled = false;
     setHistoryLoading(true);
     getProfileHistory(pid)
-      .then((d) => setHistoryData(d))
-      .catch(() => setHistoryData({ history: [], audit: [] }))
-      .finally(() => setHistoryLoading(false));
-  }, [activeTab, historyData, id, profileData]);
+      .then((d) => {
+        if (!cancelled) setHistoryData(d);
+      })
+      .catch(() => {
+        if (!cancelled) setHistoryData({ history: [], audit: [] });
+      })
+      .finally(() => {
+        if (!cancelled) setHistoryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab, historyData, id, profileData?.user?.id]);
 
-  // Deep-link: /profile/:id#password opens the Security tab directly (owner only).
+  // Deep-link: /profile/:id#password opens Security tab only for own profile
   useEffect(() => {
-    if (location.hash !== "#password") return;
-    if (!profileData) {
-      setActiveTab("security");
-      return;
-    }
+    if (location.hash !== "#password" || !profileData) return;
     const owner = Number(profileData.user?.id) === currentUserId;
     setActiveTab(owner ? "security" : "overview");
-  }, [currentUserId, id, location.hash, profileData]);
+  }, [currentUserId, location.hash, profileData]);
 
-  if (loading)
+  const copyText = async (key, txt) => {
+    if (!txt) return;
+    const ok = await copyToClipboard(txt);
+    if (!ok) return;
+    setCopiedField(key);
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    copyTimerRef.current = setTimeout(() => setCopiedField(""), 1600);
+  };
+
+  if (initialLoading) {
     return (
-      <div className="d-flex flex-column justify-content-center align-items-center vh-100 py-5">
-        <div className="loader-container text-center">
-          <div
-            className="spinner-border text-primary"
-            role="status"
-            style={{ width: "3.5rem", height: "3.5rem", borderWidth: "0.25em" }}
-          ></div>
-          <p className="mt-3 fw-bold text-primary fs-5">{t("profile.loading")}</p>
+      <div className="pf-shell">
+        <div className="pf-state-card">
+          <div className="spinner-border text-primary" role="status" aria-hidden="true"></div>
+          <p className="pf-state-title">প্রোফাইল লোড হচ্ছে...</p>
+          <p className="pf-state-sub">কর্মীর তথ্য ও ছুটির হিসাব আনা হচ্ছে</p>
         </div>
       </div>
     );
+  }
 
   if (!profileData) {
-    const kind = loadError?.kind || 'notfound';
-    const card = kind === 'forbidden'
-      ? { code: '403', title: 'Access Forbidden', text: loadError?.message || 'You do not have permission to view this profile.' }
-      : kind === 'network'
-        ? { code: '!', title: 'Network Error', text: 'Could not connect to the server. Check your internet and try again.' }
-        : kind === 'server'
-          ? { code: '500', title: 'Server Error', text: loadError?.message || 'Could not load profile. Please try again later.' }
-          : { code: '404', title: t("profile.notFound"), text: t("profile.notFoundText") };
+    const kind = loadError?.kind || "notfound";
+    const card =
+      kind === "forbidden"
+        ? {
+            code: "403",
+            title: "দেখার অনুমতি নেই",
+            text: loadError?.message || "এই কর্মীর প্রোফাইল দেখার অনুমতি আপনার নেই।",
+          }
+        : kind === "network"
+          ? {
+              code: "!",
+              title: "নেটওয়ার্ক সমস্যা",
+              text: "সার্ভারের সাথে সংযোগ স্থাপন করা যায়নি। ইন্টারনেট যাচাই করে আবার চেষ্টা করুন।",
+            }
+          : kind === "server"
+            ? {
+                code: "500",
+                title: "সার্ভার ত্রুটি",
+                text: loadError?.message || "প্রোফাইল লোড করা সম্ভব হয়নি। কিছুক্ষণ পর আবার চেষ্টা করুন।",
+              }
+            : {
+                code: "404",
+                title: "প্রোফাইল পাওয়া যায়নি",
+                text: "এই কর্মীর তথ্য সিস্টেমে পাওয়া যায়নি বা মুছে ফেলা হয়েছে।",
+              };
+
     return (
-      <div className="d-flex flex-column justify-content-center align-items-center h-100 py-5 text-center px-3">
-        <div className="error-card glass-card p-4 p-md-5 rounded-4 shadow-sm" style={{ maxWidth: "500px", width: "100%" }}>
-          <div className="display-1 fw-bold text-danger opacity-25">{card.code}</div>
-          <h2 className="fw-bold text-body">{card.title}</h2>
-          <p className="text-muted mb-4">{card.text}</p>
-          <div className="d-flex flex-wrap gap-2 justify-content-center">
-            <button onClick={fetchProfile} className="btn btn-outline-primary rounded-pill px-4 shadow-sm">
-              <i className="fas fa-rotate me-2"></i>{t("employees.retry")}
+      <div className="pf-shell">
+        <div className="pf-state-card">
+          <div className="pf-state-code">{card.code}</div>
+          <h2 className="pf-state-title">{card.title}</h2>
+          <p className="pf-state-sub">{card.text}</p>
+          <div className="pf-state-actions">
+            <button type="button" onClick={() => fetchProfile()} className="pf-btn">
+              <i className="fas fa-rotate" aria-hidden="true"></i>
+              আবার চেষ্টা করুন
             </button>
-            <button
-              onClick={goBackToEmployees}
-              className="btn btn-primary rounded-pill px-4 shadow"
-            >
-              {t("profile.backToEmployees")}
+            <button type="button" onClick={goBackToEmployees} className="pf-btn is-primary">
+              <i className="fas fa-arrow-left" aria-hidden="true"></i>
+              কর্মী তালিকায় ফিরুন
             </button>
           </div>
         </div>
@@ -222,73 +519,91 @@ const Profile = () => {
     );
   }
 
-  const { user, filteredTotalDays } = profileData;
+  const { user, filteredTotalDays, viewerAccess } = profileData;
   const leaves = profileData.leaves || [];
-  const canEditOwnProfile = Number(user?.id) === currentUserId;
-  const isProfilePowerUser = ['admin', 'super admin'].includes((currentUser.role || '').toLowerCase());
+
+  const isAllAccess = Boolean(
+    currentUser?.all_access ||
+      currentUser?.permissions?.all_access ||
+      currentUser?.permissions?.["system.all_access"] ||
+      ["super admin", "superadmin"].includes(String(currentUser?.role || "").trim().toLowerCase())
+  );
 
   const hasPermission = (perm) => {
-    if (isProfilePowerUser) return true;
+    if (isAllAccess) return true;
     return Boolean(
-      currentUser?.all_access ||
-      currentUser?.permissions?.all_access ||
-      currentUser?.permissions?.[perm] ||
-      currentUser?.[perm]
+      currentUser?.permissions?.[perm] || currentUser?.[perm]
     );
   };
 
-  const canGenerateAppointment = hasPermission('appointment_letters.generate') || hasPermission('p_appointment_letter');
-  const canCreateEditEmployee = hasPermission('employees.create_edit') || hasPermission('p_employee_create_edit') || hasPermission('users.manage') || hasPermission('p_manage_users');
-  const canViewHistory = canEditOwnProfile || canCreateEditEmployee || hasPermission('users.edit.any') || hasPermission('p_edit_any_profile') || hasPermission('p_employees');
+  const canEditOwnProfile =
+    typeof viewerAccess?.isOwnProfile === "boolean"
+      ? viewerAccess.isOwnProfile
+      : Number(user?.id) === currentUserId;
+
+  const canManageUsers =
+    hasPermission("users.manage") || hasPermission("p_manage_users");
+
+  const canCreateEditEmployee =
+    hasPermission("employees.create_edit") ||
+    hasPermission("p_employee_create_edit") ||
+    hasPermission("users.edit.any") ||
+    hasPermission("p_edit_any_profile") ||
+    canManageUsers;
+
+  const canGenerateAppointment =
+    hasPermission("appointment_letters.generate") ||
+    hasPermission("p_appointment_letter") ||
+    canManageUsers;
+
+  const canViewHistory =
+    canEditOwnProfile ||
+    canCreateEditEmployee ||
+    hasPermission("p_employees") ||
+    hasPermission("employees.view");
 
   const canViewEmployeeId =
-    canEditOwnProfile ||
-    Boolean(
-      currentUser?.all_access ||
-      currentUser?.p_edit_any_profile ||
-      currentUser?.p_employees ||
-      currentUser?.permissions?.all_access ||
-      currentUser?.permissions?.p_edit_any_profile ||
-      currentUser?.permissions?.p_employees,
-    );
+    typeof viewerAccess?.canViewEmployeeId === "boolean"
+      ? viewerAccess.canViewEmployeeId
+      : canEditOwnProfile ||
+        canManageUsers ||
+        hasPermission("users.edit.any") ||
+        hasPermission("p_edit_any_profile") ||
+        hasPermission("p_employees");
+
+  const canViewRestricted =
+    typeof viewerAccess?.canViewRestricted === "boolean"
+      ? viewerAccess.canViewRestricted
+      : canEditOwnProfile || canManageUsers;
+
+  const canViewLeaves =
+    typeof viewerAccess?.canViewLeaves === "boolean" ? viewerAccess.canViewLeaves : true;
+
+  const canViewAttendance =
+    hasPermission("attendance.view") ||
+    hasPermission("p_attendance") ||
+    hasPermission("attendance.manage") ||
+    canManageUsers;
 
   const displayId = user?.employee_id || user?.emp_id;
-
   const isActiveUser = user?.status
     ? String(user.status).toLowerCase() === "active"
     : Boolean(user?.can_take_action);
-  const statusText = isActiveUser ? t("profile.active") : t("employees.inactive");
+  const statusText = isActiveUser ? "সক্রিয়" : "নিষ্ক্রিয়";
 
-  const tenureText = (() => {
-    if (!user?.joining_date) return null;
-    const j = moment(user.joining_date);
-    if (!j.isValid()) return null;
-    const now = moment();
-    if (j.isAfter(now)) return null;
-    const years = now.diff(j, "years");
-    const months = now.diff(j.clone().add(years, "years"), "months");
-    return `${years}y ${months}m`;
-  })();
-  const joiningText = user?.joining_date
-    ? moment(user.joining_date).format("DD MMM, YYYY")
-    : "N/A";
-
-  const canViewRestricted = isProfilePowerUser || canEditOwnProfile;
+  const tenureText = computeTenureText(user?.joining_date);
+  const joiningText = formatDateShort(user?.joining_date);
 
   const nidDigits = String(user?.nid_number || "").replace(/\D/g, "");
   const nidLast4 = nidDigits.slice(-4);
   const nidMasked = user?.nid_number ? `****-****-${nidLast4 || "----"}` : "";
+  const nidUrl = resolveUploadUrl(user?.nid_pic);
 
-  const copyText = async (key, txt) => {
-    if (!txt) return;
-    try {
-      await navigator.clipboard.writeText(txt);
-      setCopiedField(key);
-      setTimeout(() => setCopiedField(""), 1500);
-    } catch {
-      /* clipboard unavailable — ignore */
-    }
-  };
+  const pendingApprovalsTotal =
+    (user.pending_leave_approvals || 0) + (user.pending_late_approvals || 0);
+
+  const approvedCount = leaves.filter((l) => l.status === "Approved").length;
+  const pendingCount = leaves.filter((l) => l.status === "Pending" || !l.status).length;
 
   const pwChecks = {
     len8: (pwForm.newPass || "").length >= 8,
@@ -297,24 +612,11 @@ const Profile = () => {
     len12: (pwForm.newPass || "").length >= 12,
   };
   const pwScore = [pwChecks.len8, pwChecks.number, pwChecks.mixed, pwChecks.len12].filter(Boolean).length;
-  const pwBarColors = ["#ef4444", "#f59e0b", "#3b82f6", "#10b981"];
+  const pwScoreLabels = ["দুর্বল", "মোটামুটি", "ভালো", "শক্তিশালী"];
+  const pwBarClasses = ["is-weak", "is-fair", "is-good", "is-strong"];
 
-  // Row-level leave days: mirrors server getCleanDays (excludes weekly_off weekday).
-  const getLeaveRowDays = (leave) => {
-    if (parseInt(leave.leave_type_id, 10) === 3) return "0.5";
-    const s = moment(leave.start_date);
-    const e = moment(leave.end_date);
-    if (!s.isValid() || !e.isValid() || e.isBefore(s, "day")) return "—";
-    const weeklyOff = user?.weekly_off || "Friday";
-    let days = 0;
-    const cur = s.clone().startOf("day");
-    const end = e.clone().startOf("day");
-    while (!cur.isAfter(end, "day")) {
-      if (cur.format("dddd") !== weeklyOff) days += 1;
-      cur.add(1, "day");
-    }
-    return String(days);
-  };
+  const currentDhakaYear = getDhakaCurrentYear();
+  const yearOptions = [currentDhakaYear, currentDhakaYear - 1, currentDhakaYear - 2];
 
   const handlePasswordChange = async (e) => {
     e.preventDefault();
@@ -322,166 +624,201 @@ const Profile = () => {
     setPwSuccess("");
 
     if (pwForm.newPass !== pwForm.confirm) {
-      setPwError(t("employees.passwordMismatch"));
+      setPwError("নতুন পাসওয়ার্ড ও কনফার্ম পাসওয়ার্ড মিলছে না।");
       return;
     }
     if (pwForm.newPass.length < 8) {
-      setPwError("New password must be at least 8 characters");
+      setPwError("নতুন পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।");
       return;
     }
 
     setPwLoading(true);
     try {
       await changePassword(pwForm.current, pwForm.newPass);
-      setPwSuccess("Password changed successfully ✓");
+      setPwSuccess("পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে।");
       setPwForm({ current: "", newPass: "", confirm: "" });
     } catch (err) {
-      setPwError(err.message || "Failed to change password");
+      setPwError(err?.message || "পাসওয়ার্ড পরিবর্তন করা যায়নি।");
     } finally {
       setPwLoading(false);
     }
   };
 
-  const getStatusBadge = (status) => {
-    switch (status) {
-      case "Approved":
-        return (
-          <span className="badge bg-success-soft text-success px-3 py-1 rounded-pill">
-            <i className="fas fa-check-circle me-1"></i>
-            {t("profile.approved")}
-          </span>
-        );
-      case "Rejected":
-        return (
-          <span className="badge bg-danger-soft text-danger px-3 py-1 rounded-pill">
-            <i className="fas fa-times-circle me-1"></i>
-            {t("profile.rejected")}
-          </span>
-        );
-      default:
-        return (
-          <span className="badge bg-warning-soft text-amber px-3 py-1 rounded-pill">
-            <i className="fas fa-hourglass-half me-1"></i>
-            {t("profile.pending")}
-          </span>
-        );
+  const renderLeaveStatus = (status) => {
+    if (status === "Approved") {
+      return (
+        <span className="pf-tag is-success">
+          <i className="fas fa-check" aria-hidden="true"></i>
+          অনুমোদিত
+        </span>
+      );
     }
+    if (status === "Rejected") {
+      return (
+        <span className="pf-tag is-danger">
+          <i className="fas fa-xmark" aria-hidden="true"></i>
+          বাতিল
+        </span>
+      );
+    }
+    return (
+      <span className="pf-tag is-warn">
+        <i className="fas fa-clock" aria-hidden="true"></i>
+        অপেক্ষমাণ
+      </span>
+    );
   };
 
   return (
-    <div className="profile-page-wrapper">
-      {/* Top Breadcrumb Navigation */}
-      <div className="d-flex align-items-center justify-content-between">
-        <button onClick={goBackToEmployees} className="profile-breadcrumb-link">
-          <i className="fas fa-arrow-left me-2"></i>
-          {t("profile.backToEmployees")}
+    <div className="pf-shell">
+      {/* Top Bar: Breadcrumb + HR Quick Links */}
+      <div className="pf-topbar">
+        <button type="button" onClick={goBackToEmployees} className="pf-back-link">
+          <i className="fas fa-arrow-left" aria-hidden="true"></i>
+          <span>কর্মী তালিকায় ফিরুন</span>
         </button>
+
+        {!canEditOwnProfile && canViewAttendance && (
+          <div className="pf-quick-links">
+            <button
+              type="button"
+              className="pf-btn is-sm"
+              onClick={() => navigate("/attendance")}
+            >
+              <i className="fas fa-calendar-check" aria-hidden="true"></i>
+              <span>হাজিরা</span>
+            </button>
+            <button
+              type="button"
+              className="pf-btn is-sm"
+              onClick={() => navigate("/attendance/door-logs")}
+            >
+              <i className="fas fa-door-open" aria-hidden="true"></i>
+              <span>ডোর লগ</span>
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Profile hero */}
-      <header className="profile-hero">
-        <div className="profile-hero__banner" aria-hidden="true"></div>
-
-        <div className="profile-hero__main">
-          <div className="profile-identity">
-            <div className="profile-avatar-wrapper">
+      {/* Single-Elevation Identity Header */}
+      <header className="pf-card pf-hero">
+        <div className="pf-hero-main">
+          <div className="pf-identity">
+            <div className="pf-avatar-wrap">
               <ImageWithFallback
                 src={resolveUploadUrl(user.profile_pic)}
                 fallbackName={user.full_name}
                 alt={user.full_name}
-                className="profile-avatar"
+                className="pf-avatar"
               />
               <span
-                className={`status-indicator ${isActiveUser ? "active" : "inactive"}`}
+                className={`pf-status-dot-badge ${isActiveUser ? "is-active" : "is-inactive"}`}
                 title={statusText}
                 aria-hidden="true"
-              >
-                <span className="pulse-ring"></span>
-              </span>
+              ></span>
             </div>
 
-            <div className="profile-identity__text">
-              <div className="profile-name-row">
-                <h1 className="user-name">{user.full_name}</h1>
-                {canViewEmployeeId && displayId && (
-                  <span className="profile-chip profile-chip--id">
-                    <i className="fas fa-id-badge" aria-hidden="true"></i>
-                    {displayId}
-                  </span>
-                )}
-                <span className={`profile-chip profile-chip--status ${isActiveUser ? "is-active" : "is-inactive"}`}>
-                  <span className={`status-dot ${isActiveUser ? "active" : ""}`} aria-hidden="true"></span>
+            <div className="pf-identity-body">
+              <div className="pf-name-line">
+                <h1 className="pf-name">{user.full_name}</h1>
+                <span className={`pf-tag ${isActiveUser ? "is-success" : "is-danger"}`}>
                   {statusText}
                 </span>
               </div>
 
-              <p className="profile-tagline">
-                <span className="profile-tagline__item">
+              <div className="pf-submeta">
+                <span>
                   <i className="fas fa-briefcase" aria-hidden="true"></i>
-                  {user.designation || t("profile.staff")}
+                  {user.designation || "স্টাফ"}
                 </span>
-                <span className="profile-tagline__item">
+                <span className="pf-sep" aria-hidden="true">·</span>
+                <span>
                   <i className="fas fa-building" aria-hidden="true"></i>
-                  {user.department || "General"}
+                  {user.department || "সাধারণ"}
                 </span>
-                <span className="profile-tagline__item">
+                <span className="pf-sep" aria-hidden="true">·</span>
+                <span>
                   <i className="fas fa-location-dot" aria-hidden="true"></i>
-                  {normalizeOfficeName(user.work_location) || t("employees.na")}
+                  {normalizeOfficeName(user.work_location) || "অফিস নির্ধারিত নয়"}
                 </span>
-              </p>
+              </div>
 
-              {typeof user.device_pin_set === "boolean" && (
-                <BiometricPin key={user.id} employeeId={user.id} pinSet={user.device_pin_set} />
-              )}
+              <div className="pf-id-row">
+                {canViewEmployeeId && displayId && (
+                  <div className="pf-id-box">
+                    <span className="pf-id-label">আইডি:</span>
+                    <code className="pf-id-value">{displayId}</code>
+                    <button
+                      type="button"
+                      className="pf-inline-btn"
+                      onClick={() => copyText("empId", displayId)}
+                      title="কর্মী আইডি কপি করুন"
+                      aria-label="কর্মী আইডি কপি করুন"
+                    >
+                      <i
+                        className={`fas fa-${copiedField === "empId" ? "check" : "copy"}`}
+                        aria-hidden="true"
+                      ></i>
+                      <span>{copiedField === "empId" ? "কপি হয়েছে" : "কপি"}</span>
+                    </button>
+                  </div>
+                )}
+
+                {typeof user.device_pin_set === "boolean" && (
+                  <BiometricPin key={user.id} employeeId={user.id} pinSet={user.device_pin_set} />
+                )}
+              </div>
             </div>
           </div>
 
-          {/* Profile actions */}
-          <div className="profile-actions">
+          {/* Action Toolbar */}
+          <div className="pf-actions">
             {canEditOwnProfile && (
               <button
+                type="button"
                 onClick={() => navigate("/my-attendance")}
-                className="btn btn-modern-outline"
+                className="pf-btn"
               >
-                <i className="fas fa-fingerprint text-primary" aria-hidden="true"></i>
-                My Attendance
-              </button>
-            )}
-            {canEditOwnProfile && (user.is_leave_approver || hasPermission("leave.manage") || hasPermission("p_manage_leaves")) && (
-              <button
-                onClick={() => navigate("/manage-leaves")}
-                className="btn btn-modern-warn"
-              >
-                <i className="fas fa-clipboard-check" aria-hidden="true"></i>
-                Leave &amp; Late Approvals
-                {((user.pending_leave_approvals || 0) + (user.pending_late_approvals || 0)) > 0 && (
-                  <span className="badge bg-danger ms-1">
-                    {(user.pending_leave_approvals || 0) + (user.pending_late_approvals || 0)}
-                  </span>
-                )}
-              </button>
-            )}
-            {(canEditOwnProfile || canCreateEditEmployee) ? (
-              <button
-                onClick={() => navigate(`/edit-employee/${user.id}`, { state: { from: location.pathname } })}
-                className="btn btn-modern-primary"
-              >
-                <i className="fas fa-user-edit" aria-hidden="true"></i>
-                {t("profile.editProfile")}
-              </button>
-            ) : (
-              <button
-                className="btn btn-modern-primary"
-                disabled
-                title="You do not have permission to edit this profile"
-              >
-                <i className="fas fa-lock" aria-hidden="true"></i>
-                {t("profile.editProfile")}
+                <i className="fas fa-fingerprint" aria-hidden="true"></i>
+                <span>আমার হাজিরা</span>
               </button>
             )}
 
-            {canGenerateAppointment ? (
+            {canEditOwnProfile &&
+              (user.is_leave_approver ||
+                hasPermission("leave.manage") ||
+                hasPermission("p_manage_leaves")) && (
+                <button
+                  type="button"
+                  onClick={() => navigate("/manage-leaves")}
+                  className="pf-btn is-warn"
+                >
+                  <i className="fas fa-clipboard-check" aria-hidden="true"></i>
+                  <span>ছুটি ও লেট অনুমোদন</span>
+                  {pendingApprovalsTotal > 0 && (
+                    <span className="pf-count-badge">{pendingApprovalsTotal}</span>
+                  )}
+                </button>
+              )}
+
+            {(canEditOwnProfile || canCreateEditEmployee) && (
               <button
+                type="button"
+                onClick={() =>
+                  navigate(`/edit-employee/${user.id}`, {
+                    state: { from: location.pathname },
+                  })
+                }
+                className="pf-btn is-primary"
+              >
+                <i className="fas fa-user-pen" aria-hidden="true"></i>
+                <span>প্রোফাইল এডিট</span>
+              </button>
+            )}
+
+            {canGenerateAppointment && (
+              <button
+                type="button"
                 onClick={() =>
                   navigate("/appointment-generator", {
                     state: {
@@ -501,865 +838,887 @@ const Profile = () => {
                     },
                   })
                 }
-                className="btn btn-modern-outline"
+                className="pf-btn"
               >
-                <i className="fas fa-file-signature text-primary" aria-hidden="true"></i>
-                Appointment Letter
-              </button>
-            ) : (
-              <button
-                className="btn btn-modern-outline"
-                disabled
-                title="You do not have permission to create appointment letters"
-              >
-                <i className="fas fa-lock" aria-hidden="true"></i>
-                Appointment
+                <i className="fas fa-file-signature" aria-hidden="true"></i>
+                <span>নিয়োগপত্র</span>
               </button>
             )}
 
             {canViewEmployeeId && (
               <button
+                type="button"
                 onClick={() => setShowQRModal(true)}
-                className="btn btn-modern-outline"
-                title="View Digital ID Card & QR Code"
+                className="pf-btn"
+                title="ডিজিটাল আইডি ও QR কার্ড দেখুন"
               >
-                <i className="fas fa-qrcode text-indigo" aria-hidden="true"></i>
-                QR Card
+                <i className="fas fa-qrcode" aria-hidden="true"></i>
+                <span>QR কার্ড</span>
               </button>
             )}
           </div>
         </div>
 
-        <div className="profile-meta">
-          <div className="profile-meta__item">
-            <span className="profile-meta__icon">
-              <i className="fas fa-calendar-check" aria-hidden="true"></i>
-            </span>
-            <span className="profile-meta__text">
-              <span className="profile-meta__label">{t("profile.joiningDate")}</span>
-              <span className="profile-meta__value">
-                {joiningText}{tenureText ? ` · ${tenureText}` : ""}
-              </span>
+        {/* Metadata Strip */}
+        <div className="pf-meta-strip">
+          <div className="pf-meta-item">
+            <span className="pf-meta-label">যোগদানের তারিখ</span>
+            <span className="pf-meta-value pf-num">
+              {joiningText}
+              {tenureText ? ` · ${tenureText}` : ""}
             </span>
           </div>
 
+          {user.employment_type && (
+            <div className="pf-meta-item">
+              <span className="pf-meta-label">চাকরির ধরন</span>
+              <span className="pf-meta-value">{user.employment_type}</span>
+            </div>
+          )}
+
           {user.reporting_manager && (
-            <div className="profile-meta__item">
-              <span className="profile-meta__icon">
-                <i className="fas fa-user-tie" aria-hidden="true"></i>
-              </span>
-              <span className="profile-meta__text">
-                <span className="profile-meta__label">Reporting Manager</span>
-                <span className="profile-meta__value">{user.reporting_manager}</span>
-              </span>
+            <div className="pf-meta-item">
+              <span className="pf-meta-label">রিপোর্টিং ম্যানেজার</span>
+              <span className="pf-meta-value">{user.reporting_manager}</span>
             </div>
           )}
 
           {user.leave_approver_name && (
-            <div className="profile-meta__item">
-              <span className="profile-meta__icon">
-                <i className="fas fa-calendar-check" aria-hidden="true"></i>
-              </span>
-              <span className="profile-meta__text">
-                <span className="profile-meta__label" title="প্রাথমিক অনুমোদনকারী">Primary Approver</span>
-                <span className="profile-meta__value">{user.leave_approver_name}</span>
-              </span>
+            <div className="pf-meta-item">
+              <span className="pf-meta-label">প্রাথমিক অনুমোদনকারী</span>
+              <span className="pf-meta-value">{user.leave_approver_name}</span>
             </div>
           )}
 
           {user.final_leave_approver_name && (
-            <div className="profile-meta__item">
-              <span className="profile-meta__icon">
-                <i className="fas fa-user-check" aria-hidden="true"></i>
-              </span>
-              <span className="profile-meta__text">
-                <span className="profile-meta__label" title="চূড়ান্ত অনুমোদনকারী">Final Approver</span>
-                <span className="profile-meta__value">{user.final_leave_approver_name}</span>
-              </span>
+            <div className="pf-meta-item">
+              <span className="pf-meta-label">চূড়ান্ত অনুমোদনকারী</span>
+              <span className="pf-meta-value">{user.final_leave_approver_name}</span>
             </div>
           )}
         </div>
       </header>
 
-      {/* Section tabs */}
-      <nav className="profile-tabs" role="tablist" aria-label="Profile sections">
+      {/* Section Tabs */}
+      <nav className="pf-tabs" role="tablist" aria-label="প্রোফাইল বিভাগসমূহ">
         <button
+          type="button"
           role="tab"
           aria-selected={activeTab === "overview"}
-          className={`profile-tab-link ${activeTab === "overview" ? "active" : ""}`}
+          className={`pf-tab ${activeTab === "overview" ? "is-active" : ""}`}
           onClick={() => setActiveTab("overview")}
         >
           <i className="fas fa-chart-pie" aria-hidden="true"></i>
-          <span>{t("profile.tabOverview")}</span>
+          <span>সারসংক্ষেপ</span>
         </button>
+
         <button
+          type="button"
           role="tab"
           aria-selected={activeTab === "details"}
-          className={`profile-tab-link ${activeTab === "details" ? "active" : ""}`}
+          className={`pf-tab ${activeTab === "details" ? "is-active" : ""}`}
           onClick={() => setActiveTab("details")}
         >
           <i className="fas fa-user-shield" aria-hidden="true"></i>
-          <span>{t("profile.tabDetails")}</span>
+          <span>ব্যক্তিগত ও NID</span>
         </button>
+
         <button
+          type="button"
           role="tab"
           aria-selected={activeTab === "leaves"}
-          className={`profile-tab-link ${activeTab === "leaves" ? "active" : ""}`}
+          className={`pf-tab ${activeTab === "leaves" ? "is-active" : ""}`}
           onClick={() => setActiveTab("leaves")}
         >
           <i className="fas fa-calendar-check" aria-hidden="true"></i>
-          <span>{t("profile.tabLeaves")}</span>
+          <span>ছুটির হিসাব</span>
         </button>
+
         {canViewHistory && (
           <button
+            type="button"
             role="tab"
             aria-selected={activeTab === "history"}
-            className={`profile-tab-link ${activeTab === "history" ? "active" : ""}`}
+            className={`pf-tab ${activeTab === "history" ? "is-active" : ""}`}
             onClick={() => setActiveTab("history")}
           >
-            <i className="fas fa-history" aria-hidden="true"></i>
-            <span className="d-none d-sm-inline">Change History</span>
-            <span className="d-sm-none">History</span>
+            <i className="fas fa-clock-rotate-left" aria-hidden="true"></i>
+            <span>পরিবর্তনের ইতিহাস</span>
           </button>
         )}
+
         {canEditOwnProfile && (
           <button
+            type="button"
             role="tab"
             aria-selected={activeTab === "security"}
-            className={`profile-tab-link ${activeTab === "security" ? "active" : ""}`}
+            className={`pf-tab ${activeTab === "security" ? "is-active" : ""}`}
             onClick={() => setActiveTab("security")}
           >
             <i className="fas fa-key" aria-hidden="true"></i>
-            <span>Security</span>
+            <span>নিরাপত্তা</span>
           </button>
         )}
       </nav>
 
-      {/* Tab Content Panels */}
-      <div className="tab-content">
-        {/* OVERVIEW TAB */}
-        {activeTab === "overview" && (
-          <div className="fade-in">
-            <div className="row g-3 g-lg-4">
-              {/* Left Main Overview Box */}
-              <div className="col-12 col-xl-8">
-                <div className="modern-card p-3 p-sm-4 h-100">
-                  <div className="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2 border-bottom pb-3">
-                    <div>
-                      <h5 className="section-title mb-1">
-                        <i className="fas fa-chart-bar text-primary me-2"></i>
-                        {t("profile.leaveStatsYear")}
-                      </h5>
-                      <span className="text-muted small">Summary of leave requests and allocations</span>
-                    </div>
-                    <span className="badge bg-primary-subtle text-primary border border-primary-subtle px-3 py-2 rounded-pill fw-bold fs-6">
-                      Year {filters.year}
-                    </span>
-                  </div>
-
-                  {/* Stat Cards Grid */}
-                  <div className="row g-3 mb-4">
-                    <div className="col-4">
-                      <div className="stat-card p-3 rounded-4 bg-primary-soft border border-primary-subtle text-center">
-                        <div className="stat-icon-wrapper shadow-sm mx-auto mb-2 text-primary">
-                          <i className="fas fa-calendar-day"></i>
-                        </div>
-                        <div className="stat-label">{t("profile.totalLeaveDays")}</div>
-                        <div className="stat-value text-primary">{filteredTotalDays}</div>
-                      </div>
-                    </div>
-                    <div className="col-4">
-                      <div className="stat-card p-3 rounded-4 bg-success-soft border border-success-subtle text-center">
-                        <div className="stat-icon-wrapper shadow-sm mx-auto mb-2 text-success">
-                          <i className="fas fa-check-circle"></i>
-                        </div>
-                        <div className="stat-label">{t("profile.approvedRequests")}</div>
-                        <div className="stat-value text-success">
-                          {leaves.filter((l) => l.status === "Approved").length}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="col-4">
-                      <div className="stat-card p-3 rounded-4 bg-warning-soft border border-warning-subtle text-center">
-                        <div className="stat-icon-wrapper shadow-sm mx-auto mb-2 text-amber">
-                          <i className="fas fa-hourglass-half"></i>
-                        </div>
-                        <div className="stat-label">{t("profile.pending")}</div>
-                        <div className="stat-value text-amber">
-                          {leaves.filter((l) => l.status === "Pending" || !l.status).length}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Workplace Info Grid */}
-                  <div className="mt-4 pt-3 border-top">
-                    <h6 className="fw-bold text-body mb-3">
-                      <i className="fas fa-building-user text-primary me-2"></i>
-                      {t("profile.workplaceInfo")}
-                    </h6>
-                    <div className="row g-3">
-                      <div className="col-6 col-md-4 col-xl-3">
-                        <div className="info-tile p-3 rounded-3 pf-soft">
-                          <div className="small text-muted">অফিস সময় (Office Timing)</div>
-                          <div className="fw-bold text-primary font-monospace d-flex align-items-center gap-1 flex-wrap">
-                            <span>
-                              {user.office_start_time && user.office_end_time
-                                ? `${moment(`2000-01-01T${user.office_start_time}`).format("hh:mm A")} - ${moment(`2000-01-01T${user.office_end_time}`).format("hh:mm A")}`
-                                : "09:30 AM - 07:30 PM"}
-                            </span>
-                            {user.is_night_shift && (
-                              <span className="badge rounded-pill text-white" style={{ backgroundColor: '#6f42c1', fontSize: '0.65rem' }}>
-                                <i className="fas fa-moon me-1"></i>নাইট শিফট
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="col-6 col-md-4 col-xl-3">
-                        <div className="info-tile p-3 rounded-3 pf-soft">
-                          <div className="small text-muted">{t("profile.weeklyOff")}</div>
-                          <div className="fw-bold text-body">
-                            {user.weekly_off || t("profile.defaultWeeklyOff")}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="col-6 col-md-4 col-xl-3">
-                        <div className="info-tile p-3 rounded-3 pf-soft">
-                          <div className="small text-muted">{t("profile.joiningDate")}</div>
-                          <div className="fw-bold text-body">
-                            {user.joining_date
-                              ? moment(user.joining_date).format("DD MMM, YYYY")
-                              : "N/A"}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="col-6 col-md-4 col-xl-3">
-                        <div className="info-tile p-3 rounded-3 pf-soft">
-                          <div className="small text-muted">{t("employees.designation")}</div>
-                          <div className="fw-bold text-body text-truncate">
-                            {user.designation || "—"}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="col-6 col-md-4 col-xl-3">
-                        <div className="info-tile p-3 rounded-3 pf-soft">
-                          <div className="small text-muted">{t("employees.role")}</div>
-                          <div className="fw-bold text-body">
-                            {user.role_name || user.role || "—"}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="col-6 col-md-4 col-xl-3">
-                        <div className="info-tile p-3 rounded-3 pf-soft">
-                          <div className="small text-muted">{t("profile.status")}</div>
-                          <div className={`fw-bold ${isActiveUser ? "text-success" : "text-danger"}`}>
-                            {statusText}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
+      {/* OVERVIEW TAB */}
+      {activeTab === "overview" && (
+        <div className="pf-overview-grid pf-fade">
+          <section className="pf-card pf-panel">
+            <div className="pf-panel-head">
+              <div>
+                <h2 className="pf-panel-title">ছুটির সারসংক্ষেপ</h2>
+                <p className="pf-panel-sub">
+                  {canViewLeaves
+                    ? `${filters.year} সালের অনুমোদিত ও অপেক্ষমাণ ছুটির হিসাব`
+                    : "শুধুমাত্র কর্মী নিজে, অনুমোদনকারী বা সুপার অ্যাডমিন দেখতে পারবেন"}
+                </p>
               </div>
-
-              {/* Right Contact Card */}
-              <div className="col-12 col-xl-4">
-                <div className="modern-card p-3 p-sm-4 h-100">
-                  <h5 className="section-title mb-4 border-bottom pb-3">
-                    <i className="fas fa-address-book text-primary me-2"></i>
-                    {t("profile.contacts")}
-                  </h5>
-
-                  <div className="contact-card-item p-3 rounded-4 pf-soft mb-3">
-                    <div className="d-flex align-items-center">
-                      <div className="icon-box bg-primary-subtle text-primary me-3 flex-shrink-0">
-                        <i className="fas fa-envelope fs-5"></i>
-                      </div>
-                      <div className="overflow-hidden flex-grow-1">
-                        <div className="small text-muted">{t("profile.email")}</div>
-                        <div className="fw-bold text-body text-break fs-6">
-                          {user.email || "N/A"}
-                        </div>
-                      </div>
-                      {user.email && (
-                        <button
-                          className="btn btn-sm btn-light border ms-2 rounded-circle flex-shrink-0"
-                          onClick={() => copyText("email", user.email)}
-                          title="Copy Email"
-                          aria-label="Copy email"
-                        >
-                          <i aria-hidden="true" className={`fas fa-${copiedField === "email" ? "check text-success" : "copy"}`}></i>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="contact-card-item p-3 rounded-4 pf-soft mb-3">
-                    <div className="d-flex align-items-center">
-                      <div className="icon-box bg-success-subtle text-success me-3 flex-shrink-0">
-                        <i className="fas fa-phone-alt fs-5"></i>
-                      </div>
-                      <div className="overflow-hidden flex-grow-1">
-                        <div className="small text-muted">{t("profile.phone")}</div>
-                        <div className="fw-bold text-body fs-6">
-                          {user.phone ? (
-                            <a href={`tel:${user.phone}`} className="text-body text-decoration-none hover-primary">
-                              {user.phone}
-                            </a>
-                          ) : "N/A"}
-                        </div>
-                      </div>
-                      {user.phone && (
-                        <button
-                          className="btn btn-sm btn-light border ms-2 rounded-circle flex-shrink-0 d-inline-flex align-items-center justify-content-center"
-                          onClick={() => copyText("phone", user.phone)}
-                          title="Copy Phone Number"
-                          aria-label="Copy phone number"
-                        >
-                          <i aria-hidden="true" className={`fas fa-${copiedField === "phone" ? "check text-success" : "copy"}`}></i>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="contact-card-item p-3 rounded-4 pf-soft">
-                    <div className="d-flex align-items-center">
-                      <div className="icon-box bg-danger-subtle text-danger me-3 flex-shrink-0">
-                        <i className="fas fa-droplet fs-5"></i>
-                      </div>
-                      <div className="overflow-hidden flex-grow-1">
-                        <div className="small text-muted">{t("profile.bloodGroup")}</div>
-                        <div className="fw-bold text-danger fs-6">
-                          {user.blood_group || t("profile.unknown")}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* DETAILS TAB */}
-        {activeTab === "details" && (
-          <div className="fade-in">
-            {canViewRestricted ? (
-              <div className="restricted-card-wrapper mb-4">
-                <div className="restricted-banner-bar d-flex align-items-center justify-content-between p-3 px-4 rounded-top-4 bg-amber-soft border border-warning-subtle">
-                  <div className="d-flex align-items-center text-amber fw-bold">
-                    <i className="fas fa-user-lock me-2 fs-5"></i>
-                    Restricted & Confidential Employee Information
-                  </div>
-                  <span className="badge bg-warning text-dark px-3 py-1 rounded-pill fw-semibold">
-                    Authorized Access
-                  </span>
-                </div>
-
-                <div className="row g-3 g-lg-4 mt-0">
-                  {/* Identity Box */}
-                  <div className="col-12 col-lg-6">
-                    <div className="modern-card p-3 p-sm-4 h-100">
-                      <h5 className="section-title mb-4 border-bottom pb-3">
-                        <i className="fas fa-id-card text-primary me-2"></i>
-                        Identity & NID Details
-                      </h5>
-
-                      <div className="p-3 rounded-4 pf-soft mb-3">
-                        <div className="text-primary fw-bold mb-1 small">
-                          <i className="fas fa-user-tie me-2"></i>
-                          {t("profile.fatherName")}
-                        </div>
-                        <div className="fw-bold text-body fs-6">
-                          {user.father_name || t("profile.noInfo")}
-                        </div>
-                      </div>
-
-                      {user.nid_number && (
-                        <div className="p-3 rounded-4 pf-soft mb-3">
-                          <div className="text-primary fw-bold mb-1 small">
-                            <i className="fas fa-fingerprint me-2"></i>
-                            {t("profile.nidNumber")}
-                          </div>
-                          <div className="d-flex align-items-center gap-2 flex-wrap">
-                            <span className="font-monospace fw-bold fs-6 text-body">
-                              {nidRevealed ? user.nid_number : nidMasked}
-                            </span>
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-outline-secondary rounded-pill px-3"
-                              onClick={() => setNidRevealed((v) => !v)}
-                            >
-                              <i className={`fas fa-eye${nidRevealed ? "-slash" : ""} me-1`}></i>
-                              {nidRevealed ? "Hide" : "Show"}
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-outline-secondary rounded-pill px-3"
-                              onClick={() => copyText("nid", nidRevealed ? user.nid_number : nidMasked)}
-                            >
-                              <i className={`fas fa-${copiedField === "nid" ? "check text-success" : "copy"} me-1`}></i>
-                              {copiedField === "nid" ? t("employees.copiedLabel") : t("employees.copyLabel")}
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
-                      {user.nid_pic ? (
-                        <div className="nid-image-card rounded-4 overflow-hidden border shadow-sm position-relative mt-3">
-                          <ImageWithFallback
-                            src={resolveUploadUrl(user.nid_pic)}
-                            className="img-fluid w-100"
-                            alt="NID document photo"
-                            type="nid"
-                          />
-                          <div className="overlay-btn-hover d-flex align-items-center justify-content-center">
-                            <button
-                              className="btn btn-light btn-sm shadow rounded-pill px-3 fw-bold"
-                              data-bs-toggle="modal"
-                              data-bs-target="#nidModal"
-                            >
-                              <i className="fas fa-expand-arrows-alt me-2 text-primary"></i>
-                              {t("profile.viewLarge")}
-                            </button>
-                          </div>
-                        </div>
-                      ) : isProfilePowerUser ? (
-                        <div className="text-center py-4 px-3 pf-soft rounded-4 border border-dashed mt-3">
-                          <i className="fas fa-id-card-alt fa-3x mb-2 text-muted opacity-50"></i>
-                          <p className="text-muted small mb-2">{t("profile.nidNotUploaded")}</p>
-                          <button
-                            className="btn btn-sm btn-primary rounded-pill px-3"
-                            onClick={() => navigate(`/edit-employee/${user.id}`, { state: { from: location.pathname } })}
-                          >
-                            <i className="fas fa-upload me-2"></i>
-                            Upload NID
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="text-center py-4 px-3 pf-soft rounded-4 border border-dashed mt-3">
-                          <i className="fas fa-id-card-alt fa-2x mb-2 text-muted opacity-50"></i>
-                          <p className="text-muted small mb-0">{t("profile.nidNotUploaded")}</p>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Address Box */}
-                  <div className="col-12 col-lg-6">
-                    <div className="modern-card p-3 p-sm-4 h-100">
-                      <h5 className="section-title mb-4 border-bottom pb-3">
-                        <i className="fas fa-map-marked-alt text-primary me-2"></i>
-                        {t("profile.addresses")}
-                      </h5>
-
-                      <div className="p-3 rounded-4 pf-soft mb-3">
-                        <div className="d-flex justify-content-between align-items-center mb-1">
-                          <span className="text-primary fw-bold small">
-                            <i className="fas fa-home me-2"></i>
-                            {t("profile.presentAddress")}
-                          </span>
-                          {user.present_address && (
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-light border rounded-pill px-2"
-                              onClick={() => copyText("present", user.present_address)}
-                            >
-                              <i className={`fas fa-${copiedField === "present" ? "check text-success" : "copy"} me-1`}></i>
-                              <small>{copiedField === "present" ? "Copied" : "Copy"}</small>
-                            </button>
-                          )}
-                        </div>
-                        <p className="mb-0 text-body fw-medium fs-6">
-                          {user.present_address || t("profile.noInfo")}
-                        </p>
-                      </div>
-
-                      <div className="p-3 rounded-4 pf-soft">
-                        <div className="d-flex justify-content-between align-items-center mb-1">
-                          <span className="text-primary fw-bold small">
-                            <i className="fas fa-building-user me-2"></i>
-                            {t("profile.permanentAddress")}
-                          </span>
-                          {user.permanent_address && (
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-light border rounded-pill px-2"
-                              onClick={() => copyText("permanent", user.permanent_address)}
-                            >
-                              <i className={`fas fa-${copiedField === "permanent" ? "check text-success" : "copy"} me-1`}></i>
-                              <small>{copiedField === "permanent" ? "Copied" : "Copy"}</small>
-                            </button>
-                          )}
-                        </div>
-                        <p className="mb-0 text-body fw-medium fs-6">
-                          {user.permanent_address || t("profile.noInfo")}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="modern-card text-center py-5 px-3">
-                <i className="fas fa-user-lock fa-3x mb-3 text-secondary opacity-50"></i>
-                <h5 className="fw-bold text-body">Confidential Profile Section</h5>
-                <p className="text-muted mb-0">You do not have permission to view restricted information for this profile.</p>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* LEAVES TAB */}
-        {activeTab === "leaves" && (
-          <div className="fade-in">
-            <div className="modern-card p-3 p-sm-4">
-              <div className="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3 border-bottom pb-3">
-                <div>
-                  <h5 className="section-title mb-1">
-                    <i className="fas fa-history text-primary me-2"></i>
-                    {t("profile.leaveHistory")}
-                  </h5>
-                  <span className="text-muted small">View all past leave applications and approval statuses</span>
-                </div>
-
-                <div className="d-flex flex-wrap gap-2">
+              {canViewLeaves && (
+                <div className="pf-year-select-wrap">
+                  {leavesRefreshing && (
+                    <span className="spinner-border spinner-border-sm text-primary" role="status" aria-hidden="true"></span>
+                  )}
                   <select
-                    className="form-select form-select-sm border rounded-pill ps-3 pe-4 shadow-sm"
-                    style={{ minWidth: "140px" }}
-                    value={filters.month}
-                    onChange={(e) => setFilters({ ...filters, month: e.target.value })}
+                    className="pf-select"
+                    aria-label="বছর নির্বাচন করুন"
+                    value={filters.year}
+                    onChange={(e) => setFilters((f) => ({ ...f, year: Number(e.target.value) }))}
                   >
-                    <option value="">{t("profile.allMonths")}</option>
-                    {Array.from({ length: 12 }, (_, i) => (
-                      <option key={i + 1} value={i + 1}>
-                        {moment(i + 1, "M").format("MMMM")}
+                    {yearOptions.map((y) => (
+                      <option key={y} value={y}>
+                        {y} সাল
                       </option>
                     ))}
                   </select>
-
-                  <select
-                    className="form-select form-select-sm border rounded-pill ps-3 pe-4 shadow-sm"
-                    style={{ minWidth: "100px" }}
-                    value={filters.year}
-                    onChange={(e) => setFilters({ ...filters, year: e.target.value })}
-                  >
-                    {Array.from({ length: 3 }, (_, i) => {
-                      const y = new Date().getFullYear() - i;
-                      return (
-                        <option key={y} value={y}>
-                          {y}
-                        </option>
-                      );
-                    })}
-                  </select>
-                </div>
-              </div>
-
-              {/* Responsive Leave Table */}
-              <div className="table-responsive">
-                <table className="table align-middle modern-table table-stack mb-0">
-                  <thead className="table-light">
-                    <tr>
-                      <th className="ps-3">{t("profile.date")}</th>
-                      <th>{t("profile.leaveType")}</th>
-                      <th>{t("profile.days")}</th>
-                      <th>{t("profile.reason")}</th>
-                      <th className="pe-3">{t("profile.leaveStatus")}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {leaves.length === 0 ? (
-                      <tr>
-                        <td colSpan="5" className="text-center py-5 text-muted">
-                          <i className="fas fa-calendar-times fa-2x mb-2 d-block text-secondary opacity-50"></i>
-                          {t("profile.noLeaveRecords")}
-                        </td>
-                      </tr>
-                    ) : (
-                      leaves.map((leave) => {
-                        const s = moment(leave.start_date);
-                        const e = moment(leave.end_date);
-                        return (
-                        <tr key={leave.id}>
-                          <td className="ps-3" data-label={t("profile.date")}>
-                            <span className="pf-cell">
-                              <span className="fw-bold text-body d-block">
-                                {s.isValid() ? s.format("DD MMM, YYYY") : "—"}
-                              </span>
-                              <small className="text-muted">
-                                to {e.isValid() ? e.format("DD MMM, YYYY") : "—"}
-                              </small>
-                            </span>
-                          </td>
-                          <td data-label={t("profile.leaveType")}>
-                            <span className="pf-cell">
-                              <span className="badge pf-soft text-body border px-2 py-1 rounded-pill">
-                                <i className="fas fa-tag text-primary me-1"></i>
-                                {leave.type_name}
-                              </span>
-                            </span>
-                          </td>
-                          <td data-label={t("profile.days")}>
-                            <span className="pf-cell fw-bold text-body">
-                              {getLeaveRowDays(leave)} {t("profile.day")}
-                            </span>
-                          </td>
-                          <td className="small text-muted" data-label={t("profile.reason")} style={{ maxWidth: "220px" }}>
-                            <span className="pf-cell">{leave.reason || "—"}</span>
-                          </td>
-                          <td className="pe-3" data-label={t("profile.leaveStatus")}>
-                            <span className="pf-cell">{getStatusBadge(leave.status)}</span>
-                          </td>
-                        </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* HISTORY TAB — who changed what, old -> new */}
-        {activeTab === "history" && canViewHistory && (
-          <div className="fade-in">
-            <div className="modern-card p-3 p-sm-4">
-              <div className="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3 border-bottom pb-3">
-                <div>
-                  <h5 className="section-title mb-1">
-                    <i className="fas fa-history text-primary me-2"></i>
-                    Change History
-                  </h5>
-                  <span className="text-muted small">Who changed this profile, when, and old → new values</span>
-                </div>
-              </div>
-              {historyLoading ? (
-                <div className="text-center py-5 text-muted">
-                  <div className="spinner-border text-primary" role="status"></div>
-                  <p className="mt-2 mb-0">Loading history…</p>
-                </div>
-              ) : (historyData?.history || []).length === 0 ? (
-                <div className="text-center py-5 text-muted">
-                  <i className="fas fa-clipboard-list fa-2x mb-2 d-block text-secondary opacity-50"></i>
-                  No tracked changes yet. Edits from now on will appear here with old → new values.
-                </div>
-              ) : (
-                <div className="table-responsive">
-                  <table className="table align-middle modern-table table-stack mb-0">
-                    <thead className="table-light">
-                      <tr>
-                        <th className="ps-3">When</th>
-                        <th>Changed By</th>
-                        <th>Source</th>
-                        <th className="pe-3">Changes (old → new)</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {historyData.history.map((h) => (
-                        <tr key={h.id}>
-                          <td className="ps-3" data-label="When">
-                            <span className="pf-cell fw-bold text-body small">
-                              {moment(h.created_at).format("DD MMM, YYYY hh:mm A")}
-                            </span>
-                          </td>
-                          <td className="small" data-label="Changed By">
-                            <span className="pf-cell">{h.changed_by_name || `#${h.changed_by || "?"}`}</span>
-                          </td>
-                          <td data-label="Source">
-                            <span className="pf-cell">
-                              <span className="badge pf-soft text-body border px-2 py-1 rounded-pill small">
-                                {h.change_source}
-                              </span>
-                            </span>
-                          </td>
-                          <td className="pe-3 small stack-full" data-label="Changes" style={{ maxWidth: "420px" }}>
-                            <div className="pf-cell">
-                            {(h.changes || []).map((c, i) => (
-                              <div key={i} className="mb-1">
-                                <span className="badge bg-primary-subtle text-primary border border-primary-subtle px-2 py-1 rounded-pill me-1">
-                                  {c.field}
-                                </span>
-                                <span className="text-danger text-decoration-line-through me-1">
-                                  {c.old == null || c.old === "" ? "—" : String(c.old).slice(0, 80)}
-                                </span>
-                                <i className="fas fa-arrow-right text-muted mx-1"></i>
-                                <span className="text-success fw-bold">
-                                  {c.new == null || c.new === "" ? "—" : String(c.new).slice(0, 80)}
-                                </span>
-                              </div>
-                            ))}
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
                 </div>
               )}
             </div>
-          </div>
-        )}
 
-        {/* SECURITY TAB */}
-        {activeTab === "security" && canEditOwnProfile && (
-          <div className="fade-in">
-            <div className="row justify-content-center">
-              <div className="col-12 col-md-8 col-lg-6 col-xl-5">
-                <div id="password" className="modern-card p-4">
-                  <div className="text-center mb-4">
-                    <div className="icon-box bg-primary-subtle text-primary mx-auto mb-2 rounded-circle" style={{ width: 56, height: 56, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                      <i className="fas fa-lock fs-4"></i>
-                    </div>
-                    <h5 className="fw-bold text-body mb-1">Change Account Password</h5>
-                    <p className="text-muted small mb-0">Ensure your account uses a strong, safe password</p>
+            {canViewLeaves ? (
+              <div className="pf-kpi-row">
+                <div className="pf-kpi">
+                  <span className="pf-kpi-label">মোট ছুটির দিন</span>
+                  <strong className="pf-kpi-val is-brand pf-num">{filteredTotalDays}</strong>
+                  <span className="pf-kpi-hint">শুক্রবার বাদে অনুমোদিত দিন</span>
+                </div>
+                <div className="pf-kpi">
+                  <span className="pf-kpi-label">অনুমোদিত আবেদন</span>
+                  <strong className="pf-kpi-val is-success pf-num">{approvedCount}</strong>
+                  <span className="pf-kpi-hint">{filters.year} সালে</span>
+                </div>
+                <div className="pf-kpi">
+                  <span className="pf-kpi-label">অপেক্ষমাণ আবেদন</span>
+                  <strong className="pf-kpi-val is-warn pf-num">{pendingCount}</strong>
+                  <span className="pf-kpi-hint">অনুমোদনের অপেক্ষায়</span>
+                </div>
+              </div>
+            ) : (
+              <div className="pf-empty-inline">
+                <i className="fas fa-lock" aria-hidden="true"></i>
+                <span>এই কর্মীর ছুটির তথ্য দেখার অনুমতি আপনার নেই।</span>
+              </div>
+            )}
+
+            <div className="pf-divider"></div>
+
+            <div className="pf-subhead">
+              <h3 className="pf-subtitle">কর্মস্থল ও শিফটের তথ্য</h3>
+            </div>
+
+            <div className="pf-info-grid">
+              <div className="pf-info-tile">
+                <span className="pf-info-label">অফিস সময়</span>
+                <div className="pf-info-val pf-num">
+                  {formatShiftRange(user.office_start_time, user.office_end_time)}
+                </div>
+                {user.is_night_shift && (
+                  <span className="pf-tag is-info pf-mt-xs">
+                    <i className="fas fa-moon" aria-hidden="true"></i>
+                    নাইট শিফট
+                  </span>
+                )}
+              </div>
+
+              <div className="pf-info-tile">
+                <span className="pf-info-label">সাপ্তাহিক ছুটি</span>
+                <div className="pf-info-val">শুক্রবার (সর্বজনীন)</div>
+              </div>
+
+              <div className="pf-info-tile">
+                <span className="pf-info-label">গ্রেস টাইম</span>
+                <div className="pf-info-val pf-num">
+                  {user.grace_period_minutes != null ? `${user.grace_period_minutes} মিনিট` : "১৫ মিনিট"}
+                </div>
+              </div>
+
+              <div className="pf-info-tile">
+                <span className="pf-info-label">অফিস শাখা</span>
+                <div className="pf-info-val">
+                  {normalizeOfficeName(user.work_location) || "—"}
+                </div>
+              </div>
+
+              <div className="pf-info-tile">
+                <span className="pf-info-label">পদবি</span>
+                <div className="pf-info-val">{user.designation || "—"}</div>
+              </div>
+
+              <div className="pf-info-tile">
+                <span className="pf-info-label">সিস্টেম রোল</span>
+                <div className="pf-info-val">{user.role_name || user.role || "—"}</div>
+              </div>
+            </div>
+          </section>
+
+          {/* Contacts Panel */}
+          <aside className="pf-card pf-panel">
+            <div className="pf-panel-head">
+              <div>
+                <h2 className="pf-panel-title">যোগাযোগ ও জরুরি তথ্য</h2>
+                <p className="pf-panel-sub">ফোন, ইমেইল, জরুরি নম্বর ও রক্তের গ্রুপ</p>
+              </div>
+            </div>
+
+            <div className="pf-contact-list">
+              <div className="pf-contact-item">
+                <div className="pf-contact-icon is-brand">
+                  <i className="fas fa-phone" aria-hidden="true"></i>
+                </div>
+                <div className="pf-contact-body">
+                  <span className="pf-contact-label">ফোন নম্বর</span>
+                  <div className="pf-contact-val pf-num">
+                    {user.phone ? (
+                      <a href={`tel:${user.phone}`} className="pf-link">
+                        {user.phone}
+                      </a>
+                    ) : (
+                      "দেওয়া নেই"
+                    )}
                   </div>
+                </div>
+                {user.phone && (
+                  <button
+                    type="button"
+                    className="pf-icon-btn"
+                    onClick={() => copyText("phone", user.phone)}
+                    title="ফোন নম্বর কপি করুন"
+                    aria-label="ফোন নম্বর কপি করুন"
+                  >
+                    <i
+                      className={`fas fa-${copiedField === "phone" ? "check is-ok" : "copy"}`}
+                      aria-hidden="true"
+                    ></i>
+                  </button>
+                )}
+              </div>
 
-                  {pwError && (
-                    <div className="alert alert-danger py-2 px-3 small rounded-3 mb-3 d-flex align-items-center">
-                      <i className="fas fa-exclamation-circle me-2 fs-6"></i>
-                      <div>{pwError}</div>
-                    </div>
-                  )}
-                  {pwSuccess && (
-                    <div className="alert alert-success py-2 px-3 small rounded-3 mb-3 d-flex align-items-center">
-                      <i className="fas fa-check-circle me-2 fs-6"></i>
-                      <div>{pwSuccess}</div>
-                    </div>
-                  )}
+              <div className="pf-contact-item">
+                <div className="pf-contact-icon is-warn">
+                  <i className="fas fa-phone-volume" aria-hidden="true"></i>
+                </div>
+                <div className="pf-contact-body">
+                  <span className="pf-contact-label">জরুরি যোগাযোগ</span>
+                  <div className="pf-contact-val pf-num">
+                    {user.emergency_phone ? (
+                      <a href={`tel:${user.emergency_phone}`} className="pf-link">
+                        {user.emergency_phone}
+                      </a>
+                    ) : (
+                      "দেওয়া নেই"
+                    )}
+                  </div>
+                </div>
+                {user.emergency_phone && (
+                  <button
+                    type="button"
+                    className="pf-icon-btn"
+                    onClick={() => copyText("emergency_phone", user.emergency_phone)}
+                    title="জরুরি নম্বর কপি করুন"
+                    aria-label="জরুরি নম্বর কপি করুন"
+                  >
+                    <i
+                      className={`fas fa-${copiedField === "emergency_phone" ? "check is-ok" : "copy"}`}
+                      aria-hidden="true"
+                    ></i>
+                  </button>
+                )}
+              </div>
 
-                  <form onSubmit={handlePasswordChange}>
-                    <div className="mb-3">
-                      <label className="form-label small fw-bold text-body">
-                        Current Password
-                      </label>
-                      <div className="position-relative">
-                        <input
-                          type={pwShow.current ? "text" : "password"}
-                          className="form-control pe-5 rounded-3"
-                          placeholder="Enter current password"
-                          value={pwForm.current}
-                          onChange={(e) => setPwForm({ ...pwForm, current: e.target.value })}
-                          required
-                        />
-                        <button
-                          type="button"
-                          className="btn btn-sm position-absolute top-50 end-0 translate-middle-y me-2 text-muted border-0 bg-transparent"
-                          onClick={() => setPwShow((s) => ({ ...s, current: !s.current }))}
-                          title={pwShow.current ? "Hide" : "Show"}
-                        >
-                          <i className={`fas fa-eye${pwShow.current ? "-slash" : ""}`}></i>
-                        </button>
-                      </div>
-                    </div>
+              <div className="pf-contact-item">
+                <div className="pf-contact-icon is-info">
+                  <i className="fas fa-envelope" aria-hidden="true"></i>
+                </div>
+                <div className="pf-contact-body">
+                  <span className="pf-contact-label">ইমেইল</span>
+                  <div className="pf-contact-val pf-break">
+                    {user.email ? (
+                      <a href={`mailto:${user.email}`} className="pf-link">
+                        {user.email}
+                      </a>
+                    ) : (
+                      "দেওয়া নেই"
+                    )}
+                  </div>
+                </div>
+                {user.email && (
+                  <button
+                    type="button"
+                    className="pf-icon-btn"
+                    onClick={() => copyText("email", user.email)}
+                    title="ইমেইল কপি করুন"
+                    aria-label="ইমেইল কপি করুন"
+                  >
+                    <i
+                      className={`fas fa-${copiedField === "email" ? "check is-ok" : "copy"}`}
+                      aria-hidden="true"
+                    ></i>
+                  </button>
+                )}
+              </div>
 
-                    <div className="mb-3">
-                      <label className="form-label small fw-bold text-body">
-                        New Password
-                      </label>
-                      <div className="position-relative">
-                        <input
-                          type={pwShow.newPass ? "text" : "password"}
-                          className="form-control pe-5 rounded-3"
-                          placeholder="Enter new password (min. 8 characters)"
-                          value={pwForm.newPass}
-                          onChange={(e) => setPwForm({ ...pwForm, newPass: e.target.value })}
-                          required
-                          minLength={8}
-                        />
-                        <button
-                          type="button"
-                          className="btn btn-sm position-absolute top-50 end-0 translate-middle-y me-2 text-muted border-0 bg-transparent"
-                          onClick={() => setPwShow((s) => ({ ...s, newPass: !s.newPass }))}
-                          title={pwShow.newPass ? "Hide" : "Show"}
-                        >
-                          <i className={`fas fa-eye${pwShow.newPass ? "-slash" : ""}`}></i>
-                        </button>
-                      </div>
-
-                      {pwForm.newPass && (
-                        <div className="mt-2">
-                          <div className="d-flex gap-1 mb-2" aria-hidden="true">
-                            {[0, 1, 2, 3].map((i) => (
-                              <div
-                                key={i}
-                                style={{
-                                  height: 4,
-                                  flex: 1,
-                                  borderRadius: 2,
-                                  background: i < pwScore ? pwBarColors[pwScore - 1] : "#e2e8f0",
-                                  transition: "background 0.2s",
-                                }}
-                              />
-                            ))}
-                          </div>
-                          <ul className="list-unstyled small mb-0 text-muted">
-                            <li className={pwChecks.len8 ? "text-success fw-medium" : ""}>
-                              <i className={`fas fa-${pwChecks.len8 ? "check" : "circle"} me-2`} style={{ fontSize: "0.75rem" }}></i>
-                              At least 8 characters
-                            </li>
-                            <li className={pwChecks.number ? "text-success fw-medium" : ""}>
-                              <i className={`fas fa-${pwChecks.number ? "check" : "circle"} me-2`} style={{ fontSize: "0.75rem" }}></i>
-                              At least one number (0-9)
-                            </li>
-                            <li className={pwChecks.mixed ? "text-success fw-medium" : ""}>
-                              <i className={`fas fa-${pwChecks.mixed ? "check" : "circle"} me-2`} style={{ fontSize: "0.75rem" }}></i>
-                              Upper & lowercase letters (Aa)
-                            </li>
-                          </ul>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="mb-4">
-                      <label className="form-label small fw-bold text-body">
-                        Confirm New Password
-                      </label>
-                      <div className="position-relative">
-                        <input
-                          type={pwShow.confirm ? "text" : "password"}
-                          className="form-control pe-5 rounded-3"
-                          placeholder="Re-enter new password"
-                          value={pwForm.confirm}
-                          onChange={(e) => setPwForm({ ...pwForm, confirm: e.target.value })}
-                          required
-                        />
-                        <button
-                          type="button"
-                          className="btn btn-sm position-absolute top-50 end-0 translate-middle-y me-2 text-muted border-0 bg-transparent"
-                          onClick={() => setPwShow((s) => ({ ...s, confirm: !s.confirm }))}
-                          title={pwShow.confirm ? "Hide" : "Show"}
-                        >
-                          <i className={`fas fa-eye${pwShow.confirm ? "-slash" : ""}`}></i>
-                        </button>
-                      </div>
-                    </div>
-
-                    <button
-                      type="submit"
-                      className="btn btn-primary w-100 rounded-3 py-3 fw-bold shadow-sm"
-                      disabled={pwLoading}
-                    >
-                      {pwLoading ? (
-                        <>
-                          <span className="spinner-border spinner-border-sm me-2" role="status"></span>
-                          Updating Password...
-                        </>
-                      ) : (
-                        <>
-                          <i className="fas fa-key me-2"></i>Update Password
-                        </>
-                      )}
-                    </button>
-                  </form>
+              <div className="pf-contact-item">
+                <div className="pf-contact-icon is-danger">
+                  <i className="fas fa-droplet" aria-hidden="true"></i>
+                </div>
+                <div className="pf-contact-body">
+                  <span className="pf-contact-label">রক্তের গ্রুপ</span>
+                  <div className="pf-contact-val is-danger-text">
+                    {user.blood_group || "অজানা"}
+                  </div>
                 </div>
               </div>
             </div>
+          </aside>
+        </div>
+      )}
+
+      {/* DETAILS TAB */}
+      {activeTab === "details" && (
+        <div className="pf-fade">
+          {canViewRestricted ? (
+            <>
+              <div className="pf-notice-bar">
+                <div className="pf-notice-text">
+                  <i className="fas fa-shield-halved" aria-hidden="true"></i>
+                  <span>সংরক্ষিত ও গোপনীয় ব্যক্তিগত তথ্য (শুধুমাত্র অনুমোদিত ব্যবহারকারীর জন্য)</span>
+                </div>
+                <span className="pf-tag is-warn">অনুমোদিত অ্যাক্সেস</span>
+              </div>
+
+              <div className="pf-two-col">
+                {/* Identity & NID */}
+                <section className="pf-card pf-panel">
+                  <div className="pf-panel-head">
+                    <div>
+                      <h2 className="pf-panel-title">পরিচয় ও এনআইডি তথ্য</h2>
+                      <p className="pf-panel-sub">পিতার নাম, এনআইডি নম্বর এবং ডকুমেন্ট কপি</p>
+                    </div>
+                  </div>
+
+                  <div className="pf-detail-block">
+                    <span className="pf-detail-label">পিতার নাম</span>
+                    <div className="pf-detail-val">{user.father_name || "তথ্য দেওয়া নেই"}</div>
+                  </div>
+
+                  <div className="pf-detail-block">
+                    <span className="pf-detail-label">জাতীয় পরিচয়পত্র (NID) নম্বর</span>
+                    {user.nid_number ? (
+                      <div className="pf-nid-row">
+                        <code className="pf-nid-num">
+                          {nidRevealed ? user.nid_number : nidMasked}
+                        </code>
+                        <div className="pf-nid-actions">
+                          <button
+                            type="button"
+                            className="pf-btn is-sm"
+                            onClick={() => setNidRevealed((v) => !v)}
+                          >
+                            <i
+                              className={`fas fa-eye${nidRevealed ? "-slash" : ""}`}
+                              aria-hidden="true"
+                            ></i>
+                            <span>{nidRevealed ? "লুকান" : "দেখুন"}</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="pf-btn is-sm"
+                            onClick={() =>
+                              copyText("nid", nidRevealed ? user.nid_number : nidMasked)
+                            }
+                          >
+                            <i
+                              className={`fas fa-${copiedField === "nid" ? "check" : "copy"}`}
+                              aria-hidden="true"
+                            ></i>
+                            <span>{copiedField === "nid" ? "কপি হয়েছে" : "কপি"}</span>
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="pf-detail-val pf-muted">তথ্য দেওয়া নেই</div>
+                    )}
+                  </div>
+
+                  {nidUrl ? (
+                    <div className="pf-nid-preview">
+                      <button
+                        type="button"
+                        className="pf-nid-img-trigger"
+                        onClick={() => setShowNidModal(true)}
+                        aria-label="এনআইডি ছবি বড় করে দেখুন"
+                      >
+                        <ImageWithFallback
+                          src={nidUrl}
+                          className="pf-nid-img"
+                          alt="কর্মীর এনআইডি ডকুমেন্ট"
+                          type="nid"
+                        />
+                      </button>
+                      <div className="pf-nid-footer">
+                        <span className="pf-nid-caption">এনআইডি স্ক্যান কপি</span>
+                        <button
+                          type="button"
+                          className="pf-btn is-sm"
+                          onClick={() => setShowNidModal(true)}
+                        >
+                          <i className="fas fa-expand" aria-hidden="true"></i>
+                          <span>বড় করে দেখুন</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="pf-nid-empty">
+                      <i className="fas fa-id-card" aria-hidden="true"></i>
+                      <p>এনআইডি ছবি আপলোড করা হয়নি</p>
+                      {(canEditOwnProfile || canCreateEditEmployee) && (
+                        <button
+                          type="button"
+                          className="pf-btn is-sm is-primary"
+                          onClick={() =>
+                            navigate(`/edit-employee/${user.id}`, {
+                              state: { from: location.pathname },
+                            })
+                          }
+                        >
+                          <i className="fas fa-upload" aria-hidden="true"></i>
+                          <span>এনআইডি আপলোড করুন</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </section>
+
+                {/* Addresses */}
+                <section className="pf-card pf-panel">
+                  <div className="pf-panel-head">
+                    <div>
+                      <h2 className="pf-panel-title">ঠিকানার বিবরণ</h2>
+                      <p className="pf-panel-sub">বর্তমান ও স্থায়ী ঠিকানা</p>
+                    </div>
+                  </div>
+
+                  <div className="pf-detail-block">
+                    <div className="pf-detail-top">
+                      <span className="pf-detail-label">বর্তমান ঠিকানা</span>
+                      {user.present_address && (
+                        <button
+                          type="button"
+                          className="pf-inline-btn"
+                          onClick={() => copyText("present", user.present_address)}
+                        >
+                          <i
+                            className={`fas fa-${copiedField === "present" ? "check" : "copy"}`}
+                            aria-hidden="true"
+                          ></i>
+                          <span>{copiedField === "present" ? "কপি হয়েছে" : "কপি"}</span>
+                        </button>
+                      )}
+                    </div>
+                    <p className="pf-detail-val">{user.present_address || "তথ্য দেওয়া নেই"}</p>
+                  </div>
+
+                  <div className="pf-detail-block">
+                    <div className="pf-detail-top">
+                      <span className="pf-detail-label">স্থায়ী ঠিকানা</span>
+                      {user.permanent_address && (
+                        <button
+                          type="button"
+                          className="pf-inline-btn"
+                          onClick={() => copyText("permanent", user.permanent_address)}
+                        >
+                          <i
+                            className={`fas fa-${copiedField === "permanent" ? "check" : "copy"}`}
+                            aria-hidden="true"
+                          ></i>
+                          <span>{copiedField === "permanent" ? "কপি হয়েছে" : "কপি"}</span>
+                        </button>
+                      )}
+                    </div>
+                    <p className="pf-detail-val">{user.permanent_address || "তথ্য দেওয়া নেই"}</p>
+                  </div>
+                </section>
+              </div>
+            </>
+          ) : (
+            <div className="pf-card pf-locked-card">
+              <i className="fas fa-user-lock" aria-hidden="true"></i>
+              <h3>গোপনীয় প্রোফাইল অংশ</h3>
+              <p>এই কর্মীর এনআইডি ও ঠিকানা দেখার অনুমতি আপনার নেই।</p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* LEAVES TAB */}
+      {activeTab === "leaves" && (
+        <section className="pf-card pf-panel pf-fade">
+          <div className="pf-panel-head">
+            <div>
+              <h2 className="pf-panel-title">ছুটির ইতিহাস</h2>
+              <p className="pf-panel-sub">
+                {canViewLeaves
+                  ? "পূর্ববর্তী সকল ছুটির আবেদন ও অনুমোদনের অবস্থা (শুক্রবার সাপ্তাহিক ছুটি বাদে)"
+                  : "এই কর্মীর ছুটির তালিকা সংরক্ষিত"}
+              </p>
+            </div>
+
+            {canViewLeaves && (
+              <div className="pf-filter-group">
+                {leavesRefreshing && (
+                  <span
+                    className="spinner-border spinner-border-sm text-primary"
+                    role="status"
+                    aria-label="লোড হচ্ছে"
+                  ></span>
+                )}
+                <select
+                  className="pf-select"
+                  aria-label="মাস নির্বাচন করুন"
+                  value={filters.month}
+                  onChange={(e) => setFilters((f) => ({ ...f, month: e.target.value }))}
+                >
+                  <option value="">সকল মাস</option>
+                  {BN_MONTHS.map((label, idx) => (
+                    <option key={idx + 1} value={idx + 1}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  className="pf-select"
+                  aria-label="বছর নির্বাচন করুন"
+                  value={filters.year}
+                  onChange={(e) => setFilters((f) => ({ ...f, year: Number(e.target.value) }))}
+                >
+                  {yearOptions.map((y) => (
+                    <option key={y} value={y}>
+                      {y} সাল
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+
+          {!canViewLeaves ? (
+            <div className="pf-locked-inline">
+              <i className="fas fa-lock" aria-hidden="true"></i>
+              <p>শুধুমাত্র কর্মী নিজে, নির্ধারিত অনুমোদনকারী এবং সুপার অ্যাডমিন ছুটির ইতিহাস দেখতে পারবেন।</p>
+            </div>
+          ) : (
+            <div className={`pf-table-wrap ${leavesRefreshing ? "is-busy" : ""}`}>
+              <table className="pf-table pf-table-stack">
+                <thead>
+                  <tr>
+                    <th>তারিখ</th>
+                    <th>ছুটির ধরন</th>
+                    <th>দিন</th>
+                    <th>কারণ</th>
+                    <th>অবস্থা</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {leaves.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="pf-table-empty">
+                        <i className="fas fa-calendar-xmark" aria-hidden="true"></i>
+                        <span>এই সময়ের মধ্যে কোনো ছুটির রেকর্ড পাওয়া যায়নি।</span>
+                      </td>
+                    </tr>
+                  ) : (
+                    leaves.map((leave) => (
+                      <tr key={leave.id}>
+                        <td data-label="তারিখ">
+                          <div className="pf-cell">
+                            <span className="pf-strong pf-num">{formatDateShort(leave.start_date)}</span>
+                            <span className="pf-muted pf-num pf-block-sub">
+                              থেকে {formatDateShort(leave.end_date)}
+                            </span>
+                          </div>
+                        </td>
+                        <td data-label="ছুটির ধরন">
+                          <div className="pf-cell">
+                            <span className="pf-tag is-neutral">{leave.type_name || "সাধারণ"}</span>
+                          </div>
+                        </td>
+                        <td data-label="দিন">
+                          <div className="pf-cell pf-strong pf-num">
+                            {getLeaveRowDays(leave)} দিন
+                          </div>
+                        </td>
+                        <td data-label="কারণ">
+                          <div className="pf-cell pf-reason">{leave.reason || "—"}</div>
+                        </td>
+                        <td data-label="অবস্থা">
+                          <div className="pf-cell">{renderLeaveStatus(leave.status)}</div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* HISTORY TAB */}
+      {activeTab === "history" && canViewHistory && (
+        <section className="pf-card pf-panel pf-fade">
+          <div className="pf-panel-head">
+            <div>
+              <h2 className="pf-panel-title">পরিবর্তনের ইতিহাস</h2>
+              <p className="pf-panel-sub">কে, কখন এবং কোন তথ্য পরিবর্তন করেছেন (পূর্বের → নতুন মান)</p>
+            </div>
+          </div>
+
+          {historyLoading ? (
+            <div className="pf-locked-inline">
+              <div className="spinner-border spinner-border-sm text-primary" role="status" aria-hidden="true"></div>
+              <p>পরিবর্তনের ইতিহাস লোড হচ্ছে...</p>
+            </div>
+          ) : (historyData?.history || []).length === 0 ? (
+            <div className="pf-locked-inline">
+              <i className="fas fa-clipboard-list" aria-hidden="true"></i>
+              <p>এখনও কোনো পরিবর্তনের রেকর্ড নেই। ভবিষ্যতের সকল পরিবর্তন এখানে সংরক্ষিত হবে।</p>
+            </div>
+          ) : (
+            <div className="pf-table-wrap">
+              <table className="pf-table pf-table-stack">
+                <thead>
+                  <tr>
+                    <th>সময়</th>
+                    <th>পরিবর্তনকারী</th>
+                    <th>উৎস</th>
+                    <th>পরিবর্তনসমূহ (আগে → পরে)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {historyData.history.map((h) => (
+                    <tr key={h.id}>
+                      <td data-label="সময়">
+                        <div className="pf-cell pf-strong pf-num">
+                          {formatDateTime(h.created_at)}
+                        </div>
+                      </td>
+                      <td data-label="পরিবর্তনকারী">
+                        <div className="pf-cell">{h.changed_by_name || `#${h.changed_by || "?"}`}</div>
+                      </td>
+                      <td data-label="উৎস">
+                        <div className="pf-cell">
+                          <span className="pf-tag is-neutral">{h.change_source || "অ্যাডমিন"}</span>
+                        </div>
+                      </td>
+                      <td data-label="পরিবর্তনসমূহ" className="pf-stack-full">
+                        <div className="pf-cell pf-diff-list">
+                          {(h.changes || []).map((c, idx) => (
+                            <div key={idx} className="pf-diff-item">
+                              <span className="pf-tag is-info">
+                                {HISTORY_FIELD_LABELS[c.field] || c.field}
+                              </span>
+                              <span className="pf-diff-old">
+                                {c.old == null || c.old === "" ? "—" : String(c.old).slice(0, 80)}
+                              </span>
+                              <i className="fas fa-arrow-right pf-diff-arrow" aria-hidden="true"></i>
+                              <span className="pf-diff-new">
+                                {c.new == null || c.new === "" ? "—" : String(c.new).slice(0, 80)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* SECURITY TAB */}
+      {activeTab === "security" && canEditOwnProfile && (
+        <div className="pf-security-wrap pf-fade">
+          <section id="password" className="pf-card pf-panel pf-security-card">
+            <div className="pf-security-head">
+              <div className="pf-security-icon">
+                <i className="fas fa-lock" aria-hidden="true"></i>
+              </div>
+              <div>
+                <h2 className="pf-panel-title">অ্যাকাউন্টের পাসওয়ার্ড পরিবর্তন</h2>
+                <p className="pf-panel-sub">নিরাপত্তার জন্য শক্তিশালী ও গোপন পাসওয়ার্ড ব্যবহার করুন</p>
+              </div>
+            </div>
+
+            {pwError && (
+              <div className="pf-alert is-danger" role="alert">
+                <i className="fas fa-circle-exclamation" aria-hidden="true"></i>
+                <span>{pwError}</span>
+              </div>
+            )}
+
+            {pwSuccess && (
+              <div className="pf-alert is-success" role="status">
+                <i className="fas fa-circle-check" aria-hidden="true"></i>
+                <span>{pwSuccess}</span>
+              </div>
+            )}
+
+            <form onSubmit={handlePasswordChange} className="pf-form">
+              <div className="pf-field">
+                <label className="pf-label" htmlFor="pf-pw-current">
+                  বর্তমান পাসওয়ার্ড
+                </label>
+                <div className="pf-pw-input-wrap">
+                  <input
+                    id="pf-pw-current"
+                    type={pwShow.current ? "text" : "password"}
+                    className="pf-input"
+                    placeholder="বর্তমান পাসওয়ার্ড লিখুন"
+                    value={pwForm.current}
+                    onChange={(e) => setPwForm((f) => ({ ...f, current: e.target.value }))}
+                    required
+                    autoComplete="current-password"
+                  />
+                  <button
+                    type="button"
+                    className="pf-pw-toggle"
+                    onClick={() => setPwShow((s) => ({ ...s, current: !s.current }))}
+                    aria-label={pwShow.current ? "পাসওয়ার্ড লুকান" : "পাসওয়ার্ড দেখুন"}
+                  >
+                    <i className={`fas fa-eye${pwShow.current ? "-slash" : ""}`} aria-hidden="true"></i>
+                  </button>
+                </div>
+              </div>
+
+              <div className="pf-field">
+                <label className="pf-label" htmlFor="pf-pw-new">
+                  নতুন পাসওয়ার্ড
+                </label>
+                <div className="pf-pw-input-wrap">
+                  <input
+                    id="pf-pw-new"
+                    type={pwShow.newPass ? "text" : "password"}
+                    className="pf-input"
+                    placeholder="কমপক্ষে ৮ অক্ষরের নতুন পাসওয়ার্ড"
+                    value={pwForm.newPass}
+                    onChange={(e) => setPwForm((f) => ({ ...f, newPass: e.target.value }))}
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                  />
+                  <button
+                    type="button"
+                    className="pf-pw-toggle"
+                    onClick={() => setPwShow((s) => ({ ...s, newPass: !s.newPass }))}
+                    aria-label={pwShow.newPass ? "পাসওয়ার্ড লুকান" : "পাসওয়ার্ড দেখুন"}
+                  >
+                    <i className={`fas fa-eye${pwShow.newPass ? "-slash" : ""}`} aria-hidden="true"></i>
+                  </button>
+                </div>
+
+                {pwForm.newPass && (
+                  <div className="pf-pw-meter">
+                    <div className="pf-pw-bars" aria-hidden="true">
+                      {[0, 1, 2, 3].map((i) => (
+                        <span
+                          key={i}
+                          className={`pf-pw-bar ${
+                            i < pwScore ? pwBarClasses[pwScore - 1] : ""
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <div className="pf-pw-strength-label">
+                      পাসওয়ার্ডের মান: <strong>{pwScore > 0 ? pwScoreLabels[pwScore - 1] : "খুব দুর্বল"}</strong>
+                    </div>
+                    <ul className="pf-pw-checks">
+                      <li className={pwChecks.len8 ? "is-met" : ""}>
+                        <i className={`fas fa-${pwChecks.len8 ? "check" : "circle"}`} aria-hidden="true"></i>
+                        কমপক্ষে ৮ অক্ষর
+                      </li>
+                      <li className={pwChecks.number ? "is-met" : ""}>
+                        <i className={`fas fa-${pwChecks.number ? "check" : "circle"}`} aria-hidden="true"></i>
+                        অন্তত একটি সংখ্যা (0-9)
+                      </li>
+                      <li className={pwChecks.mixed ? "is-met" : ""}>
+                        <i className={`fas fa-${pwChecks.mixed ? "check" : "circle"}`} aria-hidden="true"></i>
+                        বড় ও ছোট হাতের অক্ষর (Aa)
+                      </li>
+                    </ul>
+                  </div>
+                )}
+              </div>
+
+              <div className="pf-field">
+                <label className="pf-label" htmlFor="pf-pw-confirm">
+                  নতুন পাসওয়ার্ড নিশ্চিত করুন
+                </label>
+                <div className="pf-pw-input-wrap">
+                  <input
+                    id="pf-pw-confirm"
+                    type={pwShow.confirm ? "text" : "password"}
+                    className="pf-input"
+                    placeholder="পুনরায় নতুন পাসওয়ার্ড লিখুন"
+                    value={pwForm.confirm}
+                    onChange={(e) => setPwForm((f) => ({ ...f, confirm: e.target.value }))}
+                    required
+                    autoComplete="new-password"
+                  />
+                  <button
+                    type="button"
+                    className="pf-pw-toggle"
+                    onClick={() => setPwShow((s) => ({ ...s, confirm: !s.confirm }))}
+                    aria-label={pwShow.confirm ? "পাসওয়ার্ড লুকান" : "পাসওয়ার্ড দেখুন"}
+                  >
+                    <i className={`fas fa-eye${pwShow.confirm ? "-slash" : ""}`} aria-hidden="true"></i>
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                className="pf-btn is-primary pf-submit-btn"
+                disabled={pwLoading}
+              >
+                {pwLoading ? (
+                  <>
+                    <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                    <span>আপডেট হচ্ছে...</span>
+                  </>
+                ) : (
+                  <>
+                    <i className="fas fa-key" aria-hidden="true"></i>
+                    <span>পাসওয়ার্ড আপডেট করুন</span>
+                  </>
+                )}
+              </button>
+            </form>
+          </section>
+        </div>
+      )}
 
       {/* QR Code / ID Modal */}
       <EmployeeQRModal
@@ -1368,33 +1727,53 @@ const Profile = () => {
         employee={user}
       />
 
-      {/* Full Size NID Modal */}
-      <div className="modal fade" id="nidModal" tabIndex="-1">
-        <div className="modal-dialog modal-lg modal-dialog-centered">
-          <div className="modal-content border-0 rounded-4 overflow-hidden shadow-lg">
-            <div className="modal-header border-0 pb-0 bg-light">
-              <h6 className="modal-title fw-bold text-dark">
-                <i className="fas fa-id-card text-primary me-2"></i>
-                NID Document Preview
-              </h6>
-              <button type="button" className="btn-close" data-bs-dismiss="modal"></button>
+      {/* Accessible React NID Lightbox Modal (Dark-Mode Safe) */}
+      {showNidModal && nidUrl && (
+        <div
+          className="pf-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="pf-nid-modal-title"
+          onClick={() => setShowNidModal(false)}
+        >
+          <div className="pf-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="pf-modal-head">
+              <h3 id="pf-nid-modal-title" className="pf-modal-title">
+                <i className="fas fa-id-card" aria-hidden="true"></i>
+                <span>এনআইডি ডকুমেন্ট প্রিভিউ — {user.full_name}</span>
+              </h3>
+              <div className="pf-modal-head-actions">
+                <a
+                  href={nidUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="pf-btn is-sm"
+                >
+                  <i className="fas fa-arrow-up-right-from-square" aria-hidden="true"></i>
+                  <span>নতুন ট্যাবে খুলুন</span>
+                </a>
+                <button
+                  type="button"
+                  className="pf-modal-close"
+                  onClick={() => setShowNidModal(false)}
+                  aria-label="বন্ধ করুন"
+                >
+                  <i className="fas fa-xmark" aria-hidden="true"></i>
+                </button>
+              </div>
             </div>
-            <div className="modal-body text-center p-3 p-md-4">
-              {user.nid_pic && (
-                <img
-                  src={resolveUploadUrl(user.nid_pic)}
-                  className="img-fluid rounded-3 shadow-sm"
-                  style={{ maxHeight: "75vh" }}
-                  alt="Full preview of NID document"
-                />
-              )}
+            <div className="pf-modal-body">
+              <img
+                src={nidUrl}
+                alt="এনআইডি ডকুমেন্ট পূর্ণ প্রিভিউ"
+                className="pf-modal-img"
+              />
             </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };
 
 export default Profile;
-

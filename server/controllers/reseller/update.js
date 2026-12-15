@@ -1,6 +1,5 @@
 const pool = require("../../utilities/db");
-let bcrypt;
-try { bcrypt = require("bcrypt"); } catch (_) { bcrypt = require("bcryptjs"); }
+const bcrypt = require("bcrypt");
 const {
   getActor,
   getReqMeta,
@@ -33,7 +32,11 @@ const updateReseller = async (req, res) => {
     await initialize();
     await initChannelPartnerTables();
     await detectChannelPartnerColumns(true);
-    const { id } = req.params;
+    const rawId = String(req.params.id || "").trim();
+    if (!/^\d+$/.test(rawId) || Number(rawId) <= 0) {
+      return res.status(400).json({ message: "Invalid partner ID" });
+    }
+    const id = Number(rawId);
     const {
       name,
       company_name,
@@ -117,6 +120,11 @@ const updateReseller = async (req, res) => {
 
     const beforeResult = await pool.query(
       `SELECT r.id,
+              r.latitude,
+              r.longitude,
+              r.nttn_type,
+              r.nttn_link,
+              r.connection_type,
               COALESCE(r.security_deposit,0)::numeric AS security_deposit,
               COALESCE(r.otc_charge,0)::numeric AS otc_charge,
               COALESCE(r.real_ip_count,0)::int AS real_ip_count,
@@ -188,12 +196,31 @@ const updateReseller = async (req, res) => {
       }
     }
 
+    const resolveClearableText = (fieldKey, existingVal) => {
+      if (req.body[fieldKey] === undefined) return existingVal ?? null;
+      const trimmed = String(req.body[fieldKey] ?? "").trim();
+      return trimmed === "" ? null : trimmed;
+    };
+    const nextLatitude = resolveClearableText("latitude", before.latitude);
+    const nextLongitude = resolveClearableText("longitude", before.longitude);
+    const nextNttnType = resolveClearableText("nttn_type", before.nttn_type);
+    const nextNttnLink = resolveClearableText("nttn_link", before.nttn_link);
+    const nextConnectionType = resolveClearableText(
+      "connection_type",
+      before.connection_type,
+    );
+
+    if (nextNttnLink && /^(javascript|data|vbscript|file):/i.test(nextNttnLink)) {
+      return res.status(400).json({ message: "Invalid NTTN link URL scheme" });
+    }
+
     const updateValuesBase = [
-      name || null,      company_name || null,
+      name || null,
+      company_name || null,
       phone || null,
       pop_location || ip_address || null,
-      latitude || null,
-      longitude || null,
+      nextLatitude,
+      nextLongitude,
       reseller_code || null,
       status || null,
       req.body.iig_bw !== undefined ? parseAmount(iig_bw, 0) : null,
@@ -207,9 +234,9 @@ const updateReseller = async (req, res) => {
       req.body.nttn_capacity !== undefined
         ? parseAmount(nttn_capacity, 0)
         : null,
-      nttn_type || null,
-      nttn_link || null,
-      connection_type || null,
+      nextNttnType,
+      nextNttnLink,
+      nextConnectionType,
       req.body.rate_iig !== undefined ? parseAmount(rate_iig, 0) : null,
       req.body.rate_bdix !== undefined ? parseAmount(rate_bdix, 0) : null,
       req.body.rate_ggc !== undefined ? parseAmount(rate_ggc, 0) : null,
@@ -239,8 +266,8 @@ const updateReseller = async (req, res) => {
           company_name = COALESCE($2, company_name),
           contact_no = COALESCE($3, contact_no),
           pop_location = COALESCE($4, pop_location),
-          latitude = COALESCE($5, latitude),
-          longitude = COALESCE($6, longitude),
+          latitude = $5,
+          longitude = $6,
           user_id = COALESCE($7, user_id),
           status = COALESCE($8, status),
           iig_bw = COALESCE($9, iig_bw),
@@ -252,9 +279,9 @@ const updateReseller = async (req, res) => {
           ncdn_bw = COALESCE($15, ncdn_bw),
           pni_bw = COALESCE($16, pni_bw),
           nttn_capacity = COALESCE($17, nttn_capacity),
-          nttn_type = COALESCE($18, nttn_type),
-          nttn_link = COALESCE($19, nttn_link),
-          connection_type = COALESCE($20, connection_type),
+          nttn_type = $18,
+          nttn_link = $19,
+          connection_type = $20,
           rate_iig = COALESCE($21, rate_iig),
           rate_bdix = COALESCE($22, rate_bdix),
           rate_ggc = COALESCE($23, rate_ggc),
@@ -294,8 +321,8 @@ const updateReseller = async (req, res) => {
           company_name = COALESCE($2, company_name),
           contact_no = COALESCE($3, contact_no),
           pop_location = COALESCE($4, pop_location),
-          latitude = COALESCE($5, latitude),
-          longitude = COALESCE($6, longitude),
+          latitude = $5,
+          longitude = $6,
           user_id = COALESCE($7, user_id),
           status = COALESCE($8, status),
           iig_bw = COALESCE($9, iig_bw),
@@ -307,9 +334,9 @@ const updateReseller = async (req, res) => {
           ncdn_bw = COALESCE($15, ncdn_bw),
           pni_bw = COALESCE($16, pni_bw),
           nttn_capacity = COALESCE($17, nttn_capacity),
-          nttn_type = COALESCE($18, nttn_type),
-          nttn_link = COALESCE($19, nttn_link),
-          connection_type = COALESCE($20, connection_type),
+          nttn_type = $18,
+          nttn_link = $19,
+          connection_type = $20,
           rate_iig = COALESCE($21, rate_iig),
           rate_bdix = COALESCE($22, rate_bdix),
           rate_ggc = COALESCE($23, rate_ggc),
@@ -352,12 +379,16 @@ const updateReseller = async (req, res) => {
     let after = result.rows[0];
 
     if (hasResellerOtcAppliedMonthColumn() && hasExplicitOtcCharge) {
-      await pool.query(
-        `UPDATE resellers
-         SET otc_charge_applied_month = $1
-         WHERE id = $2`,
-        [parseAmount(otc_charge, 0) > 0 ? `${getDhakaMonthYm()}-01` : null, id],
-      );
+      const oldOtc = parseAmount(before.otc_charge, 0);
+      const newOtc = parseAmount(otc_charge, 0);
+      if (newOtc !== oldOtc) {
+        await pool.query(
+          `UPDATE resellers
+           SET otc_charge_applied_month = $1
+           WHERE id = $2`,
+          [newOtc > 0 ? `${getDhakaMonthYm()}-01` : null, id],
+        );
+      }
     }
 
     if (shouldRefreshProjectedBill) {

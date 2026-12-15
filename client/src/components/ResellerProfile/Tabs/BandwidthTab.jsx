@@ -1,207 +1,417 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { Bar, Doughnut } from 'react-chartjs-2';
-import { bw, formatDateTime } from '../../../utils/formatters';
+import { bw, formatDateTime, fmtDate } from '../../../utils/formatters';
 
-const BandwidthTab = ({ reseller, can, rateChangeLogs, onRateChangeClick }) => {
-    const activePackages = useMemo(() => {
-        const arr = [
-            { label: 'IIG', bw: reseller.iig_bw, rate: reseller.rate_iig, icon: 'fa-globe-americas', color: 'text-primary' },
-            { label: 'BDIX', bw: reseller.bdix_bw, rate: reseller.rate_bdix, icon: 'fa-exchange-alt', color: 'text-success' },
-            { label: 'GGC', bw: reseller.ggc_bw, rate: reseller.rate_ggc, icon: 'fa-google', color: 'text-warning' },
-            { label: 'FNA', bw: reseller.fna_bw, rate: reseller.rate_fna, icon: 'fa-network-wired', color: 'text-info' },
-            { label: 'CDN', bw: reseller.cdn_bw, rate: reseller.rate_cdn, icon: 'fa-server', color: 'text-danger' },
-            { label: 'BCDN', bw: reseller.bcdn_bw, rate: reseller.rate_bcdn, icon: 'fa-hdd', color: 'text-secondary' },
-            { label: 'NCDN', bw: reseller.ncdn_bw, rate: reseller.rate_ncdn, icon: 'fa-cloud', color: 'text-info' },
-            { label: 'PNI', bw: reseller.pni_bw, rate: reseller.rate_pni, icon: 'fa-project-diagram', color: 'text-primary' },
-            { label: 'NTTN', bw: reseller.nttn_capacity, rate: reseller.rate_nttn, icon: 'fa-broadcast-tower', color: 'text-dark', extra: reseller.nttn_type }
-        ];
-        return arr.filter((x) => Number(x.bw || 0) > 0);
-    }, [reseller]);
+const useIsDarkTheme = () => {
+  const readDark = () =>
+    typeof document !== 'undefined' &&
+    document.documentElement.getAttribute('data-theme') === 'dark';
 
-    const bwBarData = useMemo(() => ({
-        labels: ['IIG', 'BDIX', 'GGC', 'FNA', 'CDN', 'BCDN', 'NCDN', 'PNI', 'NTTN'],
-        datasets: [{
-            label: 'Allocated (Mbps)',
-            data: [
-                Number(reseller.iig_bw || 0),
-                Number(reseller.bdix_bw || 0),
-                Number(reseller.ggc_bw || 0),
-                Number(reseller.fna_bw || 0),
-                Number(reseller.cdn_bw || 0),
-                Number(reseller.bcdn_bw || 0),
-                Number(reseller.ncdn_bw || 0),
-                Number(reseller.pni_bw || 0),
-                Number(reseller.nttn_capacity || 0)
-            ],
-            backgroundColor: ['#4318ff', '#05cd99', '#ffb547', '#0dcaf0', '#e31a1a', '#6c757d', '#8b5cf6', '#0d9488', '#212529'],
-            borderRadius: 5,
-            barPercentage: 0.6
-        }]
-    }), [reseller]);
+  const [isDark, setIsDark] = useState(readDark);
 
-    const bwPieData = useMemo(() => {
-        const iig = Number(reseller.iig_bw || 0);
-        const bdix = Number(reseller.bdix_bw || 0);
-        const ggc = Number(reseller.ggc_bw || 0);
-        const fna = Number(reseller.fna_bw || 0);
-        const cdn = Number(reseller.cdn_bw || 0);
-        const bcdn = Number(reseller.bcdn_bw || 0);
-        const ncdn = Number(reseller.ncdn_bw || 0);
-        const pni = Number(reseller.pni_bw || 0);
-        const nttn = Number(reseller.nttn_capacity || 0);
-        const used = iig + bdix + ggc + fna + cdn + bcdn + ncdn + pni;
-        const free = Math.max(0, nttn - used);
+  useEffect(() => {
+    if (typeof MutationObserver === 'undefined') return undefined;
+    const obs = new MutationObserver(() => setIsDark(readDark()));
+    obs.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    });
+    return () => obs.disconnect();
+  }, []);
 
-        return {
-            labels: ['IIG', 'BDIX', 'GGC', 'FNA', 'CDN', 'BCDN', 'NCDN', 'PNI', 'Available'],
-            datasets: [{
-                data: [iig, bdix, ggc, fna, cdn, bcdn, ncdn, pni, free],
-                backgroundColor: ['#4318ff', '#05cd99', '#ffb547', '#0dcaf0', '#e31a1a', '#6c757d', '#8b5cf6', '#0d9488', '#e9ecef'],
-                borderWidth: 0
-            }]
-        };
-    }, [reseller]);
+  return isDark;
+};
 
-    return (
-        <div className="p-2 p-sm-3">
-            <div className="card card-body border-0 shadow-sm mb-3 bg-light">
-                <h6 className="fw-bold small text-muted text-uppercase mb-3">Allocation Overview</h6>
-                <div className="row">
-                    <div className="col-md-7 border-end" style={{ minHeight: 250 }}>
-                        <Bar
-                            data={bwBarData}
-                            options={{
-                                responsive: true,
-                                maintainAspectRatio: false,
-                                plugins: { legend: { display: false } },
-                                scales: {
-                                    y: { beginAtZero: true, grid: { borderDash: [2, 2] } },
-                                    x: { grid: { display: false } }
-                                }
-                            }}
-                        />
-                    </div>
-                    <div className="col-md-5" style={{ minHeight: 250 }}>
-                        <Doughnut
-                            data={bwPieData}
-                            options={{
-                                responsive: true,
-                                maintainAspectRatio: false,
-                                plugins: {
-                                    legend: { position: 'right', labels: { boxWidth: 10, font: { size: 10 } } },
-                                    title: { display: true, text: `NTTN Usage (${Number(reseller.nttn_capacity || 0)} Mbps)`, font: { size: 12 } }
-                                }
-                            }}
-                        />
-                    </div>
-                </div>
-            </div>
+const REQ_STATUS_META = {
+  pending: { label: 'পেন্ডিং', tone: 'warn' },
+  approved: { label: 'অনুমোদিত', tone: 'success' },
+  applied: { label: 'প্রয়োগকৃত', tone: 'success' },
+  rejected: { label: 'বাতিল', tone: 'danger' },
+};
 
-            {/* Active Packages + Rate Card */}
-            <div className="d-flex justify-content-between align-items-center mb-2">
-                <h6 className="fw-bold m-0 text-dark">Active Packages</h6>
-                {can.can_edit_profile && can.can_view_financials && (
-                    <button
-                        type="button"
-                        className="btn btn-sm btn-outline-warning rounded-pill px-3"
-                        onClick={onRateChangeClick}
-                    >
-                        <i className="fas fa-tags me-1" />Change Bandwidth Rate
-                    </button>
-                )}
-            </div>
+const BandwidthTab = ({
+  reseller,
+  can,
+  rateChangeLogs = [],
+  recentRequests = [],
+  onRateChangeClick,
+}) => {
+  const isDark = useIsDarkTheme();
 
-            <div className="d-flex flex-column mb-3">
-                {activePackages.length === 0 ? <div className="text-muted small"><i className="fas fa-box-open d-block mb-1" />No active package</div> : activePackages.map((item) => (
-                    <div key={item.label} className="d-flex justify-content-between align-items-center border-bottom py-2">
-                        <div className="d-flex align-items-center">
-                            <i className={`fas ${item.icon} ${item.color} me-3`} style={{ width: 20 }} />
-                            <span className="fw-bold small">{item.label}</span>
-                            {item.extra ? <span className="badge bg-light text-dark border ms-2" style={{ fontSize: 9 }}>{item.extra}</span> : null}
-                        </div>
-                        <div className="text-end">
-                            <div className="fw-bold text-dark small">{bw(item.bw)}</div>
-                            {can.can_view_financials ? (
-                                <div className="text-muted" style={{ fontSize: 10 }}>
-                                    <i className="fas fa-tag me-1 text-warning" style={{ fontSize: 9 }} />
-                                    {Number(item.rate || 0).toLocaleString('en-BD')} Tk/Month
-                                </div>
-                            ) : null}
-                        </div>
-                    </div>
-                ))}
-            </div>
+  const activePackages = useMemo(() => {
+    const arr = [
+      { label: 'IIG', bw: reseller.iig_bw, rate: reseller.rate_iig, icon: 'fa-globe-americas' },
+      { label: 'BDIX', bw: reseller.bdix_bw, rate: reseller.rate_bdix, icon: 'fa-exchange-alt' },
+      { label: 'GGC', bw: reseller.ggc_bw, rate: reseller.rate_ggc, icon: 'fa-server' },
+      { label: 'FNA', bw: reseller.fna_bw, rate: reseller.rate_fna, icon: 'fa-network-wired' },
+      { label: 'CDN', bw: reseller.cdn_bw, rate: reseller.rate_cdn, icon: 'fa-cloud' },
+      { label: 'BCDN', bw: reseller.bcdn_bw, rate: reseller.rate_bcdn, icon: 'fa-hdd' },
+      { label: 'NCDN', bw: reseller.ncdn_bw, rate: reseller.rate_ncdn, icon: 'fa-cloud' },
+      { label: 'PNI', bw: reseller.pni_bw, rate: reseller.rate_pni, icon: 'fa-project-diagram' },
+      {
+        label: 'NTTN',
+        bw: reseller.nttn_capacity,
+        rate: reseller.rate_nttn,
+        icon: 'fa-broadcast-tower',
+        extra: reseller.nttn_type,
+      },
+    ];
+    return arr.filter((x) => Number(x.bw || 0) > 0);
+  }, [reseller]);
 
-            {/* Rate Change History */}
-            {can.can_view_financials && rateChangeLogs.length > 0 && (
-                <div className="mt-3">
-                    <h6 className="fw-bold small text-muted text-uppercase mb-2">
-                        <i className="fas fa-history me-1" />Rate Change History
-                    </h6>
-                    <div className="table-responsive" style={{ maxHeight: 220 }}>
-                        <table className="table table-sm table-hover align-middle mb-0" style={{ fontSize: 12 }}>
-                            <thead className="table-light">
-                                <tr>
-                                    <th>Effective Date</th>
-                                    <th>IIG</th><th>BDIX</th><th>GGC</th><th>FNA</th><th>CDN</th><th>BCDN</th><th>NCDN</th><th>PNI</th><th>NTTN</th>
-                                    <th>Changed By</th>
-                                    <th>Note</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {rateChangeLogs.map((log) => {
-                                    const rateTypes = [
-                                        { key: 'iig', label: 'IIG' },
-                                        { key: 'bdix', label: 'BDIX' },
-                                        { key: 'ggc', label: 'GGC' },
-                                        { key: 'fna', label: 'FNA' },
-                                        { key: 'cdn', label: 'CDN' },
-                                        { key: 'bcdn', label: 'BCDN' },
-                                        { key: 'ncdn', label: 'NCDN' },
-                                        { key: 'pni', label: 'PNI' },
-                                        { key: 'nttn', label: 'NTTN' },
-                                    ];
-                                    return (
-                                        <tr key={log.id}>
-                                            <td className="fw-bold text-nowrap">
-                                                {new Date(log.effective_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}
-                                                <div style={{ fontSize: 10 }} className="text-muted">
-                                                    {formatDateTime(log.created_at)}
-                                                </div>
-                                            </td>
-                                            {rateTypes.map(({ key }) => {
-                                                const cur = Number(log[`rate_${key}`] || 0);
-                                                const prev = Number(log[`prev_rate_${key}`] || 0);
-                                                const changed = cur !== prev;
-                                                return (
-                                                    <td key={key} className={changed ? 'fw-bold' : 'text-muted'}>
-                                                        {cur > 0 ? cur.toLocaleString('en-BD') : <span className="text-muted">-</span>}
-                                                        {changed && prev > 0 && (
-                                                            <div style={{ fontSize: 9 }} className={cur > prev ? 'text-danger' : 'text-success'}>
-                                                                {cur > prev ? '▲' : '▼'} {prev.toLocaleString('en-BD')}
-                                                            </div>
-                                                        )}
-                                                    </td>
-                                                );
-                                            })}
-                                            <td className="text-nowrap">
-                                                <span className="badge bg-light text-dark border" style={{ fontSize: 10 }}>
-                                                    {log.changed_by || 'System'}
-                                                </span>
-                                            </td>
-                                            <td className="text-muted" style={{ maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                                {log.note || '-'}
-                                            </td>
-                                        </tr>
-                                    );
-                                })}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            )}
+  const bwBarData = useMemo(
+    () => ({
+      labels: ['IIG', 'BDIX', 'GGC', 'FNA', 'CDN', 'BCDN', 'NCDN', 'PNI', 'NTTN'],
+      datasets: [
+        {
+          label: 'বরাদ্দ (Mbps)',
+          data: [
+            Number(reseller.iig_bw || 0),
+            Number(reseller.bdix_bw || 0),
+            Number(reseller.ggc_bw || 0),
+            Number(reseller.fna_bw || 0),
+            Number(reseller.cdn_bw || 0),
+            Number(reseller.bcdn_bw || 0),
+            Number(reseller.ncdn_bw || 0),
+            Number(reseller.pni_bw || 0),
+            Number(reseller.nttn_capacity || 0),
+          ],
+          backgroundColor: [
+            '#2563eb',
+            '#059669',
+            '#d97706',
+            '#0891b2',
+            '#dc2626',
+            '#64748b',
+            '#7c3aed',
+            '#0d9488',
+            isDark ? '#94a3b8' : '#334155',
+          ],
+          borderRadius: 5,
+          barPercentage: 0.6,
+        },
+      ],
+    }),
+    [reseller, isDark],
+  );
+
+  const bwPieData = useMemo(() => {
+    const iig = Number(reseller.iig_bw || 0);
+    const bdix = Number(reseller.bdix_bw || 0);
+    const ggc = Number(reseller.ggc_bw || 0);
+    const fna = Number(reseller.fna_bw || 0);
+    const cdn = Number(reseller.cdn_bw || 0);
+    const bcdn = Number(reseller.bcdn_bw || 0);
+    const ncdn = Number(reseller.ncdn_bw || 0);
+    const pni = Number(reseller.pni_bw || 0);
+    const nttn = Number(reseller.nttn_capacity || 0);
+    const used = iig + bdix + ggc + fna + cdn + bcdn + ncdn + pni;
+    const free = Math.max(0, nttn - used);
+
+    return {
+      labels: ['IIG', 'BDIX', 'GGC', 'FNA', 'CDN', 'BCDN', 'NCDN', 'PNI', 'খালি'],
+      datasets: [
+        {
+          data: [iig, bdix, ggc, fna, cdn, bcdn, ncdn, pni, free],
+          backgroundColor: [
+            '#2563eb',
+            '#059669',
+            '#d97706',
+            '#0891b2',
+            '#dc2626',
+            '#64748b',
+            '#7c3aed',
+            '#0d9488',
+            isDark ? '#1f2937' : '#e2e8f0',
+          ],
+          borderWidth: 0,
+        },
+      ],
+    };
+  }, [reseller, isDark]);
+
+  const tickColor = isDark ? '#9ca3af' : '#64748b';
+  const gridColor = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)';
+
+  return (
+    <div className="rp-tab-body">
+      {/* Charts Overview */}
+      <div className="rp-info-panel mb-3">
+        <div className="rp-panel-label">ব্যান্ডউইথ বরাদ্দের চিত্র</div>
+        <div className="rp-charts-grid">
+          <div className="rp-chart-box">
+            <Bar
+              data={bwBarData}
+              options={{
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: {
+                  y: {
+                    beginAtZero: true,
+                    ticks: { color: tickColor },
+                    grid: { color: gridColor },
+                  },
+                  x: {
+                    ticks: { color: tickColor },
+                    grid: { display: false },
+                  },
+                },
+              }}
+            />
+          </div>
+          <div className="rp-chart-box">
+            <Doughnut
+              data={bwPieData}
+              options={{
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                  legend: {
+                    position: 'right',
+                    labels: {
+                      color: tickColor,
+                      boxWidth: 10,
+                      font: { size: 11 },
+                    },
+                  },
+                  title: {
+                    display: true,
+                    text: `NTTN ব্যবহার (${Number(reseller.nttn_capacity || 0)} Mbps)`,
+                    color: tickColor,
+                    font: { size: 12 },
+                  },
+                },
+              }}
+            />
+          </div>
         </div>
-    );
+      </div>
+
+      {/* Active Packages */}
+      <div className="rp-section-head">
+        <div>
+          <h2 className="rp-section-title">সক্রিয় ব্যান্ডউইথ প্যাকেজ</h2>
+          <p className="rp-section-sub">বর্তমান বরাদ্দ ও মাসিক নির্ধারিত রেট</p>
+        </div>
+        {can.can_edit_profile && can.can_view_financials && (
+          <button
+            type="button"
+            className="rp-btn rp-btn-warn"
+            onClick={onRateChangeClick}
+          >
+            <i className="fas fa-tags" aria-hidden="true" />
+            <span>রেট পরিবর্তন করুন</span>
+          </button>
+        )}
+      </div>
+
+      <div className="rp-info-panel mb-3">
+        {activePackages.length === 0 ? (
+          <div className="rp-empty-inline">কোনো সক্রিয় প্যাকেজ পাওয়া যায়নি।</div>
+        ) : (
+          <div className="rp-table-scroll">
+            <table className="rp-table">
+              <thead>
+                <tr>
+                  <th>ক্যাটাগরি</th>
+                  <th className="rp-num-col">বরাদ্দ (Mbps)</th>
+                  {can.can_view_financials && (
+                    <>
+                      <th className="rp-num-col">রেট (৳/Mbps)</th>
+                      <th className="rp-num-col">মাসিক আনুমানিক</th>
+                    </>
+                  )}
+                </tr>
+              </thead>
+              <tbody>
+                {activePackages.map((item) => {
+                  const monthly = Number(item.bw || 0) * Number(item.rate || 0);
+                  return (
+                    <tr key={item.label}>
+                      <td>
+                        <div className="rp-pkg-label">
+                          <i className={`fas ${item.icon}`} aria-hidden="true" />
+                          <span className="rp-bold-cell">{item.label}</span>
+                          {item.extra ? (
+                            <span className="rp-code-tag">{item.extra}</span>
+                          ) : null}
+                        </div>
+                      </td>
+                      <td className="rp-num-col rp-bold-cell">{bw(item.bw)}</td>
+                      {can.can_view_financials && (
+                        <>
+                          <td className="rp-num-col rp-muted-cell">
+                            ৳{Number(item.rate || 0).toLocaleString('en-BD')}
+                          </td>
+                          <td className="rp-num-col rp-bold-cell">
+                            ৳{monthly.toLocaleString('en-BD', { maximumFractionDigits: 2 })}
+                          </td>
+                        </>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Recent Bandwidth Requests */}
+      {recentRequests.length > 0 && (
+        <div className="rp-info-panel mb-3">
+          <div className="rp-panel-label">সাম্প্রতিক ব্যান্ডউইথ রিকোয়েস্ট ({recentRequests.length})</div>
+          <div className="rp-table-scroll">
+            <table className="rp-table">
+              <thead>
+                <tr>
+                  <th>তারিখ</th>
+                  <th>ক্যাটাগরি</th>
+                  <th>ধরন</th>
+                  <th className="rp-num-col">পরিমাণ</th>
+                  <th>কার্যকর তারিখ</th>
+                  <th>স্ট্যাটাস</th>
+                </tr>
+              </thead>
+              <tbody>
+                {recentRequests.map((req) => {
+                  const statusKey = String(req.admin_status || 'pending').toLowerCase();
+                  const st = REQ_STATUS_META[statusKey] || {
+                    label: statusKey,
+                    tone: 'muted',
+                  };
+                  const isIncrease = String(req.change_type || '').toLowerCase() === 'increase';
+                  return (
+                    <tr key={req.id}>
+                      <td className="rp-tabular rp-muted-cell">
+                        {fmtDate(req.created_at)}
+                      </td>
+                      <td className="rp-bold-cell">
+                        {String(req.bw_type || '—').toUpperCase()}
+                      </td>
+                      <td>
+                        <span
+                          className={
+                            isIncrease ? 'rp-text-success' : 'rp-text-danger'
+                          }
+                        >
+                          <i
+                            className={`fas fa-arrow-${isIncrease ? 'up' : 'down'} me-1`}
+                            aria-hidden="true"
+                          />
+                          {isIncrease ? 'বৃদ্ধি' : 'হ্রাস'}
+                        </span>
+                      </td>
+                      <td className="rp-num-col rp-bold-cell">
+                        {Number(req.requested_bw_mbps || 0)} Mbps
+                      </td>
+                      <td className="rp-tabular">
+                        {req.requested_effective_date
+                          ? fmtDate(req.requested_effective_date)
+                          : '—'}
+                      </td>
+                      <td>
+                        <span className={`rp-tag rp-tag--${st.tone}`}>
+                          {st.label}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* Rate Change History */}
+      {can.can_view_financials && rateChangeLogs.length > 0 && (
+        <div className="rp-info-panel">
+          <div className="rp-panel-label">রেট পরিবর্তনের ইতিহাস</div>
+          <div className="rp-table-scroll">
+            <table className="rp-table">
+              <thead>
+                <tr>
+                  <th>কার্যকর তারিখ</th>
+                  <th className="rp-num-col">IIG</th>
+                  <th className="rp-num-col">BDIX</th>
+                  <th className="rp-num-col">GGC</th>
+                  <th className="rp-num-col">FNA</th>
+                  <th className="rp-num-col">CDN</th>
+                  <th className="rp-num-col">BCDN</th>
+                  <th className="rp-num-col">NCDN</th>
+                  <th className="rp-num-col">PNI</th>
+                  <th className="rp-num-col">NTTN</th>
+                  <th>পরিবর্তনকারী</th>
+                  <th>নোট</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rateChangeLogs.map((log) => {
+                  const rateKeys = [
+                    'iig',
+                    'bdix',
+                    'ggc',
+                    'fna',
+                    'cdn',
+                    'bcdn',
+                    'ncdn',
+                    'pni',
+                    'nttn',
+                  ];
+                  return (
+                    <tr key={log.id}>
+                      <td className="rp-tabular text-nowrap">
+                        <div className="rp-bold-cell">
+                          {new Date(log.effective_date).toLocaleDateString('en-GB', {
+                            day: '2-digit',
+                            month: 'short',
+                            year: 'numeric',
+                          })}
+                        </div>
+                        <div className="rp-sub-cell">
+                          {formatDateTime(log.created_at)}
+                        </div>
+                      </td>
+                      {rateKeys.map((key) => {
+                        const cur = Number(log[`rate_${key}`] || 0);
+                        const prev = Number(log[`prev_rate_${key}`] || 0);
+                        const changed = cur !== prev;
+                        return (
+                          <td
+                            key={key}
+                            className={`rp-num-col ${changed ? 'rp-bold-cell' : 'rp-muted-cell'}`}
+                          >
+                            {cur > 0 ? cur.toLocaleString('en-BD') : '—'}
+                            {changed && prev > 0 && (
+                              <div
+                                className={`rp-delta ${cur > prev ? 'rp-text-danger' : 'rp-text-success'}`}
+                              >
+                                {cur > prev ? '▲' : '▼'} {prev.toLocaleString('en-BD')}
+                              </div>
+                            )}
+                          </td>
+                        );
+                      })}
+                      <td className="text-nowrap">
+                        <span className="rp-code-tag">
+                          {log.changed_by || 'System'}
+                        </span>
+                      </td>
+                      <td className="rp-muted-cell rp-note-cell" title={log.note || ''}>
+                        {log.note || '—'}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 };
 
 export default BandwidthTab;

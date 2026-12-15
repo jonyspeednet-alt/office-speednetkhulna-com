@@ -9,21 +9,14 @@ const BalanceBadge = ({ value, zeroLabel = "Zero" }) => {
   const abs = Math.abs(value);
   const isPositive = value > 0;
   return (
-    <span className={`fw-bold d-inline-flex align-items-center gap-1 ${isPositive ? "text-success" : "text-danger"}`}>
+    <span
+      className={`fw-bold d-inline-flex align-items-center gap-1 rp-tabular ${
+        isPositive ? "cp-text-success" : "cp-text-danger"
+      }`}
+    >
       {isPositive ? "▲" : "▼"} {money(abs)}
-      <span
-        className="badge rounded-pill"
-        style={{
-          fontSize: "0.72rem",
-          lineHeight: "1.4",
-          padding: "2px 10px",
-          whiteSpace: "nowrap",
-          backgroundColor: isPositive ? "#dcfce7" : "#fee2e2",
-          color: isPositive ? "#15803d" : "#b91c1c",
-          border: `1px solid ${isPositive ? "#bbf7d0" : "#fecaca"}`,
-        }}
-      >
-        {isPositive ? "Partner will receive" : "Company will receive"}
+      <span className={`rp-tag ${isPositive ? "rp-tag--success" : "rp-tag--danger"}`}>
+        {isPositive ? "পার্টনার পাবে" : "কোম্পানি পাবে"}
       </span>
     </span>
   );
@@ -49,46 +42,43 @@ const CommissionBreakdown = ({ summary }) => {
   const realized      = Number(summary.total_realized     || summary.total_collected || 0);
 
   const rows = [
-    { label: "Collected Bills (Realized)",   value: realized,     sign: "neutral", bold: false },
-    { label: `× ${profitPct}% Commission = Gross`, value: gross,    sign: "neutral", bold: false },
-    deferred > 0 && { label: `(-) Due Bills (${nonPaying} pending${partialPaying > 0 ? `, ${partialPaying} partial` : ''})`, value: deferred, sign: "minus", bold: false },
-    productDed > 0 && { label: "(-) Product Deduction",   value: productDed,  sign: "minus", bold: false },
-    advances > 0 && { label: "(-) Partner Advance", value: advances,    sign: "minus", bold: false },
-    adjustments !== 0 && { label: "(+) Adjustment", value: adjustments, sign: "plus",  bold: false },
-    deductions !== 0 && { label: "(-) Deduction",   value: deductions, sign: "minus", bold: false },
-    { label: "= Net Commission",             value: net,          sign: "result", bold: true },
+    { label: "কালেক্টেড বিল (Realized)",   value: realized,     sign: "neutral", bold: false },
+    { label: `× ${profitPct}% কমিশন = গ্রস`, value: gross,    sign: "neutral", bold: false },
+    deferred > 0 && { label: `(-) বকেয়া বিল (${nonPaying} জন বাকি${partialPaying > 0 ? `, ${partialPaying} আংশিক` : ''})`, value: deferred, sign: "minus", bold: false },
+    productDed > 0 && { label: "(-) প্রোডাক্ট ডিডাকশন",   value: productDed,  sign: "minus", bold: false },
+    advances > 0 && { label: "(-) পার্টনার অগ্রিম", value: advances,    sign: "minus", bold: false },
+    adjustments !== 0 && { label: "(+) অ্যাডজাস্টমেন্ট", value: adjustments, sign: "plus",  bold: false },
+    deductions !== 0 && { label: "(-) ডিডাকশন",   value: deductions, sign: "minus", bold: false },
+    { label: "= নেট কমিশন",             value: net,          sign: "result", bold: true },
     prevBal !== 0 && {
-      label: prevBal > 0 ? "(+) Previous Dues (with company)" : "(-) Previous Debt (with partner)",
+      label: prevBal > 0 ? "(+) পূর্বের পাওনা (পার্টনার পাবে)" : "(-) পূর্বের বকেয়া (কোম্পানি পাবে)",
       value: Math.abs(prevBal),
       sign: prevBal > 0 ? "plus" : "minus",
       bold: false,
     },
-    totalPayable !== net && { label: "= Total Payable",        value: totalPayable, sign: "result", bold: true },
-    paid > 0 && { label: "(-) Paid",               value: paid,        sign: "minus", bold: false },
+    totalPayable !== net && { label: "= মোট প্রদেয়",        value: totalPayable, sign: "result", bold: true },
+    paid > 0 && { label: "(-) পরিশোধিত",               value: paid,        sign: "minus", bold: false },
   ].filter(Boolean);
 
   const closingIsPositive = closing >= 0;
 
   return (
-    <div className="card border-0 bg-light rounded-3 p-3 mb-3">
-      <div className="d-flex align-items-center gap-2 mb-2">
-        <i className="fas fa-calculator text-primary" />
-        <span className="fw-semibold small text-dark">Commission Breakdown</span>
-        <span className="badge bg-secondary bg-opacity-10 text-secondary border rounded-pill ms-auto px-2 py-1" style={{ fontSize: "0.65rem" }}>
-          {summary.month}
-        </span>
+    <div className="cp-breakdown-card mb-3">
+      <div className="cp-breakdown-head">
+        <i className="fas fa-calculator text-primary" aria-hidden="true" />
+        <span className="fw-semibold small">কমিশন ব্রেকডাউন</span>
+        <span className="rp-code-tag rp-tabular ms-auto">{summary.month}</span>
       </div>
-      <table className="table table-sm mb-2" style={{ fontSize: "0.82rem" }}>
+      <table className="table table-sm mb-2 cp-breakdown-table">
         <tbody>
           {rows.map((r, i) => (
             <tr key={i} className={r.sign === "result" ? "border-top fw-bold" : ""}>
-              <td className="text-muted ps-0" style={{ width: "60%" }}>{r.label}</td>
+              <td className="text-muted ps-0" style={{ width: "62%" }}>{r.label}</td>
               <td
-                className={`text-end pe-0 fw-${r.bold ? "bold" : "normal"} ${
-                  r.sign === "minus" ? "text-danger"
-                  : r.sign === "plus"  ? "text-success"
-                  : r.sign === "result" ? "text-dark"
-                  : "text-secondary"
+                className={`text-end pe-0 rp-tabular ${r.bold ? "fw-bold" : ""} ${
+                  r.sign === "minus" ? "cp-text-danger"
+                  : r.sign === "plus"  ? "cp-text-success"
+                  : ""
                 }`}
               >
                 {r.sign === "minus" ? "- " : r.sign === "plus" ? "+ " : ""}
@@ -101,17 +91,15 @@ const CommissionBreakdown = ({ summary }) => {
 
       {/* Final balance with clear direction */}
       <div
-        className="rounded-2 p-2 d-flex align-items-center justify-content-between"
-        style={{
-          backgroundColor: closingIsPositive ? "#dcfce7" : "#fee2e2",
-          border: `1px solid ${closingIsPositive ? "#bbf7d0" : "#fecaca"}`,
-        }}
+        className={`cp-breakdown-total ${
+          closingIsPositive ? "cp-breakdown-total--pos" : "cp-breakdown-total--neg"
+        }`}
       >
-        <span className={`fw-bold ${closingIsPositive ? "text-success" : "text-danger"}`}>
-          <i className={`fas ${closingIsPositive ? "fa-arrow-circle-up" : "fa-arrow-circle-down"} me-1`} />
-          {closingIsPositive ? "Partner Receivable" : "Partner Payable"}
+        <span className="fw-bold">
+          <i className={`fas ${closingIsPositive ? "fa-arrow-circle-up" : "fa-arrow-circle-down"} me-1`} aria-hidden="true" />
+          {closingIsPositive ? "পার্টনার পাবে (Receivable)" : "কোম্পানি পাবে (Payable)"}
         </span>
-        <span className={`fs-6 fw-bold ${closingIsPositive ? "text-success" : "text-danger"}`}>
+        <span className="fs-6 fw-bold rp-tabular">
           {money(Math.abs(closing))}
         </span>
       </div>
@@ -129,29 +117,33 @@ const CommissionTab = ({
   onFinalize,
   onUnfinalize,
   onDownloadReport,
+  canWriteFinancials = true,
+  embedded = false,
 }) => {
   const showMonthSummary =
     cpCommission && String(cpCommission.month || "") === String(cpMonth || "");
 
   return (
-    <div className="p-2 p-sm-3">
+    <div className={embedded ? "" : "rp-tab-body"}>
       {/* Current month breakdown card */}
       {showMonthSummary && <CommissionBreakdown summary={cpCommission} />}
 
       <div className="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
         <div className="d-flex gap-2 align-items-center">
-          <h6 className="fw-bold m-0">Commission History</h6>
+          <h6 className="fw-bold m-0">কমিশন হিস্ট্রি</h6>
         </div>
-        <div className="rp-toolbar-actions">
-          <button
-            type="button"
-            className="btn btn-sm btn-outline-primary rounded-pill px-3 shadow-sm"
-            onClick={onGenerateCommission}
-          >
-            <i className="fas fa-sync-alt me-1" />
-            <span>Recalculate</span>
-          </button>
-        </div>
+        {canWriteFinancials && (
+          <div className="rp-toolbar-actions">
+            <button
+              type="button"
+              className="cp-btn cp-btn-ghost"
+              onClick={onGenerateCommission}
+            >
+              <i className="fas fa-sync-alt" aria-hidden="true" />
+              <span>ড্রাফট রিক্যালকুলেট</span>
+            </button>
+          </div>
+        )}
       </div>
       <div className="rp-table-wrap rp-table-wide d-none d-md-block">
         <table className="table table-hover align-middle mb-0 table-sm">

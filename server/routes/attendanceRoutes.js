@@ -46,4 +46,9 @@ router.post('/adjust', requireAttendanceAdmin, attendanceCtrl.adjustAttendance);
 router.get('/late-approvals', attendanceCtrl.getLateApprovals);
 router.post('/late-approvals/:id/approve', attendanceCtrl.approveLateArrival);
 
+// 9. Friday / Weekend Duty Roster Management (Admin / HR)
+router.get('/weekend-duty-roster', requireAttendanceAdmin, attendanceCtrl.getWeekendDutyRoster);
+router.put('/weekend-duty-roster', requireAttendanceAdmin, attendanceCtrl.saveWeekendDutyRoster);
+router.post('/weekend-duty-roster/copy', requireAttendanceAdmin, attendanceCtrl.copyWeekendDutyRoster);
+
 module.exports = router;

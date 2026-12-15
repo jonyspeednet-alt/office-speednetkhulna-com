@@ -1,167 +1,250 @@
 import React from 'react';
 import { fmtDate, money, partnerTypeLabel } from '../../utils/formatters';
 
+const parseSafeHttpUrl = (raw) => {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed || /\s/.test(trimmed)) return null;
+  if (/^(javascript|data|vbscript|file):/i.test(trimmed)) return null;
+  const hasProtocol = /^https?:\/\//i.test(trimmed);
+  if (!hasProtocol && !/^[a-z0-9-]+(\.[a-z0-9-]+)+([/:?#].*)?$/i.test(trimmed)) {
+    return null;
+  }
+  try {
+    const parsed = new URL(hasProtocol ? trimmed : `https://${trimmed}`);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+};
+
+const isValidCoordinate = (val, min, max) => {
+  if (val === null || val === undefined || String(val).trim() === '') return false;
+  const n = Number(val);
+  return Number.isFinite(n) && n >= min && n <= max;
+};
+
 const DetailRow = ({ label, children }) => (
-    <div className="rp-detail-row">
-        <span className="text-muted">{label}</span>
-        <span className="fw-semibold text-end text-break">{children}</span>
-    </div>
+  <div className="rp-detail-row">
+    <span className="rp-detail-label">{label}</span>
+    <span className="rp-detail-val">{children}</span>
+  </div>
 );
 
 const ProfileDetails = ({ reseller, partners = [], can, onEditClick }) => {
-    const isChannel = reseller.partner_type === 'channel_partner';
-    const isMac = reseller.partner_type === 'mac_partner';
-    const hasMultiplePartners = partners.length > 1;
+  const isChannel = reseller.partner_type === 'channel_partner';
+  const isMac = reseller.partner_type === 'mac_partner';
+  const hasMultiplePartners = partners.length > 1;
+  const safeNttnUrl = parseSafeHttpUrl(reseller.nttn_link);
+  const hasCoords =
+    isValidCoordinate(reseller.latitude, -90, 90) &&
+    isValidCoordinate(reseller.longitude, -180, 180);
 
-    return (
-        <div className="p-2 p-sm-3">
-            <div className="d-flex justify-content-between align-items-center mb-3">
-                <div className="d-flex align-items-center gap-2">
-                    <div
-                        className="d-flex align-items-center justify-content-center rounded-3"
-                        style={{ width: 42, height: 42, background: 'linear-gradient(135deg, #4318ff 0%, #7c58ff 100%)' }}
-                    >
-                        <i className="fas fa-id-card text-white" />
-                    </div>
-                    <div>
-                        <h6 className="fw-bold m-0">Profile Details</h6>
-                        <span className="text-muted small">Basic information and settings</span>
-                    </div>
-                </div>
-                {can.can_edit_profile && (
-                    <button type="button" className="btn btn-sm btn-outline-primary rounded-pill px-3" onClick={onEditClick}>
-                        <i className="fas fa-edit me-1" /> Edit
-                    </button>
-                )}
-            </div>
+  const statusKey = String(reseller.status || 'active').toLowerCase();
+  const statusText =
+    statusKey === 'active'
+      ? 'সক্রিয়'
+      : statusKey === 'suspended'
+        ? 'সাসপেন্ডেড'
+        : 'নিষ্ক্রিয়';
 
-            {/* Partners section - shown when multiple partners exist */}
-            {hasMultiplePartners && (
-                <div className="card border-0 bg-light rounded-3 p-3 mb-3">
-                    <h6 className="fw-bold small text-muted text-uppercase mb-2">
-                        <i className="fas fa-users me-1" /> Partner List
-                    </h6>
-                    <div className="table-responsive">
-                        <table className="table table-sm mb-0" style={{ fontSize: '0.85rem' }}>
-                            <thead>
-                                <tr className="text-muted" style={{ borderBottom: '1px solid #e5e7eb' }}>
-                                    <th style={{ fontWeight: 600, padding: '6px 8px' }}>#</th>
-                                    <th style={{ fontWeight: 600, padding: '6px 8px' }}>Name</th>
-                                    <th style={{ fontWeight: 600, padding: '6px 8px' }}>Contact No</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {partners.map((p, i) => (
-                                    <tr key={p.id || i}>
-                                        <td style={{ padding: '6px 8px', color: '#9ca3af' }}>{i + 1}</td>
-                                        <td style={{ padding: '6px 8px', fontWeight: 600 }}>{p.partner_name || '-'}</td>
-                                        <td style={{ padding: '6px 8px' }}>
-                                            {p.contact_no ? (
-                                                <a href={`tel:${p.contact_no}`} style={{ textDecoration: 'none', color: '#2563eb' }}>
-                                                    <i className="fas fa-phone me-1" style={{ fontSize: '0.75rem' }} />
-                                                    {p.contact_no}
-                                                </a>
-                                            ) : '-'}
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            )}
+  const showFinancialExtras =
+    can.can_view_financials &&
+    (Number(reseller.security_deposit || 0) > 0 ||
+      Number(reseller.otc_charge || 0) > 0 ||
+      Number(reseller.real_ip_count || 0) > 0);
 
-            <div className="row g-3">
-                <div className="col-12 col-md-6">
-                    <div className="card border-0 bg-light rounded-3 p-3 h-100">
-                        <h6 className="fw-bold small text-muted text-uppercase mb-2">
-                            <i className="fas fa-building me-1" /> General Info
-                        </h6>
-                        <div className="rp-details-grid">
-                            <DetailRow label="Company">{reseller.company_name || '-'}</DetailRow>
-                            <DetailRow label="Phone">{reseller.phone || '-'}</DetailRow>
-                            <DetailRow label="User ID">{reseller.reseller_code || '-'}</DetailRow>
-                            <DetailRow label="Partner Type">{partnerTypeLabel(reseller.partner_type)}</DetailRow>
-                            <DetailRow label="Status">
-                                <span className={`badge rounded-pill ${reseller.status === 'active' ? 'bg-success-subtle text-success-emphasis border border-success-subtle' : 'bg-danger-subtle text-danger-emphasis border border-danger-subtle'}`}>
-                                    {reseller.status}
-                                </span>
-                            </DetailRow>
-                        </div>
-                    </div>
-                </div>
-                <div className="col-12 col-md-6">
-                    <div className="card border-0 bg-light rounded-3 p-3 h-100">
-                        <h6 className="fw-bold small text-muted text-uppercase mb-2">
-                            <i className="fas fa-map-marker-alt me-1" /> Address & Connection
-                        </h6>
-                        <div className="rp-details-grid">
-                            {!isChannel && (
-                                <DetailRow label="Connection">
-                                    {reseller.nttn_type || '-'}
-                                    {reseller.connection_type ? `, ${reseller.connection_type}` : ''}
-                                </DetailRow>
-                            )}
-                            {isChannel && (
-                                <>
-                                    <DetailRow label="Total Users">{Number(reseller.channel_user_count || 0).toLocaleString('en-US')}</DetailRow>
-                                    <DetailRow label="Active Users">
-                                        {Number((reseller.channel_active_user_count ?? reseller.channel_user_count) || 0).toLocaleString('en-US')}
-                                    </DetailRow>
-                                </>
-                            )}
-                            {!isChannel && (
-                                <DetailRow label="NTTN Link">
-                                    {reseller.nttn_link ? (
-                                        <a href={reseller.nttn_link} target="_blank" rel="noreferrer" className="text-decoration-none small">
-                                            Link
-                                        </a>
-                                    ) : '-'}
-                                </DetailRow>
-                            )}
-                            <DetailRow label="Joining Date">{fmtDate(reseller.joining_date)}</DetailRow>
-                            <DetailRow label="Location">{reseller.pop_location || '-'}</DetailRow>
-                            {(reseller.latitude && reseller.longitude) && (
-                                <DetailRow label="Map">
-                                    <a
-                                        href={`https://www.google.com/maps?q=${reseller.latitude},${reseller.longitude}`}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="btn btn-xs btn-outline-primary py-0 px-2 rounded-pill"
-                                    >
-                                        View
-                                    </a>
-                                </DetailRow>
-                            )}
-                            {(isChannel || isMac) && (
-                                <DetailRow label="Profit Share">
-                                    <span className="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25">
-                                        {Number(reseller.profit_share_percentage || 0)}%
-                                    </span>
-                                </DetailRow>
-                            )}
-                        </div>
-                    </div>
-                </div>
-            </div>
-            {/* Financial extras */}
-            {(Number(reseller.security_deposit || 0) > 0 || (can.can_view_financials && Number(reseller.otc_charge || 0) > 0)) && (
-                <div className="card border-0 bg-light rounded-3 p-3 mt-3">
-                    <h6 className="fw-bold small text-muted text-uppercase mb-2">
-                        <i className="fas fa-coins me-1" /> Financial Info
-                    </h6>
-                    <div className="rp-details-grid rp-details-2col">
-                        {Number(reseller.security_deposit || 0) > 0 && (
-                            <DetailRow label="Security Deposit">{money(reseller.security_deposit)}</DetailRow>
-                        )}
-                        {can.can_view_financials && Number(reseller.otc_charge || 0) > 0 && (
-                            <DetailRow label="OTC Charge">{money(reseller.otc_charge)}</DetailRow>
-                        )}
-                    </div>
-                </div>
-            )}
+  return (
+    <div className="rp-tab-body">
+      <div className="rp-section-head">
+        <div>
+          <h2 className="rp-section-title">প্রোফাইল বিবরণ</h2>
+          <p className="rp-section-sub">
+            পার্টনারের সাধারণ তথ্য, যোগাযোগ এবং কানেকশন কনফিগারেশন
+          </p>
         </div>
-    );
+        {can.can_edit_profile && (
+          <button
+            type="button"
+            className="rp-btn rp-btn-ghost"
+            onClick={onEditClick}
+          >
+            <i className="fas fa-edit" aria-hidden="true" />
+            <span>এডিট করুন</span>
+          </button>
+        )}
+      </div>
+
+      {hasMultiplePartners && (
+        <div className="rp-info-panel mb-3">
+          <div className="rp-panel-label">পার্টনার তালিকা ({partners.length})</div>
+          <div className="rp-table-scroll">
+            <table className="rp-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>নাম</th>
+                  <th>যোগাযোগ নম্বর</th>
+                </tr>
+              </thead>
+              <tbody>
+                {partners.map((p, i) => (
+                  <tr key={p.id || i}>
+                    <td className="rp-muted-cell">{i + 1}</td>
+                    <td className="rp-bold-cell">{p.partner_name || '—'}</td>
+                    <td>
+                      {p.contact_no ? (
+                        <a href={`tel:${p.contact_no}`} className="rp-link">
+                          <i className="fas fa-phone me-1" aria-hidden="true" />
+                          {p.contact_no}
+                        </a>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      <div className="rp-details-two-col">
+        <div className="rp-info-panel">
+          <div className="rp-panel-label">সাধারণ তথ্য</div>
+          <div className="rp-details-grid">
+            <DetailRow label="কোম্পানি">{reseller.company_name || '—'}</DetailRow>
+            <DetailRow label="ফোন">
+              {reseller.phone ? (
+                <a href={`tel:${reseller.phone}`} className="rp-link rp-tabular">
+                  {reseller.phone}
+                </a>
+              ) : (
+                '—'
+              )}
+            </DetailRow>
+            <DetailRow label="ইউজার আইডি">
+              <span className="rp-mono">{reseller.reseller_code || '—'}</span>
+            </DetailRow>
+            <DetailRow label="পার্টনার ধরন">
+              {partnerTypeLabel(reseller.partner_type)}
+            </DetailRow>
+            <DetailRow label="স্ট্যাটাস">
+              <span className={`rp-inline-status rp-inline-status--${statusKey}`}>
+                <span className="rp-status-dot" aria-hidden="true" />
+                {statusText}
+              </span>
+            </DetailRow>
+          </div>
+        </div>
+
+        <div className="rp-info-panel">
+          <div className="rp-panel-label">ঠিকানা ও কানেকশন</div>
+          <div className="rp-details-grid">
+            {!isChannel && (
+              <DetailRow label="কানেকশন">
+                {[reseller.nttn_type, reseller.connection_type]
+                  .filter(Boolean)
+                  .join(', ') || '—'}
+              </DetailRow>
+            )}
+            {isChannel && (
+              <>
+                <DetailRow label="মোট ইউজার">
+                  <span className="rp-tabular">
+                    {Number(reseller.channel_user_count || 0).toLocaleString('en-US')}
+                  </span>
+                </DetailRow>
+                <DetailRow label="সক্রিয় ইউজার">
+                  <span className="rp-tabular">
+                    {Number(
+                      reseller.channel_active_user_count ??
+                        reseller.channel_user_count ??
+                        0,
+                    ).toLocaleString('en-US')}
+                  </span>
+                </DetailRow>
+              </>
+            )}
+            {!isChannel && (
+              <DetailRow label="NTTN লিংক">
+                {reseller.nttn_link ? (
+                  safeNttnUrl ? (
+                    <a
+                      href={safeNttnUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="rp-link"
+                    >
+                      <i className="fas fa-external-link-alt me-1" aria-hidden="true" />
+                      {reseller.nttn_link}
+                    </a>
+                  ) : (
+                    <span>{reseller.nttn_link}</span>
+                  )
+                ) : (
+                  '—'
+                )}
+              </DetailRow>
+            )}
+            <DetailRow label="যোগদানের তারিখ">
+              <span className="rp-tabular">{fmtDate(reseller.joining_date)}</span>
+            </DetailRow>
+            <DetailRow label="POP লোকেশন">{reseller.pop_location || '—'}</DetailRow>
+            {hasCoords && (
+              <DetailRow label="ম্যাপ অবস্থান">
+                <a
+                  href={`https://www.google.com/maps?q=${encodeURIComponent(
+                    `${reseller.latitude},${reseller.longitude}`,
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rp-link"
+                >
+                  <i className="fas fa-map-marker-alt me-1" aria-hidden="true" />
+                  ম্যাপে দেখুন
+                </a>
+              </DetailRow>
+            )}
+            {(isChannel || isMac) && (
+              <DetailRow label="প্রফিট শেয়ার">
+                <span className="rp-tabular rp-text-success">
+                  {Number(reseller.profit_share_percentage || 0)}%
+                </span>
+              </DetailRow>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {showFinancialExtras && (
+        <div className="rp-info-panel mt-3">
+          <div className="rp-panel-label">আর্থিক ও রিয়েল আইপি তথ্য</div>
+          <div className="rp-details-grid rp-details-2col">
+            {Number(reseller.security_deposit || 0) > 0 && (
+              <DetailRow label="সিকিউরিটি ডিপোজিট">
+                <span className="rp-tabular">{money(reseller.security_deposit)}</span>
+              </DetailRow>
+            )}
+            {Number(reseller.otc_charge || 0) > 0 && (
+              <DetailRow label="OTC চার্জ">
+                <span className="rp-tabular">{money(reseller.otc_charge)}</span>
+              </DetailRow>
+            )}
+            {Number(reseller.real_ip_count || 0) > 0 && (
+              <DetailRow label="Real IP">
+                <span className="rp-tabular">
+                  {Number(reseller.real_ip_count)} টি ×{' '}
+                  {money(reseller.real_ip_price)}
+                </span>
+              </DetailRow>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 };
 
 export default ProfileDetails;

@@ -67,6 +67,13 @@ export const finalizeCommission = async (resellerId, logId) =>
   (await apiClient.patch(`${base}/${resellerId}/commission/${logId}/finalize`))
     .data;
 
+export const finalizeCommissionMonth = async (resellerId, month) =>
+  (
+    await apiClient.post(`${base}/${resellerId}/commission/finalize-month`, {
+      month,
+    })
+  ).data;
+
 export const unfinalizeCommission = async (resellerId, logId) =>
   (await apiClient.patch(`${base}/${resellerId}/commission/${logId}/unfinalize`))
     .data;
@@ -121,17 +128,40 @@ export const importChannelData = async (resellerId, month, file) => {
   ).data;
 };
 
+const triggerBlobDownload = (blob, filename) => {
+  const url = window.URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+};
+
+export const downloadCommissionReport = async (resellerId, logId, month = "") => {
+  const response = await apiClient.get(
+    `${base}/${resellerId}/commission/${logId}/report`,
+    { params: { download: 1 }, responseType: "blob" },
+  );
+  const safeMonth = String(month || "report").replace(/[^0-9a-zA-Z_-]/g, "");
+  triggerBlobDownload(response.data, `settlement_${resellerId}_${safeMonth}.pdf`);
+  return true;
+};
+
 export const downloadReconciliationReport = async (
   resellerId,
   reconciliationId,
 ) => {
   const response = await apiClient.get(
     `${base}/${resellerId}/reconciliation/${reconciliationId}/report`,
+    { params: { download: 1 }, responseType: "blob" },
   );
-  if (response.data?.pdf_url) {
-    window.open(response.data.pdf_url, "_blank");
-  }
-  return response.data;
+  triggerBlobDownload(
+    response.data,
+    `reconciliation_${resellerId}_${reconciliationId}.pdf`,
+  );
+  return true;
 };
 
 export const getReconciliations = async (resellerId) =>

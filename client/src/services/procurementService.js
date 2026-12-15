@@ -2,24 +2,12 @@ import apiClient from '../config/axiosConfig';
 
 const API_URL = '/api/procurement';
 
-export const listPurchaseOrders = async (params = {}, options = {}) => {
-  const response = await apiClient.get(API_URL, { params, signal: options.signal });
+export const listPurchaseOrders = async (params = {}) => {
+  const response = await apiClient.get(API_URL, { params });
   const data = response.data;
-  if (Array.isArray(data)) {
-    return { rows: data, total: data.length, summary: {} };
-  }
-  return {
-    rows: data.rows || [],
-    total: data.total || 0,
-    page: data.page,
-    limit: data.limit,
-    summary: data.summary || {}
-  };
-};
-
-export const listProcurementVendors = async () => {
-  const response = await apiClient.get(`${API_URL}/vendors`);
-  return Array.isArray(response.data) ? response.data : [];
+  // Backend returns { rows, total, page, limit } in paginated mode, plain array otherwise
+  if (Array.isArray(data)) return { rows: data, total: data.length };
+  return { rows: data.rows || [], total: data.total || 0, page: data.page, limit: data.limit };
 };
 
 export const getPurchaseOrderDetails = async (id) => {
@@ -32,20 +20,8 @@ export const createPurchaseOrder = async (payload) => {
   return response.data;
 };
 
-export const updatePurchaseOrder = async (id, payload) => {
-  const response = await apiClient.put(`${API_URL}/${id}`, payload);
-  return response.data;
-};
-
-export const deletePurchaseOrder = async (id) => {
-  const response = await apiClient.delete(`${API_URL}/${id}`);
-  return response.data;
-};
-
-export const updatePOStatus = async (id, statusOrPayload) => {
-  const payload =
-    typeof statusOrPayload === 'string' ? { status: statusOrPayload } : statusOrPayload;
-  const response = await apiClient.patch(`${API_URL}/${id}/status`, payload);
+export const updatePOStatus = async (id, status) => {
+  const response = await apiClient.patch(`${API_URL}/${id}/status`, { status });
   return response.data;
 };
 

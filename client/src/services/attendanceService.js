@@ -71,3 +71,21 @@ export const submitLateReason = async (id, reason) => {
   const response = await apiClient.post(`${API_URL}/my-attendance/${id}/reason`, { reason });
   return response.data;
 };
+
+export const getWeekendDutyRoster = async (params = {}) => {
+  const response = await apiClient.get(`${API_URL}/weekend-duty-roster`, { params });
+  return response.data;
+};
+
+export const saveWeekendDutyRoster = async (payload) => {
+  const response = await apiClient.put(`${API_URL}/weekend-duty-roster`, payload);
+  return response.data;
+};
+
+export const copyWeekendDutyRoster = async (sourceDate, targetDate) => {
+  const response = await apiClient.post(`${API_URL}/weekend-duty-roster/copy`, {
+    sourceDate,
+    targetDate,
+  });
+  return response.data;
+};

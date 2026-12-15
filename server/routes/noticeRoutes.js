@@ -13,7 +13,5 @@ router.get('/manage', authMiddleware, requirePermission('notices.manage'), notic
 router.post('/', authMiddleware, requirePermission('notices.manage'), noticeController.createNotice);
 router.put('/:id', authMiddleware, requirePermission('notices.manage'), noticeController.updateNotice);
 router.patch('/:id/status', authMiddleware, requirePermission('notices.manage'), noticeController.updateNoticeStatus);
-router.patch('/:id/pin', authMiddleware, requirePermission('notices.manage'), noticeController.toggleNoticePin);
-router.delete('/:id', authMiddleware, requirePermission('notices.manage'), noticeController.deleteNotice);
 
 module.exports = router;

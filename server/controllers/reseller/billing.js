@@ -108,7 +108,6 @@ const addBillingLog = async (req, res) => {
             );
 
             await client.query("COMMIT");
-            if (res.locals) res.locals.auditAction = `BILLING_ADD_${finalLogType.toUpperCase()}`;
             res.status(201).json(logResult.rows[0]);
         } catch (error) {
             await client.query("ROLLBACK");

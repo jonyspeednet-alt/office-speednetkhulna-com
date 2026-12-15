@@ -27,10 +27,8 @@ import OnboardingTab from "../components/ResellerProfile/Tabs/OnboardingTab";
 
 // Channel Partner components
 import UsersTab from "../components/ResellerProfile/ChannelPartner/UsersTab";
-import CollectionTab from "../components/ResellerProfile/ChannelPartner/CollectionTab";
-import CommissionTab from "../components/ResellerProfile/ChannelPartner/CommissionTab";
+import MonthlyBillingTab from "../components/ResellerProfile/ChannelPartner/MonthlyBillingTab";
 import CPStatementTab from "../components/ResellerProfile/ChannelPartner/CPStatementTab";
-import ProductsTab from "../components/ResellerProfile/ChannelPartner/ProductsTab";
 import RealIPTab from "../components/ResellerProfile/ChannelPartner/RealIPTab";
 
 // Modal components
@@ -57,18 +55,69 @@ ChartJS.register(
   Legend,
 );
 
+const LEGACY_CP_TAB_MAP = {
+  cp_realip: "cp_profile",
+  cp_products: "cp_users",
+  cp_collection: "cp_billing",
+  cp_commission: "cp_billing",
+};
+
+const normalizeTabParam = (tab) => LEGACY_CP_TAB_MAP[tab] || tab || "profile";
+
 const ResellerProfile = () => {
   const { id } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const profileId = id || searchParams.get("id");
+  const initialRawTab = searchParams.get("tab") || "profile";
 
-  const [activeTab, setActiveTab] = useState(searchParams.get('tab') || 'profile');
-  const switchTab = useCallback((tab) => { setActiveTab(tab); setSearchParams({ tab }, { replace: true }); }, [setSearchParams]);
+  const [activeTab, setActiveTab] = useState(() =>
+    normalizeTabParam(initialRawTab),
+  );
+  const [billingSubView, setBillingSubView] = useState(() =>
+    initialRawTab === "cp_commission" ? "commission" : "collection",
+  );
+  const [openProductsPanel, setOpenProductsPanel] = useState(
+    () => initialRawTab === "cp_products",
+  );
+
+  const switchTab = useCallback(
+    (tab) => {
+      const normalized = normalizeTabParam(tab);
+      if (tab === "cp_commission") setBillingSubView("commission");
+      else if (tab === "cp_collection") setBillingSubView("collection");
+      if (tab === "cp_products") setOpenProductsPanel(true);
+
+      setActiveTab(normalized);
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          next.set("tab", normalized);
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+
+  // Sync if URL query param changes externally (e.g. clicking quick links)
+  useEffect(() => {
+    const raw = searchParams.get("tab");
+    if (!raw) return;
+    if (raw === "cp_commission") setBillingSubView("commission");
+    else if (raw === "cp_collection") setBillingSubView("collection");
+    if (raw === "cp_products") setOpenProductsPanel(true);
+    const normalized = normalizeTabParam(raw);
+    if (normalized !== activeTab) {
+      setActiveTab(normalized);
+    }
+  }, [searchParams, activeTab]);
 
   // Use custom hooks
   const {
     data,
     loadError,
+    refreshing,
     saving,
     load,
     showPay,
@@ -121,6 +170,8 @@ const ResellerProfile = () => {
   } = useResellerProfile(profileId);
 
   const isChannel = data?.reseller?.partner_type === "channel_partner";
+  const canViewFinancials = Boolean(data?.permissions?.can_view_financials);
+  const canWriteFinancials = Boolean(data?.permissions?.can_add_payment);
 
   const {
     cpUsers,
@@ -131,6 +182,9 @@ const ResellerProfile = () => {
     cpHistory,
     cpStatement,
     cpLoading,
+    autoInitializing,
+    finalizingMonth,
+    currentMonthLog,
     cpUserSearch,
     setCpUserSearch,
     showAddUser,
@@ -161,6 +215,7 @@ const ResellerProfile = () => {
     handleRecordPayment,
     handleBulkFullPaid,
     handleGenerateCommission,
+    handleFinalizeMonth,
     handleCommissionPayment,
     handleAdjustment,
     handleFinalize,
@@ -199,25 +254,82 @@ const ResellerProfile = () => {
     confirmAction,
     setConfirmAction,
     executeConfirm,
-  } = useChannelPartner(profileId, isChannel, load);
+  } = useChannelPartner(profileId, isChannel, load, canViewFinancials, {
+    activeTab,
+    canWriteFinancials,
+  });
 
-  // Auto-switch tab based on partner type
+  // Auto-switch & guard tab based on partner type and permissions
   useEffect(() => {
     if (!data) return;
     const type = data.reseller?.partner_type;
-    const cpOnlyTabs = ["cp_profile", "cp_realip", "cp_users", "cp_collection", "cp_products", "cp_commission", "cp_statement"];
-    if (type === "channel_partner" && (activeTab === "bandwidth" || activeTab === "profile")) {
-      switchTab("cp_profile");
-    } else if (type !== "channel_partner" && cpOnlyTabs.includes(activeTab)) {
-      // Non-channel partner landed on a CP-only tab (e.g. from a copied URL) — redirect to profile
-      switchTab("profile");
+    const perms = data.permissions || {};
+    const cpOnlyTabs = [
+      "cp_profile",
+      "cp_realip",
+      "cp_users",
+      "cp_billing",
+      "cp_collection",
+      "cp_products",
+      "cp_commission",
+      "cp_statement",
+    ];
+    const cpFinancialTabs = [
+      "cp_billing",
+      "cp_collection",
+      "cp_products",
+      "cp_commission",
+      "cp_statement",
+    ];
+    const nonCpTabs = ["profile", "bandwidth", "statement", "lifetime_report"];
+
+    if (type === "channel_partner") {
+      if (LEGACY_CP_TAB_MAP[activeTab]) {
+        switchTab(activeTab);
+      } else if (nonCpTabs.includes(activeTab)) {
+        switchTab("cp_profile");
+      } else if (
+        cpFinancialTabs.includes(activeTab) &&
+        !perms.can_view_financials
+      ) {
+        switchTab("cp_profile");
+      }
+    } else {
+      if (cpOnlyTabs.includes(activeTab)) {
+        switchTab("profile");
+      } else if (activeTab === "statement" && !perms.can_view_financials) {
+        switchTab("profile");
+      } else if (
+        activeTab === "lifetime_report" &&
+        !(perms.can_view_lifetime_report ?? perms.can_view_financials)
+      ) {
+        switchTab("profile");
+      }
     }
   }, [data, activeTab, switchTab]);
 
   if (loadError) {
     return (
       <div className="container-fluid py-4 reseller-page">
-        <div className="alert alert-danger border-0 shadow-sm">{loadError}</div>
+        <div className="rp-error-panel" role="alert">
+          <i className="fas fa-exclamation-triangle rp-error-icon" aria-hidden="true" />
+          <div className="rp-error-title">প্রোফাইল লোড করা যায়নি</div>
+          <div className="rp-error-sub">{loadError}</div>
+          <div className="rp-error-actions">
+            <button
+              type="button"
+              className="rp-btn rp-btn-primary"
+              onClick={load}
+            >
+              <i className="fas fa-sync-alt" aria-hidden="true" />
+              <span>আবার চেষ্টা করুন</span>
+            </button>
+            <a href="/reseller-list" className="rp-btn rp-btn-ghost">
+              <i className="fas fa-arrow-left" aria-hidden="true" />
+              <span>পার্টনার তালিকায় ফিরুন</span>
+            </a>
+          </div>
+        </div>
       </div>
     );
   }
@@ -225,24 +337,28 @@ const ResellerProfile = () => {
     return (
       <div className="container-fluid py-4 reseller-page rp-loading-page">
         <div className="spinner-border text-primary" role="status" aria-hidden="true" />
-        <span>Loading profile...</span>
+        <span>পার্টনারের প্রোফাইল লোড হচ্ছে...</span>
       </div>
     );
   }
 
   const can = data?.permissions || {};
+  const canViewLifetime = Boolean(
+    can.can_view_lifetime_report ?? can.can_view_financials,
+  );
   const reseller = data?.reseller || {};
   const partners = data?.partners || [];
   const stats = data?.stats || {};
+  const recentRequests = data?.recent_requests || [];
   const statementItems = data?.statement_items || [];
   const billHistory = data?.bill_history || [];
 
   return (
     <div className="container-fluid py-3 reseller-page">
       {!isChannel && stats.pending_bill_warning && (
-        <div className="alert alert-warning border-0 shadow-sm mb-3">
-          <i className="fas fa-exclamation-triangle text-warning me-2" />
-          {stats.pending_bill_warning}
+        <div className="rp-warning-banner mb-3" role="status">
+          <i className="fas fa-exclamation-triangle" aria-hidden="true" />
+          <span>{stats.pending_bill_warning}</span>
         </div>
       )}
 
@@ -250,6 +366,8 @@ const ResellerProfile = () => {
         reseller={reseller}
         can={can}
         isChannel={isChannel}
+        refreshing={refreshing}
+        onRefresh={load}
         onPaymentClick={() => setShowPay(true)}
         onDiscountClick={() => setShowDiscount(true)}
         onProductChargeClick={() => setShowProductCharge(true)}
@@ -267,289 +385,304 @@ const ResellerProfile = () => {
       />
 
       <div className="card rp-tabs-card">
-            <div className="card-header border-0 bg-transparent p-2 p-sm-3">
-              <div className="d-flex flex-column flex-sm-row align-items-stretch align-items-sm-center gap-2">
-                <ul className="nav nav-pills rp-tabs-scroll flex-nowrap mb-0">
-                {reseller.partner_type !== "channel_partner" && (
-                  <>
-                    <li className="nav-item">
-                      <button
-                        className={`nav-link btn-sm py-1 px-3 ${activeTab === "profile" ? "active" : ""}`}
-                        onClick={() => switchTab("profile")}
-                      >
-                        Profile
-                      </button>
-                    </li>
-                    <li className="nav-item">
-                      <button
-                        className={`nav-link btn-sm py-1 px-3 ${activeTab === "bandwidth" ? "active" : ""}`}
-                        onClick={() => switchTab("bandwidth")}
-                      >
-                        Bandwidth
-                      </button>
-                    </li>
-                  </>
-                )}
-                {isChannel && (
+        <div className="card-header rp-tabs-header">
+          <div className="d-flex flex-column flex-sm-row align-items-stretch align-items-sm-center gap-2">
+            <ul className="nav rp-tabs-scroll flex-nowrap mb-0" role="tablist">
+              {reseller.partner_type !== "channel_partner" && (
+                <>
                   <li className="nav-item">
                     <button
-                      className={`nav-link btn-sm py-1 px-3 ${activeTab === "cp_profile" ? "active" : ""}`}
-                      onClick={() => switchTab("cp_profile")}
+                      type="button"
+                      role="tab"
+                      aria-selected={activeTab === "profile"}
+                      className={`nav-link ${activeTab === "profile" ? "active" : ""}`}
+                      onClick={() => switchTab("profile")}
                     >
-                      Profile
+                      প্রোফাইল
                     </button>
                   </li>
-                )}
-                {isChannel && (
                   <li className="nav-item">
                     <button
-                      className={`nav-link btn-sm py-1 px-3 ${activeTab === "cp_realip" ? "active" : ""}`}
-                      onClick={() => switchTab("cp_realip")}
+                      type="button"
+                      role="tab"
+                      aria-selected={activeTab === "bandwidth"}
+                      className={`nav-link ${activeTab === "bandwidth" ? "active" : ""}`}
+                      onClick={() => switchTab("bandwidth")}
                     >
-                      Real IP
+                      ব্যান্ডউইথ
+                      {recentRequests.some(
+                        (req) =>
+                          String(req.admin_status || "pending").toLowerCase() ===
+                          "pending",
+                      ) && (
+                        <span className="rp-tab-badge">
+                          {
+                            recentRequests.filter(
+                              (req) =>
+                                String(
+                                  req.admin_status || "pending",
+                                ).toLowerCase() === "pending",
+                            ).length
+                          }
+                        </span>
+                      )}
                     </button>
                   </li>
-                )}
-                {isChannel && (
-                  <li className="nav-item">
-                    <button
-                      className={`nav-link btn-sm py-1 px-3 ${activeTab === "cp_users" ? "active" : ""}`}
-                      onClick={() => switchTab("cp_users")}
-                    >
-                      Users
-                    </button>
-                  </li>
-                )}
-                {isChannel && can.can_view_financials && (
-                  <li className="nav-item">
-                    <button
-                      className={`nav-link btn-sm py-1 px-3 ${activeTab === "cp_collection" ? "active" : ""}`}
-                      onClick={() => switchTab("cp_collection")}
-                    >
-                      Collection
-                    </button>
-                  </li>
-                )}
-                {isChannel && can.can_view_financials && (
-                  <li className="nav-item">
-                    <button
-                      className={`nav-link btn-sm py-1 px-3 ${activeTab === "cp_products" ? "active" : ""}`}
-                      onClick={() => switchTab("cp_products")}
-                    >
-                      Products
-                    </button>
-                  </li>
-                )}
-                {isChannel && can.can_view_financials && (
-                  <li className="nav-item">
-                    <button
-                      className={`nav-link btn-sm py-1 px-3 ${activeTab === "cp_commission" ? "active" : ""}`}
-                      onClick={() => switchTab("cp_commission")}
-                    >
-                      Commission
-                    </button>
-                  </li>
-                )}
-                {isChannel && can.can_view_financials && (
-                  <li className="nav-item">
-                    <button
-                      className={`nav-link btn-sm py-1 px-3 ${activeTab === "cp_statement" ? "active" : ""}`}
-                      onClick={() => switchTab("cp_statement")}
-                    >
-                      Statement
-                    </button>
-                  </li>
-                )}
-                {!isChannel && can.can_view_financials && (
-                  <li className="nav-item">
-                    <button
-                      className={`nav-link btn-sm py-1 px-3 ${activeTab === "statement" ? "active" : ""}`}
-                      onClick={() => switchTab("statement")}
-                    >
-                      Statement
-                    </button>
-                  </li>
-                )}
-                {!isChannel && can.can_view_financials && (
-                  <li className="nav-item">
-                    <button
-                      className={`nav-link btn-sm py-1 px-3 ${activeTab === "lifetime_report" ? "active" : ""}`}
-                      onClick={() => switchTab("lifetime_report")}
-                    >
-                      <i className="fas fa-chart-column" style={{ marginRight: 4, fontSize: '0.7rem' }} /> Lifetime Report
-                    </button>
-                  </li>
-                )}
+                </>
+              )}
+              {isChannel && (
                 <li className="nav-item">
                   <button
-                    className={`nav-link btn-sm py-1 px-3 ${activeTab === "onboarding" ? "active" : ""}`}
-                    onClick={() => switchTab("onboarding")}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === "cp_profile"}
+                    className={`nav-link ${activeTab === "cp_profile" ? "active" : ""}`}
+                    onClick={() => switchTab("cp_profile")}
                   >
-                    <i className="fas fa-handshake" style={{ marginRight: 4, fontSize: '0.7rem' }} /> Onboarding
+                    প্রোফাইল
                   </button>
                 </li>
-                </ul>
-                {isChannel && ["cp_collection", "cp_products", "cp_commission"].includes(activeTab) && (
-                  <div className="ms-sm-auto align-self-start align-self-sm-center mb-2 mb-sm-0">
-                    <div className="rp-month-picker shadow-sm bg-white border-primary-subtle" style={{ padding: "0.25rem 0.65rem" }}>
-                      <i className="far fa-calendar-alt text-primary" />
-                      <input
-                        type="month"
-                        value={cpMonth}
-                        onChange={(e) => setCpMonth(e.target.value)}
-                        aria-label="Select month"
-                      />
-                    </div>
+              )}
+              {isChannel && (
+                <li className="nav-item">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === "cp_users"}
+                    className={`nav-link ${activeTab === "cp_users" ? "active" : ""}`}
+                    onClick={() => switchTab("cp_users")}
+                  >
+                    ইউজার ও প্রোডাক্ট
+                  </button>
+                </li>
+              )}
+              {isChannel && can.can_view_financials && (
+                <li className="nav-item">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === "cp_billing"}
+                    className={`nav-link ${activeTab === "cp_billing" ? "active" : ""}`}
+                    onClick={() => switchTab("cp_billing")}
+                  >
+                    মাসিক বিল ও কমিশন
+                  </button>
+                </li>
+              )}
+              {isChannel && can.can_view_financials && (
+                <li className="nav-item">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === "cp_statement"}
+                    className={`nav-link ${activeTab === "cp_statement" ? "active" : ""}`}
+                    onClick={() => switchTab("cp_statement")}
+                  >
+                    স্টেটমেন্ট
+                  </button>
+                </li>
+              )}
+              {!isChannel && can.can_view_financials && (
+                <li className="nav-item">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === "statement"}
+                    className={`nav-link ${activeTab === "statement" ? "active" : ""}`}
+                    onClick={() => switchTab("statement")}
+                  >
+                    স্টেটমেন্ট
+                  </button>
+                </li>
+              )}
+              {!isChannel && canViewLifetime && (
+                <li className="nav-item">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === "lifetime_report"}
+                    className={`nav-link ${activeTab === "lifetime_report" ? "active" : ""}`}
+                    onClick={() => switchTab("lifetime_report")}
+                  >
+                    <i className="fas fa-chart-column me-1" aria-hidden="true" />
+                    লাইফটাইম রিপোর্ট
+                  </button>
+                </li>
+              )}
+              <li className="nav-item">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === "onboarding"}
+                  className={`nav-link ${activeTab === "onboarding" ? "active" : ""}`}
+                  onClick={() => switchTab("onboarding")}
+                >
+                  <i className="fas fa-handshake me-1" aria-hidden="true" />
+                  অনবোর্ডিং
+                </button>
+              </li>
+            </ul>
+            {isChannel &&
+              can.can_view_financials &&
+              ["cp_users", "cp_billing"].includes(activeTab) && (
+                <div className="ms-sm-auto align-self-start align-self-sm-center mb-2 mb-sm-0">
+                  <div className="rp-month-picker">
+                    <i className="far fa-calendar-alt" aria-hidden="true" />
+                    <input
+                      type="month"
+                      value={cpMonth}
+                      onChange={(e) => setCpMonth(e.target.value)}
+                      aria-label="Select month"
+                    />
                   </div>
-                )}
-              </div>
-            </div>
-
-            <div className="card-body p-0">
-              {activeTab === "profile" && reseller.partner_type !== "channel_partner" && (
-                <ProfileDetails
-                  reseller={reseller}
-                  partners={partners}
-                  can={can}
-                  onEditClick={() => setShowEdit(true)}
-                />
+                </div>
               )}
-
-              {activeTab === "bandwidth" && (
-                <BandwidthTab
-                  reseller={reseller}
-                  can={can}
-                  rateChangeLogs={rateChangeLogs}
-                  onRateChangeClick={openRateChangeModal}
-                />
-              )}
-
-              {activeTab === "statement" && can.can_view_financials && (
-                <StatementTab statementItems={statementItems} />
-              )}
-
-              {activeTab === "lifetime_report" && can.can_view_financials && (
-                <LifetimeReportTab resellerId={id} />
-              )}
-
-              {activeTab === "onboarding" && (
-                <OnboardingTab resellerId={profileId} />
-              )}
-
-              {activeTab === "cp_profile" && isChannel && (
-                <ProfileDetails
-                  reseller={reseller}
-                  partners={partners}
-                  can={can}
-                  onEditClick={() => setShowEdit(true)}
-                />
-              )}
-
-              {activeTab === "cp_realip" && isChannel && (
-                <RealIPTab reseller={reseller} can={can} />
-              )}
-
-              {activeTab === "cp_users" && isChannel && (
-                <UsersTab
-                  cpUsers={cpUsers}
-                  cpUserSearch={cpUserSearch}
-                  setCpUserSearch={setCpUserSearch}
-                  onAddUser={() => {
-                    setNewUser({
-                      user_name: "",
-                      user_id_code: "",
-                      phone: "",
-                      package_name: "",
-                      monthly_rate: "",
-                    });
-                    setShowAddUser(true);
-                  }}
-                  onEditUser={(user) => setShowEditUser(user)}
-                  onDeleteUser={handleDeleteUser}
-                  onMaximSync={handleMaximSync}
-                  maximSyncing={maximSyncing}
-                  maximStatus={maximStatus}
-                />
-              )}
-
-              {activeTab === "cp_collection" && isChannel && (
-                <CollectionTab
-                  cpUserPayments={cpUserPayments}
-                  cpMonth={cpMonth}
-                  setCpMonth={setCpMonth}
-                  onInitPayments={handleInitPayments}
-                  onRecordPayment={handleRecordPayment}
-                  onBulkFullPaid={handleBulkFullPaid}
-                  onImportClick={() => setShowImport(true)}
-                  onMaximSync={handleMaximSync}
-                  maximSyncing={maximSyncing}
-                  maximStatus={maximStatus}
-                  maximSuffix={data?.reseller?.maxim_suffix || ""}
-                  onSaveMaximSuffix={handleSaveMaximSuffix}
-                  maximHealth={maximHealth}
-                  maximHealthLoading={maximHealthLoading}
-                />
-              )}
-
-              {activeTab === "cp_products" && isChannel && can.can_view_financials && (
-                  <ProductsTab
-                    profileId={reseller.id}
-                    cpUsers={cpUsers}
-                    cpMonth={cpMonth}
-                    setCpMonth={setCpMonth}
-                    cpProductSummary={cpProductSummary}
-                    cpProductCatalog={cpProductCatalog}
-                    onEditUserProducts={handleEditUserProducts}
-                    onImportCatalog={handleImportCatalog}
-                    importingCatalog={importingCatalog}
-                    lastImportResult={lastImportResult}
-                    onClearImportResult={() => setLastImportResult(null)}
-                    showManualProductCharge={showManualProductCharge}
-                    setShowManualProductCharge={setShowManualProductCharge}
-                    manualProductChargeForm={manualProductChargeForm}
-                    setManualProductChargeForm={setManualProductChargeForm}
-                    manualProductChargeLoading={manualProductChargeLoading}
-                    handleSaveManualProductCharge={handleSaveManualProductCharge}
-                  />
-              )}
-
-              {activeTab === "cp_commission" && isChannel && (
-                <CommissionTab
-                  cpMonth={cpMonth}
-                  setCpMonth={setCpMonth}
-                  cpCommission={cpCommission}
-                  cpHistory={cpHistory}
-                  onGenerateCommission={handleGenerateCommission}
-                  onCommissionPayment={(log) => {
-                    setCommPayForm({
-                      commission_log_id: log?.id || null,
-                      commission_month: log?.month || "",
-                      closing_balance: Number(log?.closing_balance || 0),
-                      amount: log?.closing_balance
-                        ? String(Number(log.closing_balance || 0))
-                        : "",
-                      payment_date: paymentDate,
-                      payment_method: "Cash",
-                      reference_no: "",
-                      note: "",
-                    });
-                    setShowCommissionPay(true);
-                  }}
-                  onAdjustment={(log) => {
-                    setAdjForm({ type: "adjustment", amount: "", note: "" });
-                    setShowAdjust(log);
-                  }}
-                  onFinalize={handleFinalize}
-                  onUnfinalize={handleUnfinalize}
-                  onDownloadReport={handleDownloadReport}
-                />
-              )}
-
-              {activeTab === "cp_statement" && isChannel && (
-                <CPStatementTab cpStatement={cpStatement} />
-              )}
-            </div>
           </div>
+        </div>
+
+        <div className="card-body p-0">
+          {activeTab === "profile" &&
+            reseller.partner_type !== "channel_partner" && (
+              <ProfileDetails
+                reseller={reseller}
+                partners={partners}
+                can={can}
+                onEditClick={() => setShowEdit(true)}
+              />
+            )}
+
+          {activeTab === "bandwidth" && !isChannel && (
+            <BandwidthTab
+              reseller={reseller}
+              can={can}
+              rateChangeLogs={rateChangeLogs}
+              recentRequests={recentRequests}
+              onRateChangeClick={openRateChangeModal}
+            />
+          )}
+
+          {activeTab === "statement" && can.can_view_financials && (
+            <StatementTab statementItems={statementItems} />
+          )}
+
+          {activeTab === "lifetime_report" && canViewLifetime && (
+            <LifetimeReportTab resellerId={profileId} />
+          )}
+
+          {activeTab === "onboarding" && (
+            <OnboardingTab resellerId={profileId} />
+          )}
+
+          {activeTab === "cp_profile" && isChannel && (
+            <>
+              <ProfileDetails
+                reseller={reseller}
+                partners={partners}
+                can={can}
+                onEditClick={() => setShowEdit(true)}
+              />
+              <RealIPTab reseller={reseller} can={can} inline />
+            </>
+          )}
+
+          {activeTab === "cp_users" && isChannel && (
+            <UsersTab
+              cpUsers={cpUsers}
+              cpMonth={cpMonth}
+              cpUserSearch={cpUserSearch}
+              setCpUserSearch={setCpUserSearch}
+              canViewFinancials={canViewFinancials}
+              canWriteFinancials={canWriteFinancials}
+              cpProductSummary={cpProductSummary}
+              cpProductCatalog={cpProductCatalog}
+              onAddUser={() => {
+                setNewUser({
+                  user_name: "",
+                  user_id_code: "",
+                  phone: "",
+                  package_name: "",
+                  monthly_rate: "",
+                });
+                setShowAddUser(true);
+              }}
+              onEditUser={(user) => setShowEditUser(user)}
+              onDeleteUser={handleDeleteUser}
+              onMaximSync={handleMaximSync}
+              maximSyncing={maximSyncing}
+              maximStatus={maximStatus}
+              onEditUserProducts={handleEditUserProducts}
+              onImportCatalog={handleImportCatalog}
+              importingCatalog={importingCatalog}
+              lastImportResult={lastImportResult}
+              onClearImportResult={() => setLastImportResult(null)}
+              showManualProductCharge={showManualProductCharge}
+              setShowManualProductCharge={setShowManualProductCharge}
+              manualProductChargeForm={manualProductChargeForm}
+              setManualProductChargeForm={setManualProductChargeForm}
+              manualProductChargeLoading={manualProductChargeLoading}
+              handleSaveManualProductCharge={handleSaveManualProductCharge}
+              defaultShowProductsPanel={openProductsPanel}
+            />
+          )}
+
+          {activeTab === "cp_billing" &&
+            isChannel &&
+            can.can_view_financials && (
+              <MonthlyBillingTab
+                cpMonth={cpMonth}
+                cpUserPayments={cpUserPayments}
+                cpCommission={cpCommission}
+                cpHistory={cpHistory}
+                currentMonthLog={currentMonthLog}
+                autoInitializing={autoInitializing}
+                finalizingMonth={finalizingMonth}
+                canWriteFinancials={canWriteFinancials}
+                initialSubView={billingSubView}
+                onInitPayments={handleInitPayments}
+                onRecordPayment={handleRecordPayment}
+                onBulkFullPaid={handleBulkFullPaid}
+                onImportClick={() => setShowImport(true)}
+                onMaximSync={handleMaximSync}
+                maximSyncing={maximSyncing}
+                maximStatus={maximStatus}
+                maximSuffix={data?.reseller?.maxim_suffix || ""}
+                onSaveMaximSuffix={handleSaveMaximSuffix}
+                maximHealth={maximHealth}
+                maximHealthLoading={maximHealthLoading}
+                onGenerateCommission={handleGenerateCommission}
+                onFinalizeMonth={handleFinalizeMonth}
+                onCommissionPayment={(log) => {
+                  setCommPayForm({
+                    commission_log_id: log?.id || null,
+                    commission_month: log?.month || "",
+                    closing_balance: Number(log?.closing_balance || 0),
+                    amount: log?.closing_balance
+                      ? String(Number(log.closing_balance || 0))
+                      : "",
+                    payment_date: paymentDate,
+                    payment_method: "Cash",
+                    reference_no: "",
+                    note: "",
+                  });
+                  setShowCommissionPay(true);
+                }}
+                onAdjustment={(log) => {
+                  setAdjForm({ type: "adjustment", amount: "", note: "" });
+                  setShowAdjust(log);
+                }}
+                onFinalize={handleFinalize}
+                onUnfinalize={handleUnfinalize}
+                onDownloadReport={handleDownloadReport}
+              />
+            )}
+
+          {activeTab === "cp_statement" &&
+            isChannel &&
+            can.can_view_financials && (
+              <CPStatementTab cpStatement={cpStatement} />
+            )}
+        </div>
+      </div>
 
       {/* Modals */}
       {showPay && (

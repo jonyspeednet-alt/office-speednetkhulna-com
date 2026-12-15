@@ -13,7 +13,7 @@ const Logout = () => {
       // Clear all React Query cache on logout
       queryClient.clear();
       // Redirect to login page after cleanup
-      navigate('/login?reason=logged_out', { replace: true });
+      navigate('/login', { replace: true });
     };
     
     performLogout();

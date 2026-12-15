@@ -1,0 +1,697 @@
+/* ============================================================
+   My Leaves — Responsive Desktop & Mobile Personal Leave History
+   Uses global design tokens from tokens.css (light + dark).
+   ============================================================ */
+
+.myl-shell {
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 1.5rem 1.75rem 2.75rem;
+  color: var(--text);
+  font-family: var(--font-ui);
+  overflow-x: hidden;
+}
+
+/* ---- Page Header ---- */
+.myl-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.myl-header-copy {
+  min-width: 0;
+}
+
+.myl-title {
+  margin: 0;
+  font-size: clamp(1.45rem, 2.3vw, 1.85rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--text);
+}
+
+.myl-subtitle {
+  margin: 0.35rem 0 0;
+  font-size: 0.88rem;
+  color: var(--text-muted);
+}
+
+.myl-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-shrink: 0;
+}
+
+.myl-link-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 40px;
+  padding: 0 0.95rem;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: border-color 160ms var(--ease), background-color 160ms var(--ease), color 160ms var(--ease);
+}
+
+.myl-link-btn:hover {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-strong);
+}
+
+.myl-link-btn.is-primary {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: var(--brand-contrast);
+}
+
+.myl-link-btn.is-primary:hover {
+  background: var(--brand-strong);
+  border-color: var(--brand-strong);
+  color: var(--brand-contrast);
+}
+
+/* ---- Single-Elevation KPI Strip ---- */
+.myl-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  margin-bottom: 1.15rem;
+  overflow: hidden;
+}
+
+.myl-kpi-btn {
+  appearance: none;
+  border: none;
+  border-right: 1px solid var(--border);
+  background: transparent;
+  padding: 0.95rem 1.15rem;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  cursor: pointer;
+  min-width: 0;
+  transition: background-color 150ms var(--ease);
+}
+
+.myl-kpi-btn:last-child {
+  border-right: none;
+  cursor: default;
+}
+
+.myl-kpi-btn:not(:last-child):hover {
+  background: var(--surface-muted);
+}
+
+.myl-kpi-btn.is-active {
+  background: var(--brand-soft);
+}
+
+.myl-kpi-label {
+  font-size: 0.74rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.myl-kpi-value {
+  font-size: 1.38rem;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.myl-kpi-value.tone-pending {
+  color: var(--warn);
+}
+
+.myl-kpi-value.tone-approved {
+  color: var(--success);
+}
+
+.myl-kpi-value.tone-brand {
+  color: var(--brand);
+}
+
+/* ---- Main Panel ---- */
+.myl-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.myl-toolbar {
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.myl-toolbar-inputs {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex: 1 1 300px;
+}
+
+.myl-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 200px;
+  max-width: 300px;
+}
+
+.myl-search-box > i {
+  position: absolute;
+  left: 0.78rem;
+  color: var(--text-faint);
+  font-size: 0.82rem;
+  pointer-events: none;
+}
+
+.myl-input,
+.myl-select {
+  width: 100%;
+  min-height: 40px;
+  padding: 0.45rem 0.78rem;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 0.86rem;
+  transition: border-color 160ms var(--ease), box-shadow 160ms var(--ease);
+}
+
+.myl-search-box .myl-input {
+  padding-left: 2.2rem;
+}
+
+.myl-select {
+  width: auto;
+  min-width: 130px;
+}
+
+.myl-input:focus,
+.myl-select:focus {
+  outline: none;
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-glow);
+}
+
+.myl-count-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Status Tabs */
+.myl-status-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0 1.25rem;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.myl-status-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.myl-status-tab {
+  position: relative;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 0.75rem 0.85rem;
+  font-size: 0.84rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 150ms var(--ease);
+}
+
+.myl-status-tab:hover {
+  color: var(--text);
+}
+
+.myl-status-tab.is-active {
+  color: var(--brand);
+}
+
+.myl-status-tab.is-active::after {
+  content: '';
+  position: absolute;
+  left: 0.5rem;
+  right: 0.5rem;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--brand);
+}
+
+/* ---- Desktop Table ---- */
+.myl-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.myl-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+
+.myl-table thead th {
+  padding: 0.72rem 1rem;
+  background: var(--surface-muted);
+  border-bottom: 1px solid var(--border);
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.myl-table thead th.is-right {
+  text-align: right;
+}
+
+.myl-table tbody td {
+  padding: 0.9rem 1rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+  color: var(--text);
+}
+
+.myl-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.myl-table tbody tr:hover {
+  background: var(--surface-muted);
+}
+
+.myl-date-main {
+  display: block;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.myl-date-sub {
+  display: block;
+  margin-top: 0.12rem;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.myl-type-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.myl-type-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.myl-reason-snippet {
+  margin-top: 0.2rem;
+  max-width: 240px;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.myl-days-num {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+/* Status Tag */
+.myl-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.22rem 0.62rem;
+  border-radius: 7px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.myl-status::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.myl-status.is-approved {
+  background: var(--success-soft);
+  color: #067647;
+}
+
+.myl-status.is-primary {
+  background: var(--info-soft);
+  color: var(--brand-strong);
+}
+
+.myl-status.is-pending {
+  background: var(--warn-soft);
+  color: #b45309;
+}
+
+.myl-status.is-rejected {
+  background: var(--danger-soft);
+  color: var(--danger-strong);
+}
+
+.myl-approver-meta {
+  margin-top: 0.28rem;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.myl-download-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 36px;
+  padding: 0 0.8rem;
+  border-radius: 8px;
+  border: 1px solid var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-strong);
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 150ms var(--ease), color 150ms var(--ease);
+}
+
+.myl-download-btn:hover {
+  background: var(--brand);
+  color: var(--brand-contrast);
+}
+
+.myl-action-muted {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+/* ---- Empty, Error & Skeleton ---- */
+.myl-empty {
+  padding: 3rem 1.25rem;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.myl-empty i {
+  display: block;
+  font-size: 1.75rem;
+  color: var(--text-faint);
+  margin-bottom: 0.65rem;
+}
+
+.myl-empty p {
+  margin: 0 0 1rem;
+  font-size: 0.9rem;
+}
+
+.myl-skeleton-row {
+  height: 52px;
+  border-radius: 10px;
+  background: var(--surface-muted);
+  margin: 0.65rem 1.25rem;
+  position: relative;
+  overflow: hidden;
+}
+
+.myl-skeleton-row::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(148, 163, 184, 0.14), transparent);
+  animation: myl-shimmer 1.4s infinite;
+}
+
+@keyframes myl-shimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+/* ---- Mobile Card List (hidden on desktop) ---- */
+.myl-mobile-list {
+  display: none;
+}
+
+/* ---- Dark Mode Overrides ---- */
+[data-theme='dark'] .myl-link-btn:hover {
+  color: #c7d2fe;
+}
+
+[data-theme='dark'] .myl-status.is-approved {
+  background: rgba(5, 150, 105, 0.18);
+  color: #6ee7b7;
+}
+
+[data-theme='dark'] .myl-status.is-primary {
+  background: rgba(99, 102, 241, 0.18);
+  color: #c7d2fe;
+}
+
+[data-theme='dark'] .myl-status.is-pending {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fcd34d;
+}
+
+[data-theme='dark'] .myl-status.is-rejected {
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+}
+
+[data-theme='dark'] .myl-download-btn {
+  color: #c7d2fe;
+}
+
+/* ---- Tablet & Mobile Breakpoints ---- */
+@media (max-width: 1024px) {
+  .myl-shell {
+    padding: 1.25rem 1.2rem 2.25rem;
+  }
+}
+
+@media (max-width: 767px) {
+  .myl-shell {
+    padding: 0.9rem 0.9rem 2.5rem;
+  }
+
+  .myl-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.75rem;
+  }
+
+  .myl-header-actions {
+    width: 100%;
+  }
+
+  .myl-link-btn {
+    flex: 1;
+    min-height: 44px;
+  }
+
+  .myl-kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .myl-kpi-btn {
+    padding: 0.8rem 0.9rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .myl-kpi-btn:nth-child(2n) {
+    border-right: none;
+  }
+
+  .myl-kpi-btn:nth-last-child(-n + 2) {
+    border-bottom: none;
+  }
+
+  .myl-kpi-value {
+    font-size: 1.2rem;
+  }
+
+  .myl-toolbar {
+    padding: 0.85rem;
+  }
+
+  .myl-toolbar-inputs {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .myl-search-box {
+    max-width: none;
+    flex: 1 1 100%;
+  }
+
+  .myl-select {
+    flex: 1;
+  }
+
+  /* 16px prevents iOS Safari zoom on input focus */
+  .myl-input,
+  .myl-select {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  .myl-status-bar {
+    padding: 0 0.75rem;
+  }
+
+  .myl-status-tab {
+    min-height: 44px;
+    padding: 0.65rem 0.75rem;
+  }
+
+  .myl-table-wrap {
+    display: none;
+  }
+
+  .myl-mobile-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 0.85rem;
+  }
+
+  .myl-mcard {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    padding: 0.9rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+  }
+
+  .myl-mcard-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.65rem;
+  }
+
+  .myl-mcard-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6rem;
+    padding: 0.65rem 0.75rem;
+    border-radius: 10px;
+    background: var(--surface-muted);
+  }
+
+  .myl-mcard-kv {
+    display: flex;
+    flex-direction: column;
+    gap: 0.12rem;
+    min-width: 0;
+  }
+
+  .myl-mcard-kv.is-full {
+    grid-column: 1 / -1;
+  }
+
+  .myl-mcard-k {
+    font-size: 0.7rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+  }
+
+  .myl-mcard-v {
+    font-size: 0.86rem;
+    font-weight: 600;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+    word-break: break-word;
+  }
+
+  .myl-mcard-footer {
+    padding-top: 0.65rem;
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  .myl-mcard-footer .myl-download-btn {
+    width: 100%;
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .myl-link-btn,
+  .myl-kpi-btn,
+  .myl-input,
+  .myl-select,
+  .myl-status-tab,
+  .myl-download-btn {
+    transition: none;
+  }
+
+  .myl-skeleton-row::after {
+    animation: none;
+  }
+}

@@ -294,7 +294,7 @@ const Sidebar = () => {
       if (!menu) continue;
 
       const normalizedLink = getCleanLink(menu.link || '').toLowerCase();
-      if (normalizedLink === '/system-logs' && !(isPowerRole || hasPerm('p_system_logs'))) continue;
+      if (normalizedLink === '/system-logs' && !isPowerRole) continue;
       if (normalizedLink === '/dashboard' || normalizedLink === '/profile' || normalizedLink === '/logout') continue;
 
       const dedupeKey = `${String(menu.menu_name || '').trim().toLowerCase()}|${normalizedLink}`;
@@ -325,14 +325,7 @@ const Sidebar = () => {
     });
 
     const canSeeAssets = isPowerRole || hasPerm('assets.view') || hasPerm('assets.manage');
-    const canSeePO =
-      isPowerRole ||
-      hasPerm('procurement.manage') ||
-      hasPerm('p_manage_procurement') ||
-      hasPerm('procurement.view') ||
-      hasPerm('p_view_procurement');
-    const canManagePO =
-      isPowerRole || hasPerm('procurement.manage') || hasPerm('p_manage_procurement');
+    const canSeePO = isPowerRole || hasPerm('procurement.manage') || hasPerm('p_manage_procurement');
     const assetMenuPresent = Object.values(normalized).some((menus) =>
       Array.isArray(menus) && menus.some((menu) => getCleanLink(menu.link) === '/asset-management')
     );
@@ -350,21 +343,6 @@ const Sidebar = () => {
       });
     });
 
-    if (canSeeAssets && !providedLinks.has('/it-assets') && !providedLinks.has('/it-products')) {
-      if (!normalized['Work & Assets']) normalized['Work & Assets'] = [];
-      normalized['Work & Assets'].push({
-        id: 9015,
-        menu_name: 'IT Asset',
-        link: '/it-assets',
-        icon: 'fa-microchip',
-        category: 'Work & Assets',
-        parent_id: null,
-        sort_order: 61,
-        children: [],
-      });
-      normalized['Work & Assets'].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
-    }
-
     if (canSeeAssets && !assetMenuPresent && !providedLinks.has('/asset-management')) {
       if (!normalized['Work & Assets']) normalized['Work & Assets'] = [];
       normalized['Work & Assets'].push({
@@ -374,28 +352,13 @@ const Sidebar = () => {
         icon: 'fa-boxes-stacked',
         category: 'Work & Assets',
         parent_id: null,
-        sort_order: 62,
+        sort_order: 41,
         children: [],
       });
       normalized['Work & Assets'].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
     }
 
-    if (canSeeAssets && !providedLinks.has('/vendor-list')) {
-      if (!normalized['Work & Assets']) normalized['Work & Assets'] = [];
-      normalized['Work & Assets'].push({
-        id: 9016,
-        menu_name: 'Vendor List',
-        link: '/vendor-list',
-        icon: 'fa-building',
-        category: 'Work & Assets',
-        parent_id: null,
-        sort_order: 63,
-        children: [],
-      });
-      normalized['Work & Assets'].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
-    }
-
-    if (canManagePO && !poMenuPresent && !providedLinks.has('/create-po')) {
+    if (canSeePO && !poMenuPresent && !providedLinks.has('/create-po')) {
       if (!normalized['Work & Assets']) normalized['Work & Assets'] = [];
       normalized['Work & Assets'].push({
         id: 9014,
@@ -405,21 +368,6 @@ const Sidebar = () => {
         category: 'Work & Assets',
         parent_id: null,
         sort_order: 42,
-        children: [],
-      });
-      normalized['Work & Assets'].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
-    }
-
-    if (canSeePO && !providedLinks.has('/view-pos')) {
-      if (!normalized['Work & Assets']) normalized['Work & Assets'] = [];
-      normalized['Work & Assets'].push({
-        id: 9017,
-        menu_name: 'View POs',
-        link: '/view-pos',
-        icon: 'fa-list-check',
-        category: 'Work & Assets',
-        parent_id: null,
-        sort_order: 43,
         children: [],
       });
       normalized['Work & Assets'].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
@@ -559,9 +507,20 @@ const Sidebar = () => {
     }
 
     // Nested sub-path match: ONLY if currentPath is NOT an exact match for another known menu link
+    if (targetPath === '/attendance' && currentPath === '/attendance/door-logs') {
+      return false;
+    }
     if (targetPath !== '/' && targetPath !== '/dashboard' && currentPath.startsWith(`${targetPath}/`)) {
       const hasExactMatchInMenu = allKnownLinks.has(currentPath);
       return !hasExactMatchInMenu;
+    }
+
+    // Consolidated hub route matching (when sibling tab routes were collapsed into the hub link)
+    if (targetPath === '/my-attendance' && (currentPath === '/my-leaves' || currentPath === '/leave-calendar')) {
+      return !allKnownLinks.has(currentPath);
+    }
+    if (targetPath === '/attendance' && (currentPath === '/leave-report' || currentPath === '/reports')) {
+      return !allKnownLinks.has(currentPath);
     }
 
     return false;

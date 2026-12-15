@@ -205,7 +205,6 @@ test('management routes apply notices.manage permission to every mutation and ma
     post: (pathName, ...handlers) => routes.push({ method: 'POST', path: pathName, handlers }),
     put: (pathName, ...handlers) => routes.push({ method: 'PUT', path: pathName, handlers }),
     patch: (pathName, ...handlers) => routes.push({ method: 'PATCH', path: pathName, handlers }),
-    delete: (pathName, ...handlers) => routes.push({ method: 'DELETE', path: pathName, handlers }),
   };
   const auth = () => {};
   const permission = (name) => ({ permission: name });
@@ -216,8 +215,6 @@ test('management routes apply notices.manage permission to every mutation and ma
     createNotice() {},
     updateNotice() {},
     updateNoticeStatus() {},
-    toggleNoticePin() {},
-    deleteNotice() {},
   };
   loadModule('routes/noticeRoutes.js', {
     express: { Router: () => router },
@@ -226,9 +223,9 @@ test('management routes apply notices.manage permission to every mutation and ma
     '../middleware/checkPermission': { requirePermission: permission },
   });
 
-  assert.equal(routes.length, 8);
+  assert.equal(routes.length, 6);
   const managementRoutes = routes.filter((route) => !(route.method === 'GET' && route.path === '/'));
-  assert.equal(managementRoutes.length, 7);
+  assert.equal(managementRoutes.length, 5);
   for (const route of managementRoutes) {
     assert.equal(route.handlers[0], auth);
     assert.equal(route.handlers[1].permission, 'notices.manage');
@@ -263,62 +260,4 @@ test('dashboard notice audience filtering fails closed when role or department i
   assert.match(captured.sql, /NULLIF\(\$3::text, ''\) IS NOT NULL/);
   assert.match(captured.sql, /NULLIF\(\$4::text, ''\) IS NOT NULL/);
   assert.equal(response.body.notices.length, 0);
-});
-
-test('reference_no validation, auto-generation, toggleNoticePin, and deleteNotice guards', async () => {
-  const withRef = normalizeNoticeInput(validNotice({ reference_no: '  NTC-2026-09  ' }));
-  assert.equal(withRef.reference_no, 'NTC-2026-09');
-  assert.throws(() => normalizeNoticeInput(validNotice({ reference_no: 'R'.repeat(101) })), /100 characters/);
-
-  const queries = [];
-  const controller = loadModule('controllers/noticeController.js', {
-    '../utilities/db': {
-      query: async (sql, params) => {
-        queries.push({ sql, params });
-        if (sql.includes('INSERT INTO public.office_notices')) {
-          return { rows: [{ id: 55, reference_no: params[0], title: params[1], is_pinned: false }] };
-        }
-        if (sql.includes('SET is_pinned = $1')) {
-          return { rows: [{ id: 55, is_pinned: params[0] }] };
-        }
-        if (sql.startsWith('SELECT id, status, title FROM public.office_notices')) {
-          return params[0] === 99
-            ? { rows: [{ id: 99, status: 'published', title: 'Live' }] }
-            : { rows: [{ id: 55, status: 'draft', title: 'Draft' }] };
-        }
-        return { rows: [] };
-      },
-    },
-    '../utilities/noticeValidation': { normalizeNoticeInput },
-    '../utilities/noticeInit': { initOfficeNoticeSchema: async () => true },
-  });
-
-  const mkRes = () => ({
-    code: 200,
-    headers: {},
-    locals: {},
-    setHeader(k, v) { this.headers[k] = v; },
-    status(c) { this.code = c; return this; },
-    json(b) { this.body = b; return this; },
-  });
-
-  const resCreate = mkRes();
-  await controller.createNotice({ user: { id: 1, full_name: 'Admin' }, body: validNotice() }, resCreate);
-  assert.equal(resCreate.code, 201);
-  assert.match(resCreate.body.notice.reference_no, /^NTC-\d{6}-[A-Z0-9]{4}$/);
-  assert.equal(resCreate.locals.auditAction, 'NOTICE_CREATED');
-
-  const resPin = mkRes();
-  await controller.toggleNoticePin({ user: { id: 1 }, params: { id: '55' }, body: { is_pinned: true } }, resPin);
-  assert.equal(resPin.code, 200);
-  assert.equal(resPin.locals.auditAction, 'NOTICE_PINNED');
-
-  const resDelLive = mkRes();
-  await controller.deleteNotice({ user: { id: 1 }, params: { id: '99' } }, resDelLive);
-  assert.equal(resDelLive.code, 400);
-
-  const resDelDraft = mkRes();
-  await controller.deleteNotice({ user: { id: 1 }, params: { id: '55' } }, resDelDraft);
-  assert.equal(resDelDraft.code, 200);
-  assert.equal(resDelDraft.locals.auditAction, 'NOTICE_DELETED');
 });

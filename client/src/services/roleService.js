@@ -39,16 +39,3 @@ export const assignRoleToUser = async (userId, roleId) => {
     throw new Error(message);
   }
 };
-
-export const bulkAssignRole = async (userIds, roleId) => {
-  try {
-    const response = await apiClient.post('/api/roles/assign-bulk', {
-      user_ids: userIds,
-      role_id: roleId || null,
-    });
-    return response.data;
-  } catch (error) {
-    const message = error.response?.data?.message || 'Failed to bulk assign roles';
-    throw new Error(message);
-  }
-};

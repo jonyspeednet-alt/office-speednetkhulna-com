@@ -2,7 +2,6 @@ const express = require("express");
 const {
   login,
   logout,
-  logoutAll,
   changePassword,
   refreshToken,
   getMe,
@@ -35,22 +34,9 @@ const normalizeLoginIdentifier = (raw) => {
   return `phone:${p.toLowerCase()}`;
 };
 
-const computeRetryAfter = (req, fallbackSeconds = 15 * 60) => {
-  const resetTime = req?.rateLimit?.resetTime;
-  if (resetTime instanceof Date || typeof resetTime === "number") {
-    const ms = new Date(resetTime).getTime() - Date.now();
-    if (Number.isFinite(ms) && ms > 0) {
-      return Math.max(1, Math.ceil(ms / 1000));
-    }
-  }
-  return fallbackSeconds;
-};
-
-const loginLockMessage = (scope, retryAfter = 15 * 60) => ({
+const loginLockMessage = (scope) => ({
   message: "Too many login attempts. Please try again after 15 minutes.",
-  code: "RATE_LIMITED",
   scope, // 'account' | 'ip' — lets frontend explain who is locked
-  retryAfter,
 });
 
 const perAccountLimiter = rateLimit({
@@ -68,11 +54,8 @@ const perAccountLimiter = rateLimit({
     // No identifier (bad request) → fall back to IP so it still counts somewhere
     return `login-acct-ip:${ipKeyGenerator(req.ip)}`;
   },
-  handler: (req, res) => {
-    const retryAfter = computeRetryAfter(req);
-    res.setHeader("Retry-After", String(retryAfter));
-    return res.status(429).json(loginLockMessage("account", retryAfter));
-  },
+  handler: (req, res) =>
+    res.status(429).json(loginLockMessage("account")),
 });
 
 // Coarse per-IP guard: high threshold so a normal office (a few typos)
@@ -85,36 +68,20 @@ const perIpLimiter = rateLimit({
   legacyHeaders: false,
   skipSuccessfulRequests: true,
   keyGenerator: (req) => ipKeyGenerator(req.ip),
-  handler: (req, res) => {
-    const retryAfter = computeRetryAfter(req);
-    res.setHeader("Retry-After", String(retryAfter));
-    return res.status(429).json(loginLockMessage("ip", retryAfter));
-  },
+  handler: (req, res) =>
+    res.status(429).json(loginLockMessage("ip")),
 });
 
 router.post("/login", perIpLimiter, async (req, res, next) => {
   try {
     if (typeof req.body?.identifier !== 'string' || req.body.identifier.length > 254 ||
         typeof req.body?.password !== 'string' || req.body.password.length > 1024) {
-      return res.status(400).json({ message: 'Invalid login input', code: 'VALIDATION_ERROR' });
+      return res.status(400).json({ message: 'Invalid login input' });
     }
     req.loginAccountId = await resolveLoginAccount(req.body.identifier);
-    req.clearLoginRateLimit = async (accountId, rawIdentifier) => {
-      try {
-        const keys = new Set();
-        if (accountId != null) keys.add(`login-account:${accountId}`);
-        const normalized = normalizeLoginIdentifier(rawIdentifier);
-        if (normalized) keys.add(`login-acct:${normalized}`);
-        for (const k of keys) {
-          if (typeof perAccountLimiter.resetKey === "function") {
-            await perAccountLimiter.resetKey(k);
-          }
-        }
-      } catch (_) {}
-    };
     next();
   } catch (_) {
-    return res.status(503).json({ message: 'Login temporarily unavailable. Please retry.', code: 'SERVICE_UNAVAILABLE' });
+    return res.status(503).json({ message: 'Login temporarily unavailable. Please retry.' });
   }
 }, perAccountLimiter, login);
 // Refresh-loop guard: stolen token must not renew forever at machine speed.
@@ -126,7 +93,7 @@ const refreshLimiter = rateLimit({
   keyGenerator: (req) =>
     req.user?.id ? `refresh:${req.user.id}` : `refresh-ip:${ipKeyGenerator(req.ip)}`,
   handler: (req, res) =>
-    res.status(429).json({ message: "Too many requests. Please try again later.", code: "RATE_LIMITED" }),
+    res.status(429).json({ message: "Too many requests. Please try again later." }),
 });
 // Change-password brute-force guard (hijacked session must not online-guess):
 // 5 attempts / 15 min per authenticated user, failures only.
@@ -139,7 +106,7 @@ const changePasswordLimiter = rateLimit({
   keyGenerator: (req) =>
     req.user?.id ? `pwchange:${req.user.id}` : `pwchange-ip:${ipKeyGenerator(req.ip)}`,
   handler: (req, res) =>
-    res.status(429).json({ message: "Too many attempts. Please try again after 15 minutes.", code: "RATE_LIMITED" }),
+    res.status(429).json({ message: "Too many attempts. Please try again after 15 minutes." }),
 });
 // Logout guard: loose-expired path must not become a session-DoS oracle.
 // 10 logouts / 15 min per user is generous for humans, useless for looping.
@@ -151,7 +118,7 @@ const logoutLimiter = rateLimit({
   keyGenerator: (req) =>
     req.user?.id ? `logout:${req.user.id}` : `logout-ip:${ipKeyGenerator(req.ip)}`,
   handler: (req, res) =>
-    res.status(429).json({ message: "Too many requests. Please try again later.", code: "RATE_LIMITED" }),
+    res.status(429).json({ message: "Too many requests. Please try again later." }),
 });
 // Admin self-service: unlock a locked account/IP without waiting 15 min.
 // Body: { identifier?, ip? } — resets matching limiter keys.
@@ -163,7 +130,7 @@ const unlockLimiter = rateLimit({
   keyGenerator: (req) =>
     req.user?.id ? `unlock:${req.user.id}` : `unlock-ip:${ipKeyGenerator(req.ip)}`,
   handler: (req, res) =>
-    res.status(429).json({ message: "Too many requests. Please try again later.", code: "RATE_LIMITED" }),
+    res.status(429).json({ message: "Too many requests. Please try again later." }),
 });
 router.post(
   "/unlock-login",
@@ -195,9 +162,7 @@ router.post(
   }
 );
 router.post("/logout", authMiddleware, logoutLimiter, logout);
-router.post("/logout-all", authMiddleware, logoutLimiter, typeof logoutAll === "function" ? logoutAll : logout);
-router.get("/me", authMiddleware, getMe);
-router.post("/change-password", authMiddleware, changePasswordLimiter, changePassword);
+router.get("/me", authMiddleware, getMe);router.post("/change-password", authMiddleware, changePasswordLimiter, changePassword);
 router.post("/refresh", authMiddleware, refreshLimiter, refreshToken);
 
 module.exports = router;

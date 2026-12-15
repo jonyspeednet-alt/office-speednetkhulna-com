@@ -1,7 +1,6 @@
 const pool = require("../utilities/db");
 const jwt = require("jsonwebtoken");
-let bcrypt;
-try { bcrypt = require("bcrypt"); } catch (_) { bcrypt = require("bcryptjs"); }
+const bcrypt = require("bcrypt");
 const { getAuthSecret } = require("../utilities/authSecret");
 const {
   stripSensitiveUserFields,
@@ -55,7 +54,7 @@ const login = async (req, res) => {
       res.locals.auditError = "Missing identifier or password";
       return res
         .status(400)
-        .json({ message: "Phone Number/Email and Password are required", code: "VALIDATION_ERROR" });
+        .json({ message: "Phone Number/Email and Password are required" });
     }
     const inputPassword =
       typeof password === "string" ? password : String(password);
@@ -87,7 +86,7 @@ const login = async (req, res) => {
       res.locals.auditAction = "LOGIN_FAILED_USER_NOT_FOUND";
       res.locals.auditError = "User not found";
       // Generic message — must not reveal whether the identifier exists (S7-class oracle)
-      return res.status(401).json({ message: "Invalid login credentials", code: "INVALID_CREDENTIALS" });
+      return res.status(401).json({ message: "Invalid login credentials" });
     }
 
     // Deactivated accounts cannot log in, even with a correct password.
@@ -98,7 +97,7 @@ const login = async (req, res) => {
       res.locals.auditError = "Account deactivated";
       return res
         .status(401)
-        .json({ message: "Invalid login credentials", code: "INVALID_CREDENTIALS" });
+        .json({ message: "Invalid login credentials" });
     }
 
     // 2. Verify Password
@@ -123,7 +122,7 @@ const login = async (req, res) => {
     if (!isMatch) {
       res.locals.auditAction = "LOGIN_FAILED_INVALID_PASSWORD";
       res.locals.auditError = "Invalid password";
-      return res.status(401).json({ message: "Invalid login credentials", code: "INVALID_CREDENTIALS" });
+      return res.status(401).json({ message: "Invalid login credentials" });
     }
 
     // 3. Generate Token
@@ -134,7 +133,6 @@ const login = async (req, res) => {
       );
       return res.status(500).json({
         message: "Server configuration error",
-        code: "SERVER_CONFIG_ERROR",
       });
     }
 
@@ -188,37 +186,13 @@ const login = async (req, res) => {
       permissions, // Also keep the permissions object
     };
 
-    // Clear prior failed-attempt count once the right credentials succeed.
-    if (typeof req.clearLoginRateLimit === "function") {
-      await req.clearLoginRateLimit(user.id, rawIdentifier);
-    }
-
-    // Record last-login telemetry (best-effort; skips safely if column absent in test DBs).
-    const forwardedIp = typeof req.headers?.["x-forwarded-for"] === "string"
-      ? req.headers["x-forwarded-for"].split(",")[0].trim()
-      : null;
-    const clientIp = (req.ip || forwardedIp || "").slice(0, 64) || null;
-    const clientUa = String(req.headers?.["user-agent"] || "").slice(0, 250) || null;
-    try {
-      await pool.query(
-        "UPDATE users SET last_login_at = NOW(), last_login_ip = $1, last_login_ua = $2 WHERE id = $3",
-        [clientIp, clientUa, user.id],
-      );
-    } catch (_) {}
-
     res.locals.auditAction = isMasterAdminUser(user) ? "BREAKGLASS_LOGIN" : "LOGIN_SUCCESS";
     res.locals.auditUserId = user.id;
     res.locals.auditUserName = user.full_name || null;
     res.locals.auditRoleName = effectiveRole || null;
-    res.locals.auditDetails = JSON.stringify({
-      keepSignedIn,
-      mustChangePassword: Boolean(user.must_change_password),
-      clientIp,
-    });
 
     res.json({
       message: "Login successful",
-      code: "LOGIN_SUCCESS",
       user: enrichedUser,
       expiresAt,
       // H3: raw JWT in body ONLY for native clients (technician-app sends
@@ -231,7 +205,7 @@ const login = async (req, res) => {
     res.locals.auditError = error.message;
     console.error("Login Error:", error?.name || "Error", error?.code || "");
     // Generic message — never leak DB/schema details to the client (M2)
-    res.status(500).json({ message: "Server Error. Please try again later.", code: "SERVER_ERROR" });
+    res.status(500).json({ message: "Server Error. Please try again later." });
   }
 };
 
@@ -246,17 +220,17 @@ const changePassword = async (req, res) => {
     if (!current_password || !new_password) {
       return res
         .status(400)
-        .json({ message: "বর্তমান ও নতুন পাসওয়ার্ড প্রয়োজন", code: "VALIDATION_ERROR" });
+        .json({ message: "বর্তমান ও নতুন পাসওয়ার্ড প্রয়োজন" });
     }
     if (String(new_password).length < 8) {
       return res
         .status(400)
-        .json({ message: "নতুন পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে", code: "PASSWORD_TOO_SHORT" });
+        .json({ message: "নতুন পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে" });
     }
     if (String(new_password) === String(current_password)) {
       return res
         .status(400)
-        .json({ message: "নতুন পাসওয়ার্ড বর্তমান পাসওয়ার্ড থেকে আলাদা হতে হবে", code: "PASSWORD_SAME" });
+        .json({ message: "নতুন পাসওয়ার্ড বর্তমান পাসওয়ার্ড থেকে আলাদা হতে হবে" });
     }
 
     // Fetch current password from DB
@@ -265,12 +239,11 @@ const changePassword = async (req, res) => {
       [userId],
     );
     if (result.rows.length === 0) {
-      return res.status(404).json({ message: "ব্যবহারকারী পাওয়া যায়নি", code: "USER_NOT_FOUND" });
+      return res.status(404).json({ message: "ব্যবহারকারী পাওয়া যায়নি" });
     }
 
-    const userRow = result.rows[0];
-    const dbPassword = userRow.password
-      ? userRow.password.trim()
+    const dbPassword = result.rows[0].password
+      ? result.rows[0].password.trim()
       : "";
     const inputCurrent =
       typeof current_password === "string"
@@ -291,66 +264,25 @@ const changePassword = async (req, res) => {
     }
 
     if (!isMatch) {
-      return res.status(400).json({ message: "বর্তমান পাসওয়ার্ড সঠিক নয়", code: "CURRENT_PASSWORD_INCORRECT" });
+      return res.status(400).json({ message: "বর্তমান পাসওয়ার্ড সঠিক নয়" });
     }
 
-    // Hash new password and increment token_version to invalidate all other sessions.
+    // Hash new password and increment token_version to invalidate existing sessions.
     const hashedNew = await bcrypt.hash(inputNew, 10);
-    const updated = await pool.query(
-      "UPDATE users SET password = $1, must_change_password = FALSE, token_version = COALESCE(token_version, 0) + 1 WHERE id = $2 RETURNING token_version",
-      [hashedNew, userId],
-    );
-    const newVersion = updated?.rows?.[0]?.token_version ?? ((req.user.token_version || 0) + 1);
+    await pool.query("UPDATE users SET password = $1, must_change_password = FALSE, token_version = COALESCE(token_version, 0) + 1 WHERE id = $2", [
+      hashedNew,
+      userId,
+    ]);
     try {
       require("../middleware/auth").evictAuthCache(userId);
     } catch (_) {}
 
-    // Re-issue a fresh session cookie for the caller so changing a forced/current
-    // password keeps this verified session alive while revoking all older tokens.
-    let refreshedExpiresAt = null;
-    let refreshedToken = null;
-    const authSecret = getAuthSecret();
-    if (authSecret && typeof jwt?.sign === "function" && typeof res?.cookie === "function") {
-      let keepSignedIn = false;
-      try {
-        const authHeader = req.headers?.authorization || "";
-        const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.split(" ")[1] : null;
-        const raw = bearerToken || req.cookies?.token;
-        const decoded = raw && typeof jwt?.decode === "function" ? jwt.decode(raw) : null;
-        keepSignedIn = decoded?.keep_signed_in === true || isNativeClient(req);
-      } catch (_) {}
-      const ttlSeconds = keepSignedIn ? 7 * 24 * 60 * 60 : 12 * 60 * 60;
-      const cookieMaxAge = keepSignedIn ? ttlSeconds * 1000 : undefined;
-      const sessionStart = Date.now();
-      refreshedToken = jwt.sign(
-        {
-          id: userId,
-          role: req.user.role || "Staff",
-          emp_id: req.user.employee_id,
-          full_name: req.user.full_name,
-          token_version: newVersion,
-          session_start: sessionStart,
-          keep_signed_in: keepSignedIn,
-        },
-        authSecret,
-        { expiresIn: ttlSeconds },
-      );
-      res.cookie("token", refreshedToken, buildCookieOptions(req, cookieMaxAge));
-      refreshedExpiresAt = sessionStart + ttlSeconds * 1000;
-    }
-
     res.locals.auditAction = "PASSWORD_CHANGED";
     res.locals.auditUserId = userId;
-    res.json({
-      message: "পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে",
-      code: "PASSWORD_CHANGED",
-      must_change_password: false,
-      ...(refreshedExpiresAt ? { expiresAt: refreshedExpiresAt } : {}),
-      ...(refreshedToken && (isNativeClient(req) || isPreviewIframe(req)) ? { token: refreshedToken } : {}),
-    });
+    res.json({ message: "পাসওয়ার্ড সফলভাবে পরিবর্তন হয়েছে" });
   } catch (error) {
     console.error("changePassword Error:", error);
-    res.status(500).json({ message: "সার্ভার ত্রুটি। পরে আবার চেষ্টা করুন।", code: "SERVER_ERROR" });
+    res.status(500).json({ message: "সার্ভার ত্রুটি। পরে আবার চেষ্টা করুন।" });
   }
 };
 
@@ -523,37 +455,7 @@ const logout = async (req, res) => {
     res.locals.auditUserName = req.user.full_name || null;
     res.locals.auditRoleName = req.user.role || null;
   }
-  res.status(200).json({ message: "Logged out successfully", code: "LOGOUT_SUCCESS" });
+  res.status(200).json({ message: "Logged out successfully" });
 };
 
-/**
- * Logout from ALL active devices/sessions unconditionally for the signed-in user.
- */
-const logoutAll = async (req, res) => {
-  if (req.user?.id) {
-    try {
-      await pool.query(
-        "UPDATE users SET token_version = COALESCE(token_version, 0) + 1 WHERE id = $1",
-        [req.user.id],
-      );
-    } catch (err) {
-      console.error("Logout-all token_version bump failed:", err.message);
-      return res.status(500).json({ message: "Failed to invalidate sessions", code: "SERVER_ERROR" });
-    }
-    try {
-      require("../middleware/auth").evictAuthCache(req.user.id);
-    } catch (_) {}
-  }
-
-  res.clearCookie("token", buildCookieOptions(req));
-
-  res.locals.auditAction = "LOGOUT_ALL_SESSIONS";
-  if (req.user?.id) {
-    res.locals.auditUserId = req.user.id;
-    res.locals.auditUserName = req.user.full_name || null;
-    res.locals.auditRoleName = req.user.role || null;
-  }
-  res.status(200).json({ message: "All sessions logged out successfully", code: "LOGOUT_ALL_SUCCESS" });
-};
-
-module.exports = { login, logout, logoutAll, changePassword, refreshToken, getMe };
+module.exports = { login, logout, changePassword, refreshToken, getMe };

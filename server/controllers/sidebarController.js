@@ -62,10 +62,11 @@ const getSidebarData = async (req, res) => {
         menuData: {
           'Leave Management': [
             { id: 1003, menu_name: 'Apply Leave', link: '/apply-leave', icon: 'fa-paper-plane', children: [] },
+            { id: 1021, menu_name: 'My Attendance & Leaves', link: '/my-attendance', icon: 'fa-fingerprint', children: [] },
             { id: 1004, menu_name: 'Manage Leaves', link: '/manage-leaves', icon: 'fa-calendar-check', children: [] },
+            { id: 1022, menu_name: 'Attendance & Reports', link: '/attendance', icon: 'fa-clock', children: [] },
+            { id: 1023, menu_name: 'Door Logs & Devices', link: '/attendance/door-logs', icon: 'fa-door-open', children: [] },
             { id: 1005, menu_name: 'Entitlements', link: '/manage-entitlements', icon: 'fa-layer-group', children: [] },
-            { id: 1009, menu_name: 'Leave Calendar', link: '/leave-calendar', icon: 'fa-calendar-days', children: [] },
-            { id: 1010, menu_name: 'Leave Report', link: '/leave-report', icon: 'fa-chart-line', children: [] },
           ],
           'HR Documents': [
             { id: 1014, menu_name: 'HR Documents', link: '/hr-documents', icon: 'fa-folder-open', children: [] },
@@ -76,9 +77,7 @@ const getSidebarData = async (req, res) => {
           ],
           'Work & Assets': [
             { id: 1011, menu_name: 'Office Work Tracker', link: '/office-work-tracker', icon: 'fa-clipboard-list', children: [] },
-            { id: 1019, menu_name: 'IT Asset', link: '/it-assets', icon: 'fa-microchip', children: [] },
             { id: 1013, menu_name: 'Asset Management', link: '/asset-management', icon: 'fa-boxes-stacked', children: [] },
-            { id: 1020, menu_name: 'Vendor List', link: '/vendor-list', icon: 'fa-building', children: [] },
             { id: 1017, menu_name: 'Sales & Marketing', link: '/sales-marketing', icon: 'fa-route', children: [] },
           ],
           'Internet': [
@@ -126,9 +125,6 @@ const getSidebarData = async (req, res) => {
       if (normalizedLink === '/support/routers') {
         return resolvePermission(req.user, 'support.router.manage');
       }
-      if (normalizedLink === '/it-assets' || normalizedLink === '/it-products' || normalizedLink === '/vendor-list') {
-        return resolvePermission(req.user, 'assets.view') || resolvePermission(req.user, 'assets.manage');
-      }
       if (!menu.permission_column) return true;
       return resolvePermission(req.user, menu.permission_column);
     });
@@ -170,8 +166,8 @@ const getSidebarData = async (req, res) => {
     const hasMyAttendance = visibleMenus.some((m) => normalizeMenuLink(m.link) === '/my-attendance');
     if (!hasMyAttendance) {
       visibleMenus.push({
-        id: 1018,
-        menu_name: 'My Attendance',
+        id: 1021,
+        menu_name: 'My Attendance & Leaves',
         link: '/my-attendance',
         icon: 'fa-fingerprint',
         category: 'Leave Management',
@@ -269,51 +265,16 @@ const getSidebarData = async (req, res) => {
         || resolvePermission(req.user, 'assets.view')
         || resolvePermission(req.user, 'assets.manage')
       ));
-    const hasItProducts = visibleMenus.some((m) => {
-      const nl = normalizeMenuLink(m.link);
-      return nl === '/it-assets' || nl === '/it-products';
-    });
-    if (canAccessAssetManagement && !hasItProducts) {
-      const existingAssetMenu = visibleMenus.find((m) => normalizeMenuLink(m.link) === '/asset-management');
-      visibleMenus.push({
-        id: 1019,
-        menu_name: 'IT Asset',
-        link: '/it-assets',
-        icon: 'fa-microchip',
-        category: existingAssetMenu?.category || 'Work & Assets',
-        parent_id: null,
-        sort_order: existingAssetMenu ? (Number(existingAssetMenu.sort_order ?? 62) - 0.5) : 61,
-      });
-    }
-
     const hasAssetManagement = visibleMenus.some((m) => normalizeMenuLink(m.link) === '/asset-management');
     if (canAccessAssetManagement && !hasAssetManagement) {
-      const itAssetMenu = visibleMenus.find((m) => {
-        const nl = normalizeMenuLink(m.link);
-        return nl === '/it-assets' || nl === '/it-products';
-      });
       visibleMenus.push({
         id: 1013,
         menu_name: 'Asset Management',
         link: '/asset-management',
         icon: 'fa-boxes-stacked',
-        category: itAssetMenu?.category || 'Work & Assets',
+        category: 'Work & Assets',
         parent_id: null,
-        sort_order: itAssetMenu ? (Number(itAssetMenu.sort_order ?? 61) + 0.5) : 62,
-      });
-    }
-
-    const hasVendorList = visibleMenus.some((m) => normalizeMenuLink(m.link) === '/vendor-list');
-    if (canAccessAssetManagement && !hasVendorList) {
-      const assetMenu = visibleMenus.find((m) => normalizeMenuLink(m.link) === '/asset-management');
-      visibleMenus.push({
-        id: 1020,
-        menu_name: 'Vendor List',
-        link: '/vendor-list',
-        icon: 'fa-building',
-        category: assetMenu?.category || 'Work & Assets',
-        parent_id: null,
-        sort_order: assetMenu ? (Number(assetMenu.sort_order ?? 62) + 1) : 63,
+        sort_order: 41,
       });
     }
 
@@ -354,16 +315,59 @@ const getSidebarData = async (req, res) => {
       });
     }
 
+    // Consolidate duplicate/tab-merged Attendance & Leave sidebar entries when
+    // their unified hub entry is already visible to this user.
+    const visibleLinksSet = new Set(visibleMenus.map((m) => normalizeMenuLink(m.link)));
+    const hasAttendanceHubLink = visibleLinksSet.has('/attendance');
+    const hasDoorLogsLink = visibleLinksSet.has('/attendance/door-logs');
+    const hasLeaveReportLink = visibleLinksSet.has('/leave-report');
+    const hasMyAttendanceHubLink = visibleLinksSet.has('/my-attendance');
+
+    if (hasAttendanceHubLink && !hasDoorLogsLink) {
+      const attendanceMenu = visibleMenus.find((m) => normalizeMenuLink(m.link) === '/attendance');
+      visibleMenus.push({
+        id: 1023,
+        menu_name: 'Door Logs & Devices',
+        link: '/attendance/door-logs',
+        icon: 'fa-door-open',
+        category: attendanceMenu?.category || 'Leave Management',
+        parent_id: attendanceMenu?.parent_id ?? null,
+        sort_order: attendanceMenu ? (Number(attendanceMenu.sort_order ?? 26) + 1) : 27,
+      });
+    }
+
+    const consolidatedMenus = visibleMenus
+      .filter((m) => {
+        const link = normalizeMenuLink(m.link);
+        if (link === '/reports' && (hasLeaveReportLink || hasAttendanceHubLink)) return false;
+        if ((link === '/attendance/monthly' || link === '/leave-report') && hasAttendanceHubLink) return false;
+        if ((link === '/my-leaves' || link === '/leave-calendar') && hasMyAttendanceHubLink) return false;
+        return true;
+      })
+      .map((m) => {
+        const link = normalizeMenuLink(m.link);
+        if (link === '/attendance' && hasAttendanceHubLink) {
+          return { ...m, menu_name: 'Attendance & Reports' };
+        }
+        if (link === '/attendance/door-logs') {
+          return { ...m, menu_name: 'Door Logs & Devices', icon: m.icon || 'fa-door-open' };
+        }
+        if (link === '/my-attendance' && hasMyAttendanceHubLink) {
+          return { ...m, menu_name: 'My Attendance & Leaves' };
+        }
+        return m;
+      });
+
     // Re-apply DB sort_order after unshift/push injections above so the
     // final nesting follows sort_order (injected entries keep their values).
-    visibleMenus.sort((a, b) => (a.sort_order ?? 9999) - (b.sort_order ?? 9999));
+    consolidatedMenus.sort((a, b) => (a.sort_order ?? 9999) - (b.sort_order ?? 9999));
 
     // 4. Structure Data
     const groupedMenus = {};
     const subMenusMap = {};
 
     // First pass: Identify submenus (children)
-    visibleMenus.forEach(menu => {
+    consolidatedMenus.forEach(menu => {
       if (menu.parent_id) {
         if (!subMenusMap[menu.parent_id]) {
           subMenusMap[menu.parent_id] = [];
@@ -373,7 +377,7 @@ const getSidebarData = async (req, res) => {
     });
 
     // Second pass: Group top-level menus by category and filter out parents without permissions (if children have permissions)
-    visibleMenus.forEach(menu => {
+    consolidatedMenus.forEach(menu => {
       if (!menu.parent_id) {
         const category = menu.category || 'General';
         
@@ -402,7 +406,7 @@ const getSidebarData = async (req, res) => {
     // top-level 'General' parent grouped by the child's own category, so the
     // response shape {role, menuData:{category:[items]}} is unchanged for
     // normal cases (no orphans => no synthetic entries).
-    const visibleIds = new Set(visibleMenus.map((m) => String(m.id)));
+    const visibleIds = new Set(consolidatedMenus.map((m) => String(m.id)));
     Object.entries(subMenusMap).forEach(([parentId, orphanChildren]) => {
       if (!visibleIds.has(String(parentId))) {
         const byCategory = {};

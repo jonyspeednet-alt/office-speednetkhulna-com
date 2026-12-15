@@ -15,6 +15,16 @@ function checkPort(port, host = '127.0.0.1', timeout = 1000) {
 }
 
 async function ensureDbTunnel() {
+  if (process.env.DATABASE_URL) {
+    try {
+      const host = new URL(process.env.DATABASE_URL).hostname;
+      if (host && host !== 'localhost' && host !== '127.0.0.1' && host !== '::1') {
+        return;
+      }
+    } catch {
+      return;
+    }
+  }
   const deployEnv = path.resolve(__dirname, '../../ops/deploy.env');
   const rootEnv = path.resolve(__dirname, '../../.env');
   const extDeployEnv = '/var/tmp/.speednet_deploy.env';

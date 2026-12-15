@@ -28,8 +28,19 @@ const runFinalize = async (req, res) => {
         if (adjustment !== 0 && !adjustmentNote) {
             return res.status(400).json({ message: "Adjustment note is required for non-zero adjustment" });
         }
-        const fromDay = parseInt(req.body.from_day, 10) || undefined;
-        const toDay = parseInt(req.body.to_day, 10) || undefined;
+        const rawFrom = req.body.from_day;
+        const rawTo = req.body.to_day;
+        const hasFrom = rawFrom !== undefined && rawFrom !== null && String(rawFrom).trim() !== "";
+        const hasTo = rawTo !== undefined && rawTo !== null && String(rawTo).trim() !== "";
+        const maxDay = new Date(Number(monthYm.slice(0, 4)), Number(monthYm.slice(5, 7)), 0).getDate();
+        const fromDay = hasFrom && /^\d+$/.test(String(rawFrom).trim()) ? Number(rawFrom) : undefined;
+        const toDay = hasTo && /^\d+$/.test(String(rawTo).trim()) ? Number(rawTo) : undefined;
+        if ((hasFrom && (!fromDay || fromDay < 1 || fromDay > maxDay)) || (hasTo && (!toDay || toDay < 1 || toDay > maxDay))) {
+            return res.status(400).json({ message: `Billing days must be whole numbers between 1 and ${maxDay}` });
+        }
+        if (fromDay && toDay && fromDay > toDay) {
+            return res.status(400).json({ message: "from_day must be on or before to_day" });
+        }
 
         const actor = getActor(req);
         const reqMeta = getReqMeta(req);

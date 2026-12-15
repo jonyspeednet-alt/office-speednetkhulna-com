@@ -1,29 +1,48 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import Swal from 'sweetalert2';
 import * as XLSX from 'xlsx';
-import { getMonthlyAttendanceMatrix, adjustAttendance } from '../services/attendanceService';
+import {
+  getMonthlyAttendanceMatrix,
+  adjustAttendance,
+  approveLateArrival
+} from '../services/attendanceService';
+import { BRANCHES } from '../constants/branches';
+import '../styles/MonthlyAttendanceSheet.css';
 
-const getDhakaMonth = () => {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Dhaka',
-    year: 'numeric',
-    month: '2-digit'
-  }).formatToParts(new Date());
-  const year = parts.find((p) => p.type === 'year')?.value;
-  const month = parts.find((p) => p.type === 'month')?.value;
-  return year && month ? `${year}-${month}` : new Date().toISOString().slice(0, 7);
+const DHAKA_TZ = 'Asia/Dhaka';
+
+const getDhakaTodayStr = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: DHAKA_TZ }).format(new Date());
+
+const getDhakaMonth = () => getDhakaTodayStr().slice(0, 7);
+
+const formatTimeDhaka = (isoString) => {
+  if (!isoString) return '--:--';
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return '--:--';
+  return date.toLocaleTimeString('en-US', {
+    timeZone: DHAKA_TZ,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true
+  });
 };
 
-const STATUS_CONFIG = {
-  Present: { label: 'P', title: 'উপস্থিত (Present)', bg: '#d1e7dd', color: '#0f5132', border: '#badbcc' },
-  Late: { label: 'L', title: 'লেইট (Late)', bg: '#fff3cd', color: '#664d03', border: '#ffecb5' },
-  'Half-Day': { label: 'HD', title: 'হাফ-ডে (Half-Day)', bg: '#cff4fc', color: '#055160', border: '#b6effb' },
-  Absent: { label: 'A', title: 'অনুপস্থিত (Absent)', bg: '#f8d7da', color: '#842029', border: '#f5c2c7' },
-  Leave: { label: 'LV', title: 'ছুটি (Leave)', bg: '#e2d9f3', color: '#432874', border: '#d3c4ed' },
-  Weekend: { label: 'W', title: 'সাপ্তাহিক ছুটি (Weekend)', bg: '#e9ecef', color: '#6c757d', border: '#dee2e6' },
-  'Weekend Duty': { label: 'WD', title: 'উইকেন্ড ডিউটি (Weekend Duty)', bg: '#d1c4e9', color: '#311b92', border: '#b39ddb' },
-  Future: { label: '-', title: 'আসন্ন দিন (Upcoming)', bg: '#f8f9fa', color: '#adb5bd', border: '#e9ecef' }
+const extractDhakaHHMM = (isoString) => {
+  if (!isoString) return '';
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: DHAKA_TZ,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  }).formatToParts(date);
+  const hh = parts.find((p) => p.type === 'hour')?.value;
+  const mm = parts.find((p) => p.type === 'minute')?.value;
+  if (!hh || !mm) return '';
+  return `${hh === '24' ? '00' : hh}:${mm}`;
 };
 
 const formatTiming = (timeStr) => {
@@ -37,10 +56,62 @@ const formatTiming = (timeStr) => {
   return `${String(formattedHour).padStart(2, '0')}:${m} ${ampm}`;
 };
 
-const MonthlyAttendanceSheet = () => {
-  const todayStr = useMemo(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date()), []);
+const isUserOffDay = (weeklyOffValue, dayNameEnglish) => {
+  if (!dayNameEnglish) return false;
+  const target = dayNameEnglish.trim().toLowerCase();
+  const raw = String(weeklyOffValue || '').trim() || 'Friday';
+  return raw
+    .split(',')
+    .map((d) => d.trim().toLowerCase())
+    .filter(Boolean)
+    .includes(target);
+};
+
+const STATUS_META = {
+  Present: { label: 'P', title: 'উপস্থিত (Present)', cls: 'st-present' },
+  Late: { label: 'L', title: 'লেইট (Late)', cls: 'st-late' },
+  'Half-Day': { label: 'HD', title: 'হাফ-ডে (Half-Day)', cls: 'st-halfday' },
+  Absent: { label: 'A', title: 'অনুপস্থিত (Absent)', cls: 'st-absent' },
+  Leave: { label: 'LV', title: 'ছুটি (Leave)', cls: 'st-leave' },
+  Weekend: { label: 'W', title: 'সাপ্তাহিক ছুটি', cls: 'st-weekend' },
+  'Weekend Duty': { label: 'WD', title: 'উইকেন্ড ডিউটি', cls: 'st-duty' },
+  Overtime: { label: 'OT', title: 'ওভারটাইম', cls: 'st-duty' },
+  Future: { label: '-', title: 'আসন্ন দিন', cls: 'st-future' }
+};
+
+const MonthlyAttendanceSheet = ({ embedded = false }) => {
+  const todayStr = useMemo(() => getDhakaTodayStr(), []);
   const currentMonthStr = useMemo(() => getDhakaMonth(), []);
+
   const [selectedMonth, setSelectedMonth] = useState(currentMonthStr);
+  const [department, setDepartment] = useState('');
+  const [workLocation, setWorkLocation] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [onlyPendingLate, setOnlyPendingLate] = useState(false);
+
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [employees, setEmployees] = useState([]);
+  const [departments, setDepartments] = useState([]);
+  const [attendanceData, setAttendanceData] = useState({});
+  const [fridayRoster, setFridayRoster] = useState({});
+  const [daysInMonth, setDaysInMonth] = useState(30);
+
+  const [mobileView, setMobileView] = useState('cards'); // 'cards' | 'matrix'
+  const [expandedCards, setExpandedCards] = useState({});
+
+  // Quick Cell Adjustment Modal
+  const [showAdjustModal, setShowAdjustModal] = useState(false);
+  const [adjustCell, setAdjustCell] = useState(null);
+  const [adjustForm, setAdjustForm] = useState({
+    mode: 'time',
+    specialStatus: 'Absent',
+    firstInTime: '',
+    lastOutTime: '',
+    notes: ''
+  });
+  const [submittingAdjust, setSubmittingAdjust] = useState(false);
+  const [approvingLate, setApprovingLate] = useState(false);
 
   const handleShiftMonth = (delta) => {
     const [y, m] = selectedMonth.split('-').map(Number);
@@ -49,116 +120,239 @@ const MonthlyAttendanceSheet = () => {
     const newM = String(d.getUTCMonth() + 1).padStart(2, '0');
     setSelectedMonth(`${newY}-${newM}`);
   };
-  const [department, setDepartment] = useState('');
-  const [workLocation, setWorkLocation] = useState('');
-  const [searchTerm, setSearchTerm] = useState('');
 
-  const [loading, setLoading] = useState(false);
-  const [employees, setEmployees] = useState([]);
-  const [attendanceData, setAttendanceData] = useState({});
-  const [daysInMonth, setDaysInMonth] = useState(30);
-
-  // Quick Adjustment Modal
-  const [showAdjustModal, setShowAdjustModal] = useState(false);
-  const [adjustCell, setAdjustCell] = useState(null); // { employee, dateStr, dayNum, currentRecord }
-  const [adjustForm, setAdjustForm] = useState({
-    status: 'Present',
-    firstInTime: '',
-    lastOutTime: '',
-    notes: ''
-  });
-  const [submittingAdjust, setSubmittingAdjust] = useState(false);
-
-  const fetchMatrix = async () => {
+  const fetchMatrix = useCallback(async () => {
     setLoading(true);
+    setErrorMsg('');
     try {
       const res = await getMonthlyAttendanceMatrix({
         month: selectedMonth,
-        department,
-        workLocation,
-        search: searchTerm
+        department: department || undefined,
+        workLocation: workLocation || undefined
       });
-      if (res.success) {
-        setEmployees(res.employees || []);
+      if (res?.success) {
+        const list = Array.isArray(res.employees) ? res.employees : [];
+        setEmployees(list);
         setAttendanceData(res.attendance || {});
+        setFridayRoster(res.fridayRoster || {});
         setDaysInMonth(res.daysInMonth || 30);
+        if (Array.isArray(res.departments) && res.departments.length > 0) {
+          setDepartments(res.departments);
+        } else {
+          const derived = Array.from(
+            new Set(list.map((e) => String(e.department || '').trim()).filter(Boolean))
+          ).sort();
+          setDepartments((prev) => (prev.length > 0 ? prev : derived));
+        }
+      } else {
+        setErrorMsg(res?.message || 'মাসিক হাজিরা শিট লোড করা যায়নি।');
       }
     } catch (err) {
-      console.error('Error loading monthly matrix:', err);
-      Swal.fire('ত্রুটি!', 'মাসিক হাজিরা শিট লোড করতে ব্যর্থ হয়েছে।', 'error');
+      setErrorMsg(err?.response?.data?.message || 'মাসিক হাজিরা শিট লোড করতে সমস্যা হয়েছে।');
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedMonth, department, workLocation]);
 
   useEffect(() => {
     fetchMatrix();
-  }, [selectedMonth, department, workLocation]);
+  }, [fetchMatrix]);
 
-  const handleSearchSubmit = (e) => {
-    e.preventDefault();
-    fetchMatrix();
-  };
-
-  // Helper to construct day list [1, 2, 3, ... daysInMonth]
+  // Day columns constructed via UTC noon (zero browser timezone drift)
   const daysList = useMemo(() => {
     const arr = [];
     const [year, month] = selectedMonth.split('-').map(Number);
-    for (let day = 1; day <= daysInMonth; day++) {
-      const dateObj = new Date(year, month - 1, day);
-      const dayOfWeek = dateObj.getDay(); // 0 = Sun, 5 = Fri
+    const totalDays = daysInMonth || new Date(Date.UTC(year, month, 0)).getUTCDate();
+    for (let day = 1; day <= totalDays; day += 1) {
+      const dateObj = new Date(Date.UTC(year, month - 1, day, 12, 0, 0));
+      const dayOfWeek = dateObj.getUTCDay();
       const dateStr = `${selectedMonth}-${String(day).padStart(2, '0')}`;
       arr.push({
         day,
         dateStr,
         isFriday: dayOfWeek === 5,
-        dayOfWeek,
-        dayNameEnglish: dateObj.toLocaleDateString('en-US', { weekday: 'long' }),
-        dayName: dateObj.toLocaleDateString('bn-BD', { weekday: 'short' })
+        isToday: dateStr === todayStr,
+        dayNameEnglish: dateObj.toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' }),
+        dayName: dateObj.toLocaleDateString('bn-BD', { weekday: 'short', timeZone: 'UTC' })
       });
     }
     return arr;
-  }, [selectedMonth, daysInMonth]);
+  }, [selectedMonth, daysInMonth, todayStr]);
 
-  // Click on a cell to adjust
+  // Precompute stats per employee cleanly
+  const statsByEmpId = useMemo(() => {
+    const map = {};
+    const parseMins = (tVal, fallback) => {
+      if (!tVal) return fallback;
+      const [h, m] = String(tVal).split(':').map(Number);
+      return Number.isFinite(h) ? h * 60 + (Number.isFinite(m) ? m : 0) : fallback;
+    };
+
+    for (const emp of employees) {
+      const userAttendance = attendanceData[emp.user_id] || {};
+      const startMins = parseMins(emp.office_start_time, 9 * 60 + 30);
+      const endMins = parseMins(emp.office_end_time, 19 * 60 + 30);
+      const dailyShiftMinutes =
+        endMins > startMins ? endMins - startMins : 24 * 60 - startMins + endMins || 600;
+
+      let present = 0;
+      let late = 0;
+      let halfDay = 0;
+      let absent = 0;
+      let leave = 0;
+      let weekend = 0;
+      let pendingLate = 0;
+      let totalWorkMinutes = 0;
+      let totalExpectedMinutes = 0;
+
+      for (const d of daysList) {
+        const isFuture = d.dateStr > todayStr;
+        const record = userAttendance[d.dateStr];
+        const isRosteredFriday = Boolean(fridayRoster[emp.user_id]?.[d.dateStr]);
+        const isOffDay = d.isFriday && !isRosteredFriday;
+
+        if (record?.late_approval_status === 'Pending') {
+          pendingLate += 1;
+        }
+
+        let status = record?.status;
+        if (!status) {
+          if (isFuture) continue;
+          status = isOffDay ? 'Weekend' : 'Absent';
+        }
+
+        const worked = Number(record?.work_minutes || 0);
+
+        if (status === 'Present') present += 1;
+        else if (status === 'Late') {
+          late += 1;
+          present += 1;
+        } else if (status === 'Half-Day') {
+          halfDay += 1;
+          present += 0.5;
+        } else if (status === 'Leave') leave += 1;
+        else if (status === 'Weekend Duty' || status === 'Overtime') present += 1;
+        else if (status === 'Weekend') weekend += 1;
+        else if (!isFuture) absent += 1;
+
+        if (worked > 0 && status !== 'Weekend') {
+          totalWorkMinutes += worked;
+          if (status === 'Overtime' || status === 'Holiday') {
+            // extra duty
+          } else if (status === 'Half-Day') {
+            totalExpectedMinutes += Math.round(dailyShiftMinutes / 2);
+          } else {
+            totalExpectedMinutes += dailyShiftMinutes;
+          }
+        }
+      }
+
+      const workHours = (totalWorkMinutes / 60).toFixed(1);
+      const expectedHours = (totalExpectedMinutes / 60).toFixed(1);
+      const diffMinutes = totalWorkMinutes - totalExpectedMinutes;
+      const absDiff = Math.abs(diffMinutes);
+      const diffH = Math.floor(absDiff / 60);
+      const diffM = absDiff % 60;
+      let diffLabel = '0h';
+      if (totalWorkMinutes === 0 && totalExpectedMinutes === 0) {
+        diffLabel = '--';
+      } else if (diffMinutes !== 0) {
+        const sign = diffMinutes > 0 ? '+' : '-';
+        diffLabel = diffM > 0 ? `${sign}${diffH}h ${diffM}m` : `${sign}${diffH}h`;
+      }
+
+      map[emp.user_id] = {
+        present,
+        late,
+        halfDay,
+        absent,
+        leave,
+        weekend,
+        pendingLate,
+        workHours,
+        expectedHours,
+        diffMinutes,
+        diffLabel
+      };
+    }
+    return map;
+  }, [employees, attendanceData, fridayRoster, daysList, todayStr]);
+
+  // Search-filtered employees
+  const searchedEmployees = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return employees;
+    return employees.filter((emp) =>
+      `${emp.full_name || ''} ${emp.employee_id || ''} ${emp.department || ''} ${emp.work_location || ''}`
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [employees, searchTerm]);
+
+  // Aggregate KPI totals for the currently loaded month/dept/branch/search
+  const monthlyOverview = useMemo(() => {
+    let totalPresent = 0;
+    let totalLate = 0;
+    let totalAbsent = 0;
+    let totalLeave = 0;
+    let totalPendingLate = 0;
+
+    for (const emp of searchedEmployees) {
+      const st = statsByEmpId[emp.user_id];
+      if (!st) continue;
+      totalPresent += st.present;
+      totalLate += st.late;
+      totalAbsent += st.absent;
+      totalLeave += st.leave;
+      totalPendingLate += st.pendingLate;
+    }
+
+    const totalWorkDays = totalPresent + totalAbsent + totalLeave;
+    const attendanceRate = totalWorkDays > 0 ? Math.round((totalPresent / totalWorkDays) * 100) : 0;
+
+    return {
+      totalEmployees: searchedEmployees.length,
+      attendanceRate,
+      totalLate,
+      totalAbsent,
+      totalPendingLate
+    };
+  }, [searchedEmployees, statsByEmpId]);
+
+  const visibleEmployees = useMemo(() => {
+    if (!onlyPendingLate) return searchedEmployees;
+    return searchedEmployees.filter((emp) => (statsByEmpId[emp.user_id]?.pendingLate || 0) > 0);
+  }, [searchedEmployees, onlyPendingLate, statsByEmpId]);
+
   const handleCellClick = (emp, dayInfo) => {
     const userAttendance = attendanceData[emp.user_id] || {};
     const record = userAttendance[dayInfo.dateStr] || null;
+    const isRosteredFriday = Boolean(fridayRoster[emp.user_id]?.[dayInfo.dateStr]);
+    const isOffDay = dayInfo.isFriday && !isRosteredFriday;
 
-    const userWeeklyOff = (emp.weekly_off || 'Friday').trim().toLowerCase();
-    const isOffDay = dayInfo.isFriday || (dayInfo.dayNameEnglish && dayInfo.dayNameEnglish.toLowerCase() === userWeeklyOff);
-
-    let defaultStatus = isOffDay ? 'Weekend' : 'Absent';
-    if (record?.status) {
-      defaultStatus = record.status;
-    }
-
-    let inTime = '';
-    let outTime = '';
-    if (record?.first_in) {
-      const d = new Date(record.first_in);
-      inTime = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-    }
-    if (record?.last_out) {
-      const d = new Date(record.last_out);
-      outTime = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-    }
-
-    // Determine entry mode: 'time' if times exist or status was present/late, else 'special' (absent/weekend)
+    const inTime = extractDhakaHHMM(record?.first_in);
+    const outTime = extractDhakaHHMM(record?.last_out);
     const hasTimes = Boolean(inTime || outTime);
-    const isSpecialStatus = ['Absent', 'Weekend'].includes(record?.status) && !hasTimes;
-    const initialMode = isSpecialStatus ? 'special' : 'time';
+    const isSpecialStatus = ['Absent', 'Weekend', 'Weekend Duty'].includes(record?.status) && !hasTimes;
 
     setAdjustCell({
       employee: emp,
       dateStr: dayInfo.dateStr,
       dayNum: dayInfo.day,
+      isFriday: dayInfo.isFriday,
+      isRosteredFriday,
       currentRecord: record
     });
 
     setAdjustForm({
-      mode: initialMode, // 'time' (অফিস উপস্থিতি/পাঞ্চ) or 'special' (অনুপস্থিত/সাপ্তাহিক ছুটি)
-      specialStatus: isSpecialStatus ? record.status : (isOffDay ? 'Weekend' : 'Absent'),
+      mode: isSpecialStatus ? 'special' : 'time',
+      specialStatus: isSpecialStatus
+        ? record.status
+        : isRosteredFriday
+        ? 'Weekend Duty'
+        : isOffDay
+        ? 'Weekend'
+        : 'Absent',
       firstInTime: inTime,
       lastOutTime: outTime,
       notes: record?.notes || ''
@@ -173,8 +367,6 @@ const MonthlyAttendanceSheet = () => {
 
     setSubmittingAdjust(true);
     try {
-      // In time mode, if user entered times, status will be auto-calculated by backend.
-      // In special mode, send the selected status (Leave/Absent/Weekend) with empty times.
       const payload = {
         userId: adjustCell.employee.user_id,
         date: adjustCell.dateStr,
@@ -195,7 +387,7 @@ const MonthlyAttendanceSheet = () => {
         });
         setShowAdjustModal(false);
         setAdjustCell(null);
-        fetchMatrix(); // Refresh matrix
+        fetchMatrix();
       } else {
         Swal.fire('ব্যর্থ!', res.message || 'আপডেট করা সম্ভব হয়নি।', 'error');
       }
@@ -206,115 +398,71 @@ const MonthlyAttendanceSheet = () => {
     }
   };
 
-  // Calculate monthly stats per employee
-  const getEmployeeStats = (empId) => {
-    const userAttendance = attendanceData[empId] || {};
-    const emp = employees.find(e => e.user_id === empId);
-    const userWeeklyOff = (emp?.weekly_off || 'Friday').trim().toLowerCase();
+  const handleApproveCellLate = async () => {
+    const rec = adjustCell?.currentRecord;
+    const summaryId = rec?.summary_id || rec?.id;
+    if (!summaryId) return;
 
-    let present = 0;
-    let late = 0;
-    let halfDay = 0;
-    let absent = 0;
-    let leave = 0;
-    let weekend = 0;
-    let totalWorkMinutes = 0;
-    let totalExpectedMinutes = 0;
-
-    // Daily expected shift minutes from employee schedule (handles night shift)
-    const parseMins = (t, fallback) => {
-      if (!t) return fallback;
-      const [h, m] = String(t).split(':').map(Number);
-      return Number.isFinite(h) ? h * 60 + (Number.isFinite(m) ? m : 0) : fallback;
-    };
-    const startMins = parseMins(emp?.office_start_time, 9 * 60 + 30);
-    const endMins = parseMins(emp?.office_end_time, 19 * 60 + 30);
-    const dailyShiftMinutes = endMins > startMins
-      ? (endMins - startMins)
-      : ((24 * 60 - startMins) + endMins) || 600;
-
-    daysList.forEach(({ dateStr, isFriday, dayNameEnglish }) => {
-      const isFuture = dateStr > todayStr;
-      const record = userAttendance[dateStr];
-      const isOffDay = isFriday || (dayNameEnglish && dayNameEnglish.toLowerCase() === userWeeklyOff);
-
-      let status = record?.status;
-      if (!status) {
-        if (isFuture) {
-          // Future dates with no record are upcoming, not absent
-          return;
-        }
-        status = isOffDay ? 'Weekend' : 'Absent';
-      }
-
-      const worked = Number(record?.work_minutes || 0);
-
-      if (status === 'Present') present++;
-      else if (status === 'Late') { late++; present++; }
-      else if (status === 'Half-Day') { halfDay++; present += 0.5; }
-      else if (status === 'Leave') leave++;
-      else if (status === 'Weekend Duty') present++;
-      else if (status === 'Weekend') weekend++;
-      else if (!isFuture) absent++;
-
-      // 'Weekend' means a short off-day visit (not a full duty day); it is not counted.
-      if (worked > 0 && status !== 'Weekend') {
-        totalWorkMinutes += worked;
-        if (status === 'Overtime' || status === 'Holiday') {
-          // Holiday / overtime work is extra duty
-        } else if (status === 'Half-Day') {
-          totalExpectedMinutes += Math.round(dailyShiftMinutes / 2);
-        } else {
-          totalExpectedMinutes += dailyShiftMinutes;
-        }
-      }
+    const res = await Swal.fire({
+      title: 'দেরিতে উপস্থিতি অনুমোদন',
+      input: 'textarea',
+      inputLabel: 'কারণ / রিমার্ক (বাধ্যতামূলক)',
+      inputPlaceholder: 'যেমন: ট্রাফিক জ্যাম / ফিল্ড ভিজিট / ব্যক্তিগত জরুরি কাজ...',
+      inputValidator: (val) => (!String(val || '').trim() ? 'কারণ বা রিমার্ক লেখা বাধ্যতামূলক!' : null),
+      showCancelButton: true,
+      confirmButtonText: 'Accept (Present করুন)',
+      cancelButtonText: 'বাতিল',
+      confirmButtonColor: '#059669'
     });
+    if (!res.isConfirmed) return;
 
-    const workHours = (totalWorkMinutes / 60).toFixed(1);
-    const expectedHours = (totalExpectedMinutes / 60).toFixed(1);
-    const diffMinutes = totalWorkMinutes - totalExpectedMinutes;
-    const absDiff = Math.abs(diffMinutes);
-    const diffH = Math.floor(absDiff / 60);
-    const diffM = absDiff % 60;
-    let diffLabel = '0h';
-    if (totalWorkMinutes === 0 && totalExpectedMinutes === 0) {
-      diffLabel = '--';
-    } else if (diffMinutes !== 0) {
-      const sign = diffMinutes > 0 ? '+' : '-';
-      diffLabel = diffM > 0 ? `${sign}${diffH}h ${diffM}m` : `${sign}${diffH}h`;
+    setApprovingLate(true);
+    try {
+      await approveLateArrival(summaryId, res.value.trim());
+      setShowAdjustModal(false);
+      setAdjustCell(null);
+      await fetchMatrix();
+      Swal.fire({
+        icon: 'success',
+        title: 'অনুমোদিত!',
+        text: `${adjustCell.employee.full_name} এর উপস্থিতি Present হিসেবে আপডেট হয়েছে।`,
+        timer: 1500,
+        showConfirmButton: false
+      });
+    } catch (err) {
+      Swal.fire('ত্রুটি', err?.response?.data?.message || 'অনুমোদন করতে সমস্যা হয়েছে।', 'error');
+    } finally {
+      setApprovingLate(false);
     }
-
-    return { present, late, halfDay, absent, leave, weekend, workHours, expectedHours, diffMinutes, diffLabel };
   };
 
-  // Export to Excel
   const handleExportExcel = () => {
-    if (employees.length === 0) {
+    if (visibleEmployees.length === 0) {
       Swal.fire('তথ্য নেই', 'এক্সপোর্ট করার মতো কোনো ডেটা নেই।', 'info');
       return;
     }
 
     const header = ['Employee ID', 'Name', 'Department', 'Location'];
-    daysList.forEach(d => header.push(`${d.day}`));
+    daysList.forEach((d) => header.push(`${d.day}`));
     header.push('Present', 'Late', 'Absent', 'Leave', 'Total Hours', 'Duty (+/-)');
 
-    const rows = employees.map(emp => {
-      const stats = getEmployeeStats(emp.user_id);
+    const rows = visibleEmployees.map((emp) => {
+      const st = statsByEmpId[emp.user_id] || {};
       const userAtt = attendanceData[emp.user_id] || {};
-      const userWeeklyOff = (emp.weekly_off || 'Friday').trim().toLowerCase();
       const row = [emp.employee_id, emp.full_name, emp.department, emp.work_location || ''];
-      daysList.forEach(d => {
+      daysList.forEach((d) => {
         const isFuture = d.dateStr > todayStr;
         const rec = userAtt[d.dateStr];
-        const isOffDay = d.isFriday || (d.dayNameEnglish && d.dayNameEnglish.toLowerCase() === userWeeklyOff);
-        let st = rec?.status;
-        if (!st) {
-          st = isFuture ? (isOffDay ? 'W' : '-') : (isOffDay ? 'W' : 'A');
+        const isRosteredFriday = Boolean(fridayRoster[emp.user_id]?.[d.dateStr]);
+        const isOffDay = d.isFriday && !isRosteredFriday;
+        let status = rec?.status;
+        if (!status) {
+          status = isFuture ? (isOffDay ? 'Weekend' : 'Future') : isOffDay ? 'Weekend' : 'Absent';
         }
-        const cfg = STATUS_CONFIG[st];
-        row.push(cfg ? cfg.label : st);
+        const cfg = STATUS_META[status];
+        row.push(cfg ? cfg.label : status);
       });
-      row.push(stats.present, stats.late, stats.absent, stats.leave, stats.workHours, stats.diffLabel);
+      row.push(st.present ?? 0, st.late ?? 0, st.absent ?? 0, st.leave ?? 0, st.workHours ?? '0.0', st.diffLabel ?? '--');
       return row;
     });
 
@@ -324,310 +472,372 @@ const MonthlyAttendanceSheet = () => {
     XLSX.writeFile(wb, `Monthly_Attendance_${selectedMonth}.xlsx`);
   };
 
+  const computeLiveLatePreview = () => {
+    if (!adjustForm.firstInTime || !adjustCell) return null;
+    const shiftStart = adjustCell.employee.office_start_time || '09:30';
+    const [sH, sM] = String(shiftStart).split(':').map(Number);
+    const [iH, iM] = String(adjustForm.firstInTime).split(':').map(Number);
+    let diffMin = iH * 60 + iM - (sH * 60 + sM);
+    if (adjustCell.employee.is_night_shift && diffMin < -720) {
+      diffMin += 1440;
+    }
+    const grace = adjustCell.employee.grace_period_minutes ?? 15;
+    if (diffMin > grace) {
+      return { isLate: true, text: `Late (+${diffMin} মিনিট দেরি)` };
+    }
+    return { isLate: false, text: 'Present (সময়মতো উপস্থিত)' };
+  };
+
+  const livePreview = computeLiveLatePreview();
+
+  const toggleCardExpand = (userId) => {
+    setExpandedCards((prev) => ({ ...prev, [userId]: !prev[userId] }));
+  };
+
   return (
-    <div className="attendance-dashboard-container py-4 px-3 px-md-4">
-      {/* Header */}
-      <div className="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center mb-4 gap-3">
-        <div>
-          <h2 className="fw-bold mb-1" style={{ color: 'var(--text-primary)' }}>
-            <i className="fas fa-calendar-alt text-primary me-2"></i>
-            মাসিক হাজিরা শিট ও অ্যাডজাস্টমেন্ট
-          </h2>
-          <p className="text-muted mb-0 small">
-            পুরো মাসের সকল কর্মীর হাজিরা ম্যাট্রিক্স দেখুন, সরাসরি ক্লিক করে এডিট ও সংশোধন করুন
+    <div className={`ms-shell ${embedded ? '' : 'is-standalone'}`}>
+      {/* Top Bar */}
+      <div className="ms-topbar">
+        {!embedded ? (
+          <div>
+            <h1 className="ms-title">মাসিক হাজিরা শিট ও অ্যাডজাস্টমেন্ট</h1>
+            <p className="ms-subtitle">যেকোনো দিনের ঘরে ক্লিক করে সরাসরি হাজিরা স্ট্যাটাস বা সময় এডিট করুন</p>
+          </div>
+        ) : (
+          <p className="ms-subtitle" style={{ margin: 0 }}>
+            যেকোনো দিনের ঘরে ক্লিক করে সরাসরি হাজিরা স্ট্যাটাস, পাঞ্চ সময় বা লেট অনুমোদন করুন
           </p>
-        </div>
-        <div className="d-flex flex-wrap gap-2">
-          <Link to="/attendance" className="btn btn-outline-secondary">
-            <i className="fas fa-clock me-1"></i> দৈনিক ড্যাশবোর্ড
-          </Link>
-          <button onClick={handleExportExcel} className="btn btn-success">
-            <i className="fas fa-file-excel me-1"></i> এক্সেলে এক্সপোর্ট
+        )}
+
+        <div className="ms-top-actions">
+          <button
+            type="button"
+            className="ms-btn ms-view-toggle"
+            onClick={() => setMobileView((v) => (v === 'cards' ? 'matrix' : 'cards'))}
+          >
+            <i className={`fas ${mobileView === 'cards' ? 'fa-table-cells' : 'fa-id-card'}`} aria-hidden="true" />
+            <span>{mobileView === 'cards' ? 'ম্যাট্রিক্স ভিউ' : 'কার্ড ভিউ'}</span>
+          </button>
+
+          {!embedded && (
+            <Link to="/attendance" className="ms-btn">
+              <i className="fas fa-clock" aria-hidden="true" />
+              <span>দৈনিক হাজিরা</span>
+            </Link>
+          )}
+
+          <button
+            type="button"
+            className="ms-btn is-success"
+            onClick={handleExportExcel}
+            disabled={loading || visibleEmployees.length === 0}
+          >
+            <i className="fas fa-file-excel" aria-hidden="true" />
+            <span>এক্সেলে এক্সপোর্ট</span>
           </button>
         </div>
       </div>
 
-      {/* Filter Card */}
-      <div className="card shadow-sm border-0 mb-4" style={{ backgroundColor: 'var(--card-bg)' }}>
-        <div className="card-body p-3">
-          <form onSubmit={handleSearchSubmit} className="row g-2 align-items-end">
-            <div className="col-12 col-md-5 col-lg-4">
-              <label className="form-label small fw-semibold text-muted mb-1 d-flex justify-content-between align-items-center">
-                <span>মাস নির্বাচন করুন</span>
-                {selectedMonth === currentMonthStr && (
-                  <span className="badge bg-primary-subtle text-primary border border-primary-subtle" style={{ fontSize: '0.72rem' }}>চলতি মাস</span>
-                )}
-              </label>
-              <div className="input-group">
-                <button
-                  type="button"
-                  className="btn btn-outline-secondary"
-                  onClick={() => handleShiftMonth(-1)}
-                  title="পূর্ববর্তী মাস"
-                >
-                  <i className="fas fa-chevron-left"></i>
-                </button>
-                <input
-                  type="month"
-                  className="form-control text-center fw-medium"
-                  value={selectedMonth}
-                  onChange={(e) => setSelectedMonth(e.target.value)}
-                />
-                <button
-                  type="button"
-                  className="btn btn-outline-secondary"
-                  onClick={() => handleShiftMonth(1)}
-                  title="পরবর্তী মাস"
-                >
-                  <i className="fas fa-chevron-right"></i>
-                </button>
-                <button
-                  type="button"
-                  className={`btn ${selectedMonth === currentMonthStr ? 'btn-primary' : 'btn-outline-primary'}`}
-                  onClick={() => setSelectedMonth(currentMonthStr)}
-                  title="চলতি মাসে যান"
-                >
-                  চলতি মাস
-                </button>
-              </div>
-            </div>
-            <div className="col-6 col-md-3 col-lg-2">
-              <label className="form-label small fw-semibold text-muted mb-1">বিভাগ (Department)</label>
-              <select
-                className="form-select"
-                value={department}
-                onChange={(e) => setDepartment(e.target.value)}
-              >
-                <option value="">সকল বিভাগ</option>
-                <option value="IT">IT</option>
-                <option value="Support">Support</option>
-                <option value="Billing">Billing</option>
-                <option value="Accounts">Accounts</option>
-                <option value="HR">HR</option>
-                <option value="Marketing">Marketing</option>
-                <option value="Operations">Operations</option>
-              </select>
-            </div>
-            <div className="col-6 col-md-4 col-lg-3">
-              <label className="form-label small fw-semibold text-muted mb-1">অফিস লোকেশন</label>
-              <select
-                className="form-select"
-                value={workLocation}
-                onChange={(e) => setWorkLocation(e.target.value)}
-              >
-                <option value="">সকল অফিস</option>
-                <option value="Khulna Main Office">Khulna Main Office</option>
-                <option value="Sonadanga Office">Sonadanga Office</option>
-                <option value="Boyra Office">Boyra Office</option>
-              </select>
-            </div>
-            <div className="col-12 col-md-12 col-lg-3">
-              <label className="form-label small fw-semibold text-muted mb-1">কর্মী অনুসন্ধান</label>
-              <div className="input-group">
-                <input
-                  type="text"
-                  className="form-control"
-                  placeholder="নাম বা আইডি লিখুন..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                />
-                <button type="submit" className="btn btn-primary">
-                  <i className="fas fa-search me-1"></i> খুঁজুন
-                </button>
-              </div>
-            </div>
-          </form>
+      {/* Single-Elevation Monthly KPI Strip */}
+      <section className="ms-kpi-strip" aria-label="Monthly attendance overview">
+        <div className="ms-kpi-cell">
+          <span className="ms-kpi-label">মোট কর্মী</span>
+          <strong className="ms-kpi-value">{monthlyOverview.totalEmployees}</strong>
         </div>
-      </div>
 
-      {/* Status Legend */}
-      <div className="d-flex flex-wrap gap-2 align-items-center mb-3 p-2 bg-light rounded border">
-        <span className="small fw-bold text-muted me-2">সংকেত (Legend):</span>
-        {Object.entries(STATUS_CONFIG).map(([key, cfg]) => (
-          <div key={key} className="d-flex align-items-center gap-1 small me-2">
-            <span
-              style={{
-                display: 'inline-block',
-                width: '24px',
-                height: '24px',
-                lineHeight: '24px',
-                textAlign: 'center',
-                backgroundColor: cfg.bg,
-                color: cfg.color,
-                border: `1px solid ${cfg.border}`,
-                borderRadius: '4px',
-                fontWeight: 'bold',
-                fontSize: '11px'
-              }}
-            >
-              {cfg.label}
-            </span>
-            <span className="text-secondary" style={{ fontSize: '12px' }}>{cfg.title}</span>
+        <div className="ms-kpi-cell">
+          <span className="ms-kpi-label">গড় উপস্থিতি হার</span>
+          <strong className="ms-kpi-value tone-success">{monthlyOverview.attendanceRate}%</strong>
+        </div>
+
+        <div className="ms-kpi-cell">
+          <span className="ms-kpi-label">মোট লেট (দিন)</span>
+          <strong className="ms-kpi-value tone-warn">{monthlyOverview.totalLate}</strong>
+        </div>
+
+        <div className="ms-kpi-cell">
+          <span className="ms-kpi-label">মোট অনুপস্থিত (দিন)</span>
+          <strong className="ms-kpi-value tone-danger">{monthlyOverview.totalAbsent}</strong>
+        </div>
+
+        <button
+          type="button"
+          className={`ms-kpi-cell is-clickable ${onlyPendingLate ? 'is-active' : ''}`}
+          onClick={() => setOnlyPendingLate((prev) => !prev)}
+          title="ক্লিক করে শুধু অপেক্ষমান লেট থাকা কর্মী দেখুন"
+        >
+          <span className="ms-kpi-label">অপেক্ষমান লেট</span>
+          <strong className={`ms-kpi-value ${monthlyOverview.totalPendingLate > 0 ? 'tone-danger' : ''}`}>
+            {monthlyOverview.totalPendingLate}
+          </strong>
+        </button>
+      </section>
+
+      {errorMsg && (
+        <section className="ms-banner" role="alert">
+          <div className="ms-banner-copy">
+            <i className="fas fa-triangle-exclamation" aria-hidden="true" />
+            <span>{errorMsg}</span>
           </div>
-        ))}
-        <span className="ms-auto small text-muted fst-italic">
-          <i className="fas fa-info-circle me-1 text-primary"></i>যে কোনো তারিখের ঘরে ক্লিক করে সরাসরি স্ট্যাটাস বা সময় এডিট করুন
-        </span>
-      </div>
+          <button type="button" className="ms-btn is-compact" onClick={fetchMatrix}>
+            <i className="fas fa-rotate-right" aria-hidden="true" />
+            <span>আবার চেষ্টা করুন</span>
+          </button>
+        </section>
+      )}
 
-      {/* Matrix Table */}
-      <div className="card shadow-sm border-0" style={{ backgroundColor: 'var(--card-bg)' }}>
-        <div className="card-body p-0">
-          {loading ? (
-            <div className="text-center py-5">
-              <div className="spinner-border text-primary" role="status"></div>
-              <p className="mt-2 text-muted">মাসিক ডেটা লোড হচ্ছে...</p>
-            </div>
-          ) : employees.length === 0 ? (
-            <div className="text-center py-5 text-muted">
-              <i className="fas fa-users-slash fa-3x mb-3 text-secondary opacity-50"></i>
-              <p className="mb-0">কোনো কর্মীর রেকর্ড পাওয়া যায়নি।</p>
-            </div>
-          ) : (
-            <div className="table-responsive" style={{ maxHeight: '72vh' }}>
-              <table className="table table-bordered table-hover align-middle mb-0" style={{ fontSize: '13px' }}>
-                <thead className="table-dark sticky-top" style={{ zIndex: 10 }}>
+      {/* Main Single-Elevation Panel */}
+      <section className={`ms-panel ${mobileView === 'cards' ? 'mobile-cards' : 'mobile-matrix'}`}>
+        <div className="ms-filters">
+          <div className="ms-month-group" role="group" aria-label="Select month">
+            <button
+              type="button"
+              className="ms-month-btn"
+              onClick={() => handleShiftMonth(-1)}
+              aria-label="Previous month"
+              title="পূর্ববর্তী মাস"
+            >
+              <i className="fas fa-chevron-left" aria-hidden="true" />
+            </button>
+            <input
+              type="month"
+              className="ms-month-input"
+              aria-label="Attendance month"
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value || currentMonthStr)}
+            />
+            <button
+              type="button"
+              className="ms-month-btn"
+              onClick={() => handleShiftMonth(1)}
+              aria-label="Next month"
+              title="পরবর্তী মাস"
+            >
+              <i className="fas fa-chevron-right" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className={`ms-month-btn ${selectedMonth === currentMonthStr ? 'is-active' : ''}`}
+              onClick={() => setSelectedMonth(currentMonthStr)}
+            >
+              চলতি মাস
+            </button>
+          </div>
+
+          <select
+            className="ms-select"
+            aria-label="Filter by department"
+            value={department}
+            onChange={(e) => setDepartment(e.target.value)}
+          >
+            <option value="">সকল বিভাগ</option>
+            {departments.map((d) => (
+              <option key={d} value={d}>
+                {d}
+              </option>
+            ))}
+          </select>
+
+          <select
+            className="ms-select"
+            aria-label="Filter by office branch"
+            value={workLocation}
+            onChange={(e) => setWorkLocation(e.target.value)}
+          >
+            <option value="">সকল ব্রাঞ্চ</option>
+            {BRANCHES.map((b) => (
+              <option key={b.id} value={b.name}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+
+          <div className="ms-search-box">
+            <i className="fas fa-search" aria-hidden="true" />
+            <input
+              type="text"
+              className="ms-search-input"
+              placeholder="নাম বা আইডি খুঁজুন..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
+            {searchTerm && (
+              <button
+                type="button"
+                className="ms-search-clear"
+                aria-label="Clear search"
+                onClick={() => setSearchTerm('')}
+              >
+                <i className="fas fa-xmark" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Compact Legend */}
+        <div className="ms-legend">
+          <div className="ms-legend-items">
+            {['Present', 'Late', 'Half-Day', 'Absent', 'Leave', 'Weekend', 'Weekend Duty'].map((key) => {
+              const cfg = STATUS_META[key];
+              return (
+                <span key={key} className="ms-legend-item">
+                  <span className={`ms-code ${cfg.cls}`}>{cfg.label}</span>
+                  <span>{cfg.title}</span>
+                </span>
+              );
+            })}
+          </div>
+          {onlyPendingLate && (
+            <button
+              type="button"
+              className="ms-btn is-compact is-warn-outline"
+              onClick={() => setOnlyPendingLate(false)}
+            >
+              সব কর্মী দেখুন
+            </button>
+          )}
+        </div>
+
+        {loading ? (
+          <div style={{ padding: '0.5rem 0' }} aria-busy="true">
+            {[1, 2, 3, 4, 5, 6].map((k) => (
+              <div key={k} className="ms-skeleton" />
+            ))}
+          </div>
+        ) : visibleEmployees.length === 0 ? (
+          <div className="ms-empty">
+            <i className="fas fa-users-slash" aria-hidden="true" />
+            <p>কোনো কর্মীর রেকর্ড পাওয়া যায়নি।</p>
+            {(department || workLocation || searchTerm || onlyPendingLate) && (
+              <button
+                type="button"
+                className="ms-btn"
+                onClick={() => {
+                  setDepartment('');
+                  setWorkLocation('');
+                  setSearchTerm('');
+                  setOnlyPendingLate(false);
+                }}
+              >
+                ফিল্টার রিসেট করুন
+              </button>
+            )}
+          </div>
+        ) : (
+          <>
+            {/* Desktop & Optional Mobile Matrix Table */}
+            <div className="ms-matrix-wrap">
+              <table className="ms-matrix">
+                <thead>
                   <tr>
-                    <th style={{ minWidth: '180px', position: 'sticky', left: 0, zIndex: 11, backgroundColor: '#212529' }}>
-                      কর্মী তথ্য
-                    </th>
-                    <th style={{ minWidth: '90px' }} className="text-center">শিফট</th>
-                    {daysList.map(d => (
+                    <th className="is-emp-col">কর্মী তথ্য</th>
+                    <th>শিফট</th>
+                    {daysList.map((d) => (
                       <th
                         key={d.day}
-                        className={`text-center px-1 ${d.isFriday ? 'bg-secondary bg-opacity-50 text-warning' : ''}`}
-                        style={{ minWidth: '34px', width: '34px' }}
+                        className={d.isToday ? 'is-today' : d.isFriday ? 'is-friday' : ''}
                         title={`${d.dateStr} (${d.dayName})`}
                       >
-                        <div style={{ fontSize: '12px', lineHeight: 1 }}>{d.day}</div>
-                        <div style={{ fontSize: '9px', opacity: 0.8 }}>{d.dayName}</div>
+                        <div className="ms-day-num">{d.day}</div>
+                        <div className="ms-day-name">{d.dayName}</div>
                       </th>
                     ))}
-                    <th className="text-center bg-success text-white" style={{ minWidth: '45px' }} title="উপস্থিত দিন">P</th>
-                    <th className="text-center bg-warning text-dark" style={{ minWidth: '45px' }} title="লেইট দিন">L</th>
-                    <th className="text-center bg-danger text-white" style={{ minWidth: '45px' }} title="অনুপস্থিত দিন">A</th>
-                    <th className="text-center bg-info text-dark" style={{ minWidth: '45px' }} title="ছুটির দিন">LV</th>
-                    <th className="text-center bg-primary text-white" style={{ minWidth: '80px' }} title="নির্ধারিত ডিউটির তুলনায় কম/বেশি (+/-) ও মোট কর্মঘণ্টা">ঘণ্টা (+/-)</th>
+                    <th title="উপস্থিত দিন">P</th>
+                    <th title="লেইট দিন">L</th>
+                    <th title="অনুপস্থিত দিন">A</th>
+                    <th title="ছুটির দিন">LV</th>
+                    <th title="মোট কর্মঘণ্টা ও ডিউটি ব্যালেন্স (+/-)">ঘণ্টা (+/-)</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {employees.map((emp) => {
-                    const stats = getEmployeeStats(emp.user_id);
+                  {visibleEmployees.map((emp) => {
+                    const st = statsByEmpId[emp.user_id] || {};
                     const userAtt = attendanceData[emp.user_id] || {};
 
                     return (
                       <tr key={emp.user_id}>
-                        {/* Sticky Employee Name Column */}
-                        <td
-                          style={{
-                            position: 'sticky',
-                            left: 0,
-                            zIndex: 5,
-                            backgroundColor: 'var(--card-bg, #fff)'
-                          }}
-                        >
-                          <div className="fw-bold text-dark text-truncate" style={{ maxWidth: '170px' }}>
+                        <td className="is-emp-col">
+                          <Link
+                            to={`/profile/${emp.user_id}`}
+                            state={{ from: '/attendance/monthly' }}
+                            className="ms-emp-name"
+                          >
                             {emp.full_name}
-                          </div>
-                          <div className="small text-muted" style={{ fontSize: '11px' }}>
-                            {emp.employee_id} • {emp.department}
+                          </Link>
+                          <div className="ms-emp-sub">
+                            {emp.employee_id} · {emp.department || '--'}
                           </div>
                         </td>
 
-                        {/* Shift Info */}
-                        <td className="text-center" style={{ fontSize: '10px', whiteSpace: 'nowrap' }}>
+                        <td className="ms-shift-cell">
+                          <div>
+                            {formatTiming(emp.office_start_time || '09:30:00')} –{' '}
+                            {formatTiming(emp.office_end_time || '19:30:00')}
+                          </div>
                           {emp.is_night_shift && (
-                            <div>
-                              <span className="badge bg-purple text-white mb-1" style={{ backgroundColor: '#6f42c1' }}>
-                                <i className="fas fa-moon me-1"></i>নাইট
-                              </span>
-                            </div>
+                            <div style={{ color: '#7c3aed', fontWeight: 600 }}>নাইট</div>
                           )}
-                          <span className="badge bg-light text-dark border" style={{ fontWeight: 500 }}>
-                            {formatTiming(emp.office_start_time || '09:30:00')} - {formatTiming(emp.office_end_time || '19:30:00')}
-                          </span>
                         </td>
 
-                        {/* Day Cells 1..31 */}
-                        {daysList.map(d => {
+                        {daysList.map((d) => {
                           const isFuture = d.dateStr > todayStr;
                           const record = userAtt[d.dateStr];
-                          const userWeeklyOff = (emp.weekly_off || 'Friday').trim().toLowerCase();
-                          const isOffDay = d.isFriday || (d.dayNameEnglish && d.dayNameEnglish.toLowerCase() === userWeeklyOff);
+                          const rosterMeta = fridayRoster[emp.user_id]?.[d.dateStr];
+                          const isRosteredFriday = Boolean(rosterMeta);
+                          const isOffDay = d.isFriday && !isRosteredFriday;
 
-                          let st = record?.status;
-                          if (!st) {
-                            st = isFuture ? (isOffDay ? 'Weekend' : 'Future') : (isOffDay ? 'Weekend' : 'Absent');
+                          let status = record?.status;
+                          if (!status) {
+                            status = isFuture ? (isOffDay ? 'Weekend' : 'Future') : isOffDay ? 'Weekend' : 'Absent';
                           }
-                          const cfg = STATUS_CONFIG[st] || STATUS_CONFIG['Absent'];
-                          const isAdjusted = record?.is_manually_adjusted;
+                          const cfg = STATUS_META[status] || STATUS_META.Absent;
+                          const isAdjusted = Boolean(record?.is_manually_adjusted);
+                          const isPendingLate = record?.late_approval_status === 'Pending';
+
+                          const tooltipLines = [
+                            `${emp.full_name} (${d.dateStr})`,
+                            `স্ট্যাটাস: ${status === 'Future' ? (isRosteredFriday ? 'নির্ধারিত শুক্রবারের ডিউটি (আসন্ন)' : 'আসন্ন দিন') : status}`,
+                            isRosteredFriday ? `শুক্রবারের ডিউটি রস্টার${rosterMeta?.notes ? `: ${rosterMeta.notes}` : ''}` : null,
+                            isPendingLate ? `দেরি +${record.late_minutes || 0}মি. (অনুমোদন বাকি)` : null,
+                            record?.late_reason ? `কারণ: ${record.late_reason}` : null,
+                            record?.first_in ? `ইন: ${formatTimeDhaka(record.first_in)}` : null,
+                            record?.last_out ? `আউট: ${formatTimeDhaka(record.last_out)}` : null,
+                            record?.notes ? `নোট: ${record.notes}` : null,
+                            'ক্লিক করে এডিট বা অনুমোদন করুন'
+                          ]
+                            .filter(Boolean)
+                            .join('\n');
 
                           return (
                             <td
                               key={d.day}
                               onClick={() => handleCellClick(emp, d)}
-                              className="text-center p-0 position-relative"
-                              style={{
-                                cursor: 'pointer',
-                                backgroundColor: cfg.bg,
-                                color: cfg.color,
-                                border: `1px solid ${cfg.border}`,
-                                height: '38px',
-                                transition: 'all 0.15s ease-in-out'
-                              }}
-                              title={`${emp.full_name}\nতারিখ: ${d.dateStr}\nস্ট্যাটাস: ${st === 'Future' ? 'আসন্ন দিন' : st}${record?.late_approval_status === 'Pending' ? ` (দেরি +${record.late_minutes || 0}মি. • অনুমোদন বাকি)` : ''}${record?.late_approval_status === 'Approved' ? ` (অনুমোদিত: ${record.late_approval_remark || ''})` : ''}${record?.first_in ? `\nইন: ${new Date(record.first_in).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })}` : ''}${record?.last_out ? `\nআউট: ${new Date(record.last_out).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })}` : ''}${record?.notes ? `\nনোট: ${record.notes}` : ''}\n(ক্লিক করে পরিবর্তন করুন)`}
+                              className={`ms-cell ${cfg.cls}`}
+                              title={tooltipLines}
                             >
-                              <div className="fw-bold" style={{ fontSize: '11px', lineHeight: '38px' }}>
-                                {cfg.label}
-                              </div>
-                              {record?.late_approval_status === 'Pending' && (
-                                <span
-                                  style={{
-                                    position: 'absolute',
-                                    top: '2px',
-                                    left: '2px',
-                                    width: '6px',
-                                    height: '6px',
-                                    borderRadius: '50%',
-                                    backgroundColor: '#ffc107',
-                                    border: '1px solid #856404'
-                                  }}
-                                  title="দেরিতে পাঞ্চ • অনুমোদন বাকি"
-                                />
-                              )}
-                              {isAdjusted && (
-                                <span
-                                  style={{
-                                    position: 'absolute',
-                                    top: '2px',
-                                    right: '2px',
-                                    width: '5px',
-                                    height: '5px',
-                                    borderRadius: '50%',
-                                    backgroundColor: '#fd7e14'
-                                  }}
-                                  title="ম্যানুয়ালি সমন্বয় করা হয়েছে"
-                                />
-                              )}
+                              {cfg.label}
+                              {isPendingLate && <span className="ms-dot-pending" aria-hidden="true" />}
+                              {isAdjusted && <span className="ms-dot-adjusted" aria-hidden="true" />}
                             </td>
                           );
                         })}
 
-                        {/* Summary Counts */}
-                        <td className="text-center fw-bold text-success bg-success bg-opacity-10">{stats.present}</td>
-                        <td className="text-center fw-bold text-warning bg-warning bg-opacity-10">{stats.late}</td>
-                        <td className="text-center fw-bold text-danger bg-danger bg-opacity-10">{stats.absent}</td>
-                        <td className="text-center fw-bold text-primary bg-primary bg-opacity-10">{stats.leave}</td>
+                        <td className="ms-sum-cell is-p">{st.present}</td>
+                        <td className="ms-sum-cell is-l">{st.late}</td>
+                        <td className="ms-sum-cell is-a">{st.absent}</td>
+                        <td className="ms-sum-cell is-lv">{st.leave}</td>
                         <td
-                          className="text-center bg-secondary bg-opacity-10"
-                          title={`মোট কাজ: ${stats.workHours}h | কাঙ্ক্ষিত: ${stats.expectedHours}h`}
+                          className="ms-hours-cell"
+                          title={`মোট কাজ: ${st.workHours}h | কাঙ্ক্ষিত: ${st.expectedHours}h`}
                         >
-                          <div className={`fw-bold ${stats.diffLabel === '--' ? 'text-muted' : stats.diffMinutes >= 0 ? 'text-success' : 'text-danger'}`}>
-                            {stats.diffLabel}
+                          <div
+                            className={`ms-hours-diff ${
+                              st.diffLabel === '--' ? 'is-flat' : st.diffMinutes >= 0 ? 'is-pos' : 'is-neg'
+                            }`}
+                          >
+                            {st.diffLabel}
                           </div>
-                          <small className="text-muted d-block" style={{ fontSize: '0.68rem' }}>
-                            {stats.workHours}h
-                          </small>
+                          <div className="ms-hours-sub">{st.workHours}h</div>
                         </td>
                       </tr>
                     );
@@ -635,173 +845,280 @@ const MonthlyAttendanceSheet = () => {
                 </tbody>
               </table>
             </div>
-          )}
-        </div>
-      </div>
 
-      {/* Quick Cell Adjustment Modal */}
-      {showAdjustModal && adjustCell && (
-        <div className="modal show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
-          <div className="modal-dialog modal-dialog-centered">
-            <div className="modal-content shadow-lg border-0">
-              <div className="modal-header bg-primary text-white">
-                <h5 className="modal-title fw-bold">
-                  <i className="fas fa-edit me-2"></i>
-                  হাজিরা সমন্বয় / এডিট
-                </h5>
-                <button
-                  type="button"
-                  className="btn-close btn-close-white"
-                  onClick={() => setShowAdjustModal(false)}
-                ></button>
-              </div>
-              <form onSubmit={handleSaveAdjustment}>
-                <div className="modal-body p-4">
-                  {/* Context Info */}
-                  <div className="alert alert-info py-2 px-3 small mb-3">
-                    <div className="fw-bold text-dark">{adjustCell.employee.full_name} ({adjustCell.employee.employee_id})</div>
-                    <div>তারিখ: <strong>{adjustCell.dateStr}</strong> (দিন: {adjustCell.dayNum})</div>
-                    <div>বিভাগ: {adjustCell.employee.department} • নির্ধারিত শিফট: {formatTiming(adjustCell.employee.office_start_time || '09:30:00')} - {formatTiming(adjustCell.employee.office_end_time || '19:30:00')}</div>
-                  </div>
+            {/* Mobile Card View with Expandable 7-Col Mini Calendar */}
+            <div className="ms-mobile-list">
+              {visibleEmployees.map((emp) => {
+                const st = statsByEmpId[emp.user_id] || {};
+                const userAtt = attendanceData[emp.user_id] || {};
+                const isExpanded = Boolean(expandedCards[emp.user_id]);
 
-                  {/* Mode Selector: Present/Punch vs Leave/Absent */}
-                  <div className="mb-3">
-                    <label className="form-label small fw-semibold text-secondary mb-1">সংশোধনের ধরন (Type)</label>
-                    <div className="btn-group w-100" role="group">
-                      <button
-                        type="button"
-                        className={`btn btn-sm ${adjustForm.mode === 'time' ? 'btn-primary' : 'btn-outline-primary'}`}
-                        onClick={() => setAdjustForm({ ...adjustForm, mode: 'time' })}
-                      >
-                        <i className="fas fa-clock me-1"></i> অফিসে উপস্থিত / পাঞ্চ সময়
-                      </button>
-                      <button
-                        type="button"
-                        className={`btn btn-sm ${adjustForm.mode === 'special' ? 'btn-danger' : 'btn-outline-danger'}`}
-                        onClick={() => setAdjustForm({ ...adjustForm, mode: 'special' })}
-                      >
-                        <i className="fas fa-calendar-times me-1"></i> অনুপস্থিতি / সাপ্তাহিক ছুটি
-                      </button>
-                    </div>
-                  </div>
-
-                  {adjustForm.mode === 'time' ? (
-                    /* Scenario 1: Punch Times (Auto-calculated Status) */
-                    <div className="p-3 bg-light rounded border mb-3">
-                      <div className="row g-2 mb-2">
-                        <div className="col-6">
-                          <label className="form-label small fw-semibold text-dark">
-                            <i className="fas fa-sign-in-alt text-success me-1"></i> ইন টাইম (First In)
-                          </label>
-                          <input
-                            type="time"
-                            className="form-control"
-                            value={adjustForm.firstInTime}
-                            onChange={(e) => setAdjustForm({ ...adjustForm, firstInTime: e.target.value })}
-                            required
-                          />
-                        </div>
-                        <div className="col-6">
-                          <label className="form-label small fw-semibold text-dark">
-                            <i className="fas fa-sign-out-alt text-danger me-1"></i> আউট টাইম (Last Out)
-                          </label>
-                          <input
-                            type="time"
-                            className="form-control"
-                            value={adjustForm.lastOutTime}
-                            onChange={(e) => setAdjustForm({ ...adjustForm, lastOutTime: e.target.value })}
-                          />
+                return (
+                  <article key={emp.user_id} className="ms-mcard">
+                    <div className="ms-mcard-head">
+                      <div style={{ minWidth: 0 }}>
+                        <Link
+                          to={`/profile/${emp.user_id}`}
+                          state={{ from: '/attendance/monthly' }}
+                          className="ms-emp-name"
+                        >
+                          {emp.full_name}
+                        </Link>
+                        <div className="ms-emp-sub">
+                          {emp.employee_id} · {emp.department || '--'} · {emp.work_location || 'Main Office'}
                         </div>
                       </div>
+                      <button
+                        type="button"
+                        className="ms-btn is-compact"
+                        onClick={() => toggleCardExpand(emp.user_id)}
+                      >
+                        <i className={`fas ${isExpanded ? 'fa-chevron-up' : 'fa-calendar-days'}`} aria-hidden="true" />
+                        <span>{isExpanded ? 'বন্ধ' : 'দিনসমূহ'}</span>
+                      </button>
+                    </div>
 
-                      {/* Live Auto Status Feedback */}
-                      <div className="d-flex align-items-center gap-2 mt-2 pt-2 border-top">
-                        <span className="small text-muted">হিসাবকৃত স্ট্যাটাস:</span>
-                        {adjustForm.firstInTime ? (
-                          (() => {
-                            const shiftStart = adjustCell.employee.office_start_time || '09:30';
-                            const [sH, sM] = shiftStart.split(':').map(Number);
-                            const [iH, iM] = adjustForm.firstInTime.split(':').map(Number);
-                            const diffMin = (iH * 60 + iM) - (sH * 60 + sM);
-                            const grace = adjustCell.employee.grace_period_minutes ?? 15;
-                            if (diffMin > grace) {
-                              return (
-                                <span className="badge bg-warning text-dark">
-                                  <i className="fas fa-exclamation-triangle me-1"></i> Late ({diffMin} মিনিট দেরি)
-                                </span>
-                              );
-                            }
-                            return (
-                              <span className="badge bg-success text-white">
-                                <i className="fas fa-check-circle me-1"></i> Present (সময়মতো উপস্থিত)
-                              </span>
-                            );
-                          })()
-                        ) : (
-                          <span className="small text-muted fst-italic">ইন-টাইম দিলে স্বয়ংক্রিয় হিসাব হবে</span>
+                    <div className="ms-mcard-stats">
+                      <div>
+                        <span className="ms-mstat-label">উপস্থিত</span>
+                        <span className="ms-mstat-val" style={{ color: 'var(--success)' }}>{st.present}</span>
+                      </div>
+                      <div>
+                        <span className="ms-mstat-label">লেট</span>
+                        <span className="ms-mstat-val" style={{ color: 'var(--warn)' }}>{st.late}</span>
+                      </div>
+                      <div>
+                        <span className="ms-mstat-label">অনুপস্থিত</span>
+                        <span className="ms-mstat-val" style={{ color: 'var(--danger)' }}>{st.absent}</span>
+                      </div>
+                      <div>
+                        <span className="ms-mstat-label">ছুটি</span>
+                        <span className="ms-mstat-val" style={{ color: 'var(--brand)' }}>{st.leave}</span>
+                      </div>
+                      <div>
+                        <span className="ms-mstat-label">ব্যালেন্স</span>
+                        <span
+                          className="ms-mstat-val"
+                          style={{
+                            color:
+                              st.diffLabel === '--'
+                                ? 'var(--text-muted)'
+                                : st.diffMinutes >= 0
+                                  ? 'var(--success)'
+                                  : 'var(--danger)'
+                          }}
+                        >
+                          {st.diffLabel}
+                        </span>
+                      </div>
+                    </div>
+
+                    {isExpanded && (
+                      <div className="ms-mini-grid">
+                        {daysList.map((d) => {
+                          const isFuture = d.dateStr > todayStr;
+                          const record = userAtt[d.dateStr];
+                          const isRosteredFriday = Boolean(fridayRoster[emp.user_id]?.[d.dateStr]);
+                          const isOffDay = d.isFriday && !isRosteredFriday;
+                          let status = record?.status;
+                          if (!status) {
+                            status = isFuture ? (isOffDay ? 'Weekend' : 'Future') : isOffDay ? 'Weekend' : 'Absent';
+                          }
+                          const cfg = STATUS_META[status] || STATUS_META.Absent;
+                          const isPendingLate = record?.late_approval_status === 'Pending';
+
+                          return (
+                            <button
+                              key={d.day}
+                              type="button"
+                              className={`ms-mini-day ms-cell ${cfg.cls}`}
+                              onClick={() => handleCellClick(emp, d)}
+                            >
+                              <span className="ms-mini-day-num">{d.day}</span>
+                              <span className="ms-mini-day-code">{cfg.label}</span>
+                              {isPendingLate && <span className="ms-dot-pending" aria-hidden="true" />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </section>
+
+      {/* Dark-Mode-Safe Cell Adjustment & Late Approval Modal */}
+      {showAdjustModal && adjustCell && (
+        <div
+          className="ms-modal-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !submittingAdjust && !approvingLate) {
+              setShowAdjustModal(false);
+            }
+          }}
+        >
+          <div className="ms-modal" role="dialog" aria-modal="true" aria-label="Edit monthly attendance cell">
+            <div className="ms-modal-head">
+              <div>
+                <h2 className="ms-modal-title">
+                  <i className="fas fa-pen-to-square" style={{ color: 'var(--brand)' }} aria-hidden="true" />
+                  <span>হাজিরা সমন্বয় / এডিট</span>
+                </h2>
+                <p className="ms-modal-sub">
+                  {adjustCell.employee.full_name} ({adjustCell.employee.employee_id}) · {adjustCell.dateStr}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="ms-modal-close"
+                aria-label="Close"
+                onClick={() => setShowAdjustModal(false)}
+                disabled={submittingAdjust || approvingLate}
+              >
+                ×
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveAdjustment}>
+              <div className="ms-modal-body">
+                <div className="ms-context-box">
+                  <div>
+                    <strong>{adjustCell.employee.full_name}</strong> ({adjustCell.employee.department || '--'})
+                  </div>
+                  <div>
+                    নির্ধারিত শিফট: {formatTiming(adjustCell.employee.office_start_time || '09:30:00')} –{' '}
+                    {formatTiming(adjustCell.employee.office_end_time || '19:30:00')} · সাপ্তাহিক ছুটি: শুক্রবার
+                    {adjustCell.isRosteredFriday ? ' (শুক্রবারের ডিউটি নির্ধারিত)' : ''}
+                  </div>
+                </div>
+
+                {adjustCell.currentRecord?.late_approval_status === 'Pending' &&
+                  (adjustCell.currentRecord?.summary_id || adjustCell.currentRecord?.id) && (
+                    <div className="ms-late-approve-box">
+                      <div>
+                        <strong>দেরিতে উপস্থিতি অনুমোদন বাকি</strong> (+{adjustCell.currentRecord.late_minutes || 0}মি. লেট)
+                        {adjustCell.currentRecord.late_reason && (
+                          <div style={{ marginTop: '0.2rem', color: 'var(--text-muted)' }}>
+                            এমপ্লয়ির কারণ: {adjustCell.currentRecord.late_reason}
+                          </div>
                         )}
                       </div>
-                    </div>
-                  ) : (
-                    /* Scenario 2: Special Status (Leave/Absent/Weekend) */
-                    <div className="p-3 bg-light rounded border mb-3">
-                      <label className="form-label small fw-semibold text-dark mb-1">অবস্থা / স্ট্যাটাস</label>
-                      <select
-                        className="form-select"
-                        value={adjustForm.specialStatus}
-                        onChange={(e) => setAdjustForm({ ...adjustForm, specialStatus: e.target.value })}
+                      <button
+                        type="button"
+                        className="ms-btn is-compact is-success"
+                        onClick={handleApproveCellLate}
+                        disabled={approvingLate}
                       >
-                        <option value="Absent">অনুপস্থিত (Absent / Uninformed)</option>
-                        <option value="Weekend">সাপ্তাহিক ছুটি (Weekly Off)</option>
-                      </select>
-                      <small className="text-muted d-block mt-2" style={{ fontSize: '11px' }}>
-                        * এই মোডে ইন ও আউট টাইম স্বয়ংক্রিয়ভাবে বাতিল হবে। অনুমোদিত ছুটির জন্য Leave মডিউল ব্যবহার করুন।
-                      </small>
+                        <i className={`fas ${approvingLate ? 'fa-spinner fa-spin' : 'fa-check'}`} aria-hidden="true" />
+                        <span>Accept (Present)</span>
+                      </button>
                     </div>
                   )}
 
-                  {/* Remarks / Reason */}
-                  <div className="mb-2">
-                    <label className="form-label fw-semibold small text-secondary">
-                      সংশোধনের কারণ ও রিমার্কস (Remarks / Notes) <span className="text-muted fw-normal">(ঐচ্ছিক)</span>
-                    </label>
-                    <textarea
-                      className="form-control"
-                      rows="2"
-                      placeholder="যেমন: ফিল্ড ভিজিটে ছিলেন, পাঞ্চ মিসিং, বা বিশেষ অনুমোদন..."
-                      value={adjustForm.notes}
-                      onChange={(e) => setAdjustForm({ ...adjustForm, notes: e.target.value })}
-                    ></textarea>
-                  </div>
-                </div>
-
-                <div className="modal-footer bg-light">
+                <div className="ms-seg-group" role="tablist">
                   <button
                     type="button"
-                    className="btn btn-secondary"
-                    onClick={() => setShowAdjustModal(false)}
-                    disabled={submittingAdjust}
+                    role="tab"
+                    aria-selected={adjustForm.mode === 'time'}
+                    className={`ms-seg-btn ${adjustForm.mode === 'time' ? 'is-active' : ''}`}
+                    onClick={() => setAdjustForm((prev) => ({ ...prev, mode: 'time' }))}
                   >
-                    বাতিল
+                    <i className="fas fa-clock" aria-hidden="true" />
+                    <span>পাঞ্চ সময় / উপস্থিত</span>
                   </button>
                   <button
-                    type="submit"
-                    className="btn btn-primary"
-                    disabled={submittingAdjust}
+                    type="button"
+                    role="tab"
+                    aria-selected={adjustForm.mode === 'special'}
+                    className={`ms-seg-btn ${adjustForm.mode === 'special' ? 'is-active' : ''}`}
+                    onClick={() => setAdjustForm((prev) => ({ ...prev, mode: 'special' }))}
                   >
-                    {submittingAdjust ? (
-                      <>
-                        <span className="spinner-border spinner-border-sm me-1"></span> সেভ হচ্ছে...
-                      </>
-                    ) : (
-                      <>
-                        <i className="fas fa-save me-1"></i> পরিবর্তন সেভ করুন
-                      </>
-                    )}
+                    <i className="fas fa-calendar-xmark" aria-hidden="true" />
+                    <span>অনুপস্থিত / সাপ্তাহিক ছুটি</span>
                   </button>
                 </div>
-              </form>
-            </div>
+
+                {adjustForm.mode === 'time' ? (
+                  <div className="ms-context-box" style={{ gap: '0.6rem' }}>
+                    <div className="ms-grid-2">
+                      <div className="ms-field">
+                        <label className="ms-label">ইন টাইম (Dhaka)</label>
+                        <input
+                          type="time"
+                          className="ms-input"
+                          value={adjustForm.firstInTime}
+                          onChange={(e) => setAdjustForm((prev) => ({ ...prev, firstInTime: e.target.value }))}
+                          required
+                        />
+                      </div>
+                      <div className="ms-field">
+                        <label className="ms-label">আউট টাইম (Dhaka)</label>
+                        <input
+                          type="time"
+                          className="ms-input"
+                          value={adjustForm.lastOutTime}
+                          onChange={(e) => setAdjustForm((prev) => ({ ...prev, lastOutTime: e.target.value }))}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="ms-live-calc">
+                      <span>হিসাবকৃত স্ট্যাটাস:</span>
+                      {livePreview ? (
+                        <strong className={livePreview.isLate ? 'is-late' : 'is-ok'}>{livePreview.text}</strong>
+                      ) : (
+                        <span>ইন-টাইম দিলে স্বয়ংক্রিয় হিসাব হবে</span>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="ms-field">
+                    <label className="ms-label">অবস্থা / স্ট্যাটাস</label>
+                    <select
+                      className="ms-input"
+                      value={adjustForm.specialStatus}
+                      onChange={(e) => setAdjustForm((prev) => ({ ...prev, specialStatus: e.target.value }))}
+                    >
+                      <option value="Absent">অনুপস্থিত (Absent)</option>
+                      <option value="Weekend">সাপ্তাহিক ছুটি (Weekly Off)</option>
+                      <option value="Weekend Duty">শুক্রবারের ডিউটি (Weekend Duty)</option>
+                    </select>
+                    <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                      এই মোডে পাঞ্চ টাইম খালি গণ্য হবে। অনুমোদিত ছুটির জন্য Leave মডিউল ব্যবহার করুন।
+                    </span>
+                  </div>
+                )}
+
+                <div className="ms-field">
+                  <label className="ms-label">সংশোধনের কারণ ও রিমার্কস (ঐচ্ছিক)</label>
+                  <textarea
+                    className="ms-textarea"
+                    rows="2"
+                    placeholder="যেমন: ফিল্ড ভিজিট, পাঞ্চ মিসিং, বা বিশেষ অনুমোদন..."
+                    value={adjustForm.notes}
+                    onChange={(e) => setAdjustForm((prev) => ({ ...prev, notes: e.target.value }))}
+                  />
+                </div>
+              </div>
+
+              <div className="ms-modal-foot">
+                <button
+                  type="button"
+                  className="ms-btn"
+                  onClick={() => setShowAdjustModal(false)}
+                  disabled={submittingAdjust || approvingLate}
+                >
+                  বাতিল
+                </button>
+                <button type="submit" className="ms-btn is-primary" disabled={submittingAdjust || approvingLate}>
+                  <i className={`fas ${submittingAdjust ? 'fa-spinner fa-spin' : 'fa-check'}`} aria-hidden="true" />
+                  <span>{submittingAdjust ? 'সেভ হচ্ছে...' : 'পরিবর্তন সেভ করুন'}</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

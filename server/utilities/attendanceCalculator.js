@@ -94,19 +94,66 @@ async function ensureLateApprovalColumns() {
   lateApprovalSchemaReady = true;
 }
 
+let weekendDutySchemaReady = false;
+async function ensureWeekendDutyRosterTable() {
+  if (weekendDutySchemaReady) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS weekend_duty_roster (
+      id BIGSERIAL PRIMARY KEY,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      duty_date DATE NOT NULL,
+      shift_start TIME,
+      shift_end TIME,
+      notes TEXT,
+      assigned_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CONSTRAINT weekend_duty_roster_user_date_uq UNIQUE (user_id, duty_date)
+    )
+  `);
+  await pool.query(`
+    CREATE INDEX IF NOT EXISTS idx_weekend_duty_roster_date
+      ON weekend_duty_roster (duty_date)
+  `);
+  await pool.query(`
+    CREATE INDEX IF NOT EXISTS idx_weekend_duty_roster_user_date
+      ON weekend_duty_roster (user_id, duty_date)
+  `);
+  weekendDutySchemaReady = true;
+}
+
+const parseIsoDateUtc = (iso) => {
+  const [y, m, d] = String(iso || '').slice(0, 10).split('-').map(Number);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return null;
+  return new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+};
+
+const formatIsoDateUtc = (dt) => {
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
 /**
  * Recalculate daily summary for a given user on a specific date (Asia/Dhaka)
  * Implements First-In, Last-Out logic with double-punch debounce & night shift awareness.
+ * Policy:
+ * - Weekly holiday is company-wide Friday (settings.weekendDays, default [5]).
+ * - Management assigns specific employees to Friday duty via weekend_duty_roster.
+ * - On Friday: rostered + punched -> 'Weekend Duty'; not rostered -> 'Weekend'.
+ * - Saturday through Thursday: standard working-day attendance.
  */
 const recalculateDailyAttendance = async (userId, punchDateStr) => {
   if (!userId || !punchDateStr) return;
 
   try {
+    await Promise.all([ensureLateApprovalColumns(), ensureWeekendDutyRosterTable()]);
     const settings = await getAttendanceSettings();
 
     // 0. Fetch user's personalized office timings
     const userRes = await pool.query(
-      `SELECT office_start_time, office_end_time, grace_period_minutes, is_night_shift, weekly_off
+      `SELECT office_start_time, office_end_time, grace_period_minutes, is_night_shift
        FROM users WHERE id = $1`,
       [userId]
     );
@@ -119,8 +166,6 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
     const isNightShift = Boolean(userTiming.is_night_shift) || (effectiveEndTime < effectiveStartTime);
 
     // 1. Fetch punches for this user.
-    // If night shift (spans overnight), shift window on punchDateStr starts at punchDateStr 12:00 PM and ends at (punchDateStr + 1 day) 12:00 PM.
-    // Otherwise regular day: punchDateStr 00:00:00 to 23:59:59 (Asia/Dhaka).
     let logsRes;
     if (isNightShift) {
       logsRes = await pool.query(
@@ -155,8 +200,6 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
 
     const firstIn = punches[0];
 
-    // Debounce window: To prevent false "Early Exit" when an employee double-taps within seconds/minutes of arrival,
-    // a subsequent punch is only treated as lastOut if it is at least 15 minutes after firstIn.
     const MIN_OUT_DIFF_MINUTES = 15;
     let lastOut = null;
     if (totalPunches > 1) {
@@ -171,14 +214,22 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
       }
     }
 
-    // 2. Check if date is a weekend or user's weekly off (Timezone safe in Dhaka)
+    // 2. Check if date is the universal company weekly holiday (Friday) and whether employee is rostered
     const dayOfWeek = getDhakaDayOfWeek(punchDateStr);
-    const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    const currentDayName = dayNames[dayOfWeek];
+    const isWeeklyHoliday = settings.weekendDays.includes(dayOfWeek);
 
-    const isCompanyWeekend = settings.weekendDays.includes(dayOfWeek);
-    const userWeeklyOff = (userTiming.weekly_off || 'Friday').trim();
-    const isUserWeeklyOff = isCompanyWeekend || (userWeeklyOff.toLowerCase() === currentDayName.toLowerCase());
+    let rosterEntry = null;
+    if (isWeeklyHoliday) {
+      const rosterRes = await pool.query(
+        `SELECT id, shift_start, shift_end, notes
+         FROM weekend_duty_roster
+         WHERE user_id = $1 AND duty_date = $2::date
+         LIMIT 1`,
+        [userId, punchDateStr]
+      );
+      rosterEntry = rosterRes.rows[0] || null;
+    }
+    const isScheduledFridayDuty = Boolean(rosterEntry);
 
     // 3. Check if user is on approved leave for this date
     const leaveRes = await pool.query(
@@ -197,7 +248,7 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
     let status = 'Present';
     let lateApprovalStatus = null;
 
-    // 4. Work duration first, because the weekly-off decision depends on it.
+    // 4. Work duration
     let workMinutes = 0;
     const dhakaToday = getDhakaTodayStr();
     let calculatedNotes = null;
@@ -207,20 +258,30 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
       workMinutes = Math.max(0, Math.floor(workDurationMs / (1000 * 60)));
     }
 
-    const shiftMinutes = getShiftMinutes(effectiveStartTime, effectiveEndTime);
-
-    // 5. Calculate Status based on weekday vs weekly off / weekend duty
-    if (isUserWeeklyOff) {
-      // Weekend Duty is a normal working day, but only when a full shift was
-      // worked. Anything shorter is a plain weekend (e.g. a quick office visit).
-      status = (lastOut && isFullWeekendDuty(workMinutes, shiftMinutes, effectiveGraceMinutes))
-        ? 'Weekend Duty'
-        : 'Weekend';
-      lateMinutes = 0;
-      earlyExitMinutes = 0;
+    // 5. Calculate Status based on Friday holiday + roster vs regular working day (Sat–Thu)
+    if (isWeeklyHoliday) {
+      if (isScheduledFridayDuty) {
+        status = 'Weekend Duty';
+        const dutyStartStr = rosterEntry.shift_start ? String(rosterEntry.shift_start) : effectiveStartTime;
+        const [startH, startM, startS] = dutyStartStr.split(':').map(Number);
+        if (Number.isFinite(startH)) {
+          const expectedStartTs = `${punchDateStr}T${String(startH).padStart(2, '0')}:${String(startM || 0).padStart(2, '0')}:${String(startS || 0).padStart(2, '0')}+06:00`;
+          const diffMin = Math.floor((firstIn.getTime() - new Date(expectedStartTs).getTime()) / (1000 * 60));
+          if (diffMin > effectiveGraceMinutes) {
+            lateMinutes = diffMin;
+          }
+        }
+        if (leaveRequestId) {
+          status = leaveHalfDayPeriod ? 'Half-Day' : 'Leave';
+        }
+      } else {
+        // Not rostered on Friday -> regular weekly holiday
+        status = 'Weekend';
+        lateMinutes = 0;
+        earlyExitMinutes = 0;
+      }
     } else {
-      // Regular working day:
-      // Construct expected start time with explicit +06:00 offset
+      // Regular working day (Saturday - Thursday)
       const [startH, startM, startS] = effectiveStartTime.split(':').map(Number);
       const expectedStartTs = `${punchDateStr}T${String(startH).padStart(2, '0')}:${String(startM || 0).padStart(2, '0')}:${String(startS || 0).padStart(2, '0')}+06:00`;
       const expectedStart = new Date(expectedStartTs);
@@ -240,33 +301,40 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
       }
     }
 
-    // 6. Early exit check (regular work days only) / missing out-punch note
+    // 6. Early exit check (regular work days & rostered Friday duty) / missing out-punch note
     if (lastOut) {
-      if (!isUserWeeklyOff) {
-        const [endH, endM, endS] = effectiveEndTime.split(':').map(Number);
-        let endDateStr = punchDateStr;
-        if (isNightShift) {
-          // If night shift, expected end time is on the next calendar day
-          const parts = punchDateStr.split('-').map(Number);
-          const nextDayDate = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + 1, 12, 0, 0));
-          endDateStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(nextDayDate);
-        }
-        const expectedEndTs = `${endDateStr}T${String(endH).padStart(2, '0')}:${String(endM || 0).padStart(2, '0')}:${String(endS || 0).padStart(2, '0')}+06:00`;
-        const expectedEnd = new Date(expectedEndTs);
+      if (!isWeeklyHoliday || isScheduledFridayDuty) {
+        const dutyStartStr = isScheduledFridayDuty && rosterEntry?.shift_start
+          ? String(rosterEntry.shift_start)
+          : effectiveStartTime;
+        const dutyEndStr = isScheduledFridayDuty && rosterEntry?.shift_end
+          ? String(rosterEntry.shift_end)
+          : effectiveEndTime;
+        const [endH, endM, endS] = dutyEndStr.split(':').map(Number);
+        if (Number.isFinite(endH)) {
+          let endDateStr = punchDateStr;
+          const dutyIsNight = isScheduledFridayDuty
+            ? (dutyEndStr < dutyStartStr)
+            : isNightShift;
+          if (dutyIsNight) {
+            const parts = punchDateStr.split('-').map(Number);
+            const nextDayDate = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + 1, 12, 0, 0));
+            endDateStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(nextDayDate);
+          }
+          const expectedEndTs = `${endDateStr}T${String(endH).padStart(2, '0')}:${String(endM || 0).padStart(2, '0')}:${String(endS || 0).padStart(2, '0')}+06:00`;
+          const expectedEnd = new Date(expectedEndTs);
 
-        if (lastOut.getTime() < expectedEnd.getTime()) {
-          const earlyMs = expectedEnd.getTime() - lastOut.getTime();
-          earlyExitMinutes = Math.floor(earlyMs / (1000 * 60));
+          if (lastOut.getTime() < expectedEnd.getTime()) {
+            const earlyMs = expectedEnd.getTime() - lastOut.getTime();
+            earlyExitMinutes = Math.floor(earlyMs / (1000 * 60));
+          }
         }
       }
-    } else if (punchDateStr < dhakaToday) {
-      // Missing Out Punch or Still in office:
+    } else if (punchDateStr < dhakaToday && (!isWeeklyHoliday || isScheduledFridayDuty)) {
       calculatedNotes = 'আউট পাঞ্চ অনুপস্থিত (Missing Out)';
     }
 
-    await ensureLateApprovalColumns();
-
-    // 6. Upsert into attendance_daily_summary (Protected against overwriting manual adjustments or approved late arrivals)
+    // 7. Upsert into attendance_daily_summary (Protected against overwriting manual adjustments or approved late arrivals)
     await pool.query(
       `INSERT INTO attendance_daily_summary (
         user_id,
@@ -351,27 +419,34 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
 const syncApprovedLeaveToAttendance = async (leaveItems) => {
   if (!Array.isArray(leaveItems) || leaveItems.length === 0) return;
 
+  await ensureWeekendDutyRosterTable();
+  const settings = await getAttendanceSettings();
+
   for (const item of leaveItems) {
     try {
       const { id: leaveRequestId, user_id: userId, start_date, end_date } = item;
       if (!userId || !start_date || !end_date) continue;
 
-      const userRes = await pool.query('SELECT weekly_off FROM users WHERE id = $1', [userId]);
-      const userWeeklyOff = (userRes.rows[0]?.weekly_off || 'Friday').trim().toLowerCase();
+      const startIso = start_date instanceof Date ? formatIsoDateUtc(start_date) : String(start_date).slice(0, 10);
+      const endIso = end_date instanceof Date ? formatIsoDateUtc(end_date) : String(end_date).slice(0, 10);
+      const cur = parseIsoDateUtc(startIso);
+      const endDt = parseIsoDateUtc(endIso);
+      if (!cur || !endDt) continue;
 
-      // Normalize dates
-      const start = new Date(start_date);
-      const end = new Date(end_date);
-      
-      const cur = new Date(start);
-      while (cur <= end) {
-        const dateStr = cur.toLocaleDateString('en-CA'); // YYYY-MM-DD
+      const rosterRes = await pool.query(
+        `SELECT TO_CHAR(duty_date, 'YYYY-MM-DD') AS duty_date
+         FROM weekend_duty_roster
+         WHERE user_id = $1 AND duty_date BETWEEN $2::date AND $3::date`,
+        [userId, startIso, endIso]
+      );
+      const rosteredSet = new Set(rosterRes.rows.map(r => r.duty_date));
+
+      while (cur <= endDt) {
+        const dateStr = formatIsoDateUtc(cur);
         const dayOfWeek = getDhakaDayOfWeek(dateStr);
-        const dayNames = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-        const dayName = dayNames[dayOfWeek];
-        const isWeeklyOff = (dayName === userWeeklyOff) || (dayOfWeek === 5);
+        const isWeeklyOff = settings.weekendDays.includes(dayOfWeek) && !rosteredSet.has(dateStr);
 
-        // If it falls on an official off-day, keep as Weekend, else Leave
+        // If it falls on an unrostered Friday holiday, keep as Weekend, else Leave
         const leaveStatus = isWeeklyOff ? 'Weekend' : 'Leave';
 
         await pool.query(
@@ -393,7 +468,7 @@ const syncApprovedLeaveToAttendance = async (leaveItems) => {
           [userId, dateStr, leaveStatus, leaveRequestId]
         );
 
-        cur.setDate(cur.getDate() + 1);
+        cur.setUTCDate(cur.getUTCDate() + 1);
       }
     } catch (err) {
       console.error('[ATTENDANCE] Error syncing approved leave:', err.message);
@@ -419,20 +494,17 @@ const revertLeaveFromAttendance = async (leaveRequestIds) => {
 
       for (const row of summaryRes.rows) {
         if (row.first_in) {
-          // User actually had biometric punches on this day, recalculate real punch attendance
           await pool.query(
             `UPDATE attendance_daily_summary SET leave_request_id = NULL WHERE user_id = $1 AND attendance_date = $2::date`,
             [row.user_id, row.date_str]
           );
           await recalculateDailyAttendance(row.user_id, row.date_str);
         } else if (!row.is_manually_adjusted) {
-          // No punches and not manually adjusted, remove the leave record so it falls back to absent/weekend
           await pool.query(
             `DELETE FROM attendance_daily_summary WHERE user_id = $1 AND attendance_date = $2::date`,
             [row.user_id, row.date_str]
           );
         } else {
-          // Manually adjusted, just unlink leave_request_id
           await pool.query(
             `UPDATE attendance_daily_summary SET leave_request_id = NULL WHERE user_id = $1 AND attendance_date = $2::date`,
             [row.user_id, row.date_str]
@@ -486,6 +558,7 @@ const cleanShortenedLeaveFromAttendance = async (leaveRequestId, newEndDateStr) 
 
 module.exports = {
   ensureLateApprovalColumns,
+  ensureWeekendDutyRosterTable,
   getAttendanceSettings,
   recalculateDailyAttendance,
   syncApprovedLeaveToAttendance,
@@ -493,6 +566,8 @@ module.exports = {
   cleanShortenedLeaveFromAttendance,
   getDhakaDayOfWeek,
   getDhakaTodayStr,
+  parseIsoDateUtc,
+  formatIsoDateUtc,
   timeToMinutes,
   getShiftMinutes,
   isFullWeekendDuty

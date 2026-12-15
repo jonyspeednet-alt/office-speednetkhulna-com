@@ -34,7 +34,7 @@ const bandwidthReqLimiter = resellerAbuseLimiter('bandwidth-req', 20);
 router.post('/partner-sheets/webhook', webhookLimiter, controller.ingestPartnerSheetWebhook);
 router.use(authMiddleware);
 
-router.get('/resellers', requireAnyPermission(['reseller.list', 'reseller.tasks.manage']), controller.listResellers);
+router.get('/resellers', requireAnyPermission(['reseller.list', 'reseller.tasks.manage', 'billing.invoice.view']), controller.listResellers);
 router.get('/partner-sheets', requireAnyPermission(['reseller.list', 'reseller.tasks.manage']), controller.getPartnerSheetList);
 router.post('/resellers', requirePermission('reseller.add'), controller.createReseller);
 router.get('/resellers/:id', requireAnyPermission(['reseller.profile', 'reseller.list']), controller.getResellerProfile);

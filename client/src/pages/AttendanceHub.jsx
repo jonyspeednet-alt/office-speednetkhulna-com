@@ -1,0 +1,115 @@
+import React, { Suspense, lazy } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import '../styles/AttendanceHub.css';
+
+const HubLoading = () => (
+  <div className="d-flex justify-content-center align-items-center py-5">
+    <div className="spinner-border text-primary" role="status">
+      <span className="visually-hidden">Loading...</span>
+    </div>
+  </div>
+);
+
+const AttendanceDashboard = lazy(() => import('./AttendanceDashboard'));
+const MonthlyAttendanceSheet = lazy(() => import('./MonthlyAttendanceSheet'));
+const WeekendDutyRoster = lazy(() => import('./WeekendDutyRoster'));
+const LeaveReport = lazy(() => import('./LeaveReport'));
+
+const HUB_TABS = [
+  {
+    key: 'daily',
+    path: '/attendance',
+    label: 'দৈনিক হাজিরা',
+    icon: 'fa-clock',
+  },
+  {
+    key: 'monthly',
+    path: '/attendance/monthly',
+    label: 'মাসিক হাজিরা শিট',
+    icon: 'fa-calendar-days',
+  },
+  {
+    key: 'weekend-duty',
+    path: '/attendance/weekend-duty',
+    label: 'শুক্রবারের ডিউটি',
+    icon: 'fa-calendar-check',
+  },
+  {
+    key: 'leave-report',
+    path: '/leave-report',
+    label: 'ছুটির রিপোর্ট',
+    icon: 'fa-chart-column',
+  },
+];
+
+const resolveActiveTab = (pathname) => {
+  const clean = String(pathname || '').replace(/\/+$/, '');
+  if (clean === '/attendance/monthly') return 'monthly';
+  if (clean === '/attendance/weekend-duty') return 'weekend-duty';
+  if (clean === '/leave-report' || clean === '/reports') return 'leave-report';
+  return 'daily';
+};
+
+const AttendanceHub = () => {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const activeTab = resolveActiveTab(location.pathname);
+
+  return (
+    <div className="ahub-shell">
+      <header className="ahub-header">
+        <div className="ahub-header-copy">
+          <h1 className="ahub-title">হাজিরা ও ছুটি রিপোর্ট হাব</h1>
+          <p className="ahub-subtitle">
+            দৈনিক উপস্থিতি, মাসিক হাজিরা শিট, শুক্রবারের ডিউটি এবং ছুটির রিপোর্ট এক জায়গায়
+          </p>
+        </div>
+
+        <div className="ahub-quick-links">
+          <Link to="/manage-leaves" className="ahub-quick-btn">
+            <i className="fas fa-clipboard-check" aria-hidden="true" />
+            <span>ছুটি ও লেট অনুমোদন</span>
+          </Link>
+          <Link to="/leave-calendar" className="ahub-quick-btn">
+            <i className="fas fa-calendar-week" aria-hidden="true" />
+            <span>লিভ ক্যালেন্ডার</span>
+          </Link>
+        </div>
+      </header>
+
+      <nav className="ahub-tabbar" role="tablist" aria-label="Attendance and leave report views">
+        {HUB_TABS.map((tab) => {
+          const isActive = activeTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              className={`ahub-tab ${isActive ? 'is-active' : ''}`}
+              onClick={() => {
+                if (location.pathname !== tab.path) {
+                  navigate(tab.path);
+                }
+              }}
+            >
+              <i className={`fas ${tab.icon}`} aria-hidden="true" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      <div className="ahub-body">
+        <Suspense fallback={<HubLoading />}>
+          {activeTab === 'daily' && <AttendanceDashboard embedded />}
+          {activeTab === 'monthly' && <MonthlyAttendanceSheet embedded />}
+          {activeTab === 'weekend-duty' && <WeekendDutyRoster embedded />}
+          {activeTab === 'leave-report' && <LeaveReport embedded />}
+        </Suspense>
+      </div>
+    </div>
+  );
+};
+
+export default AttendanceHub;

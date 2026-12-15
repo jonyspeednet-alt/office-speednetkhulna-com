@@ -1,8 +1,4 @@
 const pool = require('./db');
-let notifyCriticalAlert = null;
-try {
-  notifyCriticalAlert = require('./alertNotifier').notifyCriticalAlert || null;
-} catch (_) { notifyCriticalAlert = null; }
 
 const MAX_STRING_LENGTH = 500;
 const MAX_ARRAY_LENGTH = 30;
@@ -169,7 +165,7 @@ const initAuditLogTable = async () => {
 const shouldSkipRequest = (req) => {
   const path = String(req.path || '');
   if (path === '/health') return true;
-  if (path.startsWith('/audit-logs') || path.startsWith('/system-logs')) return true;
+  if (path.startsWith('/audit-logs')) return true;
   return false;
 };
 
@@ -246,25 +242,6 @@ const auditLogMiddleware = (req, res, next) => {
       success,
       error_message: errorMessage,
     };
-
-    if (
-      typeof notifyCriticalAlert === 'function' &&
-      (payload.action_type === 'BREAKGLASS_LOGIN' ||
-        payload.action_type === 'ADMIN_PASSWORD_RESET' ||
-        payload.action_type.startsWith('PERMISSION_') ||
-        payload.action_type.startsWith('ROLE_') ||
-        payload.action_type === 'USER_ROLE_ASSIGNED')
-    ) {
-      notifyCriticalAlert({
-        key: `audit:${payload.action_type}:${payload.user_id || 'anon'}`,
-        severity: payload.action_type === 'BREAKGLASS_LOGIN' ? 'critical' : 'info',
-        title: `Security Event: ${payload.action_type}`,
-        message: `User ${payload.user_name || payload.user_id || 'Unknown'} triggered ${payload.action_type} (${payload.response_status})`,
-        route_path: payload.route_path,
-        http_method: payload.http_method,
-        ip_address: payload.ip_address,
-      });
-    }
 
     pool.query(
       `INSERT INTO audit_logs (

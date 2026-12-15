@@ -20,7 +20,9 @@ const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const newIdempotencyKey = () => {
   try {
     if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-  } catch (_) { /* fallback below */ }
+  } catch (_) {
+    /* fallback below */
+  }
   return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 };
 
@@ -41,7 +43,7 @@ const formatAmount = (rule) => {
   return `${n} ৳`;
 };
 
-const BillingRulesPanel = ({ resellerId, monthYm, partnerType, onChanged }) => {
+const BillingRulesPanel = ({ resellerId, monthYm, partnerType, canManage = true, onChanged }) => {
   const [rules, setRules] = useState([]);
   const [listLoading, setListLoading] = useState(false);
   const [showForm, setShowForm] = useState(false);
@@ -57,10 +59,12 @@ const BillingRulesPanel = ({ resellerId, monthYm, partnerType, onChanged }) => {
     setListLoading(true);
     try {
       const res = await listBillingRules(resellerId, monthYm);
-      setRules(Array.isArray(res) ? res : (res?.rules || res?.data || []));
+      setRules(Array.isArray(res) ? res : res?.rules || res?.data || []);
     } catch (e) {
-      console.error('[BillingRules] list:', e);
-      notify.error(e?.response?.data?.message || 'Failed to load billing rules');
+      if (e?.response?.status !== 403) {
+        console.error('[BillingRules] list:', e);
+        notify.error(e?.response?.data?.message || 'Failed to load billing rules');
+      }
     } finally {
       setListLoading(false);
     }
@@ -69,6 +73,11 @@ const BillingRulesPanel = ({ resellerId, monthYm, partnerType, onChanged }) => {
   useEffect(() => {
     fetchRules();
   }, [fetchRules]);
+
+  useEffect(() => {
+    setShowForm(false);
+    setEditingId(null);
+  }, [resellerId, monthYm]);
 
   if (isChannel) return null;
 
@@ -126,12 +135,14 @@ const BillingRulesPanel = ({ resellerId, monthYm, partnerType, onChanged }) => {
   };
 
   const openAdd = () => {
+    if (!canManage) return;
     setEditingId(null);
     setForm(emptyForm(monthYm));
     setShowForm(true);
   };
 
   const openEdit = (rule) => {
+    if (!canManage) return;
     setEditingId(rule.id);
     setForm({
       rule_type: rule.rule_type || 'bw_billable',
@@ -146,7 +157,7 @@ const BillingRulesPanel = ({ resellerId, monthYm, partnerType, onChanged }) => {
 
   const handleSave = async (e) => {
     e?.preventDefault();
-    if (!validate() || saving) return;
+    if (!canManage || !validate() || saving) return;
     setSaving(true);
     try {
       if (editingId) {
@@ -168,6 +179,7 @@ const BillingRulesPanel = ({ resellerId, monthYm, partnerType, onChanged }) => {
   };
 
   const handleStop = async (rule) => {
+    if (!canManage) return;
     const confirmed = await confirmAction({
       title: 'Stop billing rule?',
       text: `Stop ${ruleTypeLabel(rule.rule_type)} (${formatAmount(rule)}) from ${String(rule.start_month || rule.effective_month || '').slice(0, 7)}? This deactivates the rule.`,
@@ -189,54 +201,77 @@ const BillingRulesPanel = ({ resellerId, monthYm, partnerType, onChanged }) => {
   };
 
   return (
-    <div className="billing-period-card no-print" style={{ maxWidth: 850, margin: '0 auto 16px' }}>
-      <div className="d-flex justify-content-between align-items-center mb-2">
-        <span className="fw-semibold" style={{ fontSize: '0.85rem', color: '#1e293b' }}>
-          <i className="fas fa-redo me-1 text-primary" />Recurring billing rules
-          {monthYm && <span className="text-muted fw-normal ms-1">({monthYm})</span>}
+    <div className="billing-period-card no-print">
+      <div className="d-flex justify-content-between align-items-center mb-2 gap-2 flex-wrap">
+        <span className="inv-card-heading">
+          <i className="fas fa-redo me-1" />
+          Recurring billing rules
+          {monthYm && <span className="inv-muted-sm fw-normal ms-1">({monthYm})</span>}
         </span>
-        {!showForm && (
-          <button type="button" className="btn btn-outline-primary btn-sm rounded-pill px-3" onClick={openAdd}>
-            <i className="fas fa-plus me-1" />Add rule
+        {canManage && !showForm && (
+          <button type="button" className="inv-action-btn inv-action-outline" onClick={openAdd}>
+            <i className="fas fa-plus" />
+            <span>Add rule</span>
           </button>
         )}
       </div>
 
       {listLoading ? (
-        <div className="small text-muted"><span className="spinner-border spinner-border-sm me-1" />Loading rules...</div>
+        <div className="inv-muted-sm">
+          <span className="spinner-border spinner-border-sm me-1" />
+          Loading rules...
+        </div>
       ) : rules.length === 0 && !showForm ? (
-        <div className="small text-muted">No active rules for this reseller and month.</div>
+        <div className="inv-muted-sm">No active rules for this reseller and month.</div>
       ) : rules.length > 0 ? (
         <div className="table-responsive">
-          <table className="table table-sm align-middle mb-2" style={{ fontSize: '0.82rem' }}>
-            <thead className="text-muted">
+          <table className="table table-sm align-middle mb-2 inv-rules-table">
+            <thead>
               <tr>
                 <th scope="col">Type</th>
-                <th scope="col" className="text-end">Amount</th>
+                <th scope="col" className="text-end">
+                  Amount
+                </th>
                 <th scope="col">Period</th>
                 <th scope="col">Reason</th>
-                <th scope="col" className="text-end">Actions</th>
+                {canManage && (
+                  <th scope="col" className="text-end">
+                    Actions
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody>
               {rules.map((rule) => (
                 <tr key={rule.id}>
                   <td className="fw-semibold">{ruleTypeLabel(rule.rule_type)}</td>
-                  <td className="text-end">{formatAmount(rule)}</td>
-                  <td className="small text-muted">
+                  <td className="text-end inv-num">{formatAmount(rule)}</td>
+                  <td className="small inv-muted-sm inv-num">
                     {String(rule.start_month || rule.effective_month || '').slice(0, 7)}
                     {' → '}
                     {rule.end_month ? String(rule.end_month).slice(0, 7) : 'ongoing'}
                   </td>
                   <td className="small">{rule.reason || rule.note || '—'}</td>
-                  <td className="text-end text-nowrap">
-                    <button type="button" className="btn btn-sm btn-outline-secondary rounded-pill me-1" onClick={() => openEdit(rule)} disabled={saving || stoppingId === rule.id}>
-                      Edit
-                    </button>
-                    <button type="button" className="btn btn-sm btn-outline-danger rounded-pill" onClick={() => handleStop(rule)} disabled={saving || stoppingId === rule.id}>
-                      {stoppingId === rule.id ? <span className="spinner-border spinner-border-sm" /> : 'Stop'}
-                    </button>
-                  </td>
+                  {canManage && (
+                    <td className="text-end text-nowrap">
+                      <button
+                        type="button"
+                        className="inv-action-btn inv-action-ghost inv-btn-xs me-1"
+                        onClick={() => openEdit(rule)}
+                        disabled={saving || stoppingId === rule.id}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="inv-action-btn inv-action-danger-ghost inv-btn-xs"
+                        onClick={() => handleStop(rule)}
+                        disabled={saving || stoppingId === rule.id}
+                      >
+                        {stoppingId === rule.id ? <span className="spinner-border spinner-border-sm" /> : 'Stop'}
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -244,35 +279,49 @@ const BillingRulesPanel = ({ resellerId, monthYm, partnerType, onChanged }) => {
         </div>
       ) : null}
 
-      {showForm && (
-        <form className="row g-2 border-top pt-2 mt-1" onSubmit={handleSave}>
+      {canManage && showForm && (
+        <form className="row g-2 inv-rules-form" onSubmit={handleSave}>
           <div className="col-md-3">
-            <label className="form-label small fw-semibold text-muted mb-1">Rule type</label>
-            <select className="form-select form-select-sm shadow-none" value={form.rule_type} onChange={(e) => setField('rule_type', e.target.value)} disabled={saving || !!editingId}>
+            <label className="inv-field-label">Rule type</label>
+            <select
+              className="form-select form-select-sm inv-control"
+              value={form.rule_type}
+              onChange={(e) => setField('rule_type', e.target.value)}
+              disabled={saving || !!editingId}
+            >
               {RULE_TYPES.map((t) => (
-                <option key={t.value} value={t.value}>{t.label}</option>
+                <option key={t.value} value={t.value}>
+                  {t.label}
+                </option>
               ))}
             </select>
           </div>
           {form.rule_type === 'bw_billable' && (
             <div className="col-md-2">
-              <label className="form-label small fw-semibold text-muted mb-1">Bandwidth</label>
-              <select className="form-select form-select-sm shadow-none" value={form.bw_type} onChange={(e) => setField('bw_type', e.target.value)} disabled={saving || !!editingId}>
+              <label className="inv-field-label">Bandwidth</label>
+              <select
+                className="form-select form-select-sm inv-control"
+                value={form.bw_type}
+                onChange={(e) => setField('bw_type', e.target.value)}
+                disabled={saving || !!editingId}
+              >
                 {BW_TYPES.map((t) => (
-                  <option key={t} value={t}>{t}</option>
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
                 ))}
               </select>
             </div>
           )}
           <div className={form.rule_type === 'bw_billable' ? 'col-md-3' : 'col-md-5'}>
-            <label className="form-label small fw-semibold text-muted mb-1">
+            <label className="inv-field-label">
               {form.rule_type === 'bw_billable' ? 'Billable (Mbps)' : 'Amount (Tk)'}
             </label>
             <input
               type="number"
               step="0.01"
               min={form.rule_type === 'bw_billable' ? '0' : '0.01'}
-              className="form-control form-control-sm shadow-none"
+              className="form-control form-control-sm inv-control"
               value={form.amount}
               onChange={(e) => setForm((prev) => ({ ...prev, amount: e.target.value }))}
               required
@@ -280,22 +329,53 @@ const BillingRulesPanel = ({ resellerId, monthYm, partnerType, onChanged }) => {
             />
           </div>
           <div className="col-md-2">
-            <label className="form-label small fw-semibold text-muted mb-1">Start month</label>
-            <input type="month" className="form-control form-control-sm shadow-none" value={form.start_month} onChange={(e) => setField('start_month', e.target.value)} required disabled={saving} />
+            <label className="inv-field-label">Start month</label>
+            <input
+              type="month"
+              className="form-control form-control-sm inv-control"
+              value={form.start_month}
+              onChange={(e) => setField('start_month', e.target.value)}
+              required
+              disabled={saving}
+            />
           </div>
           <div className="col-md-2">
-            <label className="form-label small fw-semibold text-muted mb-1">End (ongoing)</label>
-            <input type="month" className="form-control form-control-sm shadow-none" value={form.end_month} onChange={(e) => setField('end_month', e.target.value)} placeholder="ongoing" disabled={saving} />
+            <label className="inv-field-label">End (ongoing)</label>
+            <input
+              type="month"
+              className="form-control form-control-sm inv-control"
+              value={form.end_month}
+              onChange={(e) => setField('end_month', e.target.value)}
+              placeholder="ongoing"
+              disabled={saving}
+            />
           </div>
           <div className="col-12">
-            <label className="form-label small fw-semibold text-muted mb-1">Reason</label>
-            <textarea className="form-control form-control-sm" rows="2" value={form.reason} onChange={(e) => setField('reason', e.target.value)} required disabled={saving} />
+            <label className="inv-field-label">Reason</label>
+            <textarea
+              className="form-control form-control-sm inv-control"
+              rows="2"
+              value={form.reason}
+              onChange={(e) => setField('reason', e.target.value)}
+              required
+              disabled={saving}
+            />
           </div>
-          <div className="col-12 text-end">
-            <button type="button" className="btn btn-light btn-sm rounded-pill me-2" onClick={() => { setShowForm(false); setEditingId(null); }} disabled={saving}>Cancel</button>
-            <button type="submit" className="btn btn-primary btn-sm rounded-pill px-4" disabled={saving}>
-              {saving ? <span className="spinner-border spinner-border-sm me-1" /> : null}
-              {editingId ? 'Update rule' : 'Save rule'}
+          <div className="col-12 d-flex justify-content-end gap-2">
+            <button
+              type="button"
+              className="inv-action-btn inv-action-ghost"
+              onClick={() => {
+                setShowForm(false);
+                setEditingId(null);
+              }}
+              disabled={saving}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="inv-action-btn inv-action-primary" disabled={saving}>
+              {saving ? <span className="spinner-border spinner-border-sm" /> : null}
+              <span>{editingId ? 'Update rule' : 'Save rule'}</span>
             </button>
           </div>
         </form>

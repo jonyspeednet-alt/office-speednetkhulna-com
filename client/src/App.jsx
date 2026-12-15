@@ -4,7 +4,6 @@ import SessionWarning from "./components/SessionWarning";
 import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom";
 import PrivateRoute from "./components/PrivateRoute";
 import Layout from "./components/Layout";
-import Login from "./pages/Login";
 import { protectedRouteConfig } from "./routes/routeConfig";
 import { canManagePermissions, currentUserFromStorage, isSuperAdminUser } from "./utils/pageAccess";
 import { t } from "./i18n";
@@ -29,13 +28,13 @@ const lazyWithRetry = (factory) => lazy(async () => {
   }
 });
 
+const Login = lazyWithRetry(() => import("./pages/Login"));
 const Dashboard = lazyWithRetry(() => import("./pages/Dashboard"));
 const AdminDashboard = lazyWithRetry(() => import("./components/AdminDashboard"));
 const Employees = lazyWithRetry(() => import("./pages/Employees"));
-const AttendanceDashboard = lazyWithRetry(() => import("./pages/AttendanceDashboard"));
-const MonthlyAttendanceSheet = lazyWithRetry(() => import("./pages/MonthlyAttendanceSheet"));
-const Payroll = lazyWithRetry(() => import("./pages/Payroll"));
+const AttendanceHub = lazyWithRetry(() => import("./pages/AttendanceHub"));
 const DoorAccessLogs = lazyWithRetry(() => import("./pages/DoorAccessLogs"));
+const Payroll = lazyWithRetry(() => import("./pages/Payroll"));
 const MyLeaves = lazyWithRetry(() => import("./pages/MyLeaves"));
 const MyAttendance = lazyWithRetry(() => import("./pages/MyAttendance"));
 const ManageLeaves = lazyWithRetry(() => import("./pages/ManageLeaves"));
@@ -46,7 +45,6 @@ const NoticeManagement = lazyWithRetry(() => import("./pages/NoticeManagement"))
 const Profile = lazyWithRetry(() => import("./pages/Profile"));
 const PhoneDirectory = lazyWithRetry(() => import("./pages/PhoneDirectory"));
 const CallRecordings = lazyWithRetry(() => import("./pages/CallRecordings"));
-const LeaveReport = lazyWithRetry(() => import("./pages/LeaveReport"));
 const UserDashboard = lazyWithRetry(() => import("./pages/UserDashboard"));
 const ApprovalLetter = lazyWithRetry(() => import("./pages/ApprovalLetter"));
 const Logout = lazyWithRetry(() => import("./components/Logout"));
@@ -70,8 +68,6 @@ const SystemLogs = lazyWithRetry(() => import("./pages/SystemLogs"));
 const OfficeWorkTracker = lazyWithRetry(() => import("./pages/OfficeWorkTracker"));
 const RouteVisits = lazyWithRetry(() => import("./pages/RouteVisits"));
 const AssetManagementV2 = lazyWithRetry(() => import("./pages/AssetManagementV2"));
-const ItProducts = lazyWithRetry(() => import("./pages/ItProducts"));
-const VendorList = lazyWithRetry(() => import("./pages/VendorList"));
 const InternetRegistration = lazyWithRetry(() => import("./pages/InternetRegistration"));
 const FreeInternetIds = lazyWithRetry(() => import("./pages/FreeInternetIds"));
 const SupportTickets = lazyWithRetry(() => import("./pages/SupportTickets"));
@@ -84,7 +80,6 @@ const CreatePO = lazyWithRetry(() => import("./pages/CreatePO"));
 const ViewPOs = lazyWithRetry(() => import("./pages/ViewPOs"));
 const PartnerReport = lazyWithRetry(() => import("./pages/PartnerReport"));
 const EmployeePublicProfile = lazyWithRetry(() => import("./pages/EmployeePublicProfile"));
-const PublicAssetTrack = lazyWithRetry(() => import("./pages/PublicAssetTrack"));
 const AppointmentGenerator = lazyWithRetry(() => import("./pages/AppointmentGenerator"));
 const NocGenerator = lazyWithRetry(() => import("./pages/NocGenerator"));
 const TerminationGenerator = lazyWithRetry(() => import("./pages/TerminationGenerator"));
@@ -105,6 +100,7 @@ const HrDocumentsLandingPage = lazyWithRetry(() => import("./pages/HrDocumentsLa
 const ImplementationApprovalForm = lazyWithRetry(() => import("./pages/ImplementationApprovalForm"));
 
 const RouteVisitsRedirect = () => <Navigate to="/sales-marketing" replace />;
+const LeaveReportRedirect = () => <Navigate to="/leave-report" replace />;
 
 const LoadingSpinner = () => (
   <div className="d-flex justify-content-center align-items-center vh-100">
@@ -131,10 +127,9 @@ const routeComponentByKey = {
   Dashboard,
   AdminDashboard,
   Employees,
-  AttendanceDashboard,
-  MonthlyAttendanceSheet,
-  Payroll,
+  AttendanceHub,
   DoorAccessLogs,
+  Payroll,
   EditEmployee,
   MyLeaves,
   MyAttendance,
@@ -146,7 +141,7 @@ const routeComponentByKey = {
   Profile,
   PhoneDirectory,
   CallRecordings,
-  LeaveReport,
+  LeaveReportRedirect,
   UserDashboard,
   ApprovalLetter,
   ApplyLeave,
@@ -168,8 +163,6 @@ const routeComponentByKey = {
   RouteVisits,
   RouteVisitsRedirect,
   AssetManagementV2,
-  ItProducts,
-  VendorList,
   InternetRegistration,
   FreeInternetIds,
   SupportTickets,
@@ -216,41 +209,6 @@ function App() {
     };
   }, []);
 
-  useEffect(() => {
-    let lastSentAt = 0;
-    const sendClientError = (message, stack) => {
-      const now = Date.now();
-      if (now - lastSentAt < 5000) return;
-      const u = currentUserFromStorage();
-      if (!u?.id) return;
-      lastSentAt = now;
-      import("./services/systemLogService")
-        .then(({ reportClientError }) =>
-          reportClientError({
-            message: String(message || "Browser error").slice(0, 1200),
-            stack: String(stack || "").slice(0, 4000),
-            route_path: window.location.pathname,
-          }),
-        )
-        .catch(() => {});
-    };
-    const onErr = (event) => {
-      if (!event?.message) return;
-      sendClientError(event.message, event.error?.stack || `${event.filename || ""}:${event.lineno || 0}`);
-    };
-    const onRej = (event) => {
-      const reason = event?.reason;
-      const msg = reason?.message || (typeof reason === "string" ? reason : "Unhandled promise rejection");
-      sendClientError(msg, reason?.stack || "");
-    };
-    window.addEventListener("error", onErr);
-    window.addEventListener("unhandledrejection", onRej);
-    return () => {
-      window.removeEventListener("error", onErr);
-      window.removeEventListener("unhandledrejection", onRej);
-    };
-  }, []);
-
   // Route-level permission gate (display only; API enforcement is server-side).
   // Pages without r.permission render for any authenticated user.
   const hasRoutePermission = (r) => {
@@ -263,11 +221,6 @@ function App() {
     const p = u.permissions || {};
     if (r.permission === "call_recordings.manage") {
       return p[r.permission] === true || p[r.permission] === 1 || p[r.permission] === "1";
-    }
-    if (Array.isArray(r.anyPermissions) && r.anyPermissions.length > 0) {
-      return Boolean(
-        u.all_access || p.all_access || r.anyPermissions.some((key) => Boolean(p[key])),
-      );
     }
     return Boolean(
       u.all_access || p.all_access || p[r.permission] || (r.legacy && p[r.legacy]),
@@ -293,8 +246,6 @@ function App() {
             <Route path="/logout" element={<Logout />} />
             <Route path="/employee/public/:public_id" element={<EmployeePublicProfile />} />
             <Route path="/employee/:employee_id" element={<EmployeePublicProfile />} />
-            <Route path="/asset-track" element={<PublicAssetTrack />} />
-            <Route path="/asset-track/:token" element={<PublicAssetTrack />} />
             <Route element={<PrivateRoute />}>
               <Route element={<Layout />}>
                 {protectedRouteConfig.map((r) => {

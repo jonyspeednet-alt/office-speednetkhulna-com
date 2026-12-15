@@ -5,10 +5,13 @@ const pool = require('../utilities/db');
 const { isSuperAdmin } = require('../utilities/permissionRegistry');
 const { 
   ensureLateApprovalColumns,
+  ensureWeekendDutyRosterTable,
   getAttendanceSettings, 
   recalculateDailyAttendance,
   getDhakaTodayStr,
   getDhakaDayOfWeek,
+  parseIsoDateUtc,
+  formatIsoDateUtc,
   getShiftMinutes,
   isFullWeekendDuty
 } = require('../utilities/attendanceCalculator');
@@ -18,7 +21,7 @@ const {
  */
 const getDailySummary = async (req, res) => {
   try {
-    await ensureLateApprovalColumns();
+    await Promise.all([ensureLateApprovalColumns(), ensureWeekendDutyRosterTable()]);
     const { date, department, workLocation, status, search } = req.query;
     const targetDate = date || getDhakaTodayStr();
 
@@ -37,6 +40,10 @@ const getDailySummary = async (req, res) => {
         u.weekly_off,
         u.is_night_shift,
         (NULLIF(BTRIM(u.biometric_pin), '') IS NOT NULL) AS has_biometric_pin,
+        (wdr.id IS NOT NULL) AS is_weekend_duty_rostered,
+        wdr.shift_start AS roster_shift_start,
+        wdr.shift_end AS roster_shift_end,
+        wdr.notes AS roster_notes,
         s.id AS summary_id,
         s.first_in,
         s.last_out,
@@ -47,8 +54,7 @@ const getDailySummary = async (req, res) => {
         CASE 
           WHEN s.status IS NOT NULL THEN s.status
           WHEN lr.id IS NOT NULL THEN 'Leave'
-          WHEN TRIM(LOWER(COALESCE(u.weekly_off, 'Friday'))) = TRIM(LOWER(TO_CHAR($1::date, 'FMDay'))) 
-            OR EXTRACT(DOW FROM $1::date) = ANY(ARRAY[5]) THEN 'Weekend'
+          WHEN EXTRACT(DOW FROM $1::date) = 5 AND wdr.id IS NULL THEN 'Weekend'
           ELSE 'Absent'
         END AS status,
         s.is_manually_adjusted,
@@ -63,6 +69,8 @@ const getDailySummary = async (req, res) => {
         lt.name AS leave_type,
         lr.half_day_period AS leave_half_day_period
       FROM users u
+      LEFT JOIN weekend_duty_roster wdr
+        ON u.id = wdr.user_id AND wdr.duty_date = $1::date
       LEFT JOIN attendance_daily_summary s 
         ON u.id = s.user_id AND s.attendance_date = $1::date
       LEFT JOIN leave_requests lr 
@@ -79,7 +87,7 @@ const getDailySummary = async (req, res) => {
 
     if (department) {
       params.push(department);
-      query += ` AND u.department = $${params.length}`;
+      query += ` AND BTRIM(u.department) = $${params.length}`;
     }
 
     if (workLocation) {
@@ -87,45 +95,57 @@ const getDailySummary = async (req, res) => {
       query += ` AND u.work_location ILIKE $${params.length}`;
     }
 
-    if (status) {
-      params.push(status);
-      query += ` AND (
-        CASE 
-          WHEN s.status IS NOT NULL THEN s.status
-          WHEN lr.id IS NOT NULL THEN 'Leave'
-          WHEN TRIM(LOWER(COALESCE(u.weekly_off, 'Friday'))) = TRIM(LOWER(TO_CHAR($1::date, 'FMDay'))) 
-            OR EXTRACT(DOW FROM $1::date) = ANY(ARRAY[5]) THEN 'Weekend'
-          ELSE 'Absent'
-        END = $${params.length}
-      )`;
-    }
-
-    if (search) {
-      params.push(`%${search.trim()}%`);
-      query += ` AND (u.full_name ILIKE $${params.length} OR u.employee_id ILIKE $${params.length})`;
+    if (search && String(search).trim()) {
+      params.push(`%${String(search).trim()}%`);
+      query += ` AND (u.full_name ILIKE $${params.length} OR u.employee_id::text ILIKE $${params.length})`;
     }
 
     query += ` ORDER BY u.department ASC, u.full_name ASC`;
 
-    const result = await pool.query(query, params);
+    const [result, deptResult] = await Promise.all([
+      pool.query(query, params),
+      pool.query(`
+        SELECT DISTINCT BTRIM(department) AS department
+        FROM users
+        WHERE status ILIKE 'active' AND BTRIM(COALESCE(department, '')) <> ''
+        ORDER BY department ASC
+      `)
+    ]);
 
-    // Summary statistics for the date
+    const allRows = result.rows;
+
+    // Summary statistics computed BEFORE status filtering so KPI cards remain accurate when filtering
     const stats = {
-      totalEmployees: result.rows.length,
-      present: result.rows.filter(r => r.status === 'Present').length,
-      late: result.rows.filter(r => r.status === 'Late').length,
-      halfDay: result.rows.filter(r => r.status === 'Half-Day').length,
-      leave: result.rows.filter(r => r.status === 'Leave').length,
-      weekendDuty: result.rows.filter(r => r.status === 'Weekend Duty' || r.status === 'Overtime').length,
-      weekend: result.rows.filter(r => r.status === 'Weekend').length,
-      absent: result.rows.filter(r => r.status === 'Absent').length
+      totalEmployees: allRows.length,
+      present: allRows.filter(r => r.status === 'Present').length,
+      late: allRows.filter(r => r.status === 'Late').length,
+      halfDay: allRows.filter(r => r.status === 'Half-Day').length,
+      leave: allRows.filter(r => r.status === 'Leave').length,
+      weekendDuty: allRows.filter(r => r.status === 'Weekend Duty' || r.status === 'Overtime').length,
+      weekend: allRows.filter(r => r.status === 'Weekend').length,
+      absent: allRows.filter(r => r.status === 'Absent').length,
+      pendingLate: allRows.filter(r => r.late_approval_status === 'Pending').length,
+      rosteredFridayDuty: allRows.filter(r => r.is_weekend_duty_rostered).length
     };
+
+    let filteredRows = allRows;
+    if (status) {
+      if (status === 'PendingLate') {
+        filteredRows = allRows.filter(r => r.late_approval_status === 'Pending');
+      } else if (status === 'Weekend Duty') {
+        filteredRows = allRows.filter(r => r.status === 'Weekend Duty' || r.status === 'Overtime');
+      } else {
+        filteredRows = allRows.filter(r => r.status === status);
+      }
+    }
 
     return res.json({
       success: true,
       date: targetDate,
+      isFriday: getDhakaDayOfWeek(targetDate) === 5,
       stats,
-      data: result.rows
+      departments: deptResult.rows.map(r => r.department),
+      data: filteredRows
     });
   } catch (err) {
     console.error('[ATTENDANCE] Error getDailySummary:', err.message);
@@ -509,30 +529,29 @@ const adjustAttendance = async (req, res) => {
       }
     }
 
-    // Intelligent Status Resolution:
-    // If times are provided, calculate whether employee is Late, Half-Day, Weekend Duty, or Present
+    await ensureWeekendDutyRosterTable();
     let resolvedStatus = status;
 
     const dayOfWeek = getDhakaDayOfWeek(date);
-    const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    const currentDayName = dayNames[dayOfWeek];
-    const isCompanyWeekend = settings.weekendDays.includes(dayOfWeek);
-    const userWeeklyOff = (userRow.weekly_off || 'Friday').trim();
-    const isOffDay = isCompanyWeekend || (userWeeklyOff.toLowerCase() === currentDayName.toLowerCase());
+    const isWeeklyHoliday = settings.weekendDays.includes(dayOfWeek);
+    let isRosteredFriday = false;
+    if (isWeeklyHoliday) {
+      const rosterCheck = await pool.query(
+        `SELECT 1 FROM weekend_duty_roster WHERE user_id = $1 AND duty_date = $2::date LIMIT 1`,
+        [userId, date]
+      );
+      isRosteredFriday = rosterCheck.rows.length > 0;
+    }
 
     if (firstInTs) {
-      if (isOffDay) {
+      if (isWeeklyHoliday) {
         if (status === 'Weekend Duty' || status === 'Weekend') {
-          // Admin explicitly picked the off-day status; honor it.
           resolvedStatus = status;
         } else {
-          // Otherwise derive it: Weekend Duty needs a full shift, else Weekend.
-          const shiftM = getShiftMinutes(
-            startTimeStr,
-            userRow.office_end_time ? String(userRow.office_end_time) : settings.officeEndTime
-          );
-          resolvedStatus = isFullWeekendDuty(workMinutes, shiftM, graceMin) ? 'Weekend Duty' : 'Weekend';
+          resolvedStatus = isRosteredFriday ? 'Weekend Duty' : 'Weekend';
         }
+      } else if (status === 'Weekend Duty' || status === 'Overtime') {
+        resolvedStatus = status;
       } else if (!status || status === 'Present' || status === 'Late' || status === 'Half-Day' || status === 'Absent' || status === 'Leave' || status === 'Weekend') {
         const [startH, startM] = startTimeStr.split(':').map(Number);
         const expectedStartTs = `${date}T${String(startH).padStart(2, '0')}:${String(startM || 0).padStart(2, '0')}:00+06:00`;
@@ -547,9 +566,8 @@ const adjustAttendance = async (req, res) => {
         }
       }
     } else {
-      // If no times provided and no status provided, fallback to Absent or Weekend
       if (!resolvedStatus) {
-        resolvedStatus = isOffDay ? 'Weekend' : 'Absent';
+        resolvedStatus = isWeeklyHoliday && !isRosteredFriday ? 'Weekend' : 'Absent';
       }
     }
 
@@ -623,7 +641,7 @@ const adjustAttendance = async (req, res) => {
  */
 const getMonthlyMatrix = async (req, res) => {
   try {
-    await ensureLateApprovalColumns();
+    await Promise.all([ensureLateApprovalColumns(), ensureWeekendDutyRosterTable()]);
     const { month, department, workLocation, search } = req.query;
     // Format YYYY-MM e.g. '2026-11'
     const targetMonth = month || getDhakaTodayStr().slice(0, 7);
@@ -650,118 +668,160 @@ const getMonthlyMatrix = async (req, res) => {
     const params = [];
     if (department) {
       params.push(department);
-      userQuery += ` AND u.department = $${params.length}`;
+      userQuery += ` AND BTRIM(u.department) = $${params.length}`;
     }
     if (workLocation) {
       params.push(workLocation);
       userQuery += ` AND u.work_location ILIKE $${params.length}`;
     }
-    if (search) {
-      params.push(`%${search.trim()}%`);
-      userQuery += ` AND (u.full_name ILIKE $${params.length} OR u.employee_id ILIKE $${params.length})`;
+    if (search && String(search).trim()) {
+      params.push(`%${String(search).trim()}%`);
+      userQuery += ` AND (u.full_name ILIKE $${params.length} OR u.employee_id::text ILIKE $${params.length})`;
     }
     userQuery += ` ORDER BY u.department ASC, u.full_name ASC`;
-    const usersRes = await pool.query(userQuery, params);
+
+    const [usersRes, deptRes] = await Promise.all([
+      pool.query(userQuery, params),
+      pool.query(`
+        SELECT DISTINCT BTRIM(department) AS department
+        FROM users
+        WHERE status ILIKE 'active' AND BTRIM(COALESCE(department, '')) <> ''
+        ORDER BY department ASC
+      `)
+    ]);
     const users = usersRes.rows;
+    const departmentsList = deptRes.rows.map(r => r.department);
+
+    // Determine total days in this target month using UTC to avoid timezone drift
+    const [yearNum, monthNum] = targetMonth.split('-').map(Number);
+    const daysInMonth = new Date(Date.UTC(yearNum, monthNum, 0)).getUTCDate();
 
     if (users.length === 0) {
       return res.json({
         success: true,
         month: targetMonth,
-        daysInMonth: 0,
+        daysInMonth,
+        departments: departmentsList,
         employees: [],
-        attendance: {}
+        attendance: {},
+        fridayRoster: {}
       });
     }
 
     const userIds = users.map(u => u.user_id);
 
-    // 2. Fetch daily summary records for that month
-    const summaryRes = await pool.query(
-      `SELECT 
-        s.user_id,
-        TO_CHAR(s.attendance_date, 'YYYY-MM-DD') AS date_str,
-        s.first_in,
-        s.last_out,
-        s.total_punches,
-        s.work_minutes,
-        s.late_minutes,
-        s.early_exit_minutes,
-        s.status,
-        s.is_manually_adjusted,
-        s.notes,
-        s.late_approval_status,
-        s.late_approval_remark,
-        u_late.full_name AS late_approved_by_name,
-        lt.name AS leave_type
-       FROM attendance_daily_summary s
-       LEFT JOIN leave_requests lr ON s.leave_request_id = lr.id
-       LEFT JOIN leave_types lt ON lr.leave_type_id = lt.id
-       LEFT JOIN users u_late ON s.late_approved_by = u_late.id
-       WHERE s.user_id = ANY($1::int[])
-         AND s.attendance_date >= $2::date
-         AND s.attendance_date < ($2::date + INTERVAL '1 month')
-       ORDER BY s.attendance_date ASC`,
-      [userIds, startDate]
-    );
+    // 2. Fetch daily summary records, approved leaves, and Friday duty roster for that month
+    const [summaryRes, leavesRes, rosterRes] = await Promise.all([
+      pool.query(
+        `SELECT 
+          s.id AS summary_id,
+          s.user_id,
+          TO_CHAR(s.attendance_date, 'YYYY-MM-DD') AS date_str,
+          s.first_in,
+          s.last_out,
+          s.total_punches,
+          s.work_minutes,
+          s.late_minutes,
+          s.early_exit_minutes,
+          s.status,
+          s.is_manually_adjusted,
+          s.notes,
+          s.late_reason,
+          s.late_approval_status,
+          s.late_approval_remark,
+          u_late.full_name AS late_approved_by_name,
+          lt.name AS leave_type
+         FROM attendance_daily_summary s
+         LEFT JOIN leave_requests lr ON s.leave_request_id = lr.id
+         LEFT JOIN leave_types lt ON lr.leave_type_id = lt.id
+         LEFT JOIN users u_late ON s.late_approved_by = u_late.id
+         WHERE s.user_id = ANY($1::int[])
+           AND s.attendance_date >= $2::date
+           AND s.attendance_date < ($2::date + INTERVAL '1 month')
+         ORDER BY s.attendance_date ASC`,
+        [userIds, startDate]
+      ),
+      pool.query(
+        `SELECT 
+          lr.user_id,
+          TO_CHAR(lr.start_date, 'YYYY-MM-DD') AS start_date,
+          TO_CHAR(lr.end_date, 'YYYY-MM-DD') AS end_date,
+          lt.name AS leave_type
+         FROM leave_requests lr
+         JOIN leave_types lt ON lr.leave_type_id = lt.id
+         WHERE lr.user_id = ANY($1::int[])
+           AND lr.status = 'Approved'
+           AND lr.end_date >= $2::date
+           AND lr.start_date < ($2::date + INTERVAL '1 month')`,
+        [userIds, startDate]
+      ),
+      pool.query(
+        `SELECT
+          wdr.user_id,
+          TO_CHAR(wdr.duty_date, 'YYYY-MM-DD') AS date_str,
+          wdr.shift_start,
+          wdr.shift_end,
+          wdr.notes
+         FROM weekend_duty_roster wdr
+         WHERE wdr.user_id = ANY($1::int[])
+           AND wdr.duty_date >= $2::date
+           AND wdr.duty_date < ($2::date + INTERVAL '1 month')`,
+        [userIds, startDate]
+      )
+    ]);
 
-    // Also fetch approved leave requests in this month for all active users
-    const leavesRes = await pool.query(
-      `SELECT 
-        lr.user_id,
-        TO_CHAR(lr.start_date, 'YYYY-MM-DD') AS start_date,
-        TO_CHAR(lr.end_date, 'YYYY-MM-DD') AS end_date,
-        lt.name AS leave_type
-       FROM leave_requests lr
-       JOIN leave_types lt ON lr.leave_type_id = lt.id
-       WHERE lr.user_id = ANY($1::int[])
-         AND lr.status = 'Approved'
-         AND lr.end_date >= $2::date
-         AND lr.start_date < ($2::date + INTERVAL '1 month')`,
-      [userIds, startDate]
-    );
+    // 3. Map Friday duty roster by userId -> { dateStr: entry }
+    const fridayRosterMap = {};
+    for (const r of rosterRes.rows) {
+      if (!fridayRosterMap[r.user_id]) fridayRosterMap[r.user_id] = {};
+      fridayRosterMap[r.user_id][r.date_str] = {
+        shift_start: r.shift_start,
+        shift_end: r.shift_end,
+        notes: r.notes
+      };
+    }
 
-    // 3. Map records by userId -> { dateStr: record }
+    // 4. Map attendance records by userId -> { dateStr: record }
     const attendanceMap = {};
     for (const row of summaryRes.rows) {
       if (!attendanceMap[row.user_id]) attendanceMap[row.user_id] = {};
       attendanceMap[row.user_id][row.date_str] = row;
     }
 
-    // Overlay approved leaves onto attendanceMap for days where no punch or absent row exists
+    // Overlay approved leaves using UTC-noon calendar stepping (timezone-safe on any server)
     for (const lRow of leavesRes.rows) {
       const uId = lRow.user_id;
       if (!attendanceMap[uId]) attendanceMap[uId] = {};
-      
-      const sDate = new Date(`${lRow.start_date}T00:00:00+06:00`);
-      const eDate = new Date(`${lRow.end_date}T00:00:00+06:00`);
-      const cur = new Date(sDate);
-      while (cur <= eDate) {
-        const dStr = cur.toLocaleDateString('en-CA');
-        if (!attendanceMap[uId][dStr] || attendanceMap[uId][dStr].status === 'Absent') {
-          attendanceMap[uId][dStr] = {
-            user_id: uId,
-            date_str: dStr,
-            status: 'Leave',
-            leave_type: lRow.leave_type,
-            notes: 'Approved Leave'
-          };
+
+      const cur = parseIsoDateUtc(lRow.start_date);
+      const endDt = parseIsoDateUtc(lRow.end_date);
+      if (!cur || !endDt) continue;
+      while (cur <= endDt) {
+        const dStr = formatIsoDateUtc(cur);
+        if (dStr.startsWith(`${targetMonth}-`)) {
+          const isUnrosteredFriday = getDhakaDayOfWeek(dStr) === 5 && !fridayRosterMap[uId]?.[dStr];
+          if (!isUnrosteredFriday && (!attendanceMap[uId][dStr] || attendanceMap[uId][dStr].status === 'Absent')) {
+            attendanceMap[uId][dStr] = {
+              user_id: uId,
+              date_str: dStr,
+              status: 'Leave',
+              leave_type: lRow.leave_type,
+              notes: 'Approved Leave'
+            };
+          }
         }
-        cur.setDate(cur.getDate() + 1);
+        cur.setUTCDate(cur.getUTCDate() + 1);
       }
     }
-
-    // Determine total days in this target month
-    const year = parseInt(targetMonth.split('-')[0], 10);
-    const monthIndex = parseInt(targetMonth.split('-')[1], 10); // 1-12
-    const daysInMonth = new Date(year, monthIndex, 0).getDate();
 
     return res.json({
       success: true,
       month: targetMonth,
       daysInMonth,
+      departments: departmentsList,
       employees: users,
-      attendance: attendanceMap
+      attendance: attendanceMap,
+      fridayRoster: fridayRosterMap
     });
   } catch (err) {
     console.error('[ATTENDANCE] Error getMonthlyMatrix:', err.message);
@@ -897,113 +957,169 @@ const approveLateArrival = async (req, res) => {
 
 const getMyAttendance = async (req, res) => {
   try {
-    await ensureLateApprovalColumns();
+    await Promise.all([ensureLateApprovalColumns(), ensureWeekendDutyRosterTable()]);
     const userId = req.user?.id;
     if (!userId) return res.status(401).json({ message: 'Unauthorized' });
 
-    const dhakaNow = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dhaka' });
+    const dhakaNow = getDhakaTodayStr();
     const targetMonth = /^\d{4}-\d{2}$/.test(String(req.query.month || ''))
       ? String(req.query.month)
       : dhakaNow.slice(0, 7);
     const startDate = `${targetMonth}-01`;
 
-    const userRes = await pool.query(
-      `SELECT id, employee_id, full_name, department, designation, office_start_time, office_end_time,
-              grace_period_minutes, weekly_off, is_night_shift
-       FROM users WHERE id = $1`,
-      [userId]
-    );
+    const [userRes, summaryRes, leavesRes, monthRosterRes, upcomingRosterRes] = await Promise.all([
+      pool.query(
+        `SELECT id, employee_id, full_name, department, designation, office_start_time, office_end_time,
+                grace_period_minutes, weekly_off, is_night_shift
+         FROM users WHERE id = $1`,
+        [userId]
+      ),
+      pool.query(
+        `SELECT
+           s.id,
+           TO_CHAR(s.attendance_date, 'YYYY-MM-DD') AS date_str,
+           s.first_in,
+           s.last_out,
+           s.total_punches,
+           s.work_minutes,
+           s.late_minutes,
+           s.early_exit_minutes,
+           s.status,
+           s.notes,
+           s.late_approval_status,
+           s.late_approval_remark,
+           s.late_reason,
+           s.late_approved_at,
+           la.full_name AS late_approved_by_name,
+           lt.name AS leave_type,
+           lr.half_day_period AS leave_half_day_period
+         FROM attendance_daily_summary s
+         LEFT JOIN leave_requests lr ON s.leave_request_id = lr.id
+         LEFT JOIN leave_types lt ON lr.leave_type_id = lt.id
+         LEFT JOIN users la ON s.late_approved_by = la.id
+         WHERE s.user_id = $1
+           AND s.attendance_date >= $2::date
+           AND s.attendance_date < ($2::date + INTERVAL '1 month')
+         ORDER BY s.attendance_date DESC`,
+        [userId, startDate]
+      ),
+      pool.query(
+        `SELECT
+           TO_CHAR(lr.start_date, 'YYYY-MM-DD') AS start_date,
+           TO_CHAR(lr.end_date, 'YYYY-MM-DD') AS end_date,
+           lr.half_day_period,
+           lt.name AS leave_type
+         FROM leave_requests lr
+         JOIN leave_types lt ON lr.leave_type_id = lt.id
+         WHERE lr.user_id = $1
+           AND lr.status = 'Approved'
+           AND lr.end_date >= $2::date
+           AND lr.start_date < ($2::date + INTERVAL '1 month')`,
+        [userId, startDate]
+      ),
+      pool.query(
+        `SELECT
+           TO_CHAR(duty_date, 'YYYY-MM-DD') AS duty_date,
+           shift_start,
+           shift_end,
+           notes
+         FROM weekend_duty_roster
+         WHERE user_id = $1
+           AND duty_date >= $2::date
+           AND duty_date < ($2::date + INTERVAL '1 month')
+         ORDER BY duty_date ASC`,
+        [userId, startDate]
+      ),
+      pool.query(
+        `SELECT
+           TO_CHAR(duty_date, 'YYYY-MM-DD') AS duty_date,
+           shift_start,
+           shift_end,
+           notes
+         FROM weekend_duty_roster
+         WHERE user_id = $1
+           AND duty_date >= $2::date
+         ORDER BY duty_date ASC
+         LIMIT 6`,
+        [userId, dhakaNow]
+      )
+    ]);
+
     if (userRes.rows.length === 0) return res.status(404).json({ message: 'User not found' });
     const emp = userRes.rows[0];
 
-    const summaryRes = await pool.query(
-      `SELECT
-         s.id,
-         TO_CHAR(s.attendance_date, 'YYYY-MM-DD') AS date_str,
-         s.first_in,
-         s.last_out,
-         s.total_punches,
-         s.work_minutes,
-         s.late_minutes,
-         s.early_exit_minutes,
-         s.status,
-         s.notes,
-         s.late_approval_status,
-         s.late_approval_remark,
-         s.late_reason,
-         s.late_approved_at,
-         la.full_name AS late_approved_by_name,
-         lt.name AS leave_type,
-         lr.half_day_period AS leave_half_day_period
-       FROM attendance_daily_summary s
-       LEFT JOIN leave_requests lr ON s.leave_request_id = lr.id
-       LEFT JOIN leave_types lt ON lr.leave_type_id = lt.id
-       LEFT JOIN users la ON s.late_approved_by = la.id
-       WHERE s.user_id = $1
-         AND s.attendance_date >= $2::date
-         AND s.attendance_date < ($2::date + INTERVAL '1 month')
-       ORDER BY s.attendance_date DESC`,
-      [userId, startDate]
-    );
-
-    const leavesRes = await pool.query(
-      `SELECT
-         TO_CHAR(lr.start_date, 'YYYY-MM-DD') AS start_date,
-         TO_CHAR(lr.end_date, 'YYYY-MM-DD') AS end_date,
-         lr.half_day_period,
-         lt.name AS leave_type
-       FROM leave_requests lr
-       JOIN leave_types lt ON lr.leave_type_id = lt.id
-       WHERE lr.user_id = $1
-         AND lr.status = 'Approved'
-         AND lr.end_date >= $2::date
-         AND lr.start_date < ($2::date + INTERVAL '1 month')`,
-      [userId, startDate]
-    );
+    const rosterByDate = {};
+    for (const r of monthRosterRes.rows) {
+      rosterByDate[r.duty_date] = r;
+    }
 
     const byDate = {};
     for (const row of summaryRes.rows) {
-      byDate[row.date_str] = row;
+      const rosterInfo = rosterByDate[row.date_str];
+      byDate[row.date_str] = {
+        ...row,
+        is_weekend_duty_rostered: Boolean(rosterInfo),
+        roster_notes: rosterInfo?.notes || null,
+        roster_shift_start: rosterInfo?.shift_start || null,
+        roster_shift_end: rosterInfo?.shift_end || null
+      };
     }
 
+    // Timezone-safe UTC-noon stepping for approved leaves
     for (const lv of leavesRes.rows) {
-      const cur = new Date(`${lv.start_date}T00:00:00+06:00`);
-      const end = new Date(`${lv.end_date}T00:00:00+06:00`);
-      while (cur <= end) {
-        const dStr = cur.toLocaleDateString('en-CA');
-        if (dStr.startsWith(targetMonth) && (!byDate[dStr] || byDate[dStr].status === 'Absent')) {
+      const cur = parseIsoDateUtc(lv.start_date);
+      const endDt = parseIsoDateUtc(lv.end_date);
+      if (!cur || !endDt) continue;
+      while (cur <= endDt) {
+        const dStr = formatIsoDateUtc(cur);
+        const isUnrosteredFriday = getDhakaDayOfWeek(dStr) === 5 && !rosterByDate[dStr];
+        if (dStr.startsWith(`${targetMonth}-`) && !isUnrosteredFriday && (!byDate[dStr] || byDate[dStr].status === 'Absent')) {
+          const rosterInfo = rosterByDate[dStr];
           byDate[dStr] = {
             date_str: dStr,
             status: 'Leave',
             leave_type: lv.leave_type,
             leave_half_day_period: lv.half_day_period,
-            notes: 'Approved Leave'
+            notes: 'Approved Leave',
+            is_weekend_duty_rostered: Boolean(rosterInfo),
+            roster_notes: rosterInfo?.notes || null
           };
         }
-        cur.setDate(cur.getDate() + 1);
+        cur.setUTCDate(cur.getUTCDate() + 1);
       }
     }
 
-    // Fill all dates of the month up to today (Dhaka) so Weekend & Absent days are visible
+    // Fill all dates of the month up to today (Dhaka):
+    // Friday without roster = Weekend; rostered Friday without punch = Absent; Sat–Thu without punch = Absent
     const [yearNum, monthNum] = targetMonth.split('-').map(Number);
-    const daysInMonth = new Date(yearNum, monthNum, 0).getDate();
-    const userWeeklyOff = String(emp.weekly_off || 'Friday').trim().toLowerCase();
+    const daysInMonth = new Date(Date.UTC(yearNum, monthNum, 0)).getUTCDate();
     for (let d = 1; d <= daysInMonth; d++) {
       const dStr = `${targetMonth}-${String(d).padStart(2, '0')}`;
       if (dStr > dhakaNow) break;
       if (!byDate[dStr]) {
-        const dt = new Date(`${dStr}T12:00:00+06:00`);
-        const dayName = new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: 'Asia/Dhaka' }).format(dt).toLowerCase();
-        const isOffDay = dayName === 'friday' || dayName === userWeeklyOff;
+        const isFriday = getDhakaDayOfWeek(dStr) === 5;
+        const rosterInfo = rosterByDate[dStr];
+        const isOffDay = isFriday && !rosterInfo;
         byDate[dStr] = {
           date_str: dStr,
           status: isOffDay ? 'Weekend' : 'Absent',
+          is_weekend_duty_rostered: Boolean(rosterInfo),
+          roster_notes: rosterInfo?.notes || null,
+          roster_shift_start: rosterInfo?.shift_start || null,
+          roster_shift_end: rosterInfo?.shift_end || null
         };
       }
     }
 
     const records = Object.values(byDate).sort((a, b) => b.date_str.localeCompare(a.date_str));
-    return res.json({ success: true, month: targetMonth, employee: emp, records });
+    return res.json({
+      success: true,
+      month: targetMonth,
+      employee: emp,
+      records,
+      fridayDuties: monthRosterRes.rows,
+      upcomingFridayDuties: upcomingRosterRes.rows
+    });
   } catch (err) {
     console.error('[ATTENDANCE] Error getMyAttendance:', err.message);
     return res.status(500).json({ message: 'Failed to load attendance' });
@@ -1038,6 +1154,394 @@ const submitLateReason = async (req, res) => {
   }
 };
 
+/**
+ * Helper: list all Fridays (YYYY-MM-DD) in a given YYYY-MM month
+ */
+const getFridaysInMonth = (targetMonth) => {
+  const [y, m] = String(targetMonth).split('-').map(Number);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || m < 1 || m > 12) return [];
+  const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const fridays = [];
+  for (let d = 1; d <= daysInMonth; d++) {
+    const iso = `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    if (getDhakaDayOfWeek(iso) === 5) {
+      fridays.push(iso);
+    }
+  }
+  return fridays;
+};
+
+/**
+ * Helper: validate HH:MM or HH:MM:SS string (nullable)
+ */
+const normalizeTimeInput = (val) => {
+  if (val === null || val === undefined || String(val).trim() === '') return null;
+  const s = String(val).trim();
+  if (!/^\d{2}:\d{2}(:\d{2})?$/.test(s)) return undefined;
+  const [h, m, sec = 0] = s.split(':').map(Number);
+  if (h > 23 || m > 59 || sec > 59) return undefined;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+};
+
+/**
+ * Helper: sync daily attendance summary for users whose Friday duty roster changed
+ */
+const syncAttendanceAfterRosterChange = async (userIds, dutyDate) => {
+  const today = getDhakaTodayStr();
+  if (!dutyDate || dutyDate > today || !Array.isArray(userIds) || userIds.length === 0) return;
+
+  for (const uid of userIds) {
+    try {
+      await recalculateDailyAttendance(uid, dutyDate);
+    } catch (err) {
+      console.error(`[ATTENDANCE] Roster recalc failed for user ${uid} on ${dutyDate}:`, err.message);
+    }
+  }
+};
+
+/**
+ * GET /api/attendance/weekend-duty-roster
+ * Returns all Fridays in targetMonth with counts + all active employees with roster & live attendance status for selectedDate
+ */
+const getWeekendDutyRoster = async (req, res) => {
+  try {
+    await ensureWeekendDutyRosterTable();
+    const today = getDhakaTodayStr();
+    const targetMonth = /^\d{4}-\d{2}$/.test(String(req.query.month || ''))
+      ? String(req.query.month)
+      : today.slice(0, 7);
+
+    const fridays = getFridaysInMonth(targetMonth);
+    if (fridays.length === 0) {
+      return res.status(400).json({ message: 'Invalid month format' });
+    }
+
+    let selectedDate = String(req.query.date || '').trim();
+    if (!fridays.includes(selectedDate)) {
+      // Pick the first Friday >= today in this month, else the last Friday of the month
+      selectedDate = fridays.find((f) => f >= today) || fridays[fridays.length - 1];
+    }
+
+    const startDate = `${targetMonth}-01`;
+
+    const [monthCountsRes, employeesRes, deptRes] = await Promise.all([
+      pool.query(
+        `SELECT
+           TO_CHAR(wdr.duty_date, 'YYYY-MM-DD') AS duty_date,
+           COUNT(*)::int AS assigned_count,
+           COUNT(*) FILTER (WHERE s.status IN ('Weekend Duty', 'Overtime', 'Present', 'Late'))::int AS worked_count,
+           COUNT(*) FILTER (WHERE wdr.duty_date <= $2::date AND (s.status IS NULL OR s.status = 'Absent'))::int AS missed_count
+         FROM weekend_duty_roster wdr
+         JOIN users u ON u.id = wdr.user_id AND u.status ILIKE 'active'
+         LEFT JOIN attendance_daily_summary s
+           ON s.user_id = wdr.user_id AND s.attendance_date = wdr.duty_date
+         WHERE wdr.duty_date >= $1::date
+           AND wdr.duty_date < ($1::date + INTERVAL '1 month')
+         GROUP BY wdr.duty_date`,
+        [startDate, today]
+      ),
+      pool.query(
+        `SELECT
+           u.id AS user_id,
+           u.employee_id,
+           u.full_name,
+           u.department,
+           u.designation,
+           u.work_location,
+           u.profile_pic,
+           u.office_start_time,
+           u.office_end_time,
+           (wdr.id IS NOT NULL) AS is_rostered,
+           wdr.id AS roster_id,
+           wdr.shift_start AS roster_shift_start,
+           wdr.shift_end AS roster_shift_end,
+           wdr.notes AS roster_notes,
+           wdr.updated_at AS roster_updated_at,
+           u_by.full_name AS assigned_by_name,
+           s.status AS summary_status,
+           s.first_in,
+           s.last_out,
+           s.work_minutes,
+           s.late_minutes,
+           lt.name AS leave_type
+         FROM users u
+         LEFT JOIN weekend_duty_roster wdr
+           ON wdr.user_id = u.id AND wdr.duty_date = $1::date
+         LEFT JOIN users u_by
+           ON u_by.id = wdr.assigned_by
+         LEFT JOIN attendance_daily_summary s
+           ON s.user_id = u.id AND s.attendance_date = $1::date
+         LEFT JOIN leave_requests lr
+           ON lr.user_id = u.id AND lr.status = 'Approved' AND $1::date BETWEEN lr.start_date AND lr.end_date
+         LEFT JOIN leave_types lt
+           ON lt.id = lr.leave_type_id
+         WHERE u.status ILIKE 'active'
+         ORDER BY (wdr.id IS NOT NULL) DESC, u.department ASC, u.full_name ASC`,
+        [selectedDate]
+      ),
+      pool.query(`
+        SELECT DISTINCT BTRIM(department) AS department
+        FROM users
+        WHERE status ILIKE 'active' AND BTRIM(COALESCE(department, '')) <> ''
+        ORDER BY department ASC
+      `)
+    ]);
+
+    const countsByDate = {};
+    for (const row of monthCountsRes.rows) {
+      countsByDate[row.duty_date] = {
+        assignedCount: row.assigned_count,
+        workedCount: row.worked_count,
+        missedCount: row.missed_count
+      };
+    }
+
+    const fridaySummaries = fridays.map((dateStr) => ({
+      date: dateStr,
+      isPast: dateStr < today,
+      isToday: dateStr === today,
+      isFuture: dateStr > today,
+      assignedCount: countsByDate[dateStr]?.assignedCount || 0,
+      workedCount: countsByDate[dateStr]?.workedCount || 0,
+      missedCount: countsByDate[dateStr]?.missedCount || 0
+    }));
+
+    const isFutureSelected = selectedDate > today;
+    const employees = employeesRes.rows.map((row) => {
+      let effectiveStatus = 'Weekend';
+      if (row.summary_status) {
+        effectiveStatus = row.summary_status;
+      } else if (row.leave_type) {
+        effectiveStatus = 'Leave';
+      } else if (row.is_rostered) {
+        effectiveStatus = isFutureSelected ? 'Scheduled' : 'Absent';
+      }
+      return {
+        ...row,
+        effective_status: effectiveStatus
+      };
+    });
+
+    const assignedEmployees = employees.filter((e) => e.is_rostered);
+    const workedCount = assignedEmployees.filter((e) =>
+      ['Weekend Duty', 'Overtime', 'Present', 'Late'].includes(e.effective_status)
+    ).length;
+    const missedCount = !isFutureSelected
+      ? assignedEmployees.filter((e) => e.effective_status === 'Absent').length
+      : 0;
+
+    return res.json({
+      success: true,
+      month: targetMonth,
+      selectedDate,
+      today,
+      fridays: fridaySummaries,
+      departments: deptRes.rows.map((r) => r.department),
+      summary: {
+        totalEmployees: employees.length,
+        assignedCount: assignedEmployees.length,
+        workedCount,
+        missedCount,
+        regularOffCount: employees.length - assignedEmployees.length
+      },
+      employees
+    });
+  } catch (err) {
+    console.error('[ATTENDANCE] Error getWeekendDutyRoster:', err.message);
+    return res.status(500).json({ message: 'Failed to load Friday duty roster' });
+  }
+};
+
+/**
+ * PUT /api/attendance/weekend-duty-roster
+ * Replaces the assigned employee roster for a single Friday atomically and recalculates attendance for changed employees
+ */
+const saveWeekendDutyRoster = async (req, res) => {
+  const client = await pool.connect();
+  try {
+    await ensureWeekendDutyRosterTable();
+    const actorId = req.user?.id || null;
+    const dutyDate = String(req.body?.dutyDate || '').trim();
+    const rawEntries = req.body?.entries;
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dutyDate) || !parseIsoDateUtc(dutyDate)) {
+      return res.status(400).json({ message: 'সঠিক তারিখ (YYYY-MM-DD) প্রদান করুন।' });
+    }
+    if (getDhakaDayOfWeek(dutyDate) !== 5) {
+      return res.status(400).json({ message: 'শুধুমাত্র শুক্রবারের জন্য উইকেন্ড ডিউটি রস্টার সেট করা যাবে।' });
+    }
+    if (!Array.isArray(rawEntries)) {
+      return res.status(400).json({ message: 'Invalid entries list' });
+    }
+    if (rawEntries.length > 500) {
+      return res.status(400).json({ message: 'একবারে সর্বোচ্চ ৫০০ জন কর্মী নির্ধারণ করা যাবে।' });
+    }
+
+    // Deduplicate & validate entries
+    const cleanedMap = new Map();
+    for (const item of rawEntries) {
+      const uid = parseInt(item?.userId, 10);
+      if (!Number.isInteger(uid) || uid <= 0) {
+        return res.status(400).json({ message: 'অবৈধ কর্মী আইডি পাওয়া গেছে।' });
+      }
+      const shiftStart = normalizeTimeInput(item?.shiftStart);
+      const shiftEnd = normalizeTimeInput(item?.shiftEnd);
+      if (shiftStart === undefined || shiftEnd === undefined) {
+        return res.status(400).json({ message: 'সঠিক শিফট সময় (HH:MM) প্রদান করুন।' });
+      }
+      const notes = item?.notes ? String(item.notes).trim().slice(0, 300) : null;
+      cleanedMap.set(uid, { userId: uid, shiftStart, shiftEnd, notes });
+    }
+    const cleanedEntries = Array.from(cleanedMap.values());
+    const nextUserIds = cleanedEntries.map((e) => e.userId);
+
+    await client.query('BEGIN');
+
+    const prevRes = await client.query(
+      `SELECT user_id FROM weekend_duty_roster WHERE duty_date = $1::date`,
+      [dutyDate]
+    );
+    const prevUserIds = prevRes.rows.map((r) => Number(r.user_id));
+
+    if (nextUserIds.length === 0) {
+      await client.query(`DELETE FROM weekend_duty_roster WHERE duty_date = $1::date`, [dutyDate]);
+    } else {
+      await client.query(
+        `DELETE FROM weekend_duty_roster
+         WHERE duty_date = $1::date AND NOT (user_id = ANY($2::int[]))`,
+        [dutyDate, nextUserIds]
+      );
+
+      for (const entry of cleanedEntries) {
+        await client.query(
+          `INSERT INTO weekend_duty_roster (
+             user_id, duty_date, shift_start, shift_end, notes, assigned_by, created_at, updated_at
+           ) VALUES ($1, $2::date, $3::time, $4::time, $5, $6, NOW(), NOW())
+           ON CONFLICT (user_id, duty_date) DO UPDATE SET
+             shift_start = EXCLUDED.shift_start,
+             shift_end = EXCLUDED.shift_end,
+             notes = EXCLUDED.notes,
+             assigned_by = EXCLUDED.assigned_by,
+             updated_at = NOW()`,
+          [entry.userId, dutyDate, entry.shiftStart, entry.shiftEnd, entry.notes, actorId]
+        );
+      }
+    }
+
+    await client.query('COMMIT');
+
+    const affectedUserIds = Array.from(new Set([...prevUserIds, ...nextUserIds]));
+    await syncAttendanceAfterRosterChange(affectedUserIds, dutyDate);
+
+    return res.json({
+      success: true,
+      message: `${dutyDate} তারিখের শুক্রবারের ডিউটি রস্টার সংরক্ষিত হয়েছে (${cleanedEntries.length} জন)।`,
+      dutyDate,
+      assignedCount: cleanedEntries.length
+    });
+  } catch (err) {
+    try {
+      await client.query('ROLLBACK');
+    } catch (_) {
+      // ignore rollback errors
+    }
+    console.error('[ATTENDANCE] Error saveWeekendDutyRoster:', err.message);
+    return res.status(500).json({ message: 'শুক্রবারের ডিউটি রস্টার সংরক্ষণ করা যায়নি।' });
+  } finally {
+    client.release();
+  }
+};
+
+/**
+ * POST /api/attendance/weekend-duty-roster/copy
+ * Copies active employee roster entries from one Friday to another Friday
+ */
+const copyWeekendDutyRoster = async (req, res) => {
+  const client = await pool.connect();
+  try {
+    await ensureWeekendDutyRosterTable();
+    const actorId = req.user?.id || null;
+    const sourceDate = String(req.body?.sourceDate || '').trim();
+    const targetDate = String(req.body?.targetDate || '').trim();
+
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(sourceDate) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(targetDate) ||
+      !parseIsoDateUtc(sourceDate) ||
+      !parseIsoDateUtc(targetDate)
+    ) {
+      return res.status(400).json({ message: 'সঠিক তারিখ প্রদান করুন।' });
+    }
+    if (sourceDate === targetDate) {
+      return res.status(400).json({ message: 'একই তারিখে কপি করা যাবে না।' });
+    }
+    if (getDhakaDayOfWeek(sourceDate) !== 5 || getDhakaDayOfWeek(targetDate) !== 5) {
+      return res.status(400).json({ message: 'উৎস এবং লক্ষ্য উভয় তারিখই শুক্রবার হতে হবে।' });
+    }
+
+    await client.query('BEGIN');
+
+    const sourceRowsRes = await client.query(
+      `SELECT wdr.user_id, wdr.shift_start, wdr.shift_end, wdr.notes
+       FROM weekend_duty_roster wdr
+       JOIN users u ON u.id = wdr.user_id AND u.status ILIKE 'active'
+       WHERE wdr.duty_date = $1::date`,
+      [sourceDate]
+    );
+
+    if (sourceRowsRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ message: `${sourceDate} তারিখে কোনো ডিউটি রস্টার পাওয়া যায়নি।` });
+    }
+
+    const prevTargetRes = await client.query(
+      `SELECT user_id FROM weekend_duty_roster WHERE duty_date = $1::date`,
+      [targetDate]
+    );
+    const prevTargetIds = prevTargetRes.rows.map((r) => Number(r.user_id));
+
+    await client.query(`DELETE FROM weekend_duty_roster WHERE duty_date = $1::date`, [targetDate]);
+
+    const copiedUserIds = [];
+    for (const row of sourceRowsRes.rows) {
+      copiedUserIds.push(Number(row.user_id));
+      await client.query(
+        `INSERT INTO weekend_duty_roster (
+           user_id, duty_date, shift_start, shift_end, notes, assigned_by, created_at, updated_at
+         ) VALUES ($1, $2::date, $3, $4, $5, $6, NOW(), NOW())
+         ON CONFLICT (user_id, duty_date) DO UPDATE SET
+           shift_start = EXCLUDED.shift_start,
+           shift_end = EXCLUDED.shift_end,
+           notes = EXCLUDED.notes,
+           assigned_by = EXCLUDED.assigned_by,
+           updated_at = NOW()`,
+        [row.user_id, targetDate, row.shift_start, row.shift_end, row.notes, actorId]
+      );
+    }
+
+    await client.query('COMMIT');
+
+    const affectedIds = Array.from(new Set([...prevTargetIds, ...copiedUserIds]));
+    await syncAttendanceAfterRosterChange(affectedIds, targetDate);
+
+    return res.json({
+      success: true,
+      message: `${sourceDate} থেকে ${copiedUserIds.length} জনের রস্টার ${targetDate} তারিখে কপি করা হয়েছে।`,
+      copiedCount: copiedUserIds.length
+    });
+  } catch (err) {
+    try {
+      await client.query('ROLLBACK');
+    } catch (_) {
+      // ignore rollback errors
+    }
+    console.error('[ATTENDANCE] Error copyWeekendDutyRoster:', err.message);
+    return res.status(500).json({ message: 'রস্টার কপি করতে সমস্যা হয়েছে।' });
+  } finally {
+    client.release();
+  }
+};
+
 module.exports = {
   getDailySummary,
   getMonthlyMatrix,
@@ -1052,5 +1556,8 @@ module.exports = {
   sendDeviceCommand,
   adjustAttendance,
   getLateApprovals,
-  approveLateArrival
+  approveLateArrival,
+  getWeekendDutyRoster,
+  saveWeekendDutyRoster,
+  copyWeekendDutyRoster
 };

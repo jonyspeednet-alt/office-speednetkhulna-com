@@ -1,203 +1,439 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import moment from 'moment';
 import { getMyLeaves } from '../services/myLeavesService';
+import TimeLeaveNav from '../components/TimeLeaveNav';
 import { t } from '../i18n';
+import '../styles/MyLeaves.css';
+
+const STATUS_TABS = ['All', 'Pending', 'Primary Approved', 'Approved', 'Rejected'];
 
 const mapStatus = (status) => {
   const normalized = String(status || '').trim().toLowerCase();
   if (normalized === 'approved') return t('myLeaves.approved');
-  if (normalized === 'primary approved') return 'প্রাথমিক অনুমোদিত (Primary Approved)';
+  if (normalized === 'primary approved') return 'প্রাথমিক অনুমোদিত';
   if (normalized === 'rejected') return t('myLeaves.rejected');
   return t('myLeaves.pending');
+};
+
+const getStatusClass = (status) => {
+  const normalized = String(status || '').trim().toLowerCase();
+  if (normalized === 'approved') return 'is-approved';
+  if (normalized === 'primary approved') return 'is-primary';
+  if (normalized === 'rejected') return 'is-rejected';
+  return 'is-pending';
+};
+
+const getTypeDotColor = (leave) => {
+  const idNum = Number(leave.leave_type_id);
+  const nameLower = String(leave.leave_name || '').toLowerCase();
+  if (idNum === 1 || nameLower.includes('holiday') || nameLower.includes('general')) return '#2563eb';
+  if (idNum === 2 || nameLower.includes('festival')) return '#059669';
+  if (idNum === 3 || nameLower.includes('half')) return '#d97706';
+  if (idNum === 4 || nameLower.includes('unpaid')) return '#dc2626';
+  return '#0f766e';
+};
+
+const countDays = (leave) => {
+  if (Number.isFinite(Number(leave.actual_days))) {
+    return Number(leave.actual_days);
+  }
+  if (parseInt(leave.leave_type_id, 10) === 3 || leave.leave_name === 'Half Day') {
+    return 0.5;
+  }
+  const startDate = moment(leave.start_date, 'YYYY-MM-DD', true).isValid()
+    ? moment(leave.start_date, 'YYYY-MM-DD')
+    : moment(leave.start_date);
+  const endDate = moment(leave.end_date, 'YYYY-MM-DD', true).isValid()
+    ? moment(leave.end_date, 'YYYY-MM-DD')
+    : moment(leave.end_date);
+  return Math.max(1, endDate.diff(startDate, 'days') + 1);
+};
+
+const formatPeriod = (startStr, endStr) => {
+  const start = moment(startStr, 'YYYY-MM-DD', true).isValid()
+    ? moment(startStr, 'YYYY-MM-DD')
+    : moment(startStr);
+  const end = moment(endStr || startStr, 'YYYY-MM-DD', true).isValid()
+    ? moment(endStr || startStr, 'YYYY-MM-DD')
+    : moment(endStr || startStr);
+  if (start.isSame(end, 'day')) {
+    return start.format('DD MMM, YYYY');
+  }
+  if (start.year() === end.year()) {
+    return `${start.format('DD MMM')} – ${end.format('DD MMM, YYYY')}`;
+  }
+  return `${start.format('DD MMM, YYYY')} – ${end.format('DD MMM, YYYY')}`;
 };
 
 const MyLeaves = () => {
   const [leaves, setLeaves] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [statusFilter, setStatusFilter] = useState('All');
+  const [yearFilter, setYearFilter] = useState('All');
+  const [searchQuery, setSearchQuery] = useState('');
 
-  useEffect(() => {
-    fetchLeaves();
-  }, []);
-
-  const fetchLeaves = async () => {
+  const fetchLeaves = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg('');
     try {
       const data = await getMyLeaves();
-      setLeaves(data);
-    } catch {
-      // silent
+      setLeaves(Array.isArray(data) ? data : []);
+    } catch (err) {
+      setErrorMsg(err?.response?.data?.message || err?.message || 'Could not load your leave history.');
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const countDays = (leave) => {
-    // Half Day (leave_type_id === 3) সবসময় 0.5 দিন
-    if (parseInt(leave.leave_type_id, 10) === 3 || leave.leave_name === 'Half Day') {
-      return 0.5;
+  useEffect(() => {
+    fetchLeaves();
+  }, [fetchLeaves]);
+
+  const availableYears = useMemo(() => {
+    const years = new Set();
+    leaves.forEach((leave) => {
+      const y = String(leave.start_date || '').slice(0, 4);
+      if (/^\d{4}$/.test(y)) years.add(y);
+    });
+    return Array.from(years).sort((a, b) => Number(b) - Number(a));
+  }, [leaves]);
+
+  const stats = useMemo(() => {
+    return leaves.reduce(
+      (acc, leave) => {
+        const st = String(leave.status || '').trim().toLowerCase();
+        acc.total += 1;
+        if (st === 'approved') {
+          acc.approved += 1;
+          acc.approvedDays += countDays(leave);
+        } else if (st === 'pending' || st === 'primary approved') {
+          acc.pending += 1;
+        }
+        return acc;
+      },
+      { total: 0, pending: 0, approved: 0, approvedDays: 0 }
+    );
+  }, [leaves]);
+
+  const filteredLeaves = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return leaves.filter((leave) => {
+      const st = String(leave.status || '').trim();
+      if (statusFilter !== 'All' && st.toLowerCase() !== statusFilter.toLowerCase()) {
+        return false;
+      }
+      if (yearFilter !== 'All' && !String(leave.start_date || '').startsWith(yearFilter)) {
+        return false;
+      }
+      if (q) {
+        const haystack = `${leave.leave_name || ''} ${leave.reason || ''} ${leave.status || ''} ${leave.start_date || ''}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [leaves, searchQuery, statusFilter, yearFilter]);
+
+  const renderActionCell = (leave) => {
+    const st = String(leave.status || '').trim().toLowerCase();
+    if (st === 'approved') {
+      return (
+        <a
+          href={`/approval/${leave.id}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="myl-download-btn"
+        >
+          <i className="fas fa-file-invoice" aria-hidden="true" />
+          <span>{t('myLeaves.download')}</span>
+        </a>
+      );
     }
-    const startDate = moment(leave.start_date);
-    const endDate = moment(leave.end_date);
-    return endDate.diff(startDate, 'days') + 1;
+    if (st === 'rejected') {
+      return <span className="myl-action-muted">{t('myLeaves.rejected')}</span>;
+    }
+    return <span className="myl-action-muted">{t('myLeaves.processing')}</span>;
   };
 
   return (
-    <div className="container-fluid p-3 p-md-4">
-      <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-3 mb-md-4">
-        <div>
-          <h3 className="fw-bold text-dark mb-1">{t('myLeaves.title')}</h3>
-          <p className="text-muted mb-0">{t('myLeaves.subtitle')}</p>
-        </div>
-        <Link to="/apply-leave" className="btn btn-primary rounded-pill px-4 fw-bold shadow-sm mt-3 mt-md-0 d-inline-flex align-items-center justify-content-center" style={{ minHeight: '40px' }}>
-          <i className="fas fa-plus me-2"></i> {t('myLeaves.newRequest')}
-        </Link>
-      </div>
+    <div className="myl-shell">
+      <TimeLeaveNav active="leaves" />
 
-      <div className="card border-0 shadow-sm rounded-4 p-2 p-md-4 bg-white">
-        <div className="table-responsive d-none d-md-block">
-          <table className="table table-hover align-middle">
-            <thead className="bg-light">
-              <tr>
-                <th className="border-0 text-muted small fw-bold text-uppercase p-3">{t('myLeaves.requestDate')}</th>
-                <th className="border-0 text-muted small fw-bold text-uppercase p-3">{t('myLeaves.leaveType')}</th>
-                <th className="border-0 text-muted small fw-bold text-uppercase p-3">{t('myLeaves.period')}</th>
-                <th className="border-0 text-muted small fw-bold text-uppercase p-3">{t('myLeaves.totalDays')}</th>
-                <th className="border-0 text-muted small fw-bold text-uppercase p-3">{t('myLeaves.state')}</th>
-                <th className="border-0 text-muted small fw-bold text-uppercase p-3 text-end">{t('myLeaves.action')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                [...Array(5)].map((_, i) => (
-                  <tr key={`sk-${i}`}>
-                    {[...Array(6)].map((__, c) => (
-                      <td key={c} className="p-3"><span className="ui-skeleton ui-skeleton-line" /></td>
-                    ))}
+      <header className="myl-header">
+        <div className="myl-header-copy">
+          <h1 className="myl-title">{t('myLeaves.title')}</h1>
+          <p className="myl-subtitle">{t('myLeaves.subtitle')}</p>
+        </div>
+
+        <div className="myl-header-actions">
+          <Link to="/apply-leave" className="myl-link-btn is-primary">
+            <i className="fas fa-plus" aria-hidden="true" />
+            <span>{t('myLeaves.newRequest')}</span>
+          </Link>
+        </div>
+      </header>
+
+      <section className="myl-kpi-strip" aria-label="My leave overview">
+        <button
+          type="button"
+          className={`myl-kpi-btn ${statusFilter === 'All' ? 'is-active' : ''}`}
+          onClick={() => setStatusFilter('All')}
+        >
+          <span className="myl-kpi-label">Total Requests</span>
+          <strong className="myl-kpi-value">{stats.total}</strong>
+        </button>
+        <button
+          type="button"
+          className={`myl-kpi-btn ${statusFilter === 'Pending' ? 'is-active' : ''}`}
+          onClick={() => setStatusFilter('Pending')}
+        >
+          <span className="myl-kpi-label">Pending</span>
+          <strong className="myl-kpi-value tone-pending">{stats.pending}</strong>
+        </button>
+        <button
+          type="button"
+          className={`myl-kpi-btn ${statusFilter === 'Approved' ? 'is-active' : ''}`}
+          onClick={() => setStatusFilter('Approved')}
+        >
+          <span className="myl-kpi-label">Approved</span>
+          <strong className="myl-kpi-value tone-approved">{stats.approved}</strong>
+        </button>
+        <div className="myl-kpi-btn" aria-label="Total approved working days">
+          <span className="myl-kpi-label">Approved Days</span>
+          <strong className="myl-kpi-value tone-brand">
+            {Math.round(stats.approvedDays * 10) / 10}
+          </strong>
+        </div>
+      </section>
+
+      <section className="myl-panel" aria-label="Leave history">
+        <div className="myl-toolbar">
+          <div className="myl-toolbar-inputs">
+            <div className="myl-search-box">
+              <i className="fas fa-search" aria-hidden="true" />
+              <input
+                type="text"
+                className="myl-input"
+                placeholder="Search leave type or reason..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+            </div>
+
+            {availableYears.length > 0 && (
+              <select
+                className="myl-select"
+                aria-label="Filter by year"
+                value={yearFilter}
+                onChange={(e) => setYearFilter(e.target.value)}
+              >
+                <option value="All">All Years</option>
+                {availableYears.map((yr) => (
+                  <option key={yr} value={yr}>
+                    {yr}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          <span className="myl-count-label">
+            {loading ? 'Loading...' : `${filteredLeaves.length} ${filteredLeaves.length === 1 ? 'record' : 'records'}`}
+          </span>
+        </div>
+
+        <div className="myl-status-bar" role="tablist" aria-label="Filter by status">
+          {STATUS_TABS.map((status) => (
+            <button
+              key={status}
+              type="button"
+              role="tab"
+              aria-selected={statusFilter === status}
+              className={`myl-status-tab ${statusFilter === status ? 'is-active' : ''}`}
+              onClick={() => setStatusFilter(status)}
+            >
+              {status === 'All' ? 'All' : mapStatus(status)}
+            </button>
+          ))}
+        </div>
+
+        {loading ? (
+          <div style={{ padding: '0.5rem 0' }} aria-busy="true">
+            {[1, 2, 3, 4].map((k) => (
+              <div key={k} className="myl-skeleton-row" />
+            ))}
+          </div>
+        ) : errorMsg ? (
+          <div className="myl-empty" role="alert">
+            <i className="fas fa-triangle-exclamation" aria-hidden="true" />
+            <p>{errorMsg}</p>
+            <button type="button" className="myl-link-btn" onClick={fetchLeaves}>
+              <i className="fas fa-rotate-right" aria-hidden="true" />
+              <span>Try Again</span>
+            </button>
+          </div>
+        ) : filteredLeaves.length === 0 ? (
+          <div className="myl-empty">
+            <i className="far fa-calendar-check" aria-hidden="true" />
+            <p>{t('myLeaves.noData')}</p>
+            {leaves.length === 0 && (
+              <Link to="/apply-leave" className="myl-link-btn is-primary">
+                <i className="fas fa-plus" aria-hidden="true" />
+                <span>{t('myLeaves.newRequest')}</span>
+              </Link>
+            )}
+          </div>
+        ) : (
+          <>
+            <div className="myl-table-wrap">
+              <table className="myl-table">
+                <thead>
+                  <tr>
+                    <th>{t('myLeaves.requestDate')}</th>
+                    <th>{t('myLeaves.leaveType')}</th>
+                    <th>{t('myLeaves.period')}</th>
+                    <th>{t('myLeaves.totalDays')}</th>
+                    <th>{t('myLeaves.state')}</th>
+                    <th className="is-right">{t('myLeaves.action')}</th>
                   </tr>
-                ))
-              ) : leaves.length === 0 ? (
-                <tr>
-                  <td colSpan="6">
-                    <div className="ui-empty">
-                      <i className="far fa-calendar-check ui-empty-icon"></i>
-                      <span className="ui-empty-title">{t('myLeaves.noData')}</span>
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                leaves.map((leave) => (
-                  <tr key={leave.id}>
-                    <td className="p-3">
-                      <div className="fw-bold">{moment(leave.applied_at).format('DD MMM, YYYY')}</div>
-                      <small className="text-muted">{moment(leave.applied_at).format('h:mm A')}</small>
-                    </td>
-                    <td className="p-3"><span className="text-primary fw-bold">{leave.leave_name}</span></td>
-                    <td className="p-3">
-                      <div className="small fw-bold">
-                        <i className="far fa-calendar-alt text-muted me-1"></i>
-                        {moment(leave.start_date).format('DD/MM/YYYY')} - {moment(leave.end_date).format('DD/MM/YYYY')}
+                </thead>
+                <tbody>
+                  {filteredLeaves.map((leave) => {
+                    const isHalfDay = Number(leave.leave_type_id) === 3 || leave.leave_name === 'Half Day';
+                    const halfLabel =
+                      isHalfDay && leave.half_day_period
+                        ? leave.half_day_period === 'Evening'
+                          ? 'Afternoon'
+                          : leave.half_day_period
+                        : '';
+
+                    return (
+                      <tr key={leave.id}>
+                        <td>
+                          <span className="myl-date-main">{moment(leave.applied_at).format('DD MMM, YYYY')}</span>
+                          <span className="myl-date-sub">{moment(leave.applied_at).format('h:mm A')}</span>
+                        </td>
+                        <td>
+                          <span className="myl-type-name">
+                            <span
+                              className="myl-type-dot"
+                              style={{ backgroundColor: getTypeDotColor(leave) }}
+                              aria-hidden="true"
+                            />
+                            <span>
+                              {leave.leave_name}
+                              {halfLabel ? ` (${halfLabel})` : ''}
+                            </span>
+                          </span>
+                          {leave.reason && (
+                            <div className="myl-reason-snippet" title={leave.reason}>
+                              {leave.reason}
+                            </div>
+                          )}
+                        </td>
+                        <td>
+                          <span className="myl-date-main">{formatPeriod(leave.start_date, leave.end_date)}</span>
+                        </td>
+                        <td>
+                          <span className="myl-days-num">
+                            {countDays(leave)} {t('myLeaves.day')}
+                          </span>
+                        </td>
+                        <td>
+                          <span className={`myl-status ${getStatusClass(leave.status)}`}>
+                            {mapStatus(leave.status)}
+                          </span>
+                          {(leave.primary_approver_name || leave.final_approver_name) && (
+                            <div className="myl-approver-meta">
+                              {leave.primary_approver_name && <span>প্রাথমিক: {leave.primary_approver_name}</span>}
+                              {leave.primary_approver_name && leave.final_approver_name && <span> · </span>}
+                              {leave.final_approver_name && <span>চূড়ান্ত: {leave.final_approver_name}</span>}
+                            </div>
+                          )}
+                        </td>
+                        <td style={{ textAlign: 'right' }}>{renderActionCell(leave)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="myl-mobile-list">
+              {filteredLeaves.map((leave) => {
+                const isHalfDay = Number(leave.leave_type_id) === 3 || leave.leave_name === 'Half Day';
+                const halfLabel =
+                  isHalfDay && leave.half_day_period
+                    ? leave.half_day_period === 'Evening'
+                      ? 'Afternoon'
+                      : leave.half_day_period
+                    : '';
+
+                return (
+                  <article key={`m-${leave.id}`} className="myl-mcard">
+                    <div className="myl-mcard-top">
+                      <div>
+                        <span className="myl-type-name">
+                          <span
+                            className="myl-type-dot"
+                            style={{ backgroundColor: getTypeDotColor(leave) }}
+                            aria-hidden="true"
+                          />
+                          <span>
+                            {leave.leave_name}
+                            {halfLabel ? ` (${halfLabel})` : ''}
+                          </span>
+                        </span>
+                        <span className="myl-date-sub">
+                          {moment(leave.applied_at).format('DD MMM, YYYY · h:mm A')}
+                        </span>
                       </div>
-                    </td>
-                    <td className="p-3">
-                      <span className="badge bg-light text-dark rounded-pill border">
-                        {countDays(leave)} {t('myLeaves.day')}
+                      <span className={`myl-status ${getStatusClass(leave.status)}`}>
+                        {mapStatus(leave.status)}
                       </span>
-                    </td>
-                    <td className="p-3">
-                      <span className={`badge rounded-pill px-3 py-2 ${
-                        leave.status === 'Approved' ? 'bg-success-subtle text-success' :
-                        leave.status === 'Primary Approved' ? 'bg-info-subtle text-info' :
-                        leave.status === 'Rejected' ? 'bg-danger-subtle text-danger' :
-                        'bg-warning-subtle text-warning'
-                      }`}>
-                        <i className="fas fa-circle me-1" style={{ fontSize: '8px' }}></i> {mapStatus(leave.status)}
-                      </span>
-                      {(leave.primary_approver_name || leave.final_approver_name) && (
-                        <div className="small text-muted mt-1">
-                          {leave.primary_approver_name && <span>প্রাথমিক: {leave.primary_approver_name}</span>}
-                          {leave.primary_approver_name && leave.final_approver_name && <span> • </span>}
-                          {leave.final_approver_name && <span>চূড়ান্ত: {leave.final_approver_name}</span>}
+                    </div>
+
+                    <div className="myl-mcard-grid">
+                      <div className="myl-mcard-kv">
+                        <span className="myl-mcard-k">{t('myLeaves.period')}</span>
+                        <span className="myl-mcard-v">{formatPeriod(leave.start_date, leave.end_date)}</span>
+                      </div>
+                      <div className="myl-mcard-kv">
+                        <span className="myl-mcard-k">{t('myLeaves.totalDays')}</span>
+                        <span className="myl-mcard-v">
+                          {countDays(leave)} {t('myLeaves.day')}
+                        </span>
+                      </div>
+                      {leave.reason && (
+                        <div className="myl-mcard-kv is-full">
+                          <span className="myl-mcard-k">Reason</span>
+                          <span className="myl-mcard-v">{leave.reason}</span>
                         </div>
                       )}
-                    </td>
-                    <td className="p-3 text-end">
-                      {leave.status === 'Approved' ? (
-                        <a href={`/approval/${leave.id}`} target="_blank" rel="noopener noreferrer" className="btn btn-sm btn-outline-primary rounded-pill px-3 fw-bold">
-                          <i className="fas fa-file-invoice me-1"></i> {t('myLeaves.download')}
-                        </a>
-                      ) : (
-                        <span className="badge bg-light text-muted fw-normal">{t('myLeaves.processing')}</span>
+                      {(leave.primary_approver_name || leave.final_approver_name) && (
+                        <div className="myl-mcard-kv is-full">
+                          <span className="myl-mcard-k">Approvers</span>
+                          <span className="myl-mcard-v">
+                            {[
+                              leave.primary_approver_name ? `প্রাথমিক: ${leave.primary_approver_name}` : '',
+                              leave.final_approver_name ? `চূড়ান্ত: ${leave.final_approver_name}` : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </span>
+                        </div>
                       )}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* Mobile Card View (< 768px) */}
-        <div className="d-md-none d-flex flex-column gap-2">
-          {loading ? (
-            <div className="text-center py-4 text-muted">লোড হচ্ছে...</div>
-          ) : leaves.length === 0 ? (
-            <div className="ui-empty">
-              <i className="far fa-calendar-check ui-empty-icon"></i>
-              <span className="ui-empty-title">{t('myLeaves.noData')}</span>
-            </div>
-          ) : (
-            leaves.map((leave) => (
-              <div key={`m-${leave.id}`} className="border rounded-3 p-3 bg-light">
-                <div className="d-flex justify-content-between align-items-start gap-2 mb-2">
-                  <div>
-                    <div className="text-primary fw-bold">{leave.leave_name}</div>
-                    <div className="text-muted small">
-                      আবেদন: {moment(leave.applied_at).format('DD MMM, YYYY • h:mm A')}
                     </div>
-                  </div>
-                  <span className={`badge rounded-pill px-2 py-1 flex-shrink-0 ${
-                    leave.status === 'Approved' ? 'bg-success-subtle text-success' :
-                    leave.status === 'Primary Approved' ? 'bg-info-subtle text-info' :
-                    leave.status === 'Rejected' ? 'bg-danger-subtle text-danger' :
-                    'bg-warning-subtle text-warning'
-                  }`}>
-                    {mapStatus(leave.status)}
-                  </span>
-                </div>
-                <div className="d-flex justify-content-between align-items-center gap-2 small bg-white rounded-2 p-2 border mb-2">
-                  <span className="fw-semibold text-dark">
-                    <i className="far fa-calendar-alt text-muted me-1"></i>
-                    {moment(leave.start_date).format('DD/MM/YYYY')} - {moment(leave.end_date).format('DD/MM/YYYY')}
-                  </span>
-                  <span className="badge bg-light text-dark rounded-pill border flex-shrink-0">
-                    {countDays(leave)} {t('myLeaves.day')}
-                  </span>
-                </div>
-                {(leave.primary_approver_name || leave.final_approver_name) && (
-                  <div className="small text-muted mb-2">
-                    {leave.primary_approver_name && <span>প্রাথমিক: {leave.primary_approver_name}</span>}
-                    {leave.primary_approver_name && leave.final_approver_name && <span> • </span>}
-                    {leave.final_approver_name && <span>চূড়ান্ত: {leave.final_approver_name}</span>}
-                  </div>
-                )}
-                {leave.status === 'Approved' ? (
-                  <a
-                    href={`/approval/${leave.id}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="btn btn-sm btn-outline-primary rounded-pill w-100 fw-bold d-inline-flex align-items-center justify-content-center"
-                    style={{ minHeight: '40px' }}
-                  >
-                    <i className="fas fa-file-invoice me-2"></i> {t('myLeaves.download')}
-                  </a>
-                ) : (
-                  <div className="text-center small text-muted py-1">{t('myLeaves.processing')}</div>
-                )}
-              </div>
-            ))
-          )}
-        </div>
-      </div>
+
+                    <div className="myl-mcard-footer">{renderActionCell(leave)}</div>
+                  </article>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </section>
     </div>
   );
 };

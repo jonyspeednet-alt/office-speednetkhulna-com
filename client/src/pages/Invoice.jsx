@@ -1,7 +1,14 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import html2canvas from 'html2canvas';
-import { getInvoice, getInvoiceByBillId, getResellers, sendInvoiceEmail, sendInvoiceEmailByBillId, finalizeInvoice } from '../services/resellerService';
+import {
+  getInvoice,
+  getInvoiceByBillId,
+  getResellers,
+  sendInvoiceEmail,
+  sendInvoiceEmailByBillId,
+  finalizeInvoice,
+} from '../services/resellerService';
 import { getCommissionSummary, getUserPayments } from '../services/channelPartnerService';
 import BrandLogo from '../components/BrandLogo';
 import CPCommissionTable from '../components/ResellerProfile/ChannelPartner/CPCommissionTable';
@@ -22,12 +29,15 @@ const snapshotOptions = {
     if (invoice) {
       invoice.style.width = '1000px';
       invoice.style.maxWidth = 'none';
-      invoice.querySelectorAll('.table-responsive').forEach((table) => { table.style.overflow = 'visible'; });
+      invoice.querySelectorAll('.table-responsive').forEach((table) => {
+        table.style.overflow = 'visible';
+      });
     }
-  }
+  },
 };
 
-const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const fmt = (n, decimals = 2) => {
   const num = Number(n || 0);
@@ -37,27 +47,44 @@ const fmtTk = (n, decimals = 2) => `${fmt(n, decimals)} ৳`;
 
 const toMonthName = (monthStr) => {
   if (!monthStr) return '';
-  const d = new Date(monthStr.slice(0, 7) + '-15');
-  return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  const ym = String(monthStr).slice(0, 7);
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(ym)) return ym;
+  const [y, m] = ym.split('-').map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 };
 
-const todayStr = () =>
-  new Date().toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' });
+const formatDhakaDate = (longMonth = false) =>
+  new Date().toLocaleDateString('en-US', {
+    day: '2-digit',
+    month: longMonth ? 'long' : 'short',
+    year: 'numeric',
+    timeZone: 'Asia/Dhaka',
+  });
+
 const getDhakaMonth = () => {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Dhaka',
     year: 'numeric',
-    month: '2-digit'
+    month: '2-digit',
   }).formatToParts(new Date());
   const year = parts.find((p) => p.type === 'year')?.value;
   const month = parts.find((p) => p.type === 'month')?.value;
   return year && month ? `${year}-${month}` : new Date().toISOString().slice(0, 7);
 };
 
+// Parse YYYY-MM-DD without UTC midnight day-shift
 const formatDate = (dateStr) => {
   if (!dateStr) return '';
-  const d = new Date(dateStr);
-  return `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+  const str = String(dateStr).trim();
+  const ymdMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (ymdMatch) {
+    const monIdx = Number(ymdMatch[2]) - 1;
+    const dayNum = Number(ymdMatch[3]);
+    if (monIdx >= 0 && monIdx < 12) return `${dayNum} ${MONTHS[monIdx]}`;
+  }
+  const d = new Date(str);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Dhaka' });
 };
 
 const parseStartDayNum = (item) => {
@@ -72,35 +99,58 @@ const parseStartDayNum = (item) => {
 
 const Invoice = () => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialResellerId = searchParams.get('resellerId') || '';
-  const initialMonth = (searchParams.get('month') || '').slice(0, 7);
-  const initialBillId = searchParams.get('id') || searchParams.get('billId') || '';
+  const urlResellerId = searchParams.get('resellerId') || '';
+  const urlMonth = (searchParams.get('month') || '').slice(0, 7);
+  const urlBillId = searchParams.get('id') || searchParams.get('billId') || '';
 
   const [resellers, setResellers] = useState([]);
   const [resellersLoaded, setResellersLoaded] = useState(false);
-  const [resellerId, setResellerId] = useState(initialResellerId);
-  const [month, setMonth] = useState(initialMonth || getDhakaMonth());
-  const [billId, setBillId] = useState(initialBillId);
+  const [resellerId, setResellerId] = useState(urlResellerId);
+  const [month, setMonth] = useState(urlMonth || getDhakaMonth());
+  const [billId, setBillId] = useState(urlBillId);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [downloading, setDownloading] = useState(false);
   const [sendingEmail, setSendingEmail] = useState(false);
+  const [showEmailModal, setShowEmailModal] = useState(false);
+  const [emailInput, setEmailInput] = useState('');
+  const [emailError, setEmailError] = useState('');
   const [fromDay, setFromDay] = useState('');
   const [toDay, setToDay] = useState('');
   const [finalizing, setFinalizing] = useState(false);
   const [rulesRefetching, setRulesRefetching] = useState(false);
   const [showRetroactiveModal, setShowRetroactiveModal] = useState(false);
+
   const invoiceRef = useRef(null);
+  const emailInputRef = useRef(null);
   const requestSequence = useRef(0);
+
+  // Keep local state in sync when URL changes via browser Back/Forward or external links
+  useEffect(() => {
+    setBillId(urlBillId);
+    if (urlResellerId) setResellerId(urlResellerId);
+    else if (!urlBillId) setResellerId('');
+    if (urlMonth) setMonth(urlMonth);
+  }, [urlResellerId, urlMonth, urlBillId]);
+
   const validMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(month);
-  const monthDays = validMonth ? new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate() : 31;
-  const validDay = (value) => value === '' || (/^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= monthDays);
-  const periodError = !validMonth ? 'Choose a valid billing month.'
-    : !validDay(fromDay) || !validDay(toDay) ? `Enter whole days between 1 and ${monthDays}.`
-    : fromDay && toDay && Number(fromDay) > Number(toDay) ? 'The end day must be on or after the start day.' : '';
+  const monthDays = validMonth
+    ? new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0).getDate()
+    : 31;
+  const validDay = (value) =>
+    value === '' || (/^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= monthDays);
+  const periodError = !validMonth
+    ? 'Choose a valid billing month.'
+    : !validDay(fromDay) || !validDay(toDay)
+      ? `Enter whole days between 1 and ${monthDays}.`
+      : fromDay && toDay && Number(fromDay) > Number(toDay)
+        ? 'The end day must be on or after the start day.'
+        : '';
+
   const invoiceMonth = String(data?.month || month).slice(0, 7);
   const actionsDisabled = loading || rulesRefetching || Boolean(loadError) || Boolean(periodError) || finalizing;
+
   const resetInvoice = () => {
     requestSequence.current += 1;
     setData(null);
@@ -121,14 +171,30 @@ const Invoice = () => {
         setResellersLoaded(true);
       })
       .catch((e) => {
-        console.error('[Invoice] getResellers:', e);
-        notify.error('Failed to load resellers');
+        setResellersLoaded(true);
+        if (e?.response?.status !== 403) {
+          console.error('[Invoice] getResellers:', e);
+          notify.error('Failed to load resellers');
+        }
       });
   }, [resellersLoaded]);
 
+  useEffect(() => {
+    if (!showEmailModal) return undefined;
+    const timer = setTimeout(() => emailInputRef.current?.focus(), 40);
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && !sendingEmail) setShowEmailModal(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showEmailModal, sendingEmail]);
+
   const loadInvoice = useCallback(async () => {
     const sequence = ++requestSequence.current;
-    if ((!billId && (!resellerId || periodError))) {
+    if (!billId && (!resellerId || periodError)) {
       setLoading(false);
       return;
     }
@@ -142,7 +208,7 @@ const Invoice = () => {
           const cpMonthYm = String(result.month || '').slice(0, 7);
           const [cpSummary, cpUserPayments] = await Promise.all([
             getCommissionSummary(result.reseller.id, cpMonthYm),
-            getUserPayments(result.reseller.id, cpMonthYm).catch(() => [])
+            getUserPayments(result.reseller.id, cpMonthYm).catch(() => []),
           ]);
           if (sequence !== requestSequence.current) return;
           setData({
@@ -150,7 +216,8 @@ const Invoice = () => {
             isChannel: true,
             cpCommission: cpSummary,
             cpUserPayments,
-            month: result.month
+            month: result.month,
+            permissions: result.permissions,
           });
           setResellerId(String(result.reseller.id));
           if (result.month) setMonth(String(result.month).slice(0, 7));
@@ -164,40 +231,17 @@ const Invoice = () => {
 
       if (!resellerId) return;
 
-      const selectedReseller = resellers.find(r => String(r.id) === String(resellerId));
-      if (selectedReseller?.partner_type === 'channel_partner') {
-        const [cpSummary, cpUserPayments] = await Promise.all([
-          getCommissionSummary(resellerId, month),
-          getUserPayments(resellerId, month).catch(() => [])
-        ]);
-        let resellerDetail = selectedReseller;
-        try {
-          const resInvoice = await getInvoice(resellerId, `${month}-01`);
-          if (resInvoice?.reseller) resellerDetail = resInvoice.reseller;
-        } catch (err) {
-          console.error("Error loading reseller details:", err);
-          notify.error('Failed to load reseller details');
-        }
-        if (sequence !== requestSequence.current) return;
-        setData({
-          reseller: resellerDetail,
-          isChannel: true,
-          cpCommission: cpSummary,
-          cpUserPayments,
-          month: `${month}-01`
-        });
-        return;
-      }
-
       const params = { month: `${month}-01` };
       if (fromDay) params.from_day = fromDay;
       if (toDay) params.to_day = toDay;
       const result = await getInvoice(resellerId, params);
       if (sequence !== requestSequence.current) return;
+
       if (result?.reseller?.partner_type === 'channel_partner') {
+        const cpMonthYm = String(result.month || `${month}-01`).slice(0, 7);
         const [cpSummary, cpUserPayments] = await Promise.all([
-          getCommissionSummary(resellerId, month),
-          getUserPayments(resellerId, month).catch(() => [])
+          getCommissionSummary(resellerId, cpMonthYm),
+          getUserPayments(resellerId, cpMonthYm).catch(() => []),
         ]);
         if (sequence !== requestSequence.current) return;
         setData({
@@ -205,7 +249,8 @@ const Invoice = () => {
           isChannel: true,
           cpCommission: cpSummary,
           cpUserPayments,
-          month: `${month}-01`
+          month: result.month || `${month}-01`,
+          permissions: result.permissions,
         });
         return;
       }
@@ -217,12 +262,14 @@ const Invoice = () => {
     } finally {
       if (sequence === requestSequence.current) setLoading(false);
     }
-  }, [resellerId, month, billId, resellers, fromDay, toDay, periodError]);
+  }, [resellerId, month, billId, fromDay, toDay, periodError]);
 
   useEffect(() => {
     loadInvoice();
-    return () => { requestSequence.current += 1; };
-  }, [billId, resellerId, month, loadInvoice]);
+    return () => {
+      requestSequence.current += 1;
+    };
+  }, [loadInvoice]);
 
   const handleRulesChanged = useCallback(async () => {
     setRulesRefetching(true);
@@ -232,11 +279,6 @@ const Invoice = () => {
       setRulesRefetching(false);
     }
   }, [loadInvoice]);
-
-  useEffect(() => {
-    const rid = resellerId || data?.reseller?.id;
-    if (!rid) return;
-  }, [resellerId, data?.reseller?.id]);
 
   const downloadPNG = async () => {
     if (!invoiceRef.current || downloading || actionsDisabled) return;
@@ -261,27 +303,44 @@ const Invoice = () => {
     return canvas.toDataURL('image/png');
   };
 
-  const handleSendEmail = async () => {
+  const openEmailModal = () => {
     if (actionsDisabled || sendingEmail) return;
-    const target = window.prompt('Enter email address (to send invoice):');
-    if (!target) return;
-    const toEmail = target.trim();
-    if (!toEmail) return;
+    setEmailError('');
+    setShowEmailModal(true);
+  };
 
+  const handleSubmitEmail = async (e) => {
+    e.preventDefault();
+    if (actionsDisabled || sendingEmail) return;
+    const toEmail = emailInput.trim();
+    if (!EMAIL_RE.test(toEmail)) {
+      setEmailError('Please enter a valid email address.');
+      return;
+    }
+
+    setEmailError('');
     setSendingEmail(true);
     try {
       const snapshotDataUrl = await captureInvoiceDataUrl();
-      if (bill?.id) {
-        await sendInvoiceEmailByBillId(bill.id, { to_email: toEmail, snapshot_data_url: snapshotDataUrl });
-      } else if (resellerId) {
-        await sendInvoiceEmail(resellerId, { to_email: toEmail, month: invoiceMonth, snapshot_data_url: snapshotDataUrl });
+      const activeBillId = data?.bill?.id;
+      const activeResellerId = resellerId || data?.reseller?.id;
+      if (activeBillId) {
+        await sendInvoiceEmailByBillId(activeBillId, { to_email: toEmail, snapshot_data_url: snapshotDataUrl });
+      } else if (activeResellerId) {
+        await sendInvoiceEmail(activeResellerId, {
+          to_email: toEmail,
+          month: invoiceMonth,
+          snapshot_data_url: snapshotDataUrl,
+        });
       } else {
-        notify.error('Select a reseller');
+        notify.error('Select a reseller first');
         return;
       }
       notify.success('Invoice email sent successfully.');
-    } catch (e) {
-      notify.error(e?.response?.data?.message || 'Failed to send invoice email');
+      setShowEmailModal(false);
+      setEmailInput('');
+    } catch (err) {
+      notify.error(err?.response?.data?.message || 'Failed to send invoice email');
     } finally {
       setSendingEmail(false);
     }
@@ -294,45 +353,49 @@ const Invoice = () => {
       const resName = data?.reseller?.name || data?.reseller?.reseller_name || `Reseller ${resellerId}`;
       let text = '';
       if (data?.isChannel) {
-        const summary = data.cpCommission;
+        const summary = data.cpCommission || {};
         const totalPayable = Number(summary.total_payable || 0);
         const closing = Number(summary.closing_balance || 0);
-        const formatMonthLabel = (ym) => {
-          if (!ym || !/^\d{4}-\d{2}$/.test(String(ym))) return '';
-          const [y, m] = String(ym).split('-');
-          const d = new Date(Number(y), Number(m) - 1, 1);
-          return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-        };
-        text = `Speed Net Khulna - Commission Invoice\nPartner: ${resName}\nMonth: ${formatMonthLabel(summary.month)}\nTotal Payable: ${totalPayable.toFixed(2)} ৳\nClosing Due: ${closing.toFixed(2)} ৳\nStatus: ${String(summary.commission_status || 'draft').toUpperCase()}`;
+        const closingLabel = closing === 0 ? 'Settled' : closing > 0 ? 'Payable to Partner' : 'Due from Partner';
+        text = `Speed Net Khulna - Commission Invoice\nPartner: ${resName}\nMonth: ${toMonthName(summary.month || invoiceMonth)}\nTotal Payable: ${totalPayable.toFixed(2)} ৳\n${closingLabel}: ${Math.abs(closing).toFixed(2)} ৳\nStatus: ${String(summary.commission_status || 'draft').toUpperCase()}`;
       } else {
-        const directLink = bill?.id
-          ? `${window.location.origin}/view-static-invoice?id=${bill.id}`
+        const activeBillId = data?.bill?.id;
+        const directLink = activeBillId
+          ? `${window.location.origin}/view-static-invoice?id=${activeBillId}`
           : `${window.location.origin}/invoice?resellerId=${encodeURIComponent(resellerId)}&month=${encodeURIComponent(invoiceMonth)}`;
         text = `Invoice: ${resName} (${invoiceMonth})\n${directLink}`;
       }
 
       const response = await fetch(snapshotDataUrl);
       const blob = await response.blob();
-      const file = new File([blob], `invoice_${resellerId || 'reseller'}_${invoiceMonth}.png`, { type: 'image/png' });
+      const file = new File([blob], `invoice_${resellerId || 'reseller'}_${invoiceMonth}.png`, {
+        type: 'image/png',
+      });
 
       if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({ files: [file], text, title: 'Invoice Snapshot' });
         return;
       }
 
-      window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
-      notify.info('Direct file share not supported in your browser. Invoice details opened in WhatsApp.');
+      const waLink = document.createElement('a');
+      waLink.href = `https://wa.me/?text=${encodeURIComponent(text)}`;
+      waLink.target = '_blank';
+      waLink.rel = 'noopener noreferrer';
+      waLink.click();
+      notify.info('Direct file share not supported here. Opened invoice details in WhatsApp.');
     } catch (e) {
+      if (e?.name === 'AbortError') return;
       notify.error('WhatsApp share failed');
     }
   };
 
   const handleFinalize = async () => {
-    if (actionsDisabled || !data) return;
+    if (actionsDisabled || !data || !data?.permissions?.can_finalize) return;
     const resellerName = data?.reseller?.name || data?.reseller?.reseller_name || `Reseller ${resellerId}`;
-    const periodText = fromDay || toDay
-      ? `${fromDay || '1'}-${toDay || monthDays} ${toMonthName(invoiceMonth)}`
-      : toMonthName(invoiceMonth);
+    const periodText =
+      fromDay || toDay
+        ? `${fromDay || '1'}-${toDay || monthDays} ${toMonthName(invoiceMonth)}`
+        : toMonthName(invoiceMonth);
     const msg = `Are you sure you want to finalize the bill for ${resellerName} (${periodText})? This action cannot be undone.`;
     if (!(await confirmAction({ title: 'Finalize bill?', text: msg, confirmText: 'Finalize', danger: true }))) return;
 
@@ -353,19 +416,34 @@ const Invoice = () => {
     }
   };
 
+  const currentResellerInList = resellers.some((r) => String(r.id) === String(resellerId));
+  const fallbackResellerName = data?.reseller?.name || data?.reseller?.reseller_name || (resellerId ? `Partner #${resellerId}` : '');
+
   const selectorBar = (
-    <div className="d-flex flex-wrap align-items-center gap-2">
+    <div className="inv-selector-group">
       <select
         aria-label="Reseller"
         disabled={finalizing}
-        className="form-select form-select-sm shadow-sm border-0"
-        style={{ width: 'auto', minWidth: 180 }}
+        className="form-select form-select-sm inv-control"
         value={resellerId}
-        onChange={(e) => { const v = e.target.value; setResellerId(v); setBillId(''); setFromDay(''); setToDay(''); setData(null); setSearchParams({ resellerId: v, month }, { replace: true }); }}
+        onChange={(e) => {
+          const v = e.target.value;
+          setResellerId(v);
+          setBillId('');
+          setFromDay('');
+          setToDay('');
+          setData(null);
+          setSearchParams(v ? { resellerId: v, month } : { month }, { replace: true });
+        }}
       >
-        <option value="">{'- Select Reseller -'}</option>
+        <option value="">- Select Reseller -</option>
+        {resellerId && !currentResellerInList && fallbackResellerName && (
+          <option value={resellerId}>{fallbackResellerName}</option>
+        )}
         {resellers.map((r) => (
-          <option key={r.id} value={r.id}>{r.name}</option>
+          <option key={r.id} value={r.id}>
+            {r.name}
+          </option>
         ))}
       </select>
 
@@ -373,31 +451,160 @@ const Invoice = () => {
         type="month"
         aria-label="Billing month"
         disabled={finalizing}
-        className="form-control form-control-sm shadow-sm border-0"
-        style={{ width: 'auto' }}
+        className="form-control form-control-sm inv-control inv-month-input"
         value={month}
-        onChange={(e) => { const v = e.target.value; setMonth(v); setBillId(''); setFromDay(''); setToDay(''); setData(null); setSearchParams({ resellerId, month: v }, { replace: true }); }}
+        onChange={(e) => {
+          const v = e.target.value;
+          setMonth(v);
+          setBillId('');
+          setFromDay('');
+          setToDay('');
+          setData(null);
+          setSearchParams(resellerId ? { resellerId, month: v } : { month: v }, { replace: true });
+        }}
       />
+
+      {(data?.reseller?.id || resellerId) && (
+        <Link
+          to={`/reseller-profile/${data?.reseller?.id || resellerId}`}
+          className="inv-action-btn inv-action-ghost"
+          title="Open partner profile"
+        >
+          <i className="fas fa-user" />
+          <span>Profile</span>
+        </Link>
+      )}
     </div>
   );
+
+  const emailModal = showEmailModal ? (
+    <div
+      className="inv-modal-overlay no-print"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="invEmailModalTitle"
+      onClick={() => !sendingEmail && setShowEmailModal(false)}
+    >
+      <div className="inv-modal-card" onClick={(e) => e.stopPropagation()}>
+        <div className="inv-modal-head">
+          <h6 id="invEmailModalTitle" className="m-0 fw-bold">
+            Send Invoice by Email
+          </h6>
+          <button
+            type="button"
+            className="inv-modal-close"
+            onClick={() => setShowEmailModal(false)}
+            disabled={sendingEmail}
+            aria-label="Close"
+          >
+            <i className="fas fa-times" />
+          </button>
+        </div>
+        <form onSubmit={handleSubmitEmail}>
+          <div className="inv-modal-body">
+            <p className="inv-modal-hint">
+              A full PNG snapshot and direct link for{' '}
+              <strong>{data?.reseller?.name || 'this partner'}</strong> ({toMonthName(invoiceMonth)}) will be attached.
+            </p>
+            <label htmlFor="invRecipientEmail" className="inv-field-label">
+              Recipient Email
+            </label>
+            <input
+              id="invRecipientEmail"
+              ref={emailInputRef}
+              type="email"
+              className={`form-control form-control-sm inv-control w-100 ${emailError ? 'is-invalid' : ''}`}
+              placeholder="billing@partner.com"
+              value={emailInput}
+              onChange={(e) => {
+                setEmailInput(e.target.value);
+                if (emailError) setEmailError('');
+              }}
+              disabled={sendingEmail}
+              required
+            />
+            {emailError && <div className="invalid-feedback d-block">{emailError}</div>}
+          </div>
+          <div className="inv-modal-foot">
+            <button
+              type="button"
+              className="inv-action-btn inv-action-ghost"
+              onClick={() => setShowEmailModal(false)}
+              disabled={sendingEmail}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="inv-action-btn inv-action-primary"
+              disabled={sendingEmail || !emailInput.trim()}
+            >
+              {sendingEmail ? (
+                <>
+                  <span className="spinner-border spinner-border-sm" />
+                  <span>Sending...</span>
+                </>
+              ) : (
+                <>
+                  <i className="fas fa-paper-plane" />
+                  <span>Send Email</span>
+                </>
+              )}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  ) : null;
 
   if (!data) {
     return (
       <div className="container-fluid py-3 reseller-page invoice-page">
-        <div className="card p-4">
-          <h5 className="fw-bold mb-3">
-            <i className="fas fa-file-invoice me-2 text-primary" />{'Invoice'}
-          </h5>
-          {loading && <div className="small text-muted mb-2"><span className="spinner-border spinner-border-sm me-1" />{'Loading...'}</div>}
+        <div className="inv-empty-card">
+          <div className="inv-empty-head">
+            <h5 className="fw-bold m-0">Invoice</h5>
+            <span className="inv-empty-sub">Select a partner and billing month to generate or inspect an invoice.</span>
+          </div>
+          {loading && (
+            <div className="inv-status-inline" role="status">
+              <span className="spinner-border spinner-border-sm" />
+              <span>Loading invoice...</span>
+            </div>
+          )}
           {selectorBar}
-          {periodError && <p className="text-danger small mt-2" role="alert">{periodError}</p>}
-          {loadError && <div className="alert alert-danger mt-3" role="alert">{loadError} <button className="btn btn-sm btn-outline-danger ms-2" onClick={loadInvoice}>Retry</button></div>}
+          {periodError && (
+            <p className="text-danger small mt-2 mb-0" role="alert">
+              {periodError}
+            </p>
+          )}
+          {loadError && (
+            <div className="alert alert-danger mt-3 mb-0 d-flex align-items-center justify-content-between gap-2" role="alert">
+              <span>{loadError}</span>
+              <button type="button" className="btn btn-sm btn-outline-danger" onClick={loadInvoice}>
+                Retry
+              </button>
+            </div>
+          )}
         </div>
       </div>
     );
   }
 
-  const { reseller, bill, items = [], total_paid = 0, total_discount = 0, total_product_charges = 0, discounts = [], retroactive_corrections = [] } = data;
+  const {
+    reseller,
+    bill,
+    items = [],
+    total_paid = 0,
+    total_discount = 0,
+    total_product_charges = 0,
+    discounts = [],
+    retroactive_corrections = [],
+    permissions = {},
+  } = data;
+
+  const canFinalize = Boolean(permissions?.can_finalize);
+  const canManageRules = Boolean(permissions?.can_manage_rules);
+  const canRetroactiveCorrect = Boolean(permissions?.can_retroactive_correct);
 
   const dynamicTotal = Array.isArray(items) ? items.reduce((sum, row) => sum + Number(row?.total || 0), 0) : 0;
   const totalAmount = parseFloat(bill?.final_amount ?? (dynamicTotal > 0 ? dynamicTotal : (reseller?.projected_bill ?? 0)));
@@ -408,70 +615,92 @@ const Invoice = () => {
   const adj = parseFloat(bill?.adjustment ?? 0);
   const adjNote = bill?.adjustment_note ?? '';
   const prevDue = parseFloat(bill?.previous_due ?? reseller?.due_amount ?? 0);
-  const netPayable = prevDue + totalAmount + adj + Number(total_product_charges) - Number(total_paid) - Number(total_discount);
+  const netPayable =
+    prevDue + totalAmount + adj + Number(total_product_charges) - Number(total_paid) - Number(total_discount);
   const netPayableRounded = Number(netPayable.toFixed(2));
   const hasLegacyAdjustment = Math.abs(adj) > 0.0001;
 
   if (data?.isChannel) {
-    const reseller = data.reseller;
-    const summary = data.cpCommission;
-    const net          = Number(summary.net_commission     || 0);
-    const closing      = Number(summary.closing_balance    || 0);
-    const profitPct    = Number(summary.profit_share_percentage ?? reseller.profit_share_percentage ?? 0);
-    const status       = summary.commission_status || 'draft';
+    const summary = data.cpCommission || {};
+    const net = Number(summary.net_commission || 0);
+    const closing = Number(summary.closing_balance || 0);
+    const closingRounded = Number(closing.toFixed(2));
+    const profitPct = Number(summary.profit_share_percentage ?? reseller?.profit_share_percentage ?? 0);
+    const status = summary.commission_status || 'draft';
 
-    const formatMonthLabel = (ym) => {
-      if (!ym || !/^\d{4}-\d{2}$/.test(String(ym))) return '';
-      const [y, m] = String(ym).split('-');
-      const d = new Date(Number(y), Number(m) - 1, 1);
-      return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-    };
-
-    const getDhakaDateStr = () => {
-      return new Date().toLocaleDateString('en-US', { day: '2-digit', month: 'long', year: 'numeric' });
-    };
+    // Channel Partner accounting: closing === 0 (Settled), closing > 0 (Company owes Partner -> Payable), closing < 0 (Partner owes Company -> Due)
+    const cpStatusClass =
+      closingRounded === 0 ? 'status-paid' : closingRounded > 0 ? 'status-payable' : 'status-due';
+    const cpWatermarkClass =
+      closingRounded === 0 ? 'paid' : closingRounded > 0 ? 'payable' : '';
+    const cpWatermarkLabel =
+      closingRounded === 0 ? 'SETTLED' : closingRounded > 0 ? 'PAYABLE' : 'DUE';
 
     return (
       <div className="container-fluid py-3 reseller-page invoice-page">
-        <div className="d-flex justify-content-between align-items-center mb-3 no-print" style={{ maxWidth: 850, margin: '0 auto 16px' }}>
+        <div className="inv-toolbar no-print">
           {selectorBar}
-
-          <div className="d-flex gap-2 align-items-center">
-            {status === 'finalized' ? (
-              <span className="badge bg-success rounded-pill px-3 py-2">
-                <i className="fas fa-check-circle me-1" />Finalized
-              </span>
-            ) : (
-              <span className="badge bg-warning text-dark rounded-pill px-3 py-2">
-                <i className="fas fa-clock me-1" />Draft View
-              </span>
-            )}
-
-            <button className="btn btn-dark btn-sm rounded-pill shadow-sm" onClick={() => window.print()} disabled={actionsDisabled}>
-              <i className="fas fa-print me-1" />Print
+          <div className="inv-toolbar-actions">
+            <span className={`inv-status-text ${status === 'finalized' ? 'is-final' : 'is-draft'}`}>
+              {status === 'finalized' ? 'Finalized' : 'Draft View'}
+            </span>
+            <button
+              type="button"
+              className="inv-action-btn inv-action-dark"
+              onClick={() => window.print()}
+              disabled={actionsDisabled}
+            >
+              <i className="fas fa-print" />
+              <span>Print</span>
             </button>
-            <button className="btn btn-outline-dark btn-sm rounded-pill shadow-sm" onClick={downloadPNG} disabled={downloading || actionsDisabled}>
-              {downloading ? <span className="spinner-border spinner-border-sm me-1" /> : <i className="fas fa-download me-1" />}
-              PNG
+            <button
+              type="button"
+              className="inv-action-btn inv-action-ghost"
+              onClick={downloadPNG}
+              disabled={downloading || actionsDisabled}
+            >
+              {downloading ? <span className="spinner-border spinner-border-sm" /> : <i className="fas fa-download" />}
+              <span>PNG</span>
             </button>
-            <button className="btn btn-primary btn-sm rounded-pill shadow-sm" onClick={handleSendEmail} disabled={sendingEmail || actionsDisabled}>
-              {sendingEmail ? <span className="spinner-border spinner-border-sm me-1" /> : <i className="fas fa-envelope me-1" />}
-              Email
+            <button
+              type="button"
+              className="inv-action-btn inv-action-primary"
+              onClick={openEmailModal}
+              disabled={sendingEmail || actionsDisabled}
+            >
+              {sendingEmail ? <span className="spinner-border spinner-border-sm" /> : <i className="fas fa-envelope" />}
+              <span>Email</span>
             </button>
-            <button className="btn btn-success btn-sm rounded-pill shadow-sm" onClick={handleShareWhatsApp} disabled={actionsDisabled}>
-              <i className="fab fa-whatsapp me-1" />
-              WhatsApp
+            <button
+              type="button"
+              className="inv-action-btn inv-action-success"
+              onClick={handleShareWhatsApp}
+              disabled={actionsDisabled}
+            >
+              <i className="fab fa-whatsapp" />
+              <span>WhatsApp</span>
             </button>
           </div>
         </div>
 
-        {loadError && <div className="alert alert-danger no-print" role="alert">{loadError} <button className="btn btn-sm btn-outline-danger ms-2" onClick={loadInvoice}>Retry</button></div>}
-        {loading && <p className="text-center no-print" role="status">Updating invoice…</p>}
-        <div className={`inv-container ${closing <= 0 ? 'status-paid' : 'status-due'} p-0`} id="invoiceContent" ref={invoiceRef} style={{ maxWidth: 850, margin: '0 auto', border: '1px solid #cbd5e1', fontFamily: '"Hind Siliguri","Noto Sans Bengali","Nirmala UI",Arial,Helvetica,sans-serif' }}>
-
-          <div className={`inv-watermark ${closing <= 0 ? 'paid' : ''}`}>
-            {closing <= 0 ? 'PAID' : 'DUE'}
+        {loadError && (
+          <div className="inv-banner-wrap no-print">
+            <div className="alert alert-danger d-flex align-items-center justify-content-between gap-2 mb-0" role="alert">
+              <span>{loadError}</span>
+              <button type="button" className="btn btn-sm btn-outline-danger" onClick={loadInvoice}>
+                Retry
+              </button>
+            </div>
           </div>
+        )}
+        {loading && (
+          <p className="inv-updating-text no-print" role="status">
+            Updating invoice...
+          </p>
+        )}
+
+        <div className={`inv-container ${cpStatusClass} p-0`} id="invoiceContent" ref={invoiceRef}>
+          <div className={`inv-watermark ${cpWatermarkClass}`}>{cpWatermarkLabel}</div>
 
           <div className="inv-header d-flex justify-content-between align-items-center py-4 px-5">
             <div className="inv-brand">
@@ -479,7 +708,7 @@ const Invoice = () => {
             </div>
             <div className="text-end">
               <div className="inv-label">Commission Month</div>
-              <div className="inv-number text-primary">{formatMonthLabel(summary.month)}</div>
+              <div className="inv-number text-primary-custom">{toMonthName(summary.month || invoiceMonth)}</div>
             </div>
           </div>
 
@@ -488,83 +717,108 @@ const Invoice = () => {
               <div className="col-6">
                 <div className="inv-info-label">From</div>
                 <div className="inv-info-text">
-                  <strong className="text-dark">Speed Net Khulna</strong><br />
-                  Khulna, Bangladesh<br />
-                  Phone: +880 1910365577<br />
+                  <strong>Speed Net Khulna</strong>
+                  <br />
+                  Khulna, Bangladesh
+                  <br />
+                  Phone: +880 1910365577
+                  <br />
                   Email: billing@speednetkhulna.com
                 </div>
               </div>
               <div className="col-6 text-end">
                 <div className="inv-info-label">Partner</div>
                 <div className="inv-info-text">
-                  <strong>{reseller.name || reseller.reseller_name}</strong><br />
-                  {reseller.company_name && <>{reseller.company_name}<br /></>}
-                  {reseller.pop_location && <>{reseller.pop_location}<br /></>}
+                  <strong>{reseller.name || reseller.reseller_name}</strong>
+                  <br />
+                  {reseller.company_name && (
+                    <>
+                      {reseller.company_name}
+                      <br />
+                    </>
+                  )}
+                  {reseller.pop_location && (
+                    <>
+                      {reseller.pop_location}
+                      <br />
+                    </>
+                  )}
                   {reseller.phone && <>Phone: {reseller.phone}</>}
                 </div>
               </div>
             </div>
 
-            <div className="inv-meta row mb-4 mx-0 bg-light rounded py-3">
-              <div className="col-4 border-end"><small>Invoice Date</small><div className="inv-meta-val">{getDhakaDateStr()}</div></div>
-              <div className="col-4 border-end text-center"><small>Profit Share</small><div className="inv-meta-val text-primary-custom">{profitPct}%</div></div>
-              <div className="col-4 text-end"><small>Net Commission</small><div className="inv-meta-val text-success">{fmtTk(net)}</div></div>
+            <div className="inv-meta row mb-4 mx-0 py-3">
+              <div className="col-4 border-end">
+                <small>Invoice Date</small>
+                <div className="inv-meta-val">{formatDhakaDate(true)}</div>
+              </div>
+              <div className="col-4 border-end text-center">
+                <small>Profit Share</small>
+                <div className="inv-meta-val text-primary-custom inv-num">{profitPct}%</div>
+              </div>
+              <div className="col-4 text-end">
+                <small>Net Commission</small>
+                <div className="inv-meta-val text-success inv-num">{fmtTk(net)}</div>
+              </div>
             </div>
 
-            {/* ── Single Unified Commission Table ── */}
             <CPCommissionTable summary={summary} reseller={reseller} fmtMoney={fmtTk} />
 
-            {/* Detailed Customer Summary Table */}
             {Array.isArray(data.cpUserPayments) && data.cpUserPayments.length > 0 && (
               <div className="mt-5">
-                <h5 className="mb-3 text-dark fw-bold border-bottom pb-2 d-flex align-items-center" style={{ borderBottomColor: '#cbd5e1' }}>
-                  <i className="fas fa-list-alt me-2 text-primary" />
+                <h5 className="inv-cp-subheading">
+                  <i className="fas fa-list-alt me-2 text-primary-custom" />
                   Detailed Customer Summary
                 </h5>
                 <div className="table-responsive">
-                  <table className="table table-bordered table-striped align-middle text-center" style={{ fontSize: '0.85rem' }}>
-                    <thead className="table-light text-dark fw-semibold">
+                  <table className="table table-bordered table-striped align-middle text-center inv-cp-table">
+                    <thead>
                       <tr>
-                        <th scope="col" className="py-2" style={{ backgroundColor: '#f8fafc', color: '#1e293b' }}>#</th>
-                        <th scope="col" className="text-start py-2" style={{ backgroundColor: '#f8fafc', color: '#1e293b' }}>Customer</th>
-                        <th scope="col" className="py-2" style={{ backgroundColor: '#f8fafc', color: '#1e293b' }}>ID</th>
-                        <th scope="col" className="py-2" style={{ backgroundColor: '#f8fafc', color: '#1e293b' }}>Package</th>
-                        <th scope="col" className="text-end py-2" style={{ backgroundColor: '#f8fafc', color: '#1e293b' }}>Monthly Bill</th>
-                        <th scope="col" className="text-end py-2" style={{ backgroundColor: '#f8fafc', color: '#1e293b' }}>Collected</th>
-                        <th scope="col" className="text-end py-2" style={{ backgroundColor: '#f8fafc', color: '#1e293b' }}>Deferred</th>
-                        <th scope="col" className="py-2" style={{ backgroundColor: '#f8fafc', color: '#1e293b' }}>Status</th>
+                        <th scope="col">#</th>
+                        <th scope="col" className="text-start">
+                          Customer
+                        </th>
+                        <th scope="col">ID</th>
+                        <th scope="col">Package</th>
+                        <th scope="col" className="text-end">
+                          Monthly Bill
+                        </th>
+                        <th scope="col" className="text-end">
+                          Collected
+                        </th>
+                        <th scope="col" className="text-end">
+                          Deferred
+                        </th>
+                        <th scope="col">Status</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {data.cpUserPayments.map((user, idx) => {
-                        const amountDue = Number(user.amount_due || 0);
-                        const amountPaid = Number(user.amount_paid || 0);
+                      {data.cpUserPayments.map((u, idx) => {
+                        const amountDue = Number(u.amount_due || 0);
+                        const amountPaid = Number(u.amount_paid || 0);
                         const remaining = Math.max(0, amountDue - amountPaid);
 
-                        let badgeClass = "bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25";
-                        let statusText = "Deferred";
+                        let statusCls = 'text-danger';
+                        let statusText = 'Deferred';
                         if (amountPaid >= amountDue && amountDue > 0) {
-                          badgeClass = "bg-success bg-opacity-10 text-success border border-success border-opacity-25";
-                          statusText = "Paid";
+                          statusCls = 'text-success';
+                          statusText = 'Paid';
                         } else if (amountPaid > 0) {
-                          badgeClass = "bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25";
-                          statusText = "Partial";
+                          statusCls = 'text-warning';
+                          statusText = 'Partial';
                         }
 
                         return (
-                          <tr key={user.id || idx}>
-                            <td className="py-2">{idx + 1}</td>
-                            <td className="text-start fw-semibold text-dark py-2">{user.user_name}</td>
-                            <td className="py-2 text-muted">{user.user_id_code || '-'}</td>
-                            <td className="py-2">{user.package_name || '-'}</td>
-                            <td className="text-end fw-semibold py-2">{fmtTk(amountDue)}</td>
-                            <td className="text-end text-success fw-semibold py-2">{fmtTk(amountPaid)}</td>
-                            <td className="text-end text-danger fw-semibold py-2">{fmtTk(remaining)}</td>
-                            <td className="py-2">
-                              <span className={`badge rounded-pill ${badgeClass} px-2 py-1`} style={{ fontSize: '0.75rem' }}>
-                                {statusText}
-                              </span>
-                            </td>
+                          <tr key={u.id || idx}>
+                            <td className="inv-num">{idx + 1}</td>
+                            <td className="text-start fw-semibold">{u.user_name}</td>
+                            <td className="text-muted inv-num">{u.user_id_code || '-'}</td>
+                            <td>{u.package_name || '-'}</td>
+                            <td className="text-end fw-semibold inv-num">{fmtTk(amountDue)}</td>
+                            <td className="text-end text-success fw-semibold inv-num">{fmtTk(amountPaid)}</td>
+                            <td className="text-end text-danger fw-semibold inv-num">{fmtTk(remaining)}</td>
+                            <td className={`fw-semibold ${statusCls}`}>{statusText}</td>
                           </tr>
                         );
                       })}
@@ -574,18 +828,23 @@ const Invoice = () => {
               </div>
             )}
           </div>
-<div className="inv-footer text-center py-4 px-5 bg-light">
-            <p className="m-0 fw-semibold">For any commission or settlement related inquiries, contact Speed Net Billing Department.</p>
+
+          <div className="inv-footer text-center py-4 px-5">
+            <p className="m-0 fw-semibold">
+              For any commission or settlement related inquiries, contact Speed Net Billing Department.
+            </p>
             <p className="m-0 mt-1 small text-muted">Speed Net Khulna - Prosperity through Partnership!</p>
           </div>
-
         </div>
 
-        <div className="text-center mt-4 mb-5 no-print">
-          <button className="btn btn-light border px-4 rounded-pill" onClick={resetInvoice}>
-            <i className="fas fa-arrow-left me-1" />{'Choose another invoice'}
+        <div className="inv-bottom-bar no-print">
+          <button type="button" className="inv-action-btn inv-action-ghost" onClick={resetInvoice}>
+            <i className="fas fa-arrow-left" />
+            <span>Choose another invoice</span>
           </button>
         </div>
+
+        {emailModal}
       </div>
     );
   }
@@ -593,120 +852,196 @@ const Invoice = () => {
   return (
     <div className="container-fluid py-3 reseller-page invoice-page">
       {/* Top toolbar: selector + action buttons */}
-      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2 no-print" style={{ maxWidth: 850, margin: '0 auto 16px' }}>
+      <div className="inv-toolbar no-print">
         {selectorBar}
-        <div className="d-flex gap-2 align-items-center">
+        <div className="inv-toolbar-actions">
           {bill ? (
-            <a href={`/view-static-invoice?id=${bill.id}`} target="_blank" rel="noreferrer" className="btn btn-success btn-sm rounded-pill shadow-sm">
-              <i className="fas fa-check-circle me-1" />{'View Final Bill'}
+            <a
+              href={`/view-static-invoice?id=${bill.id}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inv-action-btn inv-action-success"
+            >
+              <i className="fas fa-check-circle" />
+              <span>View Final Bill</span>
             </a>
           ) : (
-            <span className="badge bg-warning text-dark rounded-pill px-3 py-2"><i className="fas fa-clock me-1" />{'Projected'}</span>
+            <span className="inv-status-text is-draft">Projected</span>
           )}
-          {data?.reseller?.partner_type !== 'channel_partner' && (
+          {canRetroactiveCorrect && data?.reseller?.partner_type !== 'channel_partner' && (
             <button
               type="button"
-              className="btn btn-outline-primary btn-sm rounded-pill shadow-sm fw-semibold"
+              className="inv-action-btn inv-action-outline"
               disabled={actionsDisabled}
               onClick={() => setShowRetroactiveModal(true)}
-              title="Fix missed back-dated bandwidth change and recalculate bills"
+              title="Fix missed back-dated bandwidth or rate change and recalculate bills"
             >
-              <i className="fas fa-history me-1" />
-              Correction
+              <i className="fas fa-history" />
+              <span>Correction</span>
             </button>
           )}
-          <button className="btn btn-dark btn-sm rounded-pill shadow-sm" onClick={() => window.print()} disabled={actionsDisabled}>
-            <i className="fas fa-print me-1" />{'Print'}
+          <button
+            type="button"
+            className="inv-action-btn inv-action-dark"
+            onClick={() => window.print()}
+            disabled={actionsDisabled}
+          >
+            <i className="fas fa-print" />
+            <span>Print</span>
           </button>
-          <button className="btn btn-outline-dark btn-sm rounded-pill shadow-sm" onClick={downloadPNG} disabled={downloading || actionsDisabled}>
-            {downloading ? <span className="spinner-border spinner-border-sm me-1" /> : <i className="fas fa-download me-1" />}
-            PNG
+          <button
+            type="button"
+            className="inv-action-btn inv-action-ghost"
+            onClick={downloadPNG}
+            disabled={downloading || actionsDisabled}
+          >
+            {downloading ? <span className="spinner-border spinner-border-sm" /> : <i className="fas fa-download" />}
+            <span>PNG</span>
           </button>
-          <button className="btn btn-primary btn-sm rounded-pill shadow-sm" onClick={handleSendEmail} disabled={sendingEmail || actionsDisabled}>
-            {sendingEmail ? <span className="spinner-border spinner-border-sm me-1" /> : <i className="fas fa-envelope me-1" />}
-            Email
+          <button
+            type="button"
+            className="inv-action-btn inv-action-primary"
+            onClick={openEmailModal}
+            disabled={sendingEmail || actionsDisabled}
+          >
+            {sendingEmail ? <span className="spinner-border spinner-border-sm" /> : <i className="fas fa-envelope" />}
+            <span>Email</span>
           </button>
-          <button className="btn btn-success btn-sm rounded-pill shadow-sm" onClick={handleShareWhatsApp} disabled={actionsDisabled}>
-            <i className="fab fa-whatsapp me-1" />
-            WhatsApp
+          <button
+            type="button"
+            className="inv-action-btn inv-action-success"
+            onClick={handleShareWhatsApp}
+            disabled={actionsDisabled}
+          >
+            <i className="fab fa-whatsapp" />
+            <span>WhatsApp</span>
           </button>
         </div>
       </div>
 
       {/* Billing period row (only before finalization) */}
-      {!bill && (() => {
-        const daysInMonth = month ? new Date(parseInt(month.slice(0,4)), parseInt(month.slice(5,7)), 0).getDate() : 30;
-        const dayCount = fromDay && toDay && parseInt(toDay) >= parseInt(fromDay) ? parseInt(toDay) - parseInt(fromDay) + 1 : 0;
-        const handleDayClick = (day) => {
-          const dayStr = String(day);
-          if (!fromDay) { setFromDay(dayStr); }
-          else if (!toDay) {
-            if (day >= parseInt(fromDay)) setToDay(dayStr);
-            else setFromDay(dayStr);
-          } else {
-            setFromDay(dayStr); setToDay('');
-          }
-        };
-        return (
-        <div className="billing-period-card no-print" style={{ maxWidth: 850, margin: '0 auto 16px' }}>
-          <div className="d-flex flex-wrap align-items-center gap-2 mb-2">
-            <span className="fw-semibold" style={{ fontSize: '0.85rem', color: '#1e293b', whiteSpace: 'nowrap' }}>
-              <i className="fas fa-calendar-alt me-1 text-primary" />Billing Period:
-            </span>
-            <label className="d-flex align-items-center gap-1">
-              <span className="text-muted small">From</span>
-              <input type="number" min="1" max={daysInMonth} className="form-control form-control-sm day-input"
-                value={fromDay} placeholder="1" disabled={finalizing} aria-invalid={Boolean(periodError)}
-                onChange={(e) => { setFromDay(e.target.value); }} />
-            </label>
-            <label className="d-flex align-items-center gap-1">
-              <span className="text-muted small">To</span>
-              <input type="number" min="1" max={daysInMonth} className="form-control form-control-sm day-input"
-                value={toDay} placeholder={String(daysInMonth)} disabled={finalizing} aria-invalid={Boolean(periodError)}
-                onChange={(e) => { setToDay(e.target.value); }} />
-            </label>
-            {dayCount > 0 && (
-              <span className="badge bg-primary bg-opacity-10 text-primary rounded-pill px-2 py-1" style={{ fontSize: '0.75rem', fontWeight: 600 }}>
-                {dayCount} days
-              </span>
-            )}
-            {dayCount > 0 && data && (
-              <span className="text-success fw-semibold small" style={{ whiteSpace: 'nowrap' }}>
-                ≈ {fmtTk(dynamicTotal)}
-              </span>
-            )}
-            <span className="text-muted" style={{ fontSize: '0.7rem' }}>(blank = full month)</span>
-          </div>
-          <details className="inv-period-picker">
-          <summary>Choose dates on a calendar</summary>
-          {/* Visual day strip */}
-          <div className="day-strip d-flex flex-wrap gap-1 mb-2">
-            {Array.from({ length: daysInMonth }, (_, i) => i + 1).map(day => {
-              const from = parseInt(fromDay);
-              const to = parseInt(toDay);
-              const inRange = from && to && day >= from && day <= to;
-              const isEdge = day === from || day === to;
-              const isFromOnly = String(day) === fromDay && !toDay;
-              return (
-                <button key={day} type="button"
-                  className={`day-pill ${inRange ? 'in-range' : ''} ${isEdge && from !== to ? 'edge' : ''} ${isFromOnly ? 'selected' : ''}`}
-                  onClick={() => handleDayClick(day)} disabled={finalizing} aria-pressed={Boolean(inRange || isEdge)} aria-label={`Day ${day}`}>
-                  {day}
-                </button>
-              );
-            })}
-          </div>
-          </details>
-          <div className="d-flex justify-content-between align-items-center">
-            <small className="text-muted">Leave both days blank for the full month.</small>
-            <button className="btn btn-danger btn-sm rounded-pill shadow-sm px-4" onClick={handleFinalize} disabled={actionsDisabled}>
-              {finalizing ? <span className="spinner-border spinner-border-sm me-1" /> : <i className="fas fa-check-circle me-1" />}
-              {finalizing ? 'Finalizing...' : 'Finalize Bill'}
-            </button>
-          </div>
-        </div>
-        );
-      })()}
+      {!bill &&
+        (() => {
+          const daysInMonth = validMonth ? monthDays : 30;
+          const dayCount =
+            fromDay && toDay && parseInt(toDay, 10) >= parseInt(fromDay, 10)
+              ? parseInt(toDay, 10) - parseInt(fromDay, 10) + 1
+              : 0;
+          const handleDayClick = (day) => {
+            const dayStr = String(day);
+            if (!fromDay) {
+              setFromDay(dayStr);
+            } else if (!toDay) {
+              if (day >= parseInt(fromDay, 10)) setToDay(dayStr);
+              else setFromDay(dayStr);
+            } else {
+              setFromDay(dayStr);
+              setToDay('');
+            }
+          };
+          return (
+            <div className="billing-period-card no-print">
+              <div className="d-flex flex-wrap align-items-center gap-2 mb-2">
+                <span className="inv-card-heading">
+                  <i className="fas fa-calendar-alt me-1" />
+                  Billing Period:
+                </span>
+                <label className="d-flex align-items-center gap-1 m-0">
+                  <span className="inv-muted-sm">From</span>
+                  <input
+                    type="number"
+                    min="1"
+                    max={daysInMonth}
+                    className="form-control form-control-sm inv-control day-input"
+                    value={fromDay}
+                    placeholder="1"
+                    disabled={finalizing}
+                    aria-invalid={Boolean(periodError)}
+                    onChange={(e) => setFromDay(e.target.value)}
+                  />
+                </label>
+                <label className="d-flex align-items-center gap-1 m-0">
+                  <span className="inv-muted-sm">To</span>
+                  <input
+                    type="number"
+                    min="1"
+                    max={daysInMonth}
+                    className="form-control form-control-sm inv-control day-input"
+                    value={toDay}
+                    placeholder={String(daysInMonth)}
+                    disabled={finalizing}
+                    aria-invalid={Boolean(periodError)}
+                    onChange={(e) => setToDay(e.target.value)}
+                  />
+                </label>
+                {dayCount > 0 && (
+                  <span className="inv-period-summary inv-num">
+                    {dayCount} days · ≈ {fmtTk(dynamicTotal)}
+                  </span>
+                )}
+                {(fromDay || toDay) && (
+                  <button
+                    type="button"
+                    className="inv-link-clear"
+                    onClick={() => {
+                      setFromDay('');
+                      setToDay('');
+                    }}
+                    disabled={finalizing}
+                  >
+                    Reset full month
+                  </button>
+                )}
+                <span className="inv-muted-xs">(blank = full month)</span>
+              </div>
+
+              <details className="inv-period-picker">
+                <summary>Choose dates on a calendar</summary>
+                <div className="day-strip d-flex flex-wrap gap-1 mb-2">
+                  {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => {
+                    const from = parseInt(fromDay, 10);
+                    const to = parseInt(toDay, 10);
+                    const inRange = from && to && day >= from && day <= to;
+                    const isEdge = day === from || day === to;
+                    const isFromOnly = String(day) === fromDay && !toDay;
+                    return (
+                      <button
+                        key={day}
+                        type="button"
+                        className={`day-pill ${inRange ? 'in-range' : ''} ${isEdge && from !== to ? 'edge' : ''} ${isFromOnly ? 'selected' : ''}`}
+                        onClick={() => handleDayClick(day)}
+                        disabled={finalizing}
+                        aria-pressed={Boolean(inRange || isEdge)}
+                        aria-label={`Day ${day}`}
+                      >
+                        {day}
+                      </button>
+                    );
+                  })}
+                </div>
+              </details>
+
+              <div className="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                <small className="inv-muted-sm">Leave both days blank for the full month.</small>
+                {canFinalize && (
+                  <button
+                    type="button"
+                    className="inv-action-btn inv-action-danger"
+                    onClick={handleFinalize}
+                    disabled={actionsDisabled}
+                  >
+                    {finalizing ? (
+                      <span className="spinner-border spinner-border-sm" />
+                    ) : (
+                      <i className="fas fa-check-circle" />
+                    )}
+                    <span>{finalizing ? 'Finalizing...' : 'Finalize Bill'}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
       {/* Recurring billing rules (hidden for channel partners inside the panel) */}
       {!bill && (
@@ -714,20 +1049,43 @@ const Invoice = () => {
           resellerId={resellerId || data?.reseller?.id}
           monthYm={invoiceMonth}
           partnerType={data?.reseller?.partner_type}
+          canManage={canManageRules}
           onChanged={handleRulesChanged}
         />
       )}
 
-      {periodError && <div className="alert alert-warning no-print" role="alert">{periodError}</div>}
-      {loadError && <div className="alert alert-danger no-print" role="alert">{loadError} <button className="btn btn-sm btn-outline-danger ms-2" onClick={loadInvoice}>Retry</button></div>}
-      {loading && data && (
-        <div className="text-center py-1 no-print" style={{ maxWidth: 850, margin: '0 auto' }}>
-          <span className="spinner-border spinner-border-sm text-primary me-2" role="status" />
-          <span className="small text-muted">Recalculating...</span>
+      {periodError && (
+        <div className="inv-banner-wrap no-print">
+          <div className="alert alert-warning mb-0" role="alert">
+            {periodError}
+          </div>
         </div>
       )}
-      <div className={`inv-container ${netPayableRounded <= 0 ? 'status-paid' : 'status-due'}`} id="invoiceContent" ref={invoiceRef} style={{ maxWidth: 850, margin: '0 auto', fontFamily: '"Hind Siliguri","Noto Sans Bengali","Nirmala UI",Arial,Helvetica,sans-serif' }}>
-        <div className={`inv-watermark${netPayableRounded <= 0 ? ' paid' : ''}`}>{!bill ? 'ESTIMATE' : netPayableRounded < 0 ? 'CREDIT' : netPayableRounded === 0 ? 'PAID' : 'DUE'}</div>
+      {loadError && (
+        <div className="inv-banner-wrap no-print">
+          <div className="alert alert-danger d-flex align-items-center justify-content-between gap-2 mb-0" role="alert">
+            <span>{loadError}</span>
+            <button type="button" className="btn btn-sm btn-outline-danger" onClick={loadInvoice}>
+              Retry
+            </button>
+          </div>
+        </div>
+      )}
+      {loading && data && (
+        <div className="inv-updating-text no-print" role="status">
+          <span className="spinner-border spinner-border-sm text-primary me-2" />
+          <span>Recalculating...</span>
+        </div>
+      )}
+
+      <div
+        className={`inv-container ${netPayableRounded <= 0 ? 'status-paid' : 'status-due'}`}
+        id="invoiceContent"
+        ref={invoiceRef}
+      >
+        <div className={`inv-watermark ${!bill ? 'estimate' : netPayableRounded <= 0 ? 'paid' : ''}`}>
+          {!bill ? 'ESTIMATE' : netPayableRounded < 0 ? 'CREDIT' : netPayableRounded === 0 ? 'PAID' : 'DUE'}
+        </div>
 
         <div className="inv-header d-flex justify-content-between align-items-center">
           <div className="inv-brand">
@@ -735,60 +1093,126 @@ const Invoice = () => {
           </div>
           <div className="text-end">
             <div className="inv-label">{fromDay && toDay ? 'Billing Period' : 'Billing Month'}</div>
-            <div className="inv-number">{fromDay && toDay ? `${fromDay} - ${toDay} ${toMonthName(invoiceMonth)}` : toMonthName(invoiceMonth)}</div>
+            <div className="inv-number">
+              {fromDay && toDay ? `${fromDay} - ${toDay} ${toMonthName(invoiceMonth)}` : toMonthName(invoiceMonth)}
+            </div>
+            {bill?.id && (
+              <div className="inv-ref-id inv-num">Bill #{String(bill.id).padStart(5, '0')}</div>
+            )}
           </div>
         </div>
 
         <div className="inv-body">
           <div className="row mb-4">
             <div className="col-6">
-              <div className="inv-info-label">{'From'}</div>
+              <div className="inv-info-label">From</div>
               <div className="inv-info-text">
-                <strong className="text-dark">Speed Net Khulna</strong><br />
-                Khulna, Bangladesh<br />
-                Phone: +880 1910365577<br />
+                <strong>Speed Net Khulna</strong>
+                <br />
+                Khulna, Bangladesh
+                <br />
+                Phone: +880 1910365577
+                <br />
                 Email: billing@speednetkhulna.com
               </div>
             </div>
             <div className="col-6 text-end">
-              <div className="inv-info-label">{'To'}</div>
+              <div className="inv-info-label">To</div>
               <div className="inv-info-text">
-                <strong>{reseller.name || reseller.reseller_name}</strong><br />
-                {reseller.company_name && <>{reseller.company_name}<br /></>}
-                {reseller.pop_location && <>{reseller.pop_location}<br /></>}
-                {reseller.phone && <>{'Contact'}: {reseller.phone}</>}
+                <strong>{reseller.name || reseller.reseller_name}</strong>
+                <br />
+                {reseller.company_name && (
+                  <>
+                    {reseller.company_name}
+                    <br />
+                  </>
+                )}
+                {reseller.pop_location && (
+                  <>
+                    {reseller.pop_location}
+                    <br />
+                  </>
+                )}
+                {reseller.phone && <>Contact: {reseller.phone}</>}
               </div>
             </div>
           </div>
 
           <div className="inv-balance-overview">
-            <div><span className="inv-info-label">{!bill ? 'Estimated balance' : 'Invoice balance'}</span>
-              <h2>{netPayableRounded < 0 ? 'Advance credit' : netPayableRounded === 0 ? 'Nothing due' : 'Amount due'}</h2>
-              <p>{netPayableRounded < 0 ? 'Credit remains after the charges and payments below.' : !bill ? 'This is an estimate. Finalize the bill to confirm it.' : 'Includes previous balance, charges, payments and discounts below.'}</p>
+            <div>
+              <span className="inv-info-label">{!bill ? 'Estimated balance' : 'Invoice balance'}</span>
+              <h2>
+                {netPayableRounded < 0 ? 'Advance credit' : netPayableRounded === 0 ? 'Nothing due' : 'Amount due'}
+              </h2>
+              <p>
+                {netPayableRounded < 0
+                  ? 'Credit remains after the charges and payments below.'
+                  : !bill
+                    ? 'This is an estimate. Finalize the bill to confirm it.'
+                    : 'Includes previous balance, charges, payments and discounts below.'}
+              </p>
             </div>
-            <strong>{fmtTk(Math.abs(netPayableRounded))}</strong>
+            <strong className="inv-num">{fmtTk(Math.abs(netPayableRounded))}</strong>
           </div>
 
-          <div className="inv-meta row mb-4">
-            <div className="col-4 border-end"><small>{bill?.created_at ? 'Invoice date' : 'Prepared on'}</small><div className="inv-meta-val">{bill?.created_at ? new Date(bill.created_at).toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Dhaka' }) : todayStr()}</div></div>
-            <div className="col-4 border-end text-center"><small>{fromDay && toDay ? 'Billing Period' : 'Billing Month'}</small><div className="inv-meta-val text-primary-custom">{fromDay && toDay ? `${fromDay} - ${toDay} ${toMonthName(invoiceMonth)}` : toMonthName(invoiceMonth)}</div></div>
-            <div className="col-4 text-end"><small>{'Total Bill'}</small><div className="inv-meta-val">{fmtTk(totalAmount)}</div></div>
+          <div className="inv-meta row mb-4 mx-0">
+            <div className="col-4 border-end">
+              <small>{bill?.created_at ? 'Invoice date' : 'Prepared on'}</small>
+              <div className="inv-meta-val">
+                {bill?.created_at
+                  ? new Date(bill.created_at).toLocaleDateString('en-US', {
+                      day: '2-digit',
+                      month: 'short',
+                      year: 'numeric',
+                      timeZone: 'Asia/Dhaka',
+                    })
+                  : formatDhakaDate(false)}
+              </div>
+            </div>
+            <div className="col-4 border-end text-center">
+              <small>{fromDay && toDay ? 'Billing Period' : 'Billing Month'}</small>
+              <div className="inv-meta-val text-primary-custom">
+                {fromDay && toDay ? `${fromDay} - ${toDay} ${toMonthName(invoiceMonth)}` : toMonthName(invoiceMonth)}
+              </div>
+            </div>
+            <div className="col-4 text-end">
+              <small>Total Bill</small>
+              <div className="inv-meta-val inv-num">{fmtTk(totalAmount)}</div>
+            </div>
           </div>
 
           <h3 className="inv-section-title">Bill breakdown</h3>
-          <p className="inv-calculation-help">Each row covers one service period. Amount = quantity × monthly unit rate × billed days ÷ days in the month. Quantity is Mbps for bandwidth, or the number of IPs for Real IP.</p>
-          <div className="table-responsive inv-breakdown-scroll" role="region" aria-label="Bill breakdown — scroll horizontally for all columns" tabIndex={0}>
+          <p className="inv-calculation-help">
+            Each row covers one service period. Amount = quantity × monthly unit rate × billed days ÷ days in the month.
+            Quantity is Mbps for bandwidth, or the number of IPs for Real IP.
+          </p>
+          <div
+            className="table-responsive inv-breakdown-scroll"
+            role="region"
+            aria-label="Bill breakdown — scroll horizontally for all columns"
+            tabIndex={0}
+          >
             {displayItems.length > 0 ? (
               <table className="inv-table">
                 <thead>
                   <tr>
-                    <th scope="col">{'Description'}</th>
-                    <th scope="col">{'Date Range'}</th>
-                    <th scope="col" style={{ minWidth: 170 }}>{'Change Details'}</th>
-                    <th scope="col" className="text-center">{'Quantity'}</th>
-                    <th scope="col" className="text-center">Monthly unit rate (Tk)</th>
-                    <th scope="col" className="text-center">{'Days'}</th>
-                    <th scope="col" className="text-end">{'Total (Tk)'}</th>
+                    <th scope="col">Description</th>
+                    <th scope="col">Date Range</th>
+                    <th scope="col" style={{ minWidth: 170 }}>
+                      Change Details
+                    </th>
+                    <th scope="col" className="text-center">
+                      Quantity
+                    </th>
+                    <th scope="col" className="text-center">
+                      Monthly unit rate (Tk)
+                    </th>
+                    <th scope="col" className="text-center">
+                      Days
+                    </th>
+                    <th scope="col" className="text-end">
+                      Total (Tk)
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -801,17 +1225,19 @@ const Invoice = () => {
 
                     const rows = [];
 
-                    // Retroactive-correction markers: flag line-item segments whose billed
-                    // day-range contains a correction's effective date for that BW type,
-                    // so the invoice table visibly links to the correction history panel.
                     const correctedMarks = new Map();
                     try {
                       (Array.isArray(retroactive_corrections) ? retroactive_corrections : []).forEach((rc) => {
                         let fc = {};
                         try {
-                          fc = typeof rc.field_changes === 'string' ? JSON.parse(rc.field_changes) : (rc.field_changes || {});
-                        } catch (_) { fc = {}; }
-                        if (fc.affected_month && fc.affected_month !== month) return;
+                          fc =
+                            typeof rc.field_changes === 'string'
+                              ? JSON.parse(rc.field_changes)
+                              : rc.field_changes || {};
+                        } catch (_) {
+                          fc = {};
+                        }
+                        if (fc.affected_month && fc.affected_month !== invoiceMonth) return;
                         (Array.isArray(fc.corrections) ? fc.corrections : []).forEach((c) => {
                           const eff = String(c.effective_date || '').slice(0, 10);
                           const day = Number(eff.slice(8, 10));
@@ -821,7 +1247,10 @@ const Invoice = () => {
                           correctedMarks.get(bw).push(eff);
                         });
                       });
-                    } catch (_) { /* marker lookup is best-effort */ }
+                    } catch (_) {
+                      /* marker lookup is best-effort */
+                    }
+
                     const correctedMarkFor = (item) => {
                       const bw = String(item.desc || '').toUpperCase();
                       const list = correctedMarks.get(bw);
@@ -835,41 +1264,40 @@ const Invoice = () => {
                       });
                       return hit || null;
                     };
+
                     Object.entries(groups).forEach(([desc, segItems]) => {
                       const isMulti = segItems.length > 1;
                       const subtotal = segItems.reduce((s, i) => s + Number(i.total || 0), 0);
 
-                      // Sort segments chronologically by day
                       segItems.sort((a, b) => parseStartDayNum(a) - parseStartDayNum(b));
 
                       segItems.forEach((item, si) => {
                         const isFirst = si === 0;
-
-                        // Chronological previous segment within the same service
                         const prevSeg = isMulti && si > 0 ? segItems[si - 1] : null;
 
-                        // Build the change details cell content
                         const changeDetails = (() => {
                           const badges = [];
 
-                          // 1. Explicit note from backend (if present)
                           if (item.change_note) {
-                            const noteParts = String(item.change_note).split(" | ");
+                            const noteParts = String(item.change_note).split(' | ');
                             noteParts.forEach((part, pIdx) => {
-                              const isRate = part.startsWith('Rate') || part.includes('Tk/Mo') || part.includes('Tk/Month');
+                              const isRate =
+                                part.startsWith('Rate') || part.includes('Tk/Mo') || part.includes('Tk/Month');
                               const isUp = part.includes('increased') || part.includes('+') || part.includes('↑');
-                              const cls = isRate ? 'note-rate' : (isUp ? 'note-bw-up' : 'note-bw-down');
-                              const arrowIcon = isRate ? '→' : (isUp ? '↑' : '↓');
+                              const cls = isRate ? 'note-rate' : isUp ? 'note-bw-up' : 'note-bw-down';
+                              const arrowIcon = isRate ? '→' : isUp ? '↑' : '↓';
 
                               let displayNote = part;
-                              // Normalize verbose rate notes: "Rate changed from X → Y Tk/Month" to "Rate: X → Y Tk/Mo"
-                              const rateMatch = part.match(/Rate(?: changed)? from ([\d,]+) → ([\d,]+) Tk\/(?:Month|Mo)/i);
+                              const rateMatch = part.match(
+                                /Rate(?: changed)? from ([\d,]+) → ([\d,]+) Tk\/(?:Month|Mo)/i
+                              );
                               if (rateMatch) {
                                 displayNote = `Rate: ${rateMatch[1]} → ${rateMatch[2]} Tk/Mo`;
                               }
 
-                              // Normalize any older verbose "BW increased from X → Y Mbps on DD Mon" to concise "BW X + Y = Z Mbps"
-                              const verboseMatch = part.match(/BW\s+(increased|decreased)\s+from\s+(\d+)\s*→\s*(\d+)\s*Mbps(?:\s+on\s+([0-9a-zA-Z\s]+))?/i);
+                              const verboseMatch = part.match(
+                                /BW\s+(increased|decreased)\s+from\s+(\d+)\s*→\s*(\d+)\s*Mbps(?:\s+on\s+([0-9a-zA-Z\s]+))?/i
+                              );
                               if (verboseMatch) {
                                 const action = verboseMatch[1].toLowerCase();
                                 const fromBw = Number(verboseMatch[2]);
@@ -889,8 +1317,10 @@ const Invoice = () => {
                             });
                           }
 
-                          // 2. Dynamic Bandwidth Change detection between consecutive chronological segments
-                          if (badges.length === 0 || !badges.some(b => !String(b.props?.children?.[1] || '').includes('Tk/Mo'))) {
+                          if (
+                            badges.length === 0 ||
+                            !badges.some((b) => !String(b.props?.children?.[1] || '').includes('Tk/Mo'))
+                          ) {
                             let prevBw = null;
                             if (prevSeg) {
                               prevBw = Number(prevSeg.bw);
@@ -913,24 +1343,26 @@ const Invoice = () => {
                             }
                           }
 
-                          // 3. Dynamic Rate Change detection between consecutive segments
                           if (prevSeg) {
                             const prevRate = Number(prevSeg.rate);
                             const currRate = Number(item.rate);
-                            if (prevRate !== currRate && !badges.some(b => String(b.props?.className || '').includes('note-rate'))) {
+                            if (
+                              prevRate !== currRate &&
+                              !badges.some((b) => String(b.props?.className || '').includes('note-rate'))
+                            ) {
                               const isRateUp = currRate > prevRate;
                               const rateDiff = Math.abs(currRate - prevRate);
                               const rateSign = isRateUp ? '+' : '-';
                               badges.push(
                                 <span key="dyn-rate" className="inv-change-note note-rate">
                                   <span className="inv-arrow-icon me-1">→</span>
-                                  Rate: {fmt(prevRate, 0)} → {fmt(currRate, 0)} Tk/Mo ({rateSign}{fmt(rateDiff, 0)})
+                                  Rate: {fmt(prevRate, 0)} → {fmt(currRate, 0)} Tk/Mo ({rateSign}
+                                  {fmt(rateDiff, 0)})
                                 </span>
                               );
                             }
                           }
 
-                          // 4. Retroactive-correction marker (links row to history panel)
                           const correctedEff = correctedMarkFor(item);
                           if (correctedEff) {
                             badges.push(
@@ -945,28 +1377,31 @@ const Invoice = () => {
                             return <div className="d-flex flex-column gap-1 align-items-start">{badges}</div>;
                           }
 
-                          return <span className="text-muted" style={{ fontSize: 11 }}>—</span>;
+                          return (
+                            <span className="text-muted" style={{ fontSize: 11 }}>
+                              —
+                            </span>
+                          );
                         })();
 
                         rows.push(
                           <tr key={`${desc}-${si}`} className={isMulti ? 'inv-segment-row' : ''}>
                             {isFirst && (
-                              <td
-                                rowSpan={isMulti ? segItems.length + 1 : 1}
-                                className="fw-bold align-middle"
-                              >
+                              <td rowSpan={isMulti ? segItems.length + 1 : 1} className="fw-bold align-middle">
                                 {desc}
                               </td>
                             )}
-                            <td><small className="text-muted">{item.date_range}</small></td>
-                            <td>{changeDetails}</td>
-                            <td className="text-center fw-semibold">{item.bw}<small className="d-block text-muted">{item.desc === 'Real IP' ? 'IPs' : 'Mbps'}</small></td>
-                            <td className="text-center">
-                              {fmt(item.rate)}
-
+                            <td>
+                              <small className="text-muted">{item.date_range}</small>
                             </td>
-                            <td className="text-center">{item.days}</td>
-                            <td className="text-end fw-bold">{fmt(item.total)}</td>
+                            <td>{changeDetails}</td>
+                            <td className="text-center fw-semibold inv-num">
+                              {item.bw}
+                              <small className="d-block text-muted">{item.desc === 'Real IP' ? 'IPs' : 'Mbps'}</small>
+                            </td>
+                            <td className="text-center inv-num">{fmt(item.rate)}</td>
+                            <td className="text-center inv-num">{item.days}</td>
+                            <td className="text-end fw-bold inv-num">{fmt(item.total)}</td>
                           </tr>
                         );
                       });
@@ -974,12 +1409,10 @@ const Invoice = () => {
                       if (isMulti) {
                         rows.push(
                           <tr key={`${desc}-subtotal`} className="inv-subtotal-row">
-                            <td colSpan={5} className="text-end text-muted" style={{ fontSize: 11, paddingTop: 6, paddingBottom: 6 }}>
+                            <td colSpan={5} className="text-end text-muted inv-subtotal-label">
                               {desc} total · {segItems.length} periods
                             </td>
-                            <td className="text-end fw-bold" style={{ paddingTop: 6, paddingBottom: 6 }}>
-                              {fmt(subtotal)}
-                            </td>
+                            <td className="text-end fw-bold inv-num inv-subtotal-val">{fmt(subtotal)}</td>
                           </tr>
                         );
                       }
@@ -991,138 +1424,229 @@ const Invoice = () => {
               </table>
             ) : (
               <table className="inv-table">
-                <thead><tr><th scope="col">{'Description'}</th><th scope="col" className="text-end">{'Amount (Tk)'}</th></tr></thead>
-                <tbody><tr><td className="fw-bold">{bill ? 'Monthly Bill' : 'Projected Bill'} - {toMonthName(invoiceMonth)}</td><td className="text-end fw-bold">{fmt(totalAmount)}</td></tr></tbody>
+                <thead>
+                  <tr>
+                    <th scope="col">Description</th>
+                    <th scope="col" className="text-end">
+                      Amount (Tk)
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td className="fw-bold">
+                      {bill ? 'Monthly Bill' : 'Projected Bill'} - {toMonthName(invoiceMonth)}
+                    </td>
+                    <td className="text-end fw-bold inv-num">{fmt(totalAmount)}</td>
+                  </tr>
+                </tbody>
               </table>
             )}
           </div>
 
           <div className="row mt-4">
-            <div className="col-md-6"></div>
+            <div className="col-md-6" />
             <div className="col-md-6">
               <table className="table table-borderless inv-summary mb-0">
                 <tbody>
-                  <tr><td className="text-end text-muted">Previous Due</td><td className="text-end text-muted fw-semibold">{fmtTk(prevDue)}</td></tr>
-                  <tr><td className="text-end">Current month Bill ({toMonthName(invoiceMonth)})</td><td className="text-end fw-bold">{fmtTk(runningBillAmount)}</td></tr>
-                  {otcAmount > 0 && <tr><td className="text-end">One-time charge</td><td className="text-end fw-bold">{fmtTk(otcAmount)}</td></tr>}
-                  {Number(total_product_charges) !== 0 && <tr><td className="text-end">Equipment / other charges</td><td className="text-end fw-bold">{fmtTk(total_product_charges)}</td></tr>}
-                  <tr><td className="text-end fw-bold" style={{ borderTop: '1px solid #e2e8f0', paddingTop: 12 }}>Subtotal</td><td className="text-end fw-bold" style={{ borderTop: '1px solid #e2e8f0', paddingTop: 12 }}>{fmtTk(prevDue + totalAmount + Number(total_product_charges))}</td></tr>
+                  <tr>
+                    <td className="text-end text-muted">Previous Due</td>
+                    <td className="text-end text-muted fw-semibold inv-num">{fmtTk(prevDue)}</td>
+                  </tr>
+                  <tr>
+                    <td className="text-end">Current month Bill ({toMonthName(invoiceMonth)})</td>
+                    <td className="text-end fw-bold inv-num">{fmtTk(runningBillAmount)}</td>
+                  </tr>
+                  {otcAmount > 0 && (
+                    <tr>
+                      <td className="text-end">One-time charge</td>
+                      <td className="text-end fw-bold inv-num">{fmtTk(otcAmount)}</td>
+                    </tr>
+                  )}
+                  {Number(total_product_charges) !== 0 && (
+                    <tr>
+                      <td className="text-end">Equipment / other charges</td>
+                      <td className="text-end fw-bold inv-num">{fmtTk(total_product_charges)}</td>
+                    </tr>
+                  )}
+                  <tr className="inv-subtotal-line">
+                    <td className="text-end fw-bold">Subtotal</td>
+                    <td className="text-end fw-bold inv-num">
+                      {fmtTk(prevDue + totalAmount + Number(total_product_charges))}
+                    </td>
+                  </tr>
                   {hasLegacyAdjustment && (
                     <tr>
                       <td className="text-end text-muted">
-                        {'Adjustment'}
-                        {adjNote && <><br /><small className="fst-italic">({adjNote})</small></>}
+                        Adjustment
+                        {adjNote && (
+                          <>
+                            <br />
+                            <small className="fst-italic">({adjNote})</small>
+                          </>
+                        )}
                       </td>
-                      <td className="text-end text-muted">{fmtTk(adj)}</td>
+                      <td className="text-end text-muted inv-num">{fmtTk(adj)}</td>
                     </tr>
                   )}
-                  <tr><td className="text-end text-success fw-bold">Total Paid</td><td className="text-end fw-bold text-success">(-) {fmtTk(total_paid)}</td></tr>
-                  {discounts.length > 0 ? discounts.map((disc, i) => {
-                    return (
-                    <tr key={disc.id || `d-${i}`}>
-                      <td className="text-end text-info" style={{ fontSize: '0.85rem' }}>
-                        Discount <span className="text-muted">{formatDate(disc.effective_date || disc.created_at)}</span>
-                      </td>
-                      <td className="text-end fw-bold text-info" style={{ fontSize: '0.85rem' }}>(-) {fmtTk(disc.amount)}</td>
+                  <tr>
+                    <td className="text-end text-success fw-bold">Total Paid</td>
+                    <td className="text-end fw-bold text-success inv-num">(-) {fmtTk(total_paid)}</td>
+                  </tr>
+                  {discounts.length > 0 ? (
+                    discounts.map((disc, i) => (
+                      <tr key={disc.id || `d-${i}`} className="inv-discount-row">
+                        <td className="text-end">
+                          Discount <span className="text-muted">{formatDate(disc.effective_date || disc.created_at)}</span>
+                        </td>
+                        <td className="text-end fw-bold inv-num">(-) {fmtTk(disc.amount)}</td>
+                      </tr>
+                    ))
+                  ) : total_discount > 0 ? (
+                    <tr className="inv-discount-row">
+                      <td className="text-end">Discount</td>
+                      <td className="text-end fw-bold inv-num">(-) {fmtTk(total_discount)}</td>
                     </tr>
-                    );
-                  }) : total_discount > 0 ? (
-                    <tr><td className="text-end text-info">Discount</td><td className="text-end fw-bold text-info">(-) {fmtTk(total_discount)}</td></tr>
                   ) : null}
-                  <tr className="inv-total-row"><td className="text-end">{netPayableRounded < 0 ? 'Advance credit' : netPayableRounded === 0 ? 'Nothing due' : 'Amount due'}</td><td className="text-end"><span className="inv-summary-amount">{fmtTk(Math.abs(netPayableRounded))}</span></td></tr>
+                  <tr className="inv-total-row">
+                    <td className="text-end">
+                      {netPayableRounded < 0 ? 'Advance credit' : netPayableRounded === 0 ? 'Nothing due' : 'Amount due'}
+                    </td>
+                    <td className="text-end">
+                      <span className="inv-summary-amount inv-num">{fmtTk(Math.abs(netPayableRounded))}</span>
+                    </td>
+                  </tr>
                 </tbody>
               </table>
             </div>
           </div>
         </div>
 
-        {/* ── Retroactive Corrections Audit Panel ── */}
+        {/* Retroactive Corrections Audit Panel */}
         {Array.isArray(retroactive_corrections) && retroactive_corrections.length > 0 && (
           <div className="inv-retro-panel">
             <div className="inv-retro-header">
-              <i className="fas fa-history me-2" />
-              Correction history for this bill
-              <span className="inv-retro-count">{retroactive_corrections.length}</span>
+              <i className="fas fa-history" />
+              <span>Correction history for this bill</span>
+              <span className="inv-retro-count inv-num">{retroactive_corrections.length}</span>
             </div>
             <div className="table-responsive" role="region" aria-label="Correction history" tabIndex={0}>
-            <table className="inv-retro-table">
-              <thead>
-                <tr>
-                  <th scope="col">Applied On</th>
-                  <th scope="col">Applied By</th>
-                  <th scope="col">Details</th>
-                  <th scope="col" className="text-end">Bill Before</th>
-                  <th scope="col" className="text-end">Bill After</th>
-                  <th scope="col" className="text-end">Δ Change</th>
-                </tr>
-              </thead>
-              <tbody>
-                {retroactive_corrections.map((rc, i) => {
-                  const appliedOn = formatDateTime(rc.created_at) || '—';
-                  const delta = Number(rc.amount_delta || 0);
-                  const fieldChanges = (() => {
-                    try {
-                      const fc = typeof rc.field_changes === 'string' ? JSON.parse(rc.field_changes) : (rc.field_changes || {});
-                      return fc;
-                    } catch (_) { return {}; }
-                  })();
-                  const noteText = rc.note || (() => {
-                    const list = Array.isArray(fieldChanges.corrections) ? fieldChanges.corrections : [];
-                    if (list.length > 0) {
-                      return list.map((c) => c.correction_type === 'rate'
-                        ? `Rate ${c.bw_type || ''} → ${c.new_rate} Tk/Mo${c.effective_date ? ` (eff. ${String(c.effective_date).slice(0, 10)})` : ''}`
-                        : `BW ${c.change_type || ''} ${c.amount || ''} Mbps ${c.bw_type || ''}${c.effective_date ? ` (eff. ${String(c.effective_date).slice(0, 10)})` : ''}`).join('; ');
-                    }
-                    return fieldChanges.correction_type
-                      ? `${fieldChanges.correction_type} correction on ${fieldChanges.bw_type || ''}${fieldChanges.effective_date ? ` (eff. ${fieldChanges.effective_date})` : ''}`
-                      : 'Retroactive correction';
-                  })();
-                  return (
-                    <tr key={rc.id || i}>
-                      <td><small>{appliedOn}</small></td>
-                      <td>
-                        <small>{rc.actor_user_name || '—'}</small>
-                        {rc.actor_role && <small className="text-muted ms-1">({rc.actor_role})</small>}
-                      </td>
-                      <td><small className="inv-retro-note">{noteText}</small></td>
-                      <td className="text-end"><small>{rc.amount_before != null ? fmtTk(rc.amount_before) : '—'}</small></td>
-                      <td className="text-end"><small>{rc.amount_after != null ? fmtTk(rc.amount_after) : '—'}</small></td>
-                      <td className={`text-end fw-bold ${delta > 0 ? 'text-danger' : delta < 0 ? 'text-success' : 'text-muted'}`}>
-                        <small>{delta !== 0 ? `${delta > 0 ? '+' : ''}${fmtTk(delta)}` : '—'}</small>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+              <table className="inv-retro-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Applied On</th>
+                    <th scope="col">Applied By</th>
+                    <th scope="col">Details</th>
+                    <th scope="col" className="text-end">
+                      Bill Before
+                    </th>
+                    <th scope="col" className="text-end">
+                      Bill After
+                    </th>
+                    <th scope="col" className="text-end">
+                      Δ Change
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {retroactive_corrections.map((rc, i) => {
+                    const appliedOn = formatDateTime(rc.created_at) || '—';
+                    const delta = Number(rc.amount_delta || 0);
+                    const fieldChanges = (() => {
+                      try {
+                        return typeof rc.field_changes === 'string'
+                          ? JSON.parse(rc.field_changes)
+                          : rc.field_changes || {};
+                      } catch (_) {
+                        return {};
+                      }
+                    })();
+                    const noteText =
+                      rc.note ||
+                      (() => {
+                        const list = Array.isArray(fieldChanges.corrections) ? fieldChanges.corrections : [];
+                        if (list.length > 0) {
+                          return list
+                            .map((c) =>
+                              c.correction_type === 'rate'
+                                ? `Rate ${c.bw_type || ''} → ${c.new_rate} Tk/Mo${c.effective_date ? ` (eff. ${String(c.effective_date).slice(0, 10)})` : ''}`
+                                : `BW ${c.change_type || ''} ${c.amount || ''} Mbps ${c.bw_type || ''}${c.effective_date ? ` (eff. ${String(c.effective_date).slice(0, 10)})` : ''}`
+                            )
+                            .join('; ');
+                        }
+                        return fieldChanges.correction_type
+                          ? `${fieldChanges.correction_type} correction on ${fieldChanges.bw_type || ''}${fieldChanges.effective_date ? ` (eff. ${fieldChanges.effective_date})` : ''}`
+                          : 'Retroactive correction';
+                      })();
+                    return (
+                      <tr key={rc.id || i}>
+                        <td className="inv-num">
+                          <small>{appliedOn}</small>
+                        </td>
+                        <td>
+                          <small>{rc.actor_user_name || '—'}</small>
+                          {rc.actor_role && <small className="text-muted ms-1">({rc.actor_role})</small>}
+                        </td>
+                        <td>
+                          <small className="inv-retro-note">{noteText}</small>
+                        </td>
+                        <td className="text-end inv-num">
+                          <small>{rc.amount_before != null ? fmtTk(rc.amount_before) : '—'}</small>
+                        </td>
+                        <td className="text-end inv-num">
+                          <small>{rc.amount_after != null ? fmtTk(rc.amount_after) : '—'}</small>
+                        </td>
+                        <td
+                          className={`text-end fw-bold inv-num ${delta > 0 ? 'text-danger' : delta < 0 ? 'text-success' : 'text-muted'}`}
+                        >
+                          <small>{delta !== 0 ? `${delta > 0 ? '+' : ''}${fmtTk(delta)}` : '—'}</small>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
             <div className="inv-retro-footer">
-              <i className="fas fa-info-circle me-1 text-primary" />
-              Bill amounts above have been recalculated to reflect back-dated changes.               Each correction entry shows the net impact on this month&apos;s bill.
+              <i className="fas fa-info-circle me-1 text-primary-custom" />
+              Bill amounts above have been recalculated to reflect back-dated changes. Each correction entry shows the
+              net impact on this month&apos;s bill.
             </div>
           </div>
         )}
 
         <div className="inv-footer text-center">
-          <p className="m-0"><strong>{'Terms:'}</strong> {'Pay your bill on time to avoid service interruption.'}</p>
-          <p className="m-0 mt-1">{'Thank you for being with Speed Net Khulna.'}</p>
+          <p className="m-0">
+            <strong>Terms:</strong> Pay your bill on time to avoid service interruption.
+          </p>
+          <p className="m-0 mt-1">Thank you for being with Speed Net Khulna.</p>
         </div>
       </div>
 
-      <div className="text-center mt-4 mb-5 no-print">
-        <button className="btn btn-light border px-4 rounded-pill" onClick={resetInvoice} disabled={finalizing}>
-          <i className="fas fa-arrow-left me-1" />{'Choose another invoice'}
+      <div className="inv-bottom-bar no-print">
+        <button
+          type="button"
+          className="inv-action-btn inv-action-ghost"
+          onClick={resetInvoice}
+          disabled={finalizing}
+        >
+          <i className="fas fa-arrow-left" />
+          <span>Choose another invoice</span>
         </button>
       </div>
 
-      <RetroactiveCorrectionModal
-        reseller={data?.reseller}
-        isOpen={showRetroactiveModal}
-        onClose={() => setShowRetroactiveModal(false)}
-        onSuccess={() => {
-          loadInvoice();
-        }}
-      />
+      {canRetroactiveCorrect && (
+        <RetroactiveCorrectionModal
+          reseller={data?.reseller}
+          isOpen={showRetroactiveModal}
+          onClose={() => setShowRetroactiveModal(false)}
+          onSuccess={() => {
+            loadInvoice();
+          }}
+        />
+      )}
+
+      {emailModal}
     </div>
   );
 };

@@ -1,5 +1,8 @@
-import React, { useState } from 'react';
-import { previewRetroactiveBandwidthCorrection, applyRetroactiveBandwidthCorrection } from '../../services/resellerService';
+import React, { useState, useEffect } from 'react';
+import {
+  previewRetroactiveBandwidthCorrection,
+  applyRetroactiveBandwidthCorrection,
+} from '../../services/resellerService';
 import { notify } from '../../utils/notify';
 import { confirmAction } from '../../utils/confirm';
 
@@ -14,8 +17,8 @@ const BW_TYPES = [
 ];
 
 const CORRECTION_TYPES = [
-  { label: 'Bandwidth Quantity', value: 'bandwidth', icon: 'fa-tachometer-alt', color: '#3b82f6' },
-  { label: 'Rate (Price/Mbps)', value: 'rate', icon: 'fa-tags', color: '#8b5cf6' },
+  { label: 'Bandwidth Quantity', value: 'bandwidth', icon: 'fa-tachometer-alt' },
+  { label: 'Rate (Price/Mbps)', value: 'rate', icon: 'fa-tags' },
 ];
 
 const fmtTk = (n) => {
@@ -37,30 +40,23 @@ const CorrectionRow = ({ item, idx, onChange, onRemove, disabled, canRemove }) =
   const isRate = item.correction_type === 'rate';
 
   return (
-    <div
-      className="border rounded-3 p-3 mb-3 position-relative"
-      style={{ background: isBw ? 'rgba(59,130,246,0.04)' : 'rgba(139,92,246,0.04)', borderColor: isBw ? 'rgba(59,130,246,0.25)' : 'rgba(139,92,246,0.25)' }}
-    >
-      {/* Row header */}
+    <div className={`inv-retro-row-card ${isBw ? 'is-bw' : 'is-rate'}`}>
       <div className="d-flex align-items-center justify-content-between mb-2">
         <div className="d-flex align-items-center gap-2">
-          <span
-            className="badge rounded-pill px-2 py-1 small fw-semibold"
-            style={{ background: isBw ? '#3b82f6' : '#8b5cf6', color: '#fff', fontSize: '0.72rem' }}
-          >
+          <span className="inv-retro-row-type">
             <i className={`fas ${isBw ? 'fa-tachometer-alt' : 'fa-tags'} me-1`} />
             {isBw ? 'Bandwidth Qty' : 'Rate Change'}
           </span>
-          <span className="text-muted small">Correction #{idx + 1}</span>
+          <span className="inv-muted-sm">· Correction #{idx + 1}</span>
         </div>
         {canRemove && (
           <button
             type="button"
-            className="btn btn-sm btn-outline-danger rounded-circle d-flex align-items-center justify-content-center"
-            style={{ width: 26, height: 26, padding: 0, fontSize: '0.75rem' }}
+            className="inv-action-btn inv-action-danger-ghost inv-btn-xs"
             onClick={() => onRemove(idx)}
             disabled={disabled}
             title="Remove this correction"
+            aria-label={`Remove correction ${idx + 1}`}
           >
             <i className="fas fa-times" />
           </button>
@@ -68,42 +64,43 @@ const CorrectionRow = ({ item, idx, onChange, onRemove, disabled, canRemove }) =
       </div>
 
       <div className="row g-2">
-        {/* Correction Type */}
         <div className="col-md-4">
-          <label className="form-label small fw-semibold text-muted mb-1">Type</label>
+          <label className="inv-field-label">Type</label>
           <select
-            className="form-select form-select-sm shadow-none"
+            className="form-select form-select-sm inv-control"
             value={item.correction_type}
             onChange={(e) => onChange(idx, 'correction_type', e.target.value)}
             disabled={disabled}
           >
             {CORRECTION_TYPES.map((t) => (
-              <option key={t.value} value={t.value}>{t.label}</option>
+              <option key={t.value} value={t.value}>
+                {t.label}
+              </option>
             ))}
           </select>
         </div>
 
-        {/* BW Type */}
         <div className="col-md-4">
-          <label className="form-label small fw-semibold text-muted mb-1">Bandwidth Type</label>
+          <label className="inv-field-label">Bandwidth Type</label>
           <select
-            className="form-select form-select-sm shadow-none"
+            className="form-select form-select-sm inv-control"
             value={item.bw_type}
             onChange={(e) => onChange(idx, 'bw_type', e.target.value)}
             disabled={disabled}
           >
             {BW_TYPES.map((b) => (
-              <option key={b.value} value={b.value}>{b.label}</option>
+              <option key={b.value} value={b.value}>
+                {b.label}
+              </option>
             ))}
           </select>
         </div>
 
-        {/* Effective Date */}
         <div className="col-md-4">
-          <label className="form-label small fw-semibold text-muted mb-1">Effective Date</label>
+          <label className="inv-field-label">Effective Date</label>
           <input
             type="date"
-            className="form-control form-control-sm shadow-none"
+            className="form-control form-control-sm inv-control"
             value={item.effective_date}
             onChange={(e) => onChange(idx, 'effective_date', e.target.value)}
             required
@@ -111,37 +108,42 @@ const CorrectionRow = ({ item, idx, onChange, onRemove, disabled, canRemove }) =
           />
         </div>
 
-        {/* Bandwidth-specific fields */}
         {isBw && (
           <>
             <div className="col-md-6">
-              <label className="form-label small fw-semibold text-muted mb-1">Action</label>
+              <label className="inv-field-label">Action</label>
               <div className="d-flex gap-2">
                 <button
                   type="button"
-                  className={`btn btn-sm flex-fill rounded-pill fw-semibold ${item.change_type === 'increase' ? 'btn-success text-white' : 'btn-outline-secondary'}`}
+                  className={`inv-action-btn flex-fill justify-content-center ${
+                    item.change_type === 'increase' ? 'inv-action-success' : 'inv-action-ghost'
+                  }`}
                   onClick={() => onChange(idx, 'change_type', 'increase')}
                   disabled={disabled}
                 >
-                  <i className="fas fa-arrow-up me-1" /> Increase
+                  <i className="fas fa-arrow-up" />
+                  <span>Increase</span>
                 </button>
                 <button
                   type="button"
-                  className={`btn btn-sm flex-fill rounded-pill fw-semibold ${item.change_type === 'decrease' ? 'btn-danger text-white' : 'btn-outline-secondary'}`}
+                  className={`inv-action-btn flex-fill justify-content-center ${
+                    item.change_type === 'decrease' ? 'inv-action-danger' : 'inv-action-ghost'
+                  }`}
                   onClick={() => onChange(idx, 'change_type', 'decrease')}
                   disabled={disabled}
                 >
-                  <i className="fas fa-arrow-down me-1" /> Decrease
+                  <i className="fas fa-arrow-down" />
+                  <span>Decrease</span>
                 </button>
               </div>
             </div>
             <div className="col-md-6">
-              <label className="form-label small fw-semibold text-muted mb-1">Amount (Mbps)</label>
+              <label className="inv-field-label">Amount (Mbps)</label>
               <input
                 type="number"
                 min="1"
                 step="1"
-                className="form-control form-control-sm shadow-none"
+                className="form-control form-control-sm inv-control"
                 placeholder="e.g. 500"
                 value={item.amount}
                 onChange={(e) => onChange(idx, 'amount', e.target.value)}
@@ -152,15 +154,14 @@ const CorrectionRow = ({ item, idx, onChange, onRemove, disabled, canRemove }) =
           </>
         )}
 
-        {/* Rate-specific fields */}
         {isRate && (
           <div className="col-md-6">
-            <label className="form-label small fw-semibold text-muted mb-1">New Rate (৳ / Mbps / month)</label>
+            <label className="inv-field-label">New Rate (৳ / Mbps / month)</label>
             <input
               type="number"
               min="0"
               step="0.01"
-              className="form-control form-control-sm shadow-none"
+              className="form-control form-control-sm inv-control"
               placeholder="e.g. 800"
               value={item.new_rate}
               onChange={(e) => onChange(idx, 'new_rate', e.target.value)}
@@ -181,23 +182,40 @@ const RetroactiveCorrectionModal = ({ reseller, isOpen, onClose, onSuccess }) =>
   const [previewData, setPreviewData] = useState(null);
   const [applying, setApplying] = useState(false);
 
+  // Reset form & preview when closing or switching reseller
+  useEffect(() => {
+    if (!isOpen) {
+      setCorrections([emptyCorrection()]);
+      setAdminNote('');
+      setPreviewData(null);
+    }
+  }, [isOpen, reseller?.id]);
+
+  // Close on Escape when not applying
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && !applying) onClose?.();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, applying, onClose]);
+
   if (!isOpen) return null;
 
   const handleChangeItem = (idx, field, value) => {
-    setCorrections((prev) => {
-      const next = prev.map((item, i) => {
+    setCorrections((prev) =>
+      prev.map((item, i) => {
         if (i !== idx) return item;
         const updated = { ...item, [field]: value };
-        // Reset type-specific fields when switching correction type
         if (field === 'correction_type') {
           updated.amount = '';
           updated.new_rate = '';
           updated.change_type = 'increase';
         }
         return updated;
-      });
-      return next;
-    });
+      })
+    );
     setPreviewData(null);
   };
 
@@ -223,11 +241,9 @@ const RetroactiveCorrectionModal = ({ reseller, isOpen, onClose, onSuccess }) =>
           notify.error(`Correction #${i + 1}: bandwidth amount must be > 0`);
           return false;
         }
-      } else {
-        if (c.new_rate === '' || c.new_rate === undefined || Number(c.new_rate) < 0) {
-          notify.error(`Correction #${i + 1}: new rate must be ≥ 0`);
-          return false;
-        }
+      } else if (c.new_rate === '' || c.new_rate === undefined || Number(c.new_rate) < 0) {
+        notify.error(`Correction #${i + 1}: new rate must be ≥ 0`);
+        return false;
       }
     }
     return true;
@@ -247,7 +263,7 @@ const RetroactiveCorrectionModal = ({ reseller, isOpen, onClose, onSuccess }) =>
 
   const handlePreview = async (e) => {
     e?.preventDefault();
-    if (!validateAll()) return;
+    if (!validateAll() || !reseller?.id) return;
     setLoadingPreview(true);
     try {
       const res = await previewRetroactiveBandwidthCorrection(reseller.id, buildPayload());
@@ -300,229 +316,245 @@ const RetroactiveCorrectionModal = ({ reseller, isOpen, onClose, onSuccess }) =>
 
   const bwCount = corrections.filter((c) => c.correction_type === 'bandwidth').length;
   const rateCount = corrections.filter((c) => c.correction_type === 'rate').length;
+  const metaSummary = [
+    reseller?.name || reseller?.reseller_name || reseller?.company_name || `#${reseller?.id}`,
+    `ID ${reseller?.id}`,
+    bwCount > 0 ? `${bwCount} BW` : null,
+    rateCount > 0 ? `${rateCount} Rate` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
-    <div className="modal fade show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(15,23,42,0.65)', zIndex: 1060 }}>
-      <div className="modal-dialog modal-dialog-centered modal-xl">
-        <div className="modal-content shadow-lg border-0 rounded-4 overflow-hidden">
-
-          {/* Header */}
-          <div className="modal-header border-bottom border-secondary border-opacity-25 py-3 px-4" style={{ background: '#0f172a' }}>
-            <div className="d-flex align-items-center gap-3">
-              <div className="p-2 rounded-3 d-flex align-items-center justify-content-center" style={{ background: 'linear-gradient(135deg,#3b82f6,#8b5cf6)', width: 38, height: 38 }}>
-                <i className="fas fa-history fs-5 text-white" />
-              </div>
-              <div>
-                <h5 className="modal-title fw-bold m-0 text-white" style={{ fontSize: '1.05rem' }}>
-                  Retroactive Correction
-                </h5>
-                <div className="small" style={{ color: '#94a3b8' }}>
-                  Reseller:{' '}
-                  <span className="text-white fw-semibold">
-                    {reseller?.name || reseller?.reseller_name || reseller?.company_name || `#${reseller?.id}`}
-                  </span>
-                  <span className="badge bg-secondary ms-2">ID: {reseller?.id}</span>
-                  {bwCount > 0 && <span className="badge ms-1" style={{ background: '#3b82f6' }}>{bwCount} BW</span>}
-                  {rateCount > 0 && <span className="badge ms-1" style={{ background: '#8b5cf6' }}>{rateCount} Rate</span>}
-                </div>
-              </div>
-            </div>
-            <button type="button" className="btn-close btn-close-white shadow-none" onClick={onClose} disabled={applying} />
+    <div
+      className="inv-modal-overlay no-print"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="retroModalTitle"
+      onClick={() => !applying && onClose?.()}
+    >
+      <div className="inv-modal-card inv-modal-xl" onClick={(e) => e.stopPropagation()}>
+        <div className="inv-modal-head">
+          <div>
+            <h5 id="retroModalTitle" className="m-0 fw-bold">
+              Retroactive Correction
+            </h5>
+            <div className="inv-muted-sm mt-1">{metaSummary}</div>
           </div>
+          <button
+            type="button"
+            className="inv-modal-close"
+            onClick={onClose}
+            disabled={applying}
+            aria-label="Close"
+          >
+            <i className="fas fa-times" />
+          </button>
+        </div>
 
-          <div className="modal-body p-4" style={{ maxHeight: '78vh', overflowY: 'auto' }}>
-
-            {/* Corrections list */}
-            <form onSubmit={handlePreview}>
-              <div className="d-flex align-items-center justify-content-between mb-3">
-                <div>
-                  <span className="fw-semibold text-dark" style={{ fontSize: '0.9rem' }}>
-                    <i className="fas fa-list-ul me-1 text-primary" /> Corrections
-                  </span>
-                  <span className="text-muted small ms-2">
-                    ({corrections.length} item{corrections.length !== 1 ? 's' : ''})
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-outline-primary btn-sm rounded-pill px-3"
-                  onClick={handleAddCorrection}
-                  disabled={applying}
-                >
-                  <i className="fas fa-plus me-1" /> Add Correction
-                </button>
+        <div className="inv-modal-body inv-modal-scroll">
+          <form onSubmit={handlePreview}>
+            <div className="d-flex align-items-center justify-content-between mb-3 gap-2 flex-wrap">
+              <div className="inv-card-heading">
+                <i className="fas fa-list-ul me-1" />
+                Corrections{' '}
+                <span className="inv-muted-sm fw-normal">
+                  ({corrections.length} item{corrections.length !== 1 ? 's' : ''})
+                </span>
               </div>
-
-              {corrections.map((item, idx) => (
-                <CorrectionRow
-                  key={idx}
-                  item={item}
-                  idx={idx}
-                  onChange={handleChangeItem}
-                  onRemove={handleRemoveCorrection}
-                  disabled={applying}
-                  canRemove={corrections.length > 1}
-                />
-              ))}
-
-              <div className="d-flex justify-content-end mt-1">
-                <button
-                  type="submit"
-                  className="btn btn-primary btn-sm rounded-pill px-4 shadow-sm"
-                  disabled={loadingPreview || applying}
-                >
-                  {loadingPreview ? (
-                    <>
-                      <span className="spinner-border spinner-border-sm me-1" />
-                      Calculating Impact...
-                    </>
-                  ) : (
-                    <>
-                      <i className="fas fa-calculator me-1" />
-                      Preview Financial Impact
-                    </>
-                  )}
-                </button>
-              </div>
-            </form>
-
-            {/* Impact Preview Section */}
-            {previewData && (
-              <div className="mt-4 pt-3 border-top">
-                {/* Summary Bar */}
-                <div className="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-                  <h6 className="fw-bold m-0 text-dark">
-                    <i className="fas fa-chart-line me-1 text-primary" />
-                    Cascading Impact Timeline
-                  </h6>
-                  <div className="d-flex gap-2 flex-wrap">
-                    <span className="badge rounded-pill px-3 py-1" style={{ background: '#3b82f620', color: '#3b82f6', border: '1px solid #3b82f640' }}>
-                      {previewData.affected_finalized_count} Bill(s) Affected
-                    </span>
-                    <span className={`badge rounded-pill px-3 py-1 ${previewData.total_financial_delta >= 0 ? 'bg-danger bg-opacity-10 text-danger' : 'bg-success bg-opacity-10 text-success'}`}
-                      style={{ border: `1px solid ${previewData.total_financial_delta >= 0 ? '#ef444440' : '#22c55e40'}` }}>
-                      Net Δ {previewData.total_financial_delta >= 0 ? '+' : ''}{fmtTk(previewData.total_financial_delta)}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Correction summary chips */}
-                <div className="d-flex flex-wrap gap-2 mb-3">
-                  {(previewData.corrections || []).map((c, i) => (
-                    <span key={i} className="badge rounded-pill py-1 px-3 small" style={{ background: c.correction_type === 'rate' ? '#8b5cf620' : '#3b82f620', color: c.correction_type === 'rate' ? '#7c3aed' : '#2563eb', border: `1px solid ${c.correction_type === 'rate' ? '#8b5cf640' : '#3b82f640'}`, fontWeight: 500 }}>
-                      {c.correction_type === 'bandwidth'
-                        ? `${c.change_type === 'increase' ? '↑' : '↓'} ${c.amount} Mbps ${c.bw_type} (from ${c.effective_date})`
-                        : `${c.bw_type} rate → ${fmtTk(c.new_rate)} (from ${c.effective_date})`}
-                    </span>
-                  ))}
-                </div>
-
-                {/* Timeline table */}
-                <div className="table-responsive rounded-3 border mb-3">
-                  <table className="table table-sm table-hover align-middle mb-0 text-center" style={{ fontSize: '0.81rem' }}>
-                    <thead className="table-light text-muted">
-                      <tr>
-                        <th className="py-2 text-start ps-3">Month</th>
-                        <th className="py-2">Old Bill</th>
-                        <th className="py-2">New Bill</th>
-                        <th className="py-2">Old Prev Due</th>
-                        <th className="py-2">New Prev Due</th>
-                        <th className="py-2">Old Closing Due</th>
-                        <th className="py-2 text-end pe-3">New Closing Due</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {previewData.timeline?.map((row) => {
-                        const billDiff = row.new_amount - row.old_amount;
-                        return (
-                          <tr key={row.month}>
-                            <td className="text-start ps-3 fw-bold text-dark">{row.month}</td>
-                            <td className="text-muted">{fmtTk(row.old_amount)}</td>
-                            <td className={`fw-semibold ${billDiff > 0 ? 'text-danger' : billDiff < 0 ? 'text-success' : 'text-muted'}`}>
-                              {fmtTk(row.new_amount)}
-                              {billDiff !== 0 && (
-                                <span className="ms-1 small opacity-75">
-                                  ({billDiff > 0 ? '+' : ''}{fmtTk(billDiff)})
-                                </span>
-                              )}
-                            </td>
-                            <td className="text-muted">{fmtTk(row.old_previous_due)}</td>
-                            <td className="fw-semibold">{fmtTk(row.new_previous_due)}</td>
-                            <td className="text-muted">{fmtTk(row.old_closing_due)}</td>
-                            <td className={`text-end pe-3 fw-bold ${row.new_closing_due > row.old_closing_due ? 'text-danger' : row.new_closing_due < row.old_closing_due ? 'text-success' : 'text-dark'}`}>
-                              {fmtTk(row.new_closing_due)}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* Projected current month */}
-                {previewData.projected_month && (
-                  <div className="alert border rounded-3 p-3 mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2"
-                    style={{ background: '#fefce8', borderColor: '#fde047 !important' }}>
-                    <div>
-                      <span className="badge bg-warning text-dark me-2">
-                        Current Month ({previewData.projected_month.month})
-                      </span>
-                      <small className="text-muted">Will inherit updated Previous Due:</small>{' '}
-                      <strong>{fmtTk(previewData.projected_month.new_previous_due)}</strong>
-                    </div>
-                    <div className="text-end">
-                      <small className="text-muted">New Projected Total:</small>{' '}
-                      <strong className="text-primary">{fmtTk(previewData.projected_month.new_projected_total)}</strong>
-                    </div>
-                  </div>
-                )}
-
-                {/* Admin justification */}
-                <div className="rounded-3 border p-3 mb-2" style={{ background: '#f8fafc' }}>
-                  <label className="form-label small fw-bold text-dark d-flex justify-content-between mb-2">
-                    <span><i className="fas fa-sticky-note me-1 text-warning" /> Admin Justification (Mandatory)</span>
-                    <span className="text-danger small">* Required for Audit Trail</span>
-                  </label>
-                  <textarea
-                    className="form-control form-control-sm"
-                    rows="2"
-                    placeholder="e.g. Approved NTTN upgrade from 12 Aug 2026 was missed in portal entries. Rate correction for Sep per agreement."
-                    value={adminNote}
-                    onChange={(e) => setAdminNote(e.target.value)}
-                    disabled={applying}
-                  />
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Footer */}
-          <div className="modal-footer px-4 py-2 border-top d-flex justify-content-between" style={{ background: '#f8fafc' }}>
-            <button type="button" className="btn btn-outline-secondary btn-sm rounded-pill px-3" onClick={onClose} disabled={applying}>
-              Cancel
-            </button>
-            {previewData && (
               <button
                 type="button"
-                className="btn btn-sm rounded-pill px-4 shadow-sm text-white fw-semibold"
-                style={{ background: 'linear-gradient(135deg,#ef4444,#b91c1c)' }}
-                onClick={handleApply}
-                disabled={applying || !adminNote.trim()}
+                className="inv-action-btn inv-action-outline"
+                onClick={handleAddCorrection}
+                disabled={applying}
               >
-                {applying ? (
+                <i className="fas fa-plus" />
+                <span>Add Correction</span>
+              </button>
+            </div>
+
+            {corrections.map((item, idx) => (
+              <CorrectionRow
+                key={idx}
+                item={item}
+                idx={idx}
+                onChange={handleChangeItem}
+                onRemove={handleRemoveCorrection}
+                disabled={applying}
+                canRemove={corrections.length > 1}
+              />
+            ))}
+
+            <div className="d-flex justify-content-end mt-2">
+              <button
+                type="submit"
+                className="inv-action-btn inv-action-primary"
+                disabled={loadingPreview || applying}
+              >
+                {loadingPreview ? (
                   <>
-                    <span className="spinner-border spinner-border-sm me-1" />
-                    Recalculating & Synchronizing...
+                    <span className="spinner-border spinner-border-sm" />
+                    <span>Calculating Impact...</span>
                   </>
                 ) : (
                   <>
-                    <i className="fas fa-check-circle me-1" />
-                    Confirm & Recalculate {previewData.affected_finalized_count} Bill(s)
+                    <i className="fas fa-calculator" />
+                    <span>Preview Financial Impact</span>
                   </>
                 )}
               </button>
-            )}
-          </div>
+            </div>
+          </form>
+
+          {previewData && (
+            <div className="inv-retro-preview">
+              <div className="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+                <h6 className="fw-bold m-0">
+                  <i className="fas fa-chart-line me-1 text-primary-custom" />
+                  Cascading Impact Timeline
+                </h6>
+                <div className="inv-muted-sm fw-semibold inv-num">
+                  <span>{previewData.affected_finalized_count} Bill(s) Affected</span>
+                  <span className="mx-2">·</span>
+                  <span className={previewData.total_financial_delta >= 0 ? 'text-danger' : 'text-success'}>
+                    Net Δ {previewData.total_financial_delta >= 0 ? '+' : ''}
+                    {fmtTk(previewData.total_financial_delta)}
+                  </span>
+                </div>
+              </div>
+
+              {Array.isArray(previewData.corrections) && previewData.corrections.length > 0 && (
+                <div className="inv-muted-sm mb-3">
+                  {previewData.corrections
+                    .map((c) =>
+                      c.correction_type === 'bandwidth'
+                        ? `${c.change_type === 'increase' ? '↑' : '↓'} ${c.amount} Mbps ${c.bw_type} (from ${c.effective_date})`
+                        : `${c.bw_type} rate → ${fmtTk(c.new_rate)} (from ${c.effective_date})`
+                    )
+                    .join(' · ')}
+                </div>
+              )}
+
+              <div className="table-responsive inv-retro-timeline-wrap mb-3">
+                <table className="table table-sm align-middle mb-0 text-center inv-rules-table">
+                  <thead>
+                    <tr>
+                      <th className="text-start ps-3">Month</th>
+                      <th className="text-end">Old Bill</th>
+                      <th className="text-end">New Bill</th>
+                      <th className="text-end">Old Prev Due</th>
+                      <th className="text-end">New Prev Due</th>
+                      <th className="text-end">Old Closing Due</th>
+                      <th className="text-end pe-3">New Closing Due</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {previewData.timeline?.map((row) => {
+                      const billDiff = row.new_amount - row.old_amount;
+                      return (
+                        <tr key={row.month}>
+                          <td className="text-start ps-3 fw-bold inv-num">{row.month}</td>
+                          <td className="text-end inv-muted-sm inv-num">{fmtTk(row.old_amount)}</td>
+                          <td
+                            className={`text-end fw-semibold inv-num ${
+                              billDiff > 0 ? 'text-danger' : billDiff < 0 ? 'text-success' : ''
+                            }`}
+                          >
+                            {fmtTk(row.new_amount)}
+                            {billDiff !== 0 && (
+                              <span className="ms-1 small opacity-75">
+                                ({billDiff > 0 ? '+' : ''}
+                                {fmtTk(billDiff)})
+                              </span>
+                            )}
+                          </td>
+                          <td className="text-end inv-muted-sm inv-num">{fmtTk(row.old_previous_due)}</td>
+                          <td className="text-end fw-semibold inv-num">{fmtTk(row.new_previous_due)}</td>
+                          <td className="text-end inv-muted-sm inv-num">{fmtTk(row.old_closing_due)}</td>
+                          <td
+                            className={`text-end pe-3 fw-bold inv-num ${
+                              row.new_closing_due > row.old_closing_due
+                                ? 'text-danger'
+                                : row.new_closing_due < row.old_closing_due
+                                  ? 'text-success'
+                                  : ''
+                            }`}
+                          >
+                            {fmtTk(row.new_closing_due)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {previewData.projected_month && (
+                <div className="inv-retro-projected mb-3">
+                  <div>
+                    <strong className="me-2">Current Month ({previewData.projected_month.month})</strong>
+                    <span className="inv-muted-sm">Will inherit updated Previous Due:</span>{' '}
+                    <strong className="inv-num">{fmtTk(previewData.projected_month.new_previous_due)}</strong>
+                  </div>
+                  <div className="text-end">
+                    <span className="inv-muted-sm">New Projected Total:</span>{' '}
+                    <strong className="text-primary-custom inv-num">
+                      {fmtTk(previewData.projected_month.new_projected_total)}
+                    </strong>
+                  </div>
+                </div>
+              )}
+
+              <div className="inv-retro-justify">
+                <label className="inv-field-label d-flex justify-content-between mb-2">
+                  <span>
+                    <i className="fas fa-sticky-note me-1 text-warning" />
+                    Admin Justification (Mandatory)
+                  </span>
+                  <span className="text-danger">* Required for Audit Trail</span>
+                </label>
+                <textarea
+                  className="form-control form-control-sm inv-control"
+                  rows="2"
+                  placeholder="e.g. Approved NTTN upgrade from 12 Aug 2026 was missed in portal entries. Rate correction for Sep per agreement."
+                  value={adminNote}
+                  onChange={(e) => setAdminNote(e.target.value)}
+                  disabled={applying}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div className="inv-modal-foot">
+          <button
+            type="button"
+            className="inv-action-btn inv-action-ghost"
+            onClick={onClose}
+            disabled={applying}
+          >
+            Cancel
+          </button>
+          {previewData && (
+            <button
+              type="button"
+              className="inv-action-btn inv-action-danger"
+              onClick={handleApply}
+              disabled={applying || !adminNote.trim()}
+            >
+              {applying ? (
+                <>
+                  <span className="spinner-border spinner-border-sm" />
+                  <span>Recalculating & Synchronizing...</span>
+                </>
+              ) : (
+                <>
+                  <i className="fas fa-check-circle" />
+                  <span>Confirm & Recalculate {previewData.affected_finalized_count} Bill(s)</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
       </div>
     </div>

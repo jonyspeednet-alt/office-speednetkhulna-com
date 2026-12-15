@@ -59,9 +59,9 @@ const syncRolePermissions = async (client, roleId, permissions) => {
   await client.query('DELETE FROM role_permissions WHERE role_id = $1', [roleId]);
   await client.query(
     `INSERT INTO role_permissions (role_id, permission_id)
-     SELECT DISTINCT $1, p.id
+     SELECT $1, p.id
      FROM jsonb_each($2::jsonb) AS kv(key, value)
-     JOIN permissions p ON (p.legacy_key = kv.key OR p.code = kv.key)
+     JOIN permissions p ON p.legacy_key = kv.key
      WHERE kv.value IN ('true'::jsonb, '1'::jsonb, '"1"'::jsonb)`,
     [roleId, JSON.stringify(permissions || {})],
   );
@@ -133,7 +133,6 @@ const saveRole = async (req, res) => {
       // pre-update role between invalidation and transaction visibility.
       const evict = require('../middleware/auth').evictAuthCache;
       for (const holder of holders.rows) evict(holder.id);
-      if (res.locals) res.locals.auditAction = 'ROLE_UPDATED';
       res.json({ message: 'Role updated successfully', role: result.rows[0] });
     } else {
       // FIX: Check duplicate name on CREATE
@@ -152,7 +151,6 @@ const saveRole = async (req, res) => {
       );
       await syncRolePermissions(client, result.rows[0].id, permissions);
       await client.query('COMMIT');
-      if (res.locals) res.locals.auditAction = 'ROLE_CREATED';
       res.status(201).json({ message: 'Role created successfully', role: result.rows[0] });
     }
   } catch (error) {
@@ -198,7 +196,6 @@ const deleteRole = async (req, res) => {
     if (delResult.rowCount === 0) {
       return res.status(404).json({ message: 'Role not found' });
     }
-    if (res.locals) res.locals.auditAction = 'ROLE_DELETED';
     res.json({ message: 'Role deleted successfully' });
   } catch (error) {
     console.error('Delete Role Error:', error);
@@ -295,7 +292,6 @@ const assignRoleToUser = async (req, res) => {
       console.error('[ProfileHistory] assignRole hook failed:', histErr.message);
     }
 
-    if (res.locals) res.locals.auditAction = 'USER_ROLE_ASSIGNED';
     res.json({ message: 'Role assigned successfully', role: roleName || 'Staff', role_id: role_id || null });
   } catch (error) {
     console.error('Assign Role Error:', error);
@@ -303,108 +299,4 @@ const assignRoleToUser = async (req, res) => {
   }
 };
 
-// Bulk assign or unassign role to multiple users atomically
-const bulkAssignRole = async (req, res) => {
-  const { user_ids, role_id } = req.body || {};
-  if (!Array.isArray(user_ids) || user_ids.length === 0) {
-    return res.status(400).json({ message: 'user_ids non-empty array is required' });
-  }
-  const cleanIds = Array.from(new Set(user_ids.map((id) => parseInt(id, 10)).filter((n) => Number.isSafeInteger(n) && n > 0)));
-  if (cleanIds.length === 0) {
-    return res.status(400).json({ message: 'Valid user IDs are required' });
-  }
-  if (cleanIds.length > 200) {
-    return res.status(400).json({ message: 'Maximum 200 users per bulk assignment' });
-  }
-  if (cleanIds.includes(Number(req.user?.id))) {
-    return res.status(400).json({ message: 'You cannot bulk-reassign your own active account' });
-  }
-
-  const actorIsAllAccess = actorHasAllAccess(req.user);
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-
-    let roleName = null;
-    const parsedRoleId = role_id !== null && role_id !== undefined && role_id !== '' ? parseInt(role_id, 10) : null;
-    if (parsedRoleId) {
-      const roleCheck = await client.query('SELECT id, name, permissions FROM roles WHERE id = $1', [parsedRoleId]);
-      if (roleCheck.rowCount === 0) {
-        await client.query('ROLLBACK');
-        return res.status(404).json({ message: 'Role not found' });
-      }
-      if ((await roleRowGrantsAllAccess(client, roleCheck.rows[0])) && !actorIsAllAccess) {
-        await client.query('ROLLBACK');
-        return res.status(403).json({
-          message: 'Only all-access administrators can assign a global all-access role',
-        });
-      }
-      roleName = roleCheck.rows[0].name;
-    }
-
-    const targetsRes = await client.query(
-      'SELECT id, employee_id, role, role_id FROM users WHERE id = ANY($1::int[]) FOR UPDATE',
-      [cleanIds]
-    );
-    if (targetsRes.rowCount === 0) {
-      await client.query('ROLLBACK');
-      return res.status(404).json({ message: 'No matching users found' });
-    }
-
-    if (!actorIsAllAccess) {
-      for (const u of targetsRes.rows) {
-        if (isSuperAdmin(u)) {
-          await client.query('ROLLBACK');
-          return res.status(403).json({
-            message: 'Only all-access administrators can modify a global all-access account',
-          });
-        }
-        if (u.role_id) {
-          const rRes = await client.query('SELECT id, permissions FROM roles WHERE id = $1', [u.role_id]);
-          if (await roleRowGrantsAllAccess(client, rRes.rows[0])) {
-            await client.query('ROLLBACK');
-            return res.status(403).json({
-              message: 'Only all-access administrators can modify a global all-access account',
-            });
-          }
-        }
-      }
-    }
-
-    const targetIds = targetsRes.rows.map((u) => u.id);
-    if (roleName) {
-      await client.query(
-        'UPDATE users SET role_id = $1, role = $2, token_version = COALESCE(token_version, 0) + 1 WHERE id = ANY($3::int[])',
-        [parsedRoleId, roleName, targetIds]
-      );
-    } else {
-      await client.query(
-        'UPDATE users SET role_id = NULL, role = $1, token_version = COALESCE(token_version, 0) + 1 WHERE id = ANY($2::int[])',
-        ['Staff', targetIds]
-      );
-    }
-
-    await client.query('COMMIT');
-    try {
-      const evict = require('../middleware/auth').evictAuthCache;
-      targetIds.forEach((uid) => evict(uid));
-    } catch (_) {}
-
-    if (res.locals) res.locals.auditAction = 'USER_ROLE_BULK_ASSIGNED';
-    return res.json({
-      message: 'Roles updated successfully',
-      updatedCount: targetIds.length,
-      role: roleName || 'Staff',
-      role_id: parsedRoleId,
-      user_ids: targetIds,
-    });
-  } catch (error) {
-    await client.query('ROLLBACK');
-    console.error('Bulk Assign Role Error:', error);
-    return res.status(500).json({ message: 'Database Error' });
-  } finally {
-    client.release();
-  }
-};
-
-module.exports = { getRoles, saveRole, deleteRole, assignRoleToUser, bulkAssignRole };
+module.exports = { getRoles, saveRole, deleteRole, assignRoleToUser };

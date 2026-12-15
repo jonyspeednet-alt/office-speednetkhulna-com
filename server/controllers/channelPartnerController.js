@@ -19,6 +19,11 @@ const {
   getActor,
   getReqMeta,
 } = require("../utilities/resellerFinancialAudit");
+const {
+  profitShareSql,
+  computeCommissionBreakdown,
+  normalizeMonthYm,
+} = require("./channelPartner/helpers");
 
 const parseAmount = (v, d = 0) => {
   if (v === null || v === undefined || v === "") return d;
@@ -576,8 +581,21 @@ const getCommissionSummary = async (req, res) => {
     );
     const previousBalance = Number(prevBalanceResult.rows[0]?.balance || 0);
 
+    const calc = computeCommissionBreakdown({
+      totalRealized,
+      totalDeferred,
+      profitPct,
+      partnerAdvances,
+      productDeduction,
+      adjustments: Number(commissionLog?.adjustments || 0),
+      deductions: Number(commissionLog?.deductions || 0),
+      previousBalance,
+      paidToPartner: totalPaidToPartner,
+    });
+
     res.json({
       month,
+      log_id: commissionLog?.id || null,
       profit_share_percentage: profitPct,
       total_users: totalUsers,
       active_users: activeUsers,
@@ -587,7 +605,7 @@ const getCommissionSummary = async (req, res) => {
       total_collected: totalCollected,
       total_realized: totalRealized,
       total_deferred: totalDeferred,
-      gross_commission: grossCommission,
+      gross_commission: calc.grossCommission,
       partner_advances: partnerAdvances,
       product_deduction: productDeduction,
       adjustments: Number(commissionLog?.adjustments || 0),
@@ -596,32 +614,17 @@ const getCommissionSummary = async (req, res) => {
       deduction_note: commissionLog?.deduction_note || "",
       net_commission: commissionLog
         ? Number(commissionLog.net_commission)
-        : roundAmountHelper(
-          grossCommission - partnerAdvances - productDeduction - totalDeferred,
-        ),
+        : calc.netCommission,
       previous_balance: previousBalance,
       total_payable: commissionLog
         ? Number(commissionLog.total_payable)
-        : roundAmountHelper(
-          grossCommission -
-          partnerAdvances -
-          productDeduction -
-          totalDeferred +
-          previousBalance,
-        ),
+        : calc.totalPayable,
       paid_to_partner: totalPaidToPartner,
       closing_balance: commissionLog
         ? Number(commissionLog.closing_balance)
-        : roundAmountHelper(
-          grossCommission -
-          partnerAdvances -
-          productDeduction -
-          totalDeferred +
-          previousBalance -
-          totalPaidToPartner,
-        ),
+        : calc.closingBalance,
       commission_status: commissionLog?.status || "not_generated",
-      payment_status: commissionLog?.payment_status || "pending",
+      payment_status: commissionLog?.payment_status || calc.paymentStatus,
     });
   } catch (error) {
     console.error("channelPartner.getCommissionSummary:", error);
@@ -2350,6 +2353,186 @@ const saveManualProductCharge = async (req, res) => {
   }
 };
 
+/**
+ * Unified 1-click month finalization:
+ * Generates/refreshes the draft commission log if needed, then finalizes it atomically.
+ */
+const finalizeMonth = async (req, res) => {
+  try {
+    await initChannelPartnerTables();
+    const { resellerId } = req.params;
+    const month = normalizeMonthYm(req.body?.month) || getDhakaMonthYm();
+
+    // Ensure draft commission log is freshly calculated from latest payments/products/advances
+    const draftLog = await generateCommissionInternal(resellerId, month);
+    if (!draftLog) {
+      return res.status(404).json({ message: "Reseller not found" });
+    }
+    if (draftLog.status === "finalized") {
+      return res.json(draftLog);
+    }
+
+    const result = await withCommissionTransaction(
+      pool,
+      resellerId,
+      draftLog.id,
+      async (client) =>
+        client.query(
+          `UPDATE channel_commission_logs
+           SET status = 'finalized',
+               finalized_at = NOW(),
+               finalized_by = $1,
+               updated_at = NOW()
+           WHERE id = $2 AND reseller_id = $3 AND status = 'draft'
+           RETURNING *`,
+          [req.user?.id || null, draftLog.id, resellerId],
+        ),
+    );
+
+    if (!result.rows.length) {
+      return res
+        .status(404)
+        .json({ message: "Commission log not found or already finalized" });
+    }
+
+    const finalized = result.rows[0];
+    await logResellerFinancialChange(pool, {
+      reseller_id: Number(resellerId),
+      ...getActor(req),
+      ...getReqMeta(req),
+      action_type: "FINALIZE_CHANNEL_COMMISSION",
+      reference_table: "channel_commission_logs",
+      reference_id: Number(finalized.id),
+      amount_before: 0,
+      amount_after: Number(finalized.net_commission || 0),
+      amount_delta: Number(finalized.net_commission || 0),
+      note: `Commission finalized for month ${finalized.month}`,
+    });
+
+    res.json(finalized);
+  } catch (error) {
+    console.error("channelPartner.finalizeMonth:", error);
+    if (error.code === "MONTH_LOCKED") {
+      return res
+        .status(403)
+        .json({ message: "Month is locked by approved reconciliation" });
+    }
+    res.status(error.status || 500).json({
+      message: error.status ? error.message : "Failed to finalize month",
+    });
+  }
+};
+
+/**
+ * Direct PDF Settlement Report for any Commission Log (no separate reconciliation ceremony needed)
+ */
+const downloadCommissionReport = async (req, res) => {
+  try {
+    await initChannelPartnerTables();
+    const { resellerId, logId } = req.params;
+
+    const logRes = await pool.query(
+      `SELECT ccl.*, r.reseller_name AS partner_name, ${profitShareSql("r")} AS current_profit_share
+       FROM channel_commission_logs ccl
+       JOIN resellers r ON r.id = ccl.reseller_id
+       WHERE ccl.id = $1 AND ccl.reseller_id = $2
+       LIMIT 1`,
+      [logId, resellerId],
+    );
+
+    if (!logRes.rows.length) {
+      return res.status(404).json({ message: "Commission log not found" });
+    }
+
+    const log = logRes.rows[0];
+    const month = normalizeMonthYm(log.month) || getDhakaMonthYm();
+    const monthDate = `${month}-01`;
+
+    const [paymentsRes, advancesRes] = await Promise.all([
+      pool.query(
+        `SELECT cup.id, cup.user_id, cpu.user_name,
+                cup.amount_paid, cup.realized_amount, cup.deferred_amount,
+                cup.billing_status, cup.service_period
+         FROM channel_user_payments cup
+         LEFT JOIN channel_partner_users cpu ON cpu.id = cup.user_id
+         WHERE cup.reseller_id = $1 AND cup.service_period = ${monthToDateSql("$2")}
+         ORDER BY cpu.user_name`,
+        [resellerId, month],
+      ),
+      pool.query(
+        `SELECT cpa.id, cpa.user_id, cpu.user_name,
+                cpa.advance_amount, cpa.advance_type, cpa.notes,
+                cpa.advance_month, cpa.settlement_status
+         FROM channel_partner_advances cpa
+         LEFT JOIN channel_partner_users cpu ON cpu.id = cpa.user_id
+         WHERE cpa.reseller_id = $1
+           AND cpa.advance_month = $2::date
+           AND cpa.settlement_status IN ('pending_adjustment', 'adjusted')
+         ORDER BY cpu.user_name`,
+        [resellerId, monthDate],
+      ),
+    ]);
+
+    const totalRealized = paymentsRes.rows.reduce(
+      (sum, row) => sum + Number(row.realized_amount ?? row.amount_paid ?? 0),
+      0,
+    );
+    const totalDeferred =
+      Number(log.deferred_amount || 0) ||
+      paymentsRes.rows.reduce((sum, row) => sum + Number(row.deferred_amount || 0), 0);
+
+    const reportPayload = {
+      reseller_id: Number(resellerId),
+      partner_name: log.partner_name,
+      reconciliation_month: monthDate,
+      reconciliation_status: log.status === "finalized" ? "approved" : "pending",
+      total_collected: Number(log.total_collection || 0),
+      total_realized: totalRealized || Number(log.total_collection || 0),
+      total_deferred: totalDeferred,
+      gross_commission: Number(log.gross_commission || 0),
+      partner_advances: Number(log.partner_advances || 0),
+      net_commission: Number(log.net_commission || 0),
+      snapshot_data: {
+        payments: paymentsRes.rows,
+        advances: advancesRes.rows,
+      },
+    };
+
+    const pdfPath = await generateReconciliationReport(reportPayload);
+
+    if (req.query?.download === "1") {
+      const filename = path.basename(pdfPath);
+      await new Promise((resolve, reject) => {
+        res.sendFile(
+          path.join(__dirname, "../reports", filename),
+          {
+            headers: {
+              "Cache-Control": "private, no-store",
+              "Content-Type": "application/pdf",
+              "Content-Disposition": `attachment; filename="settlement_${resellerId}_${month}.pdf"`,
+              "X-Content-Type-Options": "nosniff",
+            },
+          },
+          (error) => (error ? reject(error) : resolve()),
+        );
+      });
+      return;
+    }
+
+    res.json({
+      success: true,
+      pdf_url: `/api/channel-partners/${encodeURIComponent(resellerId)}/commission/${encodeURIComponent(logId)}/report?download=1`,
+      message: "Settlement report generated successfully",
+    });
+  } catch (error) {
+    console.error("channelPartner.downloadCommissionReport:", error);
+    if (res.headersSent) return;
+    res.status(error.status || 500).json({
+      message: error.status ? error.message : "Failed to generate settlement report",
+    });
+  }
+};
+
 module.exports = {
   listUsers,
   addUser,
@@ -2363,6 +2546,7 @@ module.exports = {
   generateCommission,
   adjustCommission,
   finalizeCommission,
+  finalizeMonth,
   unfinalizeCommission,
   getCommissionHistory,
   recordCommissionPayment,
@@ -2371,14 +2555,14 @@ module.exports = {
   importChannelData,
   importPartnerAdvances,
   autoImportMaximSnapshots,
-  // Phase 4: Reconciliation
+  // Phase 4: Reconciliation & Reports
   initiateReconciliation,
   approveReconciliation,
   rejectReconciliation,
   getReconciliations,
   getReconciliationDetails,
   downloadReconciliationReport,
-  downloadReconciliationReport,
+  downloadCommissionReport,
   getManualProductCharge,
   saveManualProductCharge,
   generateCommissionInternal,

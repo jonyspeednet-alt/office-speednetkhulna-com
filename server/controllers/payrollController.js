@@ -105,12 +105,14 @@ const getDateRange = (start, end) => {
   return dates;
 };
 
-const isWeeklyOff = (dateString, weeklyOff) => {
+const { ensureWeekendDutyRosterTable } = require('../utilities/attendanceCalculator');
+
+const isWeeklyOff = (dateString) => {
   const dayName = getDhakaDayName(dateString).toLowerCase();
-  return dayName === 'friday' || dayName === String(weeklyOff || 'Friday').trim().toLowerCase();
+  return dayName === 'friday';
 };
 
-const buildLeaveMap = (leaveRows, monthStart, monthEnd, weeklyOff) => {
+const buildLeaveMap = (leaveRows, monthStart, monthEnd, rosteredSet = new Set()) => {
   const leaveMap = {};
   for (const leave of leaveRows) {
     const start = String(leave.start_date).slice(0, 10);
@@ -121,7 +123,7 @@ const buildLeaveMap = (leaveRows, monthStart, monthEnd, weeklyOff) => {
 
     const isHalfDay = Number(leave.leave_type_id) === 3;
     for (const dateString of getDateRange(rangeStart, rangeEnd)) {
-      if (isWeeklyOff(dateString, weeklyOff)) continue;
+      if (isWeeklyOff(dateString) && !rosteredSet.has(dateString)) continue;
       const value = isHalfDay ? 0.5 : 1;
       const key = leave.is_paid ? 'paid' : 'unpaid';
       leaveMap[dateString] ||= { paid: 0, unpaid: 0 };
@@ -132,6 +134,7 @@ const buildLeaveMap = (leaveRows, monthStart, monthEnd, weeklyOff) => {
 };
 
 const calculatePayrollItems = async (monthStart) => {
+  await ensureWeekendDutyRosterTable();
   const monthEnd = getMonthEnd(monthStart);
   const [year, monthNumber] = monthStart.split('-').map(Number);
   const calendarDays = getCalendarDays(year, monthNumber);
@@ -161,7 +164,7 @@ const calculatePayrollItems = async (monthStart) => {
 
   const items = [];
   for (const user of usersResult.rows) {
-    const [attendanceResult, leaveResult] = await Promise.all([
+    const [attendanceResult, leaveResult, rosterResult] = await Promise.all([
       pool.query(`
         SELECT TO_CHAR(attendance_date, 'YYYY-MM-DD') AS date_str, status
           FROM attendance_daily_summary
@@ -181,22 +184,42 @@ const calculatePayrollItems = async (monthStart) => {
            AND lr.start_date <= $3::date
            AND lr.end_date >= $2::date
       `, [user.id, monthStart, periodEnd]),
+      pool.query(`
+        SELECT TO_CHAR(duty_date, 'YYYY-MM-DD') AS duty_date
+          FROM weekend_duty_roster
+         WHERE user_id = $1
+           AND duty_date >= $2::date
+           AND duty_date <= $3::date
+      `, [user.id, monthStart, periodEnd]),
     ]);
 
     const attendanceMap = {};
     attendanceResult.rows.forEach((row) => {
       attendanceMap[row.date_str] = row.status;
     });
-    const leaveMap = buildLeaveMap(leaveResult.rows, monthStart, periodEnd, user.weekly_off);
+    const rosteredSet = new Set(rosterResult.rows.map((r) => r.duty_date));
+    const leaveMap = buildLeaveMap(leaveResult.rows, monthStart, periodEnd, rosteredSet);
 
     let workingDays = 0;
     let presentDays = 0;
     let paidLeaveDays = 0;
     let unpaidLeaveDays = 0;
     let absentDays = 0;
+    let weekendDutyDays = 0;
+    let missedWeekendDutyDays = 0;
 
     for (const dateString of periodDates) {
-      if (isWeeklyOff(dateString, user.weekly_off)) continue;
+      const status = attendanceMap[dateString];
+      if (isWeeklyOff(dateString)) {
+        if (status === 'Weekend Duty' || status === 'Overtime') {
+          weekendDutyDays += 1;
+          presentDays += 1;
+        } else if (rosteredSet.has(dateString) && !leaveMap[dateString] && (!status || status === 'Absent')) {
+          missedWeekendDutyDays += 1;
+        }
+        continue;
+      }
+
       workingDays += 1;
 
       const leave = leaveMap[dateString];
@@ -207,7 +230,6 @@ const calculatePayrollItems = async (monthStart) => {
         continue;
       }
 
-      const status = attendanceMap[dateString];
       if (status === 'Absent') absentDays += 1;
       else if (status === 'Half-Day') {
         presentDays += 0.5;
@@ -252,7 +274,9 @@ const calculatePayrollItems = async (monthStart) => {
       details: {
         period_end: periodEnd,
         missing_salary: !user.salary_id,
-        leave_policy: 'Holiday/Festival/Half Day paid; Unpaid leave unpaid',
+        weekend_duty_days: weekendDutyDays,
+        missed_weekend_duty_days: missedWeekendDutyDays,
+        leave_policy: 'Friday universal weekly holiday; Holiday/Festival/Half Day paid; Unpaid leave unpaid',
       },
     });
   }
@@ -331,7 +355,6 @@ const saveSalary = async (req, res) => {
       values.other_allowance, values.tax_deduction, values.other_deduction,
       req.user?.id || null,
     ]);
-    if (res.locals) res.locals.auditAction = 'PAYROLL_SALARY_SAVED';
     res.json({ success: true, salary: result.rows[0] });
   } catch (error) {
     console.error('[PAYROLL] Salary save error:', error.message);
@@ -393,7 +416,6 @@ const calculateRun = async (req, res) => {
       ]);
     }
     await client.query('COMMIT');
-    if (res.locals) res.locals.auditAction = 'PAYROLL_CALCULATED';
     res.json({ success: true, run_id: run.id, items });
   } catch (error) {
     await client.query('ROLLBACK');
@@ -420,7 +442,6 @@ const finalizeRun = async (req, res) => {
     if (!result.rows.length) {
       return res.status(409).json({ message: 'Draft payroll run not found or already finalized' });
     }
-    if (res.locals) res.locals.auditAction = 'PAYROLL_FINALIZED';
     res.json({ success: true, run: result.rows[0] });
   } catch (error) {
     console.error('[PAYROLL] Finalize error:', error.message);

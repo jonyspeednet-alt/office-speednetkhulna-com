@@ -45,9 +45,9 @@ const NoticeTicker = () => {
   if (notices.length === 0 && !latestAward) return null;
 
   const toggleExpanded = (id) => {
-    setExpandedIds((current) => (current.includes(id)
+    setExpandedIds((current) => current.includes(id)
       ? current.filter((item) => item !== id)
-      : [...current, id]));
+      : [...current, id]);
   };
 
   return (
@@ -55,7 +55,7 @@ const NoticeTicker = () => {
       <div className="notice-board-heading">
         <div className="notice-board-icon"><i className="fas fa-bullhorn" aria-hidden="true"></i></div>
         <div>
-          <p className="notice-board-eyebrow">Office Communication</p>
+          <p className="notice-board-eyebrow">OFFICE COMMUNICATION</p>
           <h2>Notice Board</h2>
         </div>
         {notices.length > 0 && <span className="notice-board-count">{notices.length} active</span>}
@@ -78,28 +78,12 @@ const NoticeTicker = () => {
                 key={notice.id}
               >
                 <div className="notice-board-card-top">
-                  <div className="notice-board-meta">
-                    <span className={`notice-priority-tag priority-label-${notice.priority || 'normal'}`}>
+                  <div className="notice-board-labels">
+                    <span className={`notice-priority priority-label-${notice.priority || 'normal'}`}>
                       {priorityLabel(notice.priority)}
                     </span>
-                    {notice.is_pinned && (
-                      <>
-                        <span className="notice-meta-sep" aria-hidden="true">·</span>
-                        <span className="notice-pinned-text">
-                          <i className="fas fa-thumbtack" aria-hidden="true"></i> Pinned
-                        </span>
-                      </>
-                    )}
-                    <span className="notice-meta-sep" aria-hidden="true">·</span>
-                    <span className="notice-category-text">
-                      {String(notice.category || 'general').replace(/_/g, ' ')}
-                    </span>
-                    {notice.reference_no && (
-                      <>
-                        <span className="notice-meta-sep" aria-hidden="true">·</span>
-                        <span className="notice-ref-mono">{notice.reference_no}</span>
-                      </>
-                    )}
+                    {notice.is_pinned && <span className="notice-pinned"><i className="fas fa-thumbtack" aria-hidden="true"></i> Pinned</span>}
+                    <span className="notice-category">{String(notice.category || 'general').replace(/_/g, ' ')}</span>
                   </div>
                   <time>{formatDate(notice.effective_date || notice.created_at)}</time>
                 </div>

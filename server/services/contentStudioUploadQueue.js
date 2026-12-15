@@ -1,12 +1,10 @@
 ﻿const studioQueuePartBytes = 8 * 1024 * 1024;
 const studioQueueMaxBytes = 2 * 1024 * 1024 * 1024;
 const studioQueueEndpoint = '/api/content-studio/multipart/';
-const studioUploadSuccessMs = 5000;
 let studioQueueDatabase;
 let studioQueueRunning = false;
 let studioQueueRerun = false;
 let studioQueueTimer;
-let studioQueueDismissTimer;
 let studioQueueTransfer;
 let studioQueueAnnouncement = '';
 
@@ -61,7 +59,7 @@ function stageStudioUpload(job, file) {
 function clearStudioUpload(job, preserveResult) {
   return studioQueueTransaction(['jobs', 'parts'], 'readwrite', tx => {
     tx.objectStore('parts').delete(IDBKeyRange.bound(studioPartKey(job.id, 1), studioPartKey(job.id, 256)));
-    if (preserveResult) tx.objectStore('jobs').put({ ...job, completedAt: Date.now() });
+    if (preserveResult) tx.objectStore('jobs').put(job);
     else tx.objectStore('jobs').delete(job.id);
   });
 }
@@ -73,26 +71,7 @@ studioUploadPanel.setAttribute('popover', 'manual');
 document.body.append(studioUploadPanel);
 
 async function paintStudioUploadQueue() {
-  const now = Date.now();
-  const jobs = [];
-  let nextDismissAt = Infinity;
-  for (const job of await listStudioUploads()) {
-    if (job.result) {
-      const dismissAt = (job.completedAt ?? 0) + studioUploadSuccessMs;
-      if (dismissAt <= now) {
-        clearStudioUpload(job, false).catch(() => {});
-        continue;
-      }
-      nextDismissAt = Math.min(nextDismissAt, dismissAt);
-    }
-    jobs.push(job);
-  }
-  clearTimeout(studioQueueDismissTimer);
-  if (Number.isFinite(nextDismissAt)) {
-    studioQueueDismissTimer = setTimeout(() => {
-      paintStudioUploadQueue().catch(() => {});
-    }, Math.max(0, nextDismissAt - Date.now()));
-  }
+  const jobs = await listStudioUploads();
   studioUploadPanel.replaceChildren();
   studioUploadPanel.hidden = !jobs.length && !studioQueueAnnouncement;
   if (studioUploadPanel.hidden) {

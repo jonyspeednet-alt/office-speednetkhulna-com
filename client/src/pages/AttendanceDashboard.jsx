@@ -1,344 +1,248 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import Swal from 'sweetalert2';
+import * as XLSX from 'xlsx';
 import {
   getDailyAttendanceSummary,
-  getBiometricDevices,
-  addBiometricDevice,
-  updateBiometricDevice,
-  deleteBiometricDevice,
-  sendDeviceCommand,
-  triggerRemoteDoorUnlock,
-  adjustAttendance
+  adjustAttendance,
+  approveLateArrival
 } from '../services/attendanceService';
 import { BRANCHES } from '../constants/branches';
-import '../styles/AdminDashboard.css';
+import '../styles/AttendanceDashboard.css';
 
-const AttendanceDashboard = () => {
-  const todayStr = useMemo(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date()), []);
+const DHAKA_TZ = 'Asia/Dhaka';
+
+const escapeHtml = (val) =>
+  String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+const getDhakaTodayStr = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: DHAKA_TZ }).format(new Date());
+
+const formatTimeDhaka = (isoString) => {
+  if (!isoString) return '--:--';
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return '--:--';
+  return date.toLocaleTimeString('en-US', {
+    timeZone: DHAKA_TZ,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true
+  });
+};
+
+const extractDhakaHHMM = (isoString) => {
+  if (!isoString) return '';
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: DHAKA_TZ,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  }).formatToParts(date);
+  const hh = parts.find((p) => p.type === 'hour')?.value;
+  const mm = parts.find((p) => p.type === 'minute')?.value;
+  if (!hh || !mm) return '';
+  return `${hh === '24' ? '00' : hh}:${mm}`;
+};
+
+const formatTiming = (timeStr) => {
+  if (!timeStr) return '--:--';
+  const [h, m] = String(timeStr).split(':');
+  if (!h || !m) return timeStr;
+  const hour = parseInt(h, 10);
+  if (Number.isNaN(hour)) return timeStr;
+  const ampm = hour >= 12 ? 'PM' : 'AM';
+  const formattedHour = hour % 12 || 12;
+  return `${String(formattedHour).padStart(2, '0')}:${m} ${ampm}`;
+};
+
+const formatWorkDuration = (minutes) => {
+  if (!minutes || minutes <= 0) return '--';
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return `${h}ঘ ${m}মি`;
+};
+
+const getStatusMeta = (status) => {
+  switch (status) {
+    case 'Present':
+      return { label: 'Present', cls: 'is-present', icon: 'fa-circle-check' };
+    case 'Late':
+      return { label: 'Late', cls: 'is-late', icon: 'fa-clock' };
+    case 'Half-Day':
+      return { label: 'Half-Day', cls: 'is-halfday', icon: 'fa-circle-half-stroke' };
+    case 'Leave':
+      return { label: 'On Leave', cls: 'is-leave', icon: 'fa-calendar-check' };
+    case 'Weekend Duty':
+    case 'Overtime':
+      return { label: 'Weekend Duty', cls: 'is-duty', icon: 'fa-bolt' };
+    case 'Weekend':
+    case 'Weekly Off':
+      return { label: 'Weekly Off', cls: 'is-weekend', icon: 'fa-mug-hot' };
+    case 'Absent':
+    default:
+      return { label: status || 'Absent', cls: 'is-absent', icon: 'fa-circle-xmark' };
+  }
+};
+
+const AttendanceDashboard = ({ embedded = false }) => {
+  const todayStr = useMemo(() => getDhakaTodayStr(), []);
   const yesterdayStr = useMemo(() => {
     const parts = todayStr.split('-').map(Number);
     const d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] - 1, 12, 0, 0));
-    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(d);
+    return new Intl.DateTimeFormat('en-CA', { timeZone: DHAKA_TZ }).format(d);
   }, [todayStr]);
 
-  const [selectedDate, setSelectedDate] = useState(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(new Date()));
-
-  const handleShiftDay = (delta) => {
-    const parts = selectedDate.split('-').map(Number);
-    const d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + delta, 12, 0, 0));
-    setSelectedDate(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka' }).format(d));
-  };
+  const [selectedDate, setSelectedDate] = useState(todayStr);
   const [department, setDepartment] = useState('');
   const [workLocation, setWorkLocation] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [loading, setLoading] = useState(false);
-  const [unlocking, setUnlocking] = useState(false);
-  const [data, setData] = useState([]);
-  const [stats, setStats] = useState({
-    totalEmployees: 0,
-    present: 0,
-    late: 0,
-    halfDay: 0,
-    leave: 0,
-    absent: 0
-  });
-  const [devices, setDevices] = useState([]);
-  const [showDeviceModal, setShowDeviceModal] = useState(false);
-  const [showAddDeviceModal, setShowAddDeviceModal] = useState(false);
-  const [newDeviceForm, setNewDeviceForm] = useState({
-    serial_number: '',
-    device_name: '',
-    model: 'SenseFace 3A',
-    location: 'Main Office Entrance',
-    purpose: 'Access & Attendance',
-    ip_address: ''
-  });
-  const [addingDevice, setAddingDevice] = useState(false);
-  const [deviceForms, setDeviceForms] = useState({});
-  const [savingDeviceId, setSavingDeviceId] = useState(null);
-  const [deletingDeviceId, setDeletingDeviceId] = useState(null);
-  const [commandRunningSn, setCommandRunningSn] = useState(null);
+  const [errorMsg, setErrorMsg] = useState('');
+
+  const [allRows, setAllRows] = useState([]);
+  const [departments, setDepartments] = useState([]);
+
   const [showAdjustModal, setShowAdjustModal] = useState(false);
   const [adjustTargetRow, setAdjustTargetRow] = useState(null);
   const [adjustForm, setAdjustForm] = useState({
-    status: 'Present',
+    mode: 'time',
+    specialStatus: 'Absent',
     firstInTime: '',
     lastOutTime: '',
     notes: ''
   });
   const [submittingAdjust, setSubmittingAdjust] = useState(false);
 
-  // Fetch Attendance Data
-  const fetchData = async () => {
+  const handleShiftDay = (delta) => {
+    const parts = (selectedDate || todayStr).split('-').map(Number);
+    const d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + delta, 12, 0, 0));
+    setSelectedDate(new Intl.DateTimeFormat('en-CA', { timeZone: DHAKA_TZ }).format(d));
+  };
+
+  // Fetch Daily Attendance (date + department + branch); status & search filter instantaneously on client
+  const fetchData = useCallback(async () => {
     setLoading(true);
+    setErrorMsg('');
     try {
       const res = await getDailyAttendanceSummary({
         date: selectedDate,
         department: department || undefined,
-        workLocation: workLocation || undefined,
-        status: statusFilter || undefined,
-        search: searchTerm || undefined
+        workLocation: workLocation || undefined
       });
-      if (res.success) {
-        setData(res.data || []);
-        setStats(res.stats || {});
+      if (res?.success) {
+        const rows = Array.isArray(res.data) ? res.data : [];
+        setAllRows(rows);
+        if (Array.isArray(res.departments) && res.departments.length > 0) {
+          setDepartments(res.departments);
+        } else {
+          const derived = Array.from(
+            new Set(rows.map((r) => String(r.department || '').trim()).filter(Boolean))
+          ).sort();
+          setDepartments((prev) => (prev.length > 0 ? prev : derived));
+        }
+      } else {
+        setErrorMsg(res?.message || 'হাজিরার তথ্য লোড করা যায়নি।');
       }
     } catch (err) {
-      console.error('Error fetching attendance:', err);
+      setErrorMsg(err?.response?.data?.message || 'হাজিরার তথ্য লোড করতে সমস্যা হয়েছে।');
     } finally {
       setLoading(false);
     }
-  };
-
-  // Fetch Devices
-  const fetchDevices = async () => {
-    try {
-      const res = await getBiometricDevices();
-      if (res.success) setDevices(res.data || []);
-    } catch (err) {
-      console.error('Error fetching devices:', err);
-    }
-  };
+  }, [selectedDate, department, workLocation]);
 
   useEffect(() => {
     fetchData();
-  }, [selectedDate, department, workLocation, statusFilter]);
+  }, [fetchData]);
 
-  useEffect(() => {
-    fetchDevices();
-    const interval = setInterval(fetchDevices, 30000); // 30s auto-refresh for heartbeat
-    return () => clearInterval(interval);
-  }, []);
+  // Search-filtered pool (used to compute live KPI stats so KPI cards never zero out on status clicks!)
+  const searchedRows = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return allRows;
+    return allRows.filter((row) =>
+      `${row.full_name || ''} ${row.employee_id || ''} ${row.department || ''} ${row.designation || ''}`
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [allRows, searchTerm]);
 
-  // Sync device form state with loaded devices
-  useEffect(() => {
-    if (devices && devices.length > 0) {
-      setDeviceForms(prev => {
-        const next = { ...prev };
-        devices.forEach(d => {
-          if (!next[d.id]) {
-            next[d.id] = {
-              device_name: d.device_name || '',
-              location: d.location || '',
-              purpose: d.purpose || 'Access & Attendance',
-              track_attendance: d.track_attendance ?? (d.purpose !== 'Access Only')
-            };
-          }
-        });
-        return next;
-      });
+  const stats = useMemo(() => {
+    return {
+      totalEmployees: searchedRows.length,
+      present: searchedRows.filter((r) => r.status === 'Present').length,
+      late: searchedRows.filter((r) => r.status === 'Late').length,
+      halfDay: searchedRows.filter((r) => r.status === 'Half-Day').length,
+      leave: searchedRows.filter((r) => r.status === 'Leave').length,
+      weekendDuty: searchedRows.filter((r) => r.status === 'Weekend Duty' || r.status === 'Overtime').length,
+      weekend: searchedRows.filter((r) => r.status === 'Weekend').length,
+      absent: searchedRows.filter((r) => r.status === 'Absent').length,
+      pendingLate: searchedRows.filter((r) => r.late_approval_status === 'Pending').length
+    };
+  }, [searchedRows]);
+
+  const visibleRows = useMemo(() => {
+    if (!statusFilter) return searchedRows;
+    if (statusFilter === 'PendingLate') {
+      return searchedRows.filter((r) => r.late_approval_status === 'Pending');
     }
-  }, [devices]);
+    if (statusFilter === 'Weekend Duty') {
+      return searchedRows.filter((r) => r.status === 'Weekend Duty' || r.status === 'Overtime');
+    }
+    return searchedRows.filter((r) => r.status === statusFilter);
+  }, [searchedRows, statusFilter]);
 
-  const handleDeviceFormChange = (id, field, value) => {
-    setDeviceForms(prev => {
-      const current = prev[id] || {};
-      if (field === 'purpose') {
-        const isAttendance = value === 'Access & Attendance';
-        return {
-          ...prev,
-          [id]: {
-            ...current,
-            purpose: value,
-            track_attendance: isAttendance
-          }
-        };
-      }
-      return {
-        ...prev,
-        [id]: {
-          ...current,
-          [field]: value
-        }
-      };
-    });
+  const hasActiveFilters = Boolean(department || workLocation || statusFilter || searchTerm.trim());
+
+  const handleResetFilters = () => {
+    setDepartment('');
+    setWorkLocation('');
+    setStatusFilter('');
+    setSearchTerm('');
   };
 
-  const handleSaveDevice = async (device) => {
-    const formData = deviceForms[device.id];
-    if (!formData) return;
-    setSavingDeviceId(device.id);
-    try {
-      const res = await updateBiometricDevice(device.id, formData);
-      if (res.success) {
-        Swal.fire({
-          icon: 'success',
-          title: 'সংরক্ষিত!',
-          text: `${formData.device_name || device.serial_number} এর তথ্য সফলভাবে আপডেট হয়েছে।`,
-          timer: 1500,
-          showConfirmButton: false
-        });
-        fetchDevices();
-      } else {
-        Swal.fire('ব্যর্থ!', res.message || 'আপডেট করা সম্ভব হয়নি।', 'error');
-      }
-    } catch (err) {
-      Swal.fire('ত্রুটি!', err.response?.data?.message || err.message, 'error');
-    } finally {
-      setSavingDeviceId(null);
-    }
-  };
-
-  const handleAddDeviceSubmit = async (e) => {
-    e.preventDefault();
-    if (!newDeviceForm.serial_number.trim()) {
-      Swal.fire('সতর্কতা', 'ডিভাইসের সিরিয়াল নম্বর প্রদান করুন।', 'warning');
+  const handleExportExcel = () => {
+    if (visibleRows.length === 0) {
+      Swal.fire('তথ্য নেই', 'এক্সপোর্ট করার মতো কোনো হাজিরা রেকর্ড নেই।', 'info');
       return;
     }
 
-    setAddingDevice(true);
-    try {
-      const res = await addBiometricDevice(newDeviceForm);
-      if (res.success) {
-        Swal.fire({
-          icon: 'success',
-          title: 'ডিভাইস যুক্ত হয়েছে!',
-          text: `${newDeviceForm.device_name || newDeviceForm.serial_number} সফলভাবে তালিকায় যুক্ত করা হয়েছে।`,
-          timer: 1500,
-          showConfirmButton: false
-        });
-        setShowAddDeviceModal(false);
-        setNewDeviceForm({
-          serial_number: '',
-          device_name: '',
-          model: 'SenseFace 3A',
-          location: 'Main Office Entrance',
-          purpose: 'Access & Attendance',
-          ip_address: ''
-        });
-        fetchDevices();
-      } else {
-        Swal.fire('ব্যর্থ!', res.message || 'ডিভাইস যুক্ত করা সম্ভব হয়নি।', 'error');
-      }
-    } catch (err) {
-      Swal.fire('ত্রুটি!', err.response?.data?.message || err.message, 'error');
-    } finally {
-      setAddingDevice(false);
-    }
-  };
+    const rows = visibleRows.map((r, idx) => ({
+      SL: idx + 1,
+      Date: selectedDate,
+      'Employee ID': r.employee_id || '',
+      Name: r.full_name || '',
+      Department: r.department || '',
+      Designation: r.designation || '',
+      Branch: r.work_location || 'Main Office',
+      Shift: `${formatTiming(r.office_start_time || '09:30:00')} - ${formatTiming(r.office_end_time || '19:30:00')}`,
+      'First In': formatTimeDhaka(r.first_in),
+      'Last Out': formatTimeDhaka(r.last_out),
+      'Late (Min)': r.late_minutes > 0 ? r.late_minutes : 0,
+      'Worked Time': formatWorkDuration(r.work_minutes),
+      Status: r.status || '',
+      'Late Approval': r.late_approval_status || '',
+      Notes: r.notes || r.late_reason || ''
+    }));
 
-  const handleDeleteDevice = async (device) => {
-    const confirmResult = await Swal.fire({
-      title: 'ডিভাইসটি মুছে ফেলতে চান?',
-      html: `<strong>${device.device_name || device.serial_number}</strong> (${device.location || 'Door'}) সিস্টেম থেকে স্থায়ীভাবে ডিলিট হয়ে যাবে।`,
-      icon: 'warning',
-      showCancelButton: true,
-      confirmButtonColor: '#d33',
-      cancelButtonColor: '#6c757d',
-      confirmButtonText: 'হ্যাঁ, ডিলিট করুন!',
-      cancelButtonText: 'বাতিল'
-    });
-
-    if (!confirmResult.isConfirmed) return;
-
-    setDeletingDeviceId(device.id);
-    try {
-      const res = await deleteBiometricDevice(device.id);
-      if (res.success) {
-        Swal.fire({
-          icon: 'success',
-          title: 'ডিলিট সফল!',
-          text: res.message || 'ডিভাইস সফলভাবে ডিলিট হয়েছে।',
-          timer: 1500,
-          showConfirmButton: false
-        });
-        fetchDevices();
-      } else {
-        Swal.fire('ব্যর্থ!', res.message || 'ডিভাইস ডিলিট করা যায়নি।', 'error');
-      }
-    } catch (err) {
-      Swal.fire('ত্রুটি!', err.response?.data?.message || err.message, 'error');
-    } finally {
-      setDeletingDeviceId(null);
-    }
-  };
-
-  const handleTriggerCommand = async (deviceSn, commandType, commandLabel) => {
-    const confirmResult = await Swal.fire({
-      title: `${commandLabel} নিশ্চিতকরণ`,
-      text: `টার্মিনাল ${deviceSn}-এ "${commandLabel}" কমান্ড পাঠানো হবে।`,
-      icon: commandType === 'REBOOT' ? 'warning' : 'question',
-      showCancelButton: true,
-      confirmButtonText: 'হ্যাঁ, পাঠান',
-      cancelButtonText: 'বাতিল'
-    });
-
-    if (!confirmResult.isConfirmed) return;
-
-    setCommandRunningSn(deviceSn);
-    try {
-      const res = await sendDeviceCommand(deviceSn, commandType);
-      if (res.success) {
-        Swal.fire({
-          icon: 'success',
-          title: 'কমান্ড পাঠানো হয়েছে!',
-          text: res.message || 'পরবর্তী সিঙ্কে ডিভাইসটি কমান্ড কার্যকর করবে।',
-          timer: 2000,
-          showConfirmButton: false
-        });
-      } else {
-        Swal.fire('ব্যর্থ!', res.message || 'কমান্ড পাঠানো যায়নি।', 'error');
-      }
-    } catch (err) {
-      Swal.fire('ত্রুটি!', err.response?.data?.message || err.message, 'error');
-    } finally {
-      setCommandRunningSn(null);
-    }
-  };
-
-  const handleSearchSubmit = (e) => {
-    e.preventDefault();
-    fetchData();
-  };
-
-  // Remote Door Unlock
-  const handleRemoteUnlock = async () => {
-    const result = await Swal.fire({
-      title: 'দরজা আনলক করতে চান?',
-      text: 'SenseFace 3A ডিভাইসে রিমোট ডোর আনলক সিগন্যাল পাঠানো হবে।',
-      icon: 'warning',
-      showCancelButton: true,
-      confirmButtonColor: '#3085d6',
-      cancelButtonColor: '#d33',
-      confirmButtonText: 'হ্যাঁ, আনলক করুন!',
-      cancelButtonText: 'বাতিল'
-    });
-
-    if (result.isConfirmed) {
-      setUnlocking(true);
-      try {
-        const res = await triggerRemoteDoorUnlock();
-        if (res.success) {
-          Swal.fire('সফল!', res.message || 'ডোর আনলক কমান্ড পাঠানো হয়েছে।', 'success');
-        } else {
-          Swal.fire('ব্যর্থ!', res.message || 'কমান্ড পাঠানো সম্ভব হয়নি।', 'error');
-        }
-      } catch (err) {
-        Swal.fire('ত্রুটি!', err.response?.data?.message || err.message, 'error');
-      } finally {
-        setUnlocking(false);
-      }
-    }
+    const ws = XLSX.utils.json_to_sheet(rows);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Daily_Attendance');
+    XLSX.writeFile(wb, `Daily_Attendance_${selectedDate}.xlsx`);
   };
 
   const handleOpenAdjustModal = (row) => {
     setAdjustTargetRow(row);
-    // Extract HH:MM from ISO string if present
-    let inTime = '';
-    let outTime = '';
-    if (row.first_in) {
-      const d = new Date(row.first_in);
-      inTime = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-    }
-    if (row.last_out) {
-      const d = new Date(row.last_out);
-      outTime = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-    }
-
+    const inTime = extractDhakaHHMM(row.first_in);
+    const outTime = extractDhakaHHMM(row.last_out);
     const hasTimes = Boolean(inTime || outTime);
-    const isSpecialStatus = ['Absent', 'Weekend'].includes(row.status) && !hasTimes;
+    const isSpecialStatus = ['Absent', 'Weekend', 'Weekend Duty'].includes(row.status) && !hasTimes;
 
     setAdjustForm({
       mode: isSpecialStatus ? 'special' : 'time',
@@ -387,1014 +291,735 @@ const AttendanceDashboard = () => {
     }
   };
 
-  const formatTime = (isoString) => {
-    if (!isoString) return '--:--';
-    const date = new Date(isoString);
-    return date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
-  };
-
-  const formatTiming = (timeStr) => {
-    if (!timeStr) return '--:--';
-    const [h, m] = String(timeStr).split(':');
-    if (!h || !m) return timeStr;
-    const hour = parseInt(h, 10);
-    const ampm = hour >= 12 ? 'PM' : 'AM';
-    const formattedHour = hour % 12 || 12;
-    return `${String(formattedHour).padStart(2, '0')}:${m} ${ampm}`;
-  };
-
-  const getStatusBadge = (status) => {
-    switch (status) {
-      case 'Present':
-        return <span className="badge bg-success">Present</span>;
-      case 'Weekend Duty':
-      case 'Overtime':
-        return (
-          <span
-            className="badge text-white d-inline-flex align-items-center gap-1 shadow-sm"
-            style={{ backgroundColor: '#6f42c1', fontWeight: 600 }}
-            title="সাপ্তাহিক ছুটির দিনে ওভারটাইম ডিউটি"
-          >
-            <i className="fas fa-business-time"></i> Weekend Duty
-          </span>
-        );
-      case 'Weekend':
-      case 'Weekly Off':
-        return <span className="badge bg-secondary-subtle text-secondary border border-secondary-subtle">Weekly Off</span>;
-      case 'Late':
-        return <span className="badge bg-warning text-dark">Late</span>;
-      case 'Half-Day':
-        return <span className="badge bg-orange text-white" style={{ backgroundColor: '#fd7e14' }}>Half-Day</span>;
-      case 'Leave':
-        return <span className="badge bg-info text-dark">On Leave</span>;
-      case 'Absent':
-      default:
-        return <span className="badge bg-danger">Absent</span>;
+  const handleApproveLate = async (row) => {
+    const summaryId = row.summary_id || row.id;
+    if (!summaryId) return;
+    const reasonHtml = row.late_reason
+      ? `<div class="mt-2 p-2 rounded border" style="background:rgba(148,163,184,0.12)"><strong>এমপ্লয়ির কারণ:</strong> ${escapeHtml(row.late_reason)}</div>`
+      : '';
+    const res = await Swal.fire({
+      title: 'দেরিতে উপস্থিতি অনুমোদন',
+      html: `<div class="text-start small mb-2">
+        <div><strong>এমপ্লয়ি:</strong> ${escapeHtml(row.full_name)} (${escapeHtml(row.employee_id)})</div>
+        <div><strong>তারিখ:</strong> ${escapeHtml(selectedDate)}</div>
+        <div><strong>ইন-টাইম:</strong> ${escapeHtml(formatTimeDhaka(row.first_in))} <span class="text-danger fw-bold">(+${Number(row.late_minutes || 0)}মি. লেট)</span></div>
+        ${reasonHtml}
+      </div>`,
+      input: 'textarea',
+      inputLabel: 'কারণ / রিমার্ক (বাধ্যতামূলক)',
+      inputPlaceholder: 'যেমন: ট্রাফিক জ্যাম / ফিল্ড ভিজিট / ব্যক্তিগত জরুরি কাজ...',
+      inputValidator: (val) => (!String(val || '').trim() ? 'কারণ বা রিমার্ক লেখা বাধ্যতামূলক!' : null),
+      showCancelButton: true,
+      confirmButtonText: 'Accept (Present করুন)',
+      cancelButtonText: 'বাতিল',
+      confirmButtonColor: '#059669'
+    });
+    if (!res.isConfirmed) return;
+    try {
+      await approveLateArrival(summaryId, res.value.trim());
+      await fetchData();
+      Swal.fire({
+        icon: 'success',
+        title: 'অনুমোদিত!',
+        text: `${row.full_name} এর উপস্থিতি Present হিসেবে আপডেট হয়েছে।`,
+        timer: 1600,
+        showConfirmButton: false
+      });
+    } catch (err) {
+      Swal.fire('ত্রুটি', err?.response?.data?.message || 'অনুমোদন করতে সমস্যা হয়েছে।', 'error');
     }
   };
 
-  return (
-    <div className="container-fluid py-4">
-      {/* Header & Controls */}
-      <div className="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
-        <div>
-          <h2 className="h4 fw-bold mb-1">স্মার্ট উপস্থিতি ও ডোর এক্সেস ম্যানেজমেন্ট</h2>
-          <p className="text-muted small mb-0">ZKTeco SenseFace 3A টার্মিনাল ইন্টিগ্রেশন (First-In, Last-Out লজিক)</p>
-        </div>
+  const renderStatusBlock = (row) => {
+    const meta = getStatusMeta(row.status);
+    return (
+      <div>
+        <span className={`ad-status ${meta.cls}`}>
+          <i className={`fas ${meta.icon}`} aria-hidden="true" />
+          <span>{meta.label}</span>
+        </span>
+        {row.late_approval_status === 'Pending' && (
+          <div
+            className="ad-status-note is-danger"
+            title={row.late_reason ? `এমপ্লয়ির কারণ: ${row.late_reason}` : 'দেরিতে উপস্থিতি অনুমোদনের অপেক্ষায়'}
+          >
+            দেরি · অনুমোদন বাকি{row.late_reason ? ` (${row.late_reason})` : ''}
+          </div>
+        )}
+        {row.late_approval_status === 'Approved' && (
+          <div
+            className="ad-status-note is-success"
+            title={`অনুমোদিত (${row.late_approved_by_name || 'Approver'}): ${row.late_approval_remark || ''}`}
+          >
+            অনুমোদিত (Late)
+          </div>
+        )}
+        {row.status === 'Half-Day' && row.leave_half_day_period && (
+          <div className="ad-status-note">
+            {row.leave_half_day_period === 'Morning' ? '1st Half Leave' : '2nd Half Leave'}
+          </div>
+        )}
+        {row.is_manually_adjusted && (
+          <div
+            className="ad-status-note"
+            title={
+              row.notes
+                ? `সংশোধন নোট: ${row.notes} (${row.adjusted_by_name || 'Admin'})`
+                : 'ম্যানুয়ালি অ্যাডজাস্ট করা হয়েছে'
+            }
+          >
+            ম্যানুয়াল{row.notes ? ` · ${row.notes}` : ''}
+          </div>
+        )}
+      </div>
+    );
+  };
 
-        <div className="d-flex align-items-center gap-2">
-          {/* Device Live Status Pill */}
-          {devices.length > 0 ? (
-            devices.map(d => (
-              <span
-                key={d.id}
-                className={`badge d-flex align-items-center gap-1 py-2 px-3 ${d.status === 'online' ? 'bg-success-subtle text-success border border-success' : 'bg-danger-subtle text-danger border border-danger'}`}
-                style={{ cursor: 'pointer' }}
-                onClick={() => setShowDeviceModal(true)}
-                title={`ক্লিক করে পরিচালনা করুন | Last Heartbeat: ${d.last_heartbeat ? new Date(d.last_heartbeat).toLocaleTimeString() : 'N/A'}`}
-              >
-                <span className={`spinner-grow spinner-grow-sm ${d.status === 'online' ? 'text-success' : 'text-danger'}`} style={{ width: '8px', height: '8px' }}></span>
-                {d.device_name} ({d.status.toUpperCase()})
-              </span>
-            ))
-          ) : (
-            <span className="badge bg-secondary-subtle text-secondary py-2 px-3 border">ডিভাইস অপেক্ষমাণ</span>
+  const renderOutTime = (row) => {
+    if (row.last_out) {
+      return <span className="ad-time is-out">{formatTimeDhaka(row.last_out)}</span>;
+    }
+    if (row.first_in) {
+      if (selectedDate === todayStr) {
+        return <span className="ad-sub-meta">অফিসে আছেন</span>;
+      }
+      return (
+        <span className="ad-late-text" title="বের হওয়ার সময় পাঞ্চ করা হয়নি">
+          আউট পাঞ্চ নেই
+        </span>
+      );
+    }
+    return <span className="ad-time is-empty">--:--</span>;
+  };
+
+  return (
+    <div className={`ad-shell ${embedded ? '' : 'is-standalone'}`}>
+      {/* Top Bar: Clean HR Daily Attendance Header & Utility Actions */}
+      <div className="ad-topbar">
+        {!embedded ? (
+          <div>
+            <h1 className="ad-title">দৈনিক হাজিরা</h1>
+            <p className="ad-subtitle">দৈনিক উপস্থিতি, ইন-আউট টাইম, দেরি অনুমোদন ও ম্যানুয়াল অ্যাডজাস্টমেন্ট</p>
+          </div>
+        ) : (
+          <p className="ad-subtitle" style={{ margin: 0 }}>
+            দৈনিক উপস্থিতি, ইন-আউট টাইম, দেরি অনুমোদন ও ম্যানুয়াল অ্যাডজাস্টমেন্ট
+          </p>
+        )}
+
+        <div className="ad-top-actions">
+          {!embedded && (
+            <>
+              <Link to="/attendance/door-logs" className="ad-btn">
+                <i className="fas fa-door-open" aria-hidden="true" />
+                <span>ডোর লগ ও ডিভাইস</span>
+              </Link>
+              <Link to="/attendance/monthly" className="ad-btn">
+                <i className="fas fa-calendar-days" aria-hidden="true" />
+                <span>মাসিক শিট</span>
+              </Link>
+            </>
           )}
 
-          {/* Device Settings / Management Button */}
-          {/* Door Access Logs Link Button */}
-          <Link
-            to="/attendance/door-logs"
-            className="btn btn-outline-info d-flex align-items-center gap-2"
-            title="ডোর এক্সেস ও প্রবেশের পূর্ণাঙ্গ লগ"
-          >
-            <i className="fas fa-door-open"></i>
-            ডোর এক্সেস লগ
-          </Link>
-
-          {/* Monthly Sheet Link Button */}
-          <Link
-            to="/attendance/monthly"
-            className="btn btn-outline-success d-flex align-items-center gap-2"
-            title="মাসিক পূর্ণাঙ্গ হাজিরা শিট ও এডিট"
-          >
-            <i className="fas fa-calendar-alt"></i>
-            মাসিক হাজিরা শিট
-          </Link>
-
           <button
-            className="btn btn-outline-secondary d-flex align-items-center gap-2"
-            onClick={() => setShowDeviceModal(true)}
-            title="বায়োমেট্রিক ডিভাইস ম্যানেজমেন্ট ও কনফিগারেশন"
+            type="button"
+            className="ad-btn"
+            onClick={fetchData}
+            disabled={loading}
+            title="হাজিরার তালিকা রিফ্রেশ করুন"
           >
-            <i className="bi bi-gear-fill"></i>
-            ডিভাইস সেটিংস ({devices.length})
+            <i className={`fas ${loading ? 'fa-spinner fa-spin' : 'fa-rotate-right'}`} aria-hidden="true" />
+            <span>রিফ্রেশ</span>
           </button>
 
-          {/* Remote Door Unlock Button */}
           <button
-            className="btn btn-outline-primary d-flex align-items-center gap-2"
-            onClick={handleRemoteUnlock}
-            disabled={unlocking}
+            type="button"
+            className="ad-btn is-success"
+            onClick={handleExportExcel}
+            disabled={loading || visibleRows.length === 0}
           >
-            {unlocking ? (
-              <span className="spinner-border spinner-border-sm"></span>
-            ) : (
-              <i className="bi bi-door-open-fill"></i>
+            <i className="fas fa-file-excel" aria-hidden="true" />
+            <span>এক্সপোর্ট</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Single-Elevation 7-Cell Interactive KPI Strip */}
+      <section className="ad-kpi-strip" aria-label="Daily attendance summary">
+        <button
+          type="button"
+          className={`ad-kpi-btn ${!statusFilter ? 'is-active' : ''}`}
+          onClick={() => setStatusFilter('')}
+        >
+          <span className="ad-kpi-label">মোট কর্মী</span>
+          <strong className="ad-kpi-value">{stats.totalEmployees}</strong>
+        </button>
+
+        <button
+          type="button"
+          className={`ad-kpi-btn ${statusFilter === 'Present' ? 'is-active' : ''}`}
+          onClick={() => setStatusFilter(statusFilter === 'Present' ? '' : 'Present')}
+        >
+          <span className="ad-kpi-label">উপস্থিত</span>
+          <strong className="ad-kpi-value tone-success">{stats.present}</strong>
+        </button>
+
+        <button
+          type="button"
+          className={`ad-kpi-btn ${statusFilter === 'Late' ? 'is-active' : ''}`}
+          onClick={() => setStatusFilter(statusFilter === 'Late' ? '' : 'Late')}
+        >
+          <span className="ad-kpi-label">দেরি (Late)</span>
+          <strong className="ad-kpi-value tone-warn">{stats.late}</strong>
+        </button>
+
+        <button
+          type="button"
+          className={`ad-kpi-btn ${statusFilter === 'Half-Day' ? 'is-active' : ''}`}
+          onClick={() => setStatusFilter(statusFilter === 'Half-Day' ? '' : 'Half-Day')}
+        >
+          <span className="ad-kpi-label">হাফ-ডে</span>
+          <strong className="ad-kpi-value tone-brand">{stats.halfDay}</strong>
+        </button>
+
+        <button
+          type="button"
+          className={`ad-kpi-btn ${statusFilter === 'Leave' ? 'is-active' : ''}`}
+          onClick={() => setStatusFilter(statusFilter === 'Leave' ? '' : 'Leave')}
+        >
+          <span className="ad-kpi-label">ছুটিতে</span>
+          <strong className="ad-kpi-value tone-brand">{stats.leave}</strong>
+        </button>
+
+        <button
+          type="button"
+          className={`ad-kpi-btn ${statusFilter === 'Weekend Duty' ? 'is-active' : ''}`}
+          onClick={() => setStatusFilter(statusFilter === 'Weekend Duty' ? '' : 'Weekend Duty')}
+        >
+          <span className="ad-kpi-label">উইকেন্ড ডিউটি</span>
+          <strong className="ad-kpi-value tone-purple">{stats.weekendDuty}</strong>
+        </button>
+
+        <button
+          type="button"
+          className={`ad-kpi-btn ${statusFilter === 'Absent' ? 'is-active' : ''}`}
+          onClick={() => setStatusFilter(statusFilter === 'Absent' ? '' : 'Absent')}
+        >
+          <span className="ad-kpi-label">অনুপস্থিত</span>
+          <strong className="ad-kpi-value tone-danger">{stats.absent}</strong>
+        </button>
+      </section>
+
+      {/* Pending Late Approval Banner */}
+      {stats.pendingLate > 0 && (
+        <section className="ad-banner" role="status">
+          <div className="ad-banner-copy">
+            <i className="fas fa-user-clock" aria-hidden="true" />
+            <span>
+              এই তারিখে <strong>{stats.pendingLate} জন</strong> কর্মীর দেরিতে উপস্থিতি অনুমোদনের অপেক্ষায় আছে।
+              তালিকা থেকে সরাসরি <strong>Accept</strong> করে Present করতে পারবেন।
+            </span>
+          </div>
+          <button
+            type="button"
+            className="ad-btn is-compact is-warn-outline"
+            onClick={() => setStatusFilter(statusFilter === 'PendingLate' ? '' : 'PendingLate')}
+          >
+            {statusFilter === 'PendingLate' ? 'সব কর্মী দেখুন' : `অপেক্ষমান লেট (${stats.pendingLate})`}
+          </button>
+        </section>
+      )}
+
+      {/* Error State Banner */}
+      {errorMsg && (
+        <section className="ad-banner is-error" role="alert">
+          <div className="ad-banner-copy">
+            <i className="fas fa-triangle-exclamation" aria-hidden="true" />
+            <span>{errorMsg}</span>
+          </div>
+          <button type="button" className="ad-btn is-compact" onClick={fetchData}>
+            <i className="fas fa-rotate-right" aria-hidden="true" />
+            <span>আবার চেষ্টা করুন</span>
+          </button>
+        </section>
+      )}
+
+      {/* Single-Elevation Workspace Panel */}
+      <section className="ad-panel" aria-label="Employee attendance list">
+        <div className="ad-filters">
+          <div className="ad-date-group" role="group" aria-label="Select attendance date">
+            <button
+              type="button"
+              className="ad-date-btn"
+              title="পূর্ববর্তী দিন"
+              aria-label="Previous day"
+              onClick={() => handleShiftDay(-1)}
+            >
+              <i className="fas fa-chevron-left" aria-hidden="true" />
+            </button>
+            <input
+              type="date"
+              className="ad-date-input"
+              aria-label="Attendance date"
+              value={selectedDate}
+              onChange={(e) => setSelectedDate(e.target.value || todayStr)}
+            />
+            <button
+              type="button"
+              className="ad-date-btn"
+              title="পরবর্তী দিন"
+              aria-label="Next day"
+              onClick={() => handleShiftDay(1)}
+            >
+              <i className="fas fa-chevron-right" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              className={`ad-date-btn ${selectedDate === todayStr ? 'is-active' : ''}`}
+              onClick={() => setSelectedDate(todayStr)}
+            >
+              আজ
+            </button>
+            <button
+              type="button"
+              className={`ad-date-btn ${selectedDate === yesterdayStr ? 'is-active' : ''}`}
+              onClick={() => setSelectedDate(yesterdayStr)}
+            >
+              গতকাল
+            </button>
+          </div>
+
+          <select
+            className="ad-select"
+            aria-label="Filter by department"
+            value={department}
+            onChange={(e) => setDepartment(e.target.value)}
+          >
+            <option value="">সকল বিভাগ</option>
+            {departments.map((dept) => (
+              <option key={dept} value={dept}>
+                {dept}
+              </option>
+            ))}
+          </select>
+
+          <select
+            className="ad-select"
+            aria-label="Filter by office branch"
+            value={workLocation}
+            onChange={(e) => setWorkLocation(e.target.value)}
+          >
+            <option value="">সকল ব্রাঞ্চ</option>
+            {BRANCHES.map((b) => (
+              <option key={b.id} value={b.name}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            className="ad-select"
+            aria-label="Filter by attendance status"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+          >
+            <option value="">সব স্ট্যাটাস</option>
+            <option value="Present">Present</option>
+            <option value="Late">Late</option>
+            <option value="PendingLate">দেরি অনুমোদন বাকি ({stats.pendingLate})</option>
+            <option value="Half-Day">Half-Day</option>
+            <option value="Leave">On Leave</option>
+            <option value="Weekend Duty">Weekend Duty (OT)</option>
+            <option value="Weekend">Weekly Off</option>
+            <option value="Absent">Absent</option>
+          </select>
+
+          <div className="ad-search-box">
+            <i className="fas fa-search" aria-hidden="true" />
+            <input
+              type="text"
+              className="ad-search-input"
+              placeholder="নাম বা আইডি খুঁজুন..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
+            {searchTerm && (
+              <button
+                type="button"
+                className="ad-search-clear"
+                aria-label="Clear search"
+                onClick={() => setSearchTerm('')}
+              >
+                <i className="fas fa-xmark" aria-hidden="true" />
+              </button>
             )}
-            রিমোট ডোর আনলক
-          </button>
-        </div>
-      </div>
-
-      {/* Quick Summary Cards - Clickable to filter */}
-      <div className="row g-2 mb-4">
-        <div className="col-6 col-md-3 col-xl">
-          <div
-            className={`card shadow-sm border-0 border-start border-4 border-primary h-100 ${!statusFilter ? 'bg-primary bg-opacity-10 shadow' : ''}`}
-            style={{ cursor: 'pointer', transition: 'all 0.15s ease-in-out' }}
-            onClick={() => setStatusFilter('')}
-            title="সব কর্মী দেখুন"
-          >
-            <div className="card-body p-3">
-              <span className="text-muted small fw-medium">মোট কর্মী</span>
-              <h3 className="fw-bold mt-1 mb-0">{stats.totalEmployees || 0}</h3>
-              {!statusFilter && <small className="text-primary fw-semibold" style={{ fontSize: '0.72rem' }}>● সক্রিয় ভিউ</small>}
-            </div>
           </div>
         </div>
 
-        <div className="col-6 col-md-3 col-xl">
-          <div
-            className={`card shadow-sm border-0 border-start border-4 border-success h-100 ${statusFilter === 'Present' ? 'bg-success bg-opacity-10 shadow' : ''}`}
-            style={{ cursor: 'pointer', transition: 'all 0.15s ease-in-out' }}
-            onClick={() => setStatusFilter(statusFilter === 'Present' ? '' : 'Present')}
-            title="ক্লিক করে শুধু সময়মতো উপস্থিত কর্মী দেখুন"
-          >
-            <div className="card-body p-3">
-              <span className="text-muted small fw-medium">উপস্থিত (সময়মতো)</span>
-              <h3 className="fw-bold text-success mt-1 mb-0">{stats.present || 0}</h3>
-              {statusFilter === 'Present' && <small className="text-success fw-semibold" style={{ fontSize: '0.72rem' }}>● ফিল্টার চালু</small>}
-            </div>
+        <div className="ad-result-meta">
+          <span>
+            {loading
+              ? 'তথ্য লোড হচ্ছে...'
+              : `${visibleRows.length} জন কর্মী দেখানো হচ্ছে (মোট ${stats.totalEmployees} জন)`}
+          </span>
+          {hasActiveFilters && (
+            <button type="button" className="ad-reset-link" onClick={handleResetFilters}>
+              ফিল্টার রিসেট করুন
+            </button>
+          )}
+        </div>
+
+        {loading ? (
+          <div style={{ padding: '0.5rem 0' }} aria-busy="true">
+            {[1, 2, 3, 4, 5, 6].map((k) => (
+              <div key={k} className="ad-skeleton" />
+            ))}
           </div>
-        </div>
-
-        <div className="col-6 col-md-3 col-xl">
-          <div
-            className={`card shadow-sm border-0 border-start border-4 h-100 ${statusFilter === 'Weekend Duty' ? 'shadow' : ''}`}
-            style={{ borderLeftColor: '#6f42c1', cursor: 'pointer', transition: 'all 0.15s ease-in-out', backgroundColor: statusFilter === 'Weekend Duty' ? '#f3e8ff' : '' }}
-            onClick={() => setStatusFilter(statusFilter === 'Weekend Duty' ? '' : 'Weekend Duty')}
-            title="ক্লিক করে ছুটির দিনে কাজ করা কর্মী দেখুন"
-          >
-            <div className="card-body p-3">
-              <span className="text-muted small fw-medium">উইকেন্ড ডিউটি (OT)</span>
-              <h3 className="fw-bold mt-1 mb-0" style={{ color: '#6f42c1' }}>{stats.weekendDuty || 0}</h3>
-              {statusFilter === 'Weekend Duty' && <small className="fw-semibold" style={{ color: '#6f42c1', fontSize: '0.72rem' }}>● ফিল্টার চালু</small>}
-            </div>
+        ) : visibleRows.length === 0 ? (
+          <div className="ad-empty">
+            <i className="far fa-calendar-check" aria-hidden="true" />
+            <p>নির্বাচিত ফিল্টারে কোনো হাজিরার রেকর্ড পাওয়া যায়নি।</p>
+            {hasActiveFilters && (
+              <button type="button" className="ad-btn" onClick={handleResetFilters}>
+                সব কর্মী দেখুন
+              </button>
+            )}
           </div>
-        </div>
-
-        <div className="col-6 col-md-3 col-xl">
-          <div
-            className={`card shadow-sm border-0 border-start border-4 border-warning h-100 ${statusFilter === 'Late' ? 'bg-warning bg-opacity-10 shadow' : ''}`}
-            style={{ cursor: 'pointer', transition: 'all 0.15s ease-in-out' }}
-            onClick={() => setStatusFilter(statusFilter === 'Late' ? '' : 'Late')}
-            title="ক্লিক করে দেরিতে আসা কর্মী দেখুন"
-          >
-            <div className="card-body p-3">
-              <span className="text-muted small fw-medium">দেরিতে আগমন (Late)</span>
-              <h3 className="fw-bold text-warning mt-1 mb-0">{stats.late || 0}</h3>
-              {statusFilter === 'Late' && <small className="text-warning fw-semibold" style={{ fontSize: '0.72rem' }}>● ফিল্টার চালু</small>}
-            </div>
-          </div>
-        </div>
-
-        <div className="col-6 col-md-3 col-xl">
-          <div
-            className={`card shadow-sm border-0 border-start border-4 border-secondary h-100 ${statusFilter === 'Half-Day' ? 'bg-secondary bg-opacity-10 shadow' : ''}`}
-            style={{ cursor: 'pointer', transition: 'all 0.15s ease-in-out' }}
-            onClick={() => setStatusFilter(statusFilter === 'Half-Day' ? '' : 'Half-Day')}
-            title="ক্লিক করে অর্ধদিবস কর্মী দেখুন"
-          >
-            <div className="card-body p-3">
-              <span className="text-muted small fw-medium">হাফ-ডে (Half Day)</span>
-              <h3 className="fw-bold text-secondary mt-1 mb-0">{stats.halfDay || 0}</h3>
-              {statusFilter === 'Half-Day' && <small className="text-secondary fw-semibold" style={{ fontSize: '0.72rem' }}>● ফিল্টার চালু</small>}
-            </div>
-          </div>
-        </div>
-
-        <div className="col-6 col-md-3 col-xl">
-          <div
-            className={`card shadow-sm border-0 border-start border-4 border-info h-100 ${statusFilter === 'Leave' ? 'bg-info bg-opacity-10 shadow' : ''}`}
-            style={{ cursor: 'pointer', transition: 'all 0.15s ease-in-out' }}
-            onClick={() => setStatusFilter(statusFilter === 'Leave' ? '' : 'Leave')}
-            title="ক্লিক করে ছুটিতে থাকা কর্মী দেখুন"
-          >
-            <div className="card-body p-3">
-              <span className="text-muted small fw-medium">ছুটিতে (On Leave)</span>
-              <h3 className="fw-bold text-info mt-1 mb-0">{stats.leave || 0}</h3>
-              {statusFilter === 'Leave' && <small className="text-info fw-semibold" style={{ fontSize: '0.72rem' }}>● ফিল্টার চালু</small>}
-            </div>
-          </div>
-        </div>
-
-        <div className="col-6 col-md-3 col-xl">
-          <div
-            className={`card shadow-sm border-0 border-start border-4 border-danger h-100 ${statusFilter === 'Absent' ? 'bg-danger bg-opacity-10 shadow' : ''}`}
-            style={{ cursor: 'pointer', transition: 'all 0.15s ease-in-out' }}
-            onClick={() => setStatusFilter(statusFilter === 'Absent' ? '' : 'Absent')}
-            title="ক্লিক করে অনুপস্থিত কর্মী দেখুন"
-          >
-            <div className="card-body p-3">
-              <span className="text-muted small fw-medium">অনুপস্থিত (Absent)</span>
-              <h3 className="fw-bold text-danger mt-1 mb-0">{stats.absent || 0}</h3>
-              {statusFilter === 'Absent' && <small className="text-danger fw-semibold" style={{ fontSize: '0.72rem' }}>● ফিল্টার চালু</small>}
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Filter Bar */}
-      <div className="card shadow-sm border-0 mb-4">
-        <div className="card-body p-3">
-          <form onSubmit={handleSearchSubmit} className="row g-2 align-items-center">
-            <div className="col-12 col-md-4">
-              <label className="form-label small text-muted mb-1 d-flex justify-content-between">
-                <span>তারিখ নির্বাচন</span>
-                <span className="fw-bold text-primary">
-                  {selectedDate === todayStr ? 'আজ' : (selectedDate === yesterdayStr ? 'গতকাল' : '')}
-                </span>
-              </label>
-              <div className="input-group input-group-sm">
-                <button
-                  type="button"
-                  className="btn btn-outline-secondary"
-                  title="পূর্ববর্তী দিন"
-                  onClick={() => handleShiftDay(-1)}
-                >
-                  <i className="fas fa-chevron-left"></i>
-                </button>
-                <input
-                  type="date"
-                  className="form-control form-control-sm"
-                  value={selectedDate}
-                  onChange={(e) => setSelectedDate(e.target.value)}
-                />
-                <button
-                  type="button"
-                  className="btn btn-outline-secondary"
-                  title="পরবর্তী দিন"
-                  onClick={() => handleShiftDay(1)}
-                >
-                  <i className="fas fa-chevron-right"></i>
-                </button>
-                <button
-                  type="button"
-                  className={`btn ${selectedDate === todayStr ? 'btn-primary' : 'btn-outline-primary'}`}
-                  onClick={() => setSelectedDate(todayStr)}
-                  title="আজকের দিনে যান"
-                >
-                  আজ
-                </button>
-                <button
-                  type="button"
-                  className={`btn ${selectedDate === yesterdayStr ? 'btn-secondary' : 'btn-outline-secondary'}`}
-                  onClick={() => setSelectedDate(yesterdayStr)}
-                  title="গতকালের দিনে যান"
-                >
-                  গতকাল
-                </button>
-              </div>
-            </div>
-
-            <div className="col-12 col-sm-6 col-md-3">
-              <label className="form-label small text-muted mb-1">ব্রাঞ্চ / অফিস</label>
-              <select
-                className="form-select form-select-sm"
-                value={workLocation}
-                onChange={(e) => setWorkLocation(e.target.value)}
-              >
-                <option value="">সকল ব্রাঞ্চ</option>
-                {BRANCHES.map(b => (
-                  <option key={b.id} value={b.name}>{b.name}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="col-12 col-sm-6 col-md-2">
-              <label className="form-label small text-muted mb-1 d-flex justify-content-between">
-                <span>স্ট্যাটাস ফিল্টার</span>
-                {statusFilter && (
-                  <span
-                    className="text-danger fw-normal"
-                    style={{ cursor: 'pointer', fontSize: '0.72rem' }}
-                    onClick={() => setStatusFilter('')}
-                  >
-                    রিসেট
-                  </span>
-                )}
-              </label>
-              <select
-                className="form-select form-select-sm"
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-              >
-                <option value="">সব স্ট্যাটাস</option>
-                <option value="Present">Present</option>
-                <option value="Weekend Duty">Weekend Duty (Overtime)</option>
-                <option value="Weekend">Weekly Off</option>
-                <option value="Late">Late</option>
-                <option value="Half-Day">Half-Day</option>
-                <option value="Leave">On Leave</option>
-                <option value="Absent">Absent</option>
-              </select>
-            </div>
-
-            <div className="col-12 col-sm-6 col-md-3">
-              <label className="form-label small text-muted mb-1">কর্মী খুঁজুন</label>
-              <div className="input-group input-group-sm">
-                <input
-                  type="text"
-                  className="form-control"
-                  placeholder="নাম বা আইডি লিখুন..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                />
-                <button type="submit" className="btn btn-outline-secondary">খুঁজুন</button>
-              </div>
-            </div>
-          </form>
-        </div>
-      </div>
-
-      {/* Attendance Table */}
-      <div className="card shadow-sm border-0">
-        <div className="card-body p-0">
-          <div className="table-responsive">
-            <table className="table table-hover align-middle mb-0">
-              <thead className="table-light">
-                <tr>
-                  <th className="ps-3" style={{ minWidth: '170px' }}>এমপ্লয়ি</th>
-                  <th style={{ minWidth: '150px' }}>পদবী ও ব্রাঞ্চ</th>
-                  <th style={{ minWidth: '130px' }}>শিফট</th>
-                  <th style={{ minWidth: '120px' }}>ইন-টাইম (First In)</th>
-                  <th style={{ minWidth: '120px' }}>আউট-টাইম (Last Out)</th>
-                  <th style={{ minWidth: '120px' }}>কাজের সময়</th>
-                  <th style={{ minWidth: '110px' }}>স্ট্যাটাস</th>
-                  <th className="text-end pe-3" style={{ width: '80px' }}>অ্যাকশন</th>
-                </tr>
-              </thead>
-              <tbody>
-                {loading ? (
+        ) : (
+          <>
+            {/* Desktop Table */}
+            <div className="ad-table-wrap">
+              <table className="ad-table">
+                <thead>
                   <tr>
-                    <td colSpan="8" className="text-center py-4 text-muted">
-                      <div className="spinner-border spinner-border-sm me-2"></div>
-                      তথ্য লোড হচ্ছে...
-                    </td>
+                    <th>এমপ্লয়ি</th>
+                    <th>বিভাগ ও ব্রাঞ্চ</th>
+                    <th>শিফট</th>
+                    <th>ইন-টাইম</th>
+                    <th>আউট-টাইম</th>
+                    <th>কাজের সময়</th>
+                    <th>স্ট্যাটাস</th>
+                    <th className="is-right">অ্যাকশন</th>
                   </tr>
-                ) : data.length === 0 ? (
-                  <tr>
-                    <td colSpan="8" className="text-center py-4 text-muted">কোনো রেকর্ড পাওয়া যায়নি।</td>
-                  </tr>
-                ) : (
-                  data.map((row) => (
-                    <tr key={row.user_id}>
-                      <td className="ps-3">
-                        <div className="fw-semibold text-dark">{row.full_name}</div>
-                        <div className="small text-muted d-flex align-items-center flex-wrap gap-1" style={{ fontSize: '0.78rem' }}>
-                          <span>{row.employee_id}</span>
-                          {row.has_biometric_pin ? (
-                            <span
-                              className="badge bg-success-subtle text-success border border-success-subtle"
-                              style={{ fontSize: '0.68rem' }}
-                              title="Biometric PIN সেভ করা আছে"
-                            >
-                              <i className="fas fa-fingerprint me-1"></i>PIN Saved
+                </thead>
+                <tbody>
+                  {visibleRows.map((row) => {
+                    const isPendingLate = row.late_approval_status === 'Pending';
+                    return (
+                      <tr key={row.user_id} className={isPendingLate ? 'is-pending-late' : ''}>
+                        <td>
+                          <Link
+                            to={`/profile/${row.user_id}`}
+                            state={{ from: '/attendance' }}
+                            className="ad-emp-link"
+                          >
+                            {row.full_name}
+                          </Link>
+                          <div className="ad-sub-meta">
+                            <span>{row.employee_id}</span>
+                            <span className="ad-sep" aria-hidden="true">·</span>
+                            <span className={row.has_biometric_pin ? 'ad-pin-ok' : 'ad-pin-miss'}>
+                              {row.has_biometric_pin ? 'PIN Saved' : 'No PIN'}
                             </span>
-                          ) : (
-                            <span
-                              className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle"
-                              style={{ fontSize: '0.68rem' }}
-                              title="Biometric PIN সেট করা নেই"
-                            >
-                              <i className="fas fa-fingerprint me-1"></i>No PIN
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td>
-                        <div className="fw-medium text-dark">{row.department || '--'}</div>
-                        <small className="text-muted" style={{ fontSize: '0.78rem' }}>
-                          {row.designation || '--'} • {row.work_location || 'Main Office'}
-                        </small>
-                      </td>
-                      <td>
-                        <div className="d-flex flex-column gap-1">
-                          <span className="badge bg-light text-primary border font-monospace" style={{ width: 'fit-content' }} title={`গ্রেস পিরিয়ড: ${row.grace_period_minutes ?? 15} মিনিট`}>
-                            {formatTiming(row.office_start_time || '09:30:00')} - {formatTiming(row.office_end_time || '19:30:00')}
-                          </span>
-                          {row.is_night_shift && (
-                            <span className="badge text-white" style={{ backgroundColor: '#6f42c1', fontSize: '0.68rem', width: 'fit-content' }}>
-                              <i className="fas fa-moon me-1"></i>নাইট শিফট
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td>
-                        <div>
-                          <span className="fw-medium text-success">{formatTime(row.first_in)}</span>
-                          {row.late_minutes > 0 && row.status !== 'Weekend Duty' && (
-                            <div className="mt-1">
-                              <span className="badge bg-warning-subtle text-danger border border-warning" style={{ fontSize: '0.7rem' }}>
-                                +{row.late_minutes}মি. লেট
-                              </span>
-                            </div>
-                          )}
-                        </div>
-                      </td>
-                      <td>
-                        <span className="fw-medium text-primary">
-                          {row.last_out ? formatTime(row.last_out) : (row.first_in ? (
-                            selectedDate === todayStr ? (
-                              <span className="badge bg-light text-primary border">অফিসে আছেন</span>
-                            ) : (
-                              <span className="badge bg-warning-subtle text-danger border border-warning" title="বের হওয়ার সময় পাঞ্চ করা হয়নি">আউট পাঞ্চ নেই</span>
-                            )
-                          ) : '--:--')}
-                        </span>
-                      </td>
-                      <td>
-                        {row.work_minutes > 0 ? (
-                          <div>
-                            <span className="fw-semibold text-dark">{Math.floor(row.work_minutes / 60)}ঘণ্টা {row.work_minutes % 60}মিনিট</span>
-                            {(row.status === 'Weekend Duty' || row.status === 'Overtime') && (
-                              <div>
-                                <span className="badge border" style={{ fontSize: '0.7rem', color: '#6f42c1', backgroundColor: '#f3e8ff', borderColor: '#d8b4fe' }}>
-                                  ওভারটাইম
-                                </span>
-                              </div>
-                            )}
                           </div>
-                        ) : (row.status === 'Weekend Duty' || row.status === 'Overtime') ? (
-                          <span className="badge bg-light text-muted border">অফিসে আছেন</span>
-                        ) : row.first_in && selectedDate < todayStr ? (
-                          <span className="badge bg-light text-danger border" title="পাঞ্চ আউট না করায় সময় গণনা হয়নি">পাঞ্চ অসম্পূর্ণ</span>
-                        ) : '--'}
-                      </td>
-                      <td>
-                        <div className="d-flex flex-column gap-1">
-                          {getStatusBadge(row.status)}
-                          {row.late_approval_status === 'Pending' && (
-                            <div className="text-danger mt-1" style={{ fontSize: '0.68rem', fontWeight: 600 }}>
-                              দেরি • অনুমোদন বাকি
-                            </div>
+                        </td>
+                        <td>
+                          <div style={{ fontWeight: 600 }}>{row.department || '--'}</div>
+                          <div className="ad-sub-meta">
+                            <span>{row.designation || '--'}</span>
+                            <span className="ad-sep" aria-hidden="true">·</span>
+                            <span>{row.work_location || 'Main Office'}</span>
+                          </div>
+                        </td>
+                        <td>
+                          <div
+                            className="ad-time"
+                            style={{ fontSize: '0.82rem' }}
+                            title={`গ্রেস পিরিয়ড: ${row.grace_period_minutes ?? 15} মিনিট`}
+                          >
+                            {formatTiming(row.office_start_time || '09:30:00')} – {formatTiming(row.office_end_time || '19:30:00')}
+                          </div>
+                          {row.is_night_shift && (
+                            <div className="ad-night-text">নাইট শিফট</div>
                           )}
-                          {row.late_approval_status === 'Approved' && (
-                            <div
-                              className="text-success mt-1"
-                              style={{ fontSize: '0.68rem', fontWeight: 600 }}
-                              title={`অনুমোদিত (${row.late_approved_by_name || 'Approver'}): ${row.late_approval_remark || ''}`}
+                        </td>
+                        <td>
+                          <div className={`ad-time ${row.first_in ? 'is-in' : 'is-empty'}`}>
+                            {formatTimeDhaka(row.first_in)}
+                          </div>
+                          {Number(row.late_minutes) > 0 && row.status !== 'Weekend Duty' && (
+                            <div className="ad-late-text">+{row.late_minutes}মি. লেট</div>
+                          )}
+                        </td>
+                        <td>{renderOutTime(row)}</td>
+                        <td>
+                          {row.work_minutes > 0 ? (
+                            <div>
+                              <span className="ad-time">{formatWorkDuration(row.work_minutes)}</span>
+                              {(row.status === 'Weekend Duty' || row.status === 'Overtime') && (
+                                <div className="ad-night-text">ওভারটাইম</div>
+                              )}
+                            </div>
+                          ) : row.status === 'Weekend Duty' || row.status === 'Overtime' ? (
+                            <span className="ad-sub-meta">অফিসে আছেন</span>
+                          ) : row.first_in && selectedDate < todayStr ? (
+                            <span className="ad-late-text">পাঞ্চ অসম্পূর্ণ</span>
+                          ) : (
+                            <span className="ad-time is-empty">--</span>
+                          )}
+                        </td>
+                        <td>{renderStatusBlock(row)}</td>
+                        <td className="is-right">
+                          <div className="ad-row-actions">
+                            {isPendingLate && (row.summary_id || row.id) && (
+                              <button
+                                type="button"
+                                className="ad-btn is-compact is-success"
+                                onClick={() => handleApproveLate(row)}
+                                title="দেরিতে উপস্থিতি অনুমোদন করে Present করুন"
+                              >
+                                <i className="fas fa-check" aria-hidden="true" />
+                                <span>Accept</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="ad-btn is-compact"
+                              onClick={() => handleOpenAdjustModal(row)}
+                              title="হাজিরা সংশোধন / অ্যাডজাস্ট করুন"
                             >
-                              অনুমোদিত (Late)
-                            </div>
-                          )}
-                          {row.status === 'Half-Day' && row.leave_half_day_period && (
-                            <div className="text-muted mt-1" style={{ fontSize: '0.7rem', fontWeight: 600 }}>
-                              {row.leave_half_day_period === 'Morning' ? '1st Half Leave' : '2nd Half Leave'}
-                            </div>
-                          )}
-                          {row.is_manually_adjusted && (
-                            <span
-                              className="badge bg-warning-subtle text-dark border border-warning-subtle"
-                              style={{ fontSize: '0.68rem', cursor: 'pointer', width: 'fit-content' }}
-                              title={row.notes ? `সংশোধন নোট: ${row.notes} (সংশোধনকারী: ${row.adjusted_by_name || 'Admin'})` : 'ম্যানুয়ালি অ্যাডজাস্ট করা হয়েছে'}
-                            >
-                              <i className="fas fa-edit me-1"></i>ম্যানুয়াল
-                            </span>
-                          )}
+                              <i className="fas fa-pen" aria-hidden="true" />
+                              <span>এডিট</span>
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile Card List */}
+            <div className="ad-mobile-list">
+              {visibleRows.map((row) => {
+                const isPendingLate = row.late_approval_status === 'Pending';
+                return (
+                  <article
+                    key={row.user_id}
+                    className={`ad-card ${isPendingLate ? 'is-pending-late' : ''}`}
+                  >
+                    <div className="ad-card-head">
+                      <div style={{ minWidth: 0 }}>
+                        <Link
+                          to={`/profile/${row.user_id}`}
+                          state={{ from: '/attendance' }}
+                          className="ad-emp-link"
+                        >
+                          {row.full_name}
+                        </Link>
+                        <div className="ad-sub-meta">
+                          <span>{row.employee_id}</span>
+                          <span className="ad-sep" aria-hidden="true">·</span>
+                          <span>{row.department || '--'}</span>
+                          <span className="ad-sep" aria-hidden="true">·</span>
+                          <span>{row.work_location || 'Main Office'}</span>
                         </div>
-                      </td>
-                      <td className="text-end pe-3">
+                      </div>
+                      {renderStatusBlock(row)}
+                    </div>
+
+                    <div className="ad-card-grid">
+                      <div className="ad-card-cell">
+                        <span className="ad-card-cell-label">ইন-টাইম</span>
+                        <span className={`ad-time ${row.first_in ? 'is-in' : 'is-empty'}`}>
+                          {formatTimeDhaka(row.first_in)}
+                        </span>
+                        {Number(row.late_minutes) > 0 && row.status !== 'Weekend Duty' && (
+                          <span className="ad-late-text">+{row.late_minutes}মি. লেট</span>
+                        )}
+                      </div>
+                      <div className="ad-card-cell">
+                        <span className="ad-card-cell-label">আউট-টাইম</span>
+                        {renderOutTime(row)}
+                      </div>
+                      <div className="ad-card-cell">
+                        <span className="ad-card-cell-label">কাজের সময়</span>
+                        <span className={`ad-time ${row.work_minutes > 0 ? '' : 'is-empty'}`}>
+                          {formatWorkDuration(row.work_minutes)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="ad-card-actions">
+                      {isPendingLate && (row.summary_id || row.id) && (
                         <button
                           type="button"
-                          className="btn btn-sm btn-outline-primary d-inline-flex align-items-center gap-1"
-                          onClick={() => handleOpenAdjustModal(row)}
-                          title="হাজিরা সংশোধন / অ্যাডজাস্ট করুন"
+                          className="ad-btn is-success"
+                          onClick={() => handleApproveLate(row)}
                         >
-                          <i className="fas fa-pencil-alt"></i>
-                          <span>এডিট</span>
+                          <i className="fas fa-check" aria-hidden="true" />
+                          <span>Accept (Present)</span>
                         </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
-      {/* Device Management Modal */}
-      {showDeviceModal && (
-        <div
-          className="modal fade show d-block"
-          style={{ backgroundColor: 'rgba(0,0,0,0.55)', zIndex: 1050 }}
-          tabIndex="-1"
-          role="dialog"
-        >
-          <div className="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
-            <div className="modal-content shadow-lg border-0 rounded-3">
-              <div className="modal-header bg-primary text-white py-3">
-                <div className="d-flex align-items-center gap-2">
-                  <i className="bi bi-hdd-network-fill fs-4"></i>
-                  <div>
-                    <h5 className="modal-title fw-bold mb-0">বায়োমেট্রিক ডিভাইস ম্যানেজমেন্ট</h5>
-                    <small className="opacity-75">সিস্টেমে সংযুক্ত টার্মিনাল কনফিগারেশন, রোল সেটিংস ও রিমোট কন্ট্রোল</small>
-                  </div>
-                </div>
-                <div className="d-flex align-items-center gap-2">
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-light text-primary fw-semibold d-flex align-items-center gap-1"
-                    onClick={() => setShowAddDeviceModal(true)}
-                  >
-                    <i className="bi bi-plus-circle-fill"></i> নতুন ডিভাইস যুক্ত করুন
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-close btn-close-white"
-                    onClick={() => setShowDeviceModal(false)}
-                    aria-label="Close"
-                  ></button>
-                </div>
-              </div>
-
-              <div className="modal-body p-3 bg-light">
-                {devices.length === 0 ? (
-                  <div className="text-center py-5 text-muted bg-white rounded-3 border">
-                    <i className="bi bi-cpu fs-1 d-block mb-2 text-secondary"></i>
-                    <p className="mb-0 fw-medium">কোনো বায়োমেট্রিক ডিভাইস এখনো সংযুক্ত হয়নি।</p>
-                    <small className="text-muted">ডিভাইসের ক্লাউড সার্ভার সেটিংসে office.speednetkhulna.com (Port 443) যুক্ত করুন।</small>
-                  </div>
-                ) : (
-                  <div className="d-flex flex-column gap-3">
-                    {devices.map(device => {
-                      const form = deviceForms[device.id] || {
-                        device_name: device.device_name || '',
-                        location: device.location || '',
-                        purpose: device.purpose || 'Access & Attendance',
-                        track_attendance: device.track_attendance ?? true
-                      };
-                      const isOnline = device.status === 'online';
-                      const isSaving = savingDeviceId === device.id;
-                      const isExecuting = commandRunningSn === device.serial_number;
-
-                      return (
-                        <div key={device.id} className="card border-0 shadow-sm rounded-3">
-                          {/* Device Top Info Bar */}
-                          <div className="card-header bg-white py-2 px-3 border-bottom d-flex flex-wrap justify-content-between align-items-center gap-2">
-                            <div className="d-flex flex-wrap align-items-center gap-2">
-                              <span className={`badge px-2 py-1 d-flex align-items-center gap-1 ${isOnline ? 'bg-success-subtle text-success border border-success' : 'bg-secondary-subtle text-secondary border border-secondary'}`}>
-                                <span className={`spinner-grow spinner-grow-sm ${isOnline ? 'text-success' : 'text-secondary opacity-50'}`} style={{ width: '6px', height: '6px' }}></span>
-                                {isOnline ? 'ONLINE (লাইভ)' : 'OFFLINE (অফলাইন)'}
-                              </span>
-                              <span className="fw-bold text-dark">{device.model || 'ZKTeco'}</span>
-                              <span className="badge bg-secondary-subtle text-secondary font-monospace">SN: {device.serial_number}</span>
-                              {device.ip_address && (
-                                <span className="badge bg-light text-muted border font-monospace">IP: {device.ip_address}</span>
-                              )}
-                              <span className={`badge ${form.purpose === 'Access & Attendance' ? 'bg-primary-subtle text-primary border border-primary' : 'bg-warning-subtle text-warning-emphasis border border-warning'}`}>
-                                {form.purpose === 'Access & Attendance' ? 'হাজিরা ও ডোর' : 'শুধুমাত্র ডোর'}
-                              </span>
-                            </div>
-                            <div className="small text-muted" title={device.last_heartbeat ? `সর্বশেষ সংকেত: ${new Date(device.last_heartbeat).toLocaleString('bn-BD')}` : ''}>
-                              <i className="bi bi-clock-history me-1"></i>
-                              {device.last_heartbeat ? (
-                                <>
-                                  সর্বশেষ সিঙ্ক: {new Date(device.last_heartbeat).toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })}
-                                  {device.seconds_since_heartbeat > 120 && (
-                                    <span className="text-danger ms-1">
-                                      ({Math.floor(device.seconds_since_heartbeat / 60)} মিনিট আগে)
-                                    </span>
-                                  )}
-                                </>
-                              ) : (
-                                'কখনো সিঙ্ক হয়নি'
-                              )}
-                            </div>
-                          </div>
-
-                          {/* Device Config Inputs */}
-                          <div className="card-body p-3">
-                            <div className="row g-2">
-                              <div className="col-md-5">
-                                <label className="form-label small fw-semibold text-secondary mb-1">ডিভাইসের নাম (Custom Name)</label>
-                                <input
-                                  type="text"
-                                  className="form-control form-control-sm"
-                                  value={form.device_name}
-                                  onChange={(e) => handleDeviceFormChange(device.id, 'device_name', e.target.value)}
-                                  placeholder="যেমন: হেড অফিস মেইন ডোর"
-                                />
-                              </div>
-                              <div className="col-md-3">
-                                <label className="form-label small fw-semibold text-secondary mb-1">লোকেশন / ব্রাঞ্চ</label>
-                                <input
-                                  type="text"
-                                  className="form-control form-control-sm"
-                                  value={form.location}
-                                  onChange={(e) => handleDeviceFormChange(device.id, 'location', e.target.value)}
-                                  placeholder="যেমন: Corporate Office"
-                                  list={`branch-list-${device.id}`}
-                                />
-                                <datalist id={`branch-list-${device.id}`}>
-                                  {BRANCHES.map(b => (
-                                    <option key={b.id} value={b.name}>{b.name}</option>
-                                  ))}
-                                  <option value="Head Office">Head Office</option>
-                                  <option value="Server Room">Server Room</option>
-                                  <option value="IT Room">IT Room</option>
-                                </datalist>
-                              </div>
-                              <div className="col-md-4">
-                                <label className="form-label small fw-semibold text-secondary mb-1">কাজের ধরন (Purpose)</label>
-                                <select
-                                  className="form-select form-select-sm"
-                                  value={form.purpose}
-                                  onChange={(e) => handleDeviceFormChange(device.id, 'purpose', e.target.value)}
-                                >
-                                  <option value="Access & Attendance">হাজিরা ও ডোর এক্সেস (Attendance + Door)</option>
-                                  <option value="Access Only">শুধুমাত্র ডোর এক্সেস (No Attendance)</option>
-                                </select>
-                              </div>
-                            </div>
-
-                            {/* Remote Action Buttons & Save */}
-                            <div className="d-flex flex-wrap justify-content-between align-items-center mt-3 pt-2 border-top gap-2">
-                              <div className="d-flex align-items-center gap-2">
-                                <button
-                                  className="btn btn-sm btn-outline-primary d-flex align-items-center gap-1"
-                                  onClick={() => handleTriggerCommand(device.serial_number, 'UNLOCK_DOOR', 'ডোর আনলক')}
-                                  disabled={isExecuting}
-                                  title="রিমোটলি দরজা খুলে দিন"
-                                >
-                                  <i className="bi bi-door-open"></i> ডোর আনলক
-                                </button>
-                                <button
-                                  className="btn btn-sm btn-outline-info d-flex align-items-center gap-1"
-                                  onClick={() => handleTriggerCommand(device.serial_number, 'SYNC_USERS', 'ইউজার ডাটা সিঙ্ক')}
-                                  disabled={isExecuting}
-                                  title="ডিভাইসের মেমোরিতে ইউজার তালিকা সিঙ্ক করুন"
-                                >
-                                  <i className="bi bi-arrow-repeat"></i> ইউজার সিঙ্ক
-                                </button>
-                                <button
-                                  className="btn btn-sm btn-outline-danger d-flex align-items-center gap-1"
-                                  onClick={() => handleTriggerCommand(device.serial_number, 'REBOOT', 'ডিভাইস রিস্টার্ট')}
-                                  disabled={isExecuting}
-                                  title="টার্মিনাল দূর থেকেই রিবুট করুন"
-                                >
-                                  <i className="bi bi-power"></i> রিবুট
-                                </button>
-                              </div>
-
-                              <div className="d-flex align-items-center gap-2">
-                                <button
-                                  className="btn btn-sm btn-outline-danger d-flex align-items-center gap-1"
-                                  onClick={() => handleDeleteDevice(device)}
-                                  disabled={deletingDeviceId === device.id}
-                                  title="ডিভাইসটি সিস্টেম থেকে ডিলিট করুন"
-                                >
-                                  {deletingDeviceId === device.id ? (
-                                    <span className="spinner-border spinner-border-sm"></span>
-                                  ) : (
-                                    <i className="bi bi-trash"></i>
-                                  )}
-                                  ডিলিট
-                                </button>
-                                <button
-                                  className="btn btn-sm btn-success d-flex align-items-center gap-1 px-3 fw-medium"
-                                  onClick={() => handleSaveDevice(device)}
-                                  disabled={isSaving}
-                                >
-                                  {isSaving ? (
-                                    <span className="spinner-border spinner-border-sm"></span>
-                                  ) : (
-                                    <i className="bi bi-check2-circle"></i>
-                                  )}
-                                  সংরক্ষণ করুন
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-
-              <div className="modal-footer bg-white py-2 px-3 d-flex justify-content-between">
-                <button
-                  type="button"
-                  className="btn btn-outline-secondary btn-sm d-flex align-items-center gap-1"
-                  onClick={fetchDevices}
-                >
-                  <i className="bi bi-arrow-clockwise"></i> ডিভাইস লিস্ট রিফ্রেশ
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm px-3"
-                  onClick={() => setShowDeviceModal(false)}
-                >
-                  বন্ধ করুন
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Manual Add Device Modal */}
-      {showAddDeviceModal && (
-        <div
-          className="modal fade show d-block"
-          style={{ backgroundColor: 'rgba(0,0,0,0.6)', zIndex: 1070 }}
-          tabIndex="-1"
-          role="dialog"
-        >
-          <div className="modal-dialog modal-dialog-centered">
-            <div className="modal-content shadow-lg border-0 rounded-3">
-              <div className="modal-header bg-success text-white py-3">
-                <h5 className="modal-title fw-bold mb-0">
-                  <i className="bi bi-plus-circle me-2"></i>
-                  নতুন বায়োমেট্রিক ডিভাইস যুক্ত করুন
-                </h5>
-                <button
-                  type="button"
-                  className="btn-close btn-close-white"
-                  onClick={() => setShowAddDeviceModal(false)}
-                ></button>
-              </div>
-              <form onSubmit={handleAddDeviceSubmit}>
-                <div className="modal-body p-4 bg-light">
-                  <div className="mb-3">
-                    <label className="form-label small fw-semibold text-secondary mb-1">
-                      ডিভাইস সিরিয়াল নম্বর (Serial Number) <span className="text-danger">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      className="form-control font-monospace"
-                      placeholder="উদাঃ BTD9240360057"
-                      value={newDeviceForm.serial_number}
-                      onChange={(e) => setNewDeviceForm({ ...newDeviceForm, serial_number: e.target.value })}
-                      required
-                    />
-                    <small className="text-muted" style={{ fontSize: '11px' }}>ডিভাইসের পিছনে বা সিস্টেম ইনফো মেনুতে পাওয়া যাবে।</small>
-                  </div>
-
-                  <div className="mb-3">
-                    <label className="form-label small fw-semibold text-secondary mb-1">ডিভাইসের নাম (Device Name)</label>
-                    <input
-                      type="text"
-                      className="form-control"
-                      placeholder="উদাঃ Main Entrance SenseFace"
-                      value={newDeviceForm.device_name}
-                      onChange={(e) => setNewDeviceForm({ ...newDeviceForm, device_name: e.target.value })}
-                    />
-                  </div>
-
-                  <div className="row g-2 mb-3">
-                    <div className="col-6">
-                      <label className="form-label small fw-semibold text-secondary mb-1">মডেল (Model)</label>
-                      <input
-                        type="text"
-                        className="form-control"
-                        placeholder="SenseFace 3A / MB10-VL"
-                        value={newDeviceForm.model}
-                        onChange={(e) => setNewDeviceForm({ ...newDeviceForm, model: e.target.value })}
-                      />
+                      )}
+                      <button
+                        type="button"
+                        className="ad-btn"
+                        onClick={() => handleOpenAdjustModal(row)}
+                      >
+                        <i className="fas fa-pen" aria-hidden="true" />
+                        <span>হাজিরা এডিট</span>
+                      </button>
                     </div>
-                    <div className="col-6">
-                      <label className="form-label small fw-semibold text-secondary mb-1">আইপি অ্যাড্রেস (ঐচ্ছিক)</label>
-                      <input
-                        type="text"
-                        className="form-control font-monospace"
-                        placeholder="192.168.1.201"
-                        value={newDeviceForm.ip_address}
-                        onChange={(e) => setNewDeviceForm({ ...newDeviceForm, ip_address: e.target.value })}
-                      />
-                    </div>
-                  </div>
-
-                  <div className="mb-3">
-                    <label className="form-label small fw-semibold text-secondary mb-1">লোকেশন / রুম</label>
-                    <input
-                      type="text"
-                      className="form-control"
-                      placeholder="উদাঃ Main Office Entrance / Server Room Door"
-                      value={newDeviceForm.location}
-                      onChange={(e) => setNewDeviceForm({ ...newDeviceForm, location: e.target.value })}
-                    />
-                  </div>
-
-                  <div className="mb-2">
-                    <label className="form-label small fw-semibold text-secondary mb-1">ডিভাইসের ভূমিকা / উদ্দেশ্য (Purpose)</label>
-                    <select
-                      className="form-select"
-                      value={newDeviceForm.purpose}
-                      onChange={(e) => setNewDeviceForm({ ...newDeviceForm, purpose: e.target.value })}
-                    >
-                      <option value="Access & Attendance">হাজিরা ও ডোর এক্সেস (Attendance + Door)</option>
-                      <option value="Access Only">শুধুমাত্র ডোর এক্সেস (No Attendance)</option>
-                    </select>
-                    <small className="text-muted" style={{ fontSize: '11px' }}>
-                      ভিতরের দরজার জন্য "শুধুমাত্র ডোর এক্সেস" নির্বাচন করুন যাতে হাজিরা প্রভাবিত না হয়।
-                    </small>
-                  </div>
-                </div>
-
-                <div className="modal-footer bg-white py-2 px-3">
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => setShowAddDeviceModal(false)}
-                    disabled={addingDevice}
-                  >
-                    বাতিল
-                  </button>
-                  <button
-                    type="submit"
-                    className="btn btn-success btn-sm px-3"
-                    disabled={addingDevice}
-                  >
-                    {addingDevice ? (
-                      <>
-                        <span className="spinner-border spinner-border-sm me-1"></span> যুক্ত হচ্ছে...
-                      </>
-                    ) : (
-                      <>
-                        <i className="bi bi-plus-lg me-1"></i> ডিভাইস সংরক্ষণ করুন
-                      </>
-                    )}
-                  </button>
-                </div>
-              </form>
+                  </article>
+                );
+              })}
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </section>
 
       {/* Manual Attendance Adjustment Modal */}
       {showAdjustModal && adjustTargetRow && (
         <div
-          className="modal fade show d-block"
-          style={{ backgroundColor: 'rgba(0,0,0,0.55)', zIndex: 1060 }}
-          tabIndex="-1"
-          role="dialog"
+          className="ad-modal-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !submittingAdjust) setShowAdjustModal(false);
+          }}
         >
-          <div className="modal-dialog modal-dialog-centered">
-            <div className="modal-content shadow-lg border-0 rounded-3">
-              <div className="modal-header bg-dark text-white py-3">
-                <div className="d-flex align-items-center gap-2">
-                  <i className="fas fa-user-clock fs-5 text-warning"></i>
-                  <div>
-                    <h5 className="modal-title fw-bold mb-0">হাজিরা ম্যানুয়াল অ্যাডজাস্টমেন্ট</h5>
-                    <small className="text-white-50">{adjustTargetRow.full_name} ({adjustTargetRow.employee_id}) — তারিখ: {selectedDate}</small>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="btn-close btn-close-white"
-                  onClick={() => setShowAdjustModal(false)}
-                ></button>
+          <div className="ad-modal" role="dialog" aria-modal="true" aria-label="Manual attendance adjustment">
+            <div className="ad-modal-head">
+              <div>
+                <h2 className="ad-modal-title">
+                  <i className="fas fa-user-clock" style={{ color: 'var(--brand)' }} aria-hidden="true" />
+                  <span>হাজিরা ম্যানুয়াল অ্যাডজাস্টমেন্ট</span>
+                </h2>
+                <p className="ad-modal-sub">
+                  {adjustTargetRow.full_name} ({adjustTargetRow.employee_id}) · তারিখ: {selectedDate}
+                </p>
               </div>
+              <button
+                type="button"
+                className="ad-modal-close"
+                aria-label="Close"
+                onClick={() => setShowAdjustModal(false)}
+                disabled={submittingAdjust}
+              >
+                ×
+              </button>
+            </div>
 
-              <form onSubmit={handleSubmitAdjustment}>
-                <div className="modal-body p-4">
-                  {/* Two clear modes: Office Presence vs Special/Leave */}
-                  <div className="btn-group w-100 mb-3" role="group">
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${adjustForm.mode === 'time' ? 'btn-primary' : 'btn-outline-primary'}`}
-                      onClick={() => setAdjustForm(prev => ({ ...prev, mode: 'time' }))}
-                    >
-                      <i className="fas fa-business-time me-1"></i> অফিসে উপস্থিত / পাঞ্চ সময়
-                    </button>
-                    <button
-                      type="button"
-                      className={`btn btn-sm ${adjustForm.mode === 'special' ? 'btn-primary' : 'btn-outline-primary'}`}
-                      onClick={() => setAdjustForm(prev => ({ ...prev, mode: 'special', specialStatus: prev.specialStatus === 'Absent' || prev.specialStatus === 'Weekend' ? prev.specialStatus : 'Absent' }))}
-                    >
-                      <i className="fas fa-calendar-times me-1"></i> অনুপস্থিতি / সাপ্তাহিক ছুটি
-                    </button>
-                  </div>
-
-                  {adjustForm.mode === 'time' ? (
-                    <>
-                      {/* Time Inputs */}
-                      <div className="row g-2 mb-2">
-                        <div className="col-6">
-                          <label className="form-label fw-semibold small text-secondary">
-                            <i className="fas fa-sign-in-alt text-success me-1"></i> ইন-টাইম (First In)
-                          </label>
-                          <input
-                            type="time"
-                            className="form-control form-control-sm"
-                            value={adjustForm.firstInTime}
-                            onChange={(e) => setAdjustForm(prev => ({ ...prev, firstInTime: e.target.value }))}
-                          />
-                        </div>
-                        <div className="col-6">
-                          <label className="form-label fw-semibold small text-secondary">
-                            <i className="fas fa-sign-out-alt text-danger me-1"></i> আউট-টাইম (Last Out)
-                          </label>
-                          <input
-                            type="time"
-                            className="form-control form-control-sm"
-                            value={adjustForm.lastOutTime}
-                            onChange={(e) => setAdjustForm(prev => ({ ...prev, lastOutTime: e.target.value }))}
-                          />
-                        </div>
-                      </div>
-
-                      {/* Smart auto-calculated status notice */}
-                      <div className="alert alert-light border py-2 px-3 small text-muted mb-3 d-flex align-items-center gap-2">
-                        <i className="fas fa-magic text-primary"></i>
-                        <div>
-                          <strong>স্বয়ংক্রিয় স্ট্যাটাস:</strong> সময় ইনপুট অনুযায়ী শিফট টাইম এবং গ্রেস পিরিয়ড মিলিয়ে সিস্টেম নিজে থেকে
-                          <span className="badge bg-success-subtle text-success border ms-1">Present</span> বা
-                          <span className="badge bg-warning-subtle text-warning border ms-1">Late</span> নির্ধারণ করবে।
-                        </div>
-                      </div>
-                    </>
-                  ) : (
-                    /* Special Status Selection */
-                    <div className="mb-3">
-                      <label className="form-label fw-semibold small text-secondary">অবস্থা / স্ট্যাটাস (Special Status)</label>
-                      <select
-                        className="form-select form-select-sm"
-                        value={adjustForm.specialStatus}
-                        onChange={(e) => setAdjustForm(prev => ({ ...prev, specialStatus: e.target.value }))}
-                        required
-                      >
-                        <option value="Absent">Absent (অনুপস্থিত)</option>
-                        <option value="Weekend">Weekly Off (সাপ্তাহিক ছুটি)</option>
-                      </select>
-                      <div className="form-text small text-muted mt-1">
-                        এই মোডে পাঞ্চ টাইম খালি গণ্য করা হবে। অনুমোদিত ছুটির জন্য Leave মডিউল ব্যবহার করুন।
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Remarks / Reason */}
-                  <div className="mb-2">
-                    <label className="form-label fw-semibold small text-secondary">
-                      সংশোধনের কারণ ও রিমার্কস (Remarks / Notes) <span className="text-muted fw-normal">(ঐচ্ছিক)</span>
-                    </label>
-                    <textarea
-                      className="form-control form-control-sm"
-                      rows="3"
-                      placeholder="উদাঃ ফিল্ড ভিজিটে ছিলেন / বায়োমেট্রিক মিসিং / অনুমোদিত বিলম্ব (ঐচ্ছিক)..."
-                      value={adjustForm.notes}
-                      onChange={(e) => setAdjustForm(prev => ({ ...prev, notes: e.target.value }))}
-                    ></textarea>
-                    <small className="text-muted" style={{ fontSize: '0.75rem' }}>
-                      অ্যাডজাস্টমেন্টের কারণ অডিট লগ ও হিস্টোরির জন্য সংরক্ষিত থাকবে।
-                    </small>
-                  </div>
-                </div>
-
-                <div className="modal-footer bg-light py-2 px-3 d-flex justify-content-end gap-2">
+            <form onSubmit={handleSubmitAdjustment}>
+              <div className="ad-modal-body">
+                <div className="ad-seg-group" role="tablist">
                   <button
                     type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => setShowAdjustModal(false)}
-                    disabled={submittingAdjust}
+                    role="tab"
+                    aria-selected={adjustForm.mode === 'time'}
+                    className={`ad-seg-btn ${adjustForm.mode === 'time' ? 'is-active' : ''}`}
+                    onClick={() => setAdjustForm((prev) => ({ ...prev, mode: 'time' }))}
                   >
-                    বাতিল
+                    <i className="fas fa-clock" aria-hidden="true" />
+                    <span>অফিসে উপস্থিত / পাঞ্চ সময়</span>
                   </button>
                   <button
-                    type="submit"
-                    className="btn btn-primary btn-sm px-3 d-inline-flex align-items-center gap-1"
-                    disabled={submittingAdjust}
+                    type="button"
+                    role="tab"
+                    aria-selected={adjustForm.mode === 'special'}
+                    className={`ad-seg-btn ${adjustForm.mode === 'special' ? 'is-active' : ''}`}
+                    onClick={() =>
+                      setAdjustForm((prev) => ({
+                        ...prev,
+                        mode: 'special',
+                        specialStatus:
+                          prev.specialStatus === 'Absent' ||
+                          prev.specialStatus === 'Weekend' ||
+                          prev.specialStatus === 'Weekend Duty'
+                            ? prev.specialStatus
+                            : 'Absent'
+                      }))
+                    }
                   >
-                    {submittingAdjust ? (
-                      <>
-                        <span className="spinner-border spinner-border-sm"></span>
-                        <span>সংরক্ষণ হচ্ছে...</span>
-                      </>
-                    ) : (
-                      <>
-                        <i className="fas fa-check-circle"></i>
-                        <span>সংরক্ষণ করুন</span>
-                      </>
-                    )}
+                    <i className="fas fa-calendar-xmark" aria-hidden="true" />
+                    <span>স্ট্যাটাস নির্ধারণ</span>
                   </button>
                 </div>
-              </form>
-            </div>
+
+                {adjustForm.mode === 'time' ? (
+                  <>
+                    <div className="ad-grid-2">
+                      <div className="ad-field">
+                        <label className="ad-label">ইন-টাইম (First In · Dhaka)</label>
+                        <input
+                          type="time"
+                          className="ad-input"
+                          value={adjustForm.firstInTime}
+                          onChange={(e) => setAdjustForm((prev) => ({ ...prev, firstInTime: e.target.value }))}
+                        />
+                      </div>
+                      <div className="ad-field">
+                        <label className="ad-label">আউট-টাইম (Last Out · Dhaka)</label>
+                        <input
+                          type="time"
+                          className="ad-input"
+                          value={adjustForm.lastOutTime}
+                          onChange={(e) => setAdjustForm((prev) => ({ ...prev, lastOutTime: e.target.value }))}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="ad-info-note">
+                      <strong>স্বয়ংক্রিয় স্ট্যাটাস:</strong> শনি–বৃহঃ ইন-টাইম ও শিফট অনুযায়ী{' '}
+                      <strong>Present</strong> / <strong>Late</strong> এবং শুক্রবারে রস্টার অনুযায়ী{' '}
+                      <strong>Weekend Duty</strong> নির্ধারণ হবে।
+                    </div>
+                  </>
+                ) : (
+                  <div className="ad-field">
+                    <label className="ad-label">অবস্থা / স্ট্যাটাস</label>
+                    <select
+                      className="ad-input"
+                      value={adjustForm.specialStatus}
+                      onChange={(e) => setAdjustForm((prev) => ({ ...prev, specialStatus: e.target.value }))}
+                      required
+                    >
+                      <option value="Absent">Absent (অনুপস্থিত)</option>
+                      <option value="Weekend">Weekly Off (সাপ্তাহিক ছুটি)</option>
+                      <option value="Weekend Duty">Weekend Duty (শুক্রবারের ডিউটি)</option>
+                    </select>
+                    <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                      এই মোডে পাঞ্চ টাইম খালি গণ্য করা হবে। অনুমোদিত ছুটির জন্য Leave মডিউল ব্যবহার করুন।
+                    </span>
+                  </div>
+                )}
+
+                <div className="ad-field">
+                  <label className="ad-label">সংশোধনের কারণ ও রিমার্কস (ঐচ্ছিক)</label>
+                  <textarea
+                    className="ad-textarea"
+                    rows="3"
+                    placeholder="উদাঃ ফিল্ড ভিজিটে ছিলেন / বায়োমেট্রিক মিসিং / অনুমোদিত বিলম্ব..."
+                    value={adjustForm.notes}
+                    onChange={(e) => setAdjustForm((prev) => ({ ...prev, notes: e.target.value }))}
+                  />
+                </div>
+              </div>
+
+              <div className="ad-modal-foot">
+                <button
+                  type="button"
+                  className="ad-btn"
+                  onClick={() => setShowAdjustModal(false)}
+                  disabled={submittingAdjust}
+                >
+                  বাতিল
+                </button>
+                <button type="submit" className="ad-btn is-primary" disabled={submittingAdjust}>
+                  <i className={`fas ${submittingAdjust ? 'fa-spinner fa-spin' : 'fa-check'}`} aria-hidden="true" />
+                  <span>{submittingAdjust ? 'সংরক্ষণ হচ্ছে...' : 'সংরক্ষণ করুন'}</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

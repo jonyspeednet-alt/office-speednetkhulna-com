@@ -1,0 +1,174 @@
+/* ============================================================
+   AttendanceHub — Unified HR/Admin Attendance & Leave Reports Hub
+   Uses global design tokens from tokens.css (light + dark).
+   ============================================================ */
+
+.ahub-shell {
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 1.35rem 1.5rem 2.5rem;
+  color: var(--text);
+  font-family: var(--font-ui);
+  overflow-x: hidden;
+}
+
+.ahub-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.ahub-header-copy {
+  min-width: 0;
+}
+
+.ahub-title {
+  margin: 0;
+  font-size: clamp(1.4rem, 2.2vw, 1.8rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--text);
+}
+
+.ahub-subtitle {
+  margin: 0.3rem 0 0;
+  font-size: 0.87rem;
+  color: var(--text-muted);
+}
+
+.ahub-quick-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+.ahub-quick-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 40px;
+  padding: 0 0.9rem;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+  font-size: 0.84rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 150ms var(--ease, ease), border-color 150ms var(--ease, ease);
+}
+
+.ahub-quick-btn:hover {
+  background: var(--surface-muted);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.ahub-quick-btn:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* ---- Unified Tab Bar ---- */
+.ahub-tabbar {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.3rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  margin-bottom: 1.15rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ahub-tabbar::-webkit-scrollbar {
+  display: none;
+}
+
+.ahub-tab {
+  appearance: none;
+  border: none;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 42px;
+  padding: 0 1rem;
+  border-radius: 9px;
+  color: var(--text-muted);
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 150ms var(--ease, ease), color 150ms var(--ease, ease);
+}
+
+.ahub-tab:hover {
+  color: var(--text);
+  background: var(--surface-muted);
+}
+
+.ahub-tab.is-active {
+  background: var(--brand);
+  color: #ffffff;
+}
+
+.ahub-tab:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.ahub-body {
+  min-width: 0;
+}
+
+.ahub-body .attendance-dashboard-container {
+  padding-top: 0 !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+
+@media (max-width: 767.98px) {
+  .ahub-shell {
+    padding: 0.95rem 0.85rem 2rem;
+  }
+
+  .ahub-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.75rem;
+  }
+
+  .ahub-quick-links {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ahub-quick-btn {
+    min-height: 44px;
+    width: 100%;
+  }
+
+  .ahub-tabbar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ahub-tab {
+    min-height: 44px;
+    padding: 0 0.6rem;
+    font-size: 0.82rem;
+  }
+}

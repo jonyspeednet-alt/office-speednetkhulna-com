@@ -2,6 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getPartnerOnboardings } from '../../../services/partnerOnboardingService';
 
+const STATUS_TONE = {
+  converted: 'success',
+  approved: 'info',
+  rejected: 'danger',
+};
+
 const OnboardingTab = ({ resellerId }) => {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -13,40 +19,62 @@ const OnboardingTab = ({ resellerId }) => {
       setLoading(true);
       setError('');
       try {
-        const data = await getPartnerOnboardings({ reseller_id: resellerId, limit: 20 });
-        if (!cancelled) setRows(data.rows || data || []);
+        const data = await getPartnerOnboardings({
+          reseller_id: resellerId,
+          limit: 20,
+        });
+        if (!cancelled) setRows(Array.isArray(data?.rows) ? data.rows : Array.isArray(data) ? data : []);
       } catch (e) {
-        if (!cancelled) setError(e?.response?.data?.message || e.message || 'Failed to load onboarding');
+        if (!cancelled) {
+          setError(
+            e?.response?.data?.message || e.message || 'অনবোর্ডিং তথ্য লোড করা যায়নি',
+          );
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
     };
     if (resellerId) load();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [resellerId]);
 
   if (loading) {
     return (
-      <div className="p-4 text-center">
-        <div className="spinner-border text-primary" role="status" />
-        <div className="text-muted mt-2" style={{ fontSize: '13px' }}>Loading onboarding info...</div>
+      <div className="rp-loading-page">
+        <div className="spinner-border text-primary" role="status" aria-hidden="true" />
+        <span>অনবোর্ডিং তথ্য লোড হচ্ছে...</span>
       </div>
     );
   }
 
   if (error) {
-    return <div className="alert alert-danger m-3">{error}</div>;
+    return (
+      <div className="rp-tab-body">
+        <div className="rp-warning-banner rp-warning-banner--danger" role="alert">
+          <i className="fas fa-exclamation-circle" aria-hidden="true" />
+          <span>{error}</span>
+        </div>
+      </div>
+    );
   }
 
   if (!rows.length) {
     return (
-      <div className="p-4">
-        <div className="text-center py-4">
-          <i className="fas fa-file-circle-question" style={{ fontSize: '36px', color: '#94a3b8' }}></i>
-          <div className="fw-bold mt-2" style={{ color: '#334155' }}>No onboarding form found</div>
-          <div className="text-muted" style={{ fontSize: '13px' }}>No onboarding created for this partner yet.</div>
-          <Link to={`/partner-onboarding-form?reseller_id=${resellerId}`} className="btn btn-sm btn-primary mt-3">
-            <i className="fas fa-plus me-1"></i>Create Onboarding
+      <div className="rp-tab-body">
+        <div className="rp-empty-panel">
+          <i className="fas fa-file-alt rp-empty-icon" aria-hidden="true" />
+          <div className="rp-empty-title">কোনো অনবোর্ডিং ফর্ম পাওয়া যায়নি</div>
+          <div className="rp-empty-sub">
+            এই পার্টনারের জন্য এখনো কোনো অনবোর্ডিং ফর্ম তৈরি করা হয়নি।
+          </div>
+          <Link
+            to={`/partner-onboarding-form?reseller_id=${resellerId}`}
+            className="rp-btn rp-btn-primary mt-2"
+          >
+            <i className="fas fa-plus" aria-hidden="true" />
+            <span>নতুন অনবোর্ডিং ফর্ম</span>
           </Link>
         </div>
       </div>
@@ -54,45 +82,68 @@ const OnboardingTab = ({ resellerId }) => {
   }
 
   return (
-    <div className="p-3">
-      <div className="d-flex justify-content-between align-items-center mb-3">
-        <h6 className="fw-bold m-0"><i className="fas fa-handshake me-2 text-primary"></i>Onboarding History</h6>
-        <Link to={`/partner-onboarding-form?reseller_id=${resellerId}`} className="btn btn-sm btn-outline-primary">
-          <i className="fas fa-plus me-1"></i>New Form
+    <div className="rp-tab-body">
+      <div className="rp-section-head">
+        <div>
+          <h2 className="rp-section-title">অনবোর্ডিং ইতিহাস</h2>
+          <p className="rp-section-sub">এই পার্টনারের সংশ্লিষ্ট অনবোর্ডিং ফর্মসমূহ</p>
+        </div>
+        <Link
+          to={`/partner-onboarding-form?reseller_id=${resellerId}`}
+          className="rp-btn rp-btn-ghost"
+        >
+          <i className="fas fa-plus" aria-hidden="true" />
+          <span>নতুন ফর্ম</span>
         </Link>
       </div>
-      <div className="table-responsive">
-        <table className="table table-hover table-sm mb-0" style={{ fontSize: '13px' }}>
-          <thead>
-            <tr>
-              <th>Ref</th>
-              <th>Name</th>
-              <th>Type</th>
-              <th>Status</th>
-              <th>Onboarding Date</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.id}>
-                <td><span className="fw-bold" style={{ color: '#1e293b' }}>{row.ref_number}</span></td>
-                <td>{row.partner_name}</td>
-                <td><span className="badge bg-light text-dark border">{row.partner_type}</span></td>
-                <td><span className={`badge ${row.status === 'converted' ? 'bg-success' : row.status === 'approved' ? 'bg-primary' : row.status === 'rejected' ? 'bg-danger' : 'bg-secondary'}`}>{row.status}</span></td>
-                <td>{row.onboarding_date ? new Date(row.onboarding_date).toLocaleDateString('en-GB') : (row.created_at ? new Date(row.created_at).toLocaleDateString('en-GB') : '-')}</td>
-                <td>
-                  <Link to={`/partner-onboarding-form?onboarding_id=${row.id}`} className="btn btn-sm btn-outline-primary py-0">
-                    <i className="fas fa-eye me-1"></i>View / Edit
-                  </Link>
-                </td>
+
+      <div className="rp-info-panel">
+        <div className="rp-table-scroll">
+          <table className="rp-table">
+            <thead>
+              <tr>
+                <th>রেফারেন্স</th>
+                <th>নাম</th>
+                <th>ধরন</th>
+                <th>স্ট্যাটাস</th>
+                <th>তারিখ</th>
+                <th className="rp-num-col">অ্যাকশন</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <div className="text-muted mt-3" style={{ fontSize: '11px' }}>
-        <i className="fas fa-info-circle me-1"></i>Older migrated members show here as converted — new onboardings will align here.
+            </thead>
+            <tbody>
+              {rows.map((row) => {
+                const tone = STATUS_TONE[String(row.status || '').toLowerCase()] || 'muted';
+                const dateVal = row.onboarding_date || row.created_at;
+                return (
+                  <tr key={row.id}>
+                    <td className="rp-mono rp-bold-cell">{row.ref_number || '—'}</td>
+                    <td>{row.partner_name || '—'}</td>
+                    <td>
+                      <span className="rp-code-tag">{row.partner_type || '—'}</span>
+                    </td>
+                    <td>
+                      <span className={`rp-tag rp-tag--${tone}`}>
+                        {row.status || '—'}
+                      </span>
+                    </td>
+                    <td className="rp-tabular rp-muted-cell">
+                      {dateVal ? new Date(dateVal).toLocaleDateString('en-GB') : '—'}
+                    </td>
+                    <td className="rp-num-col">
+                      <Link
+                        to={`/partner-onboarding-form?onboarding_id=${row.id}`}
+                        className="rp-btn rp-btn-ghost rp-btn-xs"
+                      >
+                        <i className="fas fa-eye" aria-hidden="true" />
+                        <span>দেখুন</span>
+                      </Link>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
   );

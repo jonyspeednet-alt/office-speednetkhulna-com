@@ -1,6 +1,5 @@
 const pool = require("../../utilities/db");
-let bcrypt;
-try { bcrypt = require("bcrypt"); } catch (_) { bcrypt = require("bcryptjs"); }
+const bcrypt = require("bcrypt");
 const {
   getActor,
   getReqMeta,
@@ -15,9 +14,11 @@ const {
   parseAmount,
   parseWholeNumber,
   getDhakaMonthYm,
+  normalizeMonthYm,
   normalizedPartnerTypeSql,
   LOG_TYPE_EXPR,
 } = require("./utils");
+const { initChannelPartnerTables } = require("../../utilities/channelPartnerInit");
 const {
   initialize,
   detectPartnerTypeColumn,
@@ -36,11 +37,15 @@ const escapeLike = (s) => String(s).replace(/([%_\\])/g, '\\$1');
 const listResellers = async (req, res) => {
   try {
     await initialize();
+    await detectChannelPartnerColumns();
     const canViewFinancials = canViewResellerFinancials(req.user);
     const search = (req.query.search || "").trim();
     const partnerTypeFilter = normalizePartnerType(
       req.query.partner_type || "",
     );
+    const isChannelPartnerList = partnerTypeFilter === "channel_partner";
+    const summaryMonth =
+      normalizeMonthYm(req.query.month) || getDhakaMonthYm();
     const rawStatus = String(req.query.status || "active")
       .trim()
       .toLowerCase();
@@ -49,14 +54,21 @@ const listResellers = async (req, res) => {
     )
       ? rawStatus
       : "active";
+    const includeMeta =
+      req.query.include_meta === "1" || req.query.include_meta === "true";
+
+    if (isChannelPartnerList) {
+      await initChannelPartnerTables();
+    }
+
     const params = [];
     const whereParts = [];
+    const searchCondSql = (paramIdx) =>
+      `(COALESCE(r.reseller_name, '') ILIKE $${paramIdx} ESCAPE '\\' OR COALESCE(r.company_name, '') ILIKE $${paramIdx} ESCAPE '\\' OR COALESCE(r.user_id, '') ILIKE $${paramIdx} ESCAPE '\\' OR COALESCE(r.contact_no, '') ILIKE $${paramIdx} ESCAPE '\\' OR COALESCE(r.pop_location, '') ILIKE $${paramIdx} ESCAPE '\\' OR COALESCE(r.nttn_link, '') ILIKE $${paramIdx} ESCAPE '\\')`;
 
     if (search) {
       params.push(`%${escapeLike(search)}%`);
-      whereParts.push(
-        `(COALESCE(r.reseller_name, r.company_name) ILIKE $${params.length} ESCAPE '\\' OR r.user_id ILIKE $${params.length} ESCAPE '\\' OR r.contact_no ILIKE $${params.length} ESCAPE '\\')`,
-      );
+      whereParts.push(searchCondSql(params.length));
     }
 
     if (statusFilter !== "all") {
@@ -73,8 +85,115 @@ const listResellers = async (req, res) => {
     }
 
     const where = whereParts.length ? `WHERE ${whereParts.join(" AND ")}` : "";
+    const staticChannelCountExpr = hasChannelPartnerColumns()
+      ? "COALESCE(r.channel_user_count, 0)"
+      : "0";
+    const staticProfitShareExpr = hasChannelPartnerColumns()
+      ? "r.profit_share_percentage,"
+      : "";
 
-    const result = await pool.query(
+    let monthParamIdx = null;
+    if (isChannelPartnerList && canViewFinancials) {
+      params.push(summaryMonth);
+      monthParamIdx = params.length;
+    }
+
+    const channelUserCountSql = isChannelPartnerList
+      ? `COALESCE(cpu_counts.total_users, ${staticChannelCountExpr})::int AS channel_user_count,
+        COALESCE(cpu_counts.total_users, 0)::int AS live_user_count,
+        COALESCE(cpu_counts.active_users, 0)::int AS active_user_count,
+        COALESCE(cpu_counts.inactive_users, 0)::int AS inactive_user_count,`
+      : `${staticChannelCountExpr}::int AS channel_user_count,
+        0::int AS live_user_count,
+        0::int AS active_user_count,
+        0::int AS inactive_user_count,`;
+
+    const profitShareExpr = `COALESCE(cpps.profit_share_percentage, ${staticProfitShareExpr} latest_ccl.profit_share_pct, 0)`;
+
+    const channelFinancialSelectSql =
+      isChannelPartnerList && canViewFinancials
+        ? `${profitShareExpr}::numeric AS profit_share_percentage,
+        COALESCE(cup_month.paying_users, 0)::int AS monthly_paying_users,
+        COALESCE(cup_month.total_due, 0)::numeric AS monthly_due,
+        COALESCE(cup_month.total_collected, 0)::numeric AS monthly_collected,
+        COALESCE(cup_month.total_realized, 0)::numeric AS monthly_realized,
+        COALESCE(cup_month.total_deferred, 0)::numeric AS monthly_deferred,
+        ccl_month.net_commission::numeric AS commission_net,
+        ROUND((COALESCE(cup_month.total_realized, 0) * ${profitShareExpr}) / 100.0, 2)::numeric AS estimated_commission,
+        ccl_month.closing_balance::numeric AS commission_closing_balance,
+        COALESCE(ccl_month.status, 'not_generated') AS commission_status,
+        COALESCE(ccl_month.payment_status, 'pending') AS commission_payment_status,`
+        : `NULL::numeric AS profit_share_percentage,
+        NULL::int AS monthly_paying_users,
+        NULL::numeric AS monthly_due,
+        NULL::numeric AS monthly_collected,
+        NULL::numeric AS monthly_realized,
+        NULL::numeric AS monthly_deferred,
+        NULL::numeric AS commission_net,
+        NULL::numeric AS estimated_commission,
+        NULL::numeric AS commission_closing_balance,
+        NULL::text AS commission_status,
+        NULL::text AS commission_payment_status,`;
+
+    const dueAmountSql =
+      canViewFinancials && !isChannelPartnerList
+        ? "fn_reseller_previous_due(r.id, DATE_TRUNC('month', CURRENT_DATE)::date) AS due_amount,"
+        : "NULL::numeric AS due_amount,";
+
+    const pendingRequestsSelectSql = isChannelPartnerList
+      ? "0::int AS pending_requests"
+      : "COALESCE(br_counts.cnt, 0)::int AS pending_requests";
+
+    const joinsSql = isChannelPartnerList
+      ? `LEFT JOIN (
+        SELECT
+          reseller_id,
+          COUNT(*)::int AS total_users,
+          COUNT(*) FILTER (WHERE LOWER(COALESCE(status, 'active')) = 'active')::int AS active_users,
+          COUNT(*) FILTER (WHERE LOWER(COALESCE(status, 'active')) <> 'active')::int AS inactive_users
+        FROM channel_partner_users
+        GROUP BY reseller_id
+      ) cpu_counts ON cpu_counts.reseller_id = r.id
+      ${
+        canViewFinancials
+          ? `LEFT JOIN channel_partner_profile_settings cpps ON cpps.reseller_id = r.id
+      LEFT JOIN LATERAL (
+        SELECT ccl_last.profit_share_pct
+        FROM channel_commission_logs ccl_last
+        WHERE ccl_last.reseller_id = r.id
+        ORDER BY ccl_last.created_at DESC
+        LIMIT 1
+      ) latest_ccl ON TRUE
+      LEFT JOIN (
+        SELECT
+          reseller_id,
+          COUNT(*) FILTER (WHERE COALESCE(amount_paid, 0) > 0)::int AS paying_users,
+          COALESCE(SUM(amount_due), 0)::numeric AS total_due,
+          COALESCE(SUM(amount_paid), 0)::numeric AS total_collected,
+          COALESCE(SUM(realized_amount), 0)::numeric AS total_realized,
+          COALESCE(SUM(deferred_amount), 0)::numeric AS total_deferred
+        FROM channel_user_payments
+        WHERE service_period = ($${monthParamIdx}::text || '-01')::date
+        GROUP BY reseller_id
+      ) cup_month ON cup_month.reseller_id = r.id
+      LEFT JOIN channel_commission_logs ccl_month
+        ON ccl_month.reseller_id = r.id AND ccl_month.month = $${monthParamIdx}::text`
+          : ""
+      }`
+      : `LEFT JOIN (
+        SELECT reseller_id, COUNT(*)::int AS cnt
+        FROM bandwidth_requests
+        WHERE COALESCE(admin_status, 'pending') = 'pending'
+        GROUP BY reseller_id
+      ) br_counts ON br_counts.reseller_id = r.id`;
+
+    const defaultLimit = includeMeta ? 500 : 200;
+    const limit = Math.min(
+      1000,
+      Math.max(1, parseInt(req.query.limit, 10) || defaultLimit),
+    );
+
+    const listQuery = pool.query(
       `SELECT
         r.id,
         r.user_id AS reseller_code,
@@ -85,7 +204,7 @@ const listResellers = async (req, res) => {
         r.pop_location,
         r.pop_location AS address,
         r.pop_location AS ip_address,
-        r.joining_date,
+        ${joiningDateExpr("r")} AS joining_date,
         r.created_at,
         ${normalizedPartnerTypeSql("COALESCE(r.partner_type, '')")} AS partner_type,
         COALESCE(r.iig_bw,0)::numeric AS iig_bw,
@@ -96,39 +215,82 @@ const listResellers = async (req, res) => {
         COALESCE(r.bcdn_bw,0)::numeric AS bcdn_bw,
         COALESCE(r.ncdn_bw,0)::numeric AS ncdn_bw,
         COALESCE(r.pni_bw,0)::numeric AS pni_bw,
+        ${channelUserCountSql}
+        ${channelFinancialSelectSql}
         COALESCE(r.nttn_capacity,0)::numeric AS nttn_capacity,
         COALESCE(r.nttn_link, '') AS nttn_link,
-        COALESCE(r.channel_user_count,0)::int AS channel_user_count,
         (COALESCE(r.iig_bw,0) + COALESCE(r.bdix_bw,0) + COALESCE(r.ggc_bw,0) + COALESCE(r.fna_bw,0) + COALESCE(r.cdn_bw,0) + COALESCE(r.bcdn_bw,0) + COALESCE(r.ncdn_bw,0) + COALESCE(r.pni_bw,0))::numeric AS current_bw_mbps,
         COALESCE(r.otc_charge,0)::numeric AS otc_charge,
         COALESCE(r.real_ip_count,0)::int AS real_ip_count,
         COALESCE(r.real_ip_price,0)::numeric AS real_ip_price,
-        fn_reseller_previous_due(r.id, DATE_TRUNC('month', CURRENT_DATE)::date) AS due_amount,
+        ${dueAmountSql}
         r.next_pay_date,
         0::numeric AS monthly_rate,
         COALESCE(r.status, 'active') AS status,
-        COALESCE(br_counts.cnt, 0)::int AS pending_requests
+        ${pendingRequestsSelectSql}
       FROM resellers r
-      LEFT JOIN (
-        SELECT reseller_id, COUNT(*)::int AS cnt
-        FROM bandwidth_requests
-        WHERE COALESCE(admin_status, 'pending') = 'pending'
-        GROUP BY reseller_id
-      ) br_counts ON br_counts.reseller_id = r.id
+      ${joinsSql}
       ${where}
        ORDER BY CASE WHEN LOWER(COALESCE(r.status,'active'))='active' THEN 0 ELSE 1 END, r.id DESC
        LIMIT $${params.length + 1}`,
-      [...params, Math.min(500, Math.max(1, parseInt(req.query.limit, 10) || 200))],
+      [...params, limit],
     );
+
+    const countQuery = includeMeta
+      ? pool.query(
+          `SELECT
+            ${normalizedPartnerTypeSql("COALESCE(r.partner_type, '')")} AS partner_type,
+            COUNT(*)::int AS cnt
+          FROM resellers r
+          ${search ? `WHERE ${searchCondSql(1)}` : ""}
+          GROUP BY 1`,
+          search ? [`%${escapeLike(search)}%`] : [],
+        )
+      : null;
+
+    const [result, countResult] = await Promise.all([listQuery, countQuery]);
 
     const rows = canViewFinancials
       ? result.rows
       : result.rows.map((r) => ({
           ...r,
+          otc_charge: null,
+          real_ip_price: null,
           monthly_rate: null,
           due_amount: null,
           next_pay_date: null,
+          profit_share_percentage: null,
+          monthly_paying_users: null,
+          monthly_due: null,
+          monthly_collected: null,
+          monthly_realized: null,
+          monthly_deferred: null,
+          commission_net: null,
+          estimated_commission: null,
+          commission_closing_balance: null,
+          commission_status: null,
+          commission_payment_status: null,
         }));
+
+    if (includeMeta) {
+      const tabCounts = {
+        mac_partner: 0,
+        channel_partner: 0,
+        distribution_partner: 0,
+      };
+      for (const row of countResult?.rows || []) {
+        const key = normalizePartnerType(row.partner_type);
+        if (key && key in tabCounts) {
+          tabCounts[key] += Number(row.cnt || 0);
+        }
+      }
+      return res.json({
+        rows,
+        tabCounts,
+        canViewFinancials,
+        ...(isChannelPartnerList ? { summaryMonth } : {}),
+      });
+    }
 
     res.json(rows);
   } catch (error) {

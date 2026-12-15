@@ -2,73 +2,156 @@ import React from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { partnerTypeLabel } from '../../utils/formatters';
 
-const ProfileHeader = ({ reseller, can, isChannel, onPaymentClick, onDiscountClick, onCommissionPayClick }) => {
-    const navigate = useNavigate();
-    const location = useLocation();
+const STATUS_LABELS = {
+  active: { text: 'সক্রিয়', tone: 'active' },
+  suspended: { text: 'সাসপেন্ডেড', tone: 'suspended' },
+  inactive: { text: 'নিষ্ক্রিয়', tone: 'inactive' },
+};
 
-    // Warm the Invoice lazy chunk (JS + CSS) on hover/focus so SPA navigation
-    // to /invoice never paints the toolbar before its CSS arrives (FOUC fix).
-    const prefetchInvoice = () => {
-        import('../../pages/Invoice').catch(() => {});
-    };
+const ProfileHeader = ({
+  reseller,
+  can,
+  isChannel,
+  refreshing,
+  onRefresh,
+  onPaymentClick,
+  onDiscountClick,
+  onProductChargeClick,
+  onCommissionPayClick,
+}) => {
+  const navigate = useNavigate();
+  const location = useLocation();
 
-    const handleBack = () => {
-        if (location.state?.from === '/reseller-list' && window.history.length > 1 && location.key !== 'default') {
-            navigate(-1);
-        } else if (window.history.length > 1 && location.key !== 'default') {
-            navigate(-1);
-        } else {
-            navigate('/reseller-list');
-        }
-    };
+  const prefetchInvoice = () => {
+    import('../../pages/Invoice').catch(() => {});
+  };
 
-    return (
-        <div className="d-flex flex-column flex-sm-row justify-content-between align-items-stretch align-items-sm-center mb-3 rp-profile-header pb-3 border-bottom">
-            <div className="d-flex align-items-center gap-3 rp-title-block min-w-0">
-                <button type="button" onClick={handleBack} className="btn btn-light border shadow-sm rounded-circle flex-shrink-0 d-flex align-items-center justify-content-center" style={{ width: 40, height: 40 }} aria-label="Back to reseller list">
-                    <i className="fas fa-arrow-left text-secondary" />
-                </button>
-                <div className="min-w-0">
-                    <h4 className="fw-bold m-0 text-truncate text-dark">{reseller.name}</h4>
-                    <div className="d-flex flex-wrap align-items-center gap-2 mt-1.5">
-                        <span className="badge bg-secondary-subtle text-secondary border border-secondary-subtle rounded-pill px-2.5 py-1 font-monospace small" style={{ fontSize: '0.75rem' }}>
-                            {reseller.reseller_code}
-                        </span>
-                        <span className="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-2.5 py-1" style={{ fontSize: '0.75rem' }}>
-                            {partnerTypeLabel(reseller.partner_type)}
-                        </span>
-                    </div>
-                </div>
-            </div>
-            <div className="d-flex flex-wrap gap-2 rp-actions mt-2 mt-sm-0">
-                {isChannel && can.can_view_financials && onCommissionPayClick && (
-                    <button type="button" className="btn btn-sm btn-success rounded-pill px-3 shadow-sm fw-semibold" onClick={onCommissionPayClick}>
-                        <i className="fas fa-money-bill me-1.5 d-none d-sm-inline" />
-                        <span>Commission Payment</span>
-                    </button>
-                )}
+  const handleBack = () => {
+    const fromPath = location.state?.from;
+    if (typeof fromPath === 'string' && fromPath.startsWith('/')) {
+      navigate(fromPath);
+      return;
+    }
+    if (window.history.length > 1 && location.key !== 'default') {
+      navigate(-1);
+      return;
+    }
+    const fallbackTab = reseller?.partner_type || 'distribution_partner';
+    navigate(`/reseller-list?tab=${fallbackTab}`);
+  };
 
-                {!isChannel && can.can_add_payment && (
-                    <button type="button" className="btn btn-sm btn-warning text-dark rounded-pill px-3 shadow-sm fw-semibold" onClick={onPaymentClick}>
-                        <i className="fas fa-hand-holding-usd me-1.5 d-none d-sm-inline" />
-                        <span>Payment</span>
-                    </button>
-                )}
-                {!isChannel && can.can_add_discount && (
-                    <button type="button" className="btn btn-sm btn-info text-white rounded-pill px-3 shadow-sm fw-semibold" onClick={onDiscountClick}>
-                        <i className="fas fa-percent me-1.5 d-none d-sm-inline" />
-                        <span>Discount</span>
-                    </button>
-                )}
-                {((!isChannel && can.can_view_invoice) || (isChannel && can.can_view_financials)) && (
-                    <Link to={`/invoice?resellerId=${reseller.id}`} className="btn btn-sm btn-primary rounded-pill px-3 shadow-sm fw-semibold" onMouseEnter={prefetchInvoice} onFocus={prefetchInvoice}>
-                        <i className="fas fa-file-invoice me-1.5 d-none d-sm-inline" />
-                        <span>Invoice</span>
-                    </Link>
-                )}
-            </div>
+  const statusKey = String(reseller?.status || 'active').toLowerCase();
+  const statusInfo = STATUS_LABELS[statusKey] || STATUS_LABELS.active;
+  const canProductCharge = Boolean(
+    can?.can_add_product_charge ?? can?.can_add_payment,
+  );
+
+  return (
+    <header className="rp-profile-header">
+      <div className="rp-title-block">
+        <button
+          type="button"
+          onClick={handleBack}
+          className="rp-icon-btn"
+          aria-label="পার্টনার তালিকায় ফিরুন"
+          title="ফিরুন"
+        >
+          <i className="fas fa-arrow-left" aria-hidden="true" />
+        </button>
+
+        <div className="rp-title-text">
+          <h1 className="rp-partner-heading">
+            {reseller.name || reseller.company_name || `Partner #${reseller.id}`}
+          </h1>
+          <div className="rp-meta-line">
+            <span className="rp-meta-code">#{reseller.reseller_code || reseller.id}</span>
+            <span aria-hidden="true">·</span>
+            <span>{partnerTypeLabel(reseller.partner_type)}</span>
+            <span aria-hidden="true">·</span>
+            <span className={`rp-inline-status rp-inline-status--${statusInfo.tone}`}>
+              <span className="rp-status-dot" aria-hidden="true" />
+              {statusInfo.text}
+            </span>
+          </div>
         </div>
-    );
+      </div>
+
+      <div className="rp-actions">
+        {onRefresh && (
+          <button
+            type="button"
+            className="rp-btn rp-btn-ghost"
+            onClick={onRefresh}
+            disabled={refreshing}
+            title="তথ্য রিফ্রেশ করুন"
+          >
+            <i
+              className={`fas fa-sync-alt ${refreshing ? 'rp-spin' : ''}`}
+              aria-hidden="true"
+            />
+            <span className="d-none d-md-inline">রিফ্রেশ</span>
+          </button>
+        )}
+
+        {isChannel && can.can_view_financials && onCommissionPayClick && (
+          <button
+            type="button"
+            className="rp-btn rp-btn-success"
+            onClick={onCommissionPayClick}
+          >
+            <i className="fas fa-money-bill" aria-hidden="true" />
+            <span>কমিশন পেমেন্ট</span>
+          </button>
+        )}
+
+        {!isChannel && can.can_add_payment && (
+          <button
+            type="button"
+            className="rp-btn rp-btn-warn"
+            onClick={onPaymentClick}
+          >
+            <i className="fas fa-hand-holding-usd" aria-hidden="true" />
+            <span>পেমেন্ট</span>
+          </button>
+        )}
+
+        {!isChannel && canProductCharge && onProductChargeClick && (
+          <button
+            type="button"
+            className="rp-btn rp-btn-danger-outline"
+            onClick={onProductChargeClick}
+          >
+            <i className="fas fa-box-open" aria-hidden="true" />
+            <span>প্রোডাক্ট চার্জ</span>
+          </button>
+        )}
+
+        {!isChannel && can.can_add_discount && (
+          <button
+            type="button"
+            className="rp-btn rp-btn-ghost"
+            onClick={onDiscountClick}
+          >
+            <i className="fas fa-percent" aria-hidden="true" />
+            <span>ডিসকাউন্ট</span>
+          </button>
+        )}
+
+        {((!isChannel && can.can_view_invoice) ||
+          (isChannel && can.can_view_financials)) && (
+          <Link
+            to={`/invoice?resellerId=${reseller.id}`}
+            className="rp-btn rp-btn-primary"
+            onMouseEnter={prefetchInvoice}
+            onFocus={prefetchInvoice}
+          >
+            <i className="fas fa-file-invoice" aria-hidden="true" />
+            <span>ইনভয়েস</span>
+          </Link>
+        )}
+      </div>
+    </header>
+  );
 };
 
 export default ProfileHeader;

@@ -347,6 +347,7 @@ module.exports = {
   normalizePartnerType,
   normalizedPartnerTypeSql,
   getDhakaYmFromDate,
+  normalizeMonthYm,
   getOtcAppliedMonthYm,
   isAdminRole,
   hasAnyPermission,

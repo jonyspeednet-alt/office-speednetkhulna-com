@@ -1,75 +1,146 @@
 import React, { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 
-const StatementTab = ({ statementItems }) => {
-    const statementRows = useMemo(() => statementItems.map((x) => ({
-        ...x,
-        typeText: x.type === 'invoice' ? 'Debit' : (x.type === 'discount' ? 'Discount' : 'Credit'),
-        typeClass:
-            x.type === 'invoice'
-                ? 'bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25'
-                : x.type === 'discount'
-                    ? 'bg-info bg-opacity-10 text-info border border-info border-opacity-25'
-                    : 'bg-success bg-opacity-10 text-success border border-success border-opacity-25',
-        amountClass: x.type === 'invoice' ? 'text-danger' : (x.type === 'discount' ? 'text-info' : 'text-success')
-    })), [statementItems]);
+const PRODUCT_TYPES = new Set(['product', 'product_charge', 'charge']);
 
-    return (
-        <div className="p-2 p-sm-3">
-            <div className="table-responsive" style={{ maxHeight: 420 }}>
-            <table className="table table-hover align-middle mb-0">
-                <thead className="table-light">
-                    <tr>
-                        <th>Date</th>
-                        <th>Description</th>
-                        <th>Type</th>
-                        <th>Amount</th>
-                        <th className="text-end">Action</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {statementRows.length === 0 ? (
-                        <tr><td colSpan="5" className="text-center text-muted py-4">No transactions found.</td></tr>
-                    ) : statementRows.map((item) => (
-                        <tr key={`${item.type}-${item.id}`}>
-                            <td>{new Date(item.date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: '2-digit' })}</td>
-                            <td>
-                                {item.type === 'invoice' ? (
-                                    <div className="d-flex align-items-center">
-                                        <i className="fas fa-file-invoice-dollar text-danger me-2" />
-                                        <div>
-                                            <span className="text-dark fw-bold">Bill</span>{' '}
-                                            <small className="text-muted">{item.description}</small>
-                                        </div>
-                                    </div>
-                                ) : item.type === 'discount' ? (
-                                    <div className="d-flex align-items-center">
-                                        <i className="fas fa-percent text-info me-2" />
-                                        <span className="text-dark small">{item.description}</span>
-                                    </div>
-                                ) : (
-                                    <div className="d-flex align-items-center">
-                                        <i className="fas fa-hand-holding-usd text-success me-2" />
-                                        <span className="text-dark small">{item.description}</span>
-                                    </div>
-                                )}
-                            </td>
-                            <td><span className={`badge ${item.typeClass}`}>{item.typeText}</span></td>
-                            <td className={`fw-bold ${item.amountClass}`}>{Number(item.amount || 0).toFixed(2)}</td>
-                            <td className="text-end">
-                                {item.type === 'invoice' ? (
-                                    <Link to={item.action_url} target="_blank" className="btn btn-sm btn-light text-primary py-0 px-2">
-                                        <i className="fas fa-eye" />
-                                    </Link>
-                                ) : ''}
-                            </td>
-                        </tr>
-                    ))}
-                </tbody>
-            </table>
-            </div>
+const StatementTab = ({ statementItems = [] }) => {
+  const statementRows = useMemo(
+    () =>
+      statementItems.map((x) => {
+        const type = String(x.type || '').toLowerCase();
+        const isInvoice = type === 'invoice';
+        const isDiscount = type === 'discount';
+        const isProductCharge = PRODUCT_TYPES.has(type);
+
+        if (isInvoice) {
+          return {
+            ...x,
+            kind: 'invoice',
+            typeText: 'বিল (ডেবিট)',
+            tagTone: 'danger',
+            amountTone: 'danger',
+            icon: 'fa-file-invoice-dollar',
+          };
+        }
+        if (isProductCharge) {
+          return {
+            ...x,
+            kind: 'product',
+            typeText: 'প্রোডাক্ট চার্জ (ডেবিট)',
+            tagTone: 'warn',
+            amountTone: 'danger',
+            icon: 'fa-box-open',
+          };
+        }
+        if (isDiscount) {
+          return {
+            ...x,
+            kind: 'discount',
+            typeText: 'ডিসকাউন্ট (ক্রেডিট)',
+            tagTone: 'info',
+            amountTone: 'info',
+            icon: 'fa-percent',
+          };
+        }
+        return {
+          ...x,
+          kind: 'payment',
+          typeText: 'পেমেন্ট (ক্রেডিট)',
+          tagTone: 'success',
+          amountTone: 'success',
+          icon: 'fa-hand-holding-usd',
+        };
+      }),
+    [statementItems],
+  );
+
+  return (
+    <div className="rp-tab-body">
+      <div className="rp-info-panel">
+        <div className="rp-panel-label">লেনদেন স্টেটমেন্ট ({statementRows.length})</div>
+        <div className="rp-table-scroll">
+          <table className="rp-table">
+            <thead>
+              <tr>
+                <th>তারিখ</th>
+                <th>বিবরণ</th>
+                <th>ধরন</th>
+                <th className="rp-num-col">পরিমাণ (৳)</th>
+                <th className="rp-num-col">অ্যাকশন</th>
+              </tr>
+            </thead>
+            <tbody>
+              {statementRows.length === 0 ? (
+                <tr>
+                  <td colSpan="5" className="rp-empty-inline">
+                    কোনো লেনদেন পাওয়া যায়নি।
+                  </td>
+                </tr>
+              ) : (
+                statementRows.map((item) => (
+                  <tr key={`${item.type}-${item.id}`}>
+                    <td className="rp-tabular text-nowrap">
+                      {item.date
+                        ? new Date(item.date).toLocaleDateString('en-GB', {
+                            day: '2-digit',
+                            month: 'short',
+                            year: '2-digit',
+                          })
+                        : '—'}
+                    </td>
+                    <td>
+                      <div className="rp-pkg-label">
+                        <i
+                          className={`fas ${item.icon} rp-text-${item.tagTone}`}
+                          aria-hidden="true"
+                        />
+                        {item.kind === 'invoice' ? (
+                          <span>
+                            <strong className="rp-bold-cell">বিল</strong>{' '}
+                            <span className="rp-muted-cell">{item.description}</span>
+                          </span>
+                        ) : (
+                          <span>{item.description}</span>
+                        )}
+                      </div>
+                    </td>
+                    <td>
+                      <span className={`rp-tag rp-tag--${item.tagTone}`}>
+                        {item.typeText}
+                      </span>
+                    </td>
+                    <td
+                      className={`rp-num-col rp-bold-cell rp-text-${item.amountTone}`}
+                    >
+                      {Number(item.amount || 0).toLocaleString('en-BD', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}
+                    </td>
+                    <td className="rp-num-col">
+                      {item.kind === 'invoice' && item.action_url ? (
+                        <Link
+                          to={item.action_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="rp-btn rp-btn-ghost rp-btn-xs"
+                          title="ইনভয়েস দেখুন"
+                        >
+                          <i className="fas fa-eye" aria-hidden="true" />
+                        </Link>
+                      ) : (
+                        <span className="rp-muted-cell">—</span>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
         </div>
-    );
+      </div>
+    </div>
+  );
 };
 
 export default StatementTab;

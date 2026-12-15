@@ -14,7 +14,7 @@ const getCurrentYearRange = () => {
   };
 };
 
-const LeaveReport = () => {
+const LeaveReport = ({ embedded = false }) => {
   const [data, setData] = useState({
     employeesList: [],
     leaveTypes: [],
@@ -124,16 +124,18 @@ const LeaveReport = () => {
 
   return (
     <>
-      <section className="lr-hero">
-        <div>
-          <span className="lr-chip">
-            <i className="fa-solid fa-chart-line"></i>
-            {t('leaveReport.reportCenter')}
-          </span>
-          <h1>{t('leaveReport.title')}</h1>
-          <p>{t('leaveReport.subtitle')}</p>
-        </div>
-        <div className="lr-metric-grid">
+      <section className={`lr-hero ${embedded ? 'lr-hero-embedded' : ''}`}>
+        {!embedded && (
+          <div>
+            <span className="lr-chip">
+              <i className="fa-solid fa-chart-line"></i>
+              {t('leaveReport.reportCenter')}
+            </span>
+            <h1>{t('leaveReport.title')}</h1>
+            <p>{t('leaveReport.subtitle')}</p>
+          </div>
+        )}
+        <div className="lr-metric-grid" style={embedded ? { width: '100%' } : undefined}>
           <article>
             <span>{t('leaveReport.employees')}</span>
             <strong>{data.summaryReport.length}</strong>

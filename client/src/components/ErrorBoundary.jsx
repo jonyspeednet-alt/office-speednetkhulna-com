@@ -1,5 +1,4 @@
 import React from 'react';
-import apiClient from '../config/axiosConfig';
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -13,15 +12,6 @@ class ErrorBoundary extends React.Component {
 
   componentDidCatch(error, info) {
     console.error('[ErrorBoundary] Caught error:', error, info);
-    try {
-      apiClient
-        .post('/api/system-logs/client-error', {
-          message: error?.message || String(error || 'React ErrorBoundary crash'),
-          stack: `${error?.stack || ''}\n${info?.componentStack || ''}`.trim().slice(0, 4500),
-          route_path: typeof window !== 'undefined' ? window.location.pathname : null,
-        })
-        .catch(() => {});
-    } catch (_) {}
   }
 
   handleReload = () => {

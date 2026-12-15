@@ -19,7 +19,12 @@ const getResellerProfileDetails = async (req, res) => {
   try {
     await initialize();
     await detectChannelPartnerColumns();
-    const { id } = req.params;
+    const rawId = String(req.params.id || "").trim();
+    if (!/^\d+$/.test(rawId) || Number(rawId) <= 0) {
+      return res.status(400).json({ message: "Invalid partner ID" });
+    }
+    const id = Number(rawId);
+
     const perms = req.user?.permissions || {};
     const isAdmin = isAdminRole(req.user) || !!perms.all_access;
     const canViewProfile =
@@ -33,6 +38,12 @@ const getResellerProfileDetails = async (req, res) => {
     if (!canViewProfile) {
       return res.status(403).json({ message: "Access denied" });
     }
+
+    const canViewFinancials = canViewResellerFinancials(req.user);
+    const canAddPayment = isAdmin || resolvePermission(req.user, "billing.generate_bill");
+    const canAddDiscount = isAdmin || resolvePermission(req.user, "billing.discount.add");
+    const canViewInvoice = isAdmin || resolvePermission(req.user, "billing.invoice.view");
+    const canViewLifetimeReport = isAdmin || resolvePermission(req.user, "billing.monthly_summary.view");
 
     // Phase 1: fetch reseller row (other queries need partner_type from this)
     const resellerResult = await pool.query(
@@ -101,13 +112,14 @@ const getResellerProfileDetails = async (req, res) => {
 
     const currentMonth = getDhakaMonthYm();
     const currentMonthDate = `${currentMonth}-01`;
-    // Compute next month boundary for index-friendly range filter instead of TO_CHAR()
-    const [yr, mo] = currentMonth.split('-').map(Number);
-    const nextMonthDate = mo === 12
-      ? `${yr + 1}-01-01`
-      : `${yr}-${String(mo + 1).padStart(2, '0')}-01`;
+    const [yr, mo] = currentMonth.split("-").map(Number);
+    const nextMonthDate =
+      mo === 12
+        ? `${yr + 1}-01-01`
+        : `${yr}-${String(mo + 1).padStart(2, "0")}-01`;
 
-    // Phase 2: all independent queries in parallel (was 8 sequential round-trips)
+    // Non-financial queries always run; financial queries only run when authorized
+    const emptyResult = { rows: [] };
     const [
       currentMonthBillingResult,
       currentBillResult,
@@ -118,85 +130,96 @@ const getResellerProfileDetails = async (req, res) => {
       billPaymentsByMonthResult,
       partnersResult,
     ] = await Promise.all([
-      // Paid + discount + product charges for current month — single query replaces 3 separate ones
-      pool.query(
-        `SELECT
-          COALESCE(SUM(CASE WHEN ${LOG_TYPE_EXPR} = 'payment' THEN transaction_amount ELSE 0 END), 0)::numeric AS paid,
-          COALESCE(SUM(CASE WHEN ${LOG_TYPE_EXPR} = 'discount' THEN transaction_amount ELSE 0 END), 0)::numeric AS discount,
-          COALESCE(SUM(CASE WHEN ${LOG_TYPE_EXPR} IN ('product','product_charge','charge') THEN transaction_amount ELSE 0 END), 0)::numeric AS product
-         FROM billing_logs
-         WHERE reseller_id = $1
-           AND COALESCE(effective_date, created_at) >= $2::date
-           AND COALESCE(effective_date, created_at) < $3::date`,
-        [id, currentMonthDate, nextMonthDate],
-      ),
-      // Current month finalized bill
-      pool.query(
-        `SELECT id, bill_month, created_at,
-                COALESCE(amount,0)::numeric AS amount,
-                COALESCE(adjustment,0)::numeric AS adjustment,
-                COALESCE(previous_due,0)::numeric AS previous_due
-         FROM monthly_bills
-         WHERE reseller_id = $1 AND bill_month = $2::date
-         LIMIT 1`,
-        [id, currentMonthDate],
-      ),
-      // Most recent bill (for pending-bill warning)
-      pool.query(
-        `SELECT id, bill_month FROM monthly_bills WHERE reseller_id = $1 ORDER BY bill_month DESC LIMIT 1`,
-        [id],
-      ),
-      // Recent bandwidth requests
+      canViewFinancials
+        ? pool.query(
+            `SELECT
+              COALESCE(SUM(CASE WHEN ${LOG_TYPE_EXPR} = 'payment' THEN transaction_amount ELSE 0 END), 0)::numeric AS paid,
+              COALESCE(SUM(CASE WHEN ${LOG_TYPE_EXPR} = 'discount' THEN transaction_amount ELSE 0 END), 0)::numeric AS discount,
+              COALESCE(SUM(CASE WHEN ${LOG_TYPE_EXPR} IN ('product','product_charge','charge') THEN transaction_amount ELSE 0 END), 0)::numeric AS product
+             FROM billing_logs
+             WHERE reseller_id = $1
+               AND COALESCE(effective_date, created_at) >= $2::date
+               AND COALESCE(effective_date, created_at) < $3::date`,
+            [id, currentMonthDate, nextMonthDate],
+          )
+        : Promise.resolve(emptyResult),
+      canViewFinancials
+        ? pool.query(
+            `SELECT id, bill_month, created_at,
+                    COALESCE(amount,0)::numeric AS amount,
+                    COALESCE(adjustment,0)::numeric AS adjustment,
+                    COALESCE(previous_due,0)::numeric AS previous_due
+             FROM monthly_bills
+             WHERE reseller_id = $1 AND bill_month = $2::date
+             LIMIT 1`,
+            [id, currentMonthDate],
+          )
+        : Promise.resolve(emptyResult),
+      canViewFinancials
+        ? pool.query(
+            `SELECT id, bill_month FROM monthly_bills WHERE reseller_id = $1 ORDER BY bill_month DESC LIMIT 1`,
+            [id],
+          )
+        : Promise.resolve(emptyResult),
       pool.query(
         `SELECT id, bw_type, change_type, amount AS requested_bw_mbps,
                 requested_effective_date, created_at, COALESCE(admin_status,'pending') AS admin_status
          FROM bandwidth_requests
          WHERE reseller_id = $1
          ORDER BY created_at DESC
-         LIMIT 5`,
+         LIMIT 8`,
         [id],
       ),
-      // Statement items: invoices + billing log entries
-      pool.query(
-        `SELECT 'invoice'::text AS type, id, COALESCE(amount,0)::numeric AS amount,
-                created_at AS date, TO_CHAR(bill_month, 'FMMonth YYYY') AS description
-         FROM monthly_bills
-         WHERE reseller_id = $1
-         UNION ALL
-         SELECT ${LOG_TYPE_EXPR}::text AS type, id,
-                COALESCE(transaction_amount,0)::numeric AS amount,
-                effective_date AS date,
-                COALESCE(change_desc, CASE WHEN ${LOG_TYPE_EXPR} = 'discount' THEN 'Discount' ELSE 'Payment Received' END) AS description
-         FROM billing_logs
-         WHERE reseller_id = $1
-           AND COALESCE(transaction_amount,0) > 0
-           AND ${LOG_TYPE_EXPR} IN ('payment','discount','product','product_charge','charge')
-         ORDER BY date DESC
-         LIMIT 20`,
-        [id],
-      ),
-      // Recent finalized bills (for bill history)
-      pool.query(
-        `SELECT id, bill_month, amount AS final_amount, adjustment, previous_due, created_at
-         FROM monthly_bills
-         WHERE reseller_id = $1
-         ORDER BY bill_month DESC
-         LIMIT 5`,
-        [id],
-      ),
-      // Aggregated billing payments grouped by month — replaces N+1 loop
-      pool.query(
-        `SELECT
-          TO_CHAR(DATE_TRUNC('month', COALESCE(effective_date, created_at)), 'YYYY-MM') AS ym,
-          COALESCE(SUM(CASE WHEN ${LOG_TYPE_EXPR} IN ('payment','discount') THEN transaction_amount ELSE 0 END), 0)::numeric AS paid,
-          COALESCE(SUM(CASE WHEN ${LOG_TYPE_EXPR} IN ('product','product_charge','charge') THEN transaction_amount ELSE 0 END), 0)::numeric AS product_charges
-         FROM billing_logs
-         WHERE reseller_id = $1
-           AND COALESCE(effective_date, created_at) >= (DATE_TRUNC('month', NOW()) - INTERVAL '5 months')
-         GROUP BY TO_CHAR(DATE_TRUNC('month', COALESCE(effective_date, created_at)), 'YYYY-MM')`,
-        [id],
-      ),
-      // Reseller partners (multiple partner names + contacts)
+      canViewFinancials
+        ? pool.query(
+            `SELECT 'invoice'::text AS type, id, COALESCE(amount,0)::numeric AS amount,
+                    created_at AS date, TO_CHAR(bill_month, 'FMMonth YYYY') AS description
+             FROM monthly_bills
+             WHERE reseller_id = $1
+             UNION ALL
+             SELECT ${LOG_TYPE_EXPR}::text AS type, id,
+                    COALESCE(transaction_amount,0)::numeric AS amount,
+                    COALESCE(effective_date, created_at) AS date,
+                    COALESCE(
+                      change_desc,
+                      CASE
+                        WHEN ${LOG_TYPE_EXPR} = 'discount' THEN 'Discount'
+                        WHEN ${LOG_TYPE_EXPR} IN ('product','product_charge','charge') THEN 'Product Charge'
+                        ELSE 'Payment Received'
+                      END
+                    ) AS description
+             FROM billing_logs
+             WHERE reseller_id = $1
+               AND COALESCE(transaction_amount,0) > 0
+               AND ${LOG_TYPE_EXPR} IN ('payment','discount','product','product_charge','charge')
+             ORDER BY date DESC
+             LIMIT 25`,
+            [id],
+          )
+        : Promise.resolve(emptyResult),
+      canViewFinancials
+        ? pool.query(
+            `SELECT id, bill_month, amount AS final_amount, adjustment, previous_due, created_at
+             FROM monthly_bills
+             WHERE reseller_id = $1
+             ORDER BY bill_month DESC
+             LIMIT 5`,
+            [id],
+          )
+        : Promise.resolve(emptyResult),
+      canViewFinancials
+        ? pool.query(
+            `SELECT
+              TO_CHAR(DATE_TRUNC('month', COALESCE(effective_date, created_at)), 'YYYY-MM') AS ym,
+              COALESCE(SUM(CASE WHEN ${LOG_TYPE_EXPR} IN ('payment','discount') THEN transaction_amount ELSE 0 END), 0)::numeric AS paid,
+              COALESCE(SUM(CASE WHEN ${LOG_TYPE_EXPR} IN ('product','product_charge','charge') THEN transaction_amount ELSE 0 END), 0)::numeric AS product_charges
+             FROM billing_logs
+             WHERE reseller_id = $1
+               AND COALESCE(effective_date, created_at) >= (DATE_TRUNC('month', NOW()) - INTERVAL '5 months')
+             GROUP BY TO_CHAR(DATE_TRUNC('month', COALESCE(effective_date, created_at)), 'YYYY-MM')`,
+            [id],
+          )
+        : Promise.resolve(emptyResult),
       pool.query(
         `SELECT id, partner_name, contact_no, sort_order
          FROM reseller_partners WHERE reseller_id = $1 ORDER BY sort_order ASC, id ASC`,
@@ -204,108 +227,141 @@ const getResellerProfileDetails = async (req, res) => {
       ),
     ]);
 
-    const totalPaidCurrentMonth    = Number(currentMonthBillingResult.rows[0]?.paid    || 0);
-    const totalDiscountCurrentMonth = Number(currentMonthBillingResult.rows[0]?.discount || 0);
-    const totalProductCurrentMonth  = Number(currentMonthBillingResult.rows[0]?.product  || 0);
-    const currentBill = currentBillResult.rows[0] || null;
-    const lastBill    = lastBillResult.rows[0]    || null;
-
+    let totalPaidCurrentMonth = 0;
+    let totalDiscountCurrentMonth = 0;
+    let totalProductCurrentMonth = 0;
     let paymentsAfterLastBill = 0;
     let productChargesAfterLastBill = 0;
     let netDue = 0;
     let calcTooltip = "";
     let projectedBillCurrentMonth = 0;
-    let previousDueCurrentMonth   = 0;
-    // Compute previous_due dynamically (stale cache column dropped)
-    try {
-      const pdQ = await pool.query(
-        `SELECT fn_reseller_previous_due($1, $2::date) AS prev_due`,
-        [id, `${currentMonth}-01`],
-      );
-      previousDueCurrentMonth = Number(pdQ.rows[0]?.prev_due || 0);
-    } catch (e) {
-      previousDueCurrentMonth = 0;
-    }
-
-    // Phase 3: one conditional query (depends on currentBill from phase 2)
-    if (currentBill) {
-      projectedBillCurrentMonth = Number(currentBill.amount     || 0) + Number(currentBill.adjustment || 0);
-      previousDueCurrentMonth   = Number(currentBill.previous_due || 0);
-      const afterBillResult = await pool.query(
-        `SELECT
-            COALESCE(SUM(CASE WHEN ${LOG_TYPE_EXPR} IN ('payment','discount') THEN transaction_amount ELSE 0 END), 0)::numeric AS paid,
-            COALESCE(SUM(CASE WHEN ${LOG_TYPE_EXPR} IN ('product','product_charge','charge') THEN transaction_amount ELSE 0 END), 0)::numeric AS product_charges
-         FROM billing_logs
-         WHERE reseller_id = $1 AND effective_date > $2`,
-        [id, currentBill.created_at],
-      );
-      paymentsAfterLastBill       = Number(afterBillResult.rows[0]?.paid            || 0);
-      productChargesAfterLastBill = Number(afterBillResult.rows[0]?.product_charges || 0);
-    } else {
-      try {
-        const breakdown = await calculateMonthlyBillBreakdown(id, currentMonth);
-        projectedBillCurrentMonth = Number(breakdown.total || 0);
-      } catch (breakdownErr) {
-        projectedBillCurrentMonth = 0;
-        console.warn(`getResellerProfileDetails breakdown fallback failed for reseller=${id}, month=${currentMonth}: ${breakdownErr.message}`);
-      }
-    }
-
-    projectedBillCurrentMonth = Math.round(projectedBillCurrentMonth * 100) / 100;
-    previousDueCurrentMonth   = Math.round(previousDueCurrentMonth   * 100) / 100;
-
-    if (currentBill) {
-      netDue = previousDueCurrentMonth + projectedBillCurrentMonth + productChargesAfterLastBill - paymentsAfterLastBill;
-    } else {
-      netDue = previousDueCurrentMonth + projectedBillCurrentMonth + totalProductCurrentMonth - totalPaidCurrentMonth - totalDiscountCurrentMonth;
-    }
-    calcTooltip = "Formula: (Previous Due + Projected Bill + Product Charges) - Paid This Month - Discount This Month";
-
+    let previousDueCurrentMonth = 0;
     let pendingBillWarning = "";
-    const isChannelPartner = String(reseller.partner_type || "") === "channel_partner";
-    if (!isChannelPartner && lastBill?.bill_month) {
-      const lastBillMonth  = String(lastBill.bill_month).slice(0, 7);
-      const prevMonthCheck = previousMonthYm(currentMonth);
-      if (lastBillMonth < prevMonthCheck) {
-        pendingBillWarning = `Warning: Bill for last month (${prevMonthCheck}) has not been generated.`;
+    let currentBill = null;
+    let billHistory = [];
+    let statementItems = [];
+
+    if (canViewFinancials) {
+      totalPaidCurrentMonth = Number(currentMonthBillingResult.rows[0]?.paid || 0);
+      totalDiscountCurrentMonth = Number(currentMonthBillingResult.rows[0]?.discount || 0);
+      totalProductCurrentMonth = Number(currentMonthBillingResult.rows[0]?.product || 0);
+      currentBill = currentBillResult.rows[0] || null;
+      const lastBill = lastBillResult.rows[0] || null;
+
+      try {
+        const pdQ = await pool.query(
+          `SELECT fn_reseller_previous_due($1, $2::date) AS prev_due`,
+          [id, `${currentMonth}-01`],
+        );
+        previousDueCurrentMonth = Number(pdQ.rows[0]?.prev_due || 0);
+      } catch (e) {
+        previousDueCurrentMonth = 0;
       }
+
+      if (currentBill) {
+        projectedBillCurrentMonth =
+          Number(currentBill.amount || 0) + Number(currentBill.adjustment || 0);
+        previousDueCurrentMonth = Number(currentBill.previous_due || 0);
+        const afterBillResult = await pool.query(
+          `SELECT
+              COALESCE(SUM(CASE WHEN ${LOG_TYPE_EXPR} IN ('payment','discount') THEN transaction_amount ELSE 0 END), 0)::numeric AS paid,
+              COALESCE(SUM(CASE WHEN ${LOG_TYPE_EXPR} IN ('product','product_charge','charge') THEN transaction_amount ELSE 0 END), 0)::numeric AS product_charges
+           FROM billing_logs
+           WHERE reseller_id = $1 AND effective_date > $2`,
+          [id, currentBill.created_at],
+        );
+        paymentsAfterLastBill = Number(afterBillResult.rows[0]?.paid || 0);
+        productChargesAfterLastBill = Number(
+          afterBillResult.rows[0]?.product_charges || 0,
+        );
+      } else {
+        try {
+          const breakdown = await calculateMonthlyBillBreakdown(id, currentMonth);
+          projectedBillCurrentMonth = Number(breakdown.total || 0);
+        } catch (breakdownErr) {
+          projectedBillCurrentMonth = 0;
+          console.warn(
+            `getResellerProfileDetails breakdown fallback failed for reseller=${id}, month=${currentMonth}: ${breakdownErr.message}`,
+          );
+        }
+      }
+
+      projectedBillCurrentMonth = Math.round(projectedBillCurrentMonth * 100) / 100;
+      previousDueCurrentMonth = Math.round(previousDueCurrentMonth * 100) / 100;
+
+      if (currentBill) {
+        netDue =
+          previousDueCurrentMonth +
+          projectedBillCurrentMonth +
+          productChargesAfterLastBill -
+          paymentsAfterLastBill;
+      } else {
+        netDue =
+          previousDueCurrentMonth +
+          projectedBillCurrentMonth +
+          totalProductCurrentMonth -
+          totalPaidCurrentMonth -
+          totalDiscountCurrentMonth;
+      }
+      calcTooltip =
+        "Formula: (Previous Due + Projected Bill + Product Charges) - Paid This Month - Discount This Month";
+
+      const isChannelPartner =
+        String(reseller.partner_type || "") === "channel_partner";
+      if (!isChannelPartner && lastBill?.bill_month) {
+        const lastBillMonth = String(lastBill.bill_month).slice(0, 7);
+        const prevMonthCheck = previousMonthYm(currentMonth);
+        if (lastBillMonth < prevMonthCheck) {
+          pendingBillWarning = `সতর্কতা: গত মাসের (${prevMonthCheck}) বিল এখনো জেনারেট করা হয়নি।`;
+        }
+      }
+
+      const paymentsByMonth = {};
+      for (const row of billPaymentsByMonthResult.rows) {
+        paymentsByMonth[row.ym] = {
+          paid: Number(row.paid),
+          product_charges: Number(row.product_charges),
+        };
+      }
+      billHistory = recentBillsResult.rows.map((bill) => {
+        const ym = String(bill.bill_month).slice(0, 7);
+        const { paid = 0, product_charges: productCharges = 0 } =
+          paymentsByMonth[ym] || {};
+        const prevDue = Number(bill.previous_due || 0);
+        const amount = Number(bill.final_amount || 0);
+        const adj = Number(bill.adjustment || 0);
+        const closingDue = prevDue + amount + adj + productCharges - paid;
+        return { ...bill, paid, closing_due: closingDue };
+      });
+
+      statementItems = statementResult.rows.map((item) => ({
+        ...item,
+        action_url:
+          item.type === "invoice" ? `/view-static-invoice?id=${item.id}` : null,
+      }));
     }
-
-    // Build billHistory from aggregated result — no more per-bill queries
-    const paymentsByMonth = {};
-    for (const row of billPaymentsByMonthResult.rows) {
-      paymentsByMonth[row.ym] = {
-        paid: Number(row.paid),
-        product_charges: Number(row.product_charges),
-      };
-    }
-    const billHistory = recentBillsResult.rows.map((bill) => {
-      const ym = String(bill.bill_month).slice(0, 7);
-      const { paid = 0, product_charges: productCharges = 0 } = paymentsByMonth[ym] || {};
-      const prevDue     = Number(bill.previous_due  || 0);
-      const amount      = Number(bill.final_amount  || 0);
-      const adj         = Number(bill.adjustment    || 0);
-      const closingDue  = prevDue + amount + adj + productCharges - paid;
-      return { ...bill, paid, closing_due: closingDue };
-    });
-
-    const statementItems = statementResult.rows.map((item) => ({
-      ...item,
-      action_url: item.type === "invoice" ? `/view-static-invoice?id=${item.id}` : null,
-    }));
-
-    const canViewFinancials = canViewResellerFinancials(req.user);
-    const canAddPayment  = isAdmin || resolvePermission(req.user, "billing.logs.view");
-    const canAddDiscount = canAddPayment || resolvePermission(req.user, "billing.discount.add");
-    const canViewInvoice = canViewFinancials;
 
     const safeReseller = { ...reseller };
-    safeReseller.previous_month_due      = previousDueCurrentMonth;
-    safeReseller.current_projected_bill  = projectedBillCurrentMonth;
+    safeReseller.previous_month_due = previousDueCurrentMonth;
+    safeReseller.current_projected_bill = projectedBillCurrentMonth;
     if (!canViewFinancials) {
-      ["rate_iig","rate_bdix","rate_ggc","rate_fna","rate_cdn","rate_bcdn","rate_ncdn","rate_pni","rate_nttn",
-       "previous_month_due","current_projected_bill","security_deposit",
-       "next_pay_date","otc_charge","real_ip_price"].forEach((k) => {
+      [
+        "rate_iig",
+        "rate_bdix",
+        "rate_ggc",
+        "rate_fna",
+        "rate_cdn",
+        "rate_bcdn",
+        "rate_ncdn",
+        "rate_pni",
+        "rate_nttn",
+        "previous_month_due",
+        "current_projected_bill",
+        "security_deposit",
+        "next_pay_date",
+        "otc_charge",
+        "real_ip_price",
+      ].forEach((k) => {
         safeReseller[k] = null;
       });
     }
@@ -316,30 +372,32 @@ const getResellerProfileDetails = async (req, res) => {
 
     const safeStats = canViewFinancials
       ? {
-          total_paid_current_month:     totalPaidCurrentMonth,
+          total_paid_current_month: totalPaidCurrentMonth,
           total_discount_current_month: totalDiscountCurrentMonth,
-          previous_due_current_month:   previousDueCurrentMonth,
+          total_product_current_month: totalProductCurrentMonth,
+          previous_due_current_month: previousDueCurrentMonth,
           projected_bill_current_month: projectedBillCurrentMonth,
-          calculation_month:            currentMonth,
-          paid_for_due_calculation:     paidForDueCalculation,
-          payments_after_last_bill:     paymentsAfterLastBill,
-          net_due:                      netDue,
-          calc_tooltip:                 calcTooltip,
-          pending_bill_warning:         pendingBillWarning,
-          has_current_bill:             Boolean(currentBill),
+          calculation_month: currentMonth,
+          paid_for_due_calculation: paidForDueCalculation,
+          payments_after_last_bill: paymentsAfterLastBill,
+          net_due: netDue,
+          calc_tooltip: calcTooltip,
+          pending_bill_warning: pendingBillWarning,
+          has_current_bill: Boolean(currentBill),
         }
       : {
-          total_paid_current_month:     null,
+          total_paid_current_month: null,
           total_discount_current_month: null,
-          previous_due_current_month:   null,
+          total_product_current_month: null,
+          previous_due_current_month: null,
           projected_bill_current_month: null,
-          calculation_month:            null,
-          paid_for_due_calculation:     null,
-          payments_after_last_bill:     null,
-          net_due:                      null,
-          calc_tooltip:                 null,
-          pending_bill_warning:         "",
-          has_current_bill:             false,
+          calculation_month: null,
+          paid_for_due_calculation: null,
+          payments_after_last_bill: null,
+          net_due: null,
+          calc_tooltip: null,
+          pending_bill_warning: "",
+          has_current_bill: false,
         };
 
     res.json({
@@ -347,16 +405,18 @@ const getResellerProfileDetails = async (req, res) => {
       partners: partnersResult.rows,
       permissions: {
         can_view_financials: canViewFinancials,
-        can_add_payment:     canViewFinancials && canAddPayment,
-        can_add_discount:    canViewFinancials && canAddDiscount,
-        can_edit_profile:    isAdmin,
-        can_view_invoice:    canViewInvoice,
+        can_add_payment: canViewFinancials && canAddPayment,
+        can_add_product_charge: canViewFinancials && canAddPayment,
+        can_add_discount: canViewFinancials && canAddDiscount,
+        can_edit_profile: isAdmin,
+        can_view_invoice: canViewFinancials && canViewInvoice,
+        can_view_lifetime_report: canViewFinancials && canViewLifetimeReport,
       },
-      stats:           safeStats,
+      stats: safeStats,
       recent_requests: recentRequestsResult.rows,
-      statement_items: canViewFinancials ? statementItems         : [],
-      recent_bills:    canViewFinancials ? recentBillsResult.rows : [],
-      bill_history:    canViewFinancials ? billHistory            : [],
+      statement_items: canViewFinancials ? statementItems : [],
+      recent_bills: canViewFinancials ? recentBillsResult.rows : [],
+      bill_history: canViewFinancials ? billHistory : [],
     });
   } catch (error) {
     console.error("getResellerProfileDetails:", error);

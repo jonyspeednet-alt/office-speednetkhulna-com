@@ -1,74 +1,54 @@
 import React from 'react';
 import { money } from '../../../utils/formatters';
 
-const DetailRow = ({ label, children }) => (
-    <div className="rp-detail-row">
-        <span className="text-muted">{label}</span>
-        <span className="fw-semibold text-end text-break">{children}</span>
-    </div>
-);
+const RealIPTab = ({ reseller, can, inline = false }) => {
+  const realIpCount = Number(reseller?.real_ip_count || 0);
+  const realIpPrice = Number(reseller?.real_ip_price || 0);
+  const realIpMonthly = realIpCount * realIpPrice;
 
-const RealIPTab = ({ reseller, can }) => {
-    const realIpCount = Number(reseller.real_ip_count || 0);
-    const realIpPrice = Number(reseller.real_ip_price || 0);
-    const realIpMonthly = realIpCount * realIpPrice;
-
-    return (
-        <div className="p-2 p-sm-3">
-            <div className="d-flex align-items-center gap-2 mb-3">
-                <div
-                    className="d-flex align-items-center justify-content-center rounded-3"
-                    style={{ width: 42, height: 42, background: 'linear-gradient(135deg, #6366f1 0%, #818cf8 100%)' }}
-                >
-                    <i className="fas fa-network-wired text-white" />
-                </div>
-                <div>
-                    <h6 className="fw-bold m-0">Real IP Profile Details</h6>
-                    <span className="text-muted small">Real IP configuration and billing info</span>
-                </div>
-            </div>
-
-            {realIpCount === 0 ? (
-                <div className="text-center text-muted py-5">
-                    <i className="fas fa-network-wired d-block mb-2" style={{ fontSize: '2rem', opacity: 0.3 }} />
-                    <p className="mb-0">No Real IP configured</p>
-                </div>
-            ) : (
-                <>
-                    {/* Summary cards */}
-                    <div className="row g-2 mb-3">
-                        <div className="col-4">
-                            <div className="card border-0 shadow-sm text-center p-2 rounded-3" style={{ background: 'linear-gradient(135deg, #eef2ff 0%, #e0e7ff 100%)' }}>
-                                <div className="text-muted small">Quantity</div>
-                                <div className="fw-bold text-primary fs-5">{realIpCount.toLocaleString('en-US')}</div>
-                            </div>
-                        </div>
-                        <div className="col-4">
-                            <div className="card border-0 shadow-sm text-center p-2 rounded-3" style={{ background: 'linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%)' }}>
-                                <div className="text-muted small">Unit Price</div>
-                                <div className="fw-bold text-success fs-5">{can.can_view_financials ? money(realIpPrice) : '-'}</div>
-                            </div>
-                        </div>
-                        <div className="col-4">
-                            <div className="card border-0 shadow-sm text-center p-2 rounded-3" style={{ background: 'linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)' }}>
-                                <div className="text-muted small">Monthly Total</div>
-                                <div className="fw-bold text-warning fs-5">{can.can_view_financials ? money(realIpMonthly) : '-'}</div>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Detail table */}
-                    <div className="card border-0 bg-light rounded-3 p-3">
-                        <div className="rp-details-grid rp-details-2col">
-                            <DetailRow label="Real IP Quantity">{realIpCount.toLocaleString('en-US')}</DetailRow>
-                            <DetailRow label="Unit Price (Monthly)">{can.can_view_financials ? money(realIpPrice) : '-'}</DetailRow>
-                            <DetailRow label="Monthly Total">{can.can_view_financials ? money(realIpMonthly) : '-'}</DetailRow>
-                        </div>
-                    </div>
-                </>
-            )}
+  return (
+    <section className={inline ? 'cp-inline-section' : 'rp-tab-body'}>
+      <div className="rp-section-head">
+        <div>
+          <h3 className="rp-section-title">Real IP কনফিগারেশন</h3>
+          <p className="rp-section-sub">
+            এই পার্টনারের বরাদ্দকৃত Real IP সংখ্যা ও মাসিক চার্জ
+          </p>
         </div>
-    );
+        <span className="rp-tag rp-tag--muted rp-tabular">
+          {realIpCount > 0 ? `${realIpCount.toLocaleString('en-US')} টি সক্রিয়` : 'বরাদ্দ নেই'}
+        </span>
+      </div>
+
+      {realIpCount === 0 ? (
+        <div className="rp-info-panel cp-empty-inline">
+          <i className="fas fa-network-wired" aria-hidden="true" />
+          <span>এই পার্টনারের জন্য কোনো Real IP কনফিগার করা নেই।</span>
+        </div>
+      ) : (
+        <div className="cp-kpi-strip cp-kpi-strip--3">
+          <div className="cp-kpi-box">
+            <span className="cp-kpi-label">Real IP সংখ্যা</span>
+            <span className="cp-kpi-val rp-tabular">
+              {realIpCount.toLocaleString('en-US')}
+            </span>
+          </div>
+          <div className="cp-kpi-box">
+            <span className="cp-kpi-label">প্রতি IP মাসিক রেট</span>
+            <span className="cp-kpi-val rp-tabular">
+              {can?.can_view_financials ? money(realIpPrice) : '—'}
+            </span>
+          </div>
+          <div className="cp-kpi-box">
+            <span className="cp-kpi-label">মোট মাসিক চার্জ</span>
+            <span className="cp-kpi-val cp-kpi-val--brand rp-tabular">
+              {can?.can_view_financials ? money(realIpMonthly) : '—'}
+            </span>
+          </div>
+        </div>
+      )}
+    </section>
+  );
 };
 
 export default RealIPTab;

@@ -5,8 +5,7 @@
 //     plaintext compare with auto-upgrade to bcrypt
 //   - require status = 'active'
 const pool = require("../../utilities/db");
-let bcrypt;
-try { bcrypt = require("bcrypt"); } catch (_) { bcrypt = require("bcryptjs"); }
+const bcrypt = require("bcrypt");
 const {
   signPartnerToken,
   partnerCookieOptions,

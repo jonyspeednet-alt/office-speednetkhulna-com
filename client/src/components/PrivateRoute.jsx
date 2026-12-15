@@ -40,6 +40,8 @@ const PrivateRoute = () => {
 
   useEffect(() => {
     let active = true;
+    let retryTimer = null;
+    const MAX_STARTUP_RETRIES = 5;
 
     // Migration: clear legacy tokens if present (XSS mitigation).
     try {
@@ -47,30 +49,45 @@ const PrivateRoute = () => {
       sessionStorage.removeItem("token");
     } catch {}
 
-    apiClient
-      .get("/api/auth/me", { _skipAuthRedirect: true })
-      .then(({ data }) => {
-        if (!active) return;
-        if (!data?.user) throw new Error("Session verification returned no user");
-        localStorage.setItem("user", JSON.stringify(data.user));
-        window.dispatchEvent(new Event("auth-change"));
-        setStatus("authenticated");
-      })
-      .catch((error) => {
-        if (!active) return;
-        const code = Number(error?.response?.status || 0);
-        if ([401, 403, 404].includes(code)) {
-          localStorage.removeItem("user");
-          localStorage.removeItem("expiresAt");
-          setStatus("unauthenticated");
-        } else {
+    const verifySession = (retryCount = 0) => {
+      apiClient
+        .get("/api/auth/me", { _skipAuthRedirect: true })
+        .then(({ data }) => {
+          if (!active) return;
+          if (!data?.user) throw new Error("Session verification returned no user");
+          localStorage.setItem("user", JSON.stringify(data.user));
+          window.dispatchEvent(new Event("auth-change"));
+          setStatus("authenticated");
+        })
+        .catch((error) => {
+          if (!active) return;
+          const code = Number(error?.response?.status || 0);
+          if ([401, 403, 404].includes(code)) {
+            localStorage.removeItem("user");
+            localStorage.removeItem("expiresAt");
+            setStatus("unauthenticated");
+            return;
+          }
+          // Transient server wake-up (502/503/504) or momentary network hiccup:
+          // retry automatically before showing the unavailable state.
+          const isTransient = code === 0 || code === 502 || code === 503 || code === 504;
+          if (isTransient && retryCount < MAX_STARTUP_RETRIES) {
+            const delayMs = Math.min(2500, 1000 + retryCount * 400);
+            retryTimer = setTimeout(() => {
+              if (active) verifySession(retryCount + 1);
+            }, delayMs);
+            return;
+          }
           // A temporary network/API failure must not silently sign the user out.
           setStatus("unavailable");
-        }
-      });
+        });
+    };
+
+    verifySession(0);
 
     return () => {
       active = false;
+      if (retryTimer) clearTimeout(retryTimer);
     };
   }, [attempt]);
 
@@ -95,29 +112,24 @@ const PrivateRoute = () => {
   }
 
   if (status === "unauthenticated") {
-    const requestedPath = `${location.pathname || ""}${location.search || ""}`;
-    const isSafeRedirect =
-      requestedPath.startsWith("/") &&
-      !requestedPath.startsWith("//") &&
-      !requestedPath.includes("/login") &&
-      !requestedPath.includes("/logout") &&
-      requestedPath !== "/";
-    const loginTarget = isSafeRedirect
-      ? `/login?reason=auth&redirect=${encodeURIComponent(requestedPath)}`
-      : "/login";
-    return <Navigate to={loginTarget} state={{ from: location, reason: "auth" }} replace />;
+    return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
   if (status === "unavailable") {
     return (
-      <div className="d-flex flex-column justify-content-center align-items-center vh-100 gap-3">
+      <div className="d-flex flex-column justify-content-center align-items-center vh-100 gap-3 px-3 text-center">
         <p className="text-muted mb-0">Could not verify your session. Check your connection and try again.</p>
-        <button type="button" className="btn btn-primary" onClick={() => {
-          setStatus("checking");
-          setAttempt((value) => value + 1);
-        }}>
-          Retry
-        </button>
+        <div className="d-flex gap-2">
+          <button type="button" className="btn btn-primary" onClick={() => {
+            setStatus("checking");
+            setAttempt((value) => value + 1);
+          }}>
+            Retry
+          </button>
+          <a href="/login" className="btn btn-outline-secondary">
+            Go to Login
+          </a>
+        </div>
       </div>
     );
   }

@@ -39,14 +39,6 @@ const normalizeTargetIds = (value) => {
   return ids;
 };
 
-const normalizeReferenceNo = (value) => {
-  if (value === undefined || value === null) return null;
-  const ref = String(value).trim();
-  if (!ref) return null;
-  if (ref.length > 100) throw badRequest('Reference number must be 100 characters or fewer');
-  return ref;
-};
-
 const normalizeNoticeInput = (input = {}) => {
   const title = String(input.title || '').trim();
   const content = String(input.content || '').trim();
@@ -54,8 +46,6 @@ const normalizeNoticeInput = (input = {}) => {
   if (title.length > 200) throw badRequest('Notice title must be 200 characters or fewer');
   if (!content) throw badRequest('Notice content is required');
   if (content.length > 20000) throw badRequest('Notice content must be 20,000 characters or fewer');
-
-  const referenceNo = normalizeReferenceNo(input.reference_no);
 
   const category = String(input.category || 'general').trim().toLowerCase();
   if (!NOTICE_CATEGORIES.has(category)) throw badRequest('Invalid notice category');
@@ -87,7 +77,6 @@ const normalizeNoticeInput = (input = {}) => {
   }
 
   return {
-    reference_no: referenceNo,
     title,
     content,
     category,
@@ -109,6 +98,5 @@ module.exports = {
   AUDIENCE_TYPES,
   normalizeDate,
   normalizeDateTime,
-  normalizeReferenceNo,
   normalizeNoticeInput,
 };

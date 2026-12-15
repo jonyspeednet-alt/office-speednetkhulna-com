@@ -2,192 +2,233 @@ import React from 'react';
 import { money } from '../../utils/formatters';
 
 const formatMonthLabel = (ym) => {
-    if (!ym || !/^\d{4}-\d{2}$/.test(String(ym))) return '';
-    const [y, m] = String(ym).split('-');
-    const d = new Date(Number(y), Number(m) - 1, 1);
-    return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  if (!ym || !/^\d{4}-\d{2}$/.test(String(ym))) return '';
+  const [y, m] = String(ym).split('-');
+  const d = new Date(Number(y), Number(m) - 1, 1);
+  return d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 };
 
-const StatCard = ({ label, value, sub, valueClass = '', icon }) => (
-    <div className="col-6 col-lg-3">
-        <div className="card p-3 rp-stat-card h-100">
-            {icon && <i className={`${icon} rp-stat-icon mb-1`} />}
-            <small className="rp-stat-label d-block">{label}</small>
-            <div className={`rp-stat-value ${valueClass}`}>{value}</div>
-            {sub ? <small className="text-muted d-block mt-1">{sub}</small> : null}
+const StatCard = ({ label, value, sub, tone = '', onClick, actionHint }) => {
+  const valueClass = tone ? `rp-stat-value rp-stat-value--${tone}` : 'rp-stat-value';
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        className="rp-stat-card rp-stat-card--clickable"
+        onClick={onClick}
+      >
+        <div className="rp-stat-top">
+          <span className="rp-stat-label">{label}</span>
+          {actionHint && (
+            <span className="rp-stat-hint">
+              {actionHint} <i className="fas fa-chevron-right" aria-hidden="true" />
+            </span>
+          )}
         </div>
+        <div className={valueClass}>{value}</div>
+        {sub ? <div className="rp-stat-sub">{sub}</div> : null}
+      </button>
+    );
+  }
+  return (
+    <div className="rp-stat-card">
+      <div className="rp-stat-top">
+        <span className="rp-stat-label">{label}</span>
+      </div>
+      <div className={valueClass}>{value}</div>
+      {sub ? <div className="rp-stat-sub">{sub}</div> : null}
     </div>
-);
+  );
+};
 
-const ProfileStats = ({ isChannel, can, stats, reseller, cpCommission, cpLoading, onBillHistoryClick }) => {
-    // Channel partner: show user counts even without financial permission
-    if (isChannel && !can.can_view_financials) {
-        const totalUsers  = Number(reseller.channel_user_count || 0);
-        const activeUsers = Number(reseller.channel_active_user_count ?? (reseller.channel_user_count || 0));
-        const profitPct   = Number(reseller.profit_share_percentage || 0);
-        return (
-            <div className="row g-2 g-md-3 mb-3">
-                <StatCard
-                    label="Total Users"
-                    value={totalUsers.toLocaleString('en-US')}
-                    sub={`${activeUsers.toLocaleString('en-US')} active`}
-                    icon="fas fa-users"
-                />
-                <StatCard
-                    label="Profit Share"
-                    value={`${profitPct}%`}
-                    icon="fas fa-percentage"
-                    valueClass="text-success"
-                />
-            </div>
-        );
-    }
+const ProfileStats = ({
+  isChannel,
+  can,
+  stats,
+  reseller,
+  cpCommission,
+  cpLoading,
+  onBillHistoryClick,
+}) => {
+  // Channel partner without financial permission
+  if (isChannel && !can.can_view_financials) {
+    const totalUsers = Number(reseller.channel_user_count || 0);
+    const activeUsers = Number(
+      reseller.channel_active_user_count ?? reseller.channel_user_count ?? 0,
+    );
+    const profitPct = Number(reseller.profit_share_percentage || 0);
+    return (
+      <section className="rp-stats-grid rp-stats-grid--2" aria-label="Partner overview">
+        <StatCard
+          label="মোট ইউজার"
+          value={totalUsers.toLocaleString('en-US')}
+          sub={`${activeUsers.toLocaleString('en-US')} জন সক্রিয়`}
+        />
+        <StatCard
+          label="প্রফিট শেয়ার"
+          value={`${profitPct}%`}
+          tone="success"
+        />
+      </section>
+    );
+  }
 
-    if (isChannel && can.can_view_financials) {
+  // Channel partner with financial permission
+  if (isChannel && can.can_view_financials) {
     if (cpLoading && !cpCommission) {
-        return (
-            <div className="mb-3">
-                <div className="row g-2 g-md-3">
-                    {[1, 2, 3, 4].map((i) => (
-                        <div key={i} className="col-6 col-lg-3">
-                            <div className="card p-3 rp-stat-card placeholder-glow">
-                                <span className="placeholder col-6 mb-2" />
-                                <span className="placeholder col-8" />
-                            </div>
-                        </div>
-                    ))}
-                </div>
+      return (
+        <section className="rp-stats-grid" aria-label="Loading stats">
+          {[1, 2, 3, 4].map((i) => (
+            <div key={i} className="rp-stat-card">
+              <span className="rp-skeleton-line rp-skeleton-sm" />
+              <span className="rp-skeleton-line rp-skeleton-lg" />
             </div>
-        );
+          ))}
+        </section>
+      );
     }
 
-    const summary     = cpCommission || {};
-    const totalUsers  = Number(summary.total_users  ?? reseller.channel_user_count          ?? 0);
-    const activeUsers = Number(summary.active_users ?? reseller.channel_active_user_count   ?? 0);
-    const profitPct   = Number(summary.profit_share_percentage ?? reseller.profit_share_percentage ?? 0);
-    const monthLabel  = formatMonthLabel(summary.month);
-    const closing     = Number(summary.closing_balance || 0);
-    const prevBal     = Number(summary.previous_balance || 0);
-
-    // Balance direction: positive = company owes partner; negative = partner owes company
+    const summary = cpCommission || {};
+    const totalUsers = Number(summary.total_users ?? reseller.channel_user_count ?? 0);
+    const activeUsers = Number(
+      summary.active_users ?? reseller.channel_active_user_count ?? 0,
+    );
+    const profitPct = Number(
+      summary.profit_share_percentage ?? reseller.profit_share_percentage ?? 0,
+    );
+    const monthLabel = formatMonthLabel(summary.month);
+    const closing = Number(summary.closing_balance || 0);
+    const prevBal = Number(summary.previous_balance || 0);
     const closingIsPositive = closing >= 0;
-    const prevIsPositive    = prevBal >= 0;
-
-    const balanceLabel = closingIsPositive
-        ? 'Partner Receivable'
-        : 'Partner Payable';
-    const balanceColor = closingIsPositive ? 'text-success' : 'text-danger';
-    const balanceIcon  = closingIsPositive ? 'fas fa-arrow-up text-success' : 'fas fa-arrow-down text-danger';
-    const prevLabel = prevIsPositive ? '↑ Prev Receivable' : '↓ Prev Payable';
+    const prevIsPositive = prevBal >= 0;
 
     return (
-        <div className="mb-3">
-            {/* Month badge */}
-            {monthLabel && (
-                <div className="mb-2 px-1">
-                    <span className="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 rounded-pill px-3 py-2">
-                        <i className="far fa-calendar-alt me-1" />
-                        Billing Month: {monthLabel}
-                    </span>
-                </div>
-            )}
-
-            {/* Top stat cards */}
-            <div className="row g-2 g-md-3">
-                <StatCard
-                    label="Total Users"
-                    value={totalUsers.toLocaleString('en-US')}
-                    sub={`${activeUsers.toLocaleString('en-US')} active`}
-                    icon="fas fa-users"
-                />
-                <StatCard
-                    label="Collection"
-                    value={money(summary.total_collected)}
-                    sub={`${Number(summary.paying_users || 0).toLocaleString('en-US')} paid`}
-                    valueClass="text-primary"
-                    icon="fas fa-money-bill-wave"
-                />
-                <StatCard
-                    label={`Commission (${profitPct}%)`}
-                    value={money(summary.gross_commission)}
-                    sub={`Net: ${money(summary.net_commission)}`}
-                    valueClass="text-success"
-                    icon="fas fa-percentage"
-                />
-
-                {/* Closing Balance card — shows direction clearly */}
-                <div className="col-6 col-lg-3">
-                    <div className="card p-3 rp-stat-card h-100">
-                        <i className={`${balanceIcon} rp-stat-icon mb-1`} />
-                        <small className="rp-stat-label d-block">{balanceLabel}</small>
-                        <div className={`rp-stat-value ${balanceColor}`}>
-                            {money(Math.abs(closing))}
-                        </div>
-                        <div className="mt-1 d-flex flex-column gap-1">
-                            <small className="text-muted">
-                                Paid: {money(summary.paid_to_partner)}
-                            </small>
-                            {prevBal !== 0 && (
-                                <small className={prevIsPositive ? 'text-success' : 'text-danger'}>
-                                    {prevLabel}: {money(Math.abs(prevBal))}
-                                </small>
-                            )}
-
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
+      <div className="rp-stats-wrap">
+        {monthLabel && (
+          <div className="rp-month-note">
+            <i className="far fa-calendar-alt" aria-hidden="true" />
+            <span>বিলিং মাস: {monthLabel}</span>
+          </div>
+        )}
+        <section className="rp-stats-grid" aria-label="Channel partner financials">
+          <StatCard
+            label="মোট ইউজার"
+            value={totalUsers.toLocaleString('en-US')}
+            sub={`${activeUsers.toLocaleString('en-US')} জন সক্রিয়`}
+          />
+          <StatCard
+            label="কালেকশন"
+            value={money(summary.total_collected)}
+            sub={`${Number(summary.paying_users || 0).toLocaleString('en-US')} জন পরিশোধ করেছে`}
+            tone="brand"
+          />
+          <StatCard
+            label={`কমিশন (${profitPct}%)`}
+            value={money(summary.gross_commission)}
+            sub={`নিট: ${money(summary.net_commission)}`}
+            tone="success"
+          />
+          <StatCard
+            label={closingIsPositive ? 'পার্টনার পাওনা' : 'পার্টনারের কাছে পাওনা'}
+            value={money(Math.abs(closing))}
+            tone={closingIsPositive ? 'success' : 'danger'}
+            sub={
+              prevBal !== 0
+                ? `পরিশোধ: ${money(summary.paid_to_partner)} · পূর্বের জের: ${prevIsPositive ? '+' : '-'}${money(Math.abs(prevBal))}`
+                : `পরিশোধ: ${money(summary.paid_to_partner)}`
+            }
+          />
+        </section>
+      </div>
     );
-}
+  }
 
-    // Non-channel without financial permission: show profit share if available
-    if (!isChannel && !can.can_view_financials) {
-        const profitPct = Number(reseller.profit_share_percentage || 0);
-        if (profitPct > 0) {
-            return (
-                <div className="row g-2 g-md-3 mb-3">
-                    <StatCard
-                        label="Profit Share"
-                        value={`${profitPct}%`}
-                        icon="fas fa-percentage"
-                        valueClass="text-success"
-                    />
-                </div>
-            );
-        }
-        return null;
-    }
+  // Non-channel without financial permission
+  if (!isChannel && !can.can_view_financials) {
+    const totalBw = [
+      'iig_bw',
+      'bdix_bw',
+      'ggc_bw',
+      'fna_bw',
+      'cdn_bw',
+      'bcdn_bw',
+      'ncdn_bw',
+      'pni_bw',
+    ].reduce((acc, k) => acc + Number(reseller[k] || 0), 0);
+    const profitPct = Number(reseller.profit_share_percentage || 0);
+    return (
+      <section
+        className={`rp-stats-grid ${profitPct > 0 ? 'rp-stats-grid--3' : 'rp-stats-grid--2'}`}
+        aria-label="Partner bandwidth overview"
+      >
+        <StatCard
+          label="মোট ব্যান্ডউইথ"
+          value={`${totalBw.toLocaleString('en-US')} Mbps`}
+          sub="IIG · BDIX · Cache · PNI"
+          tone="brand"
+        />
+        <StatCard
+          label="NTTN ক্যাপাসিটি"
+          value={`${Number(reseller.nttn_capacity || 0).toLocaleString('en-US')} Mbps`}
+          sub={reseller.nttn_type || 'কনফিগার্ড ক্যাপাসিটি'}
+        />
+        {profitPct > 0 && (
+          <StatCard
+            label="প্রফিট শেয়ার"
+            value={`${profitPct}%`}
+            tone="success"
+          />
+        )}
+      </section>
+    );
+  }
 
-    if (can.can_view_financials && !isChannel) {
-        return (
-            <div className="row g-2 g-md-3 mb-3">
-                <StatCard
-                    label="Current Total Due"
-                    value={money(stats.net_due)}
-                    valueClass={Number(stats.net_due || 0) > 0 ? 'text-danger' : 'text-success'}
-                />
-                <div className="col-6 col-lg-3">
-                    <div
-                        className="card p-3 rp-stat-card h-100"
-                        style={{ cursor: 'pointer' }}
-                        onClick={onBillHistoryClick}
-                        role="button"
-                        tabIndex={0}
-                        onKeyDown={(e) => e.key === 'Enter' && onBillHistoryClick?.()}
-                    >
-                        <small className="rp-stat-label d-block">Previous Due</small>
-                        <div className="rp-stat-value">{money(reseller.previous_month_due)}</div>
-                    </div>
-                </div>
-                <StatCard label="Projected Bill"   value={money(reseller.current_projected_bill)} />
-                <StatCard label="Paid This Month"  value={money(stats.total_paid_current_month)} valueClass="text-success" />
-                <StatCard label="Adjustment (This Month)" value={money(stats.total_discount_current_month)} valueClass="text-info" />
-            </div>
-        );
-    }
+  // Non-channel with financial permission: balanced 4-card grid
+  if (can.can_view_financials && !isChannel) {
+    const netDue = Number(stats.net_due || 0);
+    const discountAmt = Number(stats.total_discount_current_month || 0);
+    const productAmt = Number(stats.total_product_current_month || 0);
+    const monthLabel = formatMonthLabel(stats.calculation_month);
 
-    return null;
+    const paidSubs = [];
+    if (discountAmt > 0) paidSubs.push(`ডিসকাউন্ট: ${money(discountAmt)}`);
+    if (productAmt > 0) paidSubs.push(`প্রোডাক্ট চার্জ: ${money(productAmt)}`);
+
+    return (
+      <section className="rp-stats-grid" aria-label="Partner financial summary">
+        <StatCard
+          label="বর্তমান মোট বকেয়া"
+          value={money(netDue)}
+          tone={netDue > 0 ? 'danger' : 'success'}
+          sub={
+            stats.has_current_bill
+              ? `${monthLabel || 'চলতি মাস'} চূড়ান্ত বিল অনুযায়ী`
+              : `${monthLabel || 'চলতি মাস'} আনুমানিক হিসাব`
+          }
+        />
+        <StatCard
+          label="পূর্বের বকেয়া"
+          value={money(reseller.previous_month_due)}
+          actionHint="বিল হিস্ট্রি"
+          sub="গত ৫ মাসের বিলের বিবরণ দেখুন"
+          onClick={onBillHistoryClick}
+        />
+        <StatCard
+          label={stats.has_current_bill ? 'চলতি মাসের বিল' : 'প্রজেক্টেড বিল'}
+          value={money(reseller.current_projected_bill)}
+          sub={monthLabel || 'চলতি বিলিং মাস'}
+        />
+        <StatCard
+          label="চলতি মাসে পরিশোধ"
+          value={money(stats.total_paid_current_month)}
+          tone="success"
+          sub={paidSubs.length > 0 ? paidSubs.join(' · ') : 'ডিসকাউন্ট: ৳0.00'}
+        />
+      </section>
+    );
+  }
+
+  return null;
 };
 
 export default ProfileStats;

@@ -1,0 +1,1026 @@
+/* ============================================================
+   MonthlyAttendanceSheet — Responsive HR Monthly Matrix & Mobile Cards
+   Uses global design tokens from tokens.css (light + dark).
+   ============================================================ */
+
+.ms-shell {
+  width: 100%;
+  color: var(--text);
+  font-family: var(--font-ui);
+}
+
+.ms-shell.is-standalone {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 1.5rem 1.75rem 2.75rem;
+}
+
+/* ---- Top Bar ---- */
+.ms-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.ms-title {
+  margin: 0;
+  font-size: clamp(1.4rem, 2.2vw, 1.8rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.ms-subtitle {
+  margin: 0.2rem 0 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.ms-top-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.ms-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.42rem;
+  min-height: 38px;
+  padding: 0 0.85rem;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.83rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  text-decoration: none;
+  transition: background-color 150ms var(--ease, ease), border-color 150ms var(--ease, ease);
+}
+
+.ms-btn:hover:not(:disabled) {
+  background: var(--surface-muted);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.ms-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ms-btn.is-primary {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #ffffff;
+}
+
+.ms-btn.is-primary:hover:not(:disabled) {
+  background: var(--brand-strong);
+  border-color: var(--brand-strong);
+  color: #ffffff;
+}
+
+.ms-btn.is-success {
+  background: var(--success);
+  border-color: var(--success);
+  color: #ffffff;
+}
+
+.ms-btn.is-success:hover:not(:disabled) {
+  filter: brightness(0.95);
+  color: #ffffff;
+}
+
+.ms-btn.is-warn-outline {
+  border-color: var(--warn);
+  color: var(--warn);
+  background: transparent;
+}
+
+.ms-btn.is-warn-outline:hover:not(:disabled) {
+  background: var(--warn-soft);
+}
+
+.ms-btn.is-compact {
+  min-height: 34px;
+  padding: 0 0.7rem;
+  font-size: 0.79rem;
+}
+
+/* ---- Single-Elevation Monthly KPI Strip ---- */
+.ms-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md, 14px);
+  margin-bottom: 1rem;
+  overflow: hidden;
+}
+
+.ms-kpi-cell {
+  appearance: none;
+  border: none;
+  border-right: 1px solid var(--border);
+  background: transparent;
+  padding: 0.9rem 1rem;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  min-width: 0;
+  transition: background-color 150ms var(--ease, ease);
+}
+
+.ms-kpi-cell:last-child {
+  border-right: none;
+}
+
+.ms-kpi-cell.is-clickable {
+  cursor: pointer;
+}
+
+.ms-kpi-cell.is-clickable:hover {
+  background: var(--surface-muted);
+}
+
+.ms-kpi-cell.is-active {
+  background: var(--brand-soft);
+}
+
+.ms-kpi-label {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ms-kpi-value {
+  font-size: 1.48rem;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.ms-kpi-value.tone-success { color: var(--success); }
+.ms-kpi-value.tone-warn { color: var(--warn); }
+.ms-kpi-value.tone-danger { color: var(--danger); }
+.ms-kpi-value.tone-brand { color: var(--brand); }
+
+/* ---- Error / Notice Banners ---- */
+.ms-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  padding: 0.8rem 1.05rem;
+  margin-bottom: 1rem;
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border, var(--border));
+  border-radius: var(--r-md, 14px);
+  font-size: 0.86rem;
+  color: var(--text);
+}
+
+.ms-banner-copy {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.ms-banner-copy i {
+  color: var(--danger);
+}
+
+/* ---- Main Single-Elevation Panel ---- */
+.ms-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md, 14px);
+  overflow: hidden;
+}
+
+.ms-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.95rem 1.1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.ms-month-group {
+  display: inline-flex;
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.ms-month-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  min-width: 36px;
+  min-height: 38px;
+  padding: 0 0.62rem;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 150ms var(--ease, ease), color 150ms var(--ease, ease);
+}
+
+.ms-month-btn:hover {
+  background: var(--surface-muted);
+  color: var(--text);
+}
+
+.ms-month-btn.is-active {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.ms-month-input {
+  min-height: 38px;
+  border: none;
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+  padding: 0 0.55rem;
+  font-variant-numeric: tabular-nums;
+  width: 148px;
+}
+
+.ms-month-input:focus {
+  outline: none;
+  background: var(--surface-muted);
+}
+
+.ms-select {
+  min-height: 38px;
+  padding: 0 0.75rem;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.84rem;
+  min-width: 145px;
+}
+
+.ms-select:focus {
+  outline: 2px solid var(--brand);
+  outline-offset: -1px;
+}
+
+.ms-search-box {
+  position: relative;
+  flex: 1 1 200px;
+  min-width: 180px;
+}
+
+.ms-search-box > i {
+  position: absolute;
+  left: 0.78rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-faint);
+  font-size: 0.82rem;
+  pointer-events: none;
+}
+
+.ms-search-input {
+  width: 100%;
+  min-height: 38px;
+  padding: 0 2rem 0 2.2rem;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.85rem;
+}
+
+.ms-search-input::placeholder {
+  color: var(--text-faint);
+}
+
+.ms-search-input:focus {
+  outline: 2px solid var(--brand);
+  outline-offset: -1px;
+}
+
+.ms-search-clear {
+  position: absolute;
+  right: 0.45rem;
+  top: 50%;
+  transform: translateY(-50%);
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ---- Compact Legend Bar ---- */
+.ms-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.65rem 1.1rem;
+  background: var(--surface-muted);
+  border-bottom: 1px solid var(--border);
+  font-size: 0.77rem;
+  color: var(--text-muted);
+}
+
+.ms-legend-items {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.ms-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  white-space: nowrap;
+}
+
+.ms-code {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 0.25rem;
+  border-radius: 5px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Semantic Cell Palette (Light + Dark Mode Tuned!) ---- */
+.ms-code.st-present,
+.ms-cell.st-present { background: #dcfce7; color: #166534; }
+.ms-code.st-late,
+.ms-cell.st-late { background: #fef3c7; color: #92400e; }
+.ms-code.st-halfday,
+.ms-cell.st-halfday { background: #e0f2fe; color: #075985; }
+.ms-code.st-absent,
+.ms-cell.st-absent { background: #fee2e2; color: #991b1b; }
+.ms-code.st-leave,
+.ms-cell.st-leave { background: #ede9fe; color: #5b21b6; }
+.ms-code.st-weekend,
+.ms-cell.st-weekend { background: #f1f5f9; color: #64748b; }
+.ms-code.st-duty,
+.ms-cell.st-duty { background: #f3e8ff; color: #6b21a8; }
+.ms-code.st-future,
+.ms-cell.st-future { background: transparent; color: var(--text-faint); }
+
+[data-theme='dark'] .ms-code.st-present,
+[data-theme='dark'] .ms-cell.st-present { background: rgba(22, 163, 74, 0.22); color: #86efac; }
+[data-theme='dark'] .ms-code.st-late,
+[data-theme='dark'] .ms-cell.st-late { background: rgba(217, 119, 6, 0.24); color: #fcd34d; }
+[data-theme='dark'] .ms-code.st-halfday,
+[data-theme='dark'] .ms-cell.st-halfday { background: rgba(14, 165, 233, 0.22); color: #7dd3fc; }
+[data-theme='dark'] .ms-code.st-absent,
+[data-theme='dark'] .ms-cell.st-absent { background: rgba(220, 38, 38, 0.24); color: #fca5a5; }
+[data-theme='dark'] .ms-code.st-leave,
+[data-theme='dark'] .ms-cell.st-leave { background: rgba(124, 58, 237, 0.24); color: #c4b5fd; }
+[data-theme='dark'] .ms-code.st-weekend,
+[data-theme='dark'] .ms-cell.st-weekend { background: rgba(148, 163, 184, 0.14); color: #94a3b8; }
+[data-theme='dark'] .ms-code.st-duty,
+[data-theme='dark'] .ms-cell.st-duty { background: rgba(168, 85, 247, 0.25); color: #d8b4fe; }
+[data-theme='dark'] .ms-code.st-future,
+[data-theme='dark'] .ms-cell.st-future { background: transparent; color: var(--text-faint); }
+
+/* ---- Desktop Matrix Table ---- */
+.ms-matrix-wrap {
+  width: 100%;
+  overflow-x: auto;
+  max-height: 70vh;
+}
+
+.ms-matrix {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.78rem;
+}
+
+.ms-matrix thead th {
+  position: sticky;
+  top: 0;
+  z-index: 8;
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  padding: 0.5rem 0.3rem;
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.ms-matrix thead th.is-emp-col {
+  position: sticky;
+  left: 0;
+  z-index: 12;
+  text-align: left;
+  padding: 0.55rem 0.85rem;
+  min-width: 185px;
+}
+
+.ms-matrix thead th.is-friday {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.ms-matrix thead th.is-today {
+  background: var(--brand);
+  color: #ffffff;
+}
+
+.ms-day-num {
+  font-size: 0.76rem;
+  line-height: 1.1;
+}
+
+.ms-day-name {
+  font-size: 0.63rem;
+  opacity: 0.78;
+  font-weight: 500;
+}
+
+.ms-matrix tbody td {
+  border-bottom: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.ms-matrix tbody td.is-emp-col {
+  position: sticky;
+  left: 0;
+  z-index: 5;
+  background: var(--surface);
+  padding: 0.55rem 0.85rem;
+  min-width: 185px;
+  max-width: 210px;
+}
+
+.ms-matrix tbody tr:hover td.is-emp-col {
+  background: var(--surface-muted);
+}
+
+.ms-emp-name {
+  display: block;
+  font-weight: 600;
+  color: var(--text);
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ms-emp-name:hover {
+  color: var(--brand);
+  text-decoration: underline;
+}
+
+.ms-emp-sub {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 0.1rem;
+}
+
+.ms-shift-cell {
+  padding: 0.4rem 0.55rem;
+  text-align: center;
+  white-space: nowrap;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ms-cell {
+  position: relative;
+  min-width: 34px;
+  width: 34px;
+  height: 38px;
+  padding: 0;
+  text-align: center;
+  font-weight: 700;
+  font-size: 0.7rem;
+  cursor: pointer;
+  user-select: none;
+  transition: filter 120ms ease;
+}
+
+.ms-cell:hover {
+  filter: brightness(0.92);
+  outline: 1.5px solid var(--brand);
+  outline-offset: -1.5px;
+  z-index: 2;
+}
+
+.ms-dot-pending {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--warn);
+}
+
+.ms-dot-adjusted {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--brand);
+}
+
+.ms-sum-cell {
+  text-align: center;
+  padding: 0.4rem 0.45rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  min-width: 44px;
+}
+
+.ms-sum-cell.is-p { color: var(--success); }
+.ms-sum-cell.is-l { color: var(--warn); }
+.ms-sum-cell.is-a { color: var(--danger); }
+.ms-sum-cell.is-lv { color: var(--brand); }
+
+.ms-hours-cell {
+  text-align: center;
+  padding: 0.4rem 0.55rem;
+  min-width: 78px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ms-hours-diff {
+  font-weight: 700;
+  font-size: 0.78rem;
+}
+
+.ms-hours-diff.is-pos { color: var(--success); }
+.ms-hours-diff.is-neg { color: var(--danger); }
+.ms-hours-diff.is-flat { color: var(--text-muted); }
+
+.ms-hours-sub {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+}
+
+/* ---- Mobile Summary Cards & Expandable Mini-Calendar ---- */
+.ms-mobile-list {
+  display: none;
+}
+
+.ms-mcard {
+  padding: 0.95rem 1rem;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.ms-mcard:last-child {
+  border-bottom: none;
+}
+
+.ms-mcard-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.ms-mcard-stats {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.4rem;
+  padding: 0.55rem 0.65rem;
+  border-radius: 10px;
+  background: var(--surface-muted);
+  text-align: center;
+}
+
+.ms-mstat-label {
+  display: block;
+  font-size: 0.66rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.ms-mstat-val {
+  font-size: 0.92rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.ms-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.3rem;
+}
+
+.ms-mini-day {
+  position: relative;
+  appearance: none;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  min-height: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.1rem;
+  cursor: pointer;
+  padding: 0.2rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.ms-mini-day-num {
+  font-size: 0.68rem;
+  opacity: 0.78;
+}
+
+.ms-mini-day-code {
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+/* ---- View Mode Toggle (Mobile) ---- */
+.ms-view-toggle {
+  display: none;
+}
+
+/* ---- Empty & Skeleton ---- */
+.ms-empty {
+  padding: 3rem 1.5rem;
+  text-align: center;
+  color: var(--text-muted);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.ms-empty i {
+  font-size: 1.85rem;
+  color: var(--text-faint);
+}
+
+.ms-skeleton {
+  height: 42px;
+  margin: 0.6rem 1.1rem;
+  border-radius: 8px;
+  background: var(--surface-muted);
+  animation: msPulse 1.3s ease-in-out infinite;
+}
+
+@keyframes msPulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 0.95; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ms-skeleton { animation: none; }
+}
+
+/* ---- Dark-Mode-Safe Adjustment Modal ---- */
+.ms-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.58);
+  z-index: 1065;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.ms-modal {
+  width: 100%;
+  max-width: 520px;
+  max-height: 90vh;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.28);
+}
+
+.ms-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem 1.2rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.ms-modal-title {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.ms-modal-sub {
+  margin: 0.25rem 0 0;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.ms-modal-close {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 1.1rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ms-modal-body {
+  padding: 1.1rem 1.2rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.ms-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.55rem;
+  padding: 0.85rem 1.2rem;
+  border-top: 1px solid var(--border);
+  background: var(--surface-muted);
+}
+
+.ms-context-box {
+  padding: 0.75rem 0.9rem;
+  border-radius: 10px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.ms-context-box strong {
+  color: var(--text);
+}
+
+.ms-late-approve-box {
+  padding: 0.8rem 0.9rem;
+  border-radius: 10px;
+  background: var(--warn-soft);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  font-size: 0.82rem;
+}
+
+.ms-seg-group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.25rem;
+  padding: 0.25rem;
+  border-radius: 10px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+}
+
+.ms-seg-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  min-height: 38px;
+  border-radius: 8px;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+}
+
+.ms-seg-btn.is-active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+
+.ms-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+}
+
+.ms-label {
+  font-size: 0.79rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.ms-input,
+.ms-textarea {
+  width: 100%;
+  min-height: 40px;
+  padding: 0.5rem 0.75rem;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.88rem;
+  font-family: inherit;
+}
+
+.ms-textarea {
+  min-height: 76px;
+  resize: vertical;
+}
+
+.ms-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.ms-live-calc {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding-top: 0.35rem;
+}
+
+.ms-live-calc strong.is-ok { color: var(--success); }
+.ms-live-calc strong.is-late { color: var(--warn); }
+
+/* ---- Responsive Breakpoints ---- */
+@media (max-width: 1080px) {
+  .ms-kpi-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .ms-kpi-cell {
+    border-bottom: 1px solid var(--border);
+  }
+
+  .ms-kpi-cell:nth-child(3) {
+    border-right: none;
+  }
+
+  .ms-kpi-cell:nth-child(n + 4) {
+    border-bottom: none;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .ms-shell.is-standalone {
+    padding: 1rem 0.85rem 2rem;
+  }
+
+  .ms-kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ms-kpi-cell {
+    padding: 0.78rem 0.85rem;
+    border-right: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .ms-kpi-cell:nth-child(3) {
+    border-right: 1px solid var(--border);
+  }
+
+  .ms-kpi-cell:nth-child(2n) {
+    border-right: none;
+  }
+
+  .ms-kpi-cell:last-child {
+    grid-column: span 2;
+    border-right: none;
+    border-bottom: none;
+  }
+
+  .ms-filters {
+    padding: 0.85rem;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ms-month-group {
+    width: 100%;
+  }
+
+  .ms-month-btn {
+    min-height: 44px;
+    min-width: 42px;
+  }
+
+  .ms-month-input {
+    min-height: 44px;
+    font-size: 16px;
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+  }
+
+  .ms-select,
+  .ms-search-input,
+  .ms-input {
+    min-height: 44px;
+    font-size: 16px;
+    width: 100%;
+  }
+
+  .ms-view-toggle {
+    display: inline-flex;
+  }
+
+  .ms-panel.mobile-cards .ms-matrix-wrap {
+    display: none;
+  }
+
+  .ms-panel.mobile-cards .ms-mobile-list {
+    display: block;
+  }
+
+  .ms-panel.mobile-matrix .ms-matrix-wrap {
+    display: block;
+  }
+
+  .ms-panel.mobile-matrix .ms-mobile-list {
+    display: none;
+  }
+
+  .ms-grid-2 {
+    grid-template-columns: 1fr;
+  }
+}

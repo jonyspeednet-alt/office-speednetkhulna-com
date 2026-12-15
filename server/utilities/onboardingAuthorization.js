@@ -61,19 +61,4 @@ const prepareOnboardingApprovals = (user, submittedBy, approvals, previous = [])
   return { approvals: prepared };
 };
 
-const canDeleteOnboarding = (user, row) => {
-  if (!user || !row) return false;
-  if (Number(row.submitted_by) === Number(user.id)) return true;
-  if (isSuperAdmin(user)) return true;
-  return ['system.all_access', 'partner_onboarding.manage'].some((permission) =>
-    resolvePermission(user, permission)
-  );
-};
-
-module.exports = {
-  onboardingStatusError,
-  canWriteOnboarding,
-  canReviewOnboarding,
-  canDeleteOnboarding,
-  prepareOnboardingApprovals,
-};
+module.exports = { onboardingStatusError, canWriteOnboarding, prepareOnboardingApprovals };

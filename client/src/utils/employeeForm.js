@@ -27,12 +27,24 @@ export const normalizeEmployeeForm = (employee) => ({
     : employee.status || '',
 });
 
+const managerOnlyProfileFields = new Set([
+  'work_location',
+  'biometric_pin',
+  'office_start_time',
+  'office_end_time',
+  'grace_period_minutes',
+  'is_night_shift',
+  'nid_number',
+  'present_address',
+  'permanent_address',
+]);
+
 // Send editable changes only. Display metadata and unchanged stale values must
 // never become writes, particularly role_id and private fields masked by the API.
 export const buildEmployeeUpdate = (form, initial, { canEditProfile, canManageAccount, isOwnProfile }) => {
   const data = new FormData();
   const fields = canEditProfile
-    ? profileFields.filter((field) => field !== 'work_location' || canManageAccount)
+    ? profileFields.filter((field) => !managerOnlyProfileFields.has(field) || canManageAccount)
     : [];
   if (canManageAccount && !isOwnProfile) fields.push('employee_id', 'role', 'status');
   for (const key of fields) {
@@ -43,8 +55,9 @@ export const buildEmployeeUpdate = (form, initial, { canEditProfile, canManageAc
     if (String(value) !== String(initial?.[key] ?? '')) data.append(key, value);
   }
   if (canEditProfile) {
-    for (const key of ['profile_pic', 'nid_pic']) {
-      if (form[key] instanceof File) data.append(key, form[key]);
+    if (form.profile_pic instanceof File) data.append('profile_pic', form.profile_pic);
+    if (form.nid_pic instanceof File && (canManageAccount || isOwnProfile)) {
+      data.append('nid_pic', form.nid_pic);
     }
   }
   if (canManageAccount && !isOwnProfile && form.password) data.append('password', form.password);
