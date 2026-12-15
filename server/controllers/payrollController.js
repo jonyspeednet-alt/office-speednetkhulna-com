@@ -331,6 +331,7 @@ const saveSalary = async (req, res) => {
       values.other_allowance, values.tax_deduction, values.other_deduction,
       req.user?.id || null,
     ]);
+    if (res.locals) res.locals.auditAction = 'PAYROLL_SALARY_SAVED';
     res.json({ success: true, salary: result.rows[0] });
   } catch (error) {
     console.error('[PAYROLL] Salary save error:', error.message);
@@ -392,6 +393,7 @@ const calculateRun = async (req, res) => {
       ]);
     }
     await client.query('COMMIT');
+    if (res.locals) res.locals.auditAction = 'PAYROLL_CALCULATED';
     res.json({ success: true, run_id: run.id, items });
   } catch (error) {
     await client.query('ROLLBACK');
@@ -418,6 +420,7 @@ const finalizeRun = async (req, res) => {
     if (!result.rows.length) {
       return res.status(409).json({ message: 'Draft payroll run not found or already finalized' });
     }
+    if (res.locals) res.locals.auditAction = 'PAYROLL_FINALIZED';
     res.json({ success: true, run: result.rows[0] });
   } catch (error) {
     console.error('[PAYROLL] Finalize error:', error.message);

@@ -2,7 +2,8 @@ const pool = require('../utilities/db');
 const path = require('path');
 const fs = require('fs');
 const multer = require('multer');
-const bcrypt = require('bcrypt');
+let bcrypt;
+try { bcrypt = require('bcrypt'); } catch (_) { bcrypt = require('bcryptjs'); }
 const { isSuperAdmin, resolvePermission } = require('../utilities/permissionRegistry');
 const { onboardingStatusError, canWriteOnboarding, prepareOnboardingApprovals } = require('../utilities/onboardingAuthorization');
 

@@ -1,5 +1,6 @@
 const pool = require("../../utilities/db");
-const bcrypt = require("bcrypt");
+let bcrypt;
+try { bcrypt = require("bcrypt"); } catch (_) { bcrypt = require("bcryptjs"); }
 const {
   getActor,
   getReqMeta,
@@ -93,9 +94,12 @@ const listResellers = async (req, res) => {
         COALESCE(r.fna_bw,0)::numeric AS fna_bw,
         COALESCE(r.cdn_bw,0)::numeric AS cdn_bw,
         COALESCE(r.bcdn_bw,0)::numeric AS bcdn_bw,
+        COALESCE(r.ncdn_bw,0)::numeric AS ncdn_bw,
+        COALESCE(r.pni_bw,0)::numeric AS pni_bw,
         COALESCE(r.nttn_capacity,0)::numeric AS nttn_capacity,
         COALESCE(r.nttn_link, '') AS nttn_link,
-        (COALESCE(r.iig_bw,0) + COALESCE(r.bdix_bw,0) + COALESCE(r.ggc_bw,0) + COALESCE(r.fna_bw,0) + COALESCE(r.cdn_bw,0) + COALESCE(r.bcdn_bw,0))::numeric AS current_bw_mbps,
+        COALESCE(r.channel_user_count,0)::int AS channel_user_count,
+        (COALESCE(r.iig_bw,0) + COALESCE(r.bdix_bw,0) + COALESCE(r.ggc_bw,0) + COALESCE(r.fna_bw,0) + COALESCE(r.cdn_bw,0) + COALESCE(r.bcdn_bw,0) + COALESCE(r.ncdn_bw,0) + COALESCE(r.pni_bw,0))::numeric AS current_bw_mbps,
         COALESCE(r.otc_charge,0)::numeric AS otc_charge,
         COALESCE(r.real_ip_count,0)::int AS real_ip_count,
         COALESCE(r.real_ip_price,0)::numeric AS real_ip_price,

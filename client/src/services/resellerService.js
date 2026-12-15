@@ -4,6 +4,7 @@ export const getResellers = async (search = '', options = {}) => {
   const params = { search };
   if (options.status) params.status = options.status;
   if (options.partner_type) params.partner_type = options.partner_type;
+  if (options.limit) params.limit = options.limit;
   return (await apiClient.get('/api/resellers/resellers', { params })).data;
 };
 export const getPartnerSheetRows = async (tab) => (await apiClient.get('/api/resellers/partner-sheets', { params: { tab } })).data;
@@ -19,7 +20,13 @@ export const getResellerStatusNoc = async (options = {}) => {
 };
 
 export const submitBandwidthRequest = async (payload) => (await apiClient.post('/api/resellers/bandwidth-requests', payload)).data;
-export const getBandwidthRequests = async (status = '') => (await apiClient.get('/api/resellers/bandwidth-requests', { params: { status } })).data;
+export const getBandwidthRequests = async (status = '', options = {}) => {
+  const params = { status };
+  if (options.engineer_status) params.engineer_status = options.engineer_status;
+  if (options.partner_type) params.partner_type = options.partner_type;
+  if (options.limit) params.limit = options.limit;
+  return (await apiClient.get('/api/resellers/bandwidth-requests', { params })).data;
+};
 export const getBandwidthReport = async (params = {}) => (await apiClient.get('/api/resellers/bandwidth-report', { params })).data;
 export const reviewBandwidthRequest = async (id, status, note = undefined) => (
   await apiClient.patch(`/api/resellers/bandwidth-requests/${id}/review`, {

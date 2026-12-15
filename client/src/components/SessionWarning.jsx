@@ -66,7 +66,7 @@ const SessionWarning = () => {
     queryClient.clear();
     setShowWarning(false);
     await logoutRequest;
-    window.location.href = '/login';
+    window.location.href = '/login?reason=logged_out';
   };
 
   if (renewed) {

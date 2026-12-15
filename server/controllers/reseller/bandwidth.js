@@ -6,6 +6,8 @@ const {
 } = require("../../utilities/resellerFinancialAudit");
 const {
   normalizeChangeType,
+  normalizePartnerType,
+  normalizedPartnerTypeSql,
   normalizeBwType,
   normalizeBillBwType,
   parseAmount,
@@ -133,17 +135,38 @@ const createBandwidthRequest = async (req, res) => {
 const listBandwidthRequests = async (req, res) => {
   try {
     await initialize();
-    const status = (req.query.status || "").toLowerCase();
+    const status = String(req.query.status || "").trim().toLowerCase();
+    const engineerStatus = String(req.query.engineer_status || "").trim().toLowerCase();
+    const partnerType = normalizePartnerType(req.query.partner_type || "");
     const params = [];
-    let where = "";
+    const conditions = [];
 
     if (status === "pending") {
-      where = "WHERE COALESCE(br.admin_status,'pending') = 'pending'";
+      conditions.push("COALESCE(br.admin_status,'pending') = 'pending'");
     } else if (status === "approved") {
-      where = "WHERE COALESCE(br.admin_status,'pending') = 'approved'";
+      conditions.push("COALESCE(br.admin_status,'pending') = 'approved'");
     } else if (status === "rejected") {
-      where = "WHERE COALESCE(br.admin_status,'pending') = 'rejected'";
+      conditions.push("COALESCE(br.admin_status,'pending') = 'rejected'");
     }
+
+    if (engineerStatus === "pending") {
+      conditions.push("COALESCE(LOWER(br.engineer_status), 'pending') NOT IN ('implemented', 'approved')");
+    } else if (engineerStatus === "implemented") {
+      conditions.push("COALESCE(LOWER(br.engineer_status), 'pending') IN ('implemented', 'approved')");
+    }
+
+    if (partnerType) {
+      params.push(partnerType);
+      conditions.push(`${normalizedPartnerTypeSql("COALESCE(r.partner_type, '')")} = $${params.length}`);
+    }
+
+    const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+    const orderSql =
+      engineerStatus === "pending"
+        ? "ORDER BY COALESCE(br.requested_effective_date, (br.created_at AT TIME ZONE 'Asia/Dhaka')::date) ASC, br.created_at ASC, br.id ASC"
+        : engineerStatus === "implemented"
+          ? "ORDER BY COALESCE(br.implemented_at, br.implementation_date::timestamptz, br.created_at) DESC, br.id DESC"
+          : "ORDER BY br.created_at DESC, br.id DESC";
 
     const result = await pool.query(
       `SELECT
@@ -152,7 +175,18 @@ const listBandwidthRequests = async (req, res) => {
         r.user_id AS reseller_code,
         COALESCE(r.reseller_name, r.company_name) AS reseller_name,
         COALESCE(r.company_name, '') AS company_name,
+        COALESCE(r.contact_no, '') AS reseller_phone,
         COALESCE(r.pop_location, '') AS pop_location,
+        ${normalizedPartnerTypeSql("COALESCE(r.partner_type, '')")} AS partner_type,
+        COALESCE(r.iig_bw,0)::numeric AS current_iig_bw,
+        COALESCE(r.bdix_bw,0)::numeric AS current_bdix_bw,
+        COALESCE(r.ggc_bw,0)::numeric AS current_ggc_bw,
+        COALESCE(r.fna_bw,0)::numeric AS current_fna_bw,
+        COALESCE(r.cdn_bw,0)::numeric AS current_cdn_bw,
+        COALESCE(r.bcdn_bw,0)::numeric AS current_bcdn_bw,
+        COALESCE(r.ncdn_bw,0)::numeric AS current_ncdn_bw,
+        COALESCE(r.pni_bw,0)::numeric AS current_pni_bw,
+        COALESCE(r.nttn_capacity,0)::numeric AS current_nttn_bw,
         COALESCE(r.rate_iig,0)::numeric AS rate_iig,
         COALESCE(r.rate_bdix,0)::numeric AS rate_bdix,
         COALESCE(r.rate_ggc,0)::numeric AS rate_ggc,
@@ -168,15 +202,25 @@ const listBandwidthRequests = async (req, res) => {
         br.requested_effective_date,
         NULL::numeric AS requested_rate,
         br.reseller_note AS reason,
+        br.admin_note,
+        br.tech_note,
         COALESCE(br.engineer_status, br.admin_status, 'pending') AS status,
         br.admin_status,
         br.engineer_status,
         br.created_at,
-        br.implementation_date AS applied_at
+        br.approved_at,
+        br.implemented_at,
+        br.implementation_date AS applied_at,
+        COALESCE(NULLIF(req_u.full_name, ''), NULLIF(req_u.employee_id, ''), '') AS requested_by_name,
+        COALESCE(NULLIF(app_u.full_name, ''), NULLIF(app_u.employee_id, ''), '') AS approved_by_name,
+        COALESCE(NULLIF(impl_u.full_name, ''), NULLIF(impl_u.employee_id, ''), '') AS implemented_by_name
        FROM bandwidth_requests br
        JOIN resellers r ON r.id = br.reseller_id
+       LEFT JOIN users req_u ON req_u.id::text = br.requested_by::text
+       LEFT JOIN users app_u ON app_u.id::text = br.approved_by::text
+       LEFT JOIN users impl_u ON impl_u.id::text = br.implemented_by::text
        ${where}
-       ORDER BY br.created_at DESC, br.id DESC
+       ${orderSql}
        LIMIT $${params.length + 1}`,
       [...params, Math.min(500, Math.max(1, parseInt(req.query.limit, 10) || 200))],
     );
@@ -386,6 +430,8 @@ const applyApprovedRequest = async (req, res) => {
     } catch (auditErr) {
       console.warn("applyApprovedRequest audit warning:", auditErr.message);
     }
+
+    if (res.locals) res.locals.auditAction = "BANDWIDTH_TASK_APPLIED";
 
     res.json({
       message: "Request applied successfully",

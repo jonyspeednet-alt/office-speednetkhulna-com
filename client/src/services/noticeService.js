@@ -29,3 +29,13 @@ export const updateNoticeStatus = async ({ id, status }) => {
   const response = await apiClient.patch(`/api/notices/${id}/status`, { status });
   return response.data?.notice;
 };
+
+export const toggleNoticePin = async ({ id, is_pinned }) => {
+  const response = await apiClient.patch(`/api/notices/${id}/pin`, { is_pinned });
+  return response.data?.notice;
+};
+
+export const deleteNotice = async (id) => {
+  const response = await apiClient.delete(`/api/notices/${id}`);
+  return response.data;
+};

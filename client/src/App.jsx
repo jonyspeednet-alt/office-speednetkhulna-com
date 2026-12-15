@@ -216,6 +216,41 @@ function App() {
     };
   }, []);
 
+  useEffect(() => {
+    let lastSentAt = 0;
+    const sendClientError = (message, stack) => {
+      const now = Date.now();
+      if (now - lastSentAt < 5000) return;
+      const u = currentUserFromStorage();
+      if (!u?.id) return;
+      lastSentAt = now;
+      import("./services/systemLogService")
+        .then(({ reportClientError }) =>
+          reportClientError({
+            message: String(message || "Browser error").slice(0, 1200),
+            stack: String(stack || "").slice(0, 4000),
+            route_path: window.location.pathname,
+          }),
+        )
+        .catch(() => {});
+    };
+    const onErr = (event) => {
+      if (!event?.message) return;
+      sendClientError(event.message, event.error?.stack || `${event.filename || ""}:${event.lineno || 0}`);
+    };
+    const onRej = (event) => {
+      const reason = event?.reason;
+      const msg = reason?.message || (typeof reason === "string" ? reason : "Unhandled promise rejection");
+      sendClientError(msg, reason?.stack || "");
+    };
+    window.addEventListener("error", onErr);
+    window.addEventListener("unhandledrejection", onRej);
+    return () => {
+      window.removeEventListener("error", onErr);
+      window.removeEventListener("unhandledrejection", onRej);
+    };
+  }, []);
+
   // Route-level permission gate (display only; API enforcement is server-side).
   // Pages without r.permission render for any authenticated user.
   const hasRoutePermission = (r) => {
@@ -228,6 +263,11 @@ function App() {
     const p = u.permissions || {};
     if (r.permission === "call_recordings.manage") {
       return p[r.permission] === true || p[r.permission] === 1 || p[r.permission] === "1";
+    }
+    if (Array.isArray(r.anyPermissions) && r.anyPermissions.length > 0) {
+      return Boolean(
+        u.all_access || p.all_access || r.anyPermissions.some((key) => Boolean(p[key])),
+      );
     }
     return Boolean(
       u.all_access || p.all_access || p[r.permission] || (r.legacy && p[r.legacy]),

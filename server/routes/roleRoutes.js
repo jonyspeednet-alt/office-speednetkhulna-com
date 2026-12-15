@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { getRoles, saveRole, deleteRole, assignRoleToUser } = require('../controllers/roleController');
+const { getRoles, saveRole, deleteRole, assignRoleToUser, bulkAssignRole } = require('../controllers/roleController');
 const authMiddleware = require('../middleware/auth');
 const { requirePermission, requireAnyPermission } = require('../middleware/checkPermission');
 
@@ -14,5 +14,6 @@ router.use(authMiddleware, requirePermission('permissions.manage'));
 router.post('/save', saveRole);
 router.delete('/:id', deleteRole);
 router.post('/assign', assignRoleToUser);
+router.post('/assign-bulk', bulkAssignRole);
 
 module.exports = router;

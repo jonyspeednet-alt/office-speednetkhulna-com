@@ -294,7 +294,7 @@ const Sidebar = () => {
       if (!menu) continue;
 
       const normalizedLink = getCleanLink(menu.link || '').toLowerCase();
-      if (normalizedLink === '/system-logs' && !isPowerRole) continue;
+      if (normalizedLink === '/system-logs' && !(isPowerRole || hasPerm('p_system_logs'))) continue;
       if (normalizedLink === '/dashboard' || normalizedLink === '/profile' || normalizedLink === '/logout') continue;
 
       const dedupeKey = `${String(menu.menu_name || '').trim().toLowerCase()}|${normalizedLink}`;
@@ -325,7 +325,14 @@ const Sidebar = () => {
     });
 
     const canSeeAssets = isPowerRole || hasPerm('assets.view') || hasPerm('assets.manage');
-    const canSeePO = isPowerRole || hasPerm('procurement.manage') || hasPerm('p_manage_procurement');
+    const canSeePO =
+      isPowerRole ||
+      hasPerm('procurement.manage') ||
+      hasPerm('p_manage_procurement') ||
+      hasPerm('procurement.view') ||
+      hasPerm('p_view_procurement');
+    const canManagePO =
+      isPowerRole || hasPerm('procurement.manage') || hasPerm('p_manage_procurement');
     const assetMenuPresent = Object.values(normalized).some((menus) =>
       Array.isArray(menus) && menus.some((menu) => getCleanLink(menu.link) === '/asset-management')
     );
@@ -388,7 +395,7 @@ const Sidebar = () => {
       normalized['Work & Assets'].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
     }
 
-    if (canSeePO && !poMenuPresent && !providedLinks.has('/create-po')) {
+    if (canManagePO && !poMenuPresent && !providedLinks.has('/create-po')) {
       if (!normalized['Work & Assets']) normalized['Work & Assets'] = [];
       normalized['Work & Assets'].push({
         id: 9014,
@@ -398,6 +405,21 @@ const Sidebar = () => {
         category: 'Work & Assets',
         parent_id: null,
         sort_order: 42,
+        children: [],
+      });
+      normalized['Work & Assets'].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+    }
+
+    if (canSeePO && !providedLinks.has('/view-pos')) {
+      if (!normalized['Work & Assets']) normalized['Work & Assets'] = [];
+      normalized['Work & Assets'].push({
+        id: 9017,
+        menu_name: 'View POs',
+        link: '/view-pos',
+        icon: 'fa-list-check',
+        category: 'Work & Assets',
+        parent_id: null,
+        sort_order: 43,
         children: [],
       });
       normalized['Work & Assets'].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));

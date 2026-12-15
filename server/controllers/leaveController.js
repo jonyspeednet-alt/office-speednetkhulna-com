@@ -217,6 +217,9 @@ const updateLeaveStatus = async (req, res) => {
         console.error('[LEAVE_SYNC] Error synchronizing leave with attendance summary:', syncErr.message);
       }
 
+      if (res.locals) {
+        res.locals.auditAction = `LEAVE_${String(effectiveStatus || 'UPDATED').toUpperCase().replace(/\s+/g, '_')}`;
+      }
       if (effectiveStatus === 'Approved') {
         sendLeaveApprovalNotification(requestId).catch((notificationError) => {
           console.error('WhatsApp leave approval notification failed:', notificationError.message);

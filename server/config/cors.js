@@ -119,6 +119,7 @@ const corsMiddleware = cors({
         return callback(error);
     },
     credentials: true,
+    exposedHeaders: ['Retry-After', 'RateLimit-Reset', 'RateLimit-Remaining', 'RateLimit-Limit'],
 });
 
 module.exports = corsMiddleware;
