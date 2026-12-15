@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import {
   getSystemLogs,
@@ -281,7 +282,7 @@ const SystemLogs = () => {
 
   if (!accessOk) {
     return (
-      <div className="sl-page">
+      <div className="syslog-page">
         <div className="sl-container">
           <div className="sl-alert sl-alert-danger">{t('systemLogs.accessDenied')}</div>
         </div>
@@ -561,7 +562,7 @@ const SystemLogs = () => {
   }, [analyticsData]);
 
   return (
-    <div className="sl-page">
+    <div className="syslog-page">
       <div className="sl-container">
         {/* Header */}
         <header className="sl-header">
@@ -1427,15 +1428,17 @@ const SystemLogs = () => {
       </div>
 
       {/* Audit Log Inspector Modal */}
-      {auditModalId && (
-        <div
-          className="sl-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="sl-audit-modal-title"
-          onClick={() => setAuditModalId(null)}
-        >
-          <div className="sl-modal" onClick={(e) => e.stopPropagation()}>
+      {auditModalId &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="sl-modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="sl-audit-modal-title"
+            onClick={() => setAuditModalId(null)}
+          >
+            <div className="sl-modal" onClick={(e) => e.stopPropagation()}>
             <div className="sl-modal-header">
               <h3 id="sl-audit-modal-title" className="sl-modal-title">
                 {t('systemLogs.auditDetailTitle')} · #{auditModalId}
@@ -1559,20 +1562,23 @@ const SystemLogs = () => {
                 {t('systemLogs.close')}
               </button>
             </div>
-          </div>
-        </div>
-      )}
+            </div>
+          </div>,
+          document.body,
+        )}
 
       {/* App Error Inspector & Resolution Modal */}
-      {errorModalRow && (
-        <div
-          className="sl-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="sl-error-modal-title"
-          onClick={() => setErrorModalRow(null)}
-        >
-          <div className="sl-modal" onClick={(e) => e.stopPropagation()}>
+      {errorModalRow &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="sl-modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="sl-error-modal-title"
+            onClick={() => setErrorModalRow(null)}
+          >
+            <div className="sl-modal" onClick={(e) => e.stopPropagation()}>
             <div className="sl-modal-header">
               <h3 id="sl-error-modal-title" className="sl-modal-title">
                 {t('systemLogs.errorDetailTitle')} · #{errorModalRow.id}
@@ -1713,9 +1719,10 @@ const SystemLogs = () => {
                 {t('systemLogs.close')}
               </button>
             </div>
-          </div>
-        </div>
-      )}
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 };

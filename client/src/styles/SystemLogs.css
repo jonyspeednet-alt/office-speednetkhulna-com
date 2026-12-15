@@ -3,7 +3,7 @@
    Built on design tokens (tokens.css) — Light & [data-theme='dark']
    ============================================================ */
 
-.sl-page {
+.syslog-page {
   min-height: calc(100vh - 64px);
   padding: 1.5rem;
   background: var(--bg);
