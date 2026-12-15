@@ -9,7 +9,7 @@ while IFS= read -r path; do
     .env.example|*/.env.example) continue ;;
     .env|*/.env|.env.*|*/.env.*|secrets/*|*/secrets/*|*ACCESS_CREDENTIALS*|*ssh_key*|*.pem|*.pfx|*.p12|*.keystore|*.sql.gz|*.dump|*.bak|.aistudio/*|.playwright-mcp/*|.kilo/*|.qa/*|.ai/*|scratch/*|memory/*|AGENTS.md|SOUL.md|HEARTBEAT.md|MEMORY.md|TOOLS.md|USER.md|QUICK_START_GUIDE.md|TROUBLESHOOTING.md|metadata.json|run-local.bat|ecosystem.config.js)
       ;;
-    docs/3cx-cdr-integration.md|docs/CALL_RECORDING_IMPORTS.md|docs/LICENSE|docs/NOTICE_MANAGEMENT.md|docs/RECURRING_BILLING_RULES_PLAN.md|docs/SETUP_ENV.md|ops/db_tunnel_ssh2.cjs|ops/deploy.env.example|ops/e2e/login-persistence.smoke.cjs|ops/install-hooks.ps1|ops/pre-commit-hook.sh)
+    docs/3cx-cdr-integration.md|docs/CALL_RECORDING_IMPORTS.md|docs/CHANGES.md|docs/LICENSE|docs/NOTICE_MANAGEMENT.md|docs/RECURRING_BILLING_RULES_PLAN.md|docs/SETUP_ENV.md|ops/db_tunnel_ssh2.cjs|ops/deploy.env.example|ops/e2e/login-persistence.smoke.cjs|ops/install-hooks.ps1|ops/pre-commit-hook.sh)
       continue ;;
     docs/*|ops/*) ;;
     *) continue ;;
