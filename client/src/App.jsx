@@ -4,6 +4,7 @@ import SessionWarning from "./components/SessionWarning";
 import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom";
 import PrivateRoute from "./components/PrivateRoute";
 import Layout from "./components/Layout";
+import Login from "./pages/Login";
 import { protectedRouteConfig } from "./routes/routeConfig";
 import { canManagePermissions, currentUserFromStorage, isSuperAdminUser } from "./utils/pageAccess";
 import { t } from "./i18n";
@@ -28,7 +29,6 @@ const lazyWithRetry = (factory) => lazy(async () => {
   }
 });
 
-const Login = lazyWithRetry(() => import("./pages/Login"));
 const Dashboard = lazyWithRetry(() => import("./pages/Dashboard"));
 const AdminDashboard = lazyWithRetry(() => import("./components/AdminDashboard"));
 const Employees = lazyWithRetry(() => import("./pages/Employees"));
