@@ -1,30 +1,33 @@
 const express = require('express');
 const router = express.Router();
 const authMiddleware = require('../middleware/auth');
-const { requirePermission, requireAnyPermission } = require('../middleware/checkPermission');
+const { requireAnyPermission } = require('../middleware/checkPermission');
 const ctrl = require('../controllers/partnerOnboardingController');
 
 // All routes require auth
 router.use(authMiddleware);
 
+const withOptionalPhotoUpload = (handler) => (req, res, next) => {
+  const ct = String(req.headers['content-type'] || '');
+  if (ct.includes('multipart/form-data')) {
+    return ctrl.upload.single('photo')(req, res, (err) => {
+      if (err) {
+        if (String(err.message || '').includes('File too large')) {
+          return res.status(400).json({ message: 'Photo must be <= 2MB' });
+        }
+        return res.status(400).json({ message: 'Photo upload failed' });
+      }
+      return handler(req, res, next);
+    });
+  }
+  return handler(req, res, next);
+};
+
 // Create — requires reseller.add or onboarding create (fallback to any reseller perm) — broadened for HR
 router.post(
   '/',
   requireAnyPermission(['reseller.add', 'partner_onboarding.create', 'reseller.requests.approve', 'users.manage']),
-  (req, res, next) => {
-    // Support both multipart and JSON
-    const ct = String(req.headers['content-type'] || '');
-    if (ct.includes('multipart/form-data')) {
-      return ctrl.upload.single('photo')(req, res, (err) => {
-        if (err) {
-          if (String(err.message||'').includes('File too large')) return res.status(400).json({ message: 'Photo must be <= 2MB' });
-          return res.status(400).json({ message: 'Photo upload failed' });
-        }
-        return ctrl.createOnboarding(req, res, next);
-      });
-    }
-    return ctrl.createOnboarding(req, res, next);
-  }
+  withOptionalPhotoUpload(ctrl.createOnboarding)
 );
 
 router.get(
@@ -42,19 +45,7 @@ router.get(
 router.put(
   '/:id',
   requireAnyPermission(['reseller.add', 'partner_onboarding.create', 'reseller.profile', 'reseller.requests.approve', 'users.manage']),
-  (req, res, next) => {
-    const ct = String(req.headers['content-type'] || '');
-    if (ct.includes('multipart/form-data')) {
-      return ctrl.upload.single('photo')(req, res, (err) => {
-        if (err) {
-          if (String(err.message||'').includes('File too large')) return res.status(400).json({ message: 'Photo must be <= 2MB' });
-          return res.status(400).json({ message: 'Photo upload failed' });
-        }
-        return ctrl.updateOnboarding(req, res, next);
-      });
-    }
-    return ctrl.updateOnboarding(req, res, next);
-  }
+  withOptionalPhotoUpload(ctrl.updateOnboarding)
 );
 
 router.delete(
