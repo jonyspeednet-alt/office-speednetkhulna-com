@@ -129,7 +129,6 @@ const authMiddleware = async (req, res, next) => {
     const token = bearerToken || cookieToken;
 
     if (!token) {
-      console.log("Auth Failed: No token found");
       res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
       return res.status(401).json({ message: "Authentication required" });
     }
@@ -290,7 +289,6 @@ const authMiddleware = async (req, res, next) => {
     if (passwordChangeRequired(req, res)) return;
     next();
   } catch (error) {
-    console.error("Auth Middleware Error:", error);
     // Expired token on logout: still allow server-side session kill so the
     // user can invalidate outstanding tokens even after expiry (Low-G10).
     // Every other route keeps the strict 401 below.
@@ -331,6 +329,17 @@ const authMiddleware = async (req, res, next) => {
       error.name === "JsonWebTokenError" ||
       error.name === "TokenExpiredError"
     ) {
+      if (req.cookies && req.cookies.token && typeof res.clearCookie === "function") {
+        const isProd = String(process.env.COOKIE_SECURE ?? (process.env.NODE_ENV === "production")).toLowerCase() === "true";
+        const inPreview = process.env.NODE_ENV === "development" && req.headers?.["x-preview-iframe"] === "1";
+        res.clearCookie("token", {
+          httpOnly: true,
+          secure: isProd || inPreview,
+          sameSite: inPreview ? "none" : "strict",
+          ...(inPreview ? { partitioned: true } : {}),
+          path: "/",
+        });
+      }
       res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
       return res
         .status(401)
@@ -352,6 +361,7 @@ const authMiddleware = async (req, res, next) => {
         .status(503)
         .json({ message: 'Authentication unavailable. Please retry.' });
     }
+    console.error("Auth Middleware Error:", error);
     return res
       .status(500)
       .json({ message: "Internal Server Error during Authentication" });

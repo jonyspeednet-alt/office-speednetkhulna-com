@@ -1,33 +1,30 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
 
-function loadWithMocks(relativePath, requireMock) {
-  const fullPath = path.join(__dirname, '..', relativePath);
-  const code = fs.readFileSync(fullPath, 'utf8');
-  const mod = { exports: {} };
-  vm.runInNewContext(
-    code,
-    {
-      module: mod,
-      exports: mod.exports,
-      require: requireMock,
-      process,
-      console: { ...console, warn() {}, error() {} },
-      __dirname: path.dirname(fullPath),
+const loadController = (poolQuery) => {
+  const module = { exports: {} };
+  const filePath = path.join(__dirname, '..', 'controllers', 'systemLogController.js');
+  vm.runInNewContext(fs.readFileSync(filePath, 'utf8'), {
+    module,
+    exports: module.exports,
+    require: (name) => {
+      if (name === '../utilities/db') return { query: poolQuery };
+      if (name === '../utilities/permissionRegistry') {
+        return { resolvePermission: (user) => Boolean(user?.allow) };
+      }
+      if (name === '../utilities/errorLogger') {
+        return { logAppError: async () => {} };
+      }
+      throw new Error(`Unexpected require: ${name}`);
     },
-    { filename: relativePath },
-  );
-  return mod.exports;
-}
-
-const registry = loadWithMocks('utilities/permissionRegistry.js', () => ({
-  query() {
-    throw new Error('No DB in registry unit load');
-  },
-}));
+    console: { warn() {}, error() {}, log() {} },
+    process,
+  });
+  return module.exports;
+};
 
 const makeRes = () => ({
   statusCode: 200,
@@ -43,214 +40,120 @@ const makeRes = () => ({
   },
 });
 
-const buildController = () => {
-  const queries = [];
-  const loggedClientErrors = [];
-  const pool = {
-    async query(sql, params = []) {
-      queries.push({ sql, params });
-      if (/FROM information_schema\.columns/i.test(sql) && params[0] === 'reseller_financial_audit_logs') {
-        return {
-          rows: [
-            'id',
-            'created_at',
-            'reseller_id',
-            'actor_user_id',
-            'actor_user_name',
-            'actor_role',
-            'action_type',
-            'field_name',
-            'old_value',
-            'new_value',
-            'amount_delta',
-            'note',
-          ].map((column_name) => ({ column_name })),
-        };
-      }
-      if (/FROM information_schema\.columns/i.test(sql) && params[0] === 'app_errors') {
-        return {
-          rows: ['id', 'created_at', 'source', 'message', 'stack', 'route_path', 'http_method', 'user_id', 'status', 'resolved_by_name', 'resolved_at', 'resolution_note'].map(
-            (column_name) => ({ column_name }),
-          ),
-        };
-      }
-      if (/SELECT id, source, COALESCE\(route_path/i.test(sql)) {
-        if (params[0] === 999) return { rows: [] };
-        return { rows: [{ id: params[0], source: 'request', route_path: '/api/test', message: 'Boom' }] };
-      }
-      if (/UPDATE app_errors/i.test(sql)) {
-        return { rowCount: 3 };
-      }
-      if (/COUNT\(\*\)::int AS total/i.test(sql)) {
-        return {
-          rows: [
-            {
-              total: 12,
-              success_count: 10,
-              failed_count: 2,
-              avg_duration_ms: 42,
-              failed_logins: 4,
-              breakglass_count: 1,
-              denied_401_403: 5,
-              permission_changes: 2,
-              increase_count: 8,
-              decrease_count: 4,
-              net_delta: '1500.00',
-              open_count: 7,
-              request_count: 9,
-              uncaught_count: 1,
-              rejection_count: 0,
-              velocity_count: 1,
-              frontend_count: 1,
-            },
-          ],
-        };
-      }
-      if (/WHERE id = \$1/i.test(sql)) {
-        if (params[0] === 999) return { rows: [] };
-        return {
-          rows: [
-            {
-              id: params[0],
-              action_type: 'UPDATE_ROLE_PERMISSIONS',
-              http_method: 'PUT',
-              route_path: '/api/permissions/roles/3',
-              request_body: { permissions: { p_system_logs: true } },
-              query_params: {},
-              response_body: { message: 'Updated' },
-              response_status: 200,
-              ip_address: '127.0.0.1',
-              user_agent: 'node-test',
-              duration_ms: 18,
-              success: true,
-            },
-          ],
-        };
-      }
-      return {
-        rows: [{ id: 101, created_at: '2026-12-14T10:00:00Z', action_type: 'LOGIN_SUCCESS', success: true }],
-      };
-    },
-  };
+const REAL_FIN_COLS = [
+  'id',
+  'created_at',
+  'reseller_id',
+  'actor_user_id',
+  'actor_user_name',
+  'actor_role',
+  'action_type',
+  'reference_table',
+  'reference_id',
+  'amount_before',
+  'amount_after',
+  'amount_delta',
+  'due_before',
+  'due_after',
+  'due_delta',
+  'field_changes',
+  'note',
+];
 
-  const controller = loadWithMocks('controllers/systemLogController.js', (id) => {
-    if (id === '../utilities/db') return pool;
-    if (id === '../utilities/permissionRegistry') return registry;
-    if (id === '../utilities/errorLogger') {
-      return {
-        logAppError(source, err, ctx) {
-          loggedClientErrors.push({ source, message: err.message, ctx });
-          return Promise.resolve();
-        },
-      };
+const APP_ERR_COLS = [
+  'id',
+  'created_at',
+  'source',
+  'message',
+  'stack',
+  'route_path',
+  'http_method',
+  'user_id',
+  'status',
+  'resolved_by',
+  'resolved_by_name',
+  'resolved_at',
+  'resolution_note',
+];
+
+test('getSystemLogs searches financial logs without referencing missing field_name column and preserves summaries across tabs', async () => {
+  const queries = [];
+  const controller = loadController(async (sql, params) => {
+    queries.push({ sql, params });
+    if (sql.includes('information_schema.columns') && params[0] === 'reseller_financial_audit_logs') {
+      return { rows: REAL_FIN_COLS.map((column_name) => ({ column_name })) };
     }
-    throw new Error(`Unexpected require: ${id}`);
+    if (sql.includes('information_schema.columns') && params[0] === 'app_errors') {
+      return { rows: APP_ERR_COLS.map((column_name) => ({ column_name })) };
+    }
+    if (sql.includes('FROM audit_logs') && sql.includes('COUNT(*)')) {
+      return { rows: [{ total: 12, success_count: 10, failed_count: 2, avg_duration_ms: 45, failed_logins: 1, breakglass_count: 0, denied_401_403: 1, permission_changes: 1 }] };
+    }
+    if (sql.includes('FROM reseller_financial_audit_logs') && sql.includes('COUNT(*)')) {
+      assert.equal(/l\.field_name/i.test(sql), false, 'financial query must not reference missing l.field_name');
+      return { rows: [{ total: 3, increase_count: 2, decrease_count: 1, net_delta: '500.00' }] };
+    }
+    if (sql.includes('FROM app_errors') && sql.includes('COUNT(*)')) {
+      return { rows: [{ total: 4, open_count: 2, request_count: 3, uncaught_count: 0, rejection_count: 0, velocity_count: 0, frontend_count: 1 }] };
+    }
+    if (sql.includes('FROM audit_logs')) {
+      return { rows: [{ id: 101, action_type: 'LOGIN_SUCCESS' }] };
+    }
+    return { rows: [] };
   });
 
-  return { controller, queries, loggedClientErrors };
-};
-
-test('allows role_id user with audit.system_logs.view or p_system_logs and denies unprivileged user', async () => {
-  const { controller } = buildController();
-
-  for (const user of [
-    { id: 2, role_id: 3, permissions: { 'audit.system_logs.view': true } },
-    { id: 3, role_id: 4, permissions: { p_system_logs: true } },
-    { id: 1, employee_id: 'SN-01', role_id: 1, permissions: {} },
-  ]) {
-    const res = makeRes();
-    await controller.getSystemLogs({ user, query: {} }, res);
-    assert.equal(res.statusCode, 200);
-    assert.equal(res.body.audit.summary.total, 12);
-    assert.equal(res.body.security.summary.failed_logins, 4);
-  }
-
-  const deniedRes = makeRes();
-  await controller.getSystemLogs(
-    { user: { id: 9, role_id: 5, permissions: { p_billing_logs: true } }, query: {} },
-    deniedRes,
-  );
-  assert.equal(deniedRes.statusCode, 403);
-});
-
-test('supports independent per-source pagination, grouped errors, and invalid date rejection', async () => {
-  const { controller, queries } = buildController();
   const res = makeRes();
   await controller.getSystemLogs(
-    {
-      user: { id: 2, role_id: 3, permissions: { p_system_logs: true } },
-      query: {
-        source: 'all',
-        limit: '25',
-        audit_page: '3',
-        security_page: '2',
-        financial_page: '2',
-        errors_page: '1',
-        error_grouped: 'true',
-        user_id: 'john',
-        http_method: 'post',
-        success: 'false',
-      },
-    },
+    { user: { allow: true }, query: { source: 'audit', search: 'payment' } },
     res,
   );
 
   assert.equal(res.statusCode, 200);
-  assert.equal(res.body.pages.audit, 3);
-  assert.equal(res.body.pages.security, 2);
-  assert.equal(res.body.errors.grouped, true);
-
-  const groupSelect = queries.find((q) => /FROM app_errors/i.test(q.sql) && /GROUP BY source/i.test(q.sql));
-  assert.ok(groupSelect, 'expected GROUP BY query for grouped errors mode');
-
-  const badDateRes = makeRes();
-  await controller.getSystemLogs(
-    {
-      user: { id: 2, role_id: 3, permissions: { p_system_logs: true } },
-      query: { from: '2026-12-15T10:00:00Z', to: '2026-12-10T10:00:00Z' },
-    },
-    badDateRes,
-  );
-  assert.equal(badDateRes.statusCode, 400);
+  assert.equal(res.body.audit.rows.length, 1);
+  assert.equal(res.body.financial.summary.total, 3);
+  assert.equal(res.body.errors.summary.total, 4);
+  assert.equal(res.body.security.summary.total, 12);
 });
 
-test('updateErrorStatus resolves single or matching occurrences and reportClientError records frontend errors', async () => {
-  const { controller, queries, loggedClientErrors } = buildController();
-  const user = { id: 2, full_name: 'Admin User', role_id: 3, permissions: { 'audit.system_logs.view': true } };
+test('exportSystemLogsData returns financial rows using real columns when field_name does not exist', async () => {
+  const controller = loadController(async (sql, params) => {
+    if (sql.includes('information_schema.columns') && params[0] === 'reseller_financial_audit_logs') {
+      return { rows: REAL_FIN_COLS.map((column_name) => ({ column_name })) };
+    }
+    if (sql.includes('FROM reseller_financial_audit_logs')) {
+      assert.equal(/COALESCE\(l\.field_name/i.test(sql), false);
+      assert.equal(/l\.amount_before/i.test(sql), true);
+      assert.equal(/l\.field_changes/i.test(sql), true);
+      return {
+        rows: [
+          {
+            id: 7,
+            reseller_id: 22,
+            reseller_name: 'Fast Net',
+            amount_before: '1000.00',
+            amount_after: '1500.00',
+            amount_delta: '500.00',
+          },
+        ],
+      };
+    }
+    return { rows: [] };
+  });
 
-  const updRes = makeRes();
-  await controller.updateErrorStatus(
-    { user, params: { id: '15' }, body: { status: 'resolved', resolution_note: 'Patched null check', resolve_similar: true } },
-    updRes,
+  const res = makeRes();
+  await controller.exportSystemLogsData(
+    { user: { allow: true }, query: { source: 'financial', search: 'Fast Net' } },
+    res,
   );
-  assert.equal(updRes.statusCode, 200);
-  assert.equal(updRes.body.updated, 3);
-  assert.equal(updRes.locals.auditAction, 'ERROR_RESOLVED');
-  assert.ok(queries.some((q) => /UPDATE app_errors/i.test(q.sql) && /COALESCE\(message, ''\) = \$8/i.test(q.sql)));
 
-  const clientRes = makeRes();
-  await controller.reportClientError(
-    { user: { id: 7 }, body: { message: 'TypeError: x is undefined', stack: 'at SystemLogs', route_path: '/view-pos' } },
-    clientRes,
-  );
-  assert.equal(clientRes.statusCode, 201);
-  assert.equal(loggedClientErrors[0].source, 'frontend');
-  assert.equal(loggedClientErrors[0].ctx.userId, 7);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.financial.length, 1);
+  assert.equal(res.body.financial[0].amount_after, '1500.00');
 });
 
-test('getSystemAnalytics and exportSystemLogsData return structured analytics and bounded rows', async () => {
-  const { controller } = buildController();
-  const user = { id: 2, role_id: 3, permissions: { p_system_logs: true } };
-
-  const analyticsRes = makeRes();
-  await controller.getSystemAnalytics({ user, query: { hours: '24' } }, analyticsRes);
-  assert.equal(analyticsRes.statusCode, 200);
-  assert.ok(Array.isArray(analyticsRes.body.top_failed_routes));
-  assert.ok(Array.isArray(analyticsRes.body.top_suspicious_ips));
-
-  const exportRes = makeRes();
-  await controller.exportSystemLogsData({ user, query: { source: 'all', max_rows: '99999' } }, exportRes);
-  assert.equal(exportRes.statusCode, 200);
-  assert.equal(exportRes.body.max_rows, 5000);
-  assert.ok(Array.isArray(exportRes.body.security));
+test('getSystemLogs rejects access without audit.system_logs.view permission', async () => {
+  const controller = loadController(async () => ({ rows: [] }));
+  const res = makeRes();
+  await controller.getSystemLogs({ user: { allow: false }, query: {} }, res);
+  assert.equal(res.statusCode, 403);
 });

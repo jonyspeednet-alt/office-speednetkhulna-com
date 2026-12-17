@@ -1,211 +1,171 @@
 import ExcelJS from 'exceljs';
-import { formatDateTime } from './formatters';
 
-const TITLE_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F172A' } };
-const HEADER_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A8A' } };
-const META_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
-const ZEBRA_FILL = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
-
-const THIN_BORDER = {
-  top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-  left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-  bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
-  right: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+const safeExcelCell = (raw) => {
+  if (raw === null || raw === undefined) return '';
+  if (raw instanceof Date) return raw.toISOString();
+  if (typeof raw === 'number' || typeof raw === 'boolean') return raw;
+  const str = typeof raw === 'object' ? JSON.stringify(raw) : String(raw);
+  return /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
 };
 
-const safeTime = (v) => {
-  if (!v) return '-';
-  const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? String(v) : formatDateTime(d);
+const addLogSheet = (workbook, name, columns, rows, mapper) => {
+  const sheet = workbook.addWorksheet(name);
+  sheet.columns = columns;
+  sheet.getRow(1).font = { bold: true };
+  for (const row of rows) {
+    sheet.addRow(mapper(row));
+  }
 };
 
-const styleHeaderRow = (ws, title, subtitle, headers, widths) => {
-  const colCount = headers.length;
-  ws.mergeCells(1, 1, 1, colCount);
-  const tCell = ws.getCell(1, 1);
-  tCell.value = title;
-  tCell.font = { name: 'Calibri', size: 13, bold: true, color: { argb: 'FFFFFFFF' } };
-  tCell.fill = TITLE_FILL;
-  tCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
-  ws.getRow(1).height = 26;
+export const exportSystemLogsExcel = async (payload = {}, filters = {}) => {
+  const workbook = new ExcelJS.Workbook();
+  const audit = Array.isArray(payload.audit) ? payload.audit : [];
+  const security = Array.isArray(payload.security) ? payload.security : [];
+  const financial = Array.isArray(payload.financial) ? payload.financial : [];
+  const errors = Array.isArray(payload.errors) ? payload.errors : [];
 
-  ws.mergeCells(2, 1, 2, colCount);
-  const mCell = ws.getCell(2, 1);
-  mCell.value = subtitle;
-  mCell.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF334155' } };
-  mCell.fill = META_FILL;
-  mCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
-  ws.getRow(2).height = 20;
-
-  ws.addRow([]);
-
-  const hRow = ws.addRow(headers);
-  hRow.height = 22;
-  hRow.eachCell((cell) => {
-    cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
-    cell.fill = HEADER_FILL;
-    cell.border = THIN_BORDER;
-    cell.alignment = { vertical: 'middle', horizontal: 'left' };
-  });
-
-  widths.forEach((w, idx) => {
-    ws.getColumn(idx + 1).width = w;
-  });
-};
-
-const appendDataRows = (ws, rows) => {
-  rows.forEach((vals, idx) => {
-    const row = ws.addRow(vals);
-    row.eachCell((cell) => {
-      cell.border = THIN_BORDER;
-      cell.font = { name: 'Calibri', size: 10, color: { argb: 'FF0F172A' } };
-      if (idx % 2 === 1) cell.fill = ZEBRA_FILL;
-      cell.alignment = { vertical: 'top', wrapText: true };
-    });
-  });
-};
-
-export const exportSystemLogsExcel = async (data = {}, meta = {}) => {
-  const wb = new ExcelJS.Workbook();
-  wb.creator = 'Speed Net Khulna';
-  wb.created = new Date();
-
-  const subtitle = [
-    `Source: ${meta.source || 'all'}`,
-    meta.from || meta.to ? `Range: ${meta.from || '...'} -> ${meta.to || '...'}` : null,
-    meta.search ? `Search: "${meta.search}"` : null,
-    `Exported: ${new Date().toLocaleString('en-GB')}`,
-  ]
-    .filter(Boolean)
-    .join('  |  ');
-
-  const auditRows = Array.isArray(data?.audit) ? data.audit : data?.audit?.rows || [];
-  if (meta.source === 'all' || meta.source === 'audit') {
-    const ws = wb.addWorksheet('Audit Logs', { views: [{ state: 'frozen', ySplit: 4 }] });
-    styleHeaderRow(
-      ws,
-      'Speed Net Khulna — Activity & Audit Logs',
-      subtitle,
-      ['ID', 'Time', 'User ID', 'User Name', 'Role', 'Action', 'Method', 'Route', 'Status', 'Duration (ms)', 'IP Address', 'Result', 'Error'],
-      [10, 22, 10, 22, 18, 28, 10, 34, 10, 14, 18, 12, 36],
-    );
-    appendDataRows(
-      ws,
-      auditRows.map((r) => [
-        r.id ?? '-',
-        safeTime(r.created_at),
-        r.user_id ?? '-',
-        r.user_name || '-',
-        r.role_name || '-',
-        r.action_type || '-',
-        r.http_method || '-',
-        r.route_path || '-',
-        r.response_status ?? '-',
-        r.duration_ms ?? '-',
-        r.ip_address || '-',
-        r.success ? 'Success' : 'Failed',
-        r.error_message || '',
-      ]),
+  if (audit.length || filters.source === 'audit' || filters.source === 'all') {
+    addLogSheet(
+      workbook,
+      'Audit Logs',
+      [
+        { header: 'ID', key: 'id', width: 10 },
+        { header: 'Time', key: 'created_at', width: 22 },
+        { header: 'User', key: 'user_name', width: 22 },
+        { header: 'Role', key: 'role_name', width: 16 },
+        { header: 'Action', key: 'action_type', width: 26 },
+        { header: 'Method', key: 'http_method', width: 10 },
+        { header: 'Route', key: 'route_path', width: 34 },
+        { header: 'Status', key: 'response_status', width: 10 },
+        { header: 'IP Address', key: 'ip_address', width: 18 },
+        { header: 'Duration (ms)', key: 'duration_ms', width: 14 },
+        { header: 'Error', key: 'error_message', width: 36 },
+      ],
+      audit,
+      (r) => ({
+        id: r.id,
+        created_at: safeExcelCell(r.created_at),
+        user_name: safeExcelCell(r.user_name || r.user_id || ''),
+        role_name: safeExcelCell(r.role_name || ''),
+        action_type: safeExcelCell(r.action_type || ''),
+        http_method: safeExcelCell(r.http_method || ''),
+        route_path: safeExcelCell(r.route_path || ''),
+        response_status: r.response_status ?? '',
+        ip_address: safeExcelCell(r.ip_address || ''),
+        duration_ms: r.duration_ms ?? '',
+        error_message: safeExcelCell(r.error_message || ''),
+      })
     );
   }
 
-  const securityRows = Array.isArray(data?.security) ? data.security : data?.security?.rows || [];
-  if (meta.source === 'all' || meta.source === 'security') {
-    const ws = wb.addWorksheet('Security Events', { views: [{ state: 'frozen', ySplit: 4 }] });
-    styleHeaderRow(
-      ws,
-      'Speed Net Khulna — Security & Auth Events',
-      subtitle,
-      ['ID', 'Time', 'User ID', 'User Name', 'Role', 'Event', 'Method', 'Route', 'Status', 'IP Address', 'Result', 'Error'],
-      [10, 22, 10, 22, 18, 28, 10, 34, 10, 18, 12, 36],
-    );
-    appendDataRows(
-      ws,
-      securityRows.map((r) => [
-        r.id ?? '-',
-        safeTime(r.created_at),
-        r.user_id ?? '-',
-        r.user_name || '-',
-        r.role_name || '-',
-        r.action_type || '-',
-        r.http_method || '-',
-        r.route_path || '-',
-        r.response_status ?? '-',
-        r.ip_address || '-',
-        r.success ? 'Success' : 'Failed',
-        r.error_message || '',
-      ]),
-    );
-  }
-
-  const finRows = Array.isArray(data?.financial) ? data.financial : data?.financial?.rows || [];
-  if (meta.source === 'all' || meta.source === 'financial') {
-    const ws = wb.addWorksheet('Financial Audit', { views: [{ state: 'frozen', ySplit: 4 }] });
-    styleHeaderRow(
-      ws,
-      'Speed Net Khulna — Reseller Financial Audit Logs',
-      subtitle,
-      ['ID', 'Time', 'Reseller ID', 'Reseller Name', 'Actor ID', 'Actor Name', 'Action', 'Field', 'Old Value', 'New Value', 'Delta (BDT)', 'Note'],
-      [10, 22, 12, 26, 10, 22, 26, 18, 18, 18, 15, 34],
-    );
-    appendDataRows(
-      ws,
-      finRows.map((r) => [
-        r.id ?? '-',
-        safeTime(r.created_at),
-        r.reseller_id ?? '-',
-        r.reseller_name || '-',
-        r.actor_user_id ?? '-',
-        r.actor_user_name || '-',
-        r.action_type || '-',
-        r.field_name || '-',
-        r.old_value ?? '-',
-        r.new_value ?? '-',
-        r.amount_delta !== null && r.amount_delta !== undefined ? Number(r.amount_delta) : '-',
-        r.note || '',
-      ]),
+  if (security.length || filters.source === 'security') {
+    addLogSheet(
+      workbook,
+      'Security Logs',
+      [
+        { header: 'ID', key: 'id', width: 10 },
+        { header: 'Time', key: 'created_at', width: 22 },
+        { header: 'Action', key: 'action_type', width: 26 },
+        { header: 'User', key: 'user_name', width: 22 },
+        { header: 'IP Address', key: 'ip_address', width: 18 },
+        { header: 'Status', key: 'response_status', width: 10 },
+        { header: 'Route', key: 'route_path', width: 34 },
+        { header: 'Error', key: 'error_message', width: 36 },
+      ],
+      security,
+      (r) => ({
+        id: r.id,
+        created_at: safeExcelCell(r.created_at),
+        action_type: safeExcelCell(r.action_type || ''),
+        user_name: safeExcelCell(r.user_name || r.user_id || ''),
+        ip_address: safeExcelCell(r.ip_address || ''),
+        response_status: r.response_status ?? '',
+        route_path: safeExcelCell(r.route_path || ''),
+        error_message: safeExcelCell(r.error_message || ''),
+      })
     );
   }
 
-  const errRows = Array.isArray(data?.errors) ? data.errors : data?.errors?.rows || [];
-  if (meta.source === 'all' || meta.source === 'errors') {
-    const ws = wb.addWorksheet('App Errors', { views: [{ state: 'frozen', ySplit: 4 }] });
-    styleHeaderRow(
-      ws,
-      'Speed Net Khulna — Application Errors',
-      subtitle,
-      ['ID', 'Time', 'Source', 'Status', 'User ID', 'Method', 'Route', 'Message', 'Resolved By', 'Note', 'Stack Preview'],
-      [10, 22, 18, 12, 10, 10, 32, 42, 20, 24, 54],
-    );
-    appendDataRows(
-      ws,
-      errRows.map((r) => [
-        r.id ?? '-',
-        safeTime(r.created_at),
-        r.source || '-',
-        r.status || 'open',
-        r.user_id ?? '-',
-        r.http_method || '-',
-        r.route_path || '-',
-        r.message || '',
-        r.resolved_by_name || '-',
-        r.resolution_note || '',
-        String(r.stack || '').slice(0, 1000),
-      ]),
+  if (financial.length || filters.source === 'financial') {
+    addLogSheet(
+      workbook,
+      'Financial Logs',
+      [
+        { header: 'ID', key: 'id', width: 10 },
+        { header: 'Time', key: 'created_at', width: 22 },
+        { header: 'Reseller ID', key: 'reseller_id', width: 12 },
+        { header: 'Reseller', key: 'reseller_name', width: 24 },
+        { header: 'Actor', key: 'actor_user_name', width: 22 },
+        { header: 'Actor Role', key: 'actor_role', width: 16 },
+        { header: 'Action', key: 'action_type', width: 24 },
+        { header: 'Reference / Field', key: 'field_or_ref', width: 24 },
+        { header: 'Amount Before', key: 'amount_before', width: 15 },
+        { header: 'Amount After', key: 'amount_after', width: 15 },
+        { header: 'Amount Delta', key: 'amount_delta', width: 15 },
+        { header: 'Due Before', key: 'due_before', width: 14 },
+        { header: 'Due After', key: 'due_after', width: 14 },
+        { header: 'Note', key: 'note', width: 36 },
+      ],
+      financial,
+      (r) => ({
+        id: r.id,
+        created_at: safeExcelCell(r.created_at),
+        reseller_id: r.reseller_id ?? '',
+        reseller_name: safeExcelCell(r.reseller_name || ''),
+        actor_user_name: safeExcelCell(r.actor_user_name || r.actor_user_id || ''),
+        actor_role: safeExcelCell(r.actor_role || ''),
+        action_type: safeExcelCell(r.action_type || ''),
+        field_or_ref: safeExcelCell(r.field_name || r.reference_table || r.entity_type || ''),
+        amount_before: safeExcelCell(r.amount_before ?? r.old_value ?? ''),
+        amount_after: safeExcelCell(r.amount_after ?? r.new_value ?? ''),
+        amount_delta: r.amount_delta ?? '',
+        due_before: r.due_before ?? '',
+        due_after: r.due_after ?? '',
+        note: safeExcelCell(r.note ?? r.notes ?? ''),
+      })
     );
   }
 
-  const buf = await wb.xlsx.writeBuffer();
-  const blob = new Blob([buf], {
+  if (errors.length || filters.source === 'errors') {
+    addLogSheet(
+      workbook,
+      'App Errors',
+      [
+        { header: 'ID', key: 'id', width: 10 },
+        { header: 'Time', key: 'created_at', width: 22 },
+        { header: 'Source', key: 'source', width: 18 },
+        { header: 'Status', key: 'status', width: 14 },
+        { header: 'Method', key: 'http_method', width: 10 },
+        { header: 'Route', key: 'route_path', width: 34 },
+        { header: 'Message', key: 'message', width: 50 },
+      ],
+      errors,
+      (r) => ({
+        id: r.id,
+        created_at: safeExcelCell(r.created_at),
+        source: safeExcelCell(r.source || ''),
+        status: safeExcelCell(r.status || 'open'),
+        http_method: safeExcelCell(r.http_method || ''),
+        route_path: safeExcelCell(r.route_path || ''),
+        message: safeExcelCell(r.message || ''),
+      })
+    );
+  }
+
+  if (workbook.worksheets.length === 0) {
+    workbook.addWorksheet('System Logs');
+  }
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
-  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
   const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `system-logs-${meta.source || 'all'}-${stamp}.xlsx`;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `system_logs_${filters.source || 'all'}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 };

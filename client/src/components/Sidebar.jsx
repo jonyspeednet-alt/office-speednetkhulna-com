@@ -294,7 +294,7 @@ const Sidebar = () => {
       if (!menu) continue;
 
       const normalizedLink = getCleanLink(menu.link || '').toLowerCase();
-      if (normalizedLink === '/system-logs' && !(isPowerRole || hasPerm('p_system_logs'))) continue;
+      if (normalizedLink === '/system-logs' && !(isPowerRole || hasPerm('audit.system_logs.view') || hasPerm('p_system_logs'))) continue;
       if (normalizedLink === '/dashboard' || normalizedLink === '/profile' || normalizedLink === '/logout') continue;
 
       const dedupeKey = `${String(menu.menu_name || '').trim().toLowerCase()}|${normalizedLink}`;
@@ -316,7 +316,7 @@ const Sidebar = () => {
     }
 
     return out;
-  }, [getCleanLink, isPowerRole]);
+  }, [getCleanLink, hasPerm, isPowerRole]);
 
   const menuData = useMemo(() => {
     const normalized = {};

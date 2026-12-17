@@ -125,51 +125,18 @@ const buildFilters = (query) => {
     )`);
   }
 
-  // ---- Financial filters ----
-  const finWhere = [];
-  const finParams = [];
-  if (fromParsed.value) {
-    finParams.push(fromParsed.value);
-    finWhere.push(`l.created_at >= $${finParams.length}::timestamptz`);
-  }
-  if (toParsed.value) {
-    finParams.push(toParsed.value);
-    finWhere.push(`l.created_at <= $${finParams.length}::timestamptz`);
-  }
-  if (actionType) {
-    finParams.push(`%${escapeLike(actionType)}%`);
-    finWhere.push(`l.action_type ILIKE $${finParams.length} ESCAPE '\\'`);
-  }
-  if (resellerId) {
-    finParams.push(resellerId);
-    finWhere.push(`l.reseller_id = $${finParams.length}`);
-  } else if (query.reseller_id && String(query.reseller_id).trim()) {
-    finParams.push(`%${escapeLike(String(query.reseller_id).trim())}%`);
-    finWhere.push(`COALESCE(r.reseller_name, r.company_name, '') ILIKE $${finParams.length} ESCAPE '\\'`);
-  }
-  if (actorUserId) {
-    finParams.push(actorUserId);
-    finWhere.push(`l.actor_user_id = $${finParams.length}`);
-  } else if (query.actor_user_id && String(query.actor_user_id).trim()) {
-    finParams.push(`%${escapeLike(String(query.actor_user_id).trim())}%`);
-    finWhere.push(`COALESCE(l.actor_user_name, '') ILIKE $${finParams.length} ESCAPE '\\'`);
-  }
-  if (direction === 'increase') {
-    finWhere.push(`COALESCE(l.amount_delta, 0) >= 0`);
-  } else if (direction === 'decrease') {
-    finWhere.push(`COALESCE(l.amount_delta, 0) < 0`);
-  }
-  if (searchText) {
-    finParams.push(`%${escapeLike(searchText)}%`);
-    const p = `$${finParams.length}`;
-    finWhere.push(`(
-      COALESCE(r.reseller_name, r.company_name, '') ILIKE ${p} ESCAPE '\\'
-      OR COALESCE(l.actor_user_name, '') ILIKE ${p} ESCAPE '\\'
-      OR COALESCE(l.action_type, '') ILIKE ${p} ESCAPE '\\'
-      OR COALESCE(l.field_name, '') ILIKE ${p} ESCAPE '\\'
-      OR COALESCE(l.note, '') ILIKE ${p} ESCAPE '\\'
-    )`);
-  }
+  // ---- Financial filter inputs (resolved dynamically against finColumns) ----
+  const finInputs = {
+    fromValue: fromParsed.value,
+    toValue: toParsed.value,
+    actionType,
+    resellerId,
+    resellerRaw: query.reseller_id ? String(query.reseller_id).trim() : '',
+    actorUserId,
+    actorRaw: query.actor_user_id ? String(query.actor_user_id).trim() : '',
+    direction,
+    searchText,
+  };
 
   // ---- Errors filters ----
   const errWhere = [];
@@ -233,11 +200,113 @@ const buildFilters = (query) => {
     auditParams,
     secWhereSql: `WHERE ${[SECURITY_ACTION_SQL, ...auditWhere].join(' AND ')}`,
     secParams: auditParams,
-    finWhereSql: finWhere.length ? `WHERE ${finWhere.join(' AND ')}` : '',
-    finParams,
+    finInputs,
     errWhereSql: errWhere.length ? `WHERE ${errWhere.join(' AND ')}` : '',
     errParams,
   };
+};
+
+const buildFinFilterClause = (finColumns, finInputs) => {
+  const finWhere = [];
+  const finParams = [];
+  if (finInputs.fromValue) {
+    finParams.push(finInputs.fromValue);
+    finWhere.push(`l.created_at >= $${finParams.length}::timestamptz`);
+  }
+  if (finInputs.toValue) {
+    finParams.push(finInputs.toValue);
+    finWhere.push(`l.created_at <= $${finParams.length}::timestamptz`);
+  }
+  if (finInputs.actionType) {
+    finParams.push(`%${escapeLike(finInputs.actionType)}%`);
+    finWhere.push(`l.action_type ILIKE $${finParams.length} ESCAPE '\\'`);
+  }
+  if (finInputs.resellerId) {
+    finParams.push(finInputs.resellerId);
+    finWhere.push(`l.reseller_id = $${finParams.length}`);
+  } else if (finInputs.resellerRaw) {
+    finParams.push(`%${escapeLike(finInputs.resellerRaw)}%`);
+    finWhere.push(`COALESCE(r.reseller_name, r.company_name, '') ILIKE $${finParams.length} ESCAPE '\\'`);
+  }
+  if (finInputs.actorUserId) {
+    finParams.push(finInputs.actorUserId);
+    finWhere.push(`l.actor_user_id = $${finParams.length}`);
+  } else if (finInputs.actorRaw && finColumns.has('actor_user_name')) {
+    finParams.push(`%${escapeLike(finInputs.actorRaw)}%`);
+    finWhere.push(`COALESCE(l.actor_user_name, '') ILIKE $${finParams.length} ESCAPE '\\'`);
+  }
+  const hasAmountDelta = finColumns.has('amount_delta');
+  const hasDueDelta = finColumns.has('due_delta');
+  const deltaExpr = hasAmountDelta && hasDueDelta
+    ? 'COALESCE(l.amount_delta, l.due_delta, 0)'
+    : hasAmountDelta
+      ? 'COALESCE(l.amount_delta, 0)'
+      : hasDueDelta
+        ? 'COALESCE(l.due_delta, 0)'
+        : null;
+  if (deltaExpr) {
+    if (finInputs.direction === 'increase') {
+      finWhere.push(`${deltaExpr} >= 0`);
+    } else if (finInputs.direction === 'decrease') {
+      finWhere.push(`${deltaExpr} < 0`);
+    }
+  }
+  if (finInputs.searchText) {
+    finParams.push(`%${escapeLike(finInputs.searchText)}%`);
+    const p = `$${finParams.length}`;
+    const orParts = [
+      `COALESCE(r.reseller_name, r.company_name, '') ILIKE ${p} ESCAPE '\\'`,
+      `COALESCE(l.action_type, '') ILIKE ${p} ESCAPE '\\'`,
+    ];
+    if (finColumns.has('actor_user_name')) {
+      orParts.push(`COALESCE(l.actor_user_name, '') ILIKE ${p} ESCAPE '\\'`);
+    }
+    if (finColumns.has('field_name')) {
+      orParts.push(`COALESCE(l.field_name, '') ILIKE ${p} ESCAPE '\\'`);
+    }
+    if (finColumns.has('field_changes')) {
+      orParts.push(`COALESCE(l.field_changes::text, '') ILIKE ${p} ESCAPE '\\'`);
+    }
+    if (finColumns.has('reference_table')) {
+      orParts.push(`COALESCE(l.reference_table, '') ILIKE ${p} ESCAPE '\\'`);
+    }
+    if (finColumns.has('note')) {
+      orParts.push(`COALESCE(l.note, '') ILIKE ${p} ESCAPE '\\'`);
+    }
+    finWhere.push(`(${orParts.join(' OR ')})`);
+  }
+  return {
+    finWhereSql: finWhere.length ? `WHERE ${finWhere.join(' AND ')}` : '',
+    finParams,
+    deltaExpr,
+  };
+};
+
+const buildFinSelectColumns = (finColumns) => {
+  const col = (name, fallback = 'NULL') => (finColumns.has(name) ? `l.${name}` : fallback);
+  return `
+    ${col('id', 'NULL')} AS id,
+    ${col('created_at', 'NULL')} AS created_at,
+    ${col('reseller_id', 'NULL')} AS reseller_id,
+    COALESCE(r.reseller_name, r.company_name) AS reseller_name,
+    ${col('actor_user_id', 'NULL')} AS actor_user_id,
+    ${col('actor_user_name', 'NULL')} AS actor_user_name,
+    ${col('actor_role', 'NULL')} AS actor_role,
+    ${col('action_type', 'NULL')} AS action_type,
+    ${col('reference_table', 'NULL')} AS reference_table,
+    ${col('reference_id', 'NULL')} AS reference_id,
+    ${col('amount_before', 'NULL')} AS amount_before,
+    ${col('amount_after', 'NULL')} AS amount_after,
+    ${col('amount_delta', 'NULL')} AS amount_delta,
+    ${col('due_before', 'NULL')} AS due_before,
+    ${col('due_after', 'NULL')} AS due_after,
+    ${col('due_delta', 'NULL')} AS due_delta,
+    ${col('field_changes', 'NULL')} AS field_changes,
+    ${col('field_name', 'NULL')} AS field_name,
+    ${col('old_value', 'NULL')} AS old_value,
+    ${col('new_value', 'NULL')} AS new_value,
+    ${col('note', 'NULL')} AS note
+  `;
 };
 
 const getSystemLogs = async (req, res) => {
@@ -267,273 +336,265 @@ const getSystemLogs = async (req, res) => {
     let errors = { total: 0, page: errorsPage, totalPages: 0, grouped: errorGrouped, summary: { total: 0, open_count: 0, request_count: 0, uncaught_count: 0, rejection_count: 0, velocity_count: 0, frontend_count: 0 }, rows: [] };
     let security = { total: 0, page: securityPage, totalPages: 0, summary: { total: 0, failed_logins: 0, breakglass_count: 0, denied_401_403: 0, permission_changes: 0 }, rows: [] };
 
-    if (source === 'all' || source === 'audit') {
-      try {
-        const auditOffset = (auditPage - 1) * limit;
-        const auditSummarySql = `
+    const includeAuditRows = source === 'all' || source === 'audit';
+    const includeSecRows = source === 'all' || source === 'security';
+    const includeFinRows = source === 'all' || source === 'financial';
+    const includeErrRows = source === 'all' || source === 'errors';
+
+    try {
+      const auditOffset = (auditPage - 1) * limit;
+      const auditSummarySql = `
+        SELECT
+          COUNT(*)::int AS total,
+          COUNT(*) FILTER (WHERE success = TRUE)::int AS success_count,
+          COUNT(*) FILTER (WHERE success = FALSE)::int AS failed_count,
+          COALESCE(ROUND(AVG(duration_ms))::int, 0) AS avg_duration_ms
+        FROM audit_logs
+        ${built.auditWhereSql}
+      `;
+      const auditRowsSql = `
+        SELECT
+          id, created_at, user_id, user_name, role_name, action_type, http_method,
+          route_path, response_status, ip_address, duration_ms, success, error_message,
+          (request_body IS NOT NULL OR query_params IS NOT NULL OR response_body IS NOT NULL) AS has_payload
+        FROM audit_logs
+        ${built.auditWhereSql}
+        ORDER BY id DESC
+        LIMIT $${built.auditParams.length + 1}
+        OFFSET $${built.auditParams.length + 2}
+      `;
+      const [auditSumRes, auditRowsRes] = await Promise.all([
+        pool.query(auditSummarySql, built.auditParams),
+        includeAuditRows
+          ? pool.query(auditRowsSql, [...built.auditParams, limit, auditOffset])
+          : Promise.resolve({ rows: [] }),
+      ]);
+      const sumRow = auditSumRes.rows[0] || {};
+      const total = Number(sumRow.total || 0);
+      audit = {
+        total,
+        page: auditPage,
+        totalPages: Math.ceil(total / limit),
+        summary: {
+          total,
+          success_count: Number(sumRow.success_count || 0),
+          failed_count: Number(sumRow.failed_count || 0),
+          avg_duration_ms: Number(sumRow.avg_duration_ms || 0),
+        },
+        rows: auditRowsRes.rows,
+      };
+    } catch (auditError) {
+      console.warn('getSystemLogs audit section warning:', auditError.message);
+    }
+
+    try {
+      const secOffset = (securityPage - 1) * limit;
+      const secSummarySql = `
+        SELECT
+          COUNT(*)::int AS total,
+          COUNT(*) FILTER (WHERE action_type LIKE 'LOGIN_FAILED%' OR action_type LIKE 'PARTNER_LOGIN_FAILED%')::int AS failed_logins,
+          COUNT(*) FILTER (WHERE action_type = 'BREAKGLASS_LOGIN')::int AS breakglass_count,
+          COUNT(*) FILTER (WHERE response_status IN (401, 403))::int AS denied_401_403,
+          COUNT(*) FILTER (WHERE action_type LIKE 'PERMISSION_%' OR action_type LIKE 'ROLE_%' OR action_type = 'USER_ROLE_ASSIGNED')::int AS permission_changes
+        FROM audit_logs
+        ${built.secWhereSql}
+      `;
+      const secRowsSql = `
+        SELECT
+          id, created_at, user_id, user_name, role_name, action_type, http_method,
+          route_path, response_status, ip_address, duration_ms, success, error_message
+        FROM audit_logs
+        ${built.secWhereSql}
+        ORDER BY id DESC
+        LIMIT $${built.secParams.length + 1}
+        OFFSET $${built.secParams.length + 2}
+      `;
+      const [secSumRes, secRowsRes] = await Promise.all([
+        pool.query(secSummarySql, built.secParams),
+        includeSecRows
+          ? pool.query(secRowsSql, [...built.secParams, limit, secOffset])
+          : Promise.resolve({ rows: [] }),
+      ]);
+      const sumRow = secSumRes.rows[0] || {};
+      const total = Number(sumRow.total || 0);
+      security = {
+        total,
+        page: securityPage,
+        totalPages: Math.ceil(total / limit),
+        summary: {
+          total,
+          failed_logins: Number(sumRow.failed_logins || 0),
+          breakglass_count: Number(sumRow.breakglass_count || 0),
+          denied_401_403: Number(sumRow.denied_401_403 || 0),
+          permission_changes: Number(sumRow.permission_changes || 0),
+        },
+        rows: secRowsRes.rows,
+      };
+    } catch (secError) {
+      console.warn('getSystemLogs security section warning:', secError.message);
+    }
+
+    try {
+      const finColumns = await getTableColumns('reseller_financial_audit_logs');
+      if (finColumns.size > 0) {
+        const finOffset = (financialPage - 1) * limit;
+        const { finWhereSql, finParams, deltaExpr } = buildFinFilterClause(finColumns, built.finInputs);
+
+        const finSummarySql = `
           SELECT
             COUNT(*)::int AS total,
-            COUNT(*) FILTER (WHERE success = TRUE)::int AS success_count,
-            COUNT(*) FILTER (WHERE success = FALSE)::int AS failed_count,
-            COALESCE(ROUND(AVG(duration_ms))::int, 0) AS avg_duration_ms
-          FROM audit_logs
-          ${built.auditWhereSql}
+            ${deltaExpr ? `COUNT(*) FILTER (WHERE ${deltaExpr} >= 0)::int` : '0::int'} AS increase_count,
+            ${deltaExpr ? `COUNT(*) FILTER (WHERE ${deltaExpr} < 0)::int` : '0::int'} AS decrease_count,
+            ${finColumns.has('amount_delta') ? 'COALESCE(SUM(l.amount_delta), 0)::numeric(14,2)' : '0::numeric(14,2)'} AS net_delta
+          FROM reseller_financial_audit_logs l
+          LEFT JOIN resellers r ON r.id = l.reseller_id
+          ${finWhereSql}
         `;
-        const auditRowsSql = `
+        const finRowsSql = `
           SELECT
-            id, created_at, user_id, user_name, role_name, action_type, http_method,
-            route_path, response_status, ip_address, duration_ms, success, error_message,
-            (request_body IS NOT NULL OR query_params IS NOT NULL OR response_body IS NOT NULL) AS has_payload
-          FROM audit_logs
-          ${built.auditWhereSql}
-          ORDER BY id DESC
-          LIMIT $${built.auditParams.length + 1}
-          OFFSET $${built.auditParams.length + 2}
+            ${buildFinSelectColumns(finColumns)}
+          FROM reseller_financial_audit_logs l
+          LEFT JOIN resellers r ON r.id = l.reseller_id
+          ${finWhereSql}
+          ORDER BY ${finColumns.has('id') ? 'l.id' : 'l.created_at'} DESC
+          LIMIT $${finParams.length + 1}
+          OFFSET $${finParams.length + 2}
         `;
-        const [auditSumRes, auditRowsRes] = await Promise.all([
-          pool.query(auditSummarySql, built.auditParams),
-          pool.query(auditRowsSql, [...built.auditParams, limit, auditOffset]),
+        const [finSumRes, finRowsRes] = await Promise.all([
+          pool.query(finSummarySql, finParams),
+          includeFinRows
+            ? pool.query(finRowsSql, [...finParams, limit, finOffset])
+            : Promise.resolve({ rows: [] }),
         ]);
-        const sumRow = auditSumRes.rows[0] || {};
+        const sumRow = finSumRes.rows[0] || {};
         const total = Number(sumRow.total || 0);
-        audit = {
+        financial = {
           total,
-          page: auditPage,
+          page: financialPage,
           totalPages: Math.ceil(total / limit),
           summary: {
             total,
-            success_count: Number(sumRow.success_count || 0),
-            failed_count: Number(sumRow.failed_count || 0),
-            avg_duration_ms: Number(sumRow.avg_duration_ms || 0),
+            increase_count: Number(sumRow.increase_count || 0),
+            decrease_count: Number(sumRow.decrease_count || 0),
+            net_delta: Number(sumRow.net_delta || 0),
           },
-          rows: auditRowsRes.rows,
+          rows: finRowsRes.rows,
         };
-      } catch (auditError) {
-        console.warn('getSystemLogs audit section warning:', auditError.message);
       }
+    } catch (finError) {
+      console.warn('getSystemLogs financial section warning:', finError.message);
     }
 
-    if (source === 'all' || source === 'security') {
-      try {
-        const secOffset = (securityPage - 1) * limit;
-        const secSummarySql = `
-          SELECT
-            COUNT(*)::int AS total,
-            COUNT(*) FILTER (WHERE action_type LIKE 'LOGIN_FAILED%' OR action_type LIKE 'PARTNER_LOGIN_FAILED%')::int AS failed_logins,
-            COUNT(*) FILTER (WHERE action_type = 'BREAKGLASS_LOGIN')::int AS breakglass_count,
-            COUNT(*) FILTER (WHERE response_status IN (401, 403))::int AS denied_401_403,
-            COUNT(*) FILTER (WHERE action_type LIKE 'PERMISSION_%' OR action_type LIKE 'ROLE_%' OR action_type = 'USER_ROLE_ASSIGNED')::int AS permission_changes
-          FROM audit_logs
-          ${built.secWhereSql}
-        `;
-        const secRowsSql = `
-          SELECT
-            id, created_at, user_id, user_name, role_name, action_type, http_method,
-            route_path, response_status, ip_address, duration_ms, success, error_message
-          FROM audit_logs
-          ${built.secWhereSql}
-          ORDER BY id DESC
-          LIMIT $${built.secParams.length + 1}
-          OFFSET $${built.secParams.length + 2}
-        `;
-        const [secSumRes, secRowsRes] = await Promise.all([
-          pool.query(secSummarySql, built.secParams),
-          pool.query(secRowsSql, [...built.secParams, limit, secOffset]),
-        ]);
-        const sumRow = secSumRes.rows[0] || {};
-        const total = Number(sumRow.total || 0);
-        security = {
-          total,
-          page: securityPage,
-          totalPages: Math.ceil(total / limit),
-          summary: {
-            total,
-            failed_logins: Number(sumRow.failed_logins || 0),
-            breakglass_count: Number(sumRow.breakglass_count || 0),
-            denied_401_403: Number(sumRow.denied_401_403 || 0),
-            permission_changes: Number(sumRow.permission_changes || 0),
-          },
-          rows: secRowsRes.rows,
-        };
-      } catch (secError) {
-        console.warn('getSystemLogs security section warning:', secError.message);
-      }
-    }
+    try {
+      const errOffset = (errorsPage - 1) * limit;
+      const errColumns = await getTableColumns('app_errors');
+      const hasStatus = errColumns.has('status');
+      const errSummarySql = `
+        SELECT
+          COUNT(*)::int AS total,
+          ${hasStatus ? "COUNT(*) FILTER (WHERE COALESCE(status, 'open') = 'open')::int" : 'COUNT(*)::int'} AS open_count,
+          COUNT(*) FILTER (WHERE source = 'request')::int AS request_count,
+          COUNT(*) FILTER (WHERE source = 'uncaughtException')::int AS uncaught_count,
+          COUNT(*) FILTER (WHERE source = 'unhandledRejection')::int AS rejection_count,
+          COUNT(*) FILTER (WHERE source = 'velocity-alert')::int AS velocity_count,
+          COUNT(*) FILTER (WHERE source = 'frontend')::int AS frontend_count
+        FROM app_errors
+        ${built.errWhereSql}
+      `;
 
-    if (source === 'all' || source === 'financial') {
-      try {
-        const finColumns = await getTableColumns('reseller_financial_audit_logs');
-        if (finColumns.size > 0) {
-          const finOffset = (financialPage - 1) * limit;
-          const col = (name, fallback = 'NULL') => (finColumns.has(name) ? `l.${name}` : fallback);
-          const hasDelta = finColumns.has('amount_delta');
-
-          const finSummarySql = `
-            SELECT
-              COUNT(*)::int AS total,
-              ${hasDelta ? 'COUNT(*) FILTER (WHERE COALESCE(l.amount_delta, 0) >= 0)::int' : '0::int'} AS increase_count,
-              ${hasDelta ? 'COUNT(*) FILTER (WHERE COALESCE(l.amount_delta, 0) < 0)::int' : '0::int'} AS decrease_count,
-              ${hasDelta ? 'COALESCE(SUM(l.amount_delta), 0)::numeric(14,2)' : '0::numeric(14,2)'} AS net_delta
-            FROM reseller_financial_audit_logs l
-            LEFT JOIN resellers r ON r.id = l.reseller_id
-            ${built.finWhereSql}
-          `;
-          const finRowsSql = `
-            SELECT
-              ${col('id', 'NULL')} AS id,
-              ${col('created_at', 'NULL')} AS created_at,
-              ${col('reseller_id', 'NULL')} AS reseller_id,
-              COALESCE(r.reseller_name, r.company_name) AS reseller_name,
-              ${col('actor_user_id', 'NULL')} AS actor_user_id,
-              ${col('actor_user_name', 'NULL')} AS actor_user_name,
-              ${col('actor_role', 'NULL')} AS actor_role,
-              ${col('action_type', 'NULL')} AS action_type,
-              ${col('field_name', 'NULL')} AS field_name,
-              ${col('old_value', 'NULL')} AS old_value,
-              ${col('new_value', 'NULL')} AS new_value,
-              ${col('amount_delta', 'NULL')} AS amount_delta,
-              ${col('note', 'NULL')} AS note
-            FROM reseller_financial_audit_logs l
-            LEFT JOIN resellers r ON r.id = l.reseller_id
-            ${built.finWhereSql}
-            ORDER BY ${finColumns.has('id') ? 'l.id' : 'l.created_at'} DESC
-            LIMIT $${built.finParams.length + 1}
-            OFFSET $${built.finParams.length + 2}
-          `;
-          const [finSumRes, finRowsRes] = await Promise.all([
-            pool.query(finSummarySql, built.finParams),
-            pool.query(finRowsSql, [...built.finParams, limit, finOffset]),
-          ]);
-          const sumRow = finSumRes.rows[0] || {};
-          const total = Number(sumRow.total || 0);
-          financial = {
-            total,
-            page: financialPage,
-            totalPages: Math.ceil(total / limit),
-            summary: {
-              total,
-              increase_count: Number(sumRow.increase_count || 0),
-              decrease_count: Number(sumRow.decrease_count || 0),
-              net_delta: Number(sumRow.net_delta || 0),
-            },
-            rows: finRowsRes.rows,
-          };
-        }
-      } catch (finError) {
-        console.warn('getSystemLogs financial section warning:', finError.message);
-      }
-    }
-
-    if (source === 'all' || source === 'errors') {
-      try {
-        const errOffset = (errorsPage - 1) * limit;
-        const errColumns = await getTableColumns('app_errors');
-        const hasStatus = errColumns.has('status');
-        const errSummarySql = `
-          SELECT
-            COUNT(*)::int AS total,
-            ${hasStatus ? "COUNT(*) FILTER (WHERE COALESCE(status, 'open') = 'open')::int" : 'COUNT(*)::int'} AS open_count,
-            COUNT(*) FILTER (WHERE source = 'request')::int AS request_count,
-            COUNT(*) FILTER (WHERE source = 'uncaughtException')::int AS uncaught_count,
-            COUNT(*) FILTER (WHERE source = 'unhandledRejection')::int AS rejection_count,
-            COUNT(*) FILTER (WHERE source = 'velocity-alert')::int AS velocity_count,
-            COUNT(*) FILTER (WHERE source = 'frontend')::int AS frontend_count
-          FROM app_errors
-          ${built.errWhereSql}
-        `;
-
-        if (errorGrouped) {
-          const groupCountSql = `
-            SELECT COUNT(*)::int AS total FROM (
-              SELECT 1
-              FROM app_errors
-              ${built.errWhereSql}
-              GROUP BY source, COALESCE(route_path, ''), COALESCE(message, '')
-            ) g
-          `;
-          const groupRowsSql = `
-            SELECT
-              MAX(id)::bigint AS id,
-              COUNT(*)::int AS occurrence_count,
-              MIN(created_at) AS first_seen,
-              MAX(created_at) AS created_at,
-              source,
-              COALESCE(route_path, '') AS route_path,
-              MAX(http_method) AS http_method,
-              MAX(user_id) AS user_id,
-              COALESCE(message, '') AS message,
-              MAX(stack) AS stack,
-              ${hasStatus ? "CASE WHEN BOOL_OR(COALESCE(status, 'open') = 'open') THEN 'open' ELSE MAX(status) END" : "'open'"} AS status
+      if (errorGrouped) {
+        const groupCountSql = `
+          SELECT COUNT(*)::int AS total FROM (
+            SELECT 1
             FROM app_errors
             ${built.errWhereSql}
             GROUP BY source, COALESCE(route_path, ''), COALESCE(message, '')
-            ORDER BY MAX(id) DESC
-            LIMIT $${built.errParams.length + 1}
-            OFFSET $${built.errParams.length + 2}
-          `;
-          const [errSumRes, grpCountRes, grpRowsRes] = await Promise.all([
-            pool.query(errSummarySql, built.errParams),
-            pool.query(groupCountSql, built.errParams),
-            pool.query(groupRowsSql, [...built.errParams, limit, errOffset]),
-          ]);
-          const sumRow = errSumRes.rows[0] || {};
-          const grpTotal = Number(grpCountRes.rows[0]?.total || 0);
-          errors = {
-            total: grpTotal,
-            page: errorsPage,
-            totalPages: Math.ceil(grpTotal / limit),
-            grouped: true,
-            summary: {
-              total: Number(sumRow.total || 0),
-              open_count: Number(sumRow.open_count || 0),
-              request_count: Number(sumRow.request_count || 0),
-              uncaught_count: Number(sumRow.uncaught_count || 0),
-              rejection_count: Number(sumRow.rejection_count || 0),
-              velocity_count: Number(sumRow.velocity_count || 0),
-              frontend_count: Number(sumRow.frontend_count || 0),
-            },
-            rows: grpRowsRes.rows,
-          };
-        } else {
-          const errRowsSql = `
-            SELECT
-              id, created_at, source, message, stack, route_path, http_method, user_id,
-              ${hasStatus ? "COALESCE(status, 'open')" : "'open'"} AS status,
-              ${errColumns.has('resolved_by_name') ? 'resolved_by_name' : 'NULL AS resolved_by_name'},
-              ${errColumns.has('resolved_at') ? 'resolved_at' : 'NULL AS resolved_at'},
-              ${errColumns.has('resolution_note') ? 'resolution_note' : 'NULL AS resolution_note'}
-            FROM app_errors
-            ${built.errWhereSql}
-            ORDER BY id DESC
-            LIMIT $${built.errParams.length + 1}
-            OFFSET $${built.errParams.length + 2}
-          `;
-          const [errSumRes, errRowsRes] = await Promise.all([
-            pool.query(errSummarySql, built.errParams),
-            pool.query(errRowsSql, [...built.errParams, limit, errOffset]),
-          ]);
-          const sumRow = errSumRes.rows[0] || {};
-          const total = Number(sumRow.total || 0);
-          errors = {
+          ) g
+        `;
+        const groupRowsSql = `
+          SELECT
+            MAX(id)::bigint AS id,
+            COUNT(*)::int AS occurrence_count,
+            MIN(created_at) AS first_seen,
+            MAX(created_at) AS created_at,
+            source,
+            COALESCE(route_path, '') AS route_path,
+            MAX(http_method) AS http_method,
+            MAX(user_id) AS user_id,
+            COALESCE(message, '') AS message,
+            MAX(stack) AS stack,
+            ${hasStatus ? "CASE WHEN BOOL_OR(COALESCE(status, 'open') = 'open') THEN 'open' ELSE MAX(status) END" : "'open'"} AS status
+          FROM app_errors
+          ${built.errWhereSql}
+          GROUP BY source, COALESCE(route_path, ''), COALESCE(message, '')
+          ORDER BY MAX(id) DESC
+          LIMIT $${built.errParams.length + 1}
+          OFFSET $${built.errParams.length + 2}
+        `;
+        const [errSumRes, grpCountRes, grpRowsRes] = await Promise.all([
+          pool.query(errSummarySql, built.errParams),
+          includeErrRows ? pool.query(groupCountSql, built.errParams) : Promise.resolve({ rows: [{ total: 0 }] }),
+          includeErrRows ? pool.query(groupRowsSql, [...built.errParams, limit, errOffset]) : Promise.resolve({ rows: [] }),
+        ]);
+        const sumRow = errSumRes.rows[0] || {};
+        const grpTotal = includeErrRows ? Number(grpCountRes.rows[0]?.total || 0) : Number(sumRow.total || 0);
+        errors = {
+          total: grpTotal,
+          page: errorsPage,
+          totalPages: Math.ceil(grpTotal / limit),
+          grouped: true,
+          summary: {
+            total: Number(sumRow.total || 0),
+            open_count: Number(sumRow.open_count || 0),
+            request_count: Number(sumRow.request_count || 0),
+            uncaught_count: Number(sumRow.uncaught_count || 0),
+            rejection_count: Number(sumRow.rejection_count || 0),
+            velocity_count: Number(sumRow.velocity_count || 0),
+            frontend_count: Number(sumRow.frontend_count || 0),
+          },
+          rows: grpRowsRes.rows,
+        };
+      } else {
+        const errRowsSql = `
+          SELECT
+            id, created_at, source, message, stack, route_path, http_method, user_id,
+            ${hasStatus ? "COALESCE(status, 'open')" : "'open'"} AS status,
+            ${errColumns.has('resolved_by_name') ? 'resolved_by_name' : 'NULL AS resolved_by_name'},
+            ${errColumns.has('resolved_at') ? 'resolved_at' : 'NULL AS resolved_at'},
+            ${errColumns.has('resolution_note') ? 'resolution_note' : 'NULL AS resolution_note'}
+          FROM app_errors
+          ${built.errWhereSql}
+          ORDER BY id DESC
+          LIMIT $${built.errParams.length + 1}
+          OFFSET $${built.errParams.length + 2}
+        `;
+        const [errSumRes, errRowsRes] = await Promise.all([
+          pool.query(errSummarySql, built.errParams),
+          includeErrRows
+            ? pool.query(errRowsSql, [...built.errParams, limit, errOffset])
+            : Promise.resolve({ rows: [] }),
+        ]);
+        const sumRow = errSumRes.rows[0] || {};
+        const total = Number(sumRow.total || 0);
+        errors = {
+          total,
+          page: errorsPage,
+          totalPages: Math.ceil(total / limit),
+          grouped: false,
+          summary: {
             total,
-            page: errorsPage,
-            totalPages: Math.ceil(total / limit),
-            grouped: false,
-            summary: {
-              total,
-              open_count: Number(sumRow.open_count || 0),
-              request_count: Number(sumRow.request_count || 0),
-              uncaught_count: Number(sumRow.uncaught_count || 0),
-              rejection_count: Number(sumRow.rejection_count || 0),
-              velocity_count: Number(sumRow.velocity_count || 0),
-              frontend_count: Number(sumRow.frontend_count || 0),
-            },
-            rows: errRowsRes.rows,
-          };
-        }
-      } catch (errError) {
-        console.warn('getSystemLogs errors section warning:', errError.message);
+            open_count: Number(sumRow.open_count || 0),
+            request_count: Number(sumRow.request_count || 0),
+            uncaught_count: Number(sumRow.uncaught_count || 0),
+            rejection_count: Number(sumRow.rejection_count || 0),
+            velocity_count: Number(sumRow.velocity_count || 0),
+            frontend_count: Number(sumRow.frontend_count || 0),
+          },
+          rows: errRowsRes.rows,
+        };
       }
+    } catch (errError) {
+      console.warn('getSystemLogs errors section warning:', errError.message);
     }
 
     return res.json({
@@ -613,54 +674,61 @@ const updateErrorStatus = async (req, res) => {
     const actorId = req.user?.id || null;
     const actorName = req.user?.full_name || req.user?.name || req.user?.username || null;
     const resolvedAt = nextStatus === 'open' ? null : new Date().toISOString();
+    const errColumns = await getTableColumns('app_errors').catch(() => new Set());
+    if (errColumns.size > 0 && !errColumns.has('status')) {
+      return res.status(409).json({ message: 'Error status column is not available yet' });
+    }
+
+    const setParts = ['status = $1'];
+    const setParams = [nextStatus];
+    if (errColumns.has('resolved_by') || errColumns.size === 0) {
+      setParams.push(nextStatus === 'open' ? null : actorId);
+      setParts.push(`resolved_by = $${setParams.length}`);
+    }
+    if (errColumns.has('resolved_by_name') || errColumns.size === 0) {
+      setParams.push(nextStatus === 'open' ? null : actorName);
+      setParts.push(`resolved_by_name = $${setParams.length}`);
+    }
+    if (errColumns.has('resolved_at') || errColumns.size === 0) {
+      setParams.push(resolvedAt);
+      setParts.push(`resolved_at = $${setParams.length}::timestamptz`);
+    }
+    if (errColumns.has('resolution_note') || errColumns.size === 0) {
+      setParams.push(nextStatus === 'open' ? null : note);
+      setParts.push(`resolution_note = $${setParams.length}`);
+    }
 
     let updatedCount = 0;
     if (resolveSimilar) {
+      const pStart = setParams.length;
       const upd = await pool.query(
         `UPDATE app_errors
-            SET status = $1,
-                resolved_by = $2,
-                resolved_by_name = $3,
-                resolved_at = $4::timestamptz,
-                resolution_note = $5
-          WHERE source = $6
-            AND COALESCE(route_path, '') = $7
-            AND COALESCE(message, '') = $8`,
-        [
-          nextStatus,
-          nextStatus === 'open' ? null : actorId,
-          nextStatus === 'open' ? null : actorName,
-          resolvedAt,
-          nextStatus === 'open' ? null : note,
-          target.source,
-          target.route_path,
-          target.message,
-        ],
+            SET ${setParts.join(', ')}
+          WHERE source = $${pStart + 1}
+            AND COALESCE(route_path, '') = $${pStart + 2}
+            AND COALESCE(message, '') = $${pStart + 3}`,
+        [...setParams, target.source, target.route_path, target.message],
       );
       updatedCount = upd.rowCount || 0;
     } else {
+      const pStart = setParams.length;
       const upd = await pool.query(
         `UPDATE app_errors
-            SET status = $1,
-                resolved_by = $2,
-                resolved_by_name = $3,
-                resolved_at = $4::timestamptz,
-                resolution_note = $5
-          WHERE id = $6`,
-        [
-          nextStatus,
-          nextStatus === 'open' ? null : actorId,
-          nextStatus === 'open' ? null : actorName,
-          resolvedAt,
-          nextStatus === 'open' ? null : note,
-          id,
-        ],
+            SET ${setParts.join(', ')}
+          WHERE id = $${pStart + 1}`,
+        [...setParams, id],
       );
       updatedCount = upd.rowCount || 0;
     }
 
     if (res.locals) res.locals.auditAction = `ERROR_${nextStatus.toUpperCase()}`;
-    return res.json({ updated: updatedCount, status: nextStatus });
+    return res.json({
+      updated: updatedCount,
+      status: nextStatus,
+      resolved_by_name: nextStatus === 'open' ? null : actorName,
+      resolved_at: resolvedAt,
+      resolution_note: nextStatus === 'open' ? null : note,
+    });
   } catch (error) {
     console.error('updateErrorStatus error:', error);
     return res.status(500).json({ message: 'Failed to update error status' });
@@ -683,7 +751,7 @@ const getSystemAnalytics = async (req, res) => {
            COUNT(*) FILTER (WHERE response_status >= 500)::int AS server_error_count,
            COALESCE(ROUND(AVG(duration_ms))::int, 0) AS avg_ms
          FROM audit_logs
-         WHERE created_at >= NOW() - ($1 || ' hours')::interval
+         WHERE created_at >= NOW() - make_interval(hours => $1::int)
            AND success = FALSE
          GROUP BY route_path, http_method
          ORDER BY fail_count DESC
@@ -698,7 +766,7 @@ const getSystemAnalytics = async (req, res) => {
            COALESCE(ROUND(AVG(duration_ms))::int, 0) AS avg_ms,
            COALESCE(MAX(duration_ms)::int, 0) AS max_ms
          FROM audit_logs
-         WHERE created_at >= NOW() - ($1 || ' hours')::interval
+         WHERE created_at >= NOW() - make_interval(hours => $1::int)
          GROUP BY route_path, http_method
          HAVING AVG(duration_ms) > 0
          ORDER BY avg_ms DESC
@@ -712,7 +780,7 @@ const getSystemAnalytics = async (req, res) => {
            COUNT(DISTINCT user_id)::int AS distinct_users,
            MAX(created_at) AS last_seen
          FROM audit_logs
-         WHERE created_at >= NOW() - ($1 || ' hours')::interval
+         WHERE created_at >= NOW() - make_interval(hours => $1::int)
            AND (response_status IN (401, 403) OR action_type LIKE 'LOGIN_FAILED%' OR action_type LIKE 'PARTNER_LOGIN_FAILED%')
          GROUP BY COALESCE(ip_address, 'unknown')
          ORDER BY fail_count DESC
@@ -725,7 +793,7 @@ const getSystemAnalytics = async (req, res) => {
            COUNT(*)::int AS total,
            COUNT(*) FILTER (WHERE success = FALSE)::int AS failed
          FROM audit_logs
-         WHERE created_at >= NOW() - ($1 || ' hours')::interval
+         WHERE created_at >= NOW() - make_interval(hours => $1::int)
          GROUP BY 1
          ORDER BY 1 ASC`,
         [hours],
@@ -735,7 +803,7 @@ const getSystemAnalytics = async (req, res) => {
            TO_CHAR(date_trunc('hour', created_at), 'YYYY-MM-DD HH24:00') AS hour_bucket,
            COUNT(*)::int AS errors
          FROM app_errors
-         WHERE created_at >= NOW() - ($1 || ' hours')::interval
+         WHERE created_at >= NOW() - make_interval(hours => $1::int)
          GROUP BY 1
          ORDER BY 1 ASC`,
         [hours],
@@ -805,28 +873,16 @@ const exportSystemLogsData = async (req, res) => {
     if (source === 'all' || source === 'financial') {
       const finColumns = await getTableColumns('reseller_financial_audit_logs').catch(() => new Set());
       if (finColumns.size > 0) {
-        const col = (name, fallback = 'NULL') => (finColumns.has(name) ? `l.${name}` : fallback);
+        const { finWhereSql, finParams } = buildFinFilterClause(finColumns, built.finInputs);
         const r = await pool.query(
           `SELECT
-             ${col('id', 'NULL')} AS id,
-             ${col('created_at', 'NULL')} AS created_at,
-             ${col('reseller_id', 'NULL')} AS reseller_id,
-             COALESCE(r.reseller_name, r.company_name) AS reseller_name,
-             ${col('actor_user_id', 'NULL')} AS actor_user_id,
-             ${col('actor_user_name', 'NULL')} AS actor_user_name,
-             ${col('actor_role', 'NULL')} AS actor_role,
-             ${col('action_type', 'NULL')} AS action_type,
-             ${col('field_name', 'NULL')} AS field_name,
-             ${col('old_value', 'NULL')} AS old_value,
-             ${col('new_value', 'NULL')} AS new_value,
-             ${col('amount_delta', 'NULL')} AS amount_delta,
-             ${col('note', 'NULL')} AS note
+             ${buildFinSelectColumns(finColumns)}
            FROM reseller_financial_audit_logs l
            LEFT JOIN resellers r ON r.id = l.reseller_id
-           ${built.finWhereSql}
+           ${finWhereSql}
            ORDER BY ${finColumns.has('id') ? 'l.id' : 'l.created_at'} DESC
-           LIMIT $${built.finParams.length + 1}`,
-          [...built.finParams, maxRows],
+           LIMIT $${finParams.length + 1}`,
+          [...finParams, maxRows],
         ).catch(() => ({ rows: [] }));
         out.financial = r.rows;
       }

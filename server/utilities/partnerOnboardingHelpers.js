@@ -1,199 +1,136 @@
 const fs = require('fs');
 const path = require('path');
 
-const normalizePartnerType = (val) => {
-  const v = String(val || '').toLowerCase().trim();
-  if (['mac', 'mac_partner'].includes(v)) return 'mac';
-  if (['distribution', 'distribution_partner', 'dist'].includes(v)) return 'distribution';
-  if (['channel', 'channel_partner', 'chanel'].includes(v)) return 'channel';
+const normalizePartnerType = (value) => {
+  const raw = String(value || '').trim().toLowerCase();
+  if (!raw) return 'mac';
+  if (raw.includes('channel') || raw.includes('chanel')) return 'channel';
+  if (raw.includes('dist')) return 'distribution';
+  if (raw.includes('mac')) return 'mac';
   return 'mac';
 };
 
-const toDbPartnerType = (val) => {
-  const n = normalizePartnerType(val);
-  if (n === 'mac') return 'mac_partner';
-  if (n === 'distribution') return 'distribution_partner';
-  return 'channel_partner';
+const toDbPartnerType = (value) => {
+  const norm = normalizePartnerType(value);
+  if (norm === 'channel') return 'channel_partner';
+  if (norm === 'distribution') return 'distribution_partner';
+  return 'mac_partner';
 };
 
-// Accepts both DD/MM/YYYY and YYYY-MM-DD and validates real calendar dates.
-const parseFlexibleDate = (str) => {
-  if (!str) return null;
-  const s = String(str).trim();
-  let y;
-  let mo;
-  let d;
-  const dmy = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  const ymd = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-  if (dmy) {
-    d = parseInt(dmy[1], 10);
-    mo = parseInt(dmy[2], 10);
-    y = parseInt(dmy[3], 10);
-  } else if (ymd) {
-    y = parseInt(ymd[1], 10);
-    mo = parseInt(ymd[2], 10);
-    d = parseInt(ymd[3], 10);
-  } else {
+const parseFlexibleDate = (value) => {
+  if (value === null || value === undefined || value === '') return null;
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value.toISOString().slice(0, 10);
+  }
+  const text = String(value).trim();
+  if (!text) return null;
+
+  // YYYY-MM-DD or YYYY-MM-DDTHH:mm:ss...
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})(?:T.*)?$/.exec(text);
+  if (isoMatch) {
+    const [, y, m, d] = isoMatch;
+    const dt = new Date(`${y}-${m}-${d}T00:00:00Z`);
+    if (!Number.isNaN(dt.getTime()) && dt.toISOString().slice(0, 10) === `${y}-${m}-${d}`) {
+      return `${y}-${m}-${d}`;
+    }
     return null;
   }
-  if (mo < 1 || mo > 12 || d < 1 || d > 31 || y < 1900 || y > 2100) return null;
-  const iso = `${String(y).padStart(4, '0')}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-  const dt = new Date(`${iso}T00:00:00Z`);
-  if (
-    Number.isNaN(dt.getTime()) ||
-    dt.getUTCFullYear() !== y ||
-    dt.getUTCMonth() + 1 !== mo ||
-    dt.getUTCDate() !== d
-  ) {
+
+  // DD/MM/YYYY or DD-MM-YYYY
+  const dmyMatch = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(text);
+  if (dmyMatch) {
+    const d = dmyMatch[1].padStart(2, '0');
+    const m = dmyMatch[2].padStart(2, '0');
+    const y = dmyMatch[3];
+    const dt = new Date(`${y}-${m}-${d}T00:00:00Z`);
+    if (!Number.isNaN(dt.getTime()) && dt.toISOString().slice(0, 10) === `${y}-${m}-${d}`) {
+      return `${y}-${m}-${d}`;
+    }
     return null;
   }
-  return iso;
+
+  const parsed = new Date(text);
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString().slice(0, 10);
 };
 
-const parseNumOrNull = (v) => {
-  if (v === undefined || v === null || v === '') return null;
-  const s = String(v).replace(/[^0-9.]/g, '').trim();
-  if (!s) return null;
-  const n = parseFloat(s);
-  return Number.isFinite(n) ? n : null;
+const parseNumOrNull = (value) => {
+  if (value === null || value === undefined) return null;
+  const text = String(value).trim();
+  if (!text) return null;
+  const num = Number(text.replace(/,/g, ''));
+  return Number.isFinite(num) ? num : null;
 };
 
-const parseIntOrNull = (v) => {
-  if (v === undefined || v === null || v === '') return null;
-  const s = String(v).replace(/[^0-9]/g, '').trim();
-  if (!s) return null;
-  const n = parseInt(s, 10);
-  return Number.isFinite(n) ? n : null;
+const parseIntOrNull = (value) => {
+  const n = parseNumOrNull(value);
+  return n === null ? null : Math.trunc(n);
 };
 
-// Agent commission: strict — rejects negatives, garbage, out-of-range.
-// Returns { ok:true, value } or { ok:false, error }. Empty/absent => { ok:true, value:null }.
+const parseBoolOrNull = (value) => {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value === 'boolean') return value;
+  const s = String(value).trim().toLowerCase();
+  if (['true', '1', 'yes', 'y'].includes(s)) return true;
+  if (['false', '0', 'no', 'n'].includes(s)) return false;
+  return null;
+};
+
 const parseAgentCommission = (raw) => {
-  if (raw === undefined || raw === null) return { ok: true, value: null };
-  const s = String(raw).replace(/%/g, '').trim();
-  if (s === '') return { ok: true, value: null };
-  if (!/^\d+(\.\d{1,2})?$/.test(s)) {
-    return { ok: false, error: 'Agent Commission must be a number between 0 and 100 (e.g. 5 or 7.5)' };
+  if (raw === undefined || raw === null || String(raw).trim() === '') {
+    return { ok: true, value: null };
   }
-  const n = parseFloat(s);
-  if (Number.isNaN(n) || n < 0 || n > 100) {
-    return { ok: false, error: 'Agent Commission must be between 0 and 100' };
+  const cleaned = String(raw).replace(/%/g, '').trim();
+  const n = Number(cleaned);
+  if (!Number.isFinite(n) || n < 0 || n > 100) {
+    return { ok: false, error: 'Agent commission must be a number between 0 and 100' };
   }
-  return { ok: true, value: n };
+  return { ok: true, value: Math.round(n * 100) / 100 };
 };
 
 const extractIncomingFormData = (req) => {
-  let formData = {};
-  try {
-    if (req.body?.form_data) {
-      formData = typeof req.body.form_data === 'string' ? JSON.parse(req.body.form_data) : req.body.form_data;
-    } else if (req.body?.formData) {
-      formData = typeof req.body.formData === 'string' ? JSON.parse(req.body.formData) : req.body.formData;
-    } else if (req.body && typeof req.body === 'object') {
-      const bodyKeys = Object.keys(req.body);
-      if (bodyKeys.length && !req.file) {
-        formData = req.body;
-      }
+  const rawBody = req?.body || {};
+  let raw = rawBody.form_data !== undefined ? rawBody.form_data : rawBody;
+  if (typeof raw === 'string') {
+    try {
+      raw = JSON.parse(raw);
+    } catch (_) {
+      return { ok: false, error: 'Invalid form_data JSON payload' };
     }
-  } catch {
-    return { ok: false, error: 'Invalid form_data JSON' };
   }
-
-  if (!formData || typeof formData !== 'object' || Array.isArray(formData)) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { ok: false, error: 'Invalid form_data payload' };
   }
-
-  const mergeKeys = [
-    'refNumber',
-    'partnerUserId',
-    'partnerName',
-    'partnerType',
-    'contactNumber',
-    'address',
-    'onboardingDate',
-    'latitude',
-    'longitude',
-    'revenueSharing',
-  ];
-  for (const k of mergeKeys) {
-    if (!formData[k] && req.body?.[k] !== undefined) formData[k] = req.body[k];
-  }
-
-  return { ok: true, formData: { ...formData } };
+  return { ok: true, formData: { ...raw } };
 };
 
-const computeDistributionTotalCapacity = (formData) => {
-  const explicit = parseNumOrNull(formData.distTotalCapacity);
-  if (explicit !== null) return explicit;
-  const parts = ['distIig', 'distGgc', 'distFna', 'distBdix', 'distCdn', 'distNttn']
-    .map((k) => parseNumOrNull(formData[k]))
-    .filter((v) => v !== null);
-  if (!parts.length) return null;
-  const sum = parts.reduce((acc, v) => acc + v, 0);
-  return Math.round(sum * 100) / 100;
+const strOrNull = (v) => {
+  if (v === undefined || v === null) return null;
+  const s = String(v).trim();
+  return s || null;
 };
 
-const extractOnboardingColumns = (formData, existingRow = null) => {
-  const partnerName = String(
-    formData.partnerName || formData.partner_name || existingRow?.partner_name || ''
-  ).trim();
-  const partnerType = normalizePartnerType(
-    formData.partnerType || formData.partner_type || existingRow?.partner_type || 'mac'
-  );
-  const contactNumber =
-    String(
-      formData.contactNumber ?? formData.contact_number ?? existingRow?.contact_number ?? ''
-    ).trim() || null;
-  const address = String(formData.address ?? existingRow?.address ?? '').trim() || null;
-  const resellerCode =
-    String(
-      formData.partnerUserId ??
-        formData.reseller_code ??
-        formData.user_id ??
-        existingRow?.reseller_code ??
-        ''
-    ).trim() || null;
-
-  const onboardingDate =
-    parseFlexibleDate(formData.onboardingDate ?? formData.onboarding_date) ??
-    existingRow?.onboarding_date ??
-    null;
-
-  const latRaw = formData.latitude !== undefined ? formData.latitude : existingRow?.latitude;
-  const lngRaw = formData.longitude !== undefined ? formData.longitude : existingRow?.longitude;
-  const latitude = latRaw !== undefined && latRaw !== null && String(latRaw).trim() !== ''
-    ? parseFloat(latRaw)
-    : null;
-  const longitude = lngRaw !== undefined && lngRaw !== null && String(lngRaw).trim() !== ''
-    ? parseFloat(lngRaw)
-    : null;
-
-  const revenueSharing =
-    String(
-      formData.revenueSharing ?? formData.revenue_sharing ?? existingRow?.revenue_sharing ?? ''
-    ).trim() || null;
-
-  const distTotalCapacity = computeDistributionTotalCapacity(formData);
-  const distReqRate = parseNumOrNull(formData.distReqRate);
-  const popDeclared = Boolean(formData.popDeclared);
-  const popAddress =
-    String(formData.popAddress ?? existingRow?.pop_address ?? '').trim() || null;
-  const popType = String(formData.popType ?? existingRow?.pop_type ?? '').trim() || null;
-  const agreementDuration =
-    String(formData.agreementDuration ?? existingRow?.agreement_duration ?? '').trim() || null;
-  const agreementStartDate =
-    parseFlexibleDate(formData.agreementStartDate) ?? existingRow?.agreement_start_date ?? null;
-  const agreementExpiryDate =
-    parseFlexibleDate(formData.agreementExpiryDate) ?? existingRow?.agreement_expiry_date ?? null;
-
-  const parsedCustomers = parseIntOrNull(formData.currentCustomers);
-  const currentCustomers =
-    formData.currentCustomers !== undefined ? parsedCustomers : existingRow?.current_customers ?? null;
-
-  const previousIsp =
-    String(formData.previousIsp ?? existingRow?.previous_isp ?? '').trim() || null;
-  const hasDue = Boolean(formData.hasDue);
-  const dueAmount = hasDue ? parseNumOrNull(formData.dueAmount) : null;
+const extractOnboardingColumns = (formData = {}, existingRow = {}) => {
+  const partnerName = strOrNull(formData.partnerName ?? formData.partner_name ?? existingRow.partner_name);
+  const partnerType = normalizePartnerType(formData.partnerType ?? formData.partner_type ?? existingRow.partner_type);
+  const contactNumber = strOrNull(formData.contactNumber ?? formData.contact_number ?? existingRow.contact_number);
+  const address = strOrNull(formData.address ?? existingRow.address);
+  const resellerCode = strOrNull(formData.partnerUserId ?? formData.reseller_code ?? formData.resellerCode ?? existingRow.reseller_code);
+  const onboardingDate = parseFlexibleDate(formData.onboardingDate ?? formData.onboarding_date ?? existingRow.onboarding_date);
+  const latitude = parseNumOrNull(formData.latitude ?? existingRow.latitude);
+  const longitude = parseNumOrNull(formData.longitude ?? existingRow.longitude);
+  const revenueSharing = strOrNull(formData.revenueSharing ?? formData.revenue_sharing ?? existingRow.revenue_sharing);
+  const distTotalCapacity = parseNumOrNull(formData.distTotalCapacity ?? formData.dist_total_capacity ?? existingRow.dist_total_capacity);
+  const distReqRate = parseNumOrNull(formData.distReqRate ?? formData.dist_req_rate ?? existingRow.dist_req_rate);
+  const popDeclared = parseBoolOrNull(formData.popDeclared ?? formData.pop_declared ?? existingRow.pop_declared);
+  const popAddress = strOrNull(formData.popAddress ?? formData.pop_address ?? existingRow.pop_address);
+  const popType = strOrNull(formData.popType ?? formData.pop_type ?? existingRow.pop_type);
+  const agreementDuration = strOrNull(formData.agreementDuration ?? formData.agreement_duration ?? existingRow.agreement_duration);
+  const agreementStartDate = parseFlexibleDate(formData.agreementStartDate ?? formData.agreement_start_date ?? existingRow.agreement_start_date);
+  const agreementExpiryDate = parseFlexibleDate(formData.agreementExpiryDate ?? formData.agreement_expiry_date ?? existingRow.agreement_expiry_date);
+  const currentCustomers = parseIntOrNull(formData.currentCustomers ?? formData.current_customers ?? existingRow.current_customers);
+  const previousIsp = strOrNull(formData.previousIsp ?? formData.previous_isp ?? existingRow.previous_isp);
+  const hasDue = parseBoolOrNull(formData.hasDue ?? formData.has_due ?? existingRow.has_due);
+  const dueAmount = parseNumOrNull(formData.dueAmount ?? formData.due_amount ?? existingRow.due_amount);
 
   return {
     partnerName,
@@ -202,8 +139,8 @@ const extractOnboardingColumns = (formData, existingRow = null) => {
     address,
     resellerCode,
     onboardingDate,
-    latitude: Number.isFinite(latitude) ? latitude : null,
-    longitude: Number.isFinite(longitude) ? longitude : null,
+    latitude,
+    longitude,
     revenueSharing,
     distTotalCapacity,
     distReqRate,
@@ -220,37 +157,31 @@ const extractOnboardingColumns = (formData, existingRow = null) => {
   };
 };
 
-// S6: photo_path is server-controlled only. Strip client-supplied paths and oversized base64 previews.
 const sanitizeFormPhoto = (formData, photoPath) => {
   if (!formData || typeof formData !== 'object') return;
-  delete formData.photo_path;
-  delete formData.photoPath;
   if (photoPath) {
     formData._uploadedPhotoPath = photoPath;
-  }
-  if (formData.partnerPhoto && String(formData.partnerPhoto).startsWith('data:')) {
-    if (photoPath || String(formData.partnerPhoto).length > 50000) {
-      delete formData.partnerPhoto;
-    }
+    formData.partnerPhoto = photoPath;
+  } else if (typeof formData.partnerPhoto === 'string' && formData.partnerPhoto.startsWith('data:')) {
+    delete formData.partnerPhoto;
   }
 };
 
-// S6: resolve a stored photo path strictly inside uploadsDir.
-const safePhotoAbsPath = (stored, uploadsDir) => {
-  if (!stored || !uploadsDir) return null;
-  const base = path.basename(String(stored));
-  if (!base || base === '.' || base === '..') return null;
-  const resolved = path.resolve(uploadsDir, base);
-  if (resolved !== uploadsDir && !resolved.startsWith(uploadsDir + path.sep)) return null;
+const safePhotoAbsPath = (photoPath, uploadsDir) => {
+  if (!photoPath || !uploadsDir) return null;
+  const baseDir = path.resolve(uploadsDir);
+  const fileName = path.basename(String(photoPath).trim());
+  if (!fileName || fileName === '.' || fileName === '..') return null;
+  const resolved = path.resolve(baseDir, fileName);
+  if (!resolved.startsWith(baseDir + path.sep)) return null;
   return resolved;
 };
 
 const cleanupUploadedFile = (file) => {
-  if (file?.path) {
-    try {
-      if (fs.existsSync(file.path)) fs.unlinkSync(file.path);
-    } catch (_) {}
-  }
+  if (!file || !file.path) return;
+  try {
+    if (fs.existsSync(file.path)) fs.unlinkSync(file.path);
+  } catch (_) {}
 };
 
 module.exports = {
@@ -258,10 +189,8 @@ module.exports = {
   toDbPartnerType,
   parseFlexibleDate,
   parseNumOrNull,
-  parseIntOrNull,
   parseAgentCommission,
   extractIncomingFormData,
-  computeDistributionTotalCapacity,
   extractOnboardingColumns,
   sanitizeFormPhoto,
   safePhotoAbsPath,

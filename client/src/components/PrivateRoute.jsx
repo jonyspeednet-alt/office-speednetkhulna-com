@@ -65,6 +65,7 @@ const PrivateRoute = () => {
           if ([401, 403, 404].includes(code)) {
             localStorage.removeItem("user");
             localStorage.removeItem("expiresAt");
+            try { sessionStorage.removeItem("preview_iframe_token"); } catch {}
             setStatus("unauthenticated");
             return;
           }

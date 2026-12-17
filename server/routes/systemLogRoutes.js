@@ -16,6 +16,7 @@ const router = express.Router();
 const clientErrorLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 30,
+  validate: false,
   standardHeaders: true,
   legacyHeaders: false,
 });
