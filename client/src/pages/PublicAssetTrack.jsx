@@ -1,9 +1,9 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import BarcodeBadge from '@/components/BarcodeBadge';
 import ScanBarcodeModal from './asset-management/v2/modals/ScanBarcodeModal';
 import { trackAssetOrDeskByCode } from '@/services/assetService';
-import { currentUserFromStorage } from '@/utils/pageAccess';
+import { canViewAssets, currentUserFromStorage } from '@/utils/pageAccess';
 import { notify } from '@/utils/notify';
 import { printBarcodeCutSheet } from '@/utils/barcodePrintSheet';
 
@@ -42,7 +42,7 @@ const getInitials = (name) => {
 const PublicAssetTrack = () => {
   const { token } = useParams();
   const navigate = useNavigate();
-  const decodedToken = token ? decodeURIComponent(token).trim() : '';
+  const decodedToken = token?.trim() || '';
 
   const [lookupInput, setLookupInput] = useState(decodedToken);
   const [data, setData] = useState(null);
@@ -52,38 +52,55 @@ const PublicAssetTrack = () => {
   const [scannerOpen, setScannerOpen] = useState(false);
   const [photoFailed, setPhotoFailed] = useState(false);
 
-  const hasLocalUser = Boolean(currentUserFromStorage());
-
-  const loadRecord = useCallback(async (target) => {
-    const query = String(target || '').trim();
-    if (!query) {
-      setLoading(false);
-      setData(null);
-      setError('');
-      setRequiresAuth(false);
-      return;
-    }
-
-    setLoading(true);
-    setError('');
-    setRequiresAuth(false);
-    setData(null);
-    setPhotoFailed(false);
-
-    try {
-      setData(await trackAssetOrDeskByCode(query));
-    } catch (err) {
-      if ([401, 403].includes(err?.response?.status)) setRequiresAuth(true);
-      else setError(err?.response?.data?.message || 'Unable to track code right now.');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const user = currentUserFromStorage();
+  const [expired, setExpired] = useState(false);
+  const hasLocalUser = Boolean(user?.id) && !expired;
+  const canViewDetails = Boolean(user?.id) && canViewAssets(user);
+  const [verification, setVerification] = useState(null);
 
   useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
     setLookupInput(decodedToken);
-    loadRecord(decodedToken);
-  }, [decodedToken, loadRecord]);
+    setData(null);
+    setVerification(null);
+    setError('');
+    setRequiresAuth(false);
+    setPhotoFailed(false);
+    setLoading(Boolean(decodedToken));
+
+    const loadRecord = async () => {
+      try {
+        if (canViewDetails) {
+          try {
+            const record = await trackAssetOrDeskByCode(decodedToken, { signal, _skipAuthRedirect: true });
+            if (!signal.aborted) setData(record);
+            return;
+          } catch (err) {
+            if (signal.aborted || ![401, 403].includes(err.response?.status)) throw err;
+            if (err.response.status === 401) setExpired(true);
+          }
+        }
+        if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(decodedToken)) {
+          setRequiresAuth(true);
+          return;
+        }
+        const response = await fetch('/api/public/assets/track/' + encodeURIComponent(decodedToken), { signal });
+        if (!response.ok) {
+          const problem = await response.json().catch(() => ({}));
+          throw new Error(problem.message || 'Unable to verify this QR code.');
+        }
+        const result = await response.json();
+        if (!signal.aborted) setVerification(result);
+      } catch (err) {
+        if (!signal.aborted) setError(err.response?.data?.message || err.message || 'Unable to track code.');
+      } finally {
+        if (!signal.aborted) setLoading(false);
+      }
+    };
+    if (decodedToken) loadRecord();
+    return () => controller.abort();
+  }, [decodedToken, canViewDetails]);
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -643,17 +660,22 @@ const PublicAssetTrack = () => {
           </div>
         )}
 
-        {/* Auth Required for raw internal short codes */}
+        {!loading && verification && (
+          <div className="verify-sheet text-center py-5">
+            <i className="fa-solid fa-circle-check fa-2x text-success mb-2" />
+            <h5 className="fw-bold">QR record verified</h5>
+            <p>{{ desk: 'Desk', asset: 'Asset', it_product: 'IT Asset' }[verification.kind]} <code>{verification.code}</code></p>
+            {!hasLocalUser && <Link to={loginRedirectUrl} className="btn btn-primary btn-sm">Sign in for details</Link>}
+          </div>
+        )}
         {!loading && requiresAuth && (
           <div className="verify-sheet text-center py-5">
             <i className="fa-solid fa-lock fa-2x text-warning mb-2" />
-            <h5 className="fw-bold">Staff Sign-In Required</h5>
+            <h5 className="fw-bold">{hasLocalUser ? 'Asset access required' : 'Staff Sign-In Required'}</h5>
             <p className="text-muted small mb-3">
-              Internal tag <code>{decodedToken}</code> requires login.
+              Internal tag <code>{decodedToken}</code> requires asset access.
             </p>
-            <Link to={loginRedirectUrl} className="btn btn-primary btn-sm">
-              Sign In to Continue
-            </Link>
+            {!hasLocalUser && <Link to={loginRedirectUrl} className="btn btn-primary btn-sm">Sign In to Continue</Link>}
           </div>
         )}
 

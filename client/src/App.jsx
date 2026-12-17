@@ -6,7 +6,7 @@ import PrivateRoute from "./components/PrivateRoute";
 import Layout from "./components/Layout";
 import Login from "./pages/Login";
 import { protectedRouteConfig } from "./routes/routeConfig";
-import { canManagePermissions, currentUserFromStorage, isSuperAdminUser } from "./utils/pageAccess";
+import { canViewAssets, canManagePermissions, currentUserFromStorage, isSuperAdminUser } from "./utils/pageAccess";
 import { t } from "./i18n";
 import { Toaster } from "react-hot-toast";
 
@@ -69,6 +69,7 @@ const OfficeWorkTracker = lazyWithRetry(() => import("./pages/OfficeWorkTracker"
 const RouteVisits = lazyWithRetry(() => import("./pages/RouteVisits"));
 const PublicAssetTrack = lazyWithRetry(() => import("./pages/PublicAssetTrack"));
 const ItProducts = lazyWithRetry(() => import("./pages/ItProducts"));
+const VendorList = lazyWithRetry(() => import("./pages/VendorList"));
 const AssetManagementV2 = lazyWithRetry(() => import("./pages/AssetManagementV2"));
 const InternetRegistration = lazyWithRetry(() => import("./pages/InternetRegistration"));
 const FreeInternetIds = lazyWithRetry(() => import("./pages/FreeInternetIds"));
@@ -166,6 +167,7 @@ const routeComponentByKey = {
   RouteVisitsRedirect,
   AssetManagementV2,
   ItProducts,
+  VendorList,
   InternetRegistration,
   FreeInternetIds,
   SupportTickets,
@@ -252,6 +254,7 @@ function App() {
   const hasRoutePermission = (r) => {
     if (!r.permission) return true;
     const u = routeUser || {};
+    if (r.permission === "assets.view") return canViewAssets(u);
     if (r.permission === "permissions.manage") {
       return canManagePermissions(u);
     }

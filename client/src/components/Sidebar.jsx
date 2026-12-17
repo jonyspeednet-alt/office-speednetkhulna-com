@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { canViewAssets, currentUserFromStorage } from '../utils/pageAccess';
 import { getSidebarMenus } from '../services/sidebarService';
 import { getBandwidthRequests } from '../services/resellerService';
 import ImageWithFallback from './ImageWithFallback';
@@ -255,6 +256,7 @@ const Sidebar = () => {
     }
 
     cleanPath = cleanPath.replace(/_/g, '-');
+    if (cleanPath === '/it-products') return '/it-assets';
 
     if (cleanPath === '/dashboard' || cleanPath === '/index' || cleanPath === '/') return '/dashboard';
 
@@ -287,11 +289,13 @@ const Sidebar = () => {
     setRecentLinks([]);
   }, []);
 
+  const canSeeAssets = canViewAssets(currentUserFromStorage());
   const dedupeMenus = useCallback((menus = []) => {
     const seen = new Set();
     const out = [];
+    const hiddenAsset = link => !canSeeAssets && ['/asset-management', '/vendor-list', '/it-assets', '/it-products'].includes(getCleanLink(link || '').toLowerCase());
     for (const menu of menus) {
-      if (!menu) continue;
+      if (!menu || hiddenAsset(menu.link)) continue;
 
       const normalizedLink = getCleanLink(menu.link || '').toLowerCase();
       if (normalizedLink === '/system-logs' && !(isPowerRole || hasPerm('audit.system_logs.view') || hasPerm('p_system_logs'))) continue;
@@ -305,6 +309,7 @@ const Sidebar = () => {
       if (children.length > 0) {
         const childSeen = new Set();
         children = children.filter((child) => {
+          if (hiddenAsset(child.link)) return false;
           const childKey = `${String(child?.menu_name || '').trim().toLowerCase()}|${getCleanLink(child?.link || '').toLowerCase()}`;
           if (childSeen.has(childKey)) return false;
           childSeen.add(childKey);
@@ -316,7 +321,7 @@ const Sidebar = () => {
     }
 
     return out;
-  }, [getCleanLink, hasPerm, isPowerRole]);
+  }, [canSeeAssets, getCleanLink, hasPerm, isPowerRole]);
 
   const menuData = useMemo(() => {
     const normalized = {};
@@ -324,7 +329,6 @@ const Sidebar = () => {
       normalized[category] = dedupeMenus(rawMenuData[category]);
     });
 
-    const canSeeAssets = isPowerRole || hasPerm('assets.view') || hasPerm('assets.manage');
     const canSeePO =
       isPowerRole ||
       hasPerm('procurement.manage') ||
@@ -333,9 +337,6 @@ const Sidebar = () => {
       hasPerm('p_view_procurement');
     const canManagePO =
       isPowerRole || hasPerm('procurement.manage') || hasPerm('p_manage_procurement');
-    const assetMenuPresent = Object.values(normalized).some((menus) =>
-      Array.isArray(menus) && menus.some((menu) => getCleanLink(menu.link) === '/asset-management')
-    );
     const poMenuPresent = Object.values(normalized).some((menus) =>
       Array.isArray(menus) && menus.some((menu) => getCleanLink(menu.link) === '/create-po')
     );
@@ -350,19 +351,18 @@ const Sidebar = () => {
       });
     });
 
-    if (canSeeAssets && !assetMenuPresent && !providedLinks.has('/asset-management')) {
-      if (!normalized['Work & Assets']) normalized['Work & Assets'] = [];
-      normalized['Work & Assets'].push({
-        id: 9013,
-        menu_name: 'Asset Management',
-        link: '/asset-management',
-        icon: 'fa-boxes-stacked',
-        category: 'Work & Assets',
-        parent_id: null,
-        sort_order: 41,
-        children: [],
-      });
-      normalized['Work & Assets'].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+    if (canSeeAssets) {
+      const category = 'Work & Assets';
+      const items = [
+        { id: 9015, menu_name: 'IT Asset', link: '/it-assets', icon: 'fa-microchip', sort_order: 61 },
+        { id: 9013, menu_name: 'Asset Management', link: '/asset-management', icon: 'fa-boxes-stacked', sort_order: 62 },
+        { id: 9016, menu_name: 'Vendor List', link: '/vendor-list', icon: 'fa-building', sort_order: 63 },
+      ];
+      for (const item of items) {
+        if (providedLinks.has(item.link)) continue;
+        (normalized[category] ??= []).push({ ...item, category, parent_id: null, children: [] });
+      }
+      normalized[category]?.sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
     }
 
     if (canManagePO && !poMenuPresent && !providedLinks.has('/create-po')) {
@@ -436,7 +436,7 @@ const Sidebar = () => {
     }
 
     return normalized;
-  }, [dedupeMenus, getCleanLink, hasPerm, isPowerRole, rawMenuData]);
+  }, [canSeeAssets, dedupeMenus, getCleanLink, hasPerm, isPowerRole, rawMenuData]);
 
   const canShowContentStudio = !isRoleMismatch && sidebarData?.contentStudioEnabled === true &&
     import.meta.env.VITE_CONTENT_STUDIO_ENABLED === 'true';

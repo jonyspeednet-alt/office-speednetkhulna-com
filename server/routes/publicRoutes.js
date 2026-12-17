@@ -1,4 +1,5 @@
 const express = require('express');
+const { trackPublicByToken } = require('../controllers/assetManagementController');
 const router = express.Router();
 const { getPublicEmployeeProfileByPublicId } = require('../controllers/publicController');
 
@@ -47,6 +48,7 @@ const cleanupTimer = setInterval(() => {
 }, 5 * 60 * 1000);
 if (typeof cleanupTimer.unref === 'function') cleanupTimer.unref();
 
+router.get('/assets/track/:token', publicRateLimiter, trackPublicByToken);
 router.get('/employees/by-public-id/:public_id', publicRateLimiter, getPublicEmployeeProfileByPublicId);
 // Sequential employee_id lookup disabled on public route to prevent directory enumeration.
 

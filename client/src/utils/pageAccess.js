@@ -41,3 +41,10 @@ export const canManagePermissions = (u) => {
       u.p_manage_permissions,
   );
 };
+
+export const canViewAssets = (user) => {
+  if (isSuperAdminUser(user)) return true;
+  const grants = { ...user?.permissions, ...user };
+  return ['all_access', 'system.all_access', 'assets.view', 'assets.manage', 'p_assets_view', 'p_assets_manage']
+    .some(key => [true, 1, '1'].includes(grants[key]));
+};

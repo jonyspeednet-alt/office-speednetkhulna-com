@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { useNavigate, useLocation, Link } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { loginUser } from "../services/authService";
 import BrandLogo from "../components/BrandLogo";
@@ -56,6 +56,7 @@ const Login = () => {
     const [lockSeconds, setLockSeconds] = useState(0);
     const [lockScope, setLockScope] = useState(""); // 'account' | 'ip' | ''
     const navigate = useNavigate();
+    const location = useLocation();
     const queryClient = useQueryClient();
 
     const ROLES = { ADMIN: "admin", SUPER_ADMIN: "super admin" };
@@ -111,6 +112,12 @@ const Login = () => {
                 localStorage.setItem("rememberedPhone", phone.trim());
             } else {
                 localStorage.removeItem("rememberedPhone");
+            }
+
+            const redirect = new URLSearchParams(location.search).get("redirect");
+            if (redirect && /^\/asset-track(?:\/[^/\\?#\s]+)?$/.test(redirect)) {
+                navigate(redirect, { replace: true });
+                return;
             }
 
             const perms = user?.permissions || {};

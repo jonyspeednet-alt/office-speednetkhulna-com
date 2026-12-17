@@ -1,5 +1,10 @@
 const pool = require('../utilities/db');
 const { canManageCallRecordings, canManageContentStudio, resolvePermission, isSuperAdmin: resolveIsSuperAdmin } = require('../utilities/permissionRegistry');
+const assetMenus = [
+  { id: 1024, menu_name: 'IT Asset', link: '/it-assets', icon: 'fa-microchip', sort_order: 61 },
+  { id: 1013, menu_name: 'Asset Management', link: '/asset-management', icon: 'fa-boxes-stacked', sort_order: 62 },
+  { id: 1025, menu_name: 'Vendor List', link: '/vendor-list', icon: 'fa-building', sort_order: 63 },
+];
 const ALWAYS_VISIBLE_LINKS = new Set(['/employees']);
 const HR_DOCUMENTS_LANDING_PATH = '/hr-documents';
 const HR_DOCUMENTS_LEGACY_LINKS = new Set([
@@ -24,6 +29,7 @@ const normalizeMenuLink = (link) => {
   let cleanPath = String(link).trim().replace(/\\/g, '/');
   if (!cleanPath.startsWith('/')) cleanPath = `/${cleanPath}`;
   cleanPath = cleanPath.replace(/_/g, '-');
+  if (cleanPath === '/it-products') return '/it-assets';
   if (cleanPath === '/' || cleanPath === '/index' || cleanPath === '/dashboard') return '/dashboard';
   return cleanPath;
 };
@@ -77,7 +83,7 @@ const getSidebarData = async (req, res) => {
           ],
           'Work & Assets': [
             { id: 1011, menu_name: 'Office Work Tracker', link: '/office-work-tracker', icon: 'fa-clipboard-list', children: [] },
-            { id: 1013, menu_name: 'Asset Management', link: '/asset-management', icon: 'fa-boxes-stacked', children: [] },
+            ...assetMenus.map(menu => ({ ...menu, children: [] })),
             { id: 1017, menu_name: 'Sales & Marketing', link: '/sales-marketing', icon: 'fa-route', children: [] },
           ],
           'Internet': [
@@ -104,6 +110,9 @@ const getSidebarData = async (req, res) => {
     } catch { /* column may not exist yet */ }
     const canManageLeaves = isSuperAdmin || isLeaveApprover;
 
+    const canAccessAssetManagement = resolvePermission(req.user, 'assets.view')
+      || resolvePermission(req.user, 'assets.manage');
+
     // 3. Filter Menus based on RBAC permissions
     const visibleMenus = allMenus.filter(menu => {
       const normalizedLink = normalizeMenuLink(menu.link);
@@ -114,6 +123,7 @@ const getSidebarData = async (req, res) => {
         return false;
       }
 
+      if (assetMenus.some(item => item.link === normalizedLink)) return canAccessAssetManagement;
       if (normalizedLink === '/manage-leaves') return canManageLeaves;
       if (normalizedLink === '/call-recordings') return canAccessCallRecordings;
       if (isSuperAdmin || (permissions && permissions['all_access'])) return true;
@@ -258,24 +268,12 @@ const getSidebarData = async (req, res) => {
       });
     }
 
-    const canAccessAssetManagement =
-      isSuperAdmin
-      || (permissions && (
-        permissions['all_access']
-        || resolvePermission(req.user, 'assets.view')
-        || resolvePermission(req.user, 'assets.manage')
-      ));
-    const hasAssetManagement = visibleMenus.some((m) => normalizeMenuLink(m.link) === '/asset-management');
-    if (canAccessAssetManagement && !hasAssetManagement) {
-      visibleMenus.push({
-        id: 1013,
-        menu_name: 'Asset Management',
-        link: '/asset-management',
-        icon: 'fa-boxes-stacked',
-        category: 'Work & Assets',
-        parent_id: null,
-        sort_order: 41,
-      });
+    if (canAccessAssetManagement) {
+      for (const item of assetMenus) {
+        const existing = visibleMenus.find(menu => normalizeMenuLink(menu.link) === item.link);
+        if (existing) existing.link = item.link;
+        else visibleMenus.push({ ...item, category: 'Work & Assets', parent_id: null });
+      }
     }
 
     const canAccessBandwidthReport =

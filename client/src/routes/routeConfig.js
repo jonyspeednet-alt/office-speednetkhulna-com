@@ -42,8 +42,9 @@ export const protectedRouteConfig = [
   { path: '/office-work-tracker', key: 'OfficeWorkTracker' },
   { path: '/sales-marketing', key: 'RouteVisits' },
   { path: '/route-visits', key: 'RouteVisitsRedirect' },
-  { path: '/it-assets', key: 'ItProducts' },
-  { path: '/asset-management', key: 'AssetManagementV2' },
+  { path: '/it-assets', key: 'ItProducts', permission: 'assets.view' },
+  { path: '/vendor-list', key: 'VendorList', permission: 'assets.view' },
+  { path: '/asset-management', key: 'AssetManagementV2', permission: 'assets.view' },
   { path: '/create-po', key: 'CreatePO', permission: 'procurement.manage', legacy: 'p_manage_procurement' },
   {
     path: '/view-pos',

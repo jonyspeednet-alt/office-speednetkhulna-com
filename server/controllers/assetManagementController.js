@@ -3103,254 +3103,28 @@ const trackByCode = async (req, res) => {
   }
 };
 
-// Public rate-limited verification endpoint keyed strictly by unguessable UUID public_id.
-// Excludes internal pricing, private emails, and sequential IDs to prevent enumeration.
+// Public QR verification only exposes the record type and label code.
 const trackPublicByToken = async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const token = String(req.params.token || '');
+  if (!UUID_TOKEN_RE.test(token)) {
+    return res.status(400).json({ message: 'Valid QR verification token is required.' });
+  }
   try {
-    await ensureAssetSchema();
-    const token = normalizeText(req.params?.token).toLowerCase();
-    if (!UUID_TOKEN_RE.test(token)) {
-      return res.status(400).json({ message: 'Valid QR verification token is required.' });
-    }
-
-    res.setHeader('Cache-Control', 'private, max-age=30');
-
-    // 1. Check Desk by public_id
-    const deskRes = await pool.query(
-      `SELECT
-        d.id, d.public_id, d.desk_no, d.desk_code, d.desk_label, d.floor_label, d.official_email,
-        o.name AS office_name, o.code AS office_code,
-        u.full_name AS assigned_user_name,
-        u.designation AS assigned_user_designation,
-        u.department AS assigned_user_department,
-        u.phone AS assigned_user_phone,
-        u.email AS assigned_user_email,
-        u.profile_pic AS assigned_user_photo,
-        u.employee_id AS assigned_user_employee_id
-       FROM asset_desks d
-       JOIN asset_offices o ON o.id = d.office_id
-       LEFT JOIN users u ON u.id = d.assigned_user_id
-       WHERE d.public_id = $1
+    const { rows } = await pool.query(
+      `SELECT 'desk' AS kind, desk_code AS code FROM asset_desks WHERE public_id = $1
+       UNION ALL
+       SELECT 'asset', COALESCE(tracking_code, asset_tag) FROM assets WHERE public_id = $1
+       UNION ALL
+       SELECT 'it_product', product_code FROM public.it_products WHERE public_id = $1
        LIMIT 1`,
       [token]
     );
-
-    if (deskRes.rows.length) {
-      const desk = deskRes.rows[0];
-      const [assignedRes, movementsRes] = await Promise.all([
-        pool.query(
-          `SELECT
-            a.public_id, a.tracking_code, a.asset_tag, a.asset_name,
-            a.brand, a.model, a.serial_number, a.imei_number, a.status, a.condition,
-            c.name AS category_name,
-            COALESCE(component_stats.components, '[]'::json) AS components
-           FROM assets a
-           LEFT JOIN asset_categories c ON c.id = a.category_id
-           LEFT JOIN LATERAL (
-             SELECT COALESCE(
-               json_agg(
-                 json_build_object(
-                   'id', ac.id,
-                   'component_type', ac.component_type,
-                   'component_name', ac.component_name,
-                   'brand', ac.brand,
-                   'model', ac.model,
-                   'specification', ac.specification
-                 ) ORDER BY ac.id ASC
-               ),
-               '[]'::json
-             ) AS components
-             FROM asset_components ac
-             WHERE ac.asset_id = a.id AND ac.status = 'active'
-           ) component_stats ON TRUE
-           WHERE a.desk_id = $1
-           ORDER BY a.id ASC`,
-          [desk.id]
-        ),
-        pool.query(
-          `SELECT
-            m.id, m.moved_at, m.reason,
-            a.tracking_code, a.asset_tag, a.asset_name,
-            fo.name AS from_office_name, fd.desk_no AS from_desk_no, fd.desk_code AS from_desk_code,
-            toff.name AS to_office_name, td.desk_no AS to_desk_no, td.desk_code AS to_desk_code,
-            COALESCE(tu.full_name, tdu.full_name, au.full_name) AS to_employee_name
-           FROM asset_movements m
-           JOIN assets a ON a.id = m.asset_id
-           LEFT JOIN users au ON au.id = a.assigned_user_id
-           LEFT JOIN asset_offices fo ON fo.id = m.from_office_id
-           LEFT JOIN asset_desks fd ON fd.id = m.from_desk_id
-           LEFT JOIN asset_offices toff ON toff.id = m.to_office_id
-           LEFT JOIN asset_desks td ON td.id = m.to_desk_id
-           LEFT JOIN users tu ON tu.id = m.to_user_id
-           LEFT JOIN users tdu ON tdu.id = td.assigned_user_id
-           WHERE m.to_desk_id = $1 OR m.from_desk_id = $1
-           ORDER BY m.moved_at DESC, m.id DESC
-           LIMIT 20`,
-          [desk.id]
-        ),
-      ]);
-
-      return res.json({
-        is_public: true,
-        match_type: 'desk',
-        code: desk.desk_code,
-        desk: {
-          public_id: desk.public_id,
-          desk_no: desk.desk_no,
-          desk_code: desk.desk_code,
-          desk_label: desk.desk_label,
-          floor_label: desk.floor_label,
-          official_email: desk.official_email,
-          office_name: desk.office_name,
-          office_code: desk.office_code,
-          assigned_user_name: desk.assigned_user_name,
-          assigned_user_designation: desk.assigned_user_designation,
-          assigned_user_department: desk.assigned_user_department,
-          assigned_user_phone: desk.assigned_user_phone,
-          assigned_user_email: desk.assigned_user_email,
-          assigned_user_photo: desk.assigned_user_photo,
-          assigned_user_employee_id: desk.assigned_user_employee_id,
-        },
-        assigned_assets: assignedRes.rows,
-        movements: movementsRes.rows,
-      });
-    }
-
-    // 2. Check Asset by public_id
-    const assetRes = await pool.query(
-      `SELECT
-        a.id, a.public_id, a.tracking_code, a.asset_tag, a.asset_name,
-        a.brand, a.model, a.serial_number, a.imei_number, a.status, a.condition,
-        a.warranty_end_date, a.desk_id, a.assigned_user_id,
-        o.name AS office_name, o.code AS office_code,
-        d.public_id AS desk_public_id, d.desk_no, d.desk_code, d.desk_label, d.floor_label AS desk_floor_label,
-        d.official_email AS desk_official_email,
-        du.full_name AS desk_occupant_name, du.designation AS desk_occupant_designation,
-        du.department AS desk_occupant_department, du.phone AS desk_occupant_phone,
-        du.email AS desk_occupant_email, du.profile_pic AS desk_occupant_photo, du.employee_id AS desk_occupant_employee_id,
-        au.full_name AS assigned_user_name, au.designation AS assigned_user_designation,
-        au.department AS assigned_user_department, au.phone AS assigned_user_phone,
-        au.email AS assigned_user_email, au.profile_pic AS assigned_user_photo, au.employee_id AS assigned_user_employee_id,
-        c.name AS category_name,
-        COALESCE(component_stats.components, '[]'::json) AS components
-       FROM assets a
-       LEFT JOIN asset_offices o ON o.id = a.office_id
-       LEFT JOIN asset_desks d ON d.id = a.desk_id
-       LEFT JOIN users du ON du.id = d.assigned_user_id
-       LEFT JOIN users au ON au.id = a.assigned_user_id
-       LEFT JOIN asset_categories c ON c.id = a.category_id
-       LEFT JOIN LATERAL (
-         SELECT COALESCE(
-           json_agg(
-             json_build_object(
-               'id', ac.id,
-               'component_type', ac.component_type,
-               'component_name', ac.component_name,
-               'brand', ac.brand,
-               'model', ac.model,
-               'specification', ac.specification
-             ) ORDER BY ac.id ASC
-           ),
-           '[]'::json
-         ) AS components
-         FROM asset_components ac
-         WHERE ac.asset_id = a.id AND ac.status = 'active'
-       ) component_stats ON TRUE
-       WHERE a.public_id = $1
-       LIMIT 1`,
-      [token]
-    );
-
-    if (assetRes.rows.length) {
-      const asset = assetRes.rows[0];
-      const movementsRes = await pool.query(
-        `SELECT
-          m.id, m.moved_at, m.reason,
-          a.tracking_code, a.asset_tag, a.asset_name,
-          fo.name AS from_office_name, fd.desk_no AS from_desk_no, fd.desk_code AS from_desk_code,
-          toff.name AS to_office_name, td.desk_no AS to_desk_no, td.desk_code AS to_desk_code,
-          COALESCE(tu.full_name, tdu.full_name, au.full_name) AS to_employee_name
-         FROM asset_movements m
-         JOIN assets a ON a.id = m.asset_id
-         LEFT JOIN users au ON au.id = a.assigned_user_id
-         LEFT JOIN asset_offices fo ON fo.id = m.from_office_id
-         LEFT JOIN asset_desks fd ON fd.id = m.from_desk_id
-         LEFT JOIN asset_offices toff ON toff.id = m.to_office_id
-         LEFT JOIN asset_desks td ON td.id = m.to_desk_id
-         LEFT JOIN users tu ON tu.id = m.to_user_id
-         LEFT JOIN users tdu ON tdu.id = td.assigned_user_id
-         WHERE m.asset_id = $1
-         ORDER BY m.moved_at DESC, m.id DESC
-         LIMIT 20`,
-        [asset.id]
-      );
-
-      const isFree =
-        !asset.desk_id &&
-        !asset.assigned_user_id &&
-        String(asset.status || '').toLowerCase() === 'in_stock';
-
-      const safeAsset = { ...asset };
-      delete safeAsset.id;
-      delete safeAsset.desk_id;
-      delete safeAsset.assigned_user_id;
-
-      return res.json({
-        is_public: true,
-        match_type: 'asset',
-        code: asset.tracking_code || asset.asset_tag,
-        availability: isFree ? 'in_stock' : 'booked',
-        asset: safeAsset,
-        movements: movementsRes.rows,
-      });
-    }
-
-    // 3. Check IT Product Catalog by public_id
-    const reg = await pool.query(`SELECT to_regclass('public.it_products') AS tbl`);
-    if (reg.rows[0]?.tbl) {
-      const itRes = await pool.query(
-        `SELECT
-          p.public_id, p.product_code, p.name, p.category, p.brand, p.model,
-          p.imei_number, p.pc_specs, p.specifications, p.quantity, p.unit, p.status, p.warranty_months
-         FROM public.it_products p
-         WHERE p.public_id = $1
-         LIMIT 1`,
-        [token]
-      );
-      if (itRes.rows.length) {
-        const prod = itRes.rows[0];
-        const tagPrefix = `${escapeLike(prod.product_code || '')}-%`;
-        const allocatedRes = prod.product_code
-          ? await pool.query(
-              `SELECT
-                a.public_id, a.tracking_code, a.asset_tag, a.asset_name, a.status,
-                o.name AS office_name, d.public_id AS desk_public_id, d.desk_no, d.desk_code,
-                COALESCE(au.full_name, du.full_name) AS employee_name
-               FROM assets a
-               LEFT JOIN asset_offices o ON o.id = a.office_id
-               LEFT JOIN asset_desks d ON d.id = a.desk_id
-               LEFT JOIN users au ON au.id = a.assigned_user_id
-               LEFT JOIN users du ON du.id = d.assigned_user_id
-               WHERE a.asset_tag ILIKE $1 ESCAPE '\\'
-               ORDER BY a.id DESC
-               LIMIT 30`,
-              [tagPrefix]
-            )
-          : { rows: [] };
-
-        return res.json({
-          is_public: true,
-          match_type: 'it_product',
-          code: prod.product_code,
-          it_product: prod,
-          allocated_assets: allocatedRes.rows,
-        });
-      }
-    }
-
-    return res.status(404).json({ message: 'Scanned asset or desk record not found.' });
+    if (!rows.length) return res.status(404).json({ message: 'QR record not found.' });
+    const { kind, code } = rows[0];
+    return res.json({ kind, code });
   } catch (error) {
-    console.error('trackPublicByToken:', error);
+    console.error('trackPublicByToken:', error.code);
     return res.status(500).json({ message: 'Failed to load verification record.' });
   }
 };
