@@ -1,17 +1,66 @@
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import { useAssetOverview } from '@/hooks/useAssetData';
-import { DashboardTab, AssetsTab, DesksTab, StockTab, HistoryTab } from './asset-management/v2/tabs';
+import { trackAssetOrDeskByCode } from '@/services/assetService';
+import { DashboardTab, AssetsTab, DesksTab, StockTab, WarrantyTab, HistoryTab } from './asset-management/v2/tabs';
+import { TrackCodeModal, ScanBarcodeModal } from './asset-management/v2/modals';
 import '@styles/AssetManagementV2.css';
 
 const AssetManagementV2 = () => {
   const [activeTab, setActiveTab] = useState('dashboard');
-  const { masters, summary, loading: overviewLoading, error: overviewError } = useAssetOverview();
+  const [focusedDeskId, setFocusedDeskId] = useState(null);
+  const [trackInput, setTrackInput] = useState('');
+  const [trackModalOpen, setTrackModalOpen] = useState(false);
+  const [scanModalOpen, setScanModalOpen] = useState(false);
+  const [trackLoading, setTrackLoading] = useState(false);
+  const [trackError, setTrackError] = useState('');
+  const [trackResult, setTrackResult] = useState(null);
+  const [trackLastCode, setTrackLastCode] = useState('');
+
+  const {
+    masters,
+    summary,
+    reports,
+    loading: overviewLoading,
+    error: overviewError,
+    refetch: refetchOverview,
+  } = useAssetOverview();
+
+  const handleTrackCode = useCallback(async (rawCode) => {
+    const code = String(rawCode ?? trackInput).trim();
+    if (!code) return;
+    setTrackInput(code);
+    setTrackLastCode(code);
+    setTrackModalOpen(true);
+    setTrackLoading(true);
+    setTrackError('');
+    try {
+      const data = await trackAssetOrDeskByCode(code);
+      setTrackResult(data);
+    } catch (err) {
+      setTrackResult(null);
+      setTrackError(err?.response?.data?.message || `No Desk or Product found matching "${code}".`);
+    } finally {
+      setTrackLoading(false);
+    }
+  }, [trackInput]);
+
+  const handleTrackSubmit = (e) => {
+    e.preventDefault();
+    handleTrackCode(trackInput);
+  };
+
+  const handleOpenDeskFromTracker = useCallback((deskId) => {
+    setTrackModalOpen(false);
+    setFocusedDeskId(deskId);
+    setActiveTab('desks');
+  }, []);
 
   const tabs = [
     { key: 'dashboard', label: 'Dashboard', icon: 'fa-chart-pie' },
     { key: 'desks', label: 'Desks', icon: 'fa-table-cells-large' },
     { key: 'assets', label: 'Assets', icon: 'fa-laptop' },
     { key: 'stock', label: 'Stock', icon: 'fa-boxes-stacked' },
+    { key: 'warranty', label: 'Warranty', icon: 'fa-shield-halved', badge: summary?.warranty_soon || 0 },
     { key: 'history', label: 'History', icon: 'fa-clock-rotate-left' },
   ];
 
@@ -24,44 +73,75 @@ const AssetManagementV2 = () => {
   }
 
   return (
-    <div className="asset-management-v2 container-fluid py-4">
-      <div className="page-header">
-        <h1>Asset Management</h1>
-        <p className="text-muted">Track IT assets, desk assignments, warranties, issues, and stock inventory</p>
+    <div className="asset-management-v2 container-fluid py-3">
+      <div className="page-header d-flex flex-wrap justify-content-between align-items-center gap-3">
+        <div>
+          <h1>Asset Management</h1>
+          {summary && (
+            <div className="header-kpi-pills">
+              <span className="header-kpi-chip">
+                <i className="fa-solid fa-building text-primary" />
+                <strong>{summary.offices ?? 0}</strong> Offices
+              </span>
+              <span className="header-kpi-chip">
+                <i className="fa-solid fa-laptop text-warning" />
+                <strong>{summary.assets ?? 0}</strong> Assets
+              </span>
+              <span
+                className="header-kpi-chip"
+                role="button"
+                tabIndex={0}
+                style={{ cursor: 'pointer' }}
+                onClick={() => setActiveTab('warranty')}
+                onKeyDown={(e) => e.key === 'Enter' && setActiveTab('warranty')}
+                title="Open Warranty Tracker"
+              >
+                <i className="fa-solid fa-shield-halved text-danger" />
+                <strong>{summary.warranty_soon ?? 0}</strong> Expiring
+              </span>
+              <span className="header-kpi-chip">
+                <i className="fa-solid fa-box-open text-info" />
+                <strong>{summary.low_stock_items ?? 0}</strong> Low Stock
+              </span>
+            </div>
+          )}
+        </div>
+
+        <div className="header-track-actions">
+          <form className="track-header-bar" onSubmit={handleTrackSubmit}>
+            <i className="fa-solid fa-barcode" aria-hidden="true" />
+            <input
+              type="text"
+              value={trackInput}
+              onChange={(e) => setTrackInput(e.target.value)}
+              placeholder="Track Code / Barcode (SN-DSK-001)..."
+              aria-label="Track by Desk or Product Code"
+            />
+            <button type="submit" className="btn btn-primary btn-sm px-3" disabled={!trackInput.trim()}>
+              <i className="fa-solid fa-crosshairs me-1" />
+              Track
+            </button>
+          </form>
+          <button
+            type="button"
+            className="btn btn-outline-primary btn-sm header-scan-btn"
+            onClick={() => setScanModalOpen(true)}
+            title="Scan Barcode or QR with Camera, Photo, or USB Scanner"
+          >
+            <i className="fa-solid fa-camera" />
+            <span>Scan</span>
+          </button>
+        </div>
       </div>
 
       {overviewLoading && (
-        <div className="loading-state mb-4">
+        <div className="loading-state py-2 mb-3">
           <div className="spinner-border spinner-border-sm" />
-          <span>Loading asset data...</span>
+          <span>Loading asset overview...</span>
         </div>
       )}
 
-      <div className="row g-3 mb-4">
-        {summary && [
-          { label: 'Offices', value: summary.offices ?? 0, icon: 'fa-building', color: 'primary', hint: 'Head office and branches' },
-          { label: 'Assets', value: summary.assets ?? 0, icon: 'fa-laptop', color: 'warning', hint: 'Registered items' },
-          { label: 'Warranty Soon', value: summary.warranty_soon ?? 0, icon: 'fa-shield-halved', color: 'danger', hint: 'Expiring within 30 days' },
-          { label: 'Low Stock', value: summary.low_stock_items ?? 0, icon: 'fa-box-open', color: 'info', hint: 'Needs replenishment' },
-        ].map((stat, i) => (
-          <div key={i} className="col-md-3">
-            <div className="card metric-card h-100">
-              <div className="card-body d-flex align-items-center gap-3">
-                <div className={`bg-${stat.color}-subtle text-${stat.color} rounded-3 p-3`}>
-                  <i className={`fa-solid ${stat.icon} fa-1.5x`} />
-                </div>
-                <div>
-                  <div className="metric-value fw-bold">{stat.value}</div>
-                  <div className="metric-label text-muted small">{stat.label}</div>
-                  <div className="metric-hint text-muted small">{stat.hint}</div>
-                </div>
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <div className="tab-nav mb-4">
+      <div className="tab-nav mb-3">
         {tabs.map(tab => (
           <button
             key={tab.key}
@@ -71,24 +151,72 @@ const AssetManagementV2 = () => {
           >
             <i className={`fa-solid ${tab.icon} me-1`} />
             {tab.label}
+            {tab.badge > 0 && (
+              <span className="badge bg-warning text-dark ms-1">{tab.badge}</span>
+            )}
           </button>
         ))}
       </div>
 
       {activeTab === 'dashboard' && (
-        <DashboardTab setActiveTab={setActiveTab} />
+        <DashboardTab
+          setActiveTab={setActiveTab}
+          summary={summary}
+          reports={reports}
+          masters={masters}
+          onTrackCode={handleTrackCode}
+          onOpenDesk={handleOpenDeskFromTracker}
+          onOpenScanner={() => setScanModalOpen(true)}
+        />
       )}
       {activeTab === 'assets' && (
-        <AssetsTab masters={masters} />
+        <AssetsTab masters={masters} onTrackCode={handleTrackCode} />
       )}
       {activeTab === 'desks' && (
-        <DesksTab />
+        <DesksTab focusedDeskId={focusedDeskId} onTrackCode={handleTrackCode} />
       )}
       {activeTab === 'stock' && (
-        <StockTab />
+        <StockTab onTrackCode={handleTrackCode} />
+      )}
+      {activeTab === 'warranty' && (
+        <WarrantyTab
+          masters={masters}
+          onTrackCode={handleTrackCode}
+          onWarrantyChanged={refetchOverview}
+        />
       )}
       {activeTab === 'history' && (
-        <HistoryTab />
+        <HistoryTab onTrackCode={handleTrackCode} />
+      )}
+
+      {trackModalOpen && (
+        <TrackCodeModal
+          result={trackResult}
+          loading={trackLoading}
+          error={trackError}
+          initialCode={trackLastCode}
+          onSearchCode={handleTrackCode}
+          onOpenScanner={() => {
+            setTrackModalOpen(false);
+            setScanModalOpen(true);
+          }}
+          onOpenDesk={handleOpenDeskFromTracker}
+          onClose={() => setTrackModalOpen(false)}
+        />
+      )}
+
+      {scanModalOpen && (
+        <ScanBarcodeModal
+          onDetected={(code, openOnlinePage) => {
+            setScanModalOpen(false);
+            if (openOnlinePage) {
+              window.open(`/asset-track/${encodeURIComponent(code)}`, '_blank', 'noopener,noreferrer');
+            } else {
+              handleTrackCode(code);
+            }
+          }}
+          onClose={() => setScanModalOpen(false)}
+        />
       )}
 
     </div>

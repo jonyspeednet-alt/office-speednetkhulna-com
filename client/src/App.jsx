@@ -67,6 +67,8 @@ const ForgotPassword = lazyWithRetry(() => import("./pages/ForgotPassword"));
 const SystemLogs = lazyWithRetry(() => import("./pages/SystemLogs"));
 const OfficeWorkTracker = lazyWithRetry(() => import("./pages/OfficeWorkTracker"));
 const RouteVisits = lazyWithRetry(() => import("./pages/RouteVisits"));
+const PublicAssetTrack = lazyWithRetry(() => import("./pages/PublicAssetTrack"));
+const ItProducts = lazyWithRetry(() => import("./pages/ItProducts"));
 const AssetManagementV2 = lazyWithRetry(() => import("./pages/AssetManagementV2"));
 const InternetRegistration = lazyWithRetry(() => import("./pages/InternetRegistration"));
 const FreeInternetIds = lazyWithRetry(() => import("./pages/FreeInternetIds"));
@@ -163,6 +165,7 @@ const routeComponentByKey = {
   RouteVisits,
   RouteVisitsRedirect,
   AssetManagementV2,
+  ItProducts,
   InternetRegistration,
   FreeInternetIds,
   SupportTickets,
@@ -281,6 +284,7 @@ function App() {
           <Toaster position="top-right" reverseOrder={false} />
           <SessionWarning />
           <Routes>
+            <Route path="/asset-track/:token?" element={<PublicAssetTrack />} />
             <Route path="/login" element={<Login />} />
             <Route path="/forgot-password" element={<ForgotPassword />} />
             <Route path="/logout" element={<Logout />} />

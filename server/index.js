@@ -28,6 +28,7 @@ const { initResellerFinancialAuditTable } = require('./utilities/resellerFinanci
 const { initAppErrorsTable, logAppError } = require('./utilities/errorLogger');
 const { initSupportTables } = require('./utilities/supportInit');
 const { initOfficeNoticeSchema } = require('./utilities/noticeInit');
+const { initItProductSchema } = require('./utilities/itProductInit');
 const { initProcurementSchema } = require('./controllers/procurementController');
 const { start3cxCdrReceiver } = require('./utilities/threecxCdrReceiver');
 const { ensureClient: ensureWhatsAppClient } = require('./services/whatsappNotificationService');
@@ -82,6 +83,7 @@ initResellerFinancialAuditTable();
 initAppErrorsTable();
 const supportTablesReady = initSupportTables();
 initOfficeNoticeSchema().catch((err) => console.error('[Notice] startup schema check failed:', err.message));
+initItProductSchema().catch((err) => console.error('[ITProduct] startup schema check failed:', err.message));
 initProcurementSchema().catch((err) => console.error('[Procurement] startup schema check failed:', err.message));
 
 // Authentication readiness: login/refresh/me are not served until users.public_id exists.
