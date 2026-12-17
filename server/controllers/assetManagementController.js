@@ -316,14 +316,19 @@ const ensureAssetSchema = async () => {
       await pool.query(`CREATE INDEX IF NOT EXISTS idx_asset_desks_office ON asset_desks(office_id, is_active)`);
       await pool.query(`CREATE INDEX IF NOT EXISTS idx_asset_categories_active ON asset_categories(is_active, name)`);
       await pool.query(`CREATE INDEX IF NOT EXISTS idx_assets_office_desk ON assets(office_id, desk_id)`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS idx_assets_desk_id ON assets(desk_id) WHERE desk_id IS NOT NULL`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS idx_assets_assigned_user ON assets(assigned_user_id) WHERE assigned_user_id IS NOT NULL`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS idx_assets_warranty_end ON assets(warranty_end_date) WHERE warranty_end_date IS NOT NULL`);
       await pool.query(`CREATE INDEX IF NOT EXISTS idx_assets_status ON assets(status)`);
       await pool.query(`CREATE INDEX IF NOT EXISTS idx_assets_category ON assets(category_id)`);
       await pool.query(`CREATE INDEX IF NOT EXISTS idx_asset_movements_asset ON asset_movements(asset_id, moved_at DESC)`);
       await pool.query(`CREATE INDEX IF NOT EXISTS idx_asset_warranties_status ON asset_warranties(status, warranty_end_date)`);
       await pool.query(`CREATE INDEX IF NOT EXISTS idx_asset_issues_asset ON asset_issues(asset_id, status, reported_at DESC)`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS idx_asset_issues_desk_status ON asset_issues(desk_id, status) WHERE desk_id IS NOT NULL`);
       await pool.query(`CREATE INDEX IF NOT EXISTS idx_asset_repairs_asset ON asset_repairs(asset_id, created_at DESC)`);
       await pool.query(`CREATE INDEX IF NOT EXISTS idx_asset_replacements_old_asset ON asset_replacements(old_asset_id, replaced_at DESC)`);
       await pool.query(`CREATE INDEX IF NOT EXISTS idx_asset_stock_items_status ON asset_stock_items(status, item_name)`);
+      await pool.query(`CREATE INDEX IF NOT EXISTS idx_asset_stock_items_desk ON asset_stock_items(desk_id) WHERE desk_id IS NOT NULL`);
       await pool.query(`CREATE INDEX IF NOT EXISTS idx_asset_stock_items_low ON asset_stock_items(minimum_quantity, quantity_on_hand)`);
       await pool.query(`CREATE INDEX IF NOT EXISTS idx_asset_stock_movements_item ON asset_stock_movements(stock_item_id, created_at DESC)`);
       await pool.query(`CREATE INDEX IF NOT EXISTS idx_asset_components_asset ON asset_components(asset_id, status, installed_at DESC)`);
@@ -499,21 +504,24 @@ const getMasterData = async (req, res) => {
                   FROM asset_desks d
                   JOIN asset_offices o ON o.id = d.office_id
                   LEFT JOIN users u ON u.id = d.assigned_user_id
-                  LEFT JOIN LATERAL (
-                    SELECT COUNT(*)::int AS asset_count
-                    FROM assets a
-                    WHERE a.desk_id = d.id
-                  ) asset_stats ON TRUE
-                  LEFT JOIN LATERAL (
-                    SELECT COUNT(*)::int AS stock_count
-                    FROM asset_stock_items s
-                    WHERE s.desk_id = d.id
-                  ) stock_stats ON TRUE
-                  LEFT JOIN LATERAL (
-                    SELECT COUNT(*)::int AS issue_count
-                    FROM asset_issues i
-                    WHERE i.desk_id = d.id AND i.status IN ('open', 'in_progress')
-                  ) issue_stats ON TRUE
+                  LEFT JOIN (
+                    SELECT desk_id, COUNT(*)::int AS asset_count
+                    FROM assets
+                    WHERE desk_id IS NOT NULL
+                    GROUP BY desk_id
+                  ) asset_stats ON asset_stats.desk_id = d.id
+                  LEFT JOIN (
+                    SELECT desk_id, COUNT(*)::int AS stock_count
+                    FROM asset_stock_items
+                    WHERE desk_id IS NOT NULL
+                    GROUP BY desk_id
+                  ) stock_stats ON stock_stats.desk_id = d.id
+                  LEFT JOIN (
+                    SELECT desk_id, COUNT(*)::int AS issue_count
+                    FROM asset_issues
+                    WHERE desk_id IS NOT NULL AND status IN ('open', 'in_progress')
+                    GROUP BY desk_id
+                  ) issue_stats ON issue_stats.desk_id = d.id
                   ORDER BY o.sort_order ASC, NULLIF(regexp_replace(d.desk_no, '[^0-9]', '', 'g'), '')::INT NULLS LAST, d.desk_no ASC`),
       pool.query(`SELECT * FROM asset_categories ORDER BY name ASC`),
       pool.query(`SELECT * FROM asset_vendors ORDER BY name ASC`),
@@ -864,8 +872,9 @@ const listAssets = async (req, res) => {
        LEFT JOIN users au ON au.id = a.assigned_user_id
        LEFT JOIN asset_categories c ON c.id = a.category_id
        LEFT JOIN asset_vendors v ON v.id = a.vendor_id
-       LEFT JOIN LATERAL (
+       LEFT JOIN (
          SELECT
+           ac.asset_id,
            COUNT(*)::int AS component_count,
            COALESCE(
              json_agg(
@@ -884,8 +893,9 @@ const listAssets = async (req, res) => {
              '[]'::json
            ) AS components
          FROM asset_components ac
-         WHERE ac.asset_id = a.id AND ac.status = 'active'
-       ) component_stats ON TRUE
+         WHERE ac.status = 'active'
+         GROUP BY ac.asset_id
+       ) component_stats ON component_stats.asset_id = a.id
        ${whereSql}
        ORDER BY a.id DESC
        LIMIT $${params.length + 1}`,
@@ -1873,30 +1883,46 @@ const getSummary = async (req, res) => {
     await ensureAssetSchema();
     if (!requireAssetAccess(req, res, 'view')) return;
 
-    const [officeCount, deskCount, assetCount, warrantySoon, brokenCount, warrantyExpired, issuesOpen, stockItemsCount, lowStockCount, stockQuantity] = await Promise.all([
-      pool.query(`SELECT COUNT(*)::int AS total FROM asset_offices WHERE is_active = TRUE`),
-      pool.query(`SELECT COUNT(*)::int AS total FROM asset_desks WHERE is_active = TRUE`),
-      pool.query(`SELECT COUNT(*)::int AS total FROM assets`),
-      pool.query(`SELECT COUNT(*)::int AS total FROM assets WHERE warranty_end_date BETWEEN CURRENT_DATE AND CURRENT_DATE + INTERVAL '30 days'`),
-      pool.query(`SELECT COUNT(*)::int AS total FROM assets WHERE status IN ('broken', 'repair', 'maintenance')`),
-      pool.query(`SELECT COUNT(*)::int AS total FROM asset_warranties WHERE warranty_end_date IS NOT NULL AND warranty_end_date < CURRENT_DATE`),
-      pool.query(`SELECT COUNT(*)::int AS total FROM asset_issues WHERE status IN ('open', 'in_progress')`),
-      pool.query(`SELECT COUNT(*)::int AS total FROM asset_stock_items WHERE status <> 'archived'`),
-      pool.query(`SELECT COUNT(*)::int AS total FROM asset_stock_items WHERE quantity_on_hand <= minimum_quantity`),
-      pool.query(`SELECT COALESCE(SUM(quantity_on_hand), 0)::int AS total FROM asset_stock_items`)
-    ]);
+    const result = await pool.query(`
+      SELECT
+        (SELECT COUNT(*)::int FROM asset_offices WHERE is_active = TRUE) AS offices,
+        (SELECT COUNT(*)::int FROM asset_desks WHERE is_active = TRUE) AS desks,
+        a_stats.assets,
+        a_stats.warranty_soon,
+        a_stats.broken_or_under_service,
+        (SELECT COUNT(*)::int FROM asset_warranties WHERE warranty_end_date IS NOT NULL AND warranty_end_date < CURRENT_DATE) AS warranty_expired,
+        (SELECT COUNT(*)::int FROM asset_issues WHERE status IN ('open', 'in_progress')) AS open_issues,
+        s_stats.stock_items,
+        s_stats.low_stock_items,
+        s_stats.stock_quantity
+      FROM (
+        SELECT
+          COUNT(*)::int AS assets,
+          COUNT(*) FILTER (WHERE warranty_end_date BETWEEN CURRENT_DATE AND CURRENT_DATE + INTERVAL '30 days')::int AS warranty_soon,
+          COUNT(*) FILTER (WHERE status IN ('broken', 'repair', 'maintenance'))::int AS broken_or_under_service
+        FROM assets
+      ) a_stats,
+      (
+        SELECT
+          COUNT(*) FILTER (WHERE status <> 'archived')::int AS stock_items,
+          COUNT(*) FILTER (WHERE quantity_on_hand <= minimum_quantity)::int AS low_stock_items,
+          COALESCE(SUM(quantity_on_hand), 0)::int AS stock_quantity
+        FROM asset_stock_items
+      ) s_stats
+    `);
 
+    const row = result.rows[0] || {};
     res.json({
-      offices: officeCount.rows[0]?.total || 0,
-      desks: deskCount.rows[0]?.total || 0,
-      assets: assetCount.rows[0]?.total || 0,
-      warranty_soon: warrantySoon.rows[0]?.total || 0,
-      broken_or_under_service: brokenCount.rows[0]?.total || 0,
-      warranty_expired: warrantyExpired.rows[0]?.total || 0,
-      open_issues: issuesOpen.rows[0]?.total || 0,
-      stock_items: stockItemsCount.rows[0]?.total || 0,
-      low_stock_items: lowStockCount.rows[0]?.total || 0,
-      stock_quantity: stockQuantity.rows[0]?.total || 0
+      offices: row.offices || 0,
+      desks: row.desks || 0,
+      assets: row.assets || 0,
+      warranty_soon: row.warranty_soon || 0,
+      broken_or_under_service: row.broken_or_under_service || 0,
+      warranty_expired: row.warranty_expired || 0,
+      open_issues: row.open_issues || 0,
+      stock_items: row.stock_items || 0,
+      low_stock_items: row.low_stock_items || 0,
+      stock_quantity: row.stock_quantity || 0
     });
   } catch (error) {
     console.error('getSummary:', error);

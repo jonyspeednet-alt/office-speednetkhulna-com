@@ -1,69 +1,205 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { getBillingLogs, getResellers } from '../services/resellerService';
 import { formatDateTime } from '../utils/formatters';
+import { formatMoney, getDhakaMonthYm } from '../constants/partnerConstants';
 import { t } from '../i18n';
+import '../styles/BandwidthHub.css';
 
 const BillingLogs = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [rows, setRows] = useState([]);
   const [resellers, setResellers] = useState([]);
-  const [filters, setFilters] = useState({ reseller_id: '', month: new Date().toISOString().slice(0, 7) });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [filters, setFilters] = useState(() => ({
+    reseller_id: searchParams.get('reseller_id') || '',
+    month: searchParams.get('month') || getDhakaMonthYm(),
+  }));
 
-  const load = useCallback(async () => {
-    const data = await getBillingLogs(filters.reseller_id);
-    const month = filters.month;
-    const filtered = (Array.isArray(data) ? data : []).filter((x) => !month || ((x.effective_date || x.created_at || '').slice(0, 7) === month));
-    setRows(filtered);
-  }, [filters.month, filters.reseller_id]);
+  const load = useCallback(async (targetFilters = filters) => {
+    setLoading(true);
+    setError('');
+    try {
+      const data = await getBillingLogs(targetFilters.reseller_id);
+      const month = targetFilters.month;
+      const filtered = (Array.isArray(data) ? data : []).filter(
+        (x) => !month || (x.effective_date || x.created_at || '').slice(0, 7) === month,
+      );
+      setRows(filtered);
+    } catch (err) {
+      setError(err?.response?.data?.message || err?.message || 'Failed to load billing logs');
+      setRows([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [filters]);
 
   useEffect(() => {
-    getResellers().then((d) => setResellers(Array.isArray(d) ? d : []));
-    load();
-  }, [load]);
+    getResellers('', { status: 'all' })
+      .then((d) => setResellers(Array.isArray(d) ? d : []))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    load(filters);
+  }, [load, filters]);
+
+  const updateFilter = (key, value) => {
+    setFilters((prev) => {
+      const next = { ...prev, [key]: value };
+      const nextParams = new URLSearchParams();
+      if (next.reseller_id) nextParams.set('reseller_id', next.reseller_id);
+      if (next.month) nextParams.set('month', next.month);
+      setSearchParams(nextParams, { replace: true });
+      return next;
+    });
+  };
+
+  const resetFilters = () => {
+    const defaults = { reseller_id: '', month: getDhakaMonthYm() };
+    setFilters(defaults);
+    setSearchParams({}, { replace: true });
+  };
 
   return (
-    <div className="container-fluid py-3 reseller-page">
-      <div className="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-        <h2 className="fw-bold m-0 text-dark"><i className="fas fa-file-invoice-dollar text-primary me-2" />{t('billingLogs.title')}</h2>
-        <button onClick={() => window.print()} className="btn btn-dark rounded-pill px-4"><i className="fas fa-print me-1" />{t('billingLogs.print')}</button>
-      </div>
+    <div className="bw-shell">
+      <div className="bw-container">
+        <header className="bw-header">
+          <div className="bw-header-title">
+            <div className="bw-header-icon" aria-hidden="true">
+              <i className="fas fa-file-invoice-dollar" />
+            </div>
+            <div>
+              <p className="bw-eyebrow">{t('partnerHub.eyebrow')}</p>
+              <h1 className="bw-title">{t('billingLogs.title')}</h1>
+              <p className="bw-subtitle">{t('monthlySummary.autoBillNotice')}</p>
+            </div>
+          </div>
 
-      <div className="card p-3 mb-3">
-        <div className="row g-2 align-items-end">
-          <div className="col-md-5">
-            <label className="form-label small fw-bold text-muted">{t('billingLogs.resellerSelect')}</label>
-            <select className="form-select" value={filters.reseller_id} onChange={(e) => setFilters({ ...filters, reseller_id: e.target.value })}>
+          <div className="bw-header-actions no-print">
+            <Link to="/monthly-summary" className="bw-btn bw-btn-ghost">
+              <i className="fas fa-chart-line" aria-hidden="true" />
+              <span>Monthly Summary</span>
+            </Link>
+            <button type="button" onClick={() => window.print()} className="bw-btn bw-btn-primary">
+              <i className="fas fa-print" aria-hidden="true" />
+              <span>{t('billingLogs.print')}</span>
+            </button>
+          </div>
+        </header>
+
+        <section className="bw-toolbar no-print">
+          <div className="bw-field bw-field--grow">
+            <label htmlFor="blReseller" className="bw-field-label">
+              {t('billingLogs.resellerSelect')}
+            </label>
+            <select
+              id="blReseller"
+              className="bw-select"
+              value={filters.reseller_id}
+              onChange={(e) => updateFilter('reseller_id', e.target.value)}
+            >
               <option value="">{t('billingLogs.allResellers')}</option>
-              {resellers.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              {resellers.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
             </select>
           </div>
-          <div className="col-md-3">
-            <label className="form-label small fw-bold text-muted">{t('billingLogs.monthSelect')}</label>
-            <input type="month" className="form-control" value={filters.month} onChange={(e) => setFilters({ ...filters, month: e.target.value })} />
-          </div>
-          <div className="col-md-2"><button className="btn btn-primary w-100" onClick={load}>{t('billingLogs.filter')}</button></div>
-        </div>
-      </div>
 
-      <div className="card">
-        <div className="table-responsive">
-          <table className="table align-middle mb-0">
-            <thead><tr><th>{t('billingLogs.dateTime')}</th><th>{t('billingLogs.reseller')}</th><th>{t('billingLogs.description')}</th><th>{t('billingLogs.action')}</th><th>{t('billingLogs.note')}</th></tr></thead>
-            <tbody>
-              {rows.length === 0 ? <tr><td colSpan="5" className="text-center text-muted py-4">{t('billingLogs.noLogs')}</td></tr> : rows.map((r) => {
-                const resellerName = r.reseller_name || (resellers.find((x) => String(x.id) === String(r.reseller_id))?.name) || `#${r.reseller_id || ''}`;
-                return (
-                <tr key={r.id}>
-                  <td>{formatDateTime(r.effective_date || r.created_at)}</td>
-                  <td>{resellerName}</td>
-                  <td>{Number(r.amount ?? r.transaction_amount ?? 0).toLocaleString()} ৳</td>
-                  <td>{r.log_type}</td>
-                  <td>{r.note ?? r.change_desc ?? '-'}</td>
+          <div className="bw-field">
+            <label htmlFor="blMonth" className="bw-field-label">
+              {t('billingLogs.monthSelect')}
+            </label>
+            <input
+              id="blMonth"
+              type="month"
+              className="bw-input"
+              value={filters.month}
+              onChange={(e) => updateFilter('month', e.target.value)}
+            />
+          </div>
+
+          <div className="bw-toolbar-actions">
+            <button type="button" className="bw-btn bw-btn-ghost" onClick={resetFilters}>
+              <i className="fas fa-rotate-left" aria-hidden="true" />
+              <span>{t('bwHub.resetFilters')}</span>
+            </button>
+            <button type="button" className="bw-btn bw-btn-primary" onClick={() => load(filters)}>
+              <i className="fas fa-filter" aria-hidden="true" />
+              <span>{t('billingLogs.filter')}</span>
+            </button>
+          </div>
+        </section>
+
+        {error && (
+          <div className="bw-alert" role="alert">
+            {error}
+          </div>
+        )}
+
+        <section className="bw-card">
+          <div className="bw-table-wrap">
+            <table className="bw-table">
+              <thead>
+                <tr>
+                  <th>{t('billingLogs.dateTime')}</th>
+                  <th>{t('billingLogs.reseller')}</th>
+                  <th className="bw-num-col">{t('billingLogs.description')}</th>
+                  <th>{t('billingLogs.action')}</th>
+                  <th>{t('billingLogs.note')}</th>
                 </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {loading ? (
+                  <tr>
+                    <td colSpan={5} style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
+                      <i className="fas fa-spinner fa-spin me-2" aria-hidden="true" />
+                      {t('app.loading')}
+                    </td>
+                  </tr>
+                ) : rows.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} style={{ textAlign: 'center', padding: '2.25rem', color: 'var(--text-muted)' }}>
+                      {t('billingLogs.noLogs')}
+                    </td>
+                  </tr>
+                ) : (
+                  rows.map((r) => {
+                    const resellerName =
+                      r.reseller_name ||
+                      resellers.find((x) => String(x.id) === String(r.reseller_id))?.name ||
+                      `#${r.reseller_id || ''}`;
+                    const amt = Number(r.amount ?? r.transaction_amount ?? 0);
+                    return (
+                      <tr key={r.id}>
+                        <td className="bw-tabular" style={{ whiteSpace: 'nowrap' }}>
+                          {formatDateTime(r.effective_date || r.created_at)}
+                        </td>
+                        <td>
+                          {r.reseller_id ? (
+                            <Link to={`/reseller-profile/${r.reseller_id}`} className="fw-semibold text-decoration-none">
+                              {resellerName}
+                            </Link>
+                          ) : (
+                            <span className="fw-semibold">{resellerName}</span>
+                          )}
+                        </td>
+                        <td className="bw-num-col fw-semibold">{formatMoney(amt)} ৳</td>
+                        <td>
+                          <span className="bw-tag bw-tag-neutral">{r.log_type}</span>
+                        </td>
+                        <td style={{ color: 'var(--text-muted)' }}>{r.note ?? r.change_desc ?? '-'}</td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
       </div>
     </div>
   );

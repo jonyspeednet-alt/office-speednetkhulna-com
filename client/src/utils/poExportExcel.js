@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import { toDhakaDateInputValue } from './formatters';
 
 const escapeCsvCell = (raw) => {
   const str = String(raw ?? '');
@@ -41,12 +42,12 @@ export const exportPurchaseOrdersCsv = (rows = []) => {
       [
         r.po_number || '',
         r.vendor_name || '',
-        r.order_date ? String(r.order_date).slice(0, 10) : '',
-        r.expected_delivery_date ? String(r.expected_delivery_date).slice(0, 10) : '',
+        toDhakaDateInputValue(r.order_date),
+        toDhakaDateInputValue(r.expected_delivery_date),
         r.status || '',
         Number(r.total_amount || 0).toFixed(2),
         r.challan_number || '',
-        r.created_by_name || '',
+        r.creator_name || r.created_by_name || '',
       ]
         .map(escapeCsvCell)
         .join(',')
@@ -68,7 +69,7 @@ export const exportPurchaseOrdersExcel = async (rows = [], filters = {}) => {
     { header: 'Status', key: 'status', width: 14 },
     { header: 'Total Amount', key: 'total_amount', width: 16 },
     { header: 'Challan Number', key: 'challan_number', width: 18 },
-    { header: 'Created By', key: 'created_by_name', width: 22 },
+    { header: 'Created By', key: 'creator_name', width: 22 },
   ];
 
   sheet.getRow(1).font = { bold: true };
@@ -77,12 +78,12 @@ export const exportPurchaseOrdersExcel = async (rows = [], filters = {}) => {
     sheet.addRow({
       po_number: safeExcelCell(r.po_number || ''),
       vendor_name: safeExcelCell(r.vendor_name || ''),
-      order_date: safeExcelCell(r.order_date ? String(r.order_date).slice(0, 10) : ''),
-      expected_delivery_date: safeExcelCell(r.expected_delivery_date ? String(r.expected_delivery_date).slice(0, 10) : ''),
+      order_date: safeExcelCell(toDhakaDateInputValue(r.order_date)),
+      expected_delivery_date: safeExcelCell(toDhakaDateInputValue(r.expected_delivery_date)),
       status: safeExcelCell(r.status || ''),
       total_amount: Number(r.total_amount || 0),
       challan_number: safeExcelCell(r.challan_number || ''),
-      created_by_name: safeExcelCell(r.created_by_name || ''),
+      creator_name: safeExcelCell(r.creator_name || r.created_by_name || ''),
     });
   }
 

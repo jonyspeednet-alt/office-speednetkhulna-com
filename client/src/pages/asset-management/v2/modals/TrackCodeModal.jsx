@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import BarcodeBadge from '@/components/BarcodeBadge';
-import { printBarcodeCutSheet } from '@/utils/barcodePrintSheet';
 
 const formatDateTime = (val) => {
   if (!val) return '—';
@@ -231,7 +230,8 @@ const TrackCodeModal = ({
                   <button
                     type="button"
                     className="btn btn-outline-primary btn-sm py-0 px-2"
-                    onClick={() =>
+                    onClick={async () => {
+                      const { printBarcodeCutSheet } = await import('@/utils/barcodePrintSheet');
                       printBarcodeCutSheet({
                         sheetTitle: `Desk ${result.desk.desk_no} — All Asset Barcodes`,
                         sheetSubtitle: '1-page cut-out sheet · Cut along dashed borders to affix on each item',
@@ -242,8 +242,8 @@ const TrackCodeModal = ({
                           category: item.category_name || 'Asset',
                           subtitle: `Desk ${result.desk.desk_no}${item.brand ? ` · ${item.brand}` : ''}`,
                         })),
-                      })
-                    }
+                      });
+                    }}
                   >
                     <i className="fa-solid fa-print me-1" />
                     Print All Assets

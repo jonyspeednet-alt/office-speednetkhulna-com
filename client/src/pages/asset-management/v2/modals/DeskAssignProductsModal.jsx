@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { getItProducts } from '../../../../services/itProductService';
-import { isAssetInStock } from '../../../../hooks/useAssetData';
+import { isAssetInStock, useItProductsCatalog } from '../../../../hooks/useAssetData';
 import { notify } from '../../../../utils/notify';
 
 const DeskAssignProductsModal = ({
@@ -15,8 +14,11 @@ const DeskAssignProductsModal = ({
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [selectedAssetIds, setSelectedAssetIds] = useState(() => new Set());
 
-  const [itProducts, setItProducts] = useState([]);
-  const [loadingIt, setLoadingIt] = useState(false);
+  const { items: rawItProducts, loading: loadingIt } = useItProductsCatalog();
+  const itProducts = useMemo(
+    () => rawItProducts.filter((p) => Number(p.quantity || 0) > 0 && p.status !== 'discontinued'),
+    [rawItProducts]
+  );
   const [itQuantities, setItQuantities] = useState({});
 
   const [reason, setReason] = useState(`Assigned to Desk ${desk?.desk_no || ''}`.trim());
@@ -27,28 +29,6 @@ const DeskAssignProductsModal = ({
     document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = prev;
-    };
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    setLoadingIt(true);
-    getItProducts()
-      .then((res) => {
-        if (!active) return;
-        const available = (res?.items || []).filter(
-          (p) => Number(p.quantity || 0) > 0 && p.status !== 'discontinued'
-        );
-        setItProducts(available);
-      })
-      .catch(() => {
-        if (active) setItProducts([]);
-      })
-      .finally(() => {
-        if (active) setLoadingIt(false);
-      });
-    return () => {
-      active = false;
     };
   }, []);
 

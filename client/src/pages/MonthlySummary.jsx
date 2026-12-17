@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom';
 import html2canvas from 'html2canvas';
 import { getMonthlySummary, updateMonthlySummaryPayDate } from '../services/resellerService';
+import { PARTNER_TABS, getDhakaMonthYm } from '../constants/partnerConstants';
 import { notify } from '../utils/notify';
+import { t } from '../i18n';
 import '../styles/MonthlySummary.css';
 
 const money = (value) => Number(value || 0).toLocaleString('en-US', {
@@ -11,25 +13,9 @@ const money = (value) => Number(value || 0).toLocaleString('en-US', {
 });
 
 const moneyTk = (value) => `${money(value)} Tk`;
-const PARTNER_TABS = {
-  distribution_partner: 'Distribution Partner',
-  channel_partner: 'Channel Partner',
-  mac_partner: 'MAC Partner'
-};
-
-const getDhakaMonth = () => {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Dhaka',
-    year: 'numeric',
-    month: '2-digit'
-  }).formatToParts(new Date());
-  const year = parts.find((p) => p.type === 'year')?.value;
-  const month = parts.find((p) => p.type === 'month')?.value;
-  return year && month ? `${year}-${month}` : new Date().toISOString().slice(0, 7);
-};
 
 const MonthlySummary = () => {
-  const [month, setMonth] = useState(getDhakaMonth());
+  const [month, setMonth] = useState(getDhakaMonthYm());
   const [activePartnerType, setActivePartnerType] = useState('distribution_partner');
   const [rows, setRows] = useState([]);
   const [search, setSearch] = useState('');
@@ -194,8 +180,8 @@ const MonthlySummary = () => {
               Monthly Billing Summary
             </h3>
             <p className="summary-subtitle">
-              <span className="partner-badge">{PARTNER_TABS[activePartnerType]}</span>
-              Bills, dues & adjustment report
+              <span className="partner-badge">{PARTNER_TABS[activePartnerType]?.label || activePartnerType}</span>
+              Bills, dues &amp; adjustment report
             </p>
           </div>
 
@@ -266,17 +252,27 @@ const MonthlySummary = () => {
           </div>
         </div>
 
-        <div className="summary-partner-tabs no-print">
-          {Object.entries(PARTNER_TABS).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              className={`btn btn-sm ${activePartnerType === key ? 'btn-dark' : 'btn-outline-dark'}`}
-              onClick={() => setActivePartnerType(key)}
-            >
-              {label}
-            </button>
-          ))}
+        <div className="summary-top-row no-print">
+          <div className="summary-partner-tabs">
+            {Object.entries(PARTNER_TABS).map(([key, cfg]) => (
+              <button
+                key={key}
+                type="button"
+                className={`btn btn-sm ${activePartnerType === key ? 'btn-dark' : 'btn-outline-dark'}`}
+                onClick={() => setActivePartnerType(key)}
+              >
+                {cfg.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="summary-auto-note">
+            <i className="fas fa-clock" aria-hidden="true" />
+            <span>{t('monthlySummary.autoBillNotice')}</span>
+            <Link to={`/billing-logs?month=${month}`} className="summary-logs-link">
+              {t('monthlySummary.billingLogsLink')}
+            </Link>
+          </div>
         </div>
 
         <div className="summary-metrics no-print">

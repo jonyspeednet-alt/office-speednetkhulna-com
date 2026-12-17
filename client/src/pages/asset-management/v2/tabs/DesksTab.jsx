@@ -6,7 +6,6 @@ import AssetFormModal from '../modals/AssetFormModal';
 import DeskAssignProductsModal from '../modals/DeskAssignProductsModal';
 import PcConfigModal from '../modals/PcConfigModal';
 import BarcodeBadge from '@/components/BarcodeBadge';
-import { printBarcodeCutSheet } from '@/utils/barcodePrintSheet';
 import { confirmAction } from '../../../../utils/confirm';
 import { notify } from '../../../../utils/notify';
 
@@ -114,14 +113,41 @@ const DesksTab = ({ focusedDeskId = null, onTrackCode = null }) => {
     });
   }, [desks]);
 
+  const { assetsByDeskId, unassignedAssetsByUserId } = useMemo(() => {
+    const byDesk = new Map();
+    const byUser = new Map();
+    allAssets.forEach((a) => {
+      if (a.desk_id) {
+        const key = String(a.desk_id);
+        let list = byDesk.get(key);
+        if (!list) {
+          list = [];
+          byDesk.set(key, list);
+        }
+        list.push(a);
+      } else if (a.assigned_user_id) {
+        const userKey = String(a.assigned_user_id);
+        let list = byUser.get(userKey);
+        if (!list) {
+          list = [];
+          byUser.set(userKey, list);
+        }
+        list.push(a);
+      }
+    });
+    return { assetsByDeskId: byDesk, unassignedAssetsByUserId: byUser };
+  }, [allAssets]);
+
   const getAssetsForDesk = useCallback((desk) => {
     if (!desk) return [];
-    return allAssets.filter(
-      (a) =>
-        String(a.desk_id) === String(desk.id) ||
-        (!a.desk_id && desk.assigned_user_id && String(a.assigned_user_id) === String(desk.assigned_user_id))
-    );
-  }, [allAssets]);
+    const deskMatched = assetsByDeskId.get(String(desk.id)) || [];
+    const userMatched = desk.assigned_user_id
+      ? unassignedAssetsByUserId.get(String(desk.assigned_user_id)) || []
+      : [];
+    if (!deskMatched.length) return userMatched;
+    if (!userMatched.length) return deskMatched;
+    return [...deskMatched, ...userMatched];
+  }, [assetsByDeskId, unassignedAssetsByUserId]);
 
   const filteredDesks = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -503,7 +529,8 @@ const DesksTab = ({ focusedDeskId = null, onTrackCode = null }) => {
                           <button
                             type="button"
                             className="btn btn-outline-secondary btn-sm py-0 px-2"
-                            onClick={() =>
+                            onClick={async () => {
+                              const { printBarcodeCutSheet } = await import('@/utils/barcodePrintSheet');
                               printBarcodeCutSheet({
                                 sheetTitle: `Desk ${selectedDesk.desk_no} — All Asset Barcodes`,
                                 sheetSubtitle: `${selectedDesk.office_name || 'Office'} · Cut along dashed lines to label each item`,
@@ -514,8 +541,8 @@ const DesksTab = ({ focusedDeskId = null, onTrackCode = null }) => {
                                   category: a.category_name || 'Asset',
                                   subtitle: `Desk ${selectedDesk.desk_no}${a.brand ? ` · ${a.brand}` : ''}`,
                                 })),
-                              })
-                            }
+                              });
+                            }}
                             title="Print all assigned asset barcodes on 1 cut-out A4 page"
                           >
                             <i className="fa-solid fa-print me-1" />

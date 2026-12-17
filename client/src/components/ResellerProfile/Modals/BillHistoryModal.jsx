@@ -78,11 +78,11 @@ const BillHistoryModal = ({ billHistory = [], onClose }) => {
                   </td>
                   <td className="rp-num-col">
                     <Link
-                      to={`/view-static-invoice?id=${b.id}`}
+                      to={`/invoice?id=${b.id}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="rp-btn rp-btn-ghost rp-btn-xs"
-                      title="স্ট্যাটিক ইনভয়েস দেখুন"
+                      title="ফাইনালাইজড ইনভয়েস দেখুন"
                     >
                       <i className="fas fa-file-invoice" aria-hidden="true" />
                     </Link>

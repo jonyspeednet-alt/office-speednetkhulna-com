@@ -103,6 +103,21 @@ const PODetailModal = ({
   }, [editing, vendors.length]);
 
   useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape' && !updating && !savingEdit) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [onClose, updating, savingEdit]);
+
+  useEffect(() => {
     if (autoPrint && !loading && po && !editing && !printedOnceRef.current) {
       printedOnceRef.current = true;
       const timer = setTimeout(() => window.print(), 250);
@@ -183,6 +198,9 @@ const PODetailModal = ({
     if (!po || !editForm || savingEdit) return;
     if (!editForm.vendor_id) return toast.error('Select a vendor');
     if (!editForm.order_date) return toast.error('Order date is required');
+    if (editForm.expected_delivery_date && editForm.expected_delivery_date < editForm.order_date) {
+      return toast.error('Expected delivery date cannot be earlier than order date');
+    }
     for (let i = 0; i < editForm.items.length; i++) {
       const it = editForm.items[i];
       if (!String(it.item_name || '').trim()) return toast.error(`Item #${i + 1}: name is required`);
@@ -291,24 +309,31 @@ const PODetailModal = ({
             </div>
 
             {editing && editForm ? (
-              <form onSubmit={handleSaveEdit} className="po-no-print">
-                <div className="vpo-edit-grid">
-                  <div>
-                    <label className="vpo-field-label">Vendor *</label>
-                    <select
-                      value={editForm.vendor_id}
-                      onChange={(e) => setEditForm((p) => ({ ...p, vendor_id: e.target.value }))}
-                      className="vpo-select"
-                      required
-                    >
-                      <option value="">-- Select Vendor --</option>
-                      {vendors.map((v) => (
-                        <option key={v.id} value={v.id}>
-                          {v.name} {v.phone ? `(${v.phone})` : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+              <form onSubmit={handleSaveEdit} className="po-no-print vpo-edit-form">
+                <div className="vpo-modal-body">
+                  <div className="vpo-edit-grid">
+                    <div>
+                      <label className="vpo-field-label">Vendor *</label>
+                      <select
+                        value={editForm.vendor_id}
+                        onChange={(e) => setEditForm((p) => ({ ...p, vendor_id: e.target.value }))}
+                        className="vpo-select"
+                        required
+                      >
+                        <option value="">-- Select Vendor --</option>
+                        {editForm.vendor_id &&
+                          !vendors.some((v) => String(v.id) === String(editForm.vendor_id)) && (
+                            <option value={editForm.vendor_id}>
+                              {po.vendor_name || `Vendor #${editForm.vendor_id}`} (Inactive)
+                            </option>
+                          )}
+                        {vendors.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.name} {v.phone ? `(${v.phone})` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   <div>
                     <label className="vpo-field-label">Order Date *</label>
                     <input
@@ -402,15 +427,16 @@ const PODetailModal = ({
                   ))}
                 </div>
 
-                <div className="mb-3">
-                  <label className="vpo-field-label">Instructions / Notes</label>
-                  <textarea
-                    rows={2}
-                    value={editForm.notes}
-                    onChange={(e) => setEditForm((p) => ({ ...p, notes: e.target.value }))}
-                    className="vpo-input"
-                    style={{ height: 'auto', minHeight: '64px' }}
-                  />
+                  <div className="mb-3">
+                    <label className="vpo-field-label">Instructions / Notes</label>
+                    <textarea
+                      rows={2}
+                      value={editForm.notes}
+                      onChange={(e) => setEditForm((p) => ({ ...p, notes: e.target.value }))}
+                      className="vpo-input"
+                      style={{ height: 'auto', minHeight: '64px' }}
+                    />
+                  </div>
                 </div>
 
                 <div className="vpo-modal-footer justify-content-between">
@@ -439,8 +465,9 @@ const PODetailModal = ({
               </form>
             ) : (
               <>
-                {/* Printable A4 PO Document Sheet */}
-                <div className="vpo-sheet">
+                <div className="vpo-modal-body">
+                  {/* Printable A4 PO Document Sheet */}
+                  <div className="vpo-sheet">
                   <div className="vpo-sheet-head">
                     <div className="vpo-sheet-brand">
                       <BrandLogo alt="Speed Net Khulna" className="vpo-sheet-logo" />
@@ -499,20 +526,28 @@ const PODetailModal = ({
                         </tr>
                       </thead>
                       <tbody>
-                        {(po.items || []).map((item, i) => (
-                          <tr key={item.id || i}>
-                            <td style={{ color: '#64748b' }}>{i + 1}</td>
-                            <td>
-                              <div style={{ fontWeight: 700 }}>{item.item_name}</div>
-                              {item.description && (
-                                <div style={{ fontSize: '0.73rem', color: '#64748b' }}>{item.description}</div>
-                              )}
+                        {(po.items || []).length === 0 ? (
+                          <tr>
+                            <td colSpan="5" style={{ textAlign: 'center', color: '#64748b', padding: '1rem' }}>
+                              No line items recorded on this purchase order.
                             </td>
-                            <td style={{ textAlign: 'right', fontWeight: 600 }}>{item.quantity}</td>
-                            <td style={{ textAlign: 'right', color: '#475569' }}>৳{Number(item.unit_price).toLocaleString()}</td>
-                            <td style={{ textAlign: 'right', fontWeight: 700 }}>৳{Number(item.total_price).toLocaleString()}</td>
                           </tr>
-                        ))}
+                        ) : (
+                          (po.items || []).map((item, i) => (
+                            <tr key={item.id || i}>
+                              <td style={{ color: '#64748b' }}>{i + 1}</td>
+                              <td>
+                                <div style={{ fontWeight: 700 }}>{item.item_name}</div>
+                                {item.description && (
+                                  <div style={{ fontSize: '0.73rem', color: '#64748b' }}>{item.description}</div>
+                                )}
+                              </td>
+                              <td style={{ textAlign: 'right', fontWeight: 600 }}>{item.quantity}</td>
+                              <td style={{ textAlign: 'right', color: '#475569' }}>৳{Number(item.unit_price).toLocaleString()}</td>
+                              <td style={{ textAlign: 'right', fontWeight: 700 }}>৳{Number(item.total_price).toLocaleString()}</td>
+                            </tr>
+                          ))
+                        )}
                       </tbody>
                       <tfoot>
                         <tr>
@@ -639,26 +674,27 @@ const PODetailModal = ({
                       />
                     </div>
 
-                    <div className="d-flex justify-content-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setConfirmTransition(null)}
-                        disabled={updating}
-                        className="vpo-btn"
-                      >
-                        Back
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleConfirmStatusChange}
-                        disabled={updating}
-                        className={`vpo-btn vpo-action-${confirmTransition}`}
-                      >
-                        {updating ? 'Updating...' : `Confirm ${STATUS_LABEL[confirmTransition]}`}
-                      </button>
+                      <div className="d-flex justify-content-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setConfirmTransition(null)}
+                          disabled={updating}
+                          className="vpo-btn"
+                        >
+                          Back
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleConfirmStatusChange}
+                          disabled={updating}
+                          className={`vpo-btn vpo-action-${confirmTransition}`}
+                        >
+                          {updating ? 'Updating...' : `Confirm ${STATUS_LABEL[confirmTransition]}`}
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
+                </div>
 
                 {/* Footer Actions */}
                 <div className="po-no-print vpo-modal-footer">

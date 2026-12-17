@@ -1,5 +1,6 @@
 const pool = require("../../utilities/db");
-const bcrypt = require("bcrypt");
+let bcrypt;
+try { bcrypt = require("bcrypt"); } catch (_) { bcrypt = require("bcryptjs"); }
 const {
   getActor,
   getReqMeta,

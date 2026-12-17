@@ -1,7 +1,6 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useAssets, isAssetBooked, isAssetInStock } from '@hooks/useAssetData';
-import { getItProducts } from '@/services/itProductService';
+import { useAssets, useItProductsCatalog, isAssetBooked, isAssetInStock } from '@hooks/useAssetData';
 
 const formatBdtFull = (amount) => {
   const num = Math.round(Number(amount || 0));
@@ -74,25 +73,7 @@ const DashboardTab = ({
     loading: assetsLoading,
   } = useAssets('', {});
 
-  const [itCatalog, setItCatalog] = useState({ items: [], summary: {} });
-
-  useEffect(() => {
-    let mounted = true;
-    getItProducts()
-      .then((data) => {
-        if (!mounted) return;
-        setItCatalog({
-          items: Array.isArray(data?.items) ? data.items : [],
-          summary: data?.summary || {},
-        });
-      })
-      .catch(() => {
-        if (mounted) setItCatalog({ items: [], summary: {} });
-      });
-    return () => {
-      mounted = false;
-    };
-  }, []);
+  const { data: itCatalog } = useItProductsCatalog();
 
   const desks = useMemo(
     () => (Array.isArray(masters?.desks) && masters.desks.length ? masters.desks : fallbackDesks || []),

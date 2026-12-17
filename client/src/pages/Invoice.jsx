@@ -101,7 +101,7 @@ const Invoice = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const urlResellerId = searchParams.get('resellerId') || '';
   const urlMonth = (searchParams.get('month') || '').slice(0, 7);
-  const urlBillId = searchParams.get('id') || searchParams.get('billId') || '';
+  const urlBillId = searchParams.get('id') || searchParams.get('billId') || searchParams.get('invoice_id') || '';
 
   const [resellers, setResellers] = useState([]);
   const [resellersLoaded, setResellersLoaded] = useState(false);
@@ -361,7 +361,7 @@ const Invoice = () => {
       } else {
         const activeBillId = data?.bill?.id;
         const directLink = activeBillId
-          ? `${window.location.origin}/view-static-invoice?id=${activeBillId}`
+          ? `${window.location.origin}/invoice?id=${activeBillId}`
           : `${window.location.origin}/invoice?resellerId=${encodeURIComponent(resellerId)}&month=${encodeURIComponent(invoiceMonth)}`;
         text = `Invoice: ${resName} (${invoiceMonth})\n${directLink}`;
       }
@@ -419,7 +419,27 @@ const Invoice = () => {
   const currentResellerInList = resellers.some((r) => String(r.id) === String(resellerId));
   const fallbackResellerName = data?.reseller?.name || data?.reseller?.reseller_name || (resellerId ? `Partner #${resellerId}` : '');
 
-  const selectorBar = (
+  const isStaticOnlyViewer = Boolean(billId) && resellersLoaded && resellers.length === 0;
+
+  const selectorBar = isStaticOnlyViewer ? (
+    <div className="inv-selector-group">
+      <span className="inv-status-text is-final">
+        <i className="fas fa-file-invoice me-1" />
+        Final Bill #{String(billId).padStart(5, '0')}
+        {fallbackResellerName ? ` — ${fallbackResellerName}` : ''}
+      </span>
+      {(data?.reseller?.id || resellerId) && (
+        <Link
+          to={`/reseller-profile/${data?.reseller?.id || resellerId}`}
+          className="inv-action-btn inv-action-ghost"
+          title="Open partner profile"
+        >
+          <i className="fas fa-user" />
+          <span>Profile</span>
+        </Link>
+      )}
+    </div>
+  ) : (
     <div className="inv-selector-group">
       <select
         aria-label="Reseller"
@@ -856,15 +876,20 @@ const Invoice = () => {
         {selectorBar}
         <div className="inv-toolbar-actions">
           {bill ? (
-            <a
-              href={`/view-static-invoice?id=${bill.id}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inv-action-btn inv-action-success"
-            >
-              <i className="fas fa-check-circle" />
-              <span>View Final Bill</span>
-            </a>
+            urlBillId ? (
+              <span className="inv-status-text is-final">
+                <i className="fas fa-check-circle me-1" />
+                Finalized #{String(bill.id).padStart(5, '0')}
+              </span>
+            ) : (
+              <Link
+                to={`/invoice?id=${bill.id}`}
+                className="inv-action-btn inv-action-success"
+              >
+                <i className="fas fa-check-circle" />
+                <span>View Final Bill</span>
+              </Link>
+            )
           ) : (
             <span className="inv-status-text is-draft">Projected</span>
           )}

@@ -5,51 +5,23 @@ import * as XLSX from 'xlsx';
 import apiClient from '../config/axiosConfig';
 import { getResellers } from '../services/resellerService';
 import { notify } from '../utils/notify';
+import { t } from '../i18n';
+import {
+  PARTNER_TABS,
+  BW_COLUMNS_NO_NTTN as BW_COLUMNS,
+  STATUS_META,
+  COMMISSION_STATUS_META,
+  FINANCIAL_PERMISSION_KEYS,
+  num,
+  formatNum,
+  formatMoney,
+  getDhakaMonthYm,
+  formatMonthLabel,
+  normalizeStatus,
+  normalizeCommissionStatus,
+  hasPermission,
+} from '../constants/partnerConstants';
 import '../styles/ResellerList.css';
-
-const PARTNER_TABS = {
-  distribution_partner: {
-    label: 'Distribution Partner',
-    shortLabel: 'Distribution',
-    onboardingType: 'distribution',
-    icon: 'fas fa-network-wired',
-  },
-  channel_partner: {
-    label: 'Channel Partner',
-    shortLabel: 'Channel',
-    onboardingType: 'channel',
-    icon: 'fas fa-handshake',
-  },
-  mac_partner: {
-    label: 'Mac Partner',
-    shortLabel: 'Mac',
-    onboardingType: 'mac',
-    icon: 'fas fa-desktop',
-  },
-};
-
-const BW_COLUMNS = [
-  { key: 'iig_bw', label: 'IIG' },
-  { key: 'bdix_bw', label: 'BDIX' },
-  { key: 'ggc_bw', label: 'GGC' },
-  { key: 'fna_bw', label: 'FNA' },
-  { key: 'cdn_bw', label: 'CDN' },
-  { key: 'bcdn_bw', label: 'BCDN' },
-  { key: 'ncdn_bw', label: 'NCDN' },
-  { key: 'pni_bw', label: 'PNI' },
-];
-
-const STATUS_META = {
-  active: { label: 'সক্রিয়', tone: 'active' },
-  inactive: { label: 'নিষ্ক্রিয়', tone: 'inactive' },
-  suspended: { label: 'সাসপেন্ডেড', tone: 'suspended' },
-};
-
-const COMMISSION_STATUS_META = {
-  finalized: { label: 'ফাইনালাইজড', tone: 'finalized' },
-  draft: { label: 'ড্রাফট', tone: 'draft' },
-  not_generated: { label: 'হিসাব হয়নি', tone: 'pending' },
-};
 
 const CHANNEL_ONLY_SORTS = new Set([
   'users_desc',
@@ -60,71 +32,13 @@ const CHANNEL_ONLY_SORTS = new Set([
 
 const BW_ONLY_SORTS = new Set(['bw_desc', 'pending_desc']);
 
-const FINANCIAL_PERMISSION_KEYS = [
-  'billing.logs.view',
-  'billing.monthly_summary.view',
-  'billing.generate_bill',
-  'billing.invoice.view',
-  'billing.invoice.static_view',
-];
-
-const num = (val) => {
-  const n = Number(val);
-  return Number.isFinite(n) ? n : 0;
-};
-
-const formatNum = (val) => {
-  const n = num(val);
-  if (Number.isInteger(n)) return n.toLocaleString('en-US');
-  return n.toLocaleString('en-US', { maximumFractionDigits: 2 });
-};
-
-const formatMoney = (val) => {
-  const n = num(val);
-  return n.toLocaleString('en-US', {
-    minimumFractionDigits: Number.isInteger(n) ? 0 : 2,
-    maximumFractionDigits: 2,
-  });
-};
-
-const getDhakaMonthYm = () => {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Dhaka',
-    year: 'numeric',
-    month: '2-digit',
-  }).formatToParts(new Date());
-  const y = parts.find((p) => p.type === 'year')?.value;
-  const m = parts.find((p) => p.type === 'month')?.value;
-  return y && m ? `${y}-${m}` : new Date().toISOString().slice(0, 7);
-};
-
-const formatMonthLabel = (ym) => {
-  const match = String(ym || '').match(/^(\d{4})-(\d{2})$/);
-  if (!match) return ym || '';
-  const date = new Date(Number(match[1]), Number(match[2]) - 1, 1);
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    year: 'numeric',
-  }).format(date);
-};
-
-const normalizeStatus = (val) => {
-  const s = String(val || 'active').trim().toLowerCase();
-  if (s === 'inactive' || s === 'suspended') return s;
-  return 'active';
-};
-
-const normalizeCommissionStatus = (val) => {
-  const s = String(val || 'not_generated').trim().toLowerCase();
-  if (s === 'finalized' || s === 'draft') return s;
-  return 'not_generated';
-};
-
 const getRowTotalBw = (row) => {
   const computed = BW_COLUMNS.reduce((acc, col) => acc + num(row?.[col.key]), 0);
   if (computed > 0) return computed;
   return num(row?.current_bw_mbps);
 };
+
+const getRowTotalNttn = (row) => num(row?.nttn_capacity);
 
 const getRowCommission = (row) => {
   if (row?.commission_net !== null && row?.commission_net !== undefined) {
@@ -161,12 +75,20 @@ const ResellerList = () => {
 
   const rawTab = searchParams.get('tab') || 'distribution_partner';
   const activeTab = PARTNER_TABS[rawTab] ? rawTab : 'distribution_partner';
+  const viewMode = searchParams.get('view') === 'noc' ? 'noc' : 'directory';
+  const isNocView = viewMode === 'noc';
   const isChannelTab = activeTab === 'channel_partner';
 
   const defaultMonth = useMemo(() => getDhakaMonthYm(), []);
+  const initialStatusParam = searchParams.get('status');
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState(() =>
+    ['active', 'inactive', 'suspended'].includes(String(initialStatusParam || '').toLowerCase())
+      ? String(initialStatusParam).toLowerCase()
+      : 'all',
+  );
+  const [popFilter, setPopFilter] = useState('all');
   const [commissionFilter, setCommissionFilter] = useState('all');
   const [selectedMonth, setSelectedMonth] = useState(defaultMonth);
   const [sortBy, setSortBy] = useState('default');
@@ -188,10 +110,11 @@ const ResellerList = () => {
       if (!isChannelTab && CHANNEL_ONLY_SORTS.has(prev)) return 'default';
       return prev;
     });
-    if (!isChannelTab) {
+    if (!isChannelTab || isNocView) {
       setCommissionFilter('all');
     }
-  }, [isChannelTab]);
+    setPopFilter('all');
+  }, [isChannelTab, isNocView]);
 
   const setActiveTab = (tabKey) => {
     if (!PARTNER_TABS[tabKey] || tabKey === activeTab) return;
@@ -199,6 +122,19 @@ const ResellerList = () => {
       (prev) => {
         const next = new URLSearchParams(prev);
         next.set('tab', tabKey);
+        return next;
+      },
+      { replace: true },
+    );
+  };
+
+  const setViewMode = (mode) => {
+    if (mode === viewMode) return;
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (mode === 'noc') next.set('view', 'noc');
+        else next.delete('view');
         return next;
       },
       { replace: true },
@@ -213,38 +149,17 @@ const ResellerList = () => {
     retry: false,
   });
 
-  const canAddPartner = useMemo(() => {
-    const user = meData?.user || {};
-    const perms = user.permissions || {};
-    const isSuperAdmin =
-      String(user.role_name || '').trim().toLowerCase() === 'super admin';
-    return Boolean(
-      isSuperAdmin ||
-        user.all_access ||
-        perms.all_access ||
-        perms['system.all_access'] ||
-        perms['reseller.add'] ||
-        user['reseller.add'],
-    );
-  }, [meData]);
+  const canAddPartner = useMemo(
+    () => hasPermission(meData?.user, 'reseller.add'),
+    [meData],
+  );
 
-  const meCanViewFinancials = useMemo(() => {
-    const user = meData?.user || {};
-    const perms = user.permissions || {};
-    const role = String(user.role_name || user.role || '').trim().toLowerCase();
-    const isLegacyAdmin =
-      !user.role_id &&
-      (role === 'admin' || role === 'super admin' || role === 'superadmin');
-    return Boolean(
-      isLegacyAdmin ||
-        user.all_access ||
-        perms.all_access ||
-        perms['system.all_access'] ||
-        FINANCIAL_PERMISSION_KEYS.some((k) => Boolean(perms[k] || user[k])),
-    );
-  }, [meData]);
+  const meCanViewFinancials = useMemo(
+    () => hasPermission(meData?.user, FINANCIAL_PERMISSION_KEYS),
+    [meData],
+  );
 
-  const queryMonth = isChannelTab ? selectedMonth : '';
+  const queryMonth = isChannelTab && !isNocView ? selectedMonth : '';
 
   // Single unified data query (eliminates double-fetch bug)
   const {
@@ -269,11 +184,12 @@ const ResellerList = () => {
   });
 
   const canViewFinancials = useMemo(() => {
+    if (isNocView) return false;
     if (typeof listPayload?.canViewFinancials === 'boolean') {
       return listPayload.canViewFinancials;
     }
     return meCanViewFinancials;
-  }, [listPayload, meCanViewFinancials]);
+  }, [listPayload, meCanViewFinancials, isNocView]);
 
   const rows = useMemo(() => {
     if (Array.isArray(listPayload)) return listPayload;
@@ -298,6 +214,7 @@ const ResellerList = () => {
     let inactive = 0;
     let suspended = 0;
     let totalBw = 0;
+    let totalNttn = 0;
     let totalUsers = 0;
     let activeUsers = 0;
     let inactiveUsers = 0;
@@ -319,6 +236,7 @@ const ResellerList = () => {
       else inactive += 1;
 
       totalBw += getRowTotalBw(r);
+      totalNttn += getRowTotalNttn(r);
 
       const rowTotalUsers = num(r.channel_user_count);
       const rowLiveUsers = num(r.live_user_count);
@@ -357,6 +275,7 @@ const ResellerList = () => {
       inactive,
       suspended,
       totalBw,
+      totalNttn,
       totalUsers,
       liveUsers,
       activeUsers,
@@ -374,11 +293,21 @@ const ResellerList = () => {
     };
   }, [rows, isChannelTab, canViewFinancials]);
 
+  const availablePops = useMemo(() => {
+    const pops = new Set();
+    for (const row of rows) {
+      const pop = String(row?.pop_location || '').trim();
+      if (pop) pops.add(pop);
+    }
+    return Array.from(pops).sort((a, b) => a.localeCompare(b));
+  }, [rows]);
+
   const filteredRows = useMemo(() => {
     const localTerm = search.trim().toLowerCase();
     const list = rows.filter((row) => {
       const st = normalizeStatus(row.status);
       if (statusFilter !== 'all' && st !== statusFilter) return false;
+      if (popFilter !== 'all' && String(row.pop_location || '').trim() !== popFilter) return false;
 
       if (isChannelTab && canViewFinancials && commissionFilter !== 'all') {
         const commStatus = normalizeCommissionStatus(row.commission_status);
@@ -455,6 +384,7 @@ const ResellerList = () => {
     rows,
     search,
     statusFilter,
+    popFilter,
     commissionFilter,
     sortBy,
     isChannelTab,
@@ -464,6 +394,7 @@ const ResellerList = () => {
   const hasActiveFilters = Boolean(
     search.trim() ||
       statusFilter !== 'all' ||
+      popFilter !== 'all' ||
       sortBy !== 'default' ||
       (isChannelTab && canViewFinancials && commissionFilter !== 'all') ||
       (isChannelTab && canViewFinancials && selectedMonth !== defaultMonth),
@@ -473,12 +404,13 @@ const ResellerList = () => {
     setSearch('');
     setDebouncedSearch('');
     setStatusFilter('all');
+    setPopFilter('all');
     setCommissionFilter('all');
     setSelectedMonth(defaultMonth);
     setSortBy('default');
   };
 
-  const fromListUrl = `/reseller-list?tab=${activeTab}`;
+  const fromListUrl = `/reseller-list?tab=${activeTab}${isNocView ? '&view=noc' : ''}`;
 
   const openPartnerProfile = (id) => {
     navigate(`/reseller-profile/${id}`, {
@@ -508,7 +440,7 @@ const ResellerList = () => {
         'POP Location': r.pop_location || '',
       };
 
-      if (isChannelTab) {
+      if (isChannelTab && !isNocView) {
         const channelExport = {
           ...base,
           'Active Users': getRowEffectiveActiveUsers(r),
@@ -547,6 +479,7 @@ const ResellerList = () => {
         'BCDN (Mbps)': num(r.bcdn_bw),
         'NCDN (Mbps)': num(r.ncdn_bw),
         'PNI (Mbps)': num(r.pni_bw),
+        'NTTN (Mbps)': num(r.nttn_capacity),
         'Total BW (Mbps)': getRowTotalBw(r),
         'Pending Requests': num(r.pending_requests),
         Status: normalizeStatus(r.status).toUpperCase(),
@@ -561,7 +494,7 @@ const ResellerList = () => {
       timeZone: 'Asia/Dhaka',
     }).format(new Date());
     const suffix = isChannelTab && canViewFinancials ? selectedMonth : today;
-    XLSX.writeFile(workbook, `partners_${activeTab}_${suffix}.xlsx`);
+    XLSX.writeFile(workbook, `partners_${activeTab}${isNocView ? '_noc' : ''}_${suffix}.xlsx`);
   };
 
   const renderNttnCell = (rawLink) => {
@@ -671,18 +604,26 @@ const ResellerList = () => {
     [selectedMonth],
   );
   const onboardingUrl = `/partner-onboarding-form?partner_type=${PARTNER_TABS[activeTab].onboardingType}`;
-  const tableColCount = !isChannelTab ? 13 : canViewFinancials ? 8 : 6;
+  const tableColCount = isNocView
+    ? 14
+    : !isChannelTab
+      ? 13
+      : canViewFinancials
+        ? 8
+        : 6;
   const errorMessage =
     error?.response?.data?.message ||
     error?.message ||
     'পার্টনারের তালিকা লোড করা যায়নি';
   const showInitialSkeleton = isLoading && rows.length === 0;
-  const headerSubtitle = isChannelTab
-    ? canViewFinancials
-      ? 'চ্যানেল পার্টনারদের সক্রিয় ইউজার, প্রফিট শেয়ার, মাসিক কালেকশন ও কমিশন পরিচালনা করুন'
-      : 'চ্যানেল পার্টনারদের প্রোফাইল, সক্রিয় ইউজার এবং যোগাযোগের তথ্য পরিচালনা করুন'
-    : 'সকল পার্টনারের প্রোফাইল, ব্যান্ডউইথ বরাদ্দ এবং নেটওয়ার্ক কনফিগারেশন পরিচালনা করুন';
-  const searchPlaceholder = isChannelTab
+  const headerSubtitle = isNocView
+    ? t('partnerHub.nocSubtitle')
+    : isChannelTab
+      ? canViewFinancials
+        ? 'চ্যানেল পার্টনারদের সক্রিয় ইউজার, প্রফিট শেয়ার, মাসিক কালেকশন ও কমিশন পরিচালনা করুন'
+        : 'চ্যানেল পার্টনারদের প্রোফাইল, সক্রিয় ইউজার এবং যোগাযোগের তথ্য পরিচালনা করুন'
+      : 'সকল পার্টনারের প্রোফাইল, ব্যান্ডউইথ বরাদ্দ এবং নেটওয়ার্ক কনফিগারেশন পরিচালনা করুন';
+  const searchPlaceholder = isChannelTab && !isNocView
     ? 'নাম, কোড, ফোন বা লোকেশন দিয়ে খুঁজুন...'
     : 'নাম, কোড, ফোন, লোকেশন বা NTTN দিয়ে খুঁজুন...';
 
@@ -693,15 +634,36 @@ const ResellerList = () => {
         <header className="rl-header">
           <div className="rl-header-title">
             <div className="rl-header-icon" aria-hidden="true">
-              <i className={isChannelTab ? 'fas fa-handshake' : 'fas fa-building'} />
+              <i className={isNocView ? 'fas fa-signal' : isChannelTab ? 'fas fa-handshake' : 'fas fa-building'} />
             </div>
             <div>
-              <h1 className="rl-title">পার্টনার ডিরেক্টরি</h1>
+              <h1 className="rl-title">
+                {isNocView ? `${t('partnerHub.viewNoc')} — পার্টনার ডিরেক্টরি` : 'পার্টনার ডিরেক্টরি'}
+              </h1>
               <p className="rl-subtitle">{headerSubtitle}</p>
             </div>
           </div>
 
           <div className="rl-header-actions">
+            <div className="rl-mode-switch" role="group" aria-label="View mode">
+              <button
+                type="button"
+                className={`rl-mode-btn ${!isNocView ? 'is-active' : ''}`}
+                onClick={() => setViewMode('directory')}
+              >
+                <i className="fas fa-table-list" aria-hidden="true" />
+                <span>{t('partnerHub.viewDirectory')}</span>
+              </button>
+              <button
+                type="button"
+                className={`rl-mode-btn ${isNocView ? 'is-active' : ''}`}
+                onClick={() => setViewMode('noc')}
+              >
+                <i className="fas fa-network-wired" aria-hidden="true" />
+                <span>{t('partnerHub.viewNoc')}</span>
+              </button>
+            </div>
+
             <button
               type="button"
               className="rl-btn rl-btn-ghost"
@@ -723,7 +685,7 @@ const ResellerList = () => {
               />
               <span>রিফ্রেশ</span>
             </button>
-            {canAddPartner && (
+            {canAddPartner && !isNocView && (
               <Link className="rl-btn rl-btn-primary" to={onboardingUrl}>
                 <i className="fas fa-user-plus" aria-hidden="true" />
                 <span>নতুন পার্টনার</span>
@@ -774,7 +736,7 @@ const ResellerList = () => {
             </div>
           </div>
 
-          {isChannelTab ? (
+          {isChannelTab && !isNocView ? (
             <div className="rl-kpi-card">
               <div className="rl-kpi-label">সক্রিয় / মোট ইউজার</div>
               <div className="rl-kpi-value">
@@ -798,11 +760,15 @@ const ResellerList = () => {
                 {formatNum(stats.totalBw)}
                 <span className="rl-kpi-unit">Mbps</span>
               </div>
-              <div className="rl-kpi-meta">IIG · BDIX · Cache · PNI</div>
+              <div className="rl-kpi-meta">
+                {isNocView
+                  ? `${t('partnerHub.totalCapacityNttn')}: ${formatNum(stats.totalNttn)} Mbps`
+                  : 'IIG · BDIX · Cache · PNI'}
+              </div>
             </div>
           )}
 
-          {isChannelTab ? (
+          {isChannelTab && !isNocView ? (
             canViewFinancials ? (
               <button
                 type="button"
@@ -919,6 +885,22 @@ const ResellerList = () => {
               <option value="suspended">সাসপেন্ডেড</option>
             </select>
 
+            {availablePops.length > 0 && (
+              <select
+                className="rl-select"
+                value={popFilter}
+                onChange={(e) => setPopFilter(e.target.value)}
+                aria-label={t('partnerHub.allPops')}
+              >
+                <option value="all">{t('partnerHub.allPops')}</option>
+                {availablePops.map((pop) => (
+                  <option key={pop} value={pop}>
+                    {pop}
+                  </option>
+                ))}
+              </select>
+            )}
+
             {isChannelTab && canViewFinancials && (
               <select
                 className="rl-select"
@@ -942,7 +924,7 @@ const ResellerList = () => {
             >
               <option value="default">সাজান: ডিফল্ট (সক্রিয় আগে)</option>
               <option value="name_asc">নাম (A–Z)</option>
-              {isChannelTab ? (
+              {isChannelTab && !isNocView ? (
                 <>
                   <option value="users_desc">সক্রিয় ইউজার বেশি আগে</option>
                   {canViewFinancials && (
@@ -1003,7 +985,17 @@ const ResellerList = () => {
               <thead>
                 <tr>
                   <th>পার্টনার / কোম্পানি</th>
-                  {!isChannelTab ? (
+                  {isNocView ? (
+                    <>
+                      <th>{t('partnerHub.contactCol')}</th>
+                      {BW_COLUMNS.map((col) => (
+                        <th key={col.key} className="rl-num-col">
+                          {col.label}
+                        </th>
+                      ))}
+                      <th className="rl-num-col">NTTN</th>
+                    </>
+                  ) : !isChannelTab ? (
                     <>
                       <th>NTTN লিংক</th>
                       {BW_COLUMNS.map((col) => (
@@ -1029,7 +1021,7 @@ const ResellerList = () => {
                   )}
                   <th>লোকেশন</th>
                   <th>স্ট্যাটাস</th>
-                  {isChannelTab && <th className="rl-actions-col">কুইক অ্যাকশন</th>}
+                  {isChannelTab && !isNocView && <th className="rl-actions-col">কুইক অ্যাকশন</th>}
                 </tr>
               </thead>
               <tbody>
@@ -1147,7 +1139,42 @@ const ResellerList = () => {
                           </div>
                         </td>
 
-                        {!isChannelTab ? (
+                        {isNocView ? (
+                          <>
+                            <td>
+                              {r.phone ? (
+                                <span className="rl-phone-cell">{r.phone}</span>
+                              ) : (
+                                <span className="rl-empty-dash">—</span>
+                              )}
+                            </td>
+                            {BW_COLUMNS.map((col) => {
+                              const val = num(r[col.key]);
+                              return (
+                                <td key={col.key} className="rl-num-col">
+                                  <span
+                                    className={
+                                      val > 0 ? 'rl-bw-val' : 'rl-bw-zero'
+                                    }
+                                  >
+                                    {formatNum(val)}
+                                  </span>
+                                </td>
+                              );
+                            })}
+                            <td className="rl-num-col">
+                              <span
+                                className={
+                                  num(r.nttn_capacity) > 0
+                                    ? 'rl-bw-total'
+                                    : 'rl-bw-zero'
+                                }
+                              >
+                                {formatNum(r.nttn_capacity)}
+                              </span>
+                            </td>
+                          </>
+                        ) : !isChannelTab ? (
                           <>
                             <td>{renderNttnCell(r.nttn_link)}</td>
                             {BW_COLUMNS.map((col) => {
@@ -1284,7 +1311,7 @@ const ResellerList = () => {
 
                         <td>{renderStatus(r.status)}</td>
 
-                        {isChannelTab && (
+                        {isChannelTab && !isNocView && (
                           <td className="rl-actions-col">
                             {renderChannelQuickActions(r.id)}
                           </td>
@@ -1396,7 +1423,7 @@ const ResellerList = () => {
                     )}
                   </div>
 
-                  {isChannelTab ? (
+                  {isChannelTab && !isNocView ? (
                     <div className="rl-mobile-cp-section">
                       <div className="rl-mobile-cp-grid">
                         <div className="rl-mobile-cp-stat">

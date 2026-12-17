@@ -14,26 +14,48 @@ const {
   getDhakaMonthYm,
   getDhakaDate,
   toDateOnlyString,
+  hasAnyPermission,
+  isAdminRole,
 } = require("./utils");
 const { initialize } = require("./dbSetup");
 const { refreshProjectedBillForCurrentMonth, calculateResellerMonthProjectedTotal } = require("./service");
 
+const BW_TYPE_SQL_VARIANTS = {
+  iig: ["iig", "iig_bw"],
+  bdix: ["bdix", "bdix_bw"],
+  ggc: ["ggc", "ggc_bw"],
+  fna: ["fna", "fna_bw"],
+  cdn: ["cdn", "cdn_bw"],
+  bcdn: ["bcdn", "bcdn_bw", "other"],
+  ncdn: ["ncdn", "ncdn_bw"],
+  pni: ["pni", "pni_bw"],
+  nttn: ["nttn", "nttn_capacity"],
+};
+
+const isValidEffectiveDate = (effectiveDate) => {
+  if (!effectiveDate) return true;
+  const eff = new Date(effectiveDate);
+  return !isNaN(eff.getTime()) && eff >= new Date("2000-01-01") && eff <= new Date(Date.now() + 366 * 24 * 60 * 60 * 1000);
+};
+
 const createBandwidthRequest = async (req, res) => {
+  const useClient = typeof pool.connect === "function";
+  const client = useClient ? await pool.connect() : null;
+  const execQuery = (sql, params) => (client ? client.query(sql, params) : pool.query(sql, params));
+
   try {
     await initialize();
 
     const resellerId = Number(req.body?.reseller_id || 0);
-    if (!resellerId) {
+    if (!Number.isInteger(resellerId) || resellerId <= 0) {
       return res.status(400).json({ message: "reseller_id is required" });
     }
 
     const effectiveDate = req.body?.effective_date || null;
-    if (effectiveDate) {
-      const eff = new Date(effectiveDate);
-      if (isNaN(eff.getTime()) || eff < new Date('2000-01-01') || eff > new Date(Date.now() + 366 * 24 * 60 * 60 * 1000)) {
-        return res.status(400).json({ message: "Invalid effective_date" });
-      }
+    if (!isValidEffectiveDate(effectiveDate)) {
+      return res.status(400).json({ message: "Invalid effective_date" });
     }
+
     const adminNote =
       String(req.body?.admin_note || req.body?.reason || "").trim() || null;
     const requestedBy = req.user?.id || null;
@@ -46,8 +68,6 @@ const createBandwidthRequest = async (req, res) => {
     if (rawBwData && typeof rawBwData === "object") {
       const keys = Object.keys(rawBwData).slice(0, MAX_BW_KEYS);
       for (const bwType of keys) {
-        // Strict type: unknown keys previously stored verbatim (typo credits
-        // the wrong column downstream) — normalize-or-skip instead.
         const canonType = normalizeBillBwType(bwType);
         if (!canonType) continue;
         const data = rawBwData[bwType];
@@ -61,7 +81,6 @@ const createBandwidthRequest = async (req, res) => {
           row.requested_bw ??
           row.qty ??
           row.value;
-        // Upper bound: Math.max blocks negatives but 1e12 Mbps stored verbatim
         const amount = Math.min(100000, Math.max(0, Math.round(parseAmount(amountRaw, 0))));
         if ((action === "increase" || action === "decrease") && amount > 0) {
           requests.push({ bw_type: canonType, change_type: action, amount });
@@ -74,7 +93,7 @@ const createBandwidthRequest = async (req, res) => {
         100000,
         Math.max(
           0,
-          Math.round(parseAmount(req.body?.requested_bw_mbps, 0)),
+          Math.round(parseAmount(req.body?.requested_bw_mbps ?? req.body?.amount, 0)),
         ),
       );
       const singleAction = normalizeChangeType(
@@ -97,11 +116,47 @@ const createBandwidthRequest = async (req, res) => {
       return res.status(400).json({ message: "No valid request found" });
     }
 
+    if (client) await execQuery("BEGIN");
+
+    const resellerCheck = await execQuery(
+      `SELECT id, COALESCE(reseller_name, company_name) AS name,
+              COALESCE(iig_bw,0)::numeric AS iig_bw,
+              COALESCE(bdix_bw,0)::numeric AS bdix_bw,
+              COALESCE(ggc_bw,0)::numeric AS ggc_bw,
+              COALESCE(fna_bw,0)::numeric AS fna_bw,
+              COALESCE(cdn_bw,0)::numeric AS cdn_bw,
+              COALESCE(bcdn_bw,0)::numeric AS bcdn_bw,
+              COALESCE(ncdn_bw,0)::numeric AS ncdn_bw,
+              COALESCE(pni_bw,0)::numeric AS pni_bw,
+              COALESCE(nttn_capacity,0)::numeric AS nttn_capacity
+       FROM resellers WHERE id = $1`,
+      [resellerId],
+    );
+
+    if (!resellerCheck.rows.length) {
+      if (client) await execQuery("ROLLBACK");
+      return res.status(404).json({ message: "Partner not found" });
+    }
+
+    const partner = resellerCheck.rows[0];
+    for (const reqRow of requests) {
+      if (reqRow.change_type === "decrease") {
+        const col = normalizeBwType(reqRow.bw_type);
+        const currentVal = parseAmount(partner[col], 0);
+        if (reqRow.amount > currentVal) {
+          if (client) await execQuery("ROLLBACK");
+          return res.status(400).json({
+            message: `Decrease amount for ${reqRow.bw_type} (${reqRow.amount} Mbps) exceeds current capacity (${currentVal} Mbps).`,
+          });
+        }
+      }
+    }
+
     const inserted = [];
     const todayDhaka = toDateOnlyString(getDhakaDate());
+    const insEffectiveDate = effectiveDate || todayDhaka;
     for (const reqRow of requests) {
-      const insEffectiveDate = effectiveDate || todayDhaka;
-      const result = await pool.query(
+      const result = await execQuery(
         `INSERT INTO bandwidth_requests (
           reseller_id, bw_type, change_type, amount, requested_effective_date, requested_by, reseller_note,
           admin_note, admin_status, engineer_status, created_at
@@ -121,14 +176,22 @@ const createBandwidthRequest = async (req, res) => {
       inserted.push(result.rows[0]);
     }
 
+    if (client) await execQuery("COMMIT");
+    if (res.locals) res.locals.auditAction = "BANDWIDTH_REQUEST_CREATED";
+
     res.status(201).json({
       message: "Requests submitted",
       count: inserted.length,
       requests: inserted,
     });
   } catch (error) {
+    if (client) {
+      try { await execQuery("ROLLBACK"); } catch (_) {}
+    }
     console.error("createBandwidthRequest:", error);
     res.status(500).json({ message: "Failed to submit bandwidth request" });
+  } finally {
+    if (client) client.release();
   }
 };
 
@@ -138,8 +201,24 @@ const listBandwidthRequests = async (req, res) => {
     const status = String(req.query.status || "").trim().toLowerCase();
     const engineerStatus = String(req.query.engineer_status || "").trim().toLowerCase();
     const partnerType = normalizePartnerType(req.query.partner_type || "");
+    const bwType = String(req.query.bw_type || "").trim().toLowerCase();
+    const changeType = String(req.query.change_type || "").trim().toLowerCase();
+    const resellerIdParam = Number(req.query.reseller_id || 0);
+    const search = String(req.query.search || "").trim();
+    const mineOnly = req.query.mine === "1" || req.query.mine === "true";
+
+    const canSeeAll =
+      !req.user ||
+      isAdminRole(req.user) ||
+      hasAnyPermission(req.user, ["reseller.requests.review", "reseller.tasks.manage"]);
+
     const params = [];
     const conditions = [];
+
+    if ((!canSeeAll || mineOnly) && req.user?.id) {
+      params.push(String(req.user.id));
+      conditions.push(`br.requested_by::text = $${params.length}`);
+    }
 
     if (status === "pending") {
       conditions.push("COALESCE(br.admin_status,'pending') = 'pending'");
@@ -158,6 +237,29 @@ const listBandwidthRequests = async (req, res) => {
     if (partnerType) {
       params.push(partnerType);
       conditions.push(`${normalizedPartnerTypeSql("COALESCE(r.partner_type, '')")} = $${params.length}`);
+    }
+
+    if (BW_TYPE_SQL_VARIANTS[bwType]) {
+      params.push(BW_TYPE_SQL_VARIANTS[bwType]);
+      conditions.push(`LOWER(COALESCE(br.bw_type, '')) = ANY($${params.length}::text[])`);
+    }
+
+    if (changeType === "increase" || changeType === "decrease") {
+      params.push(changeType);
+      conditions.push(`LOWER(COALESCE(br.change_type, '')) = $${params.length}`);
+    }
+
+    if (Number.isInteger(resellerIdParam) && resellerIdParam > 0) {
+      params.push(resellerIdParam);
+      conditions.push(`br.reseller_id = $${params.length}`);
+    }
+
+    if (search) {
+      params.push(`%${search}%`);
+      const p = `$${params.length}`;
+      conditions.push(
+        `(COALESCE(r.reseller_name, '') ILIKE ${p} OR COALESCE(r.company_name, '') ILIKE ${p} OR COALESCE(r.user_id, '') ILIKE ${p} OR COALESCE(r.pop_location, '') ILIKE ${p} OR COALESCE(br.reseller_note, '') ILIKE ${p} OR COALESCE(br.admin_note, '') ILIKE ${p} OR COALESCE(req_u.full_name, '') ILIKE ${p})`,
+      );
     }
 
     const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
@@ -204,6 +306,7 @@ const listBandwidthRequests = async (req, res) => {
         br.reseller_note AS reason,
         br.admin_note,
         br.tech_note,
+        br.requested_by,
         COALESCE(br.engineer_status, br.admin_status, 'pending') AS status,
         br.admin_status,
         br.engineer_status,
@@ -229,6 +332,130 @@ const listBandwidthRequests = async (req, res) => {
   } catch (error) {
     console.error("listBandwidthRequests:", error);
     res.status(500).json({ message: "Failed to load requests" });
+  }
+};
+
+const updateBandwidthRequest = async (req, res) => {
+  try {
+    await initialize();
+    const id = Number(req.params.id || 0);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ message: "Invalid request id" });
+    }
+
+    const existingResult = await pool.query(
+      `SELECT br.*, r.iig_bw, r.bdix_bw, r.ggc_bw, r.fna_bw, r.cdn_bw, r.bcdn_bw, r.ncdn_bw, r.pni_bw, r.nttn_capacity
+       FROM bandwidth_requests br
+       JOIN resellers r ON r.id = br.reseller_id
+       WHERE br.id = $1`,
+      [id],
+    );
+
+    if (!existingResult.rows.length) {
+      return res.status(404).json({ message: "Request not found" });
+    }
+
+    const existing = existingResult.rows[0];
+    const isReviewer = isAdminRole(req.user) || hasAnyPermission(req.user, ["reseller.requests.review"]);
+    if (!isReviewer && Number(existing.requested_by) !== Number(req.user?.id)) {
+      return res.status(403).json({ message: "You can only edit your own pending requests" });
+    }
+
+    if (String(existing.admin_status || "pending").toLowerCase() !== "pending") {
+      return res.status(400).json({ message: "Only pending requests can be edited" });
+    }
+
+    const nextChangeType = req.body?.change_type !== undefined
+      ? normalizeChangeType(req.body.change_type)
+      : String(existing.change_type || "increase").toLowerCase();
+    if (nextChangeType !== "increase" && nextChangeType !== "decrease") {
+      return res.status(400).json({ message: "Invalid change_type" });
+    }
+
+    const nextAmount = req.body?.amount !== undefined || req.body?.requested_bw_mbps !== undefined
+      ? Math.min(100000, Math.max(0, Math.round(parseAmount(req.body?.amount ?? req.body?.requested_bw_mbps, 0))))
+      : Math.round(parseAmount(existing.amount, 0));
+    if (nextAmount <= 0) {
+      return res.status(400).json({ message: "Amount must be greater than 0 Mbps" });
+    }
+
+    if (nextChangeType === "decrease") {
+      const bwCol = normalizeBwType(existing.bw_type);
+      const currentVal = parseAmount(existing[bwCol], 0);
+      if (nextAmount > currentVal) {
+        return res.status(400).json({
+          message: `Decrease amount (${nextAmount} Mbps) exceeds current ${existing.bw_type} capacity (${currentVal} Mbps).`,
+        });
+      }
+    }
+
+    const nextEffectiveDate = Object.prototype.hasOwnProperty.call(req.body || {}, "effective_date")
+      ? (req.body.effective_date || toDateOnlyString(getDhakaDate()))
+      : toDateOnlyString(existing.requested_effective_date || getDhakaDate());
+
+    if (!isValidEffectiveDate(nextEffectiveDate)) {
+      return res.status(400).json({ message: "Invalid effective_date" });
+    }
+
+    const hasNote = Object.prototype.hasOwnProperty.call(req.body || {}, "note") ||
+      Object.prototype.hasOwnProperty.call(req.body || {}, "admin_note") ||
+      Object.prototype.hasOwnProperty.call(req.body || {}, "reason");
+    const nextNote = hasNote
+      ? (String(req.body.admin_note ?? req.body.note ?? req.body.reason ?? "").trim() || null)
+      : existing.admin_note;
+
+    const updated = await pool.query(
+      `UPDATE bandwidth_requests
+       SET change_type = $1,
+           amount = $2,
+           requested_effective_date = $3::date,
+           reseller_note = $4,
+           admin_note = $4
+       WHERE id = $5
+       RETURNING *`,
+      [nextChangeType, nextAmount, nextEffectiveDate, nextNote, id],
+    );
+
+    if (res.locals) res.locals.auditAction = "BANDWIDTH_REQUEST_UPDATED";
+    res.json(updated.rows[0]);
+  } catch (error) {
+    console.error("updateBandwidthRequest:", error);
+    res.status(500).json({ message: "Failed to update request" });
+  }
+};
+
+const cancelBandwidthRequest = async (req, res) => {
+  try {
+    await initialize();
+    const id = Number(req.params.id || 0);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ message: "Invalid request id" });
+    }
+
+    const existingResult = await pool.query(
+      `SELECT id, requested_by, admin_status, engineer_status FROM bandwidth_requests WHERE id = $1`,
+      [id],
+    );
+    if (!existingResult.rows.length) {
+      return res.status(404).json({ message: "Request not found" });
+    }
+
+    const existing = existingResult.rows[0];
+    const isReviewer = isAdminRole(req.user) || hasAnyPermission(req.user, ["reseller.requests.review"]);
+    if (!isReviewer && Number(existing.requested_by) !== Number(req.user?.id)) {
+      return res.status(403).json({ message: "You can only cancel your own pending requests" });
+    }
+
+    if (String(existing.admin_status || "pending").toLowerCase() !== "pending") {
+      return res.status(400).json({ message: "Only pending requests can be cancelled" });
+    }
+
+    await pool.query(`DELETE FROM bandwidth_requests WHERE id = $1`, [id]);
+    if (res.locals) res.locals.auditAction = "BANDWIDTH_REQUEST_CANCELLED";
+    res.json({ message: "Request cancelled", id });
+  } catch (error) {
+    console.error("cancelBandwidthRequest:", error);
+    res.status(500).json({ message: "Failed to cancel request" });
   }
 };
 
@@ -301,6 +528,14 @@ const reviewBandwidthRequest = async (req, res) => {
       [status, nextEngineerStatus, nextAdminNote, id, isApproving, actorId],
     );
 
+    if (res.locals) {
+      res.locals.auditAction =
+        status === "approved"
+          ? "BANDWIDTH_REQUEST_APPROVED"
+          : status === "rejected"
+            ? "BANDWIDTH_REQUEST_REJECTED"
+            : "BANDWIDTH_REQUEST_RESTORED";
+    }
     res.json(result.rows[0]);
   } catch (error) {
     console.error("reviewBandwidthRequest:", error);
@@ -447,17 +682,7 @@ const applyApprovedRequest = async (req, res) => {
   }
 };
 
-const BW_TYPE_SQL_VARIANTS = {
-  iig: ["iig", "iig_bw"],
-  bdix: ["bdix", "bdix_bw"],
-  ggc: ["ggc", "ggc_bw"],
-  fna: ["fna", "fna_bw"],
-  cdn: ["cdn", "cdn_bw"],
-  bcdn: ["bcdn", "bcdn_bw", "other"],
-  ncdn: ["ncdn", "ncdn_bw"],
-  pni: ["pni", "pni_bw"],
-  nttn: ["nttn", "nttn_capacity"],
-};
+// BW_TYPE_SQL_VARIANTS defined near top of file for shared filtering in list & report
 
 const getBandwidthReport = async (req, res) => {
   try {
@@ -686,6 +911,8 @@ const getBandwidthReport = async (req, res) => {
 module.exports = {
   createBandwidthRequest,
   listBandwidthRequests,
+  updateBandwidthRequest,
+  cancelBandwidthRequest,
   reviewBandwidthRequest,
   applyApprovedRequest,
   getBandwidthReport,

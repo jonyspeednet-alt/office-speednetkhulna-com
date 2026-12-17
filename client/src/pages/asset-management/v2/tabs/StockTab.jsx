@@ -1,10 +1,8 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
-import { useStock, useAssets, isAssetBooked, isAssetInStock } from '../../../../hooks/useAssetData';
+import React, { useState, useMemo } from 'react';
+import { useStock, useAssets, useItProductsCatalog, isAssetBooked, isAssetInStock } from '../../../../hooks/useAssetData';
 import { moveAsset, assignAssetsToDesk } from '../../../../services/assetService';
-import { getItProducts } from '../../../../services/itProductService';
 import StockItemModal from '../modals/StockItemModal';
 import BarcodeBadge from '@/components/BarcodeBadge';
-import { printBarcodeCutSheet } from '@/utils/barcodePrintSheet';
 import { notify } from '../../../../utils/notify';
 import { confirmAction } from '../../../../utils/confirm';
 
@@ -14,9 +12,6 @@ const StockTab = ({ onTrackCode = null }) => {
   const [officeFilter, setOfficeFilter] = useState('all');
   const [showModal, setShowModal] = useState(false);
   const [editingItem, setEditingItem] = useState(null);
-
-  const [itCatalogItems, setItCatalogItems] = useState([]);
-  const [itLoading, setItLoading] = useState(false);
 
   // Quick Assign (Book) modal for an in_stock asset or IT Asset pool item
   const [assigningTarget, setAssigningTarget] = useState(null); // { mode: 'asset' | 'it_product', item, maxQty }
@@ -44,21 +39,11 @@ const StockTab = ({ onTrackCode = null }) => {
     refetch: refetchAssets,
   } = useAssets('', {});
 
-  const fetchItCatalog = useCallback(async () => {
-    setItLoading(true);
-    try {
-      const res = await getItProducts();
-      setItCatalogItems(Array.isArray(res?.items) ? res.items : []);
-    } catch {
-      setItCatalogItems([]);
-    } finally {
-      setItLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchItCatalog();
-  }, [fetchItCatalog]);
+  const {
+    items: itCatalogItems,
+    loading: itLoading,
+    refetch: fetchItCatalog,
+  } = useItProductsCatalog();
 
   const loading = stockLoading || assetsLoading || itLoading;
 
@@ -320,8 +305,9 @@ const StockTab = ({ onTrackCode = null }) => {
               type="button"
               className="btn btn-outline-primary btn-sm"
               disabled={filteredRows.filter((r) => Boolean(r.code)).length === 0}
-              onClick={() => {
+              onClick={async () => {
                 const printable = filteredRows.filter((r) => Boolean(r.code));
+                const { printBarcodeCutSheet } = await import('@/utils/barcodePrintSheet');
                 printBarcodeCutSheet({
                   sheetTitle: 'Stock Inventory — All Asset Barcodes',
                   sheetSubtitle: '1-page cut-out sheet · Cut along dashed lines to stick on each product',

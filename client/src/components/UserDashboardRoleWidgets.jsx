@@ -268,7 +268,7 @@ export const EngineerBwWidget = ({ requests, isLoading, canTechTask, canReviewBw
           <h2 className="ud-panel-title">NOC &amp; Bandwidth Operations</h2>
           <p className="ud-panel-sub">Partner bandwidth upgrades, downgrades, and engineering queue</p>
         </div>
-        <Link to={canTechTask ? '/tasks-engineer' : '/requests-admin'} className="ud-panel-link">
+        <Link to={canTechTask ? '/requests-admin?tab=engineer' : '/requests-admin'} className="ud-panel-link">
           {canTechTask ? 'Engineer queue' : 'Review requests'}
           <i className="fas fa-arrow-right" aria-hidden="true"></i>
         </Link>
@@ -314,7 +314,7 @@ export const EngineerBwWidget = ({ requests, isLoading, canTechTask, canReviewBw
             return (
               <Link
                 key={req.id}
-                to={isReady && canTechTask ? '/tasks-engineer' : '/requests-admin'}
+                to={isReady && canTechTask ? '/requests-admin?tab=engineer' : '/requests-admin'}
                 className="ud-row"
               >
                 <div className="ud-row-main">
@@ -346,7 +346,7 @@ export const EngineerBwWidget = ({ requests, isLoading, canTechTask, canReviewBw
 
       <div className="ud-panel-actions">
         {canTechTask && (
-          <Link to="/tasks-engineer" className="ud-btn ud-btn-primary">
+          <Link to="/requests-admin?tab=engineer" className="ud-btn ud-btn-primary">
             Engineer Tasks
           </Link>
         )}
@@ -356,7 +356,7 @@ export const EngineerBwWidget = ({ requests, isLoading, canTechTask, canReviewBw
           </Link>
         )}
         {canNocView && (
-          <Link to="/reseller-status-noc" className="ud-btn ud-btn-secondary">
+          <Link to="/reseller-list?view=noc" className="ud-btn ud-btn-secondary">
             NOC Status
           </Link>
         )}

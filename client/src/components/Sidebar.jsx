@@ -198,7 +198,11 @@ const Sidebar = () => {
     if (!user?.id) return undefined;
 
     const canViewRequests = (() => {
-      if (!sidebarData?.menuData) return false;
+      const canReviewBw =
+        isPowerRole ||
+        hasPerm('reseller.requests.review') ||
+        hasPerm('p_requests_admin');
+      if (!canReviewBw || !sidebarData?.menuData) return false;
       return Object.values(sidebarData.menuData).some((menus) =>
         (Array.isArray(menus) ? menus : []).some((m) => {
           const links = [m?.link, ...((Array.isArray(m?.children) ? m.children : []).map((c) => c?.link))];
@@ -402,20 +406,21 @@ const Sidebar = () => {
         hasPerm('reseller.status_noc.view') ||
         hasPerm('p_noc_view'));
     if (isSupportStaff) {
-      const PIN_LINKS = new Set(['/support', '/support/verification', '/call-recordings', '/reseller-status-noc']);
+      const PIN_LINKS = new Set(['/support', '/support/verification', '/call-recordings', '/reseller-status-noc', '/reseller-list']);
       const pinned = [];
       const rest = {};
       Object.entries(normalized).forEach(([cat, menus]) => {
         const keep = [];
         (Array.isArray(menus) ? menus : []).forEach((m) => {
-          if (m && PIN_LINKS.has(getCleanLink(m.link || '').toLowerCase())) pinned.push(m);
+          const baseLink = getCleanLink(m?.link || '').split('?')[0].toLowerCase();
+          if (m && PIN_LINKS.has(baseLink)) pinned.push(m);
           else keep.push(m);
         });
         if (keep.length) rest[cat] = keep;
       });
       if (pinned.length) {
         const rank = (m) => {
-          const link = getCleanLink(m.link || '').toLowerCase();
+          const link = getCleanLink(m.link || '').split('?')[0].toLowerCase();
           if (link === '/support') return 0;
           if (link === '/support/verification') return 1;
           if (link === '/call-recordings') return 2;
@@ -511,7 +516,13 @@ const Sidebar = () => {
     const targetQuery = (targetQueryRaw || '').toLowerCase();
 
     if (targetQuery) {
-      return currentPath === targetPath && currentQuery.includes(targetQuery);
+      if (currentPath === targetPath && currentQuery.includes(targetQuery)) return true;
+      // Allow query-scoped single hub entry (e.g. Bandwidth Hub -> /requests-admin?tab=engineer)
+      // to stay highlighted on the hub root or redirected legacy path when no sibling query link exists
+      const siblingCount = allQueryLinks.filter(
+        (ql) => getCleanLink(String(ql).split('?')[0]).toLowerCase() === targetPath,
+      ).length;
+      if (siblingCount <= 1 && currentPath === targetPath && !currentQuery) return true;
     }
 
     // Exact match — skip if a query-specific sibling link matches the current URL
@@ -542,6 +553,24 @@ const Sidebar = () => {
       return !allKnownLinks.has(currentPath);
     }
     if (targetPath === '/attendance' && (currentPath === '/leave-report' || currentPath === '/reports')) {
+      return !allKnownLinks.has(currentPath);
+    }
+    if (targetPath === '/reseller-list' && currentPath === '/reseller-status-noc') {
+      return !allKnownLinks.has(currentPath);
+    }
+    if (
+      targetPath === '/requests-admin' &&
+      (currentPath === '/tasks-engineer' || currentPath === '/bandwidth-report' || currentPath === '/request-bw')
+    ) {
+      return !allKnownLinks.has(currentPath);
+    }
+    if (targetPath === '/invoice' && currentPath === '/view-static-invoice') {
+      return !allKnownLinks.has(currentPath);
+    }
+    if (targetPath === '/monthly-summary' && currentPath === '/generate-bill') {
+      return !allKnownLinks.has(currentPath);
+    }
+    if (targetPath === '/partner-onboarding-form' && currentPath === '/add-reseller') {
       return !allKnownLinks.has(currentPath);
     }
 
@@ -693,7 +722,7 @@ const Sidebar = () => {
         >
           <i className={`fa-solid ${item.icon || 'fa-circle'}`} aria-hidden="true"></i>
           <span>{item.menu_name}</span>
-          {linkKey === '/requests-admin' && notificationCount > 0 && (
+          {linkKey.split('?')[0] === '/requests-admin' && notificationCount > 0 && (
             <span className="menu-notification-pill">{notificationCount}</span>
           )}
         </Link>

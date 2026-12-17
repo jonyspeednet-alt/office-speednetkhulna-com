@@ -1,9 +1,23 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, Suspense, lazy } from 'react';
 import { useAssetOverview } from '@/hooks/useAssetData';
 import { trackAssetOrDeskByCode } from '@/services/assetService';
-import { DashboardTab, AssetsTab, DesksTab, StockTab, WarrantyTab, HistoryTab } from './asset-management/v2/tabs';
-import { TrackCodeModal, ScanBarcodeModal } from './asset-management/v2/modals';
+import DashboardTab from './asset-management/v2/tabs/DashboardTab';
 import '@styles/AssetManagementV2.css';
+
+const AssetsTab = lazy(() => import('./asset-management/v2/tabs/AssetsTab'));
+const DesksTab = lazy(() => import('./asset-management/v2/tabs/DesksTab'));
+const StockTab = lazy(() => import('./asset-management/v2/tabs/StockTab'));
+const WarrantyTab = lazy(() => import('./asset-management/v2/tabs/WarrantyTab'));
+const HistoryTab = lazy(() => import('./asset-management/v2/tabs/HistoryTab'));
+const TrackCodeModal = lazy(() => import('./asset-management/v2/modals/TrackCodeModal'));
+const ScanBarcodeModal = lazy(() => import('./asset-management/v2/modals/ScanBarcodeModal'));
+
+const TabFallback = () => (
+  <div className="loading-state py-4">
+    <div className="spinner-border spinner-border-sm" />
+    <span>Loading view...</span>
+  </div>
+);
 
 const AssetManagementV2 = () => {
   const [activeTab, setActiveTab] = useState('dashboard');
@@ -169,54 +183,62 @@ const AssetManagementV2 = () => {
           onOpenScanner={() => setScanModalOpen(true)}
         />
       )}
-      {activeTab === 'assets' && (
-        <AssetsTab masters={masters} onTrackCode={handleTrackCode} />
-      )}
-      {activeTab === 'desks' && (
-        <DesksTab focusedDeskId={focusedDeskId} onTrackCode={handleTrackCode} />
-      )}
-      {activeTab === 'stock' && (
-        <StockTab onTrackCode={handleTrackCode} />
-      )}
-      {activeTab === 'warranty' && (
-        <WarrantyTab
-          masters={masters}
-          onTrackCode={handleTrackCode}
-          onWarrantyChanged={refetchOverview}
-        />
-      )}
-      {activeTab === 'history' && (
-        <HistoryTab onTrackCode={handleTrackCode} />
+      {activeTab !== 'dashboard' && (
+        <Suspense fallback={<TabFallback />}>
+          {activeTab === 'assets' && (
+            <AssetsTab masters={masters} onTrackCode={handleTrackCode} />
+          )}
+          {activeTab === 'desks' && (
+            <DesksTab focusedDeskId={focusedDeskId} onTrackCode={handleTrackCode} />
+          )}
+          {activeTab === 'stock' && (
+            <StockTab onTrackCode={handleTrackCode} />
+          )}
+          {activeTab === 'warranty' && (
+            <WarrantyTab
+              masters={masters}
+              onTrackCode={handleTrackCode}
+              onWarrantyChanged={refetchOverview}
+            />
+          )}
+          {activeTab === 'history' && (
+            <HistoryTab onTrackCode={handleTrackCode} />
+          )}
+        </Suspense>
       )}
 
       {trackModalOpen && (
-        <TrackCodeModal
-          result={trackResult}
-          loading={trackLoading}
-          error={trackError}
-          initialCode={trackLastCode}
-          onSearchCode={handleTrackCode}
-          onOpenScanner={() => {
-            setTrackModalOpen(false);
-            setScanModalOpen(true);
-          }}
-          onOpenDesk={handleOpenDeskFromTracker}
-          onClose={() => setTrackModalOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <TrackCodeModal
+            result={trackResult}
+            loading={trackLoading}
+            error={trackError}
+            initialCode={trackLastCode}
+            onSearchCode={handleTrackCode}
+            onOpenScanner={() => {
+              setTrackModalOpen(false);
+              setScanModalOpen(true);
+            }}
+            onOpenDesk={handleOpenDeskFromTracker}
+            onClose={() => setTrackModalOpen(false)}
+          />
+        </Suspense>
       )}
 
       {scanModalOpen && (
-        <ScanBarcodeModal
-          onDetected={(code, openOnlinePage) => {
-            setScanModalOpen(false);
-            if (openOnlinePage) {
-              window.open(`/asset-track/${encodeURIComponent(code)}`, '_blank', 'noopener,noreferrer');
-            } else {
-              handleTrackCode(code);
-            }
-          }}
-          onClose={() => setScanModalOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <ScanBarcodeModal
+            onDetected={(code, openOnlinePage) => {
+              setScanModalOpen(false);
+              if (openOnlinePage) {
+                window.open(`/asset-track/${encodeURIComponent(code)}`, '_blank', 'noopener,noreferrer');
+              } else {
+                handleTrackCode(code);
+              }
+            }}
+            onClose={() => setScanModalOpen(false)}
+          />
+        </Suspense>
       )}
 
     </div>

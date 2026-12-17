@@ -34,7 +34,7 @@ const bandwidthReqLimiter = resellerAbuseLimiter('bandwidth-req', 20);
 router.post('/partner-sheets/webhook', webhookLimiter, controller.ingestPartnerSheetWebhook);
 router.use(authMiddleware);
 
-router.get('/resellers', requireAnyPermission(['reseller.list', 'reseller.tasks.manage', 'billing.invoice.view']), controller.listResellers);
+router.get('/resellers', requireAnyPermission(['reseller.list', 'reseller.tasks.manage', 'billing.invoice.view', 'reseller.status_noc.view', 'reseller.requests.create']), controller.listResellers);
 router.get('/partner-sheets', requireAnyPermission(['reseller.list', 'reseller.tasks.manage']), controller.getPartnerSheetList);
 router.post('/resellers', requirePermission('reseller.add'), controller.createReseller);
 router.get('/resellers/:id', requireAnyPermission(['reseller.profile', 'reseller.list']), controller.getResellerProfile);
@@ -43,7 +43,9 @@ router.put('/resellers/:id', requirePermission('reseller.profile'), controller.u
 router.get('/reseller-status-noc', requirePermission('reseller.status_noc.view'), controller.getStatusNoc);
 
 router.post('/bandwidth-requests', requirePermission('reseller.requests.create'), bandwidthReqLimiter, controller.createBandwidthRequest);
-router.get('/bandwidth-requests', requireAnyPermission(['reseller.requests.review', 'reseller.tasks.manage']), controller.listBandwidthRequests);
+router.get('/bandwidth-requests', requireAnyPermission(['reseller.requests.review', 'reseller.tasks.manage', 'reseller.requests.create']), controller.listBandwidthRequests);
+router.patch('/bandwidth-requests/:id', requireAnyPermission(['reseller.requests.review', 'reseller.requests.create']), controller.updateBandwidthRequest);
+router.delete('/bandwidth-requests/:id', requireAnyPermission(['reseller.requests.review', 'reseller.requests.create']), controller.cancelBandwidthRequest);
 router.patch('/bandwidth-requests/:id/review', requirePermission('reseller.requests.review'), controller.reviewBandwidthRequest);
 router.post('/bandwidth-requests/:id/apply', requireAnyPermission(['reseller.requests.review', 'reseller.tasks.manage']), controller.applyApprovedRequest);
 router.get('/bandwidth-report', requirePermission('reseller.bandwidth_report.view'), controller.getBandwidthReport);

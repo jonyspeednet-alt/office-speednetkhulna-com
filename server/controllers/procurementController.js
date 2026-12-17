@@ -6,6 +6,12 @@ const parseNum = (value, fallback = 0) => {
   const n = Number(value);
   return Number.isFinite(n) ? n : fallback;
 };
+const parsePositiveInt = (value, fallback = 0) => {
+  const str = String(value ?? '').trim();
+  if (!/^\d+$/.test(str)) return fallback;
+  const n = Number(str);
+  return Number.isSafeInteger(n) && n > 0 ? n : fallback;
+};
 
 const requireProcurementAccess = (req, res, mode = 'view') => {
   if (mode === 'view') {
@@ -28,7 +34,7 @@ let schemaPromise = null;
 const ensureProcurementSchema = async () => {
   if (schemaReady) return true;
   if (schemaPromise) return schemaPromise;
-  if (!pool || pool.isMock || typeof pool.connect !== 'function') return false;
+  if (!pool || pool.isMock || typeof pool.connect !== 'function' || typeof pool.query !== 'function') return false;
 
   schemaPromise = (async () => {
     let client;
@@ -94,6 +100,11 @@ const ensureProcurementSchema = async () => {
         "ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS challan_number VARCHAR(120) NULL",
         "ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS received_to_stock BOOLEAN NOT NULL DEFAULT FALSE",
         "ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()",
+        "CREATE INDEX IF NOT EXISTS idx_purchase_orders_status ON purchase_orders(status)",
+        "CREATE INDEX IF NOT EXISTS idx_purchase_orders_order_date ON purchase_orders(order_date DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_purchase_orders_vendor_id ON purchase_orders(vendor_id)",
+        "CREATE INDEX IF NOT EXISTS idx_purchase_orders_expected_delivery ON purchase_orders(expected_delivery_date)",
+        "CREATE INDEX IF NOT EXISTS idx_purchase_order_items_po_id ON purchase_order_items(po_id)",
       ];
       for (const stmt of alterStatements) {
         await client.query(stmt);
@@ -136,6 +147,7 @@ const SORT_COLUMNS = {
   total_amount: 'po.total_amount',
   po_number: 'po.po_number',
   status: 'po.status',
+  vendor_name: 'COALESCE(v.name, po.vendor_name)',
   expected_delivery_date: 'po.expected_delivery_date',
   created_at: 'po.created_at'
 };
@@ -157,8 +169,9 @@ const validatePOInput = (body = {}) => {
   if (items.length > 200) {
     return { error: 'At most 200 items per purchase order' };
   }
-  if (vendor_id === undefined || vendor_id === null || vendor_id === '') {
-    return { error: 'Vendor is required' };
+  const vendorId = parsePositiveInt(vendor_id, 0);
+  if (!vendorId) {
+    return { error: 'Valid vendor is required' };
   }
   if (!isValidDate(order_date) || !isValidDate(expected_delivery_date)) {
     return { error: 'Invalid date provided' };
@@ -170,11 +183,18 @@ const validatePOInput = (body = {}) => {
       return { error: 'Date out of allowed range' };
     }
   }
+  if (order_date && expected_delivery_date) {
+    const orderYmd = String(order_date).slice(0, 10);
+    const deliveryYmd = String(expected_delivery_date).slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(orderYmd) && /^\d{4}-\d{2}-\d{2}$/.test(deliveryYmd) && deliveryYmd < orderYmd) {
+      return { error: 'Expected delivery date cannot be earlier than order date' };
+    }
+  }
 
   const cleanItems = [];
   for (let i = 0; i < items.length; i++) {
     const it = items[i] || {};
-    const name = normalizeText(it.item_name);
+    const name = normalizeText(it.item_name).slice(0, 255);
     const qty = Number(it.quantity);
     const price = Number(it.unit_price);
     if (!name) return { error: `Item #${i + 1}: name is required` };
@@ -184,7 +204,7 @@ const validatePOInput = (body = {}) => {
     if (price > 100000000) return { error: `Item #${i + 1}: unit price too large` };
     cleanItems.push({
       item_name: name,
-      description: normalizeText(it.description),
+      description: normalizeText(it.description).slice(0, 2000),
       quantity: qty,
       unit_price: price,
       total_price: qty * price
@@ -192,10 +212,10 @@ const validatePOInput = (body = {}) => {
   }
 
   return {
-    vendorId: parseNum(vendor_id, 0),
+    vendorId,
     orderDate: order_date || new Date(),
     expectedDeliveryDate: expected_delivery_date || null,
-    notes: normalizeText(notes),
+    notes: normalizeText(notes).slice(0, 4000),
     cleanItems,
     totalAmount: cleanItems.reduce((sum, item) => sum + item.total_price, 0),
   };
@@ -260,7 +280,7 @@ const listPurchaseOrders = async (req, res) => {
     const baseConditions = [];
     const baseParams = [];
 
-    const vendorIdNum = parseNum(vendor_id, 0);
+    const vendorIdNum = parsePositiveInt(vendor_id, 0);
     if (vendorIdNum > 0) {
       baseParams.push(vendorIdNum);
       baseConditions.push(`po.vendor_id = $${baseParams.length}`);
@@ -312,9 +332,9 @@ const listPurchaseOrders = async (req, res) => {
     const orderBy = sortCol === 'po.id' ? `po.id ${sortOrder}` : `${sortCol} ${sortOrder}, po.id DESC`;
 
     // Paginated mode: ?page&limit → { rows, total, page, limit, summary }
-    const pageNum = parseNum(page, 0);
+    const pageNum = parsePositiveInt(page, 0);
     if (pageNum > 0) {
-      const lim = Math.min(Math.max(parseNum(limit, 20), 1), 500);
+      const lim = Math.min(Math.max(parsePositiveInt(limit, 20), 1), 500);
       const offset = (pageNum - 1) * lim;
 
       const [countResult, dataResult, summaryResult] = await Promise.all([
@@ -390,7 +410,7 @@ const getPurchaseOrderDetails = async (req, res) => {
     if (!requireProcurementAccess(req, res, 'view')) return;
     await ensureProcurementSchema();
 
-    const poId = parseNum(req.params.id, 0);
+    const poId = parsePositiveInt(req.params.id, 0);
     if (!poId) return res.status(400).json({ message: 'Invalid PO ID' });
 
     const poResult = await pool.query(`
@@ -417,9 +437,10 @@ const getPurchaseOrderDetails = async (req, res) => {
 };
 
 const createPurchaseOrder = async (req, res) => {
-  const client = await pool.connect();
+  let client;
   try {
     if (!requireProcurementAccess(req, res, 'manage')) return;
+    await ensureProcurementSchema();
 
     const validated = validatePOInput(req.body);
     if (validated.error) {
@@ -428,6 +449,7 @@ const createPurchaseOrder = async (req, res) => {
 
     const { vendorId, orderDate, expectedDeliveryDate, notes, cleanItems, totalAmount } = validated;
 
+    client = await pool.connect();
     await client.query('BEGIN');
 
     // Verify vendor exists
@@ -487,21 +509,21 @@ const createPurchaseOrder = async (req, res) => {
     if (res.locals) res.locals.auditAction = 'PO_CREATED';
     res.status(201).json(poResult.rows[0]);
   } catch (error) {
-    await client.query('ROLLBACK').catch(() => {});
+    if (client) await client.query('ROLLBACK').catch(() => {});
     console.error('createPurchaseOrder:', error);
     res.status(500).json({ message: 'Failed to create purchase order' });
   } finally {
-    client.release();
+    if (client && typeof client.release === 'function') client.release();
   }
 };
 
 const updatePurchaseOrder = async (req, res) => {
-  const client = await pool.connect();
+  let client;
   try {
     if (!requireProcurementAccess(req, res, 'manage')) return;
     await ensureProcurementSchema();
 
-    const poId = parseNum(req.params.id, 0);
+    const poId = parsePositiveInt(req.params.id, 0);
     if (!poId) return res.status(400).json({ message: 'Invalid PO ID' });
 
     const validated = validatePOInput(req.body);
@@ -511,6 +533,7 @@ const updatePurchaseOrder = async (req, res) => {
 
     const { vendorId, orderDate, expectedDeliveryDate, notes, cleanItems, totalAmount } = validated;
 
+    client = await pool.connect();
     await client.query('BEGIN');
 
     const existing = await client.query('SELECT id, status FROM purchase_orders WHERE id = $1 FOR UPDATE', [poId]);
@@ -580,23 +603,24 @@ const updatePurchaseOrder = async (req, res) => {
       items: itemsResult.rows
     });
   } catch (error) {
-    await client.query('ROLLBACK').catch(() => {});
+    if (client) await client.query('ROLLBACK').catch(() => {});
     console.error('updatePurchaseOrder:', error);
     res.status(500).json({ message: 'Failed to update purchase order' });
   } finally {
-    client.release();
+    if (client && typeof client.release === 'function') client.release();
   }
 };
 
 const deletePurchaseOrder = async (req, res) => {
-  const client = await pool.connect();
+  let client;
   try {
     if (!requireProcurementAccess(req, res, 'manage')) return;
     await ensureProcurementSchema();
 
-    const poId = parseNum(req.params.id, 0);
+    const poId = parsePositiveInt(req.params.id, 0);
     if (!poId) return res.status(400).json({ message: 'Invalid PO ID' });
 
+    client = await pool.connect();
     await client.query('BEGIN');
     const current = await client.query('SELECT id, po_number, status FROM purchase_orders WHERE id = $1 FOR UPDATE', [poId]);
     if (!current.rows.length) {
@@ -616,11 +640,11 @@ const deletePurchaseOrder = async (req, res) => {
     if (res.locals) res.locals.auditAction = 'PO_DELETED';
     res.json({ message: `PO #${current.rows[0].po_number} deleted`, id: poId });
   } catch (error) {
-    await client.query('ROLLBACK').catch(() => {});
+    if (client) await client.query('ROLLBACK').catch(() => {});
     console.error('deletePurchaseOrder:', error);
     res.status(500).json({ message: 'Failed to delete purchase order' });
   } finally {
-    client.release();
+    if (client && typeof client.release === 'function') client.release();
   }
 };
 
@@ -694,12 +718,12 @@ const syncPOItemsToStock = async (client, po, userId) => {
 };
 
 const updatePOStatus = async (req, res) => {
-  const client = await pool.connect();
+  let client;
   try {
     if (!requireProcurementAccess(req, res, 'manage')) return;
     await ensureProcurementSchema();
 
-    const poId = parseNum(req.params.id, 0);
+    const poId = parsePositiveInt(req.params.id, 0);
     const { status, remarks = '', challan_number = '', sync_to_stock = false } = req.body || {};
 
     if (!poId || !status) return res.status(400).json({ message: 'PO ID and status are required' });
@@ -707,6 +731,7 @@ const updatePOStatus = async (req, res) => {
       return res.status(400).json({ message: `Invalid status. Allowed: ${VALID_STATUSES.join(', ')}` });
     }
 
+    client = await pool.connect();
     await client.query('BEGIN');
 
     const current = await client.query('SELECT * FROM purchase_orders WHERE id = $1 FOR UPDATE', [poId]);
@@ -751,8 +776,8 @@ const updatePOStatus = async (req, res) => {
           ordered_at = CASE WHEN $1 = 'ordered' THEN NOW() ELSE ordered_at END,
           received_by = CASE WHEN $1 = 'received' THEN $4 ELSE received_by END,
           received_at = CASE WHEN $1 = 'received' THEN NOW() ELSE received_at END,
-          cancelled_by = CASE WHEN $1 IN ('cancelled', 'rejected') THEN $4 ELSE cancelled_by END,
-          cancelled_at = CASE WHEN $1 IN ('cancelled', 'rejected') THEN NOW() ELSE cancelled_at END,
+          cancelled_by = CASE WHEN $1 IN ('cancelled', 'rejected') THEN $4 WHEN $1 = 'pending' THEN NULL ELSE cancelled_by END,
+          cancelled_at = CASE WHEN $1 IN ('cancelled', 'rejected') THEN NOW() WHEN $1 = 'pending' THEN NULL ELSE cancelled_at END,
           received_to_stock = $5
       WHERE id = $6 AND status = $7
       RETURNING id
@@ -776,11 +801,11 @@ const updatePOStatus = async (req, res) => {
       stock_synced_count: stockSyncedCount
     });
   } catch (error) {
-    await client.query('ROLLBACK').catch(() => {});
+    if (client) await client.query('ROLLBACK').catch(() => {});
     console.error('updatePOStatus:', error);
     res.status(500).json({ message: 'Failed to update purchase order status' });
   } finally {
-    client.release();
+    if (client && typeof client.release === 'function') client.release();
   }
 };
 

@@ -147,16 +147,25 @@ const BarcodeBadge = ({
     window.open(onlineTrackPath, '_blank', 'noopener,noreferrer');
   };
 
-  const handlePrint = (e) => {
+  const handlePrint = async (e) => {
     e.stopPropagation();
     const barcodeSvgHtml = svgRef.current ? svgRef.current.outerHTML : '';
     const qrSvgEl = qrWrapRef.current ? qrWrapRef.current.querySelector('svg') : null;
-    const qrSvgHtml = qrSvgEl ? qrSvgEl.outerHTML : '';
 
     const win = window.open('', '_blank', 'width=520,height=420');
     if (!win) {
       notify.error('Please allow popups to print barcode labels');
       return;
+    }
+
+    let qrSvgHtml = qrSvgEl ? qrSvgEl.outerHTML : '';
+    if (!qrSvgHtml) {
+      try {
+        const { renderToStaticMarkup } = await import('react-dom/server');
+        qrSvgHtml = renderToStaticMarkup(<QRCode value={onlineTrackUrl} size={66} level="M" />);
+      } catch {
+        qrSvgHtml = '';
+      }
     }
 
     const showSubtitle =
@@ -275,9 +284,6 @@ const BarcodeBadge = ({
           </svg>
           <div className="barcode-text">{clean}</div>
         </div>
-        <div ref={qrWrapRef} className="barcode-qr-hidden-print" aria-hidden="true">
-          <QRCode value={onlineTrackUrl} size={66} level="M" />
-        </div>
         {showActions && (
           <div className="barcode-table-icons">
             <button
@@ -350,12 +356,6 @@ const BarcodeBadge = ({
               <QRCode value={onlineTrackUrl} size={variant === 'compact' ? 38 : 54} level="M" />
             </div>
           )}
-
-          {!(showQr || variant === 'card') && (
-            <div ref={qrWrapRef} className="barcode-qr-hidden-print" aria-hidden="true">
-              <QRCode value={onlineTrackUrl} size={66} level="M" />
-            </div>
-          )}
         </div>
 
         {showActions && (
@@ -420,4 +420,4 @@ const BarcodeBadge = ({
   );
 };
 
-export default BarcodeBadge;
+export default React.memo(BarcodeBadge);

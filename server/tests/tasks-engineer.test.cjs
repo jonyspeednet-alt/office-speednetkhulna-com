@@ -135,3 +135,120 @@ test('listResellers selects ncdn_bw, pni_bw, and channel_user_count and routeCon
   const routeSrc = fs.readFileSync(path.join(__dirname, '..', '..', 'client', 'src', 'routes', 'routeConfig.js'), 'utf8');
   assert.match(routeSrc, /path:\s*'\/tasks-engineer'.*permission:\s*'reseller\.tasks\.manage'.*legacy:\s*'p_tech_task'/);
 });
+
+test('createBandwidthRequest rejects decrease exceeding current channel capacity inside transaction', async () => {
+  const events = [];
+  const client = {
+    query: async (sql) => {
+      events.push(sql);
+      if (sql.includes('FROM resellers WHERE id = $1')) {
+        return { rows: [{ id: 5, name: 'Partner A', iig_bw: 100 }] };
+      }
+      return { rows: [] };
+    },
+    release() {},
+  };
+
+  const controller = loadModule('controllers/reseller/bandwidth.js', {
+    '../../utilities/db': { connect: async () => client },
+    '../../utilities/resellerFinancialAudit': {
+      getActor: () => ({}),
+      getReqMeta: () => ({}),
+      logResellerFinancialChange: async () => {},
+    },
+    './utils': utils,
+    './dbSetup': { initialize: async () => {} },
+    './service': {
+      refreshProjectedBillForCurrentMonth: async () => 0,
+      calculateResellerMonthProjectedTotal: () => 0,
+    },
+  });
+
+  const res = mkRes();
+  await controller.createBandwidthRequest(
+    {
+      body: { reseller_id: 5, bw_data: { IIG: { action: 'decrease', amount: 150 } } },
+      user: { id: 10 },
+    },
+    res,
+  );
+  assert.equal(res.code, 400);
+  assert.match(res.body.message, /exceeds current capacity/i);
+  assert(events.includes('BEGIN'));
+  assert(events.includes('ROLLBACK'));
+});
+
+test('listBandwidthRequests scopes creator-only users to their own requests and update/cancel enforce ownership', async () => {
+  const calls = [];
+  let rowOwnerId = 77;
+  const controller = loadModule('controllers/reseller/bandwidth.js', {
+    '../../utilities/db': {
+      query: async (sql, params) => {
+        calls.push({ sql, params });
+        if (sql.includes('FROM bandwidth_requests br') && sql.includes('WHERE br.id = $1')) {
+          return {
+            rows: [{
+              id: 88,
+              reseller_id: 3,
+              bw_type: 'IIG',
+              change_type: 'increase',
+              amount: 50,
+              admin_status: 'pending',
+              requested_by: rowOwnerId,
+              iig_bw: 200,
+              requested_effective_date: '2026-12-20',
+            }],
+          };
+        }
+        if (sql.includes('FROM bandwidth_requests WHERE id = $1')) {
+          return { rows: [{ id: 88, admin_status: 'pending', requested_by: rowOwnerId }] };
+        }
+        if (sql.startsWith('UPDATE bandwidth_requests')) {
+          return { rows: [{ id: 88, amount: 75, change_type: 'increase' }] };
+        }
+        if (sql.startsWith('DELETE FROM bandwidth_requests')) {
+          return { rows: [{ id: 88 }] };
+        }
+        return { rows: [] };
+      },
+    },
+    '../../utilities/resellerFinancialAudit': {
+      getActor: () => ({}),
+      getReqMeta: () => ({}),
+      logResellerFinancialChange: async () => {},
+    },
+    './utils': utils,
+    './dbSetup': { initialize: async () => {} },
+    './service': {
+      refreshProjectedBillForCurrentMonth: async () => 0,
+      calculateResellerMonthProjectedTotal: () => 0,
+    },
+  });
+
+  const creatorUser = { id: 77, role_name: 'Sales', permissions: { 'reseller.requests.create': true } };
+  const listRes = mkRes();
+  await controller.listBandwidthRequests({ query: {}, user: creatorUser }, listRes);
+  assert.equal(listRes.code, 200);
+  assert.match(calls[0].sql, /br\.requested_by::text = \$1/);
+  assert.equal(calls[0].params[0], '77');
+
+  const otherUser = { id: 99, role_name: 'Sales', permissions: { 'reseller.requests.create': true } };
+  const forbiddenEdit = mkRes();
+  await controller.updateBandwidthRequest({ params: { id: '88' }, body: { amount: 75 }, user: otherUser }, forbiddenEdit);
+  assert.equal(forbiddenEdit.code, 403);
+
+  const okEdit = mkRes();
+  await controller.updateBandwidthRequest({ params: { id: '88' }, body: { amount: 75 }, user: creatorUser }, okEdit);
+  assert.equal(okEdit.code, 200);
+  assert.equal(okEdit.locals.auditAction, 'BANDWIDTH_REQUEST_UPDATED');
+
+  const forbiddenDel = mkRes();
+  await controller.cancelBandwidthRequest({ params: { id: '88' }, user: otherUser }, forbiddenDel);
+  assert.equal(forbiddenDel.code, 403);
+
+  const okDel = mkRes();
+  await controller.cancelBandwidthRequest({ params: { id: '88' }, user: creatorUser }, okDel);
+  assert.equal(okDel.code, 200);
+  assert.equal(okDel.locals.auditAction, 'BANDWIDTH_REQUEST_CANCELLED');
+});
+

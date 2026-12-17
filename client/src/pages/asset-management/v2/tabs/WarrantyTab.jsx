@@ -1,13 +1,15 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { useAssets } from '@hooks/useAssetData';
+import React, { useState, useCallback, useMemo } from 'react';
 import {
-  getAssetWarranties,
+  useAssets,
+  useAssetWarranties,
+  useAssetIssues,
+  useItProductsCatalog,
+} from '@hooks/useAssetData';
+import {
   saveAssetWarranty,
-  getAssetIssues,
   saveAssetIssue,
   updateAssetIssueStatus,
 } from '@/services/assetService';
-import { getItProducts } from '@/services/itProductService';
 import BarcodeBadge from '@/components/BarcodeBadge';
 import WarrantyFormModal from '../modals/WarrantyFormModal';
 import { notify } from '@/utils/notify';
@@ -44,10 +46,10 @@ const WarrantyTab = ({ masters = {}, onTrackCode = null, onWarrantyChanged = nul
     refetch: refetchAssets,
   } = useAssets('', {});
 
-  const [warrantyRows, setWarrantyRows] = useState([]);
-  const [itProducts, setItProducts] = useState([]);
-  const [issues, setIssues] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const { items: warrantyRows, loading: wLoading, refetch: refetchWarranties } = useAssetWarranties();
+  const { items: issues, loading: iLoading, refetch: refetchIssues } = useAssetIssues();
+  const { items: itProducts, loading: itLoading, refetch: refetchItProducts } = useItProductsCatalog();
+  const loading = wLoading || iLoading || itLoading;
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all'); // all | active | expiring_soon | expiring_90 | expired | claimed | none
@@ -75,33 +77,13 @@ const WarrantyTab = ({ masters = {}, onTrackCode = null, onWarrantyChanged = nul
     [masters, fallbackVendors]
   );
 
-  const loadWarrantyData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [wRes, iRes, itRes] = await Promise.allSettled([
-        getAssetWarranties(),
-        getAssetIssues(),
-        getItProducts(),
-      ]);
-      if (wRes.status === 'fulfilled') setWarrantyRows(Array.isArray(wRes.value) ? wRes.value : []);
-      if (iRes.status === 'fulfilled') setIssues(Array.isArray(iRes.value) ? iRes.value : []);
-      if (itRes.status === 'fulfilled') {
-        setItProducts(Array.isArray(itRes.value?.items) ? itRes.value.items : []);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadWarrantyData();
-  }, [loadWarrantyData]);
-
-  const handleRefreshAll = () => {
-    loadWarrantyData();
+  const handleRefreshAll = useCallback(() => {
+    refetchWarranties();
+    refetchIssues();
+    refetchItProducts();
     refetchAssets();
     if (onWarrantyChanged) onWarrantyChanged();
-  };
+  }, [refetchWarranties, refetchIssues, refetchItProducts, refetchAssets, onWarrantyChanged]);
 
   // Show ONLY registered assets that have warranty coverage / warranty records
   const unifiedWarranties = useMemo(() => {

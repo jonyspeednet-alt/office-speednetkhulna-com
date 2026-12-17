@@ -59,3 +59,52 @@ test('public verification rejects short codes before querying and only returns l
   pool.query = async () => ({ rows: [] });
   assert.equal((await lookup(token)).statusCode, 404);
 });
+
+test('sidebar consolidates legacy reseller/billing DB rows into unified role-aware hubs', async () => {
+  const legacyDbMenus = [
+    { id: 1, link: '/reseller-list', category: 'Reseller Management', menu_name: 'Reseller List', permission_column: 'p_reseller_list', sort_order: 50 },
+    { id: 2, link: '/reseller-status-noc', category: 'Reseller Management', menu_name: 'Reseller Status NOC', permission_column: 'p_noc_view', sort_order: 51 },
+    { id: 3, link: '/add-reseller', category: 'Reseller Management', menu_name: 'Add Reseller', permission_column: 'p_add_reseller', sort_order: 52 },
+    { id: 4, link: '/requests-admin', category: 'Reseller Management', menu_name: 'Requests Admin', permission_column: 'p_requests_admin', sort_order: 53 },
+    { id: 5, link: '/tasks-engineer', category: 'Reseller Management', menu_name: 'Tasks Engineer', permission_column: 'p_tech_task', sort_order: 54 },
+    { id: 6, link: '/bandwidth-report', category: 'Reseller Management', menu_name: 'Bandwidth Report', permission_column: 'p_bandwidth_report', sort_order: 55 },
+    { id: 7, link: '/request-bw', category: 'Reseller Management', menu_name: 'Request BW', permission_column: 'p_request_bw', sort_order: 56 },
+    { id: 8, link: '/generate-bill', category: 'Reseller Management', menu_name: 'Generate Bill', permission_column: 'p_generate_bill', sort_order: 57 },
+    { id: 9, link: '/monthly-summary', category: 'Reseller Management', menu_name: 'Monthly Summary', permission_column: 'p_monthly_summary', sort_order: 58 },
+    { id: 10, link: '/invoice', category: 'Reseller Management', menu_name: 'Invoice', permission_column: 'p_invoice', sort_order: 59 },
+    { id: 11, link: '/view-static-invoice', category: 'Reseller Management', menu_name: 'Static Invoice', permission_column: 'p_view_static_invoice', sort_order: 60 },
+  ];
+  pool.query = async (sql) => ({ rows: sql.includes('sidebar_menus') ? legacyDbMenus : [] });
+
+  // 1. Admin / All access: all 7 legacy duplicates collapsed into clean standardized hubs
+  const adminRes = response();
+  await getSidebarData({ user: { id: 1, role_name: 'Super Admin', permissions: { all_access: true } } }, adminRes);
+  const adminItems = (adminRes.body.menuData['Reseller Management'] || []).map((m) => ({ name: m.menu_name, link: m.link }));
+  assert.deepEqual(adminItems.map((x) => x.link), [
+    '/reseller-list',
+    '/partner-onboarding-form',
+    '/requests-admin',
+    '/monthly-summary',
+    '/invoice',
+  ]);
+  assert.deepEqual(adminItems.map((x) => x.name), [
+    'Partners Hub',
+    'Partner Onboarding',
+    'Bandwidth Hub',
+    'Monthly Summary',
+    'Invoices',
+  ]);
+
+  // 2. Engineer-only role: lands directly in Bandwidth Hub engineer tab without admin-only hubs
+  const engRes = response();
+  await getSidebarData({ user: { id: 2, permissions: { 'reseller.tasks.manage': true } } }, engRes);
+  const engItems = (engRes.body.menuData['Reseller Management'] || []).map((m) => ({ name: m.menu_name, link: m.link }));
+  assert.deepEqual(engItems, [{ name: 'Bandwidth Hub', link: '/requests-admin?tab=engineer' }]);
+
+  // 3. NOC-only role: lands directly in Partners Hub (NOC) without full directory/billing menus
+  const nocRes = response();
+  await getSidebarData({ user: { id: 3, permissions: { 'reseller.status_noc.view': true } } }, nocRes);
+  const nocItems = (nocRes.body.menuData['Reseller Management'] || []).map((m) => ({ name: m.menu_name, link: m.link }));
+  assert.deepEqual(nocItems, [{ name: 'Partners Hub (NOC)', link: '/reseller-list?view=noc' }]);
+});
+

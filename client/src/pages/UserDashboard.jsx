@@ -416,7 +416,7 @@ const UserDashboard = () => {
           tone: 'brand',
           label: `${readyBw} approved bandwidth task${readyBw === 1 ? '' : 's'} to apply`,
           sub: 'Ready for NOC / engineering execution',
-          to: '/tasks-engineer',
+          to: '/requests-admin?tab=engineer',
           cta: 'Apply',
         });
       }
@@ -542,7 +542,7 @@ const UserDashboard = () => {
 
     if (canTechTask) {
       list.push({
-        to: '/tasks-engineer',
+        to: '/requests-admin?tab=engineer',
         icon: 'fa-microchip',
         tone: 'indigo',
         title: 'Engineer Tasks',
@@ -550,7 +550,7 @@ const UserDashboard = () => {
       });
     } else if (canNocView) {
       list.push({
-        to: '/reseller-status-noc',
+        to: '/reseller-list?view=noc',
         icon: 'fa-network-wired',
         tone: 'teal',
         title: 'NOC Status',
@@ -568,7 +568,7 @@ const UserDashboard = () => {
       });
     } else if (canRequestBw) {
       list.push({
-        to: '/request-bw',
+        to: '/requests-admin?tab=new',
         icon: 'fa-gauge-high',
         tone: 'amber',
         title: 'Request BW',

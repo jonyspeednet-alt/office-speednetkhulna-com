@@ -92,6 +92,15 @@ const getSidebarData = async (req, res) => {
             { id: 1016, menu_name: 'MikroTik Routers', link: '/support/routers', icon: 'fa-network-wired', children: [] },
             { id: 1019, menu_name: 'Call Recordings', link: '/call-recordings', icon: 'fa-headphones', children: [] },
           ],
+          'Reseller Management': [
+            { id: 1031, menu_name: 'Partners Hub', link: '/reseller-list', icon: 'fa-users', children: [] },
+            { id: 1032, menu_name: 'Partner Onboarding', link: '/partner-onboarding-form', icon: 'fa-user-plus', children: [] },
+            { id: 1033, menu_name: 'Bandwidth Hub', link: '/requests-admin', icon: 'fa-sliders', children: [] },
+            { id: 1034, menu_name: 'Monthly Summary', link: '/monthly-summary', icon: 'fa-calendar-check', children: [] },
+            { id: 1035, menu_name: 'Invoices', link: '/invoice', icon: 'fa-file-invoice-dollar', children: [] },
+            { id: 1036, menu_name: 'Billing Logs', link: '/billing-logs', icon: 'fa-receipt', children: [] },
+            { id: 1037, menu_name: 'Partner Report', link: '/partner-report', icon: 'fa-chart-line', children: [] },
+          ],
           'System': [
             { id: 1006, menu_name: 'Permissions', link: '/manage-permissions', icon: 'fa-user-shield', children: [] },
             { id: 1007, menu_name: 'Menus', link: '/manage-menus', icon: 'fa-bars', children: [] },
@@ -276,23 +285,103 @@ const getSidebarData = async (req, res) => {
       }
     }
 
-    const canAccessBandwidthReport =
-      isSuperAdmin
-      || (permissions && (
-        permissions['all_access']
-        || resolvePermission(req.user, 'reseller.bandwidth_report.view')
-      ));
-    const hasBandwidthReport = visibleMenus.some((m) => normalizeMenuLink(m.link) === '/bandwidth-report');
-    if (canAccessBandwidthReport && !hasBandwidthReport) {
-      const tasksEngMenu = visibleMenus.find((m) => normalizeMenuLink(m.link) === '/tasks-engineer');
+    // Role-aware Reseller & Billing Hub standardization (works seamlessly against
+    // existing production sidebar_menus tables without requiring destructive SQL).
+    const hasNormalizedPath = (target) =>
+      visibleMenus.some((m) => normalizeMenuLink(m.link).split('?')[0] === target);
+
+    const canDirectory = isSuperAdmin || resolvePermission(req.user, 'reseller.list');
+    const canNocView = isSuperAdmin || resolvePermission(req.user, 'reseller.status_noc.view');
+    const legacyNocMenu = visibleMenus.find((m) => normalizeMenuLink(m.link).split('?')[0] === '/reseller-status-noc');
+    if (!hasNormalizedPath('/reseller-list') && (canDirectory || canNocView || legacyNocMenu)) {
       visibleMenus.push({
-        id: 1018,
-        menu_name: 'Bandwidth Report',
-        link: '/bandwidth-report',
-        icon: 'fa-chart-bar',
-        category: tasksEngMenu?.category || 'Reseller Management',
-        parent_id: tasksEngMenu?.parent_id ?? null,
-        sort_order: tasksEngMenu ? (Number(tasksEngMenu.sort_order ?? 50) + 1) : 55,
+        id: 1031,
+        menu_name: canDirectory ? 'Partners Hub' : 'Partners Hub (NOC)',
+        link: canDirectory ? '/reseller-list' : '/reseller-list?view=noc',
+        icon: 'fa-users',
+        category: legacyNocMenu?.category || 'Reseller Management',
+        parent_id: legacyNocMenu?.parent_id ?? null,
+        sort_order: legacyNocMenu?.sort_order ?? 50,
+      });
+    }
+
+    const canOnboarding =
+      isSuperAdmin ||
+      resolvePermission(req.user, 'reseller.add') ||
+      resolvePermission(req.user, 'partner_onboarding.create') ||
+      resolvePermission(req.user, 'partner_onboarding.manage');
+    const legacyAddResellerMenu = visibleMenus.find((m) => normalizeMenuLink(m.link).split('?')[0] === '/add-reseller');
+    if (!hasNormalizedPath('/partner-onboarding-form') && (canOnboarding || legacyAddResellerMenu)) {
+      visibleMenus.push({
+        id: 1032,
+        menu_name: 'Partner Onboarding',
+        link: '/partner-onboarding-form',
+        icon: 'fa-user-plus',
+        category: legacyAddResellerMenu?.category || 'Reseller Management',
+        parent_id: legacyAddResellerMenu?.parent_id ?? null,
+        sort_order: legacyAddResellerMenu?.sort_order ?? 51,
+      });
+    }
+
+    const canReviewBw = isSuperAdmin || resolvePermission(req.user, 'reseller.requests.review');
+    const canEngineerBw = isSuperAdmin || resolvePermission(req.user, 'reseller.tasks.manage');
+    const canReportBw = isSuperAdmin || resolvePermission(req.user, 'reseller.bandwidth_report.view');
+    const canCreateBw = isSuperAdmin || resolvePermission(req.user, 'reseller.requests.create');
+    const bwAnchorMenu = visibleMenus.find((m) =>
+      ['/requests-admin', '/tasks-engineer', '/bandwidth-report', '/request-bw'].includes(
+        normalizeMenuLink(m.link).split('?')[0],
+      ),
+    );
+    if (!hasNormalizedPath('/requests-admin') && (canReviewBw || canEngineerBw || canReportBw || canCreateBw)) {
+      const bwHubLink = canReviewBw
+        ? '/requests-admin'
+        : canEngineerBw
+          ? '/requests-admin?tab=engineer'
+          : canReportBw
+            ? '/requests-admin?tab=report'
+            : '/requests-admin?tab=new';
+      visibleMenus.push({
+        id: 1033,
+        menu_name: 'Bandwidth Hub',
+        link: bwHubLink,
+        icon: 'fa-sliders',
+        category: bwAnchorMenu?.category || 'Reseller Management',
+        parent_id: bwAnchorMenu?.parent_id ?? null,
+        sort_order: bwAnchorMenu?.sort_order ?? 52,
+      });
+    }
+
+    const canMonthlySummary =
+      isSuperAdmin ||
+      resolvePermission(req.user, 'billing.monthly_summary.view') ||
+      resolvePermission(req.user, 'billing.generate_bill');
+    const legacyGenBillMenu = visibleMenus.find((m) => normalizeMenuLink(m.link).split('?')[0] === '/generate-bill');
+    if (!hasNormalizedPath('/monthly-summary') && (canMonthlySummary || legacyGenBillMenu)) {
+      visibleMenus.push({
+        id: 1034,
+        menu_name: 'Monthly Summary',
+        link: '/monthly-summary',
+        icon: 'fa-calendar-check',
+        category: legacyGenBillMenu?.category || 'Reseller Management',
+        parent_id: legacyGenBillMenu?.parent_id ?? null,
+        sort_order: legacyGenBillMenu?.sort_order ?? 53,
+      });
+    }
+
+    const canInvoice =
+      isSuperAdmin ||
+      resolvePermission(req.user, 'billing.invoice.view') ||
+      resolvePermission(req.user, 'billing.invoice.static_view');
+    const legacyStaticInvoiceMenu = visibleMenus.find((m) => normalizeMenuLink(m.link).split('?')[0] === '/view-static-invoice');
+    if (!hasNormalizedPath('/invoice') && (canInvoice || legacyStaticInvoiceMenu)) {
+      visibleMenus.push({
+        id: 1035,
+        menu_name: 'Invoices',
+        link: '/invoice',
+        icon: 'fa-file-invoice-dollar',
+        category: legacyStaticInvoiceMenu?.category || 'Reseller Management',
+        parent_id: legacyStaticInvoiceMenu?.parent_id ?? null,
+        sort_order: legacyStaticInvoiceMenu?.sort_order ?? 54,
       });
     }
 
@@ -313,13 +402,18 @@ const getSidebarData = async (req, res) => {
       });
     }
 
-    // Consolidate duplicate/tab-merged Attendance & Leave sidebar entries when
-    // their unified hub entry is already visible to this user.
-    const visibleLinksSet = new Set(visibleMenus.map((m) => normalizeMenuLink(m.link)));
+    // Consolidate duplicate/tab-merged Attendance, Leave, Reseller, Bandwidth & Billing
+    // sidebar entries when their unified hub entry is already visible to this user.
+    const visibleLinksSet = new Set(visibleMenus.map((m) => normalizeMenuLink(m.link).split('?')[0]));
     const hasAttendanceHubLink = visibleLinksSet.has('/attendance');
     const hasDoorLogsLink = visibleLinksSet.has('/attendance/door-logs');
     const hasLeaveReportLink = visibleLinksSet.has('/leave-report');
     const hasMyAttendanceHubLink = visibleLinksSet.has('/my-attendance');
+    const hasResellerListLink = visibleLinksSet.has('/reseller-list');
+    const hasRequestsAdminLink = visibleLinksSet.has('/requests-admin');
+    const hasInvoiceLink = visibleLinksSet.has('/invoice');
+    const hasMonthlySummaryLink = visibleLinksSet.has('/monthly-summary');
+    const hasOnboardingFormLink = visibleLinksSet.has('/partner-onboarding-form');
 
     if (hasAttendanceHubLink && !hasDoorLogsLink) {
       const attendanceMenu = visibleMenus.find((m) => normalizeMenuLink(m.link) === '/attendance');
@@ -336,14 +430,20 @@ const getSidebarData = async (req, res) => {
 
     const consolidatedMenus = visibleMenus
       .filter((m) => {
-        const link = normalizeMenuLink(m.link);
+        const link = normalizeMenuLink(m.link).split('?')[0];
         if (link === '/reports' && (hasLeaveReportLink || hasAttendanceHubLink)) return false;
         if ((link === '/attendance/monthly' || link === '/leave-report') && hasAttendanceHubLink) return false;
         if ((link === '/my-leaves' || link === '/leave-calendar') && hasMyAttendanceHubLink) return false;
+        if (link === '/reseller-status-noc' && hasResellerListLink) return false;
+        if ((link === '/tasks-engineer' || link === '/bandwidth-report' || link === '/request-bw') && hasRequestsAdminLink) return false;
+        if (link === '/view-static-invoice' && hasInvoiceLink) return false;
+        if (link === '/generate-bill' && hasMonthlySummaryLink) return false;
+        if (link === '/add-reseller' && hasOnboardingFormLink) return false;
         return true;
       })
       .map((m) => {
-        const link = normalizeMenuLink(m.link);
+        const rawLink = normalizeMenuLink(m.link);
+        const link = rawLink.split('?')[0];
         if (link === '/attendance' && hasAttendanceHubLink) {
           return { ...m, menu_name: 'Attendance & Reports' };
         }
@@ -352,6 +452,31 @@ const getSidebarData = async (req, res) => {
         }
         if (link === '/my-attendance' && hasMyAttendanceHubLink) {
           return { ...m, menu_name: 'My Attendance & Leaves' };
+        }
+        if (link === '/reseller-list') {
+          return {
+            ...m,
+            menu_name: rawLink.includes('view=noc') || !canDirectory ? 'Partners Hub (NOC)' : 'Partners Hub',
+            icon: 'fa-users',
+          };
+        }
+        if (link === '/partner-onboarding-form') {
+          return { ...m, menu_name: 'Partner Onboarding', icon: 'fa-user-plus' };
+        }
+        if (link === '/requests-admin') {
+          return { ...m, menu_name: 'Bandwidth Hub', icon: 'fa-sliders' };
+        }
+        if (link === '/monthly-summary') {
+          return { ...m, menu_name: 'Monthly Summary', icon: 'fa-calendar-check' };
+        }
+        if (link === '/invoice') {
+          return { ...m, menu_name: 'Invoices', icon: 'fa-file-invoice-dollar' };
+        }
+        if (link === '/billing-logs') {
+          return { ...m, menu_name: 'Billing Logs', icon: 'fa-receipt' };
+        }
+        if (link === '/partner-report') {
+          return { ...m, menu_name: 'Partner Report', icon: 'fa-chart-line' };
         }
         return m;
       });

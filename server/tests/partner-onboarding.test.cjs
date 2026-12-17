@@ -144,3 +144,19 @@ test('canDeleteOnboarding enforces owner, super admin, or partner_onboarding.man
   );
   assert.equal(canDeleteOnboarding({ id: 99, role_id: 1, permissions: {} }, row), false);
 });
+
+test('extractIncomingFormData preserves entryMode and reseller linking fields cleanly', () => {
+  const { extractIncomingFormData } = require('../utilities/partnerOnboardingHelpers');
+  const res = extractIncomingFormData({
+    body: {
+      form_data: JSON.stringify({ partnerName: 'Molla Telecom' }),
+      entryMode: 'existing',
+      reseller_id: '15',
+    },
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.formData.partnerName, 'Molla Telecom');
+  assert.equal(res.formData.entryMode, 'existing');
+  assert.equal(res.formData.reseller_id, '15');
+});
+

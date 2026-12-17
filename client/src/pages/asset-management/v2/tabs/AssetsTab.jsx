@@ -5,7 +5,6 @@ import { notify } from '../../../../utils/notify';
 import AssetFormModal from '../modals/AssetFormModal';
 import PcConfigModal from '../modals/PcConfigModal';
 import BarcodeBadge from '@/components/BarcodeBadge';
-import { printBarcodeCutSheet } from '@/utils/barcodePrintSheet';
 
 const isPcAsset = (asset) => {
   const hay = `${asset.category_name || ''} ${asset.asset_name || ''} ${asset.asset_tag || ''}`.toLowerCase();
@@ -201,7 +200,8 @@ const AssetsTab = ({ onTrackCode = null }) => {
               type="button"
               className="btn btn-outline-primary btn-sm"
               disabled={assets.length === 0}
-              onClick={() =>
+              onClick={async () => {
+                const { printBarcodeCutSheet } = await import('@/utils/barcodePrintSheet');
                 printBarcodeCutSheet({
                   sheetTitle: hasFilters ? 'Filtered Assets — Barcode Print Sheet' : 'All Assets — Barcode Print Sheet',
                   sheetSubtitle: '1-page cut-out sheet · Switch 2 / 3 / 4 per row and cut along dashed borders',
@@ -214,8 +214,8 @@ const AssetsTab = ({ onTrackCode = null }) => {
                       .filter(Boolean)
                       .join(' · '),
                   })),
-                })
-              }
+                });
+              }}
               title="Print all listed asset barcodes on 1 cut-out A4 sheet"
             >
               <i className="fa-solid fa-print me-1" /> Print All Assets ({assets.length})

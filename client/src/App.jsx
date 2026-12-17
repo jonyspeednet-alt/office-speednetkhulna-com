@@ -60,6 +60,7 @@ const BillingLogs = lazyWithRetry(() => import("./pages/BillingLogs"));
 const RequestBw = lazyWithRetry(() => import("./pages/RequestBw"));
 const RequestsAdmin = lazyWithRetry(() => import("./pages/RequestsAdmin"));
 const MonthlySummary = lazyWithRetry(() => import("./pages/MonthlySummary"));
+const GenerateBill = lazyWithRetry(() => import("./pages/GenerateBill"));
 const Invoice = lazyWithRetry(() => import("./pages/Invoice"));
 const ViewStaticInvoice = lazyWithRetry(() => import("./pages/ViewStaticInvoice"));
 const AddReseller = lazyWithRetry(() => import("./pages/AddReseller"));
@@ -158,6 +159,7 @@ const routeComponentByKey = {
   RequestBw,
   RequestsAdmin,
   MonthlySummary,
+  GenerateBill,
   Invoice,
   ViewStaticInvoice,
   AddReseller,

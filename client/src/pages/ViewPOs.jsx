@@ -10,7 +10,6 @@ import {
 } from '../services/procurementService';
 import PODetailModal from '../components/PODetailModal';
 import { fmtDate, getDhakaDateYmd, toDhakaDateInputValue } from '../utils/formatters';
-import { exportPurchaseOrdersExcel, exportPurchaseOrdersCsv } from '../utils/poExportExcel';
 import '../styles/ViewPOs.css';
 
 const STATUS_TABS = [
@@ -149,7 +148,9 @@ const ViewPOs = () => {
       setFetchError(msg);
       toast.error(msg);
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) {
+        setLoading(false);
+      }
     }
   }, [buildFilterParams]);
 
@@ -157,6 +158,15 @@ const ViewPOs = () => {
     fetchPOs();
     return () => abortRef.current?.abort();
   }, [fetchPOs]);
+
+  useEffect(() => {
+    if (!deleteTarget) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && !deleting) setDeleteTarget(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [deleteTarget, deleting]);
 
   const todayYmd = useMemo(() => getDhakaDateYmd(), []);
 
@@ -204,6 +214,7 @@ const ViewPOs = () => {
         return;
       }
       if (type === 'xlsx') {
+        const { exportPurchaseOrdersExcel } = await import('../utils/poExportExcel');
         await exportPurchaseOrdersExcel(rows, {
           status,
           search: debouncedSearch,
@@ -212,6 +223,7 @@ const ViewPOs = () => {
         });
         toast.success(`Exported ${rows.length} order(s) to Excel`);
       } else {
+        const { exportPurchaseOrdersCsv } = await import('../utils/poExportExcel');
         exportPurchaseOrdersCsv(rows);
         toast.success(`Exported ${rows.length} order(s) to CSV`);
       }
@@ -281,27 +293,29 @@ const ViewPOs = () => {
           </button>
         </div>
 
-        <p className="mb-4" style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>
-          This will permanently remove <strong>#{deleteTarget.po_number}</strong> ({deleteTarget.vendor_name || 'N/A'}). Only pending or rejected orders can be deleted.
-        </p>
+        <div className="vpo-modal-compact-body">
+          <p className="mb-4" style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>
+            This will permanently remove <strong>#{deleteTarget.po_number}</strong> ({deleteTarget.vendor_name || 'N/A'}). Only pending or rejected orders can be deleted.
+          </p>
 
-        <div className="d-flex justify-content-end gap-2">
-          <button
-            type="button"
-            disabled={deleting}
-            onClick={() => setDeleteTarget(null)}
-            className="vpo-btn"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={deleting}
-            onClick={handleConfirmDelete}
-            className="vpo-btn vpo-btn-danger"
-          >
-            {deleting ? 'Deleting...' : 'Delete PO'}
-          </button>
+          <div className="d-flex justify-content-end gap-2">
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => setDeleteTarget(null)}
+              className="vpo-btn"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={handleConfirmDelete}
+              className="vpo-btn vpo-btn-danger"
+            >
+              {deleting ? 'Deleting...' : 'Delete PO'}
+            </button>
+          </div>
         </div>
       </div>
     </div>

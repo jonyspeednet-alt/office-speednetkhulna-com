@@ -269,11 +269,49 @@ const createOnboarding = async (req, res) => {
 
     let resellerId = null;
     const rawResellerId = formData.reseller_id || formData.resellerId || req.body?.reseller_id;
+    const entryMode = String(formData.entryMode || formData.entry_mode || '').trim().toLowerCase();
     if (rawResellerId) {
       const parsedRid = parsePositiveId(rawResellerId);
-      if (parsedRid) {
-        const r = await client.query('SELECT id FROM resellers WHERE id=$1 LIMIT 1', [parsedRid]);
-        if (r.rows.length) resellerId = r.rows[0].id;
+      if (!parsedRid) {
+        await client.query('ROLLBACK');
+        cleanupUploadedFile(req.file);
+        return res.status(400).json({ message: 'Invalid partner ID selected' });
+      }
+      const r = await client.query('SELECT id, user_id FROM resellers WHERE id=$1 LIMIT 1', [parsedRid]);
+      if (!r.rows.length) {
+        await client.query('ROLLBACK');
+        cleanupUploadedFile(req.file);
+        return res.status(404).json({ message: 'Selected existing partner not found' });
+      }
+      resellerId = r.rows[0].id;
+      if (!cols.resellerCode && r.rows[0].user_id) {
+        cols.resellerCode = r.rows[0].user_id;
+      }
+      if (cols.resellerCode) {
+        const dup = await client.query('SELECT id FROM resellers WHERE user_id=$1 AND id<>$2 LIMIT 1', [
+          cols.resellerCode,
+          resellerId,
+        ]);
+        if (dup.rows.length) {
+          await client.query('ROLLBACK');
+          cleanupUploadedFile(req.file);
+          return res.status(409).json({ message: `Reseller code "${cols.resellerCode}" is already used by another partner` });
+        }
+      }
+    } else if (entryMode === 'existing') {
+      await client.query('ROLLBACK');
+      cleanupUploadedFile(req.file);
+      return res.status(400).json({ message: 'Please select an existing partner before saving in Link Existing mode' });
+    } else if (entryMode === 'new') {
+      if (cols.resellerCode) {
+        const dup = await client.query('SELECT id FROM resellers WHERE user_id=$1 LIMIT 1', [cols.resellerCode]);
+        if (dup.rows.length) {
+          await client.query('ROLLBACK');
+          cleanupUploadedFile(req.file);
+          return res.status(409).json({
+            message: `Reseller code "${cols.resellerCode}" already exists — switch to "Link Existing Partner" or use a different code`,
+          });
+        }
       }
     } else if (cols.resellerCode) {
       const byCode = await client.query('SELECT id FROM resellers WHERE user_id=$1 LIMIT 1', [cols.resellerCode]);
@@ -389,6 +427,18 @@ const createOnboarding = async (req, res) => {
         if (e.code === 'INVALID_PASSWORD') return res.status(400).json({ message: e.message });
         throw e;
       }
+    } else if (resellerId && String(req.query.sync_to_reseller || 'true').toLowerCase() !== 'false') {
+      const dbType = toDbPartnerType(cols.partnerType);
+      await client.query(
+        `UPDATE resellers SET
+          reseller_name = COALESCE($1, reseller_name),
+          contact_no = COALESCE($2, contact_no),
+          pop_location = COALESCE($3, pop_location),
+          partner_type = COALESCE($4, partner_type),
+          user_id = COALESCE($5, user_id)
+         WHERE id = $6`,
+        [cols.partnerName || null, cols.contactNumber, cols.address, dbType, cols.resellerCode, resellerId]
+      );
     }
 
     await client.query('COMMIT');
@@ -622,16 +672,51 @@ const updateOnboarding = async (req, res) => {
     }
     mergedForm.approvals = preparedApprovals.approvals;
 
-    // Validate duplicate reseller_code atomically before persisting when linked to a reseller
+    // Resolve linked reseller ID & validate duplicate reseller_code atomically before persisting
+    let effectiveResellerId = row.reseller_id || null;
+    const entryMode = String(formData.entryMode || formData.entry_mode || mergedForm.entryMode || '').trim().toLowerCase();
+    const rawUpdateResellerId = formData.reseller_id ?? formData.resellerId ?? req.body?.reseller_id;
+    if (!effectiveResellerId && rawUpdateResellerId) {
+      const parsedRid = parsePositiveId(rawUpdateResellerId);
+      if (!parsedRid) {
+        await client.query('ROLLBACK');
+        cleanupUploadedFile(req.file);
+        return res.status(400).json({ message: 'Invalid partner ID selected' });
+      }
+      const r = await client.query('SELECT id, user_id FROM resellers WHERE id=$1 LIMIT 1', [parsedRid]);
+      if (!r.rows.length) {
+        await client.query('ROLLBACK');
+        cleanupUploadedFile(req.file);
+        return res.status(404).json({ message: 'Selected existing partner not found' });
+      }
+      effectiveResellerId = r.rows[0].id;
+      if (!cols.resellerCode && r.rows[0].user_id) {
+        cols.resellerCode = r.rows[0].user_id;
+      }
+    } else if (!effectiveResellerId && entryMode === 'existing') {
+      await client.query('ROLLBACK');
+      cleanupUploadedFile(req.file);
+      return res.status(400).json({ message: 'Please select an existing partner before saving in Link Existing mode' });
+    } else if (!effectiveResellerId && entryMode === 'new' && cols.resellerCode) {
+      const dupNew = await client.query('SELECT id FROM resellers WHERE user_id=$1 LIMIT 1', [cols.resellerCode]);
+      if (dupNew.rows.length) {
+        await client.query('ROLLBACK');
+        cleanupUploadedFile(req.file);
+        return res.status(409).json({
+          message: `Reseller code "${cols.resellerCode}" already exists — switch to "Link Existing Partner" or use a different code`,
+        });
+      }
+    }
+
     const shouldSyncReseller =
       String(req.query.sync_to_reseller || 'true').toLowerCase() !== 'false' &&
-      row.reseller_id &&
+      effectiveResellerId &&
       ['draft', 'submitted', 'verified', 'approved', 'rejected'].includes(effectiveStatus);
 
     if (shouldSyncReseller && cols.resellerCode) {
       const dup = await client.query('SELECT id FROM resellers WHERE user_id=$1 AND id<>$2 LIMIT 1', [
         cols.resellerCode,
-        row.reseller_id,
+        effectiveResellerId,
       ]);
       if (dup.rows.length) {
         await client.query('ROLLBACK');
@@ -646,8 +731,8 @@ const updateOnboarding = async (req, res) => {
         latitude=$7, longitude=$8, photo_path=$9, revenue_sharing=$10, dist_total_capacity=$11, dist_req_rate=$12,
         pop_declared=$13, pop_address=$14, pop_type=$15, agreement_duration=$16, agreement_start_date=$17,
         agreement_expiry_date=$18, current_customers=$19, previous_isp=$20, has_due=$21, due_amount=$22,
-        agent_commission=$23, form_data=$24::jsonb, status=$25, updated_at=NOW()
-       WHERE id=$26 RETURNING *`,
+        agent_commission=$23, form_data=$24::jsonb, status=$25, reseller_id=$26, updated_at=NOW()
+       WHERE id=$27 RETURNING *`,
       [
         cols.partnerName,
         cols.partnerType,
@@ -674,6 +759,7 @@ const updateOnboarding = async (req, res) => {
         agentCommission,
         JSON.stringify(mergedForm),
         effectiveStatus,
+        effectiveResellerId,
         onboardingId,
       ]
     );
@@ -683,7 +769,7 @@ const updateOnboarding = async (req, res) => {
     }
 
     let updateTempPassword = null;
-    if (!row.reseller_id && ['submitted', 'verified', 'approved'].includes(effectiveStatus)) {
+    if (!effectiveResellerId && ['submitted', 'verified', 'approved'].includes(effectiveStatus)) {
       try {
         const auto = await createResellerForOnboarding(client, mergedForm, { ...row, ...updated.rows[0] });
         if (auto.tempPassword) updateTempPassword = auto.tempPassword;
@@ -715,7 +801,7 @@ const updateOnboarding = async (req, res) => {
           partner_type = COALESCE($4, partner_type),
           user_id = COALESCE($5, user_id)
          WHERE id = $6`,
-        [cols.partnerName || null, cols.contactNumber, cols.address, dbType, cols.resellerCode, row.reseller_id]
+        [cols.partnerName || null, cols.contactNumber, cols.address, dbType, cols.resellerCode, effectiveResellerId]
       );
     }
 

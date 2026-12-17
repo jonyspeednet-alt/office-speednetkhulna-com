@@ -145,13 +145,13 @@ const PartnerOnboardingForm = () => {
     }
   }, [searchParamsQ, editingId]);
 
-  // Load resellers for quick autofill
+  // Load resellers for quick linking/autofill
   useEffect(() => {
     let cancelled = false;
     const loadPartners = async () => {
       setPartnersLoading(true);
       try {
-        const data = await getResellers('', { status: 'all' });
+        const data = await getResellers('', { status: 'all', limit: 500 });
         if (!cancelled) setPartners(Array.isArray(data) ? data : []);
       } catch {
         if (!cancelled) setPartners([]);
@@ -173,6 +173,10 @@ const PartnerOnboardingForm = () => {
     saveMsgTimerRef.current = setTimeout(() => setSaveMsg(''), 4500);
   }, []);
 
+  const entryMode = editingResellerId ? 'existing' : formData.entryMode === 'existing' ? 'existing' : 'new';
+  const activeLinkedResellerId = editingResellerId || formData.resellerId || null;
+  const isDbLinkedLocked = Boolean(editingId && editingResellerId);
+
   const filteredPartners = useMemo(() => {
     const term = partnerSearch.trim().toLowerCase();
     if (!term) return partners;
@@ -181,29 +185,130 @@ const PartnerOnboardingForm = () => {
         String(p.id).includes(term) ||
         (p.reseller_code || '').toLowerCase().includes(term) ||
         (p.name || '').toLowerCase().includes(term) ||
-        (p.contact_number || '').includes(term)
+        (p.contact_number || p.phone || '').includes(term)
     );
   }, [partners, partnerSearch]);
+
+  const linkedPartner = useMemo(() => {
+    if (!activeLinkedResellerId && !selectedPartnerId) return null;
+    return (
+      partners.find(
+        (p) =>
+          (activeLinkedResellerId && Number(p.id) === Number(activeLinkedResellerId)) ||
+          (selectedPartnerId && (String(p.id) === String(selectedPartnerId) || String(p.reseller_code) === String(selectedPartnerId)))
+      ) || null
+    );
+  }, [partners, activeLinkedResellerId, selectedPartnerId]);
+
+  const duplicateCandidate = useMemo(() => {
+    if (entryMode !== 'new' || editingId || editingResellerId || !partners.length) return null;
+    const codeNorm = String(formData.partnerUserId || '').trim().toLowerCase();
+    const phoneDigits = String(formData.contactNumber || '').replace(/\D/g, '');
+    const phoneTail = phoneDigits.length >= 8 ? phoneDigits.slice(-11) : '';
+    if (!codeNorm && !phoneTail) return null;
+    for (const p of partners) {
+      const pCode = String(p.reseller_code || '').trim().toLowerCase();
+      if (codeNorm && pCode && codeNorm === pCode) {
+        return { partner: p, reason: 'code' };
+      }
+      if (phoneTail) {
+        const pDigits = String(p.contact_number || p.phone || '').replace(/\D/g, '');
+        if (pDigits.length >= 8 && pDigits.slice(-11) === phoneTail) {
+          return { partner: p, reason: 'phone' };
+        }
+      }
+    }
+    return null;
+  }, [entryMode, editingId, editingResellerId, partners, formData.partnerUserId, formData.contactNumber]);
+
+  const applyExistingPartnerToForm = useCallback(
+    (partner) => {
+      if (!partner) return;
+      const joinDate = partner.joining_date || partner.created_at;
+      const mappedType = mapDbPartnerType(partner.partner_type);
+      setSelectedPartnerId(String(partner.id));
+      setFormData((prev) => {
+        const next = {
+          ...prev,
+          entryMode: 'existing',
+          resellerId: partner.id,
+          partnerUserId: partner.reseller_code || String(partner.id),
+          partnerName: partner.name || prev.partnerName || '',
+          contactNumber: partner.contact_number || partner.phone || prev.contactNumber || '',
+          address: partner.address || partner.pop_location || prev.address || '',
+          partnerType: mappedType || prev.partnerType,
+          onboardingDate: joinDate ? moment(joinDate).format('DD/MM/YYYY') : prev.onboardingDate,
+          ...(partner.latitude && !prev.latitude ? { latitude: String(partner.latitude) } : {}),
+          ...(partner.longitude && !prev.longitude ? { longitude: String(partner.longitude) } : {}),
+          ...(!prev.distIig && Number(partner.iig_bw) > 0 ? { distIig: String(partner.iig_bw) } : {}),
+          ...(!prev.distGgc && Number(partner.ggc_bw) > 0 ? { distGgc: String(partner.ggc_bw) } : {}),
+          ...(!prev.distFna && Number(partner.fna_bw) > 0 ? { distFna: String(partner.fna_bw) } : {}),
+          ...(!prev.distBdix && Number(partner.bdix_bw) > 0 ? { distBdix: String(partner.bdix_bw) } : {}),
+          ...(!prev.distCdn && Number(partner.cdn_bw) > 0 ? { distCdn: String(partner.cdn_bw) } : {}),
+          ...(!prev.distNttnCapacity && Number(partner.nttn_capacity) > 0 ? { distNttnCapacity: String(partner.nttn_capacity) } : {}),
+          ...(!prev.distNttnLinkId && partner.nttn_link ? { distNttnLinkId: String(partner.nttn_link) } : {}),
+        };
+        if (!distTotalManual && mappedType === 'distribution') {
+          const sum = computeTotalDistributionMbps(next);
+          if (sum !== '') next.distTotalCapacity = sum;
+        }
+        return next;
+      });
+    },
+    [distTotalManual]
+  );
+
+  const handleEntryModeChange = (nextMode) => {
+    if (isDbLinkedLocked) return;
+    if (nextMode === 'existing') {
+      setFormData((prev) => ({ ...prev, entryMode: 'existing' }));
+      return;
+    }
+    const hadLinked = Boolean(formData.resellerId || selectedPartnerId);
+    setSelectedPartnerId('');
+    setPartnerSearch('');
+    setFormData((prev) => ({
+      ...prev,
+      entryMode: 'new',
+      resellerId: null,
+      ...(hadLinked
+        ? {
+            partnerUserId: '',
+            partnerName: '',
+            contactNumber: '',
+            address: '',
+            latitude: '',
+            longitude: '',
+          }
+        : {}),
+    }));
+  };
+
+  const handleUnlinkPartner = () => {
+    if (isDbLinkedLocked) return;
+    setSelectedPartnerId('');
+    setFormData((prev) => ({
+      ...prev,
+      resellerId: null,
+      partnerUserId: '',
+      partnerName: '',
+      contactNumber: '',
+      address: '',
+      latitude: '',
+      longitude: '',
+    }));
+  };
 
   const handlePartnerSelect = (e) => {
     const value = e.target.value;
     setSelectedPartnerId(value);
-    if (value === 'new' || value === '') {
-      setFormData((prev) => ({ ...prev, partnerUserId: '', partnerName: '', contactNumber: '', address: '' }));
+    if (!value) {
+      handleUnlinkPartner();
       return;
     }
-    const partner = partners.find((p) => p.reseller_code === value || String(p.id) === String(value));
+    const partner = partners.find((p) => String(p.id) === String(value) || String(p.reseller_code) === String(value));
     if (!partner) return;
-    const joinDate = partner.joining_date || partner.created_at;
-    setFormData((prev) => ({
-      ...prev,
-      partnerUserId: partner.reseller_code || String(partner.id),
-      partnerName: partner.name || '',
-      contactNumber: partner.contact_number || '',
-      address: partner.address || '',
-      partnerType: mapDbPartnerType(partner.partner_type),
-      onboardingDate: joinDate ? moment(joinDate).format('DD/MM/YYYY') : prev.onboardingDate,
-    }));
+    applyExistingPartnerToForm(partner);
   };
 
   const handleChange = (e) => {
@@ -376,9 +481,25 @@ const PartnerOnboardingForm = () => {
   };
 
   const handleSave = async (targetStatus = 'draft') => {
+    if (entryMode === 'existing' && !activeLinkedResellerId) {
+      setOpenSteps((p) => ({ ...p, step1: true }));
+      showTempMsg(t('partnerOnboarding.saveExistingRequired'), true);
+      return;
+    }
     if (!formData.partnerName || !String(formData.partnerName).trim()) {
       setOpenSteps((p) => ({ ...p, step1: true }));
       showTempMsg('Partner name is required', true);
+      return;
+    }
+    if (entryMode === 'new' && !editingId && duplicateCandidate?.reason === 'code') {
+      setOpenSteps((p) => ({ ...p, step1: true }));
+      showTempMsg(
+        t('partnerOnboarding.duplicateMatchFound', {
+          name: duplicateCandidate.partner.name,
+          id: duplicateCandidate.partner.id,
+        }),
+        true
+      );
       return;
     }
     const commRaw = String(formData.agentCommissionPct ?? '').trim();
@@ -429,7 +550,14 @@ const PartnerOnboardingForm = () => {
       if (editingId && editingStatus !== 'draft' && targetStatus === 'draft') {
         effectiveStatus = editingStatus;
       }
-      const payload = { ...formData, status: effectiveStatus };
+      const resolvedResellerId = entryMode === 'existing' ? activeLinkedResellerId : null;
+      const payload = {
+        ...formData,
+        entryMode,
+        resellerId: resolvedResellerId,
+        reseller_id: resolvedResellerId,
+        status: effectiveStatus,
+      };
       // Never send blob/large base64 URLs to the backend
       if (
         String(payload.partnerPhoto || '').startsWith('blob:') ||
@@ -450,7 +578,7 @@ const PartnerOnboardingForm = () => {
         clearLocalOnboardingDraft();
         setLocalDraftPrompt(null);
         setLocalSavedAt(null);
-        if (result.reseller_created || result.reseller_id) {
+        if (result.reseller_created) {
           if (result.tempPassword) {
             setTempPasswordInfo({
               password: result.tempPassword,
@@ -459,6 +587,13 @@ const PartnerOnboardingForm = () => {
             });
           }
           showTempMsg(`Partner created — Reseller #${result.reseller_id} (${result.reseller_code})`);
+        } else if (result.reseller_id) {
+          showTempMsg(
+            t('partnerOnboarding.linkedExistingSuccess', {
+              id: result.reseller_id,
+              code: result.reseller_code || formData.partnerUserId || result.reseller_id,
+            })
+          );
         } else if (targetStatus === 'draft') {
           showTempMsg('Draft saved — click "Save & Create Partner" when ready');
         } else {
@@ -466,12 +601,20 @@ const PartnerOnboardingForm = () => {
         }
       }
 
+      const finalResellerId = result.reseller_id || result.resellerId || resolvedResellerId || null;
+      setEditingStatus(result.status || effectiveStatus || targetStatus);
+      setEditingResellerId(finalResellerId);
+      if (finalResellerId) setSelectedPartnerId(String(finalResellerId));
+      setFormData((prev) => ({
+        ...prev,
+        entryMode: finalResellerId ? 'existing' : entryMode,
+        resellerId: finalResellerId,
+        ...(result.reseller_code ? { partnerUserId: result.reseller_code } : {}),
+        ...(result.photo_path ? { partnerPhoto: result.photo_path } : {}),
+      }));
       if (result.photo_path) {
         revokeTempPhotoUrl();
-        setFormData((prev) => ({ ...prev, partnerPhoto: result.photo_path }));
       }
-      setEditingStatus(result.status || effectiveStatus || targetStatus);
-      setEditingResellerId(result.reseller_id || result.resellerId || null);
       setPendingPhotoFile(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
 
@@ -520,6 +663,8 @@ const PartnerOnboardingForm = () => {
         setFormData({
           ...base,
           ...fd,
+          entryMode: row.reseller_id ? 'existing' : fd.entryMode || 'new',
+          resellerId: row.reseller_id || fd.resellerId || null,
           refNumber: loadedRef,
           partnerPhoto: photoFallback,
           owners: loadedOwners,
@@ -529,7 +674,7 @@ const PartnerOnboardingForm = () => {
         setEditingStatus(row.status || 'draft');
         setEditingResellerId(row.reseller_id || null);
         setEditingSubmittedBy(row.submitted_by ?? null);
-        setSelectedPartnerId(row.reseller_id ? String(row.reseller_code || row.reseller_id) : '');
+        setSelectedPartnerId(row.reseller_id ? String(row.reseller_id) : '');
         setPendingPhotoFile(null);
         setTempPasswordInfo(null);
         setDistTotalManual(Boolean(fd.distTotalCapacity));
@@ -610,7 +755,7 @@ const PartnerOnboardingForm = () => {
     }
   };
 
-  // Deep-link: ?onboarding_id=XX auto-load, ?reseller_id=YY pre-select
+  // Deep-link: ?onboarding_id=XX auto-load, ?reseller_id=YY pre-select in Link Existing mode
   useEffect(() => {
     const oid = searchParamsQ.get('onboarding_id');
     if (oid && !editingId && appliedOnboardingRef.current !== oid) {
@@ -619,23 +764,20 @@ const PartnerOnboardingForm = () => {
     }
     const rid = searchParamsQ.get('reseller_id');
     if (rid && !editingId && !oid && appliedResellerRef.current !== rid) {
-      appliedResellerRef.current = rid;
-      setSelectedPartnerId(String(rid));
+      const parsedRid = parseInt(rid, 10) || null;
+      setFormData((prev) =>
+        prev.entryMode === 'existing' && Number(prev.resellerId) === Number(parsedRid)
+          ? prev
+          : { ...prev, entryMode: 'existing', resellerId: parsedRid || prev.resellerId }
+      );
+      if (parsedRid) setSelectedPartnerId(String(parsedRid));
       const p = partners.find((x) => String(x.id) === String(rid) || String(x.reseller_code) === String(rid));
       if (p) {
-        const joinDate = p.joining_date || p.created_at;
-        setFormData((prev) => ({
-          ...prev,
-          partnerUserId: p.reseller_code || String(p.id),
-          partnerName: p.name || prev.partnerName,
-          contactNumber: p.contact_number || p.phone || prev.contactNumber,
-          address: p.address || p.pop_location || prev.address,
-          partnerType: mapDbPartnerType(p.partner_type) || prev.partnerType,
-          onboardingDate: joinDate ? moment(joinDate).format('DD/MM/YYYY') : prev.onboardingDate,
-        }));
+        appliedResellerRef.current = rid;
+        applyExistingPartnerToForm(p);
       }
     }
-  }, [editingId, handleLoadOne, searchParamsQ, partners]);
+  }, [editingId, handleLoadOne, searchParamsQ, partners, applyExistingPartnerToForm]);
 
   const isMac = formData.partnerType === 'mac';
   const isDist = formData.partnerType === 'distribution';
@@ -887,32 +1029,146 @@ const PartnerOnboardingForm = () => {
               </button>
               {openSteps.step1 && (
                 <div className="po-card-body">
-                  {/* Existing Partner Autofill */}
-                  <div className="po-field">
-                    <label className="po-label">{t('partnerOnboarding.existingPartnerLabel')}</label>
-                    <div className="po-grid-2">
-                      <input
-                        className="po-input"
-                        value={partnerSearch}
-                        onChange={(e) => setPartnerSearch(e.target.value)}
-                        placeholder={t('partnerOnboarding.searchPartnerPlaceholder')}
-                      />
-                      <select className="po-select" value={selectedPartnerId} onChange={handlePartnerSelect}>
-                        <option value="">
-                          {partnersLoading ? 'Loading…' : `${t('partnerOnboarding.selectPartnerDefault')} (${filteredPartners.length})`}
-                        </option>
-                        <option value="new">{t('partnerOnboarding.newManualPartner')}</option>
-                        {filteredPartners.map((p) => (
-                          <option key={p.id} value={p.reseller_code || String(p.id)}>
-                            {p.reseller_code || `#${p.id}`} — {p.name}
-                          </option>
-                        ))}
-                      </select>
+                  {/* Standardized 2-Mode Partner Entry & Linking */}
+                  <div className="po-entry-mode-wrap">
+                    <label className="po-label">{t('partnerOnboarding.entryModeLabel')}</label>
+                    <div className="po-entry-mode-grid" role="radiogroup" aria-label={t('partnerOnboarding.entryModeLabel')}>
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={entryMode === 'new'}
+                        disabled={isDbLinkedLocked}
+                        className={`po-entry-mode-card ${entryMode === 'new' ? 'active' : ''}`}
+                        onClick={() => handleEntryModeChange('new')}
+                      >
+                        <div className="po-entry-mode-icon" aria-hidden="true">
+                          <i className="fas fa-user-plus" />
+                        </div>
+                        <div>
+                          <div className="po-entry-mode-title">{t('partnerOnboarding.modeNewLabel')}</div>
+                          <div className="po-entry-mode-desc">{t('partnerOnboarding.modeNewDesc')}</div>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={entryMode === 'existing'}
+                        disabled={isDbLinkedLocked}
+                        className={`po-entry-mode-card ${entryMode === 'existing' ? 'active' : ''}`}
+                        onClick={() => handleEntryModeChange('existing')}
+                      >
+                        <div className="po-entry-mode-icon" aria-hidden="true">
+                          <i className="fas fa-link" />
+                        </div>
+                        <div>
+                          <div className="po-entry-mode-title">{t('partnerOnboarding.modeExistingLabel')}</div>
+                          <div className="po-entry-mode-desc">{t('partnerOnboarding.modeExistingDesc')}</div>
+                        </div>
+                      </button>
                     </div>
-                    {selectedPartnerId && selectedPartnerId !== 'new' && (
-                      <div className="po-hint" style={{ color: 'var(--success)' }}>
-                        <i className="fas fa-check-circle me-1" />
-                        {t('partnerOnboarding.autoFilledNotice', { id: selectedPartnerId })}
+
+                    {entryMode === 'existing' && (
+                      <div className="po-existing-picker">
+                        {!isDbLinkedLocked && (
+                          <>
+                            <label className="po-label">{t('partnerOnboarding.existingPartnerLabel')}</label>
+                            <div className="po-grid-2">
+                              <input
+                                className="po-input"
+                                value={partnerSearch}
+                                onChange={(e) => setPartnerSearch(e.target.value)}
+                                placeholder={t('partnerOnboarding.searchPartnerPlaceholder')}
+                              />
+                              <select
+                                className="po-select"
+                                value={selectedPartnerId || (activeLinkedResellerId ? String(activeLinkedResellerId) : '')}
+                                onChange={handlePartnerSelect}
+                              >
+                                <option value="">
+                                  {partnersLoading
+                                    ? t('partnerOnboarding.loadingList')
+                                    : `${t('partnerOnboarding.selectPartnerDefault')} (${filteredPartners.length})`}
+                                </option>
+                                {filteredPartners.length === 0 && !partnersLoading && (
+                                  <option value="" disabled>
+                                    {t('partnerOnboarding.noMatchingPartners')}
+                                  </option>
+                                )}
+                                {filteredPartners.map((p) => (
+                                  <option key={p.id} value={String(p.id)}>
+                                    {p.reseller_code || `#${p.id}`} — {p.name} ({mapDbPartnerType(p.partner_type).toUpperCase()} · {p.status || 'active'})
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </>
+                        )}
+
+                        {activeLinkedResellerId ? (
+                          <div className="po-linked-card">
+                            <div className="po-linked-meta">
+                              <div className="po-linked-title">
+                                <i className="fas fa-check-circle" aria-hidden="true" />
+                                <span>
+                                  {t('partnerOnboarding.linkedSummaryBadge')} — #{activeLinkedResellerId}{' '}
+                                  {linkedPartner?.reseller_code || formData.partnerUserId
+                                    ? `(${linkedPartner?.reseller_code || formData.partnerUserId})`
+                                    : ''}
+                                  {linkedPartner?.name ? ` · ${linkedPartner.name}` : ''}
+                                </span>
+                                {linkedPartner?.status && <span className="po-linked-status">{linkedPartner.status}</span>}
+                              </div>
+                              <div className="po-hint" style={{ color: 'inherit', opacity: 0.9 }}>
+                                {t('partnerOnboarding.linkedSummaryHint', { id: activeLinkedResellerId })}
+                              </div>
+                            </div>
+                            <div className="po-linked-actions">
+                              <Link
+                                to={`/reseller-profile/${activeLinkedResellerId}`}
+                                className="po-btn po-btn-success"
+                                style={{ minHeight: '34px', padding: '4px 10px', fontSize: '0.78rem' }}
+                              >
+                                <i className="fas fa-external-link-alt" />
+                                {t('partnerOnboarding.viewProfile', { id: activeLinkedResellerId })}
+                              </Link>
+                              {!isDbLinkedLocked && (
+                                <button
+                                  type="button"
+                                  className="po-btn po-btn-secondary"
+                                  style={{ minHeight: '34px', padding: '4px 10px', fontSize: '0.78rem' }}
+                                  onClick={handleUnlinkPartner}
+                                >
+                                  <i className="fas fa-unlink" />
+                                  {t('partnerOnboarding.unlinkPartnerBtn')}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="po-hint">{t('partnerOnboarding.selectExistingPrompt')}</div>
+                        )}
+                      </div>
+                    )}
+
+                    {entryMode === 'new' && duplicateCandidate && (
+                      <div className="po-dup-alert" role="alert">
+                        <span>
+                          <i className="fas fa-exclamation-triangle me-2" />
+                          {t('partnerOnboarding.duplicateMatchFound', {
+                            name: duplicateCandidate.partner.name,
+                            id: duplicateCandidate.partner.id,
+                          })}
+                        </span>
+                        <button
+                          type="button"
+                          className="po-btn po-btn-secondary"
+                          style={{ minHeight: '32px', padding: '4px 10px', fontSize: '0.78rem' }}
+                          onClick={() => applyExistingPartnerToForm(duplicateCandidate.partner)}
+                        >
+                          <i className="fas fa-link" />
+                          {t('partnerOnboarding.switchToExistingBtn')}
+                        </button>
                       </div>
                     )}
                   </div>
@@ -1915,8 +2171,14 @@ const PartnerOnboardingForm = () => {
                 onClick={() => handleSave('submitted')}
                 disabled={saving}
               >
-                <i className={`fas ${saving ? 'fa-spinner fa-spin' : 'fa-user-plus'}`} />
-                {editingId ? t('partnerOnboarding.submitAndCreate') : t('partnerOnboarding.saveAndCreate')}
+                <i className={`fas ${saving ? 'fa-spinner fa-spin' : entryMode === 'existing' ? 'fa-link' : 'fa-user-plus'}`} />
+                {entryMode === 'existing'
+                  ? editingId
+                    ? t('partnerOnboarding.submitAndLink')
+                    : t('partnerOnboarding.saveAndLink')
+                  : editingId
+                    ? t('partnerOnboarding.submitAndCreate')
+                    : t('partnerOnboarding.saveAndCreate')}
               </button>
             </>
           )}
