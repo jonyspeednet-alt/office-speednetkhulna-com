@@ -323,3 +323,88 @@ test('account limiter shares a canonical account key across aliases and uses sha
   assert.equal(options[0].store.namespace, 'account');
   assert.equal(options[1].store.namespace, 'ip');
 });
+
+test('429 rate-limit handlers return retryAfter and RATE_LIMITED code in JSON body', () => {
+  const options = [];
+  load('routes/auth.js', {
+    express: { Router: () => ({ post() {}, get() {} }) },
+    '../controllers/authController': {}, '../middleware/auth': () => {},
+    '../middleware/checkPermission': { requireAnyPermission: () => () => {} },
+    '../utilities/loginRateStore': { LoginRateStore: class {}, resolveLoginAccount: async () => null },
+    'express-rate-limit': { rateLimit: (settings) => { options.push(settings); return () => {}; }, ipKeyGenerator: (ip) => ip },
+  });
+  for (const idx of [0, 1]) {
+    const res = response();
+    const headers = {};
+    res.setHeader = (k, v) => { headers[k] = v; };
+    options[idx].handler({ rateLimit: { resetTime: Date.now() + 125_000 } }, res);
+    assert.equal(res.statusCode, 429);
+    assert.equal(res.body.code, 'RATE_LIMITED');
+    assert.ok(res.body.retryAfter >= 120 && res.body.retryAfter <= 130);
+    assert.equal(headers['Retry-After'], String(res.body.retryAfter));
+  }
+});
+
+test('successful login clears prior account rate-limit attempts and logoutAll bumps token_version unconditionally', async () => {
+  const cleared = [];
+  const controller = load('controllers/authController.js', {
+    ...controllerMocks({
+      query: async (sql) => {
+        if (sql.includes('FROM users')) {
+          return { rows: [{ id: 7, status: 'Active', password: '$2b$10$hashedpasswordvalue', token_version: 2, role: 'Staff', full_name: 'Test User' }] };
+        }
+        return { rows: [{ token_version: 3 }], rowCount: 1 };
+      },
+    }),
+    bcrypt: { compare: async () => true, hash: async () => '$2b$new-hash' },
+  });
+  const res = response();
+  await controller.login({
+    headers: { 'user-agent': 'UnitTestAgent/1.0' },
+    ip: '10.0.0.5',
+    body: { identifier: 'EMP-7', password: 'correct-password', keepSignedIn: false },
+    clearLoginRateLimit: async (id, ident) => cleared.push({ id, ident }),
+  }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.code, 'LOGIN_SUCCESS');
+  assert.deepEqual(cleared, [{ id: 7, ident: 'EMP-7' }]);
+
+  let logoutSql = '';
+  const logoutController = load('controllers/authController.js', controllerMocks({
+    query: async (sql) => { logoutSql = sql; return { rowCount: 1 }; },
+  }));
+  const lRes = response();
+  await logoutController.logoutAll({ user: { id: 7, token_version: 2, full_name: 'Test User', role: 'Staff' } }, lRes);
+  assert.equal(lRes.statusCode, 200);
+  assert.equal(lRes.body.code, 'LOGOUT_ALL_SUCCESS');
+  assert.match(logoutSql, /UPDATE users SET token_version = COALESCE\(token_version, 0\) \+ 1 WHERE id = \$1$/);
+});
+
+test('changePassword rotates token_version and re-issues current session cookie', async () => {
+  let updatedCookie = false;
+  const controller = load('controllers/authController.js', {
+    ...controllerMocks({
+      query: async (sql) => {
+        if (sql.startsWith('SELECT password')) {
+          return { rows: [{ password: '$2b$10$oldpasswordhash', role: 'Staff', employee_id: 'EMP-7', full_name: 'Test User', token_version: 1 }] };
+        }
+        return { rows: [{ token_version: 2 }], rowCount: 1 };
+      },
+    }),
+    bcrypt: { compare: async () => true, hash: async () => '$2b$new-hash' },
+    jsonwebtoken: { decode: () => ({ keep_signed_in: false }), sign: () => 'rotated-token' },
+  });
+  const res = response();
+  res.cookie = () => { updatedCookie = true; };
+  await controller.changePassword({
+    user: { id: 7, role: 'Staff', employee_id: 'EMP-7', full_name: 'Test User', token_version: 1 },
+    headers: {},
+    cookies: { token: 'old-token' },
+    body: { current_password: 'old-password', new_password: 'new-strong-password' },
+  }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.code, 'PASSWORD_CHANGED');
+  assert.equal(res.body.must_change_password, false);
+  assert.equal(updatedCookie, true);
+  assert.ok(typeof res.body.expiresAt === 'number');
+});

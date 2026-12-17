@@ -14,6 +14,7 @@ const apiClient = axios.create({
   timeout: 30000,
   headers: {
     "Content-Type": "application/json",
+    "X-Requested-With": "XMLHttpRequest",
   },
   withCredentials: true, // Include cookies in requests
 });
@@ -86,9 +87,19 @@ const triggerLogout = () => {
   } catch {}
   localStorage.removeItem("user");
   localStorage.removeItem("expiresAt");
+  const currentPath = `${window.location.pathname || ""}${window.location.search || ""}`;
+  const isSafeRedirect =
+    currentPath.startsWith("/") &&
+    !currentPath.startsWith("//") &&
+    !currentPath.includes("/login") &&
+    !currentPath.includes("/logout") &&
+    currentPath !== "/";
+  const nextUrl = isSafeRedirect
+    ? `/login?reason=expired&redirect=${encodeURIComponent(currentPath)}`
+    : "/login?reason=expired";
   // Small delay to let any pending state updates complete
   setTimeout(() => {
-    window.location.href = "/login";
+    window.location.href = nextUrl;
   }, 100);
 };
 

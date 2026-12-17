@@ -5,7 +5,8 @@ const path = require("path");
 const fs = require("fs");
 const sharp = require("sharp");
 const { IMAGE_DECODE_OPTIONS, IMAGE_DECODE_TIMEOUT_SECONDS } = require("../../middleware/uploadMiddleware");
-const bcrypt = require("bcrypt");
+let bcrypt;
+try { bcrypt = require("bcrypt"); } catch (_) { bcrypt = require("bcryptjs"); }
 const pool = require("../../utilities/db");
 
 const BCRYPT_RE = /^\$2[aby]\$/;

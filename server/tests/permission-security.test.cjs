@@ -134,3 +134,147 @@ test('non-all-access role managers cannot create, modify, delete, or assign all-
   await controller.assignRoleToUser({ user: superUser, body: { user_id: 20, role_id: 10 } }, rOkAssign);
   assert.equal(rOkAssign.code, 200);
 });
+
+test('updatePermission supports reset mode and blocks non-all-access from toggling all_access', async () => {
+  const events = [];
+  const client = {
+    query: async (sql, params) => {
+      events.push({ sql, params });
+      if (sql.startsWith('SELECT id FROM users')) return { rows: [{ id: 7 }] };
+      if (sql.startsWith('SELECT id FROM permissions')) return { rows: [{ id: 12 }] };
+      return { rows: [] };
+    },
+    release() {},
+  };
+  const controller = load('controllers/permissionController.js', {
+    '../utilities/db': { connect: async () => client },
+    '../utilities/permissionRegistry': {
+      resolvePermission: (_u, perm) => perm === 'permissions.manage',
+      LEGACY_TO_CANONICAL: { p_reports: 'reports.view', all_access: 'system.all_access' },
+      CANONICAL_TO_LEGACY: { 'reports.view': ['p_reports'], 'system.all_access': ['all_access'] },
+    },
+    '../middleware/auth': { evictAuthCache: () => events.push({ sql: 'EVICT' }) },
+  });
+
+  // Non-all-access cannot toggle all_access
+  const rBlocked = response();
+  await controller.updatePermission({ user: {}, body: { user_id: 7, column: 'all_access', value: 1 } }, rBlocked);
+  assert.equal(rBlocked.code, 403);
+
+  // Reset deletes user_permissions + user_permission_overrides
+  const res = response();
+  res.locals = {};
+  await controller.updatePermission({ user: {}, body: { user_id: 7, column: 'reports.view', value: 'reset' } }, res);
+  assert.equal(res.code, 200);
+  assert.equal(res.locals.auditAction, 'PERMISSION_OVERRIDE_RESET');
+  assert(events.some((e) => e.sql.startsWith('DELETE FROM user_permission_overrides')));
+});
+
+test('getManagePermissionsData deduplicates canonical keys and surfaces deny overrideEffects', async () => {
+  const pool = {
+    query: async (sql) => {
+      if (sql.includes('FROM sidebar_menus')) {
+        return {
+          rows: [
+            { permission_column: 'reports.view', menu_name: 'Leave Report' },
+            { permission_column: 'p_reports', menu_name: 'Audit Analytics' },
+            { permission_column: 'p_reports', menu_name: 'Leave Report' },
+          ],
+        };
+      }
+      if (sql.includes('FROM roles')) {
+        return { rows: [{ permissions: { p_reports: true, 'reports.view': true } }] };
+      }
+      if (sql.includes('SELECT DISTINCT permission_key')) {
+        return { rows: [{ permission_key: 'p_apply_leave' }] };
+      }
+      if (sql.includes('FROM users')) {
+        return { rows: [{ id: 5, employee_id: 'SN-05', full_name: 'Alice', role: 'Staff', role_id: 2, status: 'active' }] };
+      }
+      if (sql.includes('FROM user_permissions')) {
+        return { rows: [{ user_id: 5, permission_key: 'p_apply_leave' }] };
+      }
+      if (sql.includes('FROM user_permission_overrides')) {
+        return { rows: [{ user_id: 5, effect: 'deny', legacy_key: 'p_reports', code: 'reports.view' }] };
+      }
+      return { rows: [] };
+    },
+  };
+  const controller = load('controllers/permissionController.js', {
+    '../utilities/db': pool,
+    '../utilities/permissionRegistry': {
+      resolvePermission: () => true,
+      LEGACY_TO_CANONICAL: { p_reports: 'reports.view', p_apply_leave: 'leave.apply' },
+      CANONICAL_TO_LEGACY: { 'reports.view': ['p_reports'], 'leave.apply': ['p_apply_leave'] },
+    },
+    '../middleware/auth': { evictAuthCache() {} },
+  });
+
+  const res = response();
+  await controller.getManagePermissionsData({ user: { id: 1 } }, res);
+  const reportCols = res.body.columns.filter((c) => c.permission_column === 'p_reports' || c.permission_column === 'reports.view');
+  assert.equal(reportCols.length, 1);
+  assert.equal(reportCols[0].permission_column, 'p_reports');
+  assert.deepEqual(Array.from(reportCols[0].used_by_menus), ['Leave Report', 'Audit Analytics']);
+  assert.equal(res.body.overrideEffects[5].p_reports, 'deny');
+  assert.equal(res.body.overrideEffects[5].p_apply_leave, 'allow');
+  assert.equal(res.body.actorHasAllAccess, true);
+});
+
+test('bulkAssignRole enforces all-access escalation guards and syncRolePermissions matches legacy or code', async () => {
+  const roleCtrlSrc = fs.readFileSync(path.join(__dirname, '..', 'controllers', 'roleController.js'), 'utf8');
+  assert.match(roleCtrlSrc, /p\.legacy_key = kv\.key OR p\.code = kv\.key/);
+
+  const registry = load('utilities/permissionRegistry.js', { './db': { query: async () => ({ rows: [] }) } });
+  const evicted = [];
+  const client = {
+    query: async (sql, params) => {
+      if (sql.startsWith('SELECT id, name, permissions FROM roles')) {
+        return params[0] === 10
+          ? { rowCount: 1, rows: [{ id: 10, name: 'Global Admin', permissions: { all_access: true } }] }
+          : { rowCount: 1, rows: [{ id: 2, name: 'Billing', permissions: { p_billing_logs: true } }] };
+      }
+      if (sql.startsWith('SELECT id, permissions FROM roles')) return { rowCount: 0, rows: [] };
+      if (sql.includes('FROM users WHERE id = ANY')) {
+        return {
+          rowCount: 2,
+          rows: [
+            { id: 20, employee_id: 'SN-20', role: 'Staff', role_id: null },
+            { id: 21, employee_id: 'SN-21', role: 'Staff', role_id: null },
+          ],
+        };
+      }
+      if (sql.includes('FROM role_permissions')) return { rowCount: 0, rows: [] };
+      if (sql.startsWith('UPDATE users')) return { rowCount: 2, rows: [] };
+      return { rowCount: 0, rows: [] };
+    },
+    release() {},
+  };
+  const controller = load('controllers/roleController.js', {
+    '../utilities/db': { connect: async () => client },
+    '../utilities/permissionRegistry': registry,
+    '../middleware/auth': { evictAuthCache: (id) => evicted.push(id) },
+    '../utilities/profileHistory': { diffProfile: () => [], logProfileHistory() {} },
+  });
+
+  const delegated = { id: 5, role: 'HR', role_id: 3, permissions: { 'permissions.manage': true } };
+
+  // Self bulk-reassign blocked
+  const rSelf = response();
+  await controller.bulkAssignRole({ user: delegated, body: { user_ids: [5, 20], role_id: 2 } }, rSelf);
+  assert.equal(rSelf.code, 400);
+
+  // Escalation to all-access role blocked for delegated manager
+  const rEsc = response();
+  await controller.bulkAssignRole({ user: delegated, body: { user_ids: [20, 21], role_id: 10 } }, rEsc);
+  assert.equal(rEsc.code, 403);
+
+  // Valid bulk assignment
+  const rOk = response();
+  rOk.locals = {};
+  await controller.bulkAssignRole({ user: delegated, body: { user_ids: [20, 21], role_id: 2 } }, rOk);
+  assert.equal(rOk.code, 200);
+  assert.equal(rOk.body.updatedCount, 2);
+  assert.equal(rOk.locals.auditAction, 'USER_ROLE_BULK_ASSIGNED');
+  assert.deepEqual(evicted, [20, 21]);
+});

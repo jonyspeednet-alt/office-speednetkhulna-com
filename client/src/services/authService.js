@@ -103,6 +103,25 @@ export const changePassword = async (currentPassword, newPassword) => {
       current_password: currentPassword,
       new_password: newPassword,
     });
+    if (response.data?.expiresAt) {
+      localStorage.setItem("expiresAt", String(response.data.expiresAt));
+    }
+    if (isInIframe() && response.data?.token) {
+      try {
+        sessionStorage.setItem("preview_iframe_token", response.data.token);
+      } catch {}
+    }
+    try {
+      const rawUser = localStorage.getItem("user");
+      if (rawUser) {
+        const parsed = JSON.parse(rawUser);
+        if (parsed && typeof parsed === "object") {
+          parsed.must_change_password = false;
+          localStorage.setItem("user", JSON.stringify(parsed));
+        }
+      }
+    } catch {}
+    emitAuthChange();
     return response.data;
   } catch (error) {
     const responseData = error.response?.data;
@@ -129,13 +148,7 @@ export const refreshSession = async () => {
   return response.data;
 };
 
-/**
- * Logs out the user.
- */
-export const logoutUser = async () => {
-  // Shared marker prevents another tab from starting a new login while this
-  // request is invalidating the user's token version.
-  localStorage.setItem("logoutPending", String(Date.now()));
+const clearLocalSessionState = () => {
   try { localStorage.removeItem("token"); } catch {}
   try {
     sessionStorage.removeItem("token");
@@ -147,11 +160,40 @@ export const logoutUser = async () => {
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event("auth-logout"));
   }
+};
+
+/**
+ * Logs out the user.
+ */
+export const logoutUser = async () => {
+  // Shared marker prevents another tab from starting a new login while this
+  // request is invalidating the user's token version.
+  localStorage.setItem("logoutPending", String(Date.now()));
+  clearLocalSessionState();
 
   try {
     await apiClient.post("/api/auth/logout");
   } catch (error) {
     console.error("Logout failed", error);
+  } finally {
+    localStorage.removeItem("logoutPending");
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("auth-logout-complete"));
+    }
+  }
+};
+
+/**
+ * Logs out the user from all active browsers/devices.
+ */
+export const logoutAllSessions = async () => {
+  localStorage.setItem("logoutPending", String(Date.now()));
+  clearLocalSessionState();
+
+  try {
+    await apiClient.post("/api/auth/logout-all");
+  } catch (error) {
+    console.error("Logout all failed", error);
   } finally {
     localStorage.removeItem("logoutPending");
     if (typeof window !== "undefined") {

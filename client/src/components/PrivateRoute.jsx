@@ -112,7 +112,17 @@ const PrivateRoute = () => {
   }
 
   if (status === "unauthenticated") {
-    return <Navigate to="/login" state={{ from: location }} replace />;
+    const requestedPath = `${location.pathname || ""}${location.search || ""}`;
+    const isSafeRedirect =
+      requestedPath.startsWith("/") &&
+      !requestedPath.startsWith("//") &&
+      !requestedPath.includes("/login") &&
+      !requestedPath.includes("/logout") &&
+      requestedPath !== "/";
+    const loginTarget = isSafeRedirect
+      ? `/login?reason=auth&redirect=${encodeURIComponent(requestedPath)}`
+      : "/login";
+    return <Navigate to={loginTarget} state={{ from: location, reason: "auth" }} replace />;
   }
 
   if (status === "unavailable") {

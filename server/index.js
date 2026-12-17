@@ -28,6 +28,8 @@ const { initResellerFinancialAuditTable } = require('./utilities/resellerFinanci
 const { initAppErrorsTable, logAppError } = require('./utilities/errorLogger');
 const { initSupportTables } = require('./utilities/supportInit');
 const { initOfficeNoticeSchema } = require('./utilities/noticeInit');
+const { initItProductSchema } = require('./utilities/itProductInit');
+const { initProcurementSchema } = require('./controllers/procurementController');
 const { start3cxCdrReceiver } = require('./utilities/threecxCdrReceiver');
 const { ensureClient: ensureWhatsAppClient } = require('./services/whatsappNotificationService');
 const { applyMiddleware } = require('./middleware/index');
@@ -81,6 +83,8 @@ initResellerFinancialAuditTable();
 initAppErrorsTable();
 const supportTablesReady = initSupportTables();
 initOfficeNoticeSchema().catch((err) => console.error('[Notice] startup schema check failed:', err.message));
+initItProductSchema().catch((err) => console.error('[ITProduct] startup schema check failed:', err.message));
+initProcurementSchema().catch((err) => console.error('[Procurement] startup schema check failed:', err.message));
 
 // Authentication readiness: login/refresh/me are not served until users.public_id exists.
 const { createAuthSchemaGate, bootAuthSchema, createReadinessHandler, createLivenessHandler } = require('./utilities/authSchemaReadiness');
@@ -113,6 +117,15 @@ bootAuthSchema({ ensure: () => ensurePublicEmployeeIds(), gate: authSchemaGate }
     console.log('[DB] users.must_change_password verified');
   } catch (err) {
     console.warn('[DB] users.must_change_password migration skipped:', err.message);
+  }
+  // Last-login audit telemetry on users
+  try {
+    await db.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ");
+    await db.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_ip TEXT");
+    await db.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_ua TEXT");
+    console.log('[DB] users.last_login_* verified');
+  } catch (err) {
+    console.warn('[DB] last_login_* migration skipped:', err.message);
   }
   // Partner session invalidation counter (mirrors users.token_version)
   try {

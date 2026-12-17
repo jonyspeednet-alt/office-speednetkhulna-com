@@ -3,6 +3,10 @@ let sanitizeValue = null;
 try {
   sanitizeValue = require('./auditLogger').sanitizeValue || null;
 } catch (_) { sanitizeValue = null; }
+let notifyCriticalAlert = null;
+try {
+  notifyCriticalAlert = require('./alertNotifier').notifyCriticalAlert || null;
+} catch (_) { notifyCriticalAlert = null; }
 
 let initDone = false;
 
@@ -21,10 +25,21 @@ const initAppErrorsTable = async () => {
         stack TEXT NULL,
         route_path TEXT NULL,
         http_method VARCHAR(10) NULL,
-        user_id INTEGER NULL
+        user_id INTEGER NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'open',
+        resolved_by INTEGER NULL,
+        resolved_by_name TEXT NULL,
+        resolved_at TIMESTAMPTZ NULL,
+        resolution_note TEXT NULL
       )
     `);
+    await pool.query("ALTER TABLE app_errors ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'open'");
+    await pool.query('ALTER TABLE app_errors ADD COLUMN IF NOT EXISTS resolved_by INTEGER NULL');
+    await pool.query('ALTER TABLE app_errors ADD COLUMN IF NOT EXISTS resolved_by_name TEXT NULL');
+    await pool.query('ALTER TABLE app_errors ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMPTZ NULL');
+    await pool.query('ALTER TABLE app_errors ADD COLUMN IF NOT EXISTS resolution_note TEXT NULL');
     await pool.query('CREATE INDEX IF NOT EXISTS idx_app_errors_created_at ON app_errors (created_at DESC)');
+    await pool.query('CREATE INDEX IF NOT EXISTS idx_app_errors_status ON app_errors (status)');
     initDone = true;
     console.log('[AppErrors] app_errors table ready');
   } catch (error) {
@@ -37,7 +52,7 @@ const initAppErrorsTable = async () => {
   }
 };
 
-// source: 'request' | 'uncaughtException' | 'unhandledRejection'
+// source: 'request' | 'uncaughtException' | 'unhandledRejection' | 'velocity-alert' | 'frontend'
 const logAppError = (source, err, context = {}) => {
   const error = err instanceof Error ? err : new Error(String(err));
   // Scrub before persist: message/stack can carry secrets, tokens, or
@@ -52,15 +67,28 @@ const logAppError = (source, err, context = {}) => {
       if (typeof ss === 'string') stack = ss;
     } catch (_) {}
   }
-  pool.query(
-    `INSERT INTO app_errors (source, message, stack, route_path, http_method, user_id)
-     VALUES ($1, $2, $3, $4, $5, $6)`,
+
+  if (typeof notifyCriticalAlert === 'function' && ['uncaughtException', 'unhandledRejection', 'velocity-alert'].includes(source)) {
+    notifyCriticalAlert({
+      key: `${source}:${context.routePath || ''}:${message.slice(0, 80)}`,
+      severity: source === 'velocity-alert' ? 'warning' : 'critical',
+      title: `Speed Net Alert (${source})`,
+      message,
+      route_path: context.routePath || null,
+      http_method: context.httpMethod || null,
+      user_id: context.userId || null,
+    });
+  }
+
+  return pool.query(
+    `INSERT INTO app_errors (source, message, stack, route_path, http_method, user_id, status)
+     VALUES ($1, $2, $3, $4, $5, $6, 'open')`,
     [
-      source,
+      String(source || 'request').slice(0, 40),
       message,
       stack,
-      context.routePath || null,
-      context.httpMethod || null,
+      context.routePath ? String(context.routePath).slice(0, 500) : null,
+      context.httpMethod ? String(context.httpMethod).slice(0, 10) : null,
       context.userId || null,
     ],
   ).catch((insertErr) => {

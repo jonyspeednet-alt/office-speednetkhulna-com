@@ -3,7 +3,8 @@ const { diffProfile, logProfileHistory } = require('../utilities/profileHistory'
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
-const bcrypt = require('bcrypt');
+let bcrypt;
+try { bcrypt = require('bcrypt'); } catch (_) { bcrypt = require('bcryptjs'); }
 const { resolvePermission, isTruthyPermission, getEffectivePermissions, isSuperAdmin } = require('../utilities/permissionRegistry');
 const { resolveBiometricPinWrite } = require('../utilities/biometricPinPolicy');
 const { BRANCHES, normalizeOfficeName } = require('../constants/branches');

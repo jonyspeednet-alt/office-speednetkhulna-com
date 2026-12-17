@@ -79,19 +79,28 @@ const getActiveNotices = async (req, res) => {
   }
 };
 
+const generateReferenceNo = () => {
+  const now = new Date();
+  const y = now.getUTCFullYear();
+  const m = String(now.getUTCMonth() + 1).padStart(2, '0');
+  const suffix = Math.random().toString(36).slice(2, 6).toUpperCase();
+  return `NTC-${y}${m}-${suffix}`;
+};
+
 const getManagedNotices = async (req, res) => {
   setPrivateNoStore(res);
   try {
     await initOfficeNoticeSchema();
     const result = await pool.query(
-      `SELECT id, reference_no, title, content, category, priority, is_pinned,
-              is_active, effective_date, expires_at, created_by, created_by_name,
-              created_at, updated_at, updated_by, status, audience_type,
-              audience_ids, publish_at, archived_at
-       FROM public.office_notices
+      `SELECT n.id, n.reference_no, n.title, n.content, n.category, n.priority, n.is_pinned,
+              n.is_active, n.effective_date, n.expires_at, n.created_by, n.created_by_name,
+              n.created_at, n.updated_at, n.updated_by, u.full_name AS updated_by_name,
+              n.status, n.audience_type, n.audience_ids, n.publish_at, n.archived_at
+       FROM public.office_notices n
+       LEFT JOIN public.users u ON u.id = n.updated_by
        ORDER BY
-         CASE status WHEN 'published' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END,
-         is_pinned DESC, updated_at DESC, id DESC
+         CASE n.status WHEN 'published' THEN 0 WHEN 'draft' THEN 1 ELSE 2 END,
+         n.is_pinned DESC, n.updated_at DESC, n.id DESC
        LIMIT 300`,
     );
     return res.json({ notices: result.rows });
@@ -175,21 +184,23 @@ const createNotice = async (req, res) => {
     await initOfficeNoticeSchema();
     const notice = normalizeNoticeInput(req.body);
     await validateAudienceTargets(notice);
+    const referenceNo = notice.reference_no || generateReferenceNo();
 
     const result = await pool.query(
       `INSERT INTO public.office_notices (
-        title, content, category, priority, is_pinned, is_active,
+        reference_no, title, content, category, priority, is_pinned, is_active,
         effective_date, expires_at, created_by, created_by_name,
         created_at, updated_at, updated_by, status, audience_type,
         audience_ids, publish_at, archived_at
       ) VALUES (
-        $1, $2, $3, $4, $5, $6,
-        COALESCE($7::date, CURRENT_DATE), $8::date, $9, $10,
-        NOW(), NOW(), $9, $11, $12,
-        $13::jsonb, $14::timestamptz, $15::timestamptz
+        $1, $2, $3, $4, $5, $6, $7,
+        COALESCE($8::date, CURRENT_DATE), $9::date, $10, $11,
+        NOW(), NOW(), $10, $12, $13,
+        $14::jsonb, $15::timestamptz, $16::timestamptz
       )
       RETURNING *`,
       [
+        referenceNo,
         notice.title,
         notice.content,
         notice.category,
@@ -207,6 +218,7 @@ const createNotice = async (req, res) => {
         notice.status === 'archived' ? new Date().toISOString() : null,
       ],
     );
+    if (res.locals) res.locals.auditAction = 'NOTICE_CREATED';
     return res.status(201).json({ notice: result.rows[0] });
   } catch (error) {
     return sendError(res, error, 'Failed to create notice');
@@ -225,24 +237,26 @@ const updateNotice = async (req, res) => {
 
     const result = await pool.query(
       `UPDATE public.office_notices
-       SET title = $1,
-           content = $2,
-           category = $3,
-           priority = $4,
-           is_pinned = $5,
-           is_active = $6,
-           effective_date = COALESCE($7::date, effective_date),
-           expires_at = $8::date,
+       SET reference_no = COALESCE($1::varchar, reference_no),
+           title = $2,
+           content = $3,
+           category = $4,
+           priority = $5,
+           is_pinned = $6,
+           is_active = $7,
+           effective_date = COALESCE($8::date, effective_date),
+           expires_at = $9::date,
            updated_at = NOW(),
-           updated_by = $9,
-           status = $10,
-           audience_type = $11,
-           audience_ids = $12::jsonb,
-           publish_at = $13::timestamptz,
-           archived_at = CASE WHEN $10 = 'archived' THEN COALESCE(archived_at, NOW()) ELSE NULL END
-       WHERE id = $14
+           updated_by = $10,
+           status = $11,
+           audience_type = $12,
+           audience_ids = $13::jsonb,
+           publish_at = $14::timestamptz,
+           archived_at = CASE WHEN $11 = 'archived' THEN COALESCE(archived_at, NOW()) ELSE NULL END
+       WHERE id = $15
        RETURNING *`,
       [
+        notice.reference_no,
         notice.title,
         notice.content,
         notice.category,
@@ -260,6 +274,7 @@ const updateNotice = async (req, res) => {
       ],
     );
     if (!result.rows.length) return res.status(404).json({ message: 'Notice not found' });
+    if (res.locals) res.locals.auditAction = 'NOTICE_UPDATED';
     return res.json({ notice: result.rows[0] });
   } catch (error) {
     return sendError(res, error, 'Failed to update notice');
@@ -289,9 +304,74 @@ const updateNoticeStatus = async (req, res) => {
       [status, req.user.id, id],
     );
     if (!result.rows.length) return res.status(404).json({ message: 'Notice not found' });
+    if (res.locals) {
+      res.locals.auditAction =
+        status === 'published'
+          ? 'NOTICE_PUBLISHED'
+          : status === 'archived'
+            ? 'NOTICE_ARCHIVED'
+            : 'NOTICE_UNPUBLISHED';
+    }
     return res.json({ notice: result.rows[0] });
   } catch (error) {
     return sendError(res, error, 'Failed to update notice status');
+  }
+};
+
+const toggleNoticePin = async (req, res) => {
+  setPrivateNoStore(res);
+  try {
+    await initOfficeNoticeSchema();
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ message: 'Invalid notice ID' });
+    const hasExplicit = typeof req.body?.is_pinned === 'boolean';
+    const result = hasExplicit
+      ? await pool.query(
+          `UPDATE public.office_notices
+           SET is_pinned = $1, updated_at = NOW(), updated_by = $2
+           WHERE id = $3
+           RETURNING *`,
+          [req.body.is_pinned, req.user.id, id],
+        )
+      : await pool.query(
+          `UPDATE public.office_notices
+           SET is_pinned = NOT COALESCE(is_pinned, FALSE), updated_at = NOW(), updated_by = $1
+           WHERE id = $2
+           RETURNING *`,
+          [req.user.id, id],
+        );
+
+    if (!result.rows.length) return res.status(404).json({ message: 'Notice not found' });
+    if (res.locals) {
+      res.locals.auditAction = result.rows[0].is_pinned ? 'NOTICE_PINNED' : 'NOTICE_UNPINNED';
+    }
+    return res.json({ notice: result.rows[0] });
+  } catch (error) {
+    return sendError(res, error, 'Failed to toggle notice pin');
+  }
+};
+
+const deleteNotice = async (req, res) => {
+  setPrivateNoStore(res);
+  try {
+    await initOfficeNoticeSchema();
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ message: 'Invalid notice ID' });
+
+    const existing = await pool.query(
+      'SELECT id, status, title FROM public.office_notices WHERE id = $1',
+      [id],
+    );
+    if (!existing.rows.length) return res.status(404).json({ message: 'Notice not found' });
+    if (existing.rows[0].status === 'published') {
+      return res.status(400).json({ message: 'Unpublish or archive this notice before deleting it permanently' });
+    }
+
+    await pool.query('DELETE FROM public.office_notices WHERE id = $1', [id]);
+    if (res.locals) res.locals.auditAction = 'NOTICE_DELETED';
+    return res.json({ message: 'Notice deleted', deletedId: id });
+  } catch (error) {
+    return sendError(res, error, 'Failed to delete notice');
   }
 };
 
@@ -302,4 +382,6 @@ module.exports = {
   createNotice,
   updateNotice,
   updateNoticeStatus,
+  toggleNoticePin,
+  deleteNotice,
 };
