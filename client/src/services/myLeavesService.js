@@ -9,3 +9,14 @@ export const getMyLeaves = async () => {
     throw error;
   }
 };
+
+export const getMyLeavesSummary = async (year) => {
+  try {
+    const params = year ? { year } : undefined;
+    const response = await apiClient.get('/api/my-leaves/summary', { params });
+    return response.data;
+  } catch (error) {
+    console.error('Error fetching leave summary:', error);
+    throw error;
+  }
+};

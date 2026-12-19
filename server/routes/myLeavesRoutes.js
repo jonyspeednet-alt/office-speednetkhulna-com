@@ -6,4 +6,7 @@ const authMiddleware = require('../middleware/auth');
 // Route: GET /api/my-leaves
 router.get('/', authMiddleware, myLeavesController.getMyLeaves);
 
+// Route: GET /api/my-leaves/summary?year=YYYY
+router.get('/summary', authMiddleware, myLeavesController.getMyLeavesSummary);
+
 module.exports = router;

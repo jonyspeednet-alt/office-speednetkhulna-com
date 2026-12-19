@@ -695,3 +695,363 @@
     animation: none;
   }
 }
+
+/* ---- Yearly Per-Type Leave Balance Panel ---- */
+.myl-balance-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 1.05rem 1.25rem 1.2rem;
+  margin-bottom: 1.15rem;
+}
+
+.myl-balance-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.95rem;
+}
+
+.myl-balance-title-wrap {
+  min-width: 0;
+}
+
+.myl-balance-title {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: -0.01em;
+}
+
+.myl-balance-subtitle {
+  margin: 0.2rem 0 0;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.myl-balance-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.myl-balance-year {
+  min-width: 102px;
+  min-height: 36px;
+  padding: 0.32rem 0.65rem;
+}
+
+.myl-balance-totals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 1.15rem;
+  padding: 0.6rem 0.85rem;
+  margin-bottom: 0.9rem;
+  border-radius: 10px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.myl-balance-totals strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.myl-balance-totals .tone-ok {
+  color: var(--success);
+}
+
+.myl-balance-totals .tone-neg {
+  color: var(--danger-strong);
+}
+
+.myl-balance-totals .tone-pending {
+  color: #b45309;
+}
+
+.myl-balance-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(225px, 1fr));
+  gap: 0.75rem;
+}
+
+.myl-bcard {
+  appearance: none;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.9rem 1rem;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  min-width: 0;
+  transition: border-color 150ms var(--ease), background-color 150ms var(--ease);
+}
+
+.myl-bcard:hover {
+  border-color: var(--brand);
+  background: var(--surface-muted);
+}
+
+.myl-bcard.is-active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  box-shadow: 0 0 0 1px var(--brand);
+}
+
+.myl-bcard-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.myl-bcard-type {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--text);
+  min-width: 0;
+}
+
+.myl-bcard-type > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.myl-bcard-state {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.14rem 0.46rem;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.myl-bcard-state.is-ok {
+  background: var(--success-soft);
+  color: #067647;
+}
+
+.myl-bcard-state.is-zero {
+  background: var(--warn-soft);
+  color: #b45309;
+}
+
+.myl-bcard-state.is-neg {
+  background: var(--danger-soft);
+  color: var(--danger-strong);
+}
+
+.myl-bcard-state.is-unset {
+  background: var(--surface-muted);
+  color: var(--text-muted);
+}
+
+.myl-bcard-main {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.myl-bcard-rem-val {
+  font-size: 1.45rem;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.myl-bcard-rem-val.is-ok {
+  color: var(--success);
+}
+
+.myl-bcard-rem-val.is-zero {
+  color: #b45309;
+}
+
+.myl-bcard-rem-val.is-neg {
+  color: var(--danger-strong);
+}
+
+.myl-bcard-rem-unit {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-left: 0.25rem;
+}
+
+.myl-bcard-rem-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.myl-bcard-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  display: flex;
+}
+
+.myl-bcard-fill-used {
+  height: 100%;
+  background: var(--brand);
+  transition: width 220ms var(--ease);
+}
+
+.myl-bcard-fill-used.is-over {
+  background: var(--danger);
+}
+
+.myl-bcard-fill-pending {
+  height: 100%;
+  background: var(--warn);
+  opacity: 0.72;
+  transition: width 220ms var(--ease);
+}
+
+.myl-bcard-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem 0.7rem;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.myl-bcard-meta strong {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.myl-bcard-pending {
+  color: #b45309;
+  font-weight: 600;
+}
+
+.myl-balance-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 10px;
+  background: var(--danger-soft);
+  color: var(--danger-strong);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.myl-balance-skeleton {
+  height: 122px;
+  border-radius: 12px;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+}
+
+.myl-type-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 36px;
+  padding: 0 0.72rem;
+  border-radius: 8px;
+  border: 1px solid var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-strong);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.myl-type-filter-btn:hover {
+  background: var(--brand);
+  color: var(--brand-contrast);
+}
+
+[data-theme='dark'] .myl-bcard-state.is-ok {
+  background: rgba(5, 150, 105, 0.18);
+  color: #6ee7b7;
+}
+
+[data-theme='dark'] .myl-bcard-state.is-zero,
+[data-theme='dark'] .myl-bcard-rem-val.is-zero,
+[data-theme='dark'] .myl-bcard-pending,
+[data-theme='dark'] .myl-balance-totals .tone-pending {
+  color: #fcd34d;
+}
+
+[data-theme='dark'] .myl-bcard-state.is-zero {
+  background: rgba(245, 158, 11, 0.16);
+}
+
+[data-theme='dark'] .myl-bcard-state.is-neg,
+[data-theme='dark'] .myl-balance-error {
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+}
+
+[data-theme='dark'] .myl-bcard-rem-val.is-ok,
+[data-theme='dark'] .myl-balance-totals .tone-ok {
+  color: #6ee7b7;
+}
+
+[data-theme='dark'] .myl-bcard-rem-val.is-neg,
+[data-theme='dark'] .myl-balance-totals .tone-neg {
+  color: #fca5a5;
+}
+
+[data-theme='dark'] .myl-type-filter-btn {
+  color: #c7d2fe;
+}
+
+@media (max-width: 767px) {
+  .myl-balance-panel {
+    padding: 0.9rem;
+  }
+
+  .myl-balance-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6rem;
+  }
+
+  .myl-bcard {
+    padding: 0.78rem 0.8rem;
+  }
+
+  .myl-bcard-rem-val {
+    font-size: 1.25rem;
+  }
+
+  .myl-balance-year {
+    min-height: 44px;
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 440px) {
+  .myl-balance-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
