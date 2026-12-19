@@ -14,7 +14,7 @@ const money = (value) => Number(value || 0).toLocaleString('en-US', {
 
 const moneyTk = (value) => `${money(value)} Tk`;
 
-const MonthlySummary = () => {
+const MonthlySummary = ({ embedded = false, onOpenLogs = null }) => {
   const [month, setMonth] = useState(getDhakaMonthYm());
   const [activePartnerType, setActivePartnerType] = useState('distribution_partner');
   const [rows, setRows] = useState([]);
@@ -171,19 +171,21 @@ const MonthlySummary = () => {
   };
 
   return (
-    <div className="monthly-summary-page">
+    <div className={embedded ? 'monthly-summary-page monthly-summary-page--embedded' : 'monthly-summary-page'}>
       <div ref={snapshotRef}>
         <div className="summary-header no-print">
-          <div className="header-brand">
-            <h3 className="summary-title">
-              <i className="fas fa-chart-line title-icon" />
-              Monthly Billing Summary
-            </h3>
-            <p className="summary-subtitle">
-              <span className="partner-badge">{PARTNER_TABS[activePartnerType]?.label || activePartnerType}</span>
-              Bills, dues &amp; adjustment report
-            </p>
-          </div>
+          {!embedded && (
+            <div className="header-brand">
+              <h3 className="summary-title">
+                <i className="fas fa-chart-line title-icon" />
+                Monthly Billing Summary
+              </h3>
+              <p className="summary-subtitle">
+                <span className="partner-badge">{PARTNER_TABS[activePartnerType]?.label || activePartnerType}</span>
+                Bills, dues &amp; adjustment report
+              </p>
+            </div>
+          )}
 
           <div className="summary-controls">
             <div className="custom-month-selector">
@@ -269,9 +271,19 @@ const MonthlySummary = () => {
           <div className="summary-auto-note">
             <i className="fas fa-clock" aria-hidden="true" />
             <span>{t('monthlySummary.autoBillNotice')}</span>
-            <Link to={`/billing-logs?month=${month}`} className="summary-logs-link">
-              {t('monthlySummary.billingLogsLink')}
-            </Link>
+            {onOpenLogs ? (
+              <button
+                type="button"
+                className="summary-logs-link btn btn-link p-0 border-0 align-baseline"
+                onClick={() => onOpenLogs(month)}
+              >
+                {t('monthlySummary.billingLogsLink')}
+              </button>
+            ) : (
+              <Link to={`/billing-logs?month=${month}`} className="summary-logs-link">
+                {t('monthlySummary.billingLogsLink')}
+              </Link>
+            )}
           </div>
         </div>
 

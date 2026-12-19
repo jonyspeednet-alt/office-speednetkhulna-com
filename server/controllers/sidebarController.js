@@ -96,10 +96,7 @@ const getSidebarData = async (req, res) => {
             { id: 1031, menu_name: 'Partners Hub', link: '/reseller-list', icon: 'fa-users', children: [] },
             { id: 1032, menu_name: 'Partner Onboarding', link: '/partner-onboarding-form', icon: 'fa-user-plus', children: [] },
             { id: 1033, menu_name: 'Bandwidth Hub', link: '/requests-admin', icon: 'fa-sliders', children: [] },
-            { id: 1034, menu_name: 'Monthly Summary', link: '/monthly-summary', icon: 'fa-calendar-check', children: [] },
-            { id: 1035, menu_name: 'Invoices', link: '/invoice', icon: 'fa-file-invoice-dollar', children: [] },
-            { id: 1036, menu_name: 'Billing Logs', link: '/billing-logs', icon: 'fa-receipt', children: [] },
-            { id: 1037, menu_name: 'Partner Report', link: '/partner-report', icon: 'fa-chart-line', children: [] },
+            { id: 1034, menu_name: 'Billing Hub', link: '/billing', icon: 'fa-file-invoice-dollar', children: [] },
           ],
           'System': [
             { id: 1006, menu_name: 'Permissions', link: '/manage-permissions', icon: 'fa-user-shield', children: [] },
@@ -355,33 +352,41 @@ const getSidebarData = async (req, res) => {
       isSuperAdmin ||
       resolvePermission(req.user, 'billing.monthly_summary.view') ||
       resolvePermission(req.user, 'billing.generate_bill');
-    const legacyGenBillMenu = visibleMenus.find((m) => normalizeMenuLink(m.link).split('?')[0] === '/generate-bill');
-    if (!hasNormalizedPath('/monthly-summary') && (canMonthlySummary || legacyGenBillMenu)) {
-      visibleMenus.push({
-        id: 1034,
-        menu_name: 'Monthly Summary',
-        link: '/monthly-summary',
-        icon: 'fa-calendar-check',
-        category: legacyGenBillMenu?.category || 'Reseller Management',
-        parent_id: legacyGenBillMenu?.parent_id ?? null,
-        sort_order: legacyGenBillMenu?.sort_order ?? 53,
-      });
-    }
-
     const canInvoice =
       isSuperAdmin ||
       resolvePermission(req.user, 'billing.invoice.view') ||
       resolvePermission(req.user, 'billing.invoice.static_view');
-    const legacyStaticInvoiceMenu = visibleMenus.find((m) => normalizeMenuLink(m.link).split('?')[0] === '/view-static-invoice');
-    if (!hasNormalizedPath('/invoice') && (canInvoice || legacyStaticInvoiceMenu)) {
+    const canBillingLogs =
+      isSuperAdmin ||
+      resolvePermission(req.user, 'billing.logs.view');
+    const BILLING_LEGACY_PATHS = new Set([
+      '/monthly-summary',
+      '/generate-bill',
+      '/invoice',
+      '/view-static-invoice',
+      '/billing-logs',
+      '/partner-report',
+    ]);
+    const billingAnchorMenu = visibleMenus.find((m) =>
+      BILLING_LEGACY_PATHS.has(normalizeMenuLink(m.link).split('?')[0]),
+    );
+    if (
+      !hasNormalizedPath('/billing') &&
+      (canMonthlySummary || canInvoice || canBillingLogs || billingAnchorMenu)
+    ) {
+      const billingHubLink = canMonthlySummary
+        ? '/billing'
+        : canInvoice
+          ? '/billing?tab=invoices'
+          : '/billing?tab=logs';
       visibleMenus.push({
-        id: 1035,
-        menu_name: 'Invoices',
-        link: '/invoice',
+        id: 1034,
+        menu_name: 'Billing Hub',
+        link: billingHubLink,
         icon: 'fa-file-invoice-dollar',
-        category: legacyStaticInvoiceMenu?.category || 'Reseller Management',
-        parent_id: legacyStaticInvoiceMenu?.parent_id ?? null,
-        sort_order: legacyStaticInvoiceMenu?.sort_order ?? 54,
+        category: 'Reseller Management',
+        parent_id: billingAnchorMenu?.parent_id ?? null,
+        sort_order: billingAnchorMenu?.sort_order ?? 53,
       });
     }
 
@@ -411,8 +416,7 @@ const getSidebarData = async (req, res) => {
     const hasMyAttendanceHubLink = visibleLinksSet.has('/my-attendance');
     const hasResellerListLink = visibleLinksSet.has('/reseller-list');
     const hasRequestsAdminLink = visibleLinksSet.has('/requests-admin');
-    const hasInvoiceLink = visibleLinksSet.has('/invoice');
-    const hasMonthlySummaryLink = visibleLinksSet.has('/monthly-summary');
+    const hasBillingHubLink = visibleLinksSet.has('/billing');
     const hasOnboardingFormLink = visibleLinksSet.has('/partner-onboarding-form');
 
     if (hasAttendanceHubLink && !hasDoorLogsLink) {
@@ -428,6 +432,7 @@ const getSidebarData = async (req, res) => {
       });
     }
 
+    const seenConsolidatedLinks = new Set();
     const consolidatedMenus = visibleMenus
       .filter((m) => {
         const link = normalizeMenuLink(m.link).split('?')[0];
@@ -436,8 +441,7 @@ const getSidebarData = async (req, res) => {
         if ((link === '/my-leaves' || link === '/leave-calendar') && hasMyAttendanceHubLink) return false;
         if (link === '/reseller-status-noc' && hasResellerListLink) return false;
         if ((link === '/tasks-engineer' || link === '/bandwidth-report' || link === '/request-bw') && hasRequestsAdminLink) return false;
-        if (link === '/view-static-invoice' && hasInvoiceLink) return false;
-        if (link === '/generate-bill' && hasMonthlySummaryLink) return false;
+        if (BILLING_LEGACY_PATHS.has(link) && hasBillingHubLink) return false;
         if (link === '/add-reseller' && hasOnboardingFormLink) return false;
         return true;
       })
@@ -466,24 +470,22 @@ const getSidebarData = async (req, res) => {
         if (link === '/requests-admin') {
           return { ...m, menu_name: 'Bandwidth Hub', icon: 'fa-sliders' };
         }
-        if (link === '/monthly-summary') {
-          return { ...m, menu_name: 'Monthly Summary', icon: 'fa-calendar-check' };
-        }
-        if (link === '/invoice') {
-          return { ...m, menu_name: 'Invoices', icon: 'fa-file-invoice-dollar' };
-        }
-        if (link === '/billing-logs') {
-          return { ...m, menu_name: 'Billing Logs', icon: 'fa-receipt' };
-        }
-        if (link === '/partner-report') {
-          return { ...m, menu_name: 'Partner Report', icon: 'fa-chart-line' };
+        if (link === '/billing') {
+          return { ...m, menu_name: 'Billing Hub', icon: 'fa-file-invoice-dollar', category: 'Reseller Management' };
         }
         return m;
+      })
+      .sort((a, b) => (a.sort_order ?? 9999) - (b.sort_order ?? 9999))
+      .filter((m) => {
+        // Strict link-based deduplication so duplicate DB rows with differing
+        // titles or categories never render twice in the sidebar.
+        const rawLink = normalizeMenuLink(m.link);
+        const basePath = rawLink.split('?')[0];
+        if (!basePath || basePath === '#!') return true;
+        if (seenConsolidatedLinks.has(basePath)) return false;
+        seenConsolidatedLinks.add(basePath);
+        return true;
       });
-
-    // Re-apply DB sort_order after unshift/push injections above so the
-    // final nesting follows sort_order (injected entries keep their values).
-    consolidatedMenus.sort((a, b) => (a.sort_order ?? 9999) - (b.sort_order ?? 9999));
 
     // 4. Structure Data
     const groupedMenus = {};

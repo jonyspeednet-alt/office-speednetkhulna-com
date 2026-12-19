@@ -20,20 +20,6 @@ const LockIcon = (props) => (
     </svg>
 );
 
-const EyeIcon = (props) => (
-    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}>
-        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
-        <circle cx="12" cy="12" r="3"></circle>
-    </svg>
-);
-
-const EyeOffIcon = (props) => (
-    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}>
-        <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>
-        <line x1="1" y1="1" x2="23" y2="23"></line>
-    </svg>
-);
-
 const AlertCircleIcon = (props) => (
     <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}>
         <circle cx="12" cy="12" r="10"></circle>
@@ -42,10 +28,16 @@ const AlertCircleIcon = (props) => (
     </svg>
 );
 
+const FooterLockIcon = (props) => (
+    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...props}>
+        <rect x="4" y="11" width="16" height="10" rx="2" ry="2"></rect>
+        <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+    </svg>
+);
+
 const Login = () => {
     const [phone, setPhone] = useState("");
     const [password, setPassword] = useState("");
-    const [showPassword, setShowPassword] = useState(false);
     const [capsLockOn, setCapsLockOn] = useState(false);
     const [rememberMe, setRememberMe] = useState(false);
     const [keepSignedIn, setKeepSignedIn] = useState(false);
@@ -221,6 +213,12 @@ const Login = () => {
                         </div>
                     </div>
 
+                    <div className="sl-mobile-brand">
+                        <div className="sl-mobile-logo-surface">
+                            <BrandLogo variant="mark" className="sl-mobile-logo-img" alt="Speed Net Khulna" />
+                        </div>
+                    </div>
+
                     <div className="sl-welcome-mark" aria-hidden="true">
                         <svg viewBox="0 0 24 24"><path d="M12 3 20 7v5c0 4.5-3.2 7.6-8 9-4.8-1.4-8-4.5-8-9V7l8-4Z" /><path d="m9 12 2 2 4-4" /></svg>
                     </div>
@@ -265,15 +263,18 @@ const Login = () => {
                         </div>
 
                         <div className="sl-field">
-                            <label htmlFor="password" className="sl-label">{t("login.passwordLabel")}</label>
+                            <div className="sl-label-row">
+                                <label htmlFor="password" className="sl-label">{t("login.passwordLabel")}</label>
+                                <Link to="/forgot-password" className="sl-link sl-link-inline">{t("login.forgotPassword")}</Link>
+                            </div>
                             <div className="sl-input-wrap">
                                 <LockIcon className="sl-input-icon" />
                                 <input
-                                    type={showPassword ? "text" : "password"}
+                                    type="password"
                                     id="password"
                                     name="password"
                                     autoComplete="current-password"
-                                    className="sl-input sl-input-pw"
+                                    className="sl-input"
                                     placeholder={t("login.passwordPlaceholder")}
                                     value={password}
                                     onChange={(e) => {
@@ -285,15 +286,6 @@ const Login = () => {
                                     disabled={loading}
                                     required
                                 />
-                                <button
-                                    type="button"
-                                    className="sl-toggle"
-                                    onClick={() => setShowPassword((prev) => !prev)}
-                                    aria-label={showPassword ? t("login.hidePassword") : t("login.showPassword")}
-                                    title={showPassword ? t("login.hidePassword") : t("login.showPassword")}
-                                >
-                                    {showPassword ? <EyeOffIcon /> : <EyeIcon />}
-                                </button>
                             </div>
                             {capsLockOn && <div className="sl-caps" role="status">{t("login.capsLockOn")}</div>}
                         </div>
@@ -321,7 +313,6 @@ const Login = () => {
                                     </span>
                                 </label>
                             </div>
-                            <Link to="/forgot-password" className="sl-link">{t("login.forgotPassword")}</Link>
                         </div>
 
                         <button
@@ -342,7 +333,7 @@ const Login = () => {
                     </form>
 
                     <div className="sl-card-footer">
-                        <span className="sl-footer-lock" aria-hidden="true">⌑</span>
+                        <FooterLockIcon className="sl-footer-lock" />
                         <p>{locale === "bn"
                             ? "শুধুমাত্র অনুমোদিত কর্মীদের জন্য · সাপোর্ট: আইটি ডিপার্টমেন্ট"
                             : "Authorized personnel only · Support: IT Department"}</p>

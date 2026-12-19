@@ -6,6 +6,9 @@ import {
   getRawPunchLogs,
   getBiometricDevices,
   addBiometricDevice,
+  getPendingBiometricDevices,
+  approvePendingBiometricDevice,
+  dismissPendingBiometricDevice,
   updateBiometricDevice,
   deleteBiometricDevice,
   sendDeviceCommand,
@@ -89,6 +92,12 @@ const DoorAccessLogs = ({ embedded = false }) => {
 
   // Biometric Devices state
   const [devices, setDevices] = useState([]);
+  const [pendingDevices, setPendingDevices] = useState([]);
+  const [pendingForms, setPendingForms] = useState({});
+  const [approvingPendingId, setApprovingPendingId] = useState(null);
+  const [dismissingPendingId, setDismissingPendingId] = useState(null);
+  const [showSetupGuide, setShowSetupGuide] = useState(false);
+  const [copiedKey, setCopiedKey] = useState('');
   const [loadingDevices, setLoadingDevices] = useState(false);
   const [deviceForms, setDeviceForms] = useState({});
   const [savingDeviceId, setSavingDeviceId] = useState(null);
@@ -105,6 +114,47 @@ const DoorAccessLogs = ({ embedded = false }) => {
     purpose: 'Access & Attendance',
     ip_address: ''
   });
+
+  const admsConfig = useMemo(() => {
+    const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:';
+    const host = typeof window !== 'undefined' ? window.location.hostname : 'office.speednetkhulna.com';
+    const port =
+      typeof window !== 'undefined' && window.location.port
+        ? window.location.port
+        : isHttps
+        ? '443'
+        : '80';
+    return {
+      host,
+      port,
+      httpsLabel: isHttps ? 'ON (HTTPS)' : 'OFF (HTTP)',
+      cdataPath: '/iclock/cdata'
+    };
+  }, []);
+
+  const handleCopyValue = useCallback(async (key, value) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(value);
+      } else {
+        const temp = document.createElement('textarea');
+        temp.value = value;
+        temp.setAttribute('readonly', '');
+        temp.style.position = 'fixed';
+        temp.style.opacity = '0';
+        document.body.appendChild(temp);
+        temp.select();
+        document.execCommand('copy');
+        document.body.removeChild(temp);
+      }
+      setCopiedKey(key);
+      setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? '' : prev));
+      }, 1600);
+    } catch {
+      Swal.fire('কপি হয়নি', `ম্যানুয়ালি কপি করুন: ${value}`, 'info');
+    }
+  }, []);
 
   // Debounce search input so filtering feels instant without extra button click
   useEffect(() => {
@@ -160,9 +210,15 @@ const DoorAccessLogs = ({ embedded = false }) => {
   const fetchDevices = useCallback(async (showSpinner = false) => {
     if (showSpinner) setLoadingDevices(true);
     try {
-      const res = await getBiometricDevices();
-      if (res?.success) {
-        setDevices(Array.isArray(res.data) ? res.data : []);
+      const [devicesRes, pendingRes] = await Promise.all([
+        getBiometricDevices(),
+        getPendingBiometricDevices().catch(() => null)
+      ]);
+      if (devicesRes?.success) {
+        setDevices(Array.isArray(devicesRes.data) ? devicesRes.data : []);
+      }
+      if (pendingRes?.success) {
+        setPendingDevices(Array.isArray(pendingRes.data) ? pendingRes.data : []);
       }
     } catch (err) {
       console.error('Error fetching biometric devices:', err);
@@ -199,6 +255,25 @@ const DoorAccessLogs = ({ embedded = false }) => {
       });
     }
   }, [devices]);
+
+  useEffect(() => {
+    if (pendingDevices.length > 0) {
+      setPendingForms((prev) => {
+        const next = { ...prev };
+        pendingDevices.forEach((pd) => {
+          if (!next[pd.id]) {
+            const guessedModel = pd.model || 'SenseFace 3A';
+            next[pd.id] = {
+              device_name: pd.model || '',
+              location: 'Main Office Entrance',
+              purpose: /MB10/i.test(guessedModel) ? 'Access Only' : 'Access & Attendance'
+            };
+          }
+        });
+        return next;
+      });
+    }
+  }, [pendingDevices]);
 
   const onlineDevicesCount = useMemo(
     () => devices.filter((d) => d.status === 'online').length,
@@ -305,6 +380,129 @@ const DoorAccessLogs = ({ embedded = false }) => {
     } finally {
       setSavingDeviceId(null);
     }
+  };
+
+  const handlePendingFormChange = (id, field, value) => {
+    setPendingForms((prev) => ({
+      ...prev,
+      [id]: { ...(prev[id] || {}), [field]: value }
+    }));
+  };
+
+  const handleApprovePending = async (pending) => {
+    const formData = pendingForms[pending.id] || {};
+    setApprovingPendingId(pending.id);
+    try {
+      const res = await approvePendingBiometricDevice(pending.id, {
+        device_name: formData.device_name?.trim() || undefined,
+        location: formData.location?.trim() || undefined,
+        purpose: formData.purpose || 'Access & Attendance',
+        model: pending.model || undefined
+      });
+      if (res?.success) {
+        Swal.fire({
+          icon: 'success',
+          title: 'অনুমোদিত হয়েছে!',
+          text: `${formData.device_name || pending.serial_number} এখন ডিভাইস তালিকায় যুক্ত হয়েছে। পরবর্তী সিঙ্কে এটি অনলাইন দেখাবে।`,
+          timer: 2000,
+          showConfirmButton: false
+        });
+        setPendingForms((prev) => {
+          const next = { ...prev };
+          delete next[pending.id];
+          return next;
+        });
+        fetchDevices(false);
+      } else {
+        Swal.fire('ব্যর্থ!', res?.message || 'ডিভাইস অনুমোদন করা যায়নি।', 'error');
+      }
+    } catch (err) {
+      Swal.fire('ত্রুটি!', err?.response?.data?.message || err.message, 'error');
+    } finally {
+      setApprovingPendingId(null);
+    }
+  };
+
+  const handleDismissPending = async (pending) => {
+    const confirmResult = await Swal.fire({
+      title: 'রিকোয়েস্টটি বাতিল করবেন?',
+      html: `সিরিয়াল নম্বর <strong>${escapeHtml(pending.serial_number)}</strong> পেন্ডিং তালিকা থেকে মুছে ফেলা হবে।`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonColor: '#dc2626',
+      cancelButtonColor: '#64748b',
+      confirmButtonText: 'হ্যাঁ, বাতিল করুন',
+      cancelButtonText: 'ফিরে যান'
+    });
+
+    if (!confirmResult.isConfirmed) return;
+
+    setDismissingPendingId(pending.id);
+    try {
+      const res = await dismissPendingBiometricDevice(pending.id);
+      if (res?.success) {
+        setPendingForms((prev) => {
+          const next = { ...prev };
+          delete next[pending.id];
+          return next;
+        });
+        fetchDevices(false);
+      } else {
+        Swal.fire('ব্যর্থ!', res?.message || 'রিকোয়েস্ট বাতিল করা যায়নি।', 'error');
+      }
+    } catch (err) {
+      Swal.fire('ত্রুটি!', err?.response?.data?.message || err.message, 'error');
+    } finally {
+      setDismissingPendingId(null);
+    }
+  };
+
+  const renderSetupGuide = (inModal = false) => {
+    const items = [
+      { key: 'host', label: 'Server Address / Domain', value: admsConfig.host },
+      { key: 'port', label: 'Server Port', value: admsConfig.port },
+      { key: 'https', label: 'HTTPS / SSL', value: admsConfig.httpsLabel, copyable: false },
+      { key: 'path', label: 'ADMS Path (Standard)', value: admsConfig.cdataPath }
+    ];
+
+    return (
+      <div className={`dl-setup-panel ${inModal ? 'is-in-modal' : ''}`}>
+        <div className="dl-setup-head">
+          <h3 className="dl-setup-title">
+            <i className="fas fa-circle-info" aria-hidden="true" />
+            <span>ডিভাইসে ADMS সেটআপ তথ্য</span>
+          </h3>
+        </div>
+        <p className="dl-setup-note">
+          ZKTeco মেনু থেকে <strong>Comm → Cloud Server Setting</strong>-এ গিয়ে নিচের Server Address ও Port বসান।
+          ডিভাইসটি অনুমোদিত নেটওয়ার্ক/IP থেকে কানেক্ট হলে উপরে <strong>অনুমোদনের অপেক্ষায়</strong> তালিকায় স্বয়ংক্রিয়ভাবে চলে আসবে।
+        </p>
+        <div className="dl-setup-grid">
+          {items.map((item) => {
+            const copyId = `${inModal ? 'modal' : 'tab'}-${item.key}`;
+            const isCopied = copiedKey === copyId;
+            return (
+              <div key={copyId} className="dl-setup-row">
+                <div className="dl-setup-kv">
+                  <span className="dl-setup-key">{item.label}</span>
+                  <span className="dl-setup-val" title={item.value}>{item.value}</span>
+                </div>
+                {item.copyable !== false && (
+                  <button
+                    type="button"
+                    className={`dl-copy-btn ${isCopied ? 'is-copied' : ''}`}
+                    onClick={() => handleCopyValue(copyId, item.value)}
+                  >
+                    <i className={`fas ${isCopied ? 'fa-check' : 'fa-copy'}`} aria-hidden="true" />
+                    <span>{isCopied ? 'কপি হয়েছে' : 'কপি'}</span>
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
   };
 
   const handleAddDeviceSubmit = async (e) => {
@@ -588,7 +786,9 @@ const DoorAccessLogs = ({ embedded = false }) => {
               aria-hidden="true"
             />
             <span>
-              {devices.length === 0
+              {pendingDevices.length > 0
+                ? `${pendingDevices.length} টি অনুমোদনের অপেক্ষায়`
+                : devices.length === 0
                 ? 'কোনো ডিভাইস যুক্ত নেই'
                 : onlineDevicesCount === devices.length
                 ? 'সব ডিভাইস সচল'
@@ -650,7 +850,10 @@ const DoorAccessLogs = ({ embedded = false }) => {
             >
               <i className="fas fa-server" aria-hidden="true" />
               <span>বায়োমেট্রিক ডিভাইস</span>
-              <span className="dl-tab-count">({devices.length})</span>
+              <span className="dl-tab-count">
+                ({devices.length}
+                {pendingDevices.length > 0 ? ` · +${pendingDevices.length}` : ''})
+              </span>
             </button>
           </div>
 
@@ -1100,9 +1303,25 @@ const DoorAccessLogs = ({ embedded = false }) => {
                 <span>
                   অফলাইন <strong style={{ color: devices.length - onlineDevicesCount > 0 ? 'var(--danger)' : 'var(--text)' }}>{devices.length - onlineDevicesCount}</strong> টি
                 </span>
+                {pendingDevices.length > 0 && (
+                  <>
+                    <span className="dl-sep" aria-hidden="true">·</span>
+                    <span>
+                      অপেক্ষমাণ <strong className="dl-pending-count-flag">{pendingDevices.length}</strong> টি
+                    </span>
+                  </>
+                )}
               </div>
 
               <div className="dl-action-group">
+                <button
+                  type="button"
+                  className="dl-btn is-compact"
+                  onClick={() => setShowSetupGuide((prev) => !prev)}
+                >
+                  <i className="fas fa-book-open" aria-hidden="true" />
+                  <span>{showSetupGuide ? 'সেটআপ গাইড লুকান' : 'সেটআপ গাইড'}</span>
+                </button>
                 <button
                   type="button"
                   className="dl-btn is-compact"
@@ -1123,6 +1342,138 @@ const DoorAccessLogs = ({ embedded = false }) => {
               </div>
             </div>
 
+            {showSetupGuide && renderSetupGuide(false)}
+
+            {pendingDevices.length > 0 && (
+              <div className="dl-pending-section" aria-label="Pending biometric device approvals">
+                <div className="dl-pending-head">
+                  <div>
+                    <h3 className="dl-pending-title">
+                      <i className="fas fa-bell" aria-hidden="true" />
+                      <span>অনুমোদনের অপেক্ষায় থাকা ডিভাইস ({pendingDevices.length})</span>
+                    </h3>
+                    <div className="dl-pending-sub">
+                      এই ডিভাইসগুলো অনুমোদিত নেটওয়ার্ক থেকে কানেক্ট করার চেষ্টা করেছে। নাম ও লোকেশন দিয়ে Approve করলেই চালু হয়ে যাবে।
+                    </div>
+                  </div>
+                </div>
+
+                <div className="dl-pending-list">
+                  {pendingDevices.map((pending) => {
+                    const pForm = pendingForms[pending.id] || {
+                      device_name: pending.model || '',
+                      location: 'Main Office Entrance',
+                      purpose: /MB10/i.test(pending.model || '') ? 'Access Only' : 'Access & Attendance'
+                    };
+                    const isApproving = approvingPendingId === pending.id;
+                    const isDismissing = dismissingPendingId === pending.id;
+
+                    return (
+                      <article key={pending.id} className="dl-pending-card">
+                        <div className="dl-pending-meta">
+                          <div className="dl-device-identity">
+                            <span className="dl-pending-sn">SN: {pending.serial_number}</span>
+                            {pending.ip_address && (
+                              <>
+                                <span className="dl-sep" aria-hidden="true">·</span>
+                                <span>IP: {pending.ip_address}</span>
+                              </>
+                            )}
+                            {pending.model && (
+                              <>
+                                <span className="dl-sep" aria-hidden="true">·</span>
+                                <span>{pending.model}</span>
+                              </>
+                            )}
+                            <span className="dl-sep" aria-hidden="true">·</span>
+                            <span>{pending.attempt_count} বার চেষ্টা</span>
+                          </div>
+                          <span>সর্বশেষ: {formatTimeDhaka(pending.last_seen_at, true)}</span>
+                        </div>
+
+                        <div className="dl-form-grid-3">
+                          <div className="dl-field">
+                            <label className="dl-label" htmlFor={`pending-name-${pending.id}`}>
+                              ডিভাইসের নাম
+                            </label>
+                            <input
+                              id={`pending-name-${pending.id}`}
+                              type="text"
+                              className="dl-input"
+                              placeholder="যেমন: ২য় তলা মেইন ডোর"
+                              value={pForm.device_name}
+                              onChange={(e) => handlePendingFormChange(pending.id, 'device_name', e.target.value)}
+                            />
+                          </div>
+
+                          <div className="dl-field">
+                            <label className="dl-label" htmlFor={`pending-loc-${pending.id}`}>
+                              লোকেশন / ব্রাঞ্চ
+                            </label>
+                            <input
+                              id={`pending-loc-${pending.id}`}
+                              type="text"
+                              className="dl-input"
+                              placeholder="Main Office Entrance"
+                              value={pForm.location}
+                              onChange={(e) => handlePendingFormChange(pending.id, 'location', e.target.value)}
+                              list={`dl-pending-branch-list-${pending.id}`}
+                            />
+                            <datalist id={`dl-pending-branch-list-${pending.id}`}>
+                              {BRANCHES.map((b) => (
+                                <option key={b.id} value={b.name}>
+                                  {b.name}
+                                </option>
+                              ))}
+                              <option value="Main Office Entrance">Main Office Entrance</option>
+                              <option value="Server Room">Server Room</option>
+                              <option value="IT Room">IT Room</option>
+                            </datalist>
+                          </div>
+
+                          <div className="dl-field">
+                            <label className="dl-label" htmlFor={`pending-purpose-${pending.id}`}>
+                              কাজের ধরন (Purpose)
+                            </label>
+                            <select
+                              id={`pending-purpose-${pending.id}`}
+                              className="dl-input"
+                              value={pForm.purpose}
+                              onChange={(e) => handlePendingFormChange(pending.id, 'purpose', e.target.value)}
+                            >
+                              <option value="Access & Attendance">হাজিরা ও ডোর এক্সেস</option>
+                              <option value="Access Only">শুধুমাত্র ডোর এক্সেস</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        <div className="dl-pending-actions">
+                          <button
+                            type="button"
+                            className="dl-btn is-compact is-danger-outline"
+                            onClick={() => handleDismissPending(pending)}
+                            disabled={isApproving || isDismissing}
+                          >
+                            <i className={`fas ${isDismissing ? 'fa-spinner fa-spin' : 'fa-xmark'}`} aria-hidden="true" />
+                            <span>বাতিল</span>
+                          </button>
+                          <button
+                            type="button"
+                            className="dl-btn is-compact is-success"
+                            onClick={() => handleApprovePending(pending)}
+                            disabled={isApproving || isDismissing}
+                          >
+                            <i className={`fas ${isApproving ? 'fa-spinner fa-spin' : 'fa-check'}`} aria-hidden="true" />
+                            <span>অনুমোদন করুন (Approve)</span>
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {loadingDevices && devices.length === 0 ? (
               <div className="dl-state">
                 <i className="fas fa-spinner fa-spin" aria-hidden="true" />
@@ -1133,7 +1484,7 @@ const DoorAccessLogs = ({ embedded = false }) => {
                 <i className="fas fa-microchip" aria-hidden="true" />
                 <p>কোনো বায়োমেট্রিক ডিভাইস এখনো সংযুক্ত হয়নি।</p>
                 <span className="dl-state-hint">
-                  ডিভাইসের ক্লাউড সার্ভার সেটিংসে office.speednetkhulna.com (Port 443) যুক্ত করুন অথবা উপরে নতুন ডিভাইস যোগ করুন।
+                  ডিভাইসের ক্লাউড সার্ভার সেটিংসে {admsConfig.host} (Port {admsConfig.port}) যুক্ত করুন অথবা উপরে নতুন ডিভাইস যোগ করুন।
                 </span>
               </div>
             ) : (
@@ -1431,6 +1782,8 @@ const DoorAccessLogs = ({ embedded = false }) => {
 
             <form onSubmit={handleAddDeviceSubmit}>
               <div className="dl-modal-body">
+                {renderSetupGuide(true)}
+
                 <div className="dl-field">
                   <label className="dl-label" htmlFor="new-dev-sn">
                     ডিভাইস সিরিয়াল নম্বর *

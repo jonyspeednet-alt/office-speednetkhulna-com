@@ -41,7 +41,7 @@ const initAppErrorsTable = async () => {
     await pool.query('CREATE INDEX IF NOT EXISTS idx_app_errors_created_at ON app_errors (created_at DESC)');
     await pool.query('CREATE INDEX IF NOT EXISTS idx_app_errors_status ON app_errors (status)');
     initDone = true;
-    console.log('[AppErrors] app_errors table ready');
+    console.log('[Diagnostics] log table ready');
   } catch (error) {
     if (isOwnershipError(error)) {
       initDone = true;

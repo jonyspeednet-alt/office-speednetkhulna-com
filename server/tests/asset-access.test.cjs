@@ -73,10 +73,13 @@ test('sidebar consolidates legacy reseller/billing DB rows into unified role-awa
     { id: 9, link: '/monthly-summary', category: 'Reseller Management', menu_name: 'Monthly Summary', permission_column: 'p_monthly_summary', sort_order: 58 },
     { id: 10, link: '/invoice', category: 'Reseller Management', menu_name: 'Invoice', permission_column: 'p_invoice', sort_order: 59 },
     { id: 11, link: '/view-static-invoice', category: 'Reseller Management', menu_name: 'Static Invoice', permission_column: 'p_view_static_invoice', sort_order: 60 },
+    { id: 12, link: '/invoice', category: 'Billing', menu_name: 'Invoices', permission_column: 'p_invoice', sort_order: 61 },
+    { id: 13, link: '/billing-logs', category: 'Billing', menu_name: 'Billing Logs', permission_column: 'p_billing_logs', sort_order: 62 },
+    { id: 14, link: '/partner-report', category: 'Billing', menu_name: 'Partner Report', permission_column: 'p_monthly_summary', sort_order: 63 },
   ];
   pool.query = async (sql) => ({ rows: sql.includes('sidebar_menus') ? legacyDbMenus : [] });
 
-  // 1. Admin / All access: all 7 legacy duplicates collapsed into clean standardized hubs
+  // 1. Admin / All access: all legacy reseller & billing duplicates collapsed into 4 standardized hubs
   const adminRes = response();
   await getSidebarData({ user: { id: 1, role_name: 'Super Admin', permissions: { all_access: true } } }, adminRes);
   const adminItems = (adminRes.body.menuData['Reseller Management'] || []).map((m) => ({ name: m.menu_name, link: m.link }));
@@ -84,16 +87,15 @@ test('sidebar consolidates legacy reseller/billing DB rows into unified role-awa
     '/reseller-list',
     '/partner-onboarding-form',
     '/requests-admin',
-    '/monthly-summary',
-    '/invoice',
+    '/billing',
   ]);
   assert.deepEqual(adminItems.map((x) => x.name), [
     'Partners Hub',
     'Partner Onboarding',
     'Bandwidth Hub',
-    'Monthly Summary',
-    'Invoices',
+    'Billing Hub',
   ]);
+  assert.equal(adminRes.body.menuData['Billing'], undefined);
 
   // 2. Engineer-only role: lands directly in Bandwidth Hub engineer tab without admin-only hubs
   const engRes = response();
@@ -106,5 +108,17 @@ test('sidebar consolidates legacy reseller/billing DB rows into unified role-awa
   await getSidebarData({ user: { id: 3, permissions: { 'reseller.status_noc.view': true } } }, nocRes);
   const nocItems = (nocRes.body.menuData['Reseller Management'] || []).map((m) => ({ name: m.menu_name, link: m.link }));
   assert.deepEqual(nocItems, [{ name: 'Partners Hub (NOC)', link: '/reseller-list?view=noc' }]);
+
+  // 4. Invoice-only role: gets single Billing Hub pointing to invoices tab
+  const invRes = response();
+  await getSidebarData({ user: { id: 4, permissions: { 'billing.invoice.view': true } } }, invRes);
+  const invItems = (invRes.body.menuData['Reseller Management'] || []).map((m) => ({ name: m.menu_name, link: m.link }));
+  assert.deepEqual(invItems, [{ name: 'Billing Hub', link: '/billing?tab=invoices' }]);
+
+  // 5. Billing-logs-only role: gets single Billing Hub pointing to logs tab
+  const logRes = response();
+  await getSidebarData({ user: { id: 5, permissions: { 'billing.logs.view': true } } }, logRes);
+  const logItems = (logRes.body.menuData['Reseller Management'] || []).map((m) => ({ name: m.menu_name, link: m.link }));
+  assert.deepEqual(logItems, [{ name: 'Billing Hub', link: '/billing?tab=logs' }]);
 });
 

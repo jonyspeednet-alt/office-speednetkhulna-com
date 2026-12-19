@@ -77,6 +77,131 @@
   gap: 8px;
 }
 
+/* ── Unified Compact Workspace Card (replaces 3 stacked cards) ── */
+.inv-workspace-card {
+  max-width: 850px;
+  margin: 0 auto 14px;
+  background: var(--inv-surface);
+  border: 1px solid var(--inv-border);
+  border-radius: 10px;
+  box-shadow: var(--inv-shadow);
+  overflow: visible;
+  position: relative;
+  z-index: 20;
+}
+
+.inv-workspace-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 10px 10px 0 0;
+}
+
+.inv-workspace-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.inv-workspace-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 14px;
+  background: var(--inv-surface-muted);
+  border-top: 1px solid var(--inv-border);
+  border-radius: 0 0 10px 10px;
+}
+
+.inv-sub-left,
+.inv-sub-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.inv-drawer-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--inv-border-strong);
+  background: var(--inv-surface);
+  color: var(--inv-text-secondary);
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.inv-drawer-toggle:hover:not(:disabled) {
+  background: var(--inv-surface-hover);
+  color: var(--inv-text);
+}
+
+.inv-drawer-toggle.is-active {
+  border-color: var(--inv-accent);
+  background: var(--inv-accent-soft);
+  color: var(--inv-accent);
+}
+
+.inv-drawer-toggle.has-value:not(.is-active) {
+  border-color: var(--inv-accent);
+  color: var(--inv-text);
+}
+
+.inv-drawer-toggle:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.inv-chevron {
+  font-size: 0.65rem;
+  opacity: 0.7;
+}
+
+.inv-count-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--inv-accent);
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.inv-btn-sm {
+  padding: 5px 10px !important;
+  font-size: 0.78rem !important;
+  min-height: 30px;
+}
+
+.inv-drawer-panel {
+  padding: 12px 14px;
+  background: var(--inv-surface);
+  border-top: 1px solid var(--inv-border);
+}
+
+.inv-drawer-rules {
+  color: var(--inv-text);
+}
+
 .inv-control {
   background-color: var(--inv-input-bg) !important;
   color: var(--inv-text) !important;

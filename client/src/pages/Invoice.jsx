@@ -14,6 +14,7 @@ import BrandLogo from '../components/BrandLogo';
 import CPCommissionTable from '../components/ResellerProfile/ChannelPartner/CPCommissionTable';
 import RetroactiveCorrectionModal from '../components/Billing/RetroactiveCorrectionModal';
 import BillingRulesPanel from '../components/Billing/BillingRulesPanel';
+import PartnerSelect, { getPartnerTypeMeta } from '../components/Reseller/PartnerSelect';
 import { confirmAction } from '../utils/confirm';
 import { notify } from '../utils/notify';
 import { formatDateTime } from '../utils/formatters';
@@ -97,7 +98,7 @@ const parseStartDayNum = (item) => {
   return 0;
 };
 
-const Invoice = () => {
+const Invoice = ({ embedded = false }) => {
   const [searchParams, setSearchParams] = useSearchParams();
   const urlResellerId = searchParams.get('resellerId') || '';
   const urlMonth = (searchParams.get('month') || '').slice(0, 7);
@@ -121,6 +122,8 @@ const Invoice = () => {
   const [finalizing, setFinalizing] = useState(false);
   const [rulesRefetching, setRulesRefetching] = useState(false);
   const [showRetroactiveModal, setShowRetroactiveModal] = useState(false);
+  const [activeDrawer, setActiveDrawer] = useState(null);
+  const [activeRulesCount, setActiveRulesCount] = useState(0);
 
   const invoiceRef = useRef(null);
   const emailInputRef = useRef(null);
@@ -416,17 +419,25 @@ const Invoice = () => {
     }
   };
 
-  const currentResellerInList = resellers.some((r) => String(r.id) === String(resellerId));
   const fallbackResellerName = data?.reseller?.name || data?.reseller?.reseller_name || (resellerId ? `Partner #${resellerId}` : '');
+  const fallbackResellerType = data?.reseller?.partner_type || '';
+  const staticTypeMeta = fallbackResellerType ? getPartnerTypeMeta(fallbackResellerType) : null;
 
   const isStaticOnlyViewer = Boolean(billId) && resellersLoaded && resellers.length === 0;
 
   const selectorBar = isStaticOnlyViewer ? (
     <div className="inv-selector-group">
-      <span className="inv-status-text is-final">
-        <i className="fas fa-file-invoice me-1" />
-        Final Bill #{String(billId).padStart(5, '0')}
-        {fallbackResellerName ? ` — ${fallbackResellerName}` : ''}
+      <span className="inv-status-text is-final d-inline-flex align-items-center gap-2">
+        <span>
+          <i className="fas fa-file-invoice me-1" />
+          Final Bill #{String(billId).padStart(5, '0')}
+          {fallbackResellerName ? ` — ${fallbackResellerName}` : ''}
+        </span>
+        {staticTypeMeta && (
+          <span className={`ps-type-tag ps-type-tag--${staticTypeMeta.tone}`}>
+            {staticTypeMeta.label}
+          </span>
+        )}
       </span>
       {(data?.reseller?.id || resellerId) && (
         <Link
@@ -441,13 +452,15 @@ const Invoice = () => {
     </div>
   ) : (
     <div className="inv-selector-group">
-      <select
-        aria-label="Reseller"
-        disabled={finalizing}
-        className="form-select form-select-sm inv-control"
+      <PartnerSelect
+        ariaLabel="Partner"
+        partners={resellers}
         value={resellerId}
-        onChange={(e) => {
-          const v = e.target.value;
+        fallbackName={fallbackResellerName}
+        fallbackType={fallbackResellerType}
+        placeholder="- Select Partner -"
+        disabled={finalizing}
+        onChange={(v) => {
           setResellerId(v);
           setBillId('');
           setFromDay('');
@@ -455,17 +468,7 @@ const Invoice = () => {
           setData(null);
           setSearchParams(v ? { resellerId: v, month } : { month }, { replace: true });
         }}
-      >
-        <option value="">- Select Reseller -</option>
-        {resellerId && !currentResellerInList && fallbackResellerName && (
-          <option value={resellerId}>{fallbackResellerName}</option>
-        )}
-        {resellers.map((r) => (
-          <option key={r.id} value={r.id}>
-            {r.name}
-          </option>
-        ))}
-      </select>
+      />
 
       <input
         type="month"
@@ -579,7 +582,7 @@ const Invoice = () => {
 
   if (!data) {
     return (
-      <div className="container-fluid py-3 reseller-page invoice-page">
+      <div className={embedded ? 'reseller-page invoice-page p-0' : 'container-fluid py-3 reseller-page invoice-page'}>
         <div className="inv-empty-card">
           <div className="inv-empty-head">
             <h5 className="fw-bold m-0">Invoice</h5>
@@ -657,7 +660,7 @@ const Invoice = () => {
       closingRounded === 0 ? 'SETTLED' : closingRounded > 0 ? 'PAYABLE' : 'DUE';
 
     return (
-      <div className="container-fluid py-3 reseller-page invoice-page">
+      <div className={embedded ? 'reseller-page invoice-page p-0' : 'container-fluid py-3 reseller-page invoice-page'}>
         <div className="inv-toolbar no-print">
           {selectorBar}
           <div className="inv-toolbar-actions">
@@ -870,83 +873,139 @@ const Invoice = () => {
   }
 
   return (
-    <div className="container-fluid py-3 reseller-page invoice-page">
-      {/* Top toolbar: selector + action buttons */}
-      <div className="inv-toolbar no-print">
-        {selectorBar}
-        <div className="inv-toolbar-actions">
-          {bill ? (
-            urlBillId ? (
-              <span className="inv-status-text is-final">
-                <i className="fas fa-check-circle me-1" />
-                Finalized #{String(bill.id).padStart(5, '0')}
-              </span>
+    <div className={embedded ? 'reseller-page invoice-page p-0' : 'container-fluid py-3 reseller-page invoice-page'}>
+      {/* Unified Compact Workspace Bar */}
+      <div className="inv-workspace-card no-print">
+        <div className="inv-workspace-top">
+          {selectorBar}
+          <div className="inv-workspace-status">
+            {bill ? (
+              urlBillId ? (
+                <span className="inv-status-text is-final">
+                  <i className="fas fa-check-circle me-1" />
+                  Finalized #{String(bill.id).padStart(5, '0')}
+                </span>
+              ) : (
+                <Link to={`/invoice?id=${bill.id}`} className="inv-action-btn inv-action-success">
+                  <i className="fas fa-check-circle" />
+                  <span>View Final Bill</span>
+                </Link>
+              )
             ) : (
-              <Link
-                to={`/invoice?id=${bill.id}`}
-                className="inv-action-btn inv-action-success"
+              <span className="inv-status-text is-draft">Projected</span>
+            )}
+            {!bill && canFinalize && (
+              <button
+                type="button"
+                className="inv-action-btn inv-action-danger"
+                onClick={handleFinalize}
+                disabled={actionsDisabled}
               >
-                <i className="fas fa-check-circle" />
-                <span>View Final Bill</span>
-              </Link>
-            )
-          ) : (
-            <span className="inv-status-text is-draft">Projected</span>
-          )}
-          {canRetroactiveCorrect && data?.reseller?.partner_type !== 'channel_partner' && (
+                {finalizing ? (
+                  <span className="spinner-border spinner-border-sm" />
+                ) : (
+                  <i className="fas fa-check-circle" />
+                )}
+                <span>{finalizing ? 'Finalizing...' : 'Finalize Bill'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="inv-workspace-sub">
+          <div className="inv-sub-left">
+            {!bill && (() => {
+              const dayCount =
+                fromDay && toDay && parseInt(toDay, 10) >= parseInt(fromDay, 10)
+                  ? parseInt(toDay, 10) - parseInt(fromDay, 10) + 1
+                  : 0;
+              const periodLabel = dayCount > 0 ? `${fromDay}–${toDay} (${dayCount}d)` : 'Full month';
+              const isOpen = activeDrawer === 'period';
+              return (
+                <button
+                  type="button"
+                  className={`inv-drawer-toggle ${isOpen ? 'is-active' : ''} ${dayCount > 0 ? 'has-value' : ''}`}
+                  aria-expanded={isOpen}
+                  onClick={() => setActiveDrawer(isOpen ? null : 'period')}
+                >
+                  <i className="fas fa-calendar-alt" aria-hidden="true" />
+                  <span>Period: {periodLabel}</span>
+                  <i className={`fas fa-chevron-${isOpen ? 'up' : 'down'} inv-chevron`} aria-hidden="true" />
+                </button>
+              );
+            })()}
+            {!bill && data?.reseller?.partner_type !== 'channel_partner' && (
+              <button
+                type="button"
+                className={`inv-drawer-toggle ${activeDrawer === 'rules' ? 'is-active' : ''} ${activeRulesCount > 0 ? 'has-value' : ''}`}
+                aria-expanded={activeDrawer === 'rules'}
+                onClick={() => setActiveDrawer(activeDrawer === 'rules' ? null : 'rules')}
+              >
+                <i className="fas fa-redo" aria-hidden="true" />
+                <span>Rules</span>
+                {activeRulesCount > 0 && <span className="inv-count-chip">{activeRulesCount}</span>}
+                <i
+                  className={`fas fa-chevron-${activeDrawer === 'rules' ? 'up' : 'down'} inv-chevron`}
+                  aria-hidden="true"
+                />
+              </button>
+            )}
+            {canRetroactiveCorrect && data?.reseller?.partner_type !== 'channel_partner' && (
+              <button
+                type="button"
+                className="inv-drawer-toggle"
+                disabled={actionsDisabled}
+                onClick={() => setShowRetroactiveModal(true)}
+                title="Fix missed back-dated bandwidth or rate change and recalculate bills"
+              >
+                <i className="fas fa-history" aria-hidden="true" />
+                <span>Correction</span>
+              </button>
+            )}
+          </div>
+
+          <div className="inv-sub-right">
             <button
               type="button"
-              className="inv-action-btn inv-action-outline"
+              className="inv-action-btn inv-action-dark inv-btn-sm"
+              onClick={() => window.print()}
               disabled={actionsDisabled}
-              onClick={() => setShowRetroactiveModal(true)}
-              title="Fix missed back-dated bandwidth or rate change and recalculate bills"
             >
-              <i className="fas fa-history" />
-              <span>Correction</span>
+              <i className="fas fa-print" />
+              <span>Print</span>
             </button>
-          )}
-          <button
-            type="button"
-            className="inv-action-btn inv-action-dark"
-            onClick={() => window.print()}
-            disabled={actionsDisabled}
-          >
-            <i className="fas fa-print" />
-            <span>Print</span>
-          </button>
-          <button
-            type="button"
-            className="inv-action-btn inv-action-ghost"
-            onClick={downloadPNG}
-            disabled={downloading || actionsDisabled}
-          >
-            {downloading ? <span className="spinner-border spinner-border-sm" /> : <i className="fas fa-download" />}
-            <span>PNG</span>
-          </button>
-          <button
-            type="button"
-            className="inv-action-btn inv-action-primary"
-            onClick={openEmailModal}
-            disabled={sendingEmail || actionsDisabled}
-          >
-            {sendingEmail ? <span className="spinner-border spinner-border-sm" /> : <i className="fas fa-envelope" />}
-            <span>Email</span>
-          </button>
-          <button
-            type="button"
-            className="inv-action-btn inv-action-success"
-            onClick={handleShareWhatsApp}
-            disabled={actionsDisabled}
-          >
-            <i className="fab fa-whatsapp" />
-            <span>WhatsApp</span>
-          </button>
+            <button
+              type="button"
+              className="inv-action-btn inv-action-ghost inv-btn-sm"
+              onClick={downloadPNG}
+              disabled={downloading || actionsDisabled}
+            >
+              {downloading ? <span className="spinner-border spinner-border-sm" /> : <i className="fas fa-download" />}
+              <span>PNG</span>
+            </button>
+            <button
+              type="button"
+              className="inv-action-btn inv-action-primary inv-btn-sm"
+              onClick={openEmailModal}
+              disabled={sendingEmail || actionsDisabled}
+            >
+              {sendingEmail ? <span className="spinner-border spinner-border-sm" /> : <i className="fas fa-envelope" />}
+              <span>Email</span>
+            </button>
+            <button
+              type="button"
+              className="inv-action-btn inv-action-success inv-btn-sm"
+              onClick={handleShareWhatsApp}
+              disabled={actionsDisabled}
+            >
+              <i className="fab fa-whatsapp" />
+              <span>WhatsApp</span>
+            </button>
+          </div>
         </div>
-      </div>
 
-      {/* Billing period row (only before finalization) */}
-      {!bill &&
-        (() => {
+        {/* Collapsible Drawer: Billing Period */}
+        {!bill && activeDrawer === 'period' && (() => {
           const daysInMonth = validMonth ? monthDays : 30;
           const dayCount =
             fromDay && toDay && parseInt(toDay, 10) >= parseInt(fromDay, 10)
@@ -965,119 +1024,102 @@ const Invoice = () => {
             }
           };
           return (
-            <div className="billing-period-card no-print">
-              <div className="d-flex flex-wrap align-items-center gap-2 mb-2">
-                <span className="inv-card-heading">
-                  <i className="fas fa-calendar-alt me-1" />
-                  Billing Period:
-                </span>
-                <label className="d-flex align-items-center gap-1 m-0">
-                  <span className="inv-muted-sm">From</span>
-                  <input
-                    type="number"
-                    min="1"
-                    max={daysInMonth}
-                    className="form-control form-control-sm inv-control day-input"
-                    value={fromDay}
-                    placeholder="1"
-                    disabled={finalizing}
-                    aria-invalid={Boolean(periodError)}
-                    onChange={(e) => setFromDay(e.target.value)}
-                  />
-                </label>
-                <label className="d-flex align-items-center gap-1 m-0">
-                  <span className="inv-muted-sm">To</span>
-                  <input
-                    type="number"
-                    min="1"
-                    max={daysInMonth}
-                    className="form-control form-control-sm inv-control day-input"
-                    value={toDay}
-                    placeholder={String(daysInMonth)}
-                    disabled={finalizing}
-                    aria-invalid={Boolean(periodError)}
-                    onChange={(e) => setToDay(e.target.value)}
-                  />
-                </label>
-                {dayCount > 0 && (
-                  <span className="inv-period-summary inv-num">
-                    {dayCount} days · ≈ {fmtTk(dynamicTotal)}
-                  </span>
-                )}
-                {(fromDay || toDay) && (
-                  <button
-                    type="button"
-                    className="inv-link-clear"
-                    onClick={() => {
-                      setFromDay('');
-                      setToDay('');
-                    }}
-                    disabled={finalizing}
-                  >
-                    Reset full month
-                  </button>
-                )}
-                <span className="inv-muted-xs">(blank = full month)</span>
-              </div>
-
-              <details className="inv-period-picker">
-                <summary>Choose dates on a calendar</summary>
-                <div className="day-strip d-flex flex-wrap gap-1 mb-2">
-                  {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => {
-                    const from = parseInt(fromDay, 10);
-                    const to = parseInt(toDay, 10);
-                    const inRange = from && to && day >= from && day <= to;
-                    const isEdge = day === from || day === to;
-                    const isFromOnly = String(day) === fromDay && !toDay;
-                    return (
-                      <button
-                        key={day}
-                        type="button"
-                        className={`day-pill ${inRange ? 'in-range' : ''} ${isEdge && from !== to ? 'edge' : ''} ${isFromOnly ? 'selected' : ''}`}
-                        onClick={() => handleDayClick(day)}
-                        disabled={finalizing}
-                        aria-pressed={Boolean(inRange || isEdge)}
-                        aria-label={`Day ${day}`}
-                      >
-                        {day}
-                      </button>
-                    );
-                  })}
+            <div className="inv-drawer-panel">
+              <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                <div className="d-flex flex-wrap align-items-center gap-2">
+                  <span className="inv-card-heading">Billing Period</span>
+                  <label className="d-flex align-items-center gap-1 m-0">
+                    <span className="inv-muted-sm">From</span>
+                    <input
+                      type="number"
+                      min="1"
+                      max={daysInMonth}
+                      className="form-control form-control-sm inv-control day-input"
+                      value={fromDay}
+                      placeholder="1"
+                      disabled={finalizing}
+                      aria-invalid={Boolean(periodError)}
+                      onChange={(e) => setFromDay(e.target.value)}
+                    />
+                  </label>
+                  <label className="d-flex align-items-center gap-1 m-0">
+                    <span className="inv-muted-sm">To</span>
+                    <input
+                      type="number"
+                      min="1"
+                      max={daysInMonth}
+                      className="form-control form-control-sm inv-control day-input"
+                      value={toDay}
+                      placeholder={String(daysInMonth)}
+                      disabled={finalizing}
+                      aria-invalid={Boolean(periodError)}
+                      onChange={(e) => setToDay(e.target.value)}
+                    />
+                  </label>
+                  {dayCount > 0 && (
+                    <span className="inv-period-summary inv-num">
+                      {dayCount} days · ≈ {fmtTk(dynamicTotal)}
+                    </span>
+                  )}
                 </div>
-              </details>
-
-              <div className="d-flex justify-content-between align-items-center flex-wrap gap-2">
-                <small className="inv-muted-sm">Leave both days blank for the full month.</small>
-                {canFinalize && (
-                  <button
-                    type="button"
-                    className="inv-action-btn inv-action-danger"
-                    onClick={handleFinalize}
-                    disabled={actionsDisabled}
-                  >
-                    {finalizing ? (
-                      <span className="spinner-border spinner-border-sm" />
-                    ) : (
-                      <i className="fas fa-check-circle" />
-                    )}
-                    <span>{finalizing ? 'Finalizing...' : 'Finalize Bill'}</span>
-                  </button>
-                )}
+                <div className="d-flex align-items-center gap-2">
+                  {(fromDay || toDay) && (
+                    <button
+                      type="button"
+                      className="inv-link-clear"
+                      onClick={() => {
+                        setFromDay('');
+                        setToDay('');
+                      }}
+                      disabled={finalizing}
+                    >
+                      Reset full month
+                    </button>
+                  )}
+                  <span className="inv-muted-xs">Leave blank for full month</span>
+                </div>
+              </div>
+              <div className="day-strip d-flex flex-wrap gap-1">
+                {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => {
+                  const from = parseInt(fromDay, 10);
+                  const to = parseInt(toDay, 10);
+                  const inRange = from && to && day >= from && day <= to;
+                  const isEdge = day === from || day === to;
+                  const isFromOnly = String(day) === fromDay && !toDay;
+                  return (
+                    <button
+                      key={day}
+                      type="button"
+                      className={`day-pill ${inRange ? 'in-range' : ''} ${isEdge && from !== to ? 'edge' : ''} ${isFromOnly ? 'selected' : ''}`}
+                      onClick={() => handleDayClick(day)}
+                      disabled={finalizing}
+                      aria-pressed={Boolean(inRange || isEdge)}
+                      aria-label={`Day ${day}`}
+                    >
+                      {day}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           );
         })()}
 
-      {/* Recurring billing rules (hidden for channel partners inside the panel) */}
-      {!bill && (
-        <BillingRulesPanel
-          resellerId={resellerId || data?.reseller?.id}
-          monthYm={invoiceMonth}
-          partnerType={data?.reseller?.partner_type}
-          canManage={canManageRules}
-          onChanged={handleRulesChanged}
-        />
-      )}
+        {/* Collapsible Drawer: Recurring Billing Rules (stays mounted so live rule count stays current) */}
+        {!bill && (
+          <div className={activeDrawer === 'rules' ? 'inv-drawer-panel' : 'd-none'}>
+            <BillingRulesPanel
+              embedded
+              resellerId={resellerId || data?.reseller?.id}
+              monthYm={invoiceMonth}
+              partnerType={data?.reseller?.partner_type}
+              canManage={canManageRules}
+              onChanged={handleRulesChanged}
+              onRulesCountChange={setActiveRulesCount}
+            />
+          </div>
+        )}
+      </div>
 
       {periodError && (
         <div className="inv-banner-wrap no-print">

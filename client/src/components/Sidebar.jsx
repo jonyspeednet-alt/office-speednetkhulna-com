@@ -564,6 +564,17 @@ const Sidebar = () => {
     ) {
       return !allKnownLinks.has(currentPath);
     }
+    if (
+      targetPath === '/billing' &&
+      (currentPath === '/monthly-summary' ||
+        currentPath === '/generate-bill' ||
+        currentPath === '/invoice' ||
+        currentPath === '/view-static-invoice' ||
+        currentPath === '/billing-logs' ||
+        currentPath === '/partner-report')
+    ) {
+      return !allKnownLinks.has(currentPath);
+    }
     if (targetPath === '/invoice' && currentPath === '/view-static-invoice') {
       return !allKnownLinks.has(currentPath);
     }

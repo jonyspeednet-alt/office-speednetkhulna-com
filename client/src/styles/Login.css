@@ -447,12 +447,27 @@ body.sl-auth-body {
 .sl-notice-icon { flex: 0 0 auto; margin-top: 2px; }
 
 .sl-field { margin-bottom: 14px; }
+.sl-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
 .sl-label {
   display: block;
   margin-bottom: 6px;
   color: #354a64;
   font-size: .84rem;
   font-weight: 700;
+}
+.sl-label-row .sl-label {
+  margin-bottom: 0;
+}
+.sl-link.sl-link-inline {
+  min-height: 24px;
+  font-size: .8rem;
+  font-weight: 600;
 }
 .sl-input-wrap {
   position: relative;
@@ -626,8 +641,8 @@ body.sl-auth-body {
   font-size: .76rem;
   line-height: 1.5;
 }
-.sl-footer-lock { color: #477ba9; font-size: 1rem; line-height: 1; }
-.sl-copy { margin: 10px 0 0; color: #6e829a; text-align: center; font-size: .74rem; }
+.sl-footer-lock { color: #5b82a6; flex-shrink: 0; width: 14px; height: 14px; }
+.sl-copy { margin: 12px 0 0; color: #6e829a; text-align: center; font-size: .74rem; }
 
 /* ── ForgotPassword Page Layout ────────────────────────────── */
 .login-container {
@@ -908,15 +923,26 @@ body.sl-auth-body {
   .sl-card-top { margin-bottom: 22px; }
 }
 
-/* ── Mobile Breakpoint (Centered brand, unified single card, zero scrollbar) ─ */
+/* ── Mobile Breakpoint (Centered brand, unified single card, crisp hierarchy) ─ */
 @media (max-width: 620px) {
   .sl-page {
     justify-content: center;
-    padding: 12px 12px max(12px, env(safe-area-inset-bottom));
+    padding: 16px 16px max(16px, env(safe-area-inset-bottom));
+    background:
+      radial-gradient(ellipse at 12% 4%, rgba(56, 130, 232, .12), transparent 44%),
+      radial-gradient(ellipse at 90% 96%, rgba(18, 168, 172, .09), transparent 42%),
+      #f4f7fb;
+  }
+  [data-theme='dark'] .sl-page {
+    background:
+      radial-gradient(ellipse at 10% 8%, rgba(99, 102, 241, .16), transparent 42%),
+      radial-gradient(ellipse at 92% 92%, rgba(16, 185, 129, .09), transparent 40%),
+      var(--bg, #0b1120);
   }
   .sl-layout {
     border-radius: 22px;
     min-height: 0;
+    box-shadow: 0 18px 42px rgba(20, 44, 78, .08);
   }
 
   /* Hide split-panel dark banner on mobile; show unified centered logo inside card */
@@ -925,25 +951,36 @@ body.sl-auth-body {
   }
 
   .sl-card {
-    padding: 18px 18px 16px;
+    padding: 20px 20px 18px;
   }
   .sl-card-top {
-    margin-bottom: 12px;
+    margin-bottom: 16px;
+    align-items: center;
   }
   .sl-portal-label {
-    font-size: .66rem;
+    font-size: .67rem;
     letter-spacing: .12em;
+    color: #5b6f88;
   }
-  .sl-theme-btn,
+  .login-lang-switch {
+    padding: 3px;
+    border-radius: 9px;
+  }
   .login-lang-btn {
-    min-height: 38px;
+    min-height: 30px;
+    padding: 4px 10px;
+    font-size: .74rem;
+    border-radius: 6px;
+  }
+  .sl-theme-btn {
+    min-height: 36px;
   }
 
   .sl-mobile-brand {
     display: flex;
     justify-content: center;
     align-items: center;
-    margin: 2px 0 10px;
+    margin: 2px 0 14px;
   }
   .sl-mobile-logo-surface {
     display: inline-flex;
@@ -953,47 +990,73 @@ body.sl-auth-body {
   .sl-mobile-logo-img {
     display: block;
     width: auto;
-    height: 46px;
-    max-width: 185px;
+    height: 48px;
+    max-width: 196px;
     object-fit: contain;
   }
 
   .sl-welcome-mark { display: none; }
   .sl-title {
     text-align: center;
-    font-size: 1.4rem;
-    margin-bottom: 3px;
+    font-size: 1.48rem;
+    letter-spacing: -.03em;
+    margin-bottom: 4px;
   }
   .sl-subtitle {
     text-align: center;
-    margin-bottom: 14px;
-    font-size: .83rem;
+    margin-bottom: 20px;
+    font-size: .85rem;
   }
-  .sl-field { margin-bottom: 12px; }
-  .sl-label { margin-bottom: 5px; font-size: .82rem; }
-  .sl-input { height: 46px; font-size: 16px; /* Prevents iOS Safari auto-zoom */ }
+  .sl-field { margin-bottom: 14px; }
+  .sl-label { margin-bottom: 6px; font-size: .82rem; }
+  .sl-label-row { margin-bottom: 6px; }
+  .sl-link.sl-link-inline { min-height: 32px; font-size: .8rem; }
+  .sl-input {
+    height: 48px;
+    border-radius: 12px;
+    font-size: 16px; /* Prevents iOS Safari auto-zoom */
+  }
 
-  /* Compact two-column/stacked preferences row with comfortable tap targets */
   .sl-options {
     flex-direction: column;
     align-items: stretch;
     gap: 4px;
-    margin: 2px 0 14px;
+    margin: 0 0 18px;
+    padding-top: 2px;
   }
-  .sl-login-preferences { gap: 2px; }
-  .sl-remember { min-height: 36px; font-size: .82rem; }
-  .sl-link { min-height: 36px; font-size: .83rem; align-self: flex-start; }
+  .sl-login-preferences { gap: 4px; }
+  .sl-remember {
+    min-height: 38px;
+    font-size: .82rem;
+    gap: 10px;
+  }
+  .sl-remember input {
+    width: 17px;
+    height: 17px;
+  }
 
-  .sl-submit { min-height: 48px; }
-  .sl-card-footer { margin-top: 14px; padding-top: 10px; }
-  .sl-copy { margin-top: 8px; }
+  .sl-submit {
+    min-height: 48px;
+    border-radius: 12px;
+    font-size: .95rem;
+  }
+  .sl-card-footer {
+    margin-top: 16px;
+    padding-top: 12px;
+    gap: 7px;
+  }
+  .sl-card-footer p {
+    font-size: .74rem;
+    text-align: left;
+  }
+  .sl-copy { margin-top: 12px; font-size: .72rem; }
   .login-card { padding: 20px 16px 18px; border-radius: 20px; }
 }
 
 @media (max-width: 380px) {
-  .sl-page { padding: 8px 10px max(10px, env(safe-area-inset-bottom)); }
-  .sl-card { padding: 14px 14px 13px; }
-  .sl-mobile-logo-img { height: 42px; max-width: 168px; }
+  .sl-page { padding: 12px 12px max(12px, env(safe-area-inset-bottom)); }
+  .sl-card { padding: 18px 16px 16px; }
+  .sl-mobile-logo-img { height: 42px; max-width: 172px; }
   .sl-fp-box { padding: 14px; }
 }
 

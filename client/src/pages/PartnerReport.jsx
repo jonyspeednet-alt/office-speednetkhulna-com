@@ -30,7 +30,7 @@ const BW_COLORS = {
 
 const money = (v) => Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
 
-const PartnerReport = () => {
+const PartnerReport = ({ embedded = false }) => {
   const navigate = useNavigate();
   const snapshotRef = useRef(null);
   const [reportData, setReportData] = useState(null);
@@ -286,18 +286,20 @@ const PartnerReport = () => {
   const collectionClass = (rate) => rate >= 80 ? 'good' : rate >= 50 ? 'warning' : 'danger';
 
   return (
-    <div className="partner-report-page">
+    <div className={embedded ? 'partner-report-page partner-report-page--embedded' : 'partner-report-page'}>
       <div ref={snapshotRef}>
         {/* Header */}
         <div className="pr-header">
-          <div className="pr-header-brand">
-            <div className="pr-title-icon"><i className="fas fa-chart-pie" /></div>
-            <div>
-              <h2>Partner Analytics Dashboard</h2>
-              <p>Bandwidth, billing & collection report — overview of all partners</p>
+          {!embedded && (
+            <div className="pr-header-brand">
+              <div className="pr-title-icon"><i className="fas fa-chart-pie" /></div>
+              <div>
+                <h2>Partner Analytics Dashboard</h2>
+                <p>Bandwidth, billing &amp; collection report — overview of all partners</p>
+              </div>
             </div>
-          </div>
-          <div className="pr-header-actions">
+          )}
+          <div className="pr-header-actions" style={embedded ? { marginLeft: 'auto' } : undefined}>
             <button type="button" className="pr-btn pr-btn-outline" onClick={() => window.print()}>
               <i className="fas fa-print" /> Print
             </button>
@@ -427,6 +429,7 @@ const PartnerReport = () => {
                   <th onClick={() => handleSort('name')}>Partner {sortConfig.key === 'name' && <i className={`fas fa-sort-${sortConfig.dir === 'asc' ? 'up' : 'down'} sort-icon`} />}</th>
                   <th onClick={() => handleSort('partner_type')}>Type {sortConfig.key === 'partner_type' && <i className={`fas fa-sort-${sortConfig.dir === 'asc' ? 'up' : 'down'} sort-icon`} />}</th>
                   <th onClick={() => handleSort('total_bw')}>Total BW {sortConfig.key === 'total_bw' && <i className={`fas fa-sort-${sortConfig.dir === 'asc' ? 'up' : 'down'} sort-icon`} />}</th>
+                  <th onClick={() => handleSort('nttn_capacity')}>NTTN {sortConfig.key === 'nttn_capacity' && <i className={`fas fa-sort-${sortConfig.dir === 'asc' ? 'up' : 'down'} sort-icon`} />}</th>
                   <th onClick={() => handleSort('projected')}>Bill (৳) {sortConfig.key === 'projected' && <i className={`fas fa-sort-${sortConfig.dir === 'asc' ? 'up' : 'down'} sort-icon`} />}</th>
                   <th onClick={() => handleSort('paid')}>Paid (৳) {sortConfig.key === 'paid' && <i className={`fas fa-sort-${sortConfig.dir === 'asc' ? 'up' : 'down'} sort-icon`} />}</th>
                   <th onClick={() => handleSort('due')}>Due (৳) {sortConfig.key === 'due' && <i className={`fas fa-sort-${sortConfig.dir === 'asc' ? 'up' : 'down'} sort-icon`} />}</th>
@@ -434,7 +437,7 @@ const PartnerReport = () => {
               </thead>
               <tbody>
                 {filteredPartners.length === 0 ? (
-                  <tr><td colSpan="6" style={{ textAlign: 'center', padding: '40px', color: '#94a3b8' }}>No partners found</td></tr>
+                  <tr><td colSpan="7" style={{ textAlign: 'center', padding: '40px', color: '#94a3b8' }}>No partners found</td></tr>
                 ) : filteredPartners.map((p) => (
                   <tr key={p.id} onClick={() => loadPartnerDetail(p.id)} style={{ cursor: 'pointer' }}>
                     <td>
@@ -447,6 +450,7 @@ const PartnerReport = () => {
                       </span>
                     </td>
                     <td>{money(p.total_bw)} Mbps</td>
+                    <td>{Number(p.nttn_capacity || 0) > 0 ? `${money(p.nttn_capacity)} Mbps` : '—'}</td>
                     <td className="pr-money">৳{money(p.projected)}</td>
                     <td className="pr-money positive">৳{money(p.paid)}</td>
                     <td>

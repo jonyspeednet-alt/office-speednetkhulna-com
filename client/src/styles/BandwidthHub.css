@@ -1130,3 +1130,31 @@ button.bw-kpi-card.is-selected {
     border: 1px solid #d1d5db !important;
   }
 }
+
+/* ---- Billing Hub embedded tab resets ---- */
+.billing-hub-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.monthly-summary-page--embedded,
+.partner-report-page--embedded {
+  padding: 0 !important;
+  min-height: 0 !important;
+  background: transparent !important;
+}
+
+.monthly-summary-page--embedded .summary-header {
+  justify-content: flex-end;
+  margin-bottom: 0.85rem;
+}
+
+.partner-report-page--embedded .pr-header {
+  padding: 0 0 0.75rem !important;
+  margin-bottom: 0.75rem !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+

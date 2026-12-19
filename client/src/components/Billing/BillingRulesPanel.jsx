@@ -43,7 +43,15 @@ const formatAmount = (rule) => {
   return `${n} ৳`;
 };
 
-const BillingRulesPanel = ({ resellerId, monthYm, partnerType, canManage = true, onChanged }) => {
+const BillingRulesPanel = ({
+  resellerId,
+  monthYm,
+  partnerType,
+  canManage = true,
+  onChanged,
+  embedded = false,
+  onRulesCountChange = null,
+}) => {
   const [rules, setRules] = useState([]);
   const [listLoading, setListLoading] = useState(false);
   const [showForm, setShowForm] = useState(false);
@@ -55,11 +63,16 @@ const BillingRulesPanel = ({ resellerId, monthYm, partnerType, canManage = true,
   const isChannel = partnerType === 'channel_partner';
 
   const fetchRules = useCallback(async () => {
-    if (!resellerId || isChannel) return;
+    if (!resellerId || isChannel) {
+      if (onRulesCountChange) onRulesCountChange(0);
+      return;
+    }
     setListLoading(true);
     try {
       const res = await listBillingRules(resellerId, monthYm);
-      setRules(Array.isArray(res) ? res : res?.rules || res?.data || []);
+      const list = Array.isArray(res) ? res : res?.rules || res?.data || [];
+      setRules(list);
+      if (onRulesCountChange) onRulesCountChange(list.length);
     } catch (e) {
       if (e?.response?.status !== 403) {
         console.error('[BillingRules] list:', e);
@@ -68,7 +81,7 @@ const BillingRulesPanel = ({ resellerId, monthYm, partnerType, canManage = true,
     } finally {
       setListLoading(false);
     }
-  }, [resellerId, monthYm, isChannel]);
+  }, [resellerId, monthYm, isChannel, onRulesCountChange]);
 
   useEffect(() => {
     fetchRules();
@@ -201,7 +214,7 @@ const BillingRulesPanel = ({ resellerId, monthYm, partnerType, canManage = true,
   };
 
   return (
-    <div className="billing-period-card no-print">
+    <div className={embedded ? 'inv-drawer-rules no-print' : 'billing-period-card no-print'}>
       <div className="d-flex justify-content-between align-items-center mb-2 gap-2 flex-wrap">
         <span className="inv-card-heading">
           <i className="fas fa-redo me-1" />

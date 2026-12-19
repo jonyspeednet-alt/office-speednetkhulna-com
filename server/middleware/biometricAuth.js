@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const pool = require('../utilities/db');
+const { recordPendingDevice } = require('../utilities/biometricPendingStore');
 
 const SN_RE = /^[A-Za-z0-9_-]{3,64}$/;
 const LOOPBACK_IPS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
@@ -36,7 +37,9 @@ const timingSafeEqualSecret = (provided, expected) => {
  *   1. Valid device serial number (SN)
  *   2. Configured network IP allowlist (BIOMETRIC_PUSH_ALLOWED_IPS) and/or
  *      shared secret (BIOMETRIC_PUSH_SECRET) — fails closed in production
- *   3. Pre-registered device in biometric_devices (unless BIOMETRIC_AUTO_REGISTER=true)
+ *   3. Pre-registered device in biometric_devices (unless BIOMETRIC_AUTO_REGISTER=true).
+ *      Unregistered devices that pass checks (1) and (2) are recorded in
+ *      biometric_pending_devices so admins can approve them without typing the SN.
  */
 const requireBiometricDevice = async (req, res, next) => {
   try {
@@ -82,6 +85,17 @@ const requireBiometricDevice = async (req, res, next) => {
         [sn]
       );
       if (!devRes.rows.length) {
+        // Record the attempt for admin approval without ever exposing data or failing the 403 block.
+        try {
+          await recordPendingDevice({
+            sn,
+            ip: normalizeIp(req.ip),
+            model: req.query?.model || req.query?.DeviceModel || null,
+            endpoint: req.path || req.originalUrl || null,
+          });
+        } catch (pendingErr) {
+          console.error('[BIOMETRIC] Pending device record failed:', pendingErr.message);
+        }
         return res.status(403).send('Unregistered biometric device');
       }
     }

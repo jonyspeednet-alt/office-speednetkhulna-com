@@ -32,6 +32,21 @@ export const addBiometricDevice = async (data) => {
   return response.data;
 };
 
+export const getPendingBiometricDevices = async () => {
+  const response = await apiClient.get(`${API_URL}/pending-devices`);
+  return response.data;
+};
+
+export const approvePendingBiometricDevice = async (id, data = {}) => {
+  const response = await apiClient.post(`${API_URL}/pending-devices/${id}/approve`, data);
+  return response.data;
+};
+
+export const dismissPendingBiometricDevice = async (id) => {
+  const response = await apiClient.delete(`${API_URL}/pending-devices/${id}`);
+  return response.data;
+};
+
 export const updateBiometricDevice = async (id, data) => {
   const response = await apiClient.patch(`${API_URL}/devices/${id}`, data);
   return response.data;

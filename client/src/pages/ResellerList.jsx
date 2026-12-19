@@ -391,6 +391,23 @@ const ResellerList = () => {
     canViewFinancials,
   ]);
 
+  const bwColumnTotals = useMemo(() => {
+    const totals = {};
+    BW_COLUMNS.forEach((col) => {
+      totals[col.key] = 0;
+    });
+    let totalBw = 0;
+    let totalNttn = 0;
+    filteredRows.forEach((row) => {
+      BW_COLUMNS.forEach((col) => {
+        totals[col.key] += num(row?.[col.key]);
+      });
+      totalBw += getRowTotalBw(row);
+      totalNttn += getRowTotalNttn(row);
+    });
+    return { byKey: totals, totalBw, totalNttn };
+  }, [filteredRows]);
+
   const hasActiveFilters = Boolean(
     search.trim() ||
       statusFilter !== 'all' ||
@@ -607,7 +624,7 @@ const ResellerList = () => {
   const tableColCount = isNocView
     ? 14
     : !isChannelTab
-      ? 13
+      ? 14
       : canViewFinancials
         ? 8
         : 6;
@@ -672,18 +689,6 @@ const ResellerList = () => {
             >
               <i className="fas fa-file-excel" aria-hidden="true" />
               <span>এক্সেল</span>
-            </button>
-            <button
-              type="button"
-              className="rl-btn rl-btn-ghost"
-              onClick={() => refetch()}
-              disabled={isFetching}
-            >
-              <i
-                className={`fas fa-sync-alt ${isFetching ? 'rl-spin' : ''}`}
-                aria-hidden="true"
-              />
-              <span>রিফ্রেশ</span>
             </button>
             {canAddPartner && !isNocView && (
               <Link className="rl-btn rl-btn-primary" to={onboardingUrl}>
@@ -983,46 +988,55 @@ const ResellerList = () => {
           <div className="rl-table-scroll">
             <table className="rl-table">
               <thead>
-                <tr>
-                  <th>পার্টনার / কোম্পানি</th>
-                  {isNocView ? (
-                    <>
-                      <th>{t('partnerHub.contactCol')}</th>
-                      {BW_COLUMNS.map((col) => (
-                        <th key={col.key} className="rl-num-col">
-                          {col.label}
+                {isNocView || !isChannelTab ? (
+                  <>
+                    <tr className="rl-thead-group-row">
+                      <th rowSpan={2}>পার্টনার / কোম্পানি</th>
+                      <th rowSpan={2} className="rl-group-end">
+                        {isNocView ? t('partnerHub.contactCol') : 'NTTN লিংক'}
+                      </th>
+                      <th colSpan={BW_COLUMNS.length} className="rl-bw-group-th">
+                        ব্যান্ডউইথ চ্যানেল (Mbps)
+                      </th>
+                      <th rowSpan={2} className="rl-num-col rl-bw-total-th rl-group-start" title="IIG থেকে PNI মোট ব্যান্ডউইথ (Mbps)">
+                        মোট (M)
+                      </th>
+                      <th rowSpan={2} className="rl-num-col rl-bw-nttn-th" title="NTTN ক্যাপাসিটি (Mbps)">
+                        NTTN (M)
+                      </th>
+                      <th rowSpan={2}>লোকেশন</th>
+                      <th rowSpan={2}>স্ট্যাটাস</th>
+                    </tr>
+                    <tr className="rl-thead-sub-row">
+                      {BW_COLUMNS.map((col, idx) => (
+                        <th
+                          key={col.key}
+                          className={`rl-num-col rl-bw-col${idx === BW_COLUMNS.length - 1 ? ' rl-group-end' : ''}`}
+                          title={`${col.short} (Mbps)`}
+                        >
+                          {col.short}
                         </th>
                       ))}
-                      <th className="rl-num-col">NTTN</th>
-                    </>
-                  ) : !isChannelTab ? (
-                    <>
-                      <th>NTTN লিংক</th>
-                      {BW_COLUMNS.map((col) => (
-                        <th key={col.key} className="rl-num-col">
-                          {col.label}
-                        </th>
-                      ))}
-                      <th className="rl-num-col">মোট (M)</th>
-                    </>
-                  ) : (
-                    <>
-                      <th className="rl-num-col">ইউজার (সক্রিয়/মোট)</th>
-                      {canViewFinancials ? (
-                        <>
-                          <th className="rl-num-col">শেয়ার %</th>
-                          <th className="rl-num-col">কালেকশন ({monthLabel})</th>
-                          <th className="rl-num-col">কমিশন</th>
-                        </>
-                      ) : (
-                        <th>যোগাযোগ</th>
-                      )}
-                    </>
-                  )}
-                  <th>লোকেশন</th>
-                  <th>স্ট্যাটাস</th>
-                  {isChannelTab && !isNocView && <th className="rl-actions-col">কুইক অ্যাকশন</th>}
-                </tr>
+                    </tr>
+                  </>
+                ) : (
+                  <tr>
+                    <th>পার্টনার / কোম্পানি</th>
+                    <th className="rl-num-col">ইউজার (সক্রিয়/মোট)</th>
+                    {canViewFinancials ? (
+                      <>
+                        <th className="rl-num-col">শেয়ার %</th>
+                        <th className="rl-num-col">কালেকশন ({monthLabel})</th>
+                        <th className="rl-num-col">কমিশন</th>
+                      </>
+                    ) : (
+                      <th>যোগাযোগ</th>
+                    )}
+                    <th>লোকেশন</th>
+                    <th>স্ট্যাটাস</th>
+                    <th className="rl-actions-col">কুইক অ্যাকশন</th>
+                  </tr>
+                )}
               </thead>
               <tbody>
                 {showInitialSkeleton ? (
@@ -1141,65 +1155,75 @@ const ResellerList = () => {
 
                         {isNocView ? (
                           <>
-                            <td>
+                            <td className="rl-group-end">
                               {r.phone ? (
                                 <span className="rl-phone-cell">{r.phone}</span>
                               ) : (
                                 <span className="rl-empty-dash">—</span>
                               )}
                             </td>
-                            {BW_COLUMNS.map((col) => {
+                            {BW_COLUMNS.map((col, idx) => {
                               const val = num(r[col.key]);
                               return (
-                                <td key={col.key} className="rl-num-col">
-                                  <span
-                                    className={
-                                      val > 0 ? 'rl-bw-val' : 'rl-bw-zero'
-                                    }
-                                  >
-                                    {formatNum(val)}
+                                <td
+                                  key={col.key}
+                                  className={`rl-num-col rl-bw-col${idx === BW_COLUMNS.length - 1 ? ' rl-group-end' : ''}`}
+                                  title={`${col.short}: ${formatNum(val)} Mbps`}
+                                >
+                                  <span className={val > 0 ? 'rl-bw-val' : 'rl-bw-zero'}>
+                                    {val > 0 ? formatNum(val) : '—'}
                                   </span>
                                 </td>
                               );
                             })}
-                            <td className="rl-num-col">
-                              <span
-                                className={
-                                  num(r.nttn_capacity) > 0
-                                    ? 'rl-bw-total'
-                                    : 'rl-bw-zero'
-                                }
-                              >
-                                {formatNum(r.nttn_capacity)}
+                            <td
+                              className="rl-num-col rl-bw-total-cell rl-group-start"
+                              title={`মোট: ${formatNum(totalBw)} Mbps`}
+                            >
+                              <span className={totalBw > 0 ? 'rl-bw-total' : 'rl-bw-zero'}>
+                                {totalBw > 0 ? formatNum(totalBw) : '—'}
+                              </span>
+                            </td>
+                            <td
+                              className="rl-num-col rl-bw-nttn-cell"
+                              title={`NTTN: ${formatNum(r.nttn_capacity)} Mbps`}
+                            >
+                              <span className={num(r.nttn_capacity) > 0 ? 'rl-nttn-cap' : 'rl-bw-zero'}>
+                                {num(r.nttn_capacity) > 0 ? formatNum(r.nttn_capacity) : '—'}
                               </span>
                             </td>
                           </>
                         ) : !isChannelTab ? (
                           <>
-                            <td>{renderNttnCell(r.nttn_link)}</td>
-                            {BW_COLUMNS.map((col) => {
+                            <td className="rl-group-end">{renderNttnCell(r.nttn_link)}</td>
+                            {BW_COLUMNS.map((col, idx) => {
                               const val = num(r[col.key]);
                               return (
-                                <td key={col.key} className="rl-num-col">
-                                  <span
-                                    className={
-                                      val > 0 ? 'rl-bw-val' : 'rl-bw-zero'
-                                    }
-                                  >
-                                    {formatNum(val)}
+                                <td
+                                  key={col.key}
+                                  className={`rl-num-col rl-bw-col${idx === BW_COLUMNS.length - 1 ? ' rl-group-end' : ''}`}
+                                  title={`${col.short}: ${formatNum(val)} Mbps`}
+                                >
+                                  <span className={val > 0 ? 'rl-bw-val' : 'rl-bw-zero'}>
+                                    {val > 0 ? formatNum(val) : '—'}
                                   </span>
                                 </td>
                               );
                             })}
-                            <td className="rl-num-col">
-                              <span
-                                className={
-                                  totalBw > 0
-                                    ? 'rl-bw-total'
-                                    : 'rl-bw-zero'
-                                }
-                              >
-                                {formatNum(totalBw)}
+                            <td
+                              className="rl-num-col rl-bw-total-cell rl-group-start"
+                              title={`মোট: ${formatNum(totalBw)} Mbps`}
+                            >
+                              <span className={totalBw > 0 ? 'rl-bw-total' : 'rl-bw-zero'}>
+                                {totalBw > 0 ? formatNum(totalBw) : '—'}
+                              </span>
+                            </td>
+                            <td
+                              className="rl-num-col rl-bw-nttn-cell"
+                              title={`NTTN: ${formatNum(r.nttn_capacity)} Mbps`}
+                            >
+                              <span className={num(r.nttn_capacity) > 0 ? 'rl-nttn-cap' : 'rl-bw-zero'}>
+                                {num(r.nttn_capacity) > 0 ? formatNum(r.nttn_capacity) : '—'}
                               </span>
                             </td>
                           </>
@@ -1321,6 +1345,40 @@ const ResellerList = () => {
                   })
                 )}
               </tbody>
+              {(isNocView || !isChannelTab) && !showInitialSkeleton && filteredRows.length > 0 && (
+                <tfoot>
+                  <tr className="rl-tfoot-row">
+                    <td colSpan={2} className="rl-group-end rl-tfoot-label">
+                      মোট ({filteredRows.length.toLocaleString('en-US')} পার্টনার)
+                    </td>
+                    {BW_COLUMNS.map((col, idx) => {
+                      const sumVal = bwColumnTotals.byKey[col.key] || 0;
+                      return (
+                        <td
+                          key={col.key}
+                          className={`rl-num-col rl-bw-col${idx === BW_COLUMNS.length - 1 ? ' rl-group-end' : ''}`}
+                          title={`মোট ${col.short}: ${formatNum(sumVal)} Mbps`}
+                        >
+                          <span className={sumVal > 0 ? 'rl-bw-val' : 'rl-bw-zero'}>
+                            {sumVal > 0 ? formatNum(sumVal) : '—'}
+                          </span>
+                        </td>
+                      );
+                    })}
+                    <td className="rl-num-col rl-bw-total-cell rl-group-start" title={`মোট ব্যান্ডউইথ: ${formatNum(bwColumnTotals.totalBw)} Mbps`}>
+                      <span className="rl-bw-total">
+                        {formatNum(bwColumnTotals.totalBw)}
+                      </span>
+                    </td>
+                    <td className="rl-num-col rl-bw-nttn-cell" title={`মোট NTTN: ${formatNum(bwColumnTotals.totalNttn)} Mbps`}>
+                      <span className="rl-nttn-cap">
+                        {bwColumnTotals.totalNttn > 0 ? formatNum(bwColumnTotals.totalNttn) : '—'}
+                      </span>
+                    </td>
+                    <td colSpan={2} />
+                  </tr>
+                </tfoot>
+              )}
             </table>
           </div>
         </section>
@@ -1473,19 +1531,27 @@ const ResellerList = () => {
                   ) : (
                     <div className="rl-mobile-bw-section">
                       <div className="rl-mobile-bw-head">
-                        <span className="rl-mobile-metric-label">মোট ব্যান্ডউইথ</span>
-                        <span className="rl-bw-total">{formatNum(totalBw)} Mbps</span>
+                        <div className="rl-mobile-bw-summary-item">
+                          <span className="rl-mobile-metric-label">মোট ব্যান্ডউইথ</span>
+                          <span className="rl-bw-total">{formatNum(totalBw)} Mbps</span>
+                        </div>
+                        <div className="rl-mobile-bw-summary-item rl-mobile-bw-summary-item--end">
+                          <span className="rl-mobile-metric-label">NTTN</span>
+                          <span className={num(r.nttn_capacity) > 0 ? 'rl-nttn-cap' : 'rl-bw-zero'}>
+                            {num(r.nttn_capacity) > 0 ? `${formatNum(r.nttn_capacity)} Mbps` : '—'}
+                          </span>
+                        </div>
                       </div>
                       <div className="rl-mobile-bw-grid">
                         {BW_COLUMNS.map((col) => {
                           const val = num(r[col.key]);
                           return (
                             <div key={col.key} className="rl-mobile-bw-item">
-                              <span className="rl-mobile-bw-key">{col.label}</span>
+                              <span className="rl-mobile-bw-key">{col.short}</span>
                               <span
                                 className={val > 0 ? 'rl-bw-val' : 'rl-bw-zero'}
                               >
-                                {formatNum(val)}
+                                {val > 0 ? formatNum(val) : '—'}
                               </span>
                             </div>
                           );

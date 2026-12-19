@@ -32,6 +32,11 @@ router.post('/remote-unlock', requireAttendanceAdmin, attendanceCtrl.remoteDoorU
 router.get('/devices', requireAttendanceAdmin, attendanceCtrl.getDevices);
 router.post('/devices', requireAttendanceAdmin, attendanceCtrl.addDevice);
 
+// 4.1 Pending Unregistered Devices Approval Queue
+router.get('/pending-devices', requireAttendanceAdmin, attendanceCtrl.getPendingDevices);
+router.post('/pending-devices/:id/approve', requireAttendanceAdmin, attendanceCtrl.approvePendingDevice);
+router.delete('/pending-devices/:id', requireAttendanceAdmin, attendanceCtrl.dismissPendingDevice);
+
 // 5. Update Device Configuration (Access Only vs Attendance & Access)
 router.patch('/devices/:id', requireAttendanceAdmin, attendanceCtrl.updateDeviceConfig);
 router.delete('/devices/:id', requireAttendanceAdmin, attendanceCtrl.deleteDevice);

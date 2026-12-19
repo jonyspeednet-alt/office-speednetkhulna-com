@@ -142,4 +142,16 @@ export const protectedRouteConfig = [
   { path: '/department-change-generator', key: 'DepartmentChangeGenerator', permission: 'appointment_letters.generate' },
   { path: '/device-handover-form', key: 'DeviceHandoverForm', permission: 'appointment_letters.generate' },
   { path: '/partner-report', key: 'PartnerReport', permission: 'billing.monthly_summary.view' },
+  {
+    path: '/billing',
+    key: 'BillingHub',
+    permission: 'billing.monthly_summary.view',
+    anyPermissions: [
+      'billing.monthly_summary.view',
+      'billing.generate_bill',
+      'billing.invoice.view',
+      'billing.invoice.static_view',
+      'billing.logs.view',
+    ],
+  },
 ];

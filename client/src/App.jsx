@@ -59,9 +59,8 @@ const BandwidthReport = lazyWithRetry(() => import("./pages/BandwidthReport"));
 const BillingLogs = lazyWithRetry(() => import("./pages/BillingLogs"));
 const RequestBw = lazyWithRetry(() => import("./pages/RequestBw"));
 const RequestsAdmin = lazyWithRetry(() => import("./pages/RequestsAdmin"));
-const MonthlySummary = lazyWithRetry(() => import("./pages/MonthlySummary"));
+const BillingHub = lazyWithRetry(() => import("./pages/BillingHub"));
 const GenerateBill = lazyWithRetry(() => import("./pages/GenerateBill"));
-const Invoice = lazyWithRetry(() => import("./pages/Invoice"));
 const ViewStaticInvoice = lazyWithRetry(() => import("./pages/ViewStaticInvoice"));
 const AddReseller = lazyWithRetry(() => import("./pages/AddReseller"));
 const ForgotPassword = lazyWithRetry(() => import("./pages/ForgotPassword"));
@@ -82,7 +81,6 @@ const SupportReports = lazyWithRetry(() => import("./pages/SupportReports"));
 const TechnicianSupportRegister = lazyWithRetry(() => import("./pages/TechnicianSupportRegister"));
 const CreatePO = lazyWithRetry(() => import("./pages/CreatePO"));
 const ViewPOs = lazyWithRetry(() => import("./pages/ViewPOs"));
-const PartnerReport = lazyWithRetry(() => import("./pages/PartnerReport"));
 const EmployeePublicProfile = lazyWithRetry(() => import("./pages/EmployeePublicProfile"));
 const AppointmentGenerator = lazyWithRetry(() => import("./pages/AppointmentGenerator"));
 const NocGenerator = lazyWithRetry(() => import("./pages/NocGenerator"));
@@ -105,6 +103,10 @@ const ImplementationApprovalForm = lazyWithRetry(() => import("./pages/Implement
 
 const RouteVisitsRedirect = () => <Navigate to="/sales-marketing" replace />;
 const LeaveReportRedirect = () => <Navigate to="/leave-report" replace />;
+const BillingSummaryRoute = () => <BillingHub defaultTab="summary" />;
+const BillingInvoicesRoute = () => <BillingHub defaultTab="invoices" />;
+const BillingLogsRoute = () => <BillingHub defaultTab="logs" />;
+const BillingAnalyticsRoute = () => <BillingHub defaultTab="analytics" />;
 
 const LoadingSpinner = () => (
   <div className="d-flex justify-content-center align-items-center vh-100">
@@ -155,12 +157,13 @@ const routeComponentByKey = {
   ResellerProfile,
   TasksEngineer,
   BandwidthReport,
-  BillingLogs,
+  BillingLogs: BillingLogsRoute,
+  BillingHub,
   RequestBw,
   RequestsAdmin,
-  MonthlySummary,
+  MonthlySummary: BillingSummaryRoute,
   GenerateBill,
-  Invoice,
+  Invoice: BillingInvoicesRoute,
   ViewStaticInvoice,
   AddReseller,
   SystemLogs,
@@ -180,7 +183,7 @@ const routeComponentByKey = {
   TechnicianSupportRegister,
   CreatePO,
   ViewPOs,
-  PartnerReport,
+  PartnerReport: BillingAnalyticsRoute,
   AppointmentGenerator,
   NocGenerator,
   TerminationGenerator,

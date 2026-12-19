@@ -4,9 +4,10 @@ import { getBillingLogs, getResellers } from '../services/resellerService';
 import { formatDateTime } from '../utils/formatters';
 import { formatMoney, getDhakaMonthYm } from '../constants/partnerConstants';
 import { t } from '../i18n';
+import PartnerSelect from '../components/Reseller/PartnerSelect';
 import '../styles/BandwidthHub.css';
 
-const BillingLogs = () => {
+const BillingLogs = ({ embedded = false }) => {
   const [searchParams, setSearchParams] = useSearchParams();
   const [rows, setRows] = useState([]);
   const [resellers, setResellers] = useState([]);
@@ -62,9 +63,9 @@ const BillingLogs = () => {
     setSearchParams({}, { replace: true });
   };
 
-  return (
-    <div className="bw-shell">
-      <div className="bw-container">
+  const bodyContent = (
+    <>
+      {!embedded && (
         <header className="bw-header">
           <div className="bw-header-title">
             <div className="bw-header-icon" aria-hidden="true">
@@ -88,25 +89,23 @@ const BillingLogs = () => {
             </button>
           </div>
         </header>
+      )}
 
-        <section className="bw-toolbar no-print">
+      <section className="bw-toolbar no-print">
           <div className="bw-field bw-field--grow">
             <label htmlFor="blReseller" className="bw-field-label">
               {t('billingLogs.resellerSelect')}
             </label>
-            <select
+            <PartnerSelect
               id="blReseller"
-              className="bw-select"
+              ariaLabel={t('billingLogs.resellerSelect')}
+              partners={resellers}
               value={filters.reseller_id}
-              onChange={(e) => updateFilter('reseller_id', e.target.value)}
-            >
-              <option value="">{t('billingLogs.allResellers')}</option>
-              {resellers.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
+              allowEmpty
+              emptyLabel={t('billingLogs.allResellers')}
+              className="ps-root--full"
+              onChange={(v) => updateFilter('reseller_id', v)}
+            />
           </div>
 
           <div className="bw-field">
@@ -131,6 +130,12 @@ const BillingLogs = () => {
               <i className="fas fa-filter" aria-hidden="true" />
               <span>{t('billingLogs.filter')}</span>
             </button>
+            {embedded && (
+              <button type="button" onClick={() => window.print()} className="bw-btn bw-btn-primary bw-btn-sm">
+                <i className="fas fa-print" aria-hidden="true" />
+                <span>{t('billingLogs.print')}</span>
+              </button>
+            )}
           </div>
         </section>
 
@@ -200,7 +205,14 @@ const BillingLogs = () => {
             </table>
           </div>
         </section>
-      </div>
+    </>
+  );
+
+  if (embedded) return <div className="d-flex flex-column gap-3">{bodyContent}</div>;
+
+  return (
+    <div className="bw-shell">
+      <div className="bw-container">{bodyContent}</div>
     </div>
   );
 };

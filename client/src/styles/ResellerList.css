@@ -487,9 +487,9 @@
 }
 
 .rl-table thead th {
-  padding: 0.7rem 0.75rem;
+  padding: 0.65rem 0.65rem;
   text-align: left;
-  font-size: 0.73rem;
+  font-size: 0.72rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -497,16 +497,79 @@
   background: var(--surface-muted);
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
+  vertical-align: middle;
+}
+
+.rl-table thead tr.rl-thead-group-row th.rl-bw-group-th {
+  text-align: center;
+  padding: 0.42rem 0.5rem;
+  font-size: 0.7rem;
+  letter-spacing: 0.05em;
+  color: var(--brand);
+  background: var(--brand-soft);
+  border-bottom: 1px solid var(--border);
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+}
+
+.rl-table thead tr.rl-thead-sub-row th.rl-bw-col {
+  padding: 0.42rem 0.42rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text);
+  background: var(--surface-muted);
+  letter-spacing: 0.03em;
 }
 
 .rl-table thead th.rl-num-col,
-.rl-table tbody td.rl-num-col {
+.rl-table tbody td.rl-num-col,
+.rl-table tfoot td.rl-num-col {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
+.rl-table th.rl-bw-col,
+.rl-table td.rl-bw-col {
+  padding-left: 0.42rem;
+  padding-right: 0.42rem;
+  min-width: 52px;
+}
+
+.rl-table .rl-group-end {
+  border-right: 1px solid var(--border);
+}
+
+.rl-table .rl-group-start {
+  border-left: 1px solid var(--border);
+}
+
+.rl-table thead th.rl-bw-total-th,
+.rl-table tbody td.rl-bw-total-cell,
+.rl-table tfoot td.rl-bw-total-cell {
+  background: rgba(37, 99, 235, 0.04);
+}
+
+.rl-table thead th.rl-bw-nttn-th,
+.rl-table tbody td.rl-bw-nttn-cell,
+.rl-table tfoot td.rl-bw-nttn-cell {
+  background: rgba(15, 23, 42, 0.025);
+  border-right: 1px solid var(--border);
+}
+
+[data-theme='dark'] .rl-table thead th.rl-bw-total-th,
+[data-theme='dark'] .rl-table tbody td.rl-bw-total-cell,
+[data-theme='dark'] .rl-table tfoot td.rl-bw-total-cell {
+  background: rgba(96, 165, 250, 0.06);
+}
+
+[data-theme='dark'] .rl-table thead th.rl-bw-nttn-th,
+[data-theme='dark'] .rl-table tbody td.rl-bw-nttn-cell,
+[data-theme='dark'] .rl-table tfoot td.rl-bw-nttn-cell {
+  background: rgba(148, 163, 184, 0.06);
+}
+
 .rl-table tbody td {
-  padding: 0.72rem 0.75rem;
+  padding: 0.68rem 0.65rem;
   border-bottom: 1px solid var(--border);
   vertical-align: middle;
   color: var(--text);
@@ -514,6 +577,23 @@
 
 .rl-table tbody tr:last-child td {
   border-bottom: none;
+}
+
+.rl-table tfoot .rl-tfoot-row td {
+  padding: 0.62rem 0.65rem;
+  background: var(--surface-muted);
+  border-top: 2px solid var(--border);
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text);
+  vertical-align: middle;
+}
+
+.rl-table tfoot .rl-tfoot-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .rl-data-row {
@@ -1033,6 +1113,18 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.rl-mobile-bw-summary-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.rl-mobile-bw-summary-item--end {
+  align-items: flex-end;
 }
 
 .rl-mobile-bw-grid {

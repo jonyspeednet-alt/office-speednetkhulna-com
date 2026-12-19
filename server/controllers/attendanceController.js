@@ -15,6 +15,13 @@ const {
   getShiftMinutes,
   isFullWeekendDuty
 } = require('../utilities/attendanceCalculator');
+const {
+  listPendingDevices,
+  getPendingDeviceById,
+  deletePendingDeviceById,
+  sanitizeText,
+  SN_RE
+} = require('../utilities/biometricPendingStore');
 
 /**
  * Get Daily Attendance Summary for all employees on a specific date
@@ -336,22 +343,25 @@ const addDevice = async (req, res) => {
   try {
     const { serial_number, device_name, model, location, purpose, ip_address } = req.body;
 
-    if (!serial_number || !String(serial_number).trim()) {
+    const sn = String(serial_number || '').trim();
+    if (!sn) {
       return res.status(400).json({ message: 'Device serial number is required' });
     }
+    if (!SN_RE.test(sn)) {
+      return res.status(400).json({ message: 'Serial number must be 3-64 characters using letters, numbers, _ or -' });
+    }
 
-    const sn = String(serial_number).trim();
-    const devName = device_name ? String(device_name).trim() : 'SenseFace Terminal';
-    const devModel = model ? String(model).trim() : 'SenseFace 3A';
-    const devLoc = location ? String(location).trim() : 'Main Office Entrance';
+    const devName = device_name ? String(device_name).trim().slice(0, 120) : 'SenseFace Terminal';
+    const devModel = model ? String(model).trim().slice(0, 120) : 'SenseFace 3A';
+    const devLoc = location ? String(location).trim().slice(0, 120) : 'Main Office Entrance';
     const devPurpose = purpose === 'Access Only' ? 'Access Only' : 'Access & Attendance';
     const trackAttendance = devPurpose !== 'Access Only';
-    const ip = ip_address ? String(ip_address).trim() : null;
+    const ip = ip_address ? sanitizeText(ip_address, 64) : null;
 
     const result = await pool.query(
       `INSERT INTO biometric_devices (
         serial_number, device_name, model, location, purpose, track_attendance, ip_address, status, last_heartbeat, created_at, updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'offline', NOW(), NOW(), NOW())
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'offline', NULL, NOW(), NOW())
       ON CONFLICT (serial_number) DO UPDATE SET
         device_name = EXCLUDED.device_name,
         model = EXCLUDED.model,
@@ -372,6 +382,106 @@ const addDevice = async (req, res) => {
   } catch (err) {
     console.error('[ATTENDANCE] Error addDevice:', err.message);
     return res.status(500).json({ message: 'Failed to add device' });
+  }
+};
+
+/**
+ * List Unregistered Biometric Devices waiting for admin approval
+ */
+const getPendingDevices = async (req, res) => {
+  try {
+    const rows = await listPendingDevices();
+    return res.json({ success: true, data: rows });
+  } catch (err) {
+    console.error('[ATTENDANCE] Error getPendingDevices:', err.message);
+    return res.status(500).json({ message: 'Failed to fetch pending devices' });
+  }
+};
+
+/**
+ * Approve a pending unregistered device and register it in biometric_devices
+ */
+const approvePendingDevice = async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ message: 'Invalid pending device ID' });
+    }
+
+    const pending = await getPendingDeviceById(id);
+    if (!pending) {
+      return res.status(404).json({ message: 'Pending device not found' });
+    }
+
+    const sn = String(pending.serial_number || '').trim();
+    if (!SN_RE.test(sn)) {
+      return res.status(400).json({ message: 'Invalid device serial number' });
+    }
+
+    const devModel = sanitizeText(req.body?.model || pending.model, 120) || 'SenseFace 3A';
+    const devName = sanitizeText(req.body?.device_name, 120) || devModel;
+    const devLoc = sanitizeText(req.body?.location, 120) || 'Main Office Entrance';
+    const requestedPurpose = req.body?.purpose;
+    const devPurpose =
+      requestedPurpose === 'Access Only' || requestedPurpose === 'Access & Attendance'
+        ? requestedPurpose
+        : /MB10/i.test(devModel)
+        ? 'Access Only'
+        : 'Access & Attendance';
+    const trackAttendance = devPurpose !== 'Access Only';
+    const ip = sanitizeText(pending.ip_address, 64);
+
+    const insertRes = await pool.query(
+      `INSERT INTO biometric_devices (
+        serial_number, device_name, model, location, purpose, track_attendance, ip_address, status, last_heartbeat, created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'offline', NULL, NOW(), NOW())
+      ON CONFLICT (serial_number) DO UPDATE SET
+        device_name = EXCLUDED.device_name,
+        model = EXCLUDED.model,
+        location = EXCLUDED.location,
+        purpose = EXCLUDED.purpose,
+        track_attendance = EXCLUDED.track_attendance,
+        ip_address = COALESCE(EXCLUDED.ip_address, biometric_devices.ip_address),
+        updated_at = NOW()
+      RETURNING *`,
+      [sn, devName, devModel, devLoc, devPurpose, trackAttendance, ip]
+    );
+
+    await deletePendingDeviceById(id);
+
+    return res.status(201).json({
+      success: true,
+      message: 'Device approved and added successfully',
+      data: insertRes.rows[0]
+    });
+  } catch (err) {
+    console.error('[ATTENDANCE] Error approvePendingDevice:', err.message);
+    return res.status(500).json({ message: 'Failed to approve pending device' });
+  }
+};
+
+/**
+ * Dismiss / Reject a pending unregistered device
+ */
+const dismissPendingDevice = async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ message: 'Invalid pending device ID' });
+    }
+
+    const removed = await deletePendingDeviceById(id);
+    if (!removed) {
+      return res.status(404).json({ message: 'Pending device not found' });
+    }
+
+    return res.json({
+      success: true,
+      message: `Pending device ${removed.serial_number} dismissed`
+    });
+  } catch (err) {
+    console.error('[ATTENDANCE] Error dismissPendingDevice:', err.message);
+    return res.status(500).json({ message: 'Failed to dismiss pending device' });
   }
 };
 
@@ -1551,6 +1661,9 @@ module.exports = {
   remoteDoorUnlock,
   getDevices,
   addDevice,
+  getPendingDevices,
+  approvePendingDevice,
+  dismissPendingDevice,
   updateDeviceConfig,
   deleteDevice,
   sendDeviceCommand,

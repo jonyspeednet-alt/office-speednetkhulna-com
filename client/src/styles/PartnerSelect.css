@@ -1,0 +1,307 @@
+/* ============================================================
+   Searchable Type-Aware Partner Selector (Light + Dark Parity)
+   ============================================================ */
+
+.ps-root {
+  --ps-surface: var(--inv-surface, var(--surface, #ffffff));
+  --ps-muted-surface: var(--inv-surface-muted, var(--surface-muted, #f8fafc));
+  --ps-hover: var(--inv-surface-hover, var(--surface-muted, #f1f5f9));
+  --ps-border: var(--inv-border-strong, var(--border, #cbd5e1));
+  --ps-border-soft: var(--inv-border, var(--border, #e2e8f0));
+  --ps-text: var(--inv-text, var(--text, #0f172a));
+  --ps-muted: var(--inv-text-muted, var(--text-muted, #64748b));
+  --ps-brand: var(--inv-accent, var(--brand, #2563eb));
+  --ps-brand-soft: var(--inv-accent-soft, var(--brand-soft, rgba(37, 99, 235, 0.1)));
+
+  --ps-dist-bg: rgba(37, 99, 235, 0.1);
+  --ps-dist-fg: #1d4ed8;
+  --ps-channel-bg: rgba(16, 185, 129, 0.12);
+  --ps-channel-fg: #047857;
+  --ps-mac-bg: rgba(124, 58, 237, 0.12);
+  --ps-mac-fg: #6d28d9;
+
+  position: relative;
+  min-width: 240px;
+  max-width: 340px;
+  flex: 1 1 240px;
+}
+
+[data-theme='dark'] .ps-root {
+  --ps-dist-bg: rgba(96, 165, 250, 0.16);
+  --ps-dist-fg: #93c5fd;
+  --ps-channel-bg: rgba(52, 211, 153, 0.16);
+  --ps-channel-fg: #6ee7b7;
+  --ps-mac-bg: rgba(167, 139, 250, 0.18);
+  --ps-mac-fg: #c4b5fd;
+}
+
+.ps-root--full {
+  max-width: none;
+  width: 100%;
+}
+
+.ps-trigger {
+  width: 100%;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  background: var(--inv-input-bg, var(--bg, #ffffff));
+  color: var(--ps-text);
+  border: 1px solid var(--ps-border);
+  border-radius: 8px;
+  font-size: 0.84rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.ps-trigger:hover:not(:disabled) {
+  border-color: var(--ps-brand);
+}
+
+.ps-root.is-open .ps-trigger,
+.ps-trigger:focus-visible {
+  outline: none;
+  border-color: var(--ps-brand);
+  box-shadow: 0 0 0 3px var(--ps-brand-soft);
+}
+
+.ps-trigger:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.ps-trigger-main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ps-trigger-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--ps-text);
+}
+
+.ps-placeholder {
+  color: var(--ps-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ps-caret {
+  font-size: 0.68rem;
+  color: var(--ps-muted);
+  flex-shrink: 0;
+}
+
+.ps-type-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
+  line-height: 1.25;
+}
+
+.ps-type-tag--dist {
+  background: var(--ps-dist-bg);
+  color: var(--ps-dist-fg);
+}
+
+.ps-type-tag--channel {
+  background: var(--ps-channel-bg);
+  color: var(--ps-channel-fg);
+}
+
+.ps-type-tag--mac {
+  background: var(--ps-mac-bg);
+  color: var(--ps-mac-fg);
+}
+
+.ps-popover {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  z-index: 1080;
+  width: min(390px, calc(100vw - 32px));
+  background: var(--ps-surface);
+  border: 1px solid var(--ps-border);
+  border-radius: 10px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+[data-theme='dark'] .ps-popover {
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.5);
+}
+
+.ps-search-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--ps-border-soft);
+  background: var(--ps-surface);
+}
+
+.ps-search-icon {
+  position: absolute;
+  left: 19px;
+  font-size: 0.78rem;
+  color: var(--ps-muted);
+  pointer-events: none;
+}
+
+.ps-search-input {
+  width: 100%;
+  min-height: 32px;
+  padding: 4px 28px 4px 28px;
+  border: 1px solid var(--ps-border);
+  border-radius: 6px;
+  background: var(--ps-muted-surface);
+  color: var(--ps-text);
+  font-size: 0.82rem;
+  outline: none;
+}
+
+.ps-search-input:focus {
+  border-color: var(--ps-brand);
+  background: var(--ps-surface);
+}
+
+.ps-clear-btn {
+  position: absolute;
+  right: 16px;
+  border: none;
+  background: transparent;
+  color: var(--ps-muted);
+  cursor: pointer;
+  padding: 2px 5px;
+  font-size: 0.75rem;
+}
+
+.ps-clear-btn:hover {
+  color: var(--ps-text);
+}
+
+.ps-filter-row {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--ps-border-soft);
+  background: var(--ps-muted-surface);
+  overflow-x: auto;
+}
+
+.ps-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--ps-border-soft);
+  background: var(--ps-surface);
+  color: var(--ps-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ps-filter-btn:hover {
+  color: var(--ps-text);
+  border-color: var(--ps-border);
+}
+
+.ps-filter-btn.is-active {
+  background: var(--ps-brand);
+  border-color: var(--ps-brand);
+  color: #ffffff;
+}
+
+.ps-filter-count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.82;
+  font-size: 0.68rem;
+}
+
+.ps-list {
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ps-option {
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  color: var(--ps-text);
+  padding: 7px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ps-option.is-active,
+.ps-option:hover {
+  background: var(--ps-hover);
+}
+
+.ps-option.is-selected {
+  background: var(--ps-brand-soft);
+}
+
+.ps-option-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ps-option-title {
+  font-size: 0.83rem;
+  font-weight: 600;
+  color: var(--ps-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ps-option-sub {
+  font-size: 0.72rem;
+  color: var(--ps-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ps-empty {
+  padding: 20px 12px;
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--ps-muted);
+}
