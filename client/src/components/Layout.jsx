@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Outlet } from 'react-router-dom';
 import Sidebar from './Sidebar';
+import NoticePopupModal from './NoticePopupModal';
 import apiClient from '../config/axiosConfig';
 import '../styles/AdminDashboard.css';
 
@@ -18,13 +19,28 @@ const getSidebarIdentity = () => {
   }
 };
 
+const getUserIdentityId = () => {
+  const user = localStorage.getItem('user');
+  if (!user) return 'guest';
+
+  try {
+    const parsed = JSON.parse(user);
+    return String(parsed?.id ?? 'guest');
+  } catch (error) {
+    return 'guest';
+  }
+};
+
 const Layout = () => {
   const [sidebarKey, setSidebarKey] = useState(getSidebarIdentity);
+  const [userIdKey, setUserIdKey] = useState(getUserIdentityId);
 
   useEffect(() => {
     const syncSidebarKey = () => {
       const nextKey = getSidebarIdentity();
       setSidebarKey((prev) => (prev === nextKey ? prev : nextKey));
+      const nextUserId = getUserIdentityId();
+      setUserIdKey((prev) => (prev === nextUserId ? prev : nextUserId));
     };
 
     const handleStorageChange = (e) => {
@@ -67,10 +83,11 @@ const Layout = () => {
 
   return (
     <div className="admin-wrapper">
-      <Sidebar key={sidebarKey} />
+      <Sidebar key={`sidebar-${sidebarKey}`} />
       <main id="main-content" className="main-content admin-dashboard-page">
         <Outlet />
       </main>
+      <NoticePopupModal key={`notice-popup-${userIdKey}`} />
     </div>
   );
 };

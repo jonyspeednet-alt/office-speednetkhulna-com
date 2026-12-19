@@ -42,8 +42,23 @@ const initOfficeNoticeSchema = async () => {
         'ALTER TABLE public.office_notices ADD COLUMN IF NOT EXISTS publish_at TIMESTAMPTZ NULL',
         'ALTER TABLE public.office_notices ADD COLUMN IF NOT EXISTS archived_at TIMESTAMPTZ NULL',
         'ALTER TABLE public.office_notices ADD COLUMN IF NOT EXISTS updated_by INTEGER NULL REFERENCES public.users(id) ON DELETE SET NULL',
+        'ALTER TABLE public.office_notices ADD COLUMN IF NOT EXISTS show_popup BOOLEAN NOT NULL DEFAULT FALSE',
       ];
       for (const statement of additiveColumns) await client.query(statement);
+
+      await client.query(`
+        CREATE TABLE IF NOT EXISTS public.office_notice_reads (
+          notice_id INTEGER NOT NULL REFERENCES public.office_notices(id) ON DELETE CASCADE,
+          user_id INTEGER NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+          acknowledged_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (notice_id, user_id)
+        )
+      `);
+
+      await client.query(`
+        CREATE INDEX IF NOT EXISTS idx_office_notice_reads_user
+        ON public.office_notice_reads (user_id)
+      `);
 
       await client.query(`
         CREATE INDEX IF NOT EXISTS idx_office_notices_visibility

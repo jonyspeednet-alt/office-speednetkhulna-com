@@ -14,6 +14,8 @@ import {
 import { getRoles } from "../services/roleService";
 import ImageWithFallback from "./ImageWithFallback";
 import EmployeeDropdown from "./EmployeeDropdown";
+import EmployeeLeaveQuotaSection from "./EmployeeLeaveQuotaSection";
+import { t } from "../i18n";
 import {
   normalizeEmployeeForm,
   buildEmployeeUpdate,
@@ -153,6 +155,11 @@ const EditEmployee = () => {
       ));
   const isOwnProfile = currentUserId ? Number(id) === currentUserId : false;
   const canEditRestricted = canManageAccount || isOwnProfile;
+  const canManageEntitlements =
+    hasServerPerm("leave.entitlements.manage") ||
+    hasServerPerm("p_entitlements") ||
+    hasServerPerm("leave.manage") ||
+    hasServerPerm("p_manage_leaves");
 
   const [loading, setLoading] = useState(true);
   const [departments, setDepartments] = useState([]);
@@ -672,8 +679,29 @@ const EditEmployee = () => {
             <i className="fas fa-shield-halved" aria-hidden="true"></i>
             <span>নিরাপত্তা ও পাসওয়ার্ড</span>
           </button>
+          {canManageEntitlements && (
+            <button
+              type="button"
+              className={`ee-nav-btn ${activeTab === "leave_quota" ? "is-active" : ""}`}
+              onClick={() => setActiveTab("leave_quota")}
+            >
+              <i className="fas fa-calendar-check" aria-hidden="true"></i>
+              <span>{t("manageEntitlements.profileTabLabel")}</span>
+            </button>
+          )}
         </nav>
 
+        {canManageEntitlements && activeTab === "leave_quota" ? (
+          <div className="ee-card ee-form-card">
+            <EmployeeLeaveQuotaSection
+              employeeId={id}
+              employeeName={formData.full_name}
+              joiningDate={formData.joining_date}
+              weeklyOff={formData.weekly_off}
+              canManage={canManageEntitlements}
+            />
+          </div>
+        ) : (
         <form onSubmit={handleSubmit} className="ee-card ee-form-card" noValidate>
           {/* OFFICIAL TAB */}
           {isPowerUser && activeTab === "official" && (
@@ -1404,6 +1432,7 @@ const EditEmployee = () => {
             </div>
           )}
         </form>
+        )}
       </div>
 
       {/* Temporary Password Modal (Dark-Mode Safe + 1-Click Copy) */}

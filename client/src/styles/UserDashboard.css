@@ -14,10 +14,6 @@
   color: var(--text);
 }
 
-.ud-shell .notice-board {
-  margin-bottom: 0;
-}
-
 /* ---- Shared Typography Helpers ---- */
 .ud-tabular {
   font-variant-numeric: tabular-nums;

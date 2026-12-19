@@ -1,6 +1,17 @@
 const pool = require('../utilities/db');
 const { getYearlyQuota } = require('../utilities/leaveUtils');
 
+const getDhakaParts = (now = new Date()) => {
+  const ymd = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Dhaka',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+  const [year, month, day] = ymd.split('-').map(Number);
+  return { today: ymd, year, month, day };
+};
+
 /**
  * Get User Dashboard Data
  * Provides data for the main user dashboard, including leave quotas.
@@ -8,16 +19,17 @@ const { getYearlyQuota } = require('../utilities/leaveUtils');
 const getUserDashboardData = async (req, res) => {
   try {
     const userId = req.user.id;
-    const currentYear = new Date().getFullYear();
-    const today = new Date().toISOString().split('T')[0];
+    const { today, year: currentYear, month: currentMonth } = getDhakaParts();
 
     const onLeaveListQuery = `
-      SELECT u.full_name, lt.name as leave_type, u.profile_pic
+      SELECT u.id AS user_id, u.full_name, lt.name AS leave_type, u.profile_pic
       FROM leave_requests lr
       JOIN users u ON lr.user_id = u.id
-      JOIN leave_types lt ON lr.leave_type_id = lt.id
-      WHERE lr.status = 'Approved' AND $1::date BETWEEN lr.start_date AND lr.end_date
-      ORDER BY u.full_name
+      LEFT JOIN leave_types lt ON lr.leave_type_id = lt.id
+      WHERE lr.status = 'Approved'
+        AND LOWER(COALESCE(u.status, 'active')) = 'active'
+        AND $1::date BETWEEN lr.start_date AND lr.end_date
+      ORDER BY u.full_name ASC
     `;
 
     // Fetch user info and entitlements in parallel
@@ -41,20 +53,16 @@ const getUserDashboardData = async (req, res) => {
       entitlements[row.name] = parseFloat(row.total_days);
     });
 
-    // Leave Planner Overview: previous, current, next month
-    const date = new Date();
+    // Leave Planner Overview: previous, current, next month anchored to Asia/Dhaka
     const months = [
-      { key: 'prev', d: new Date(date.getFullYear(), date.getMonth() - 1, 1) },
-      { key: 'curr', d: new Date(date.getFullYear(), date.getMonth(), 1) },
-      { key: 'next', d: new Date(date.getFullYear(), date.getMonth() + 1, 1) }
+      { key: 'prev', d: new Date(currentYear, currentMonth - 2, 1) },
+      { key: 'curr', d: new Date(currentYear, currentMonth - 1, 1) },
+      { key: 'next', d: new Date(currentYear, currentMonth, 1) },
     ];
 
-    // B8: local calendar fields — toISOString() would shift the 1st back a day
-    // under Asia/Dhaka and misalign the range/planner keys by a month.
     const ymdLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    // Single query covering all 3 months instead of 3 sequential queries
     const rangeStart = ymdLocal(months[0].d);
-    const rangeEnd   = ymdLocal(new Date(date.getFullYear(), date.getMonth() + 2, 1));
+    const rangeEnd   = ymdLocal(new Date(currentYear, currentMonth + 1, 1));
 
     const planRes = await pool.query(
       `SELECT

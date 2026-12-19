@@ -8,7 +8,7 @@ const { requireAnyPermission } = require('../middleware/checkPermission');
 router.get(
   '/',
   authMiddleware,
-  requireAnyPermission(['users.manage', 'leave.manage', 'reports.view']),
+  requireAnyPermission(['users.manage', 'leave.manage', 'reports.view', 'system.all_access']),
   adminDashboardController.getAdminDashboardData
 );
 

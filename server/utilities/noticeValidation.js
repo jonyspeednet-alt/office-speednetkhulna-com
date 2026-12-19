@@ -99,6 +99,7 @@ const normalizeNoticeInput = (input = {}) => {
     expires_at: expiresAt,
     publish_at: publishAt,
     is_pinned: input.is_pinned === true || input.is_pinned === 'true' || input.is_pinned === 1,
+    show_popup: input.show_popup === true || input.show_popup === 'true' || input.show_popup === 1,
   };
 };
 

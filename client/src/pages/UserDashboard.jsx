@@ -238,9 +238,20 @@ const UserDashboard = () => {
     retry: false,
   });
 
-  // Time-aware greeting
+  // Time-aware greeting (Asia/Dhaka)
   const greeting = useMemo(() => {
-    const h = moment().hour();
+    let h = new Date().getHours();
+    try {
+      const raw = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'Asia/Dhaka',
+        hour: '2-digit',
+        hour12: false,
+      }).format(new Date());
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed)) h = parsed % 24;
+    } catch {
+      /* fallback to local hour */
+    }
     if (h < 12) return 'Good morning';
     if (h < 17) return 'Good afternoon';
     return 'Good evening';
@@ -1378,22 +1389,46 @@ const UserDashboard = () => {
               </div>
             ) : (
               <div className="ud-roster">
-                {filteredOnLeave.map((person, idx) => (
-                  <div className="ud-roster-item" key={`${person.full_name}-${idx}`}>
-                    <ImageWithFallback
-                      src={person.profile_pic && person.profile_pic !== 'default.png' ? `/uploads/${person.profile_pic}` : null}
-                      fallbackName={person.full_name}
-                      className="ud-roster-avatar"
-                      alt={person.full_name}
-                      width={38}
-                      height={38}
-                    />
-                    <div className="ud-roster-copy">
-                      <div className="ud-roster-name">{person.full_name}</div>
-                      <div className="ud-roster-meta">{person.leave_type}</div>
+                {filteredOnLeave.map((person, idx) => {
+                  const content = (
+                    <>
+                      <ImageWithFallback
+                        src={
+                          person.profile_pic && person.profile_pic !== 'default.png'
+                            ? (/^https?:\/\//i.test(person.profile_pic) || person.profile_pic.startsWith('/')
+                              ? person.profile_pic
+                              : `/uploads/${person.profile_pic}`)
+                            : null
+                        }
+                        fallbackName={person.full_name}
+                        className="ud-roster-avatar"
+                        alt={person.full_name}
+                        width={38}
+                        height={38}
+                      />
+                      <div className="ud-roster-copy">
+                        <div className="ud-roster-name">{person.full_name}</div>
+                        <div className="ud-roster-meta">{person.leave_type || 'Leave'}</div>
+                      </div>
+                    </>
+                  );
+                  if (person.user_id) {
+                    return (
+                      <Link
+                        className="ud-roster-item text-decoration-none"
+                        key={person.user_id || `${person.full_name}-${idx}`}
+                        to={`/profile/${person.user_id}`}
+                      >
+                        {content}
+                      </Link>
+                    );
+                  }
+                  return (
+                    <div className="ud-roster-item" key={`${person.full_name}-${idx}`}>
+                      {content}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>

@@ -1,36 +1,40 @@
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { currentUserFromStorage, isSuperAdminUser } from '../utils/pageAccess';
 
 const Dashboard = () => {
   const navigate = useNavigate();
 
   useEffect(() => {
-    // Retrieve user data from local storage (set during login)
     const userString = localStorage.getItem('user');
-    
     if (!userString) {
-      navigate('/login');
+      navigate('/login', { replace: true });
       return;
     }
 
-    const user = JSON.parse(userString);
+    const user = currentUserFromStorage();
+    if (!user || (!user.id && !user.employee_id && !user.role)) {
+      navigate('/login', { replace: true });
+      return;
+    }
+
     const perms = user?.permissions || {};
     const hasPower =
       user?.is_super_admin ||
+      isSuperAdminUser(user) ||
       user?.all_access ||
       perms.all_access ||
       perms['system.all_access'] ||
       user?.['system.all_access'];
-    const role = user.role ? user.role.toLowerCase() : '';
+    const isLegacyAdmin = !user?.role_id && String(user?.role || '').trim().toLowerCase() === 'admin';
 
-    if (hasPower || role === 'admin' || role === 'super admin') {
+    if (hasPower || isLegacyAdmin) {
       navigate('/admin-dashboard', { replace: true });
     } else {
       navigate('/user-dashboard', { replace: true });
     }
   }, [navigate]);
 
-  // Show a loading state while redirecting
   return null;
 };
 

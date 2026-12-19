@@ -6,6 +6,7 @@ import React, {
   useState,
 } from "react";
 import {
+  clearUserOverrides,
   getManagePermissionsData,
   updatePermission,
 } from "../services/permissionService";
@@ -36,6 +37,7 @@ const permissionGroups = {
     "p_entitlements",
     "p_apply_leave",
   ],
+  attendance: ["p_attendance_view", "p_door_logs_view"],
   payroll: ["p_payroll_manage", "p_payroll_view"],
   reseller_management: [
     "p_reseller_list",
@@ -84,6 +86,7 @@ const permissionGroups = {
 const GROUP_ICONS = {
   user_management: "fa-users-cog",
   leave_management: "fa-calendar-check",
+  attendance: "fa-fingerprint",
   payroll: "fa-money-check-dollar",
   content_studio: "fa-photo-film",
   call_recordings: "fa-headphones",
@@ -101,6 +104,7 @@ const GROUP_ICONS = {
 const groupTitle = (g) => {
   if (g === "user_management") return t("managePermissions.userManagement");
   if (g === "leave_management") return t("managePermissions.leaveManagement");
+  if (g === "attendance") return t("managePermissions.attendance");
   if (g === "payroll") return t("managePermissions.payroll");
   if (g === "content_studio") return t("managePermissions.contentStudio");
   if (g === "call_recordings") return t("managePermissions.callRecordings");
@@ -116,6 +120,9 @@ const groupTitle = (g) => {
 };
 
 const isTruthyPerm = (val) => val === true || val === 1 || val === "1";
+
+const isUserInactive = (u) =>
+  Boolean(u?.status && String(u.status).trim().toLowerCase() !== "active");
 
 const titleize = (k) => {
   const s = String(k ?? "").trim();
@@ -182,6 +189,7 @@ const ManagePermissions = () => {
 
   const [userSearch, setUserSearch] = useState("");
   const [userRoleFilter, setUserRoleFilter] = useState("ALL");
+  const [userStatusFilter, setUserStatusFilter] = useState("ACTIVE"); // 'ACTIVE' | 'INACTIVE' | 'ALL'
   const [selectedUserIds, setSelectedUserIds] = useState([]);
   const [bulkRoleId, setBulkRoleId] = useState("");
   const [bulkAssigning, setBulkAssigning] = useState(false);
@@ -223,6 +231,7 @@ const ManagePermissions = () => {
   const [loadErrors, setLoadErrors] = useState({ perms: null, roles: null });
 
   const roleModalInputRef = useRef(null);
+  const roleSavingRef = useRef(new Set());
 
   const fetchData = useCallback(async () => {
     if (!canAccessPage) {
@@ -297,6 +306,17 @@ const ManagePermissions = () => {
       window.removeEventListener("keydown", onKey);
     };
   }, [roleModal.open]);
+
+  useEffect(() => {
+    if (!previewUser && !confirmState.open) return;
+    const onKey = (e) => {
+      if (e.key !== "Escape") return;
+      if (confirmState.open) confirmState.onConfirm?.(false);
+      else if (previewUser) setPreviewUser(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [previewUser, confirmState]);
 
   const askConfirm = useCallback(({ title, text = "", confirmLabel, danger = true }) => {
     return new Promise((resolve) => {
@@ -401,16 +421,36 @@ const ManagePermissions = () => {
     [roleNameMap],
   );
 
+  const { activeUsersCount, inactiveUsersCount } = useMemo(() => {
+    let active = 0;
+    let inactive = 0;
+    users.forEach((u) => {
+      if (isUserInactive(u)) inactive += 1;
+      else active += 1;
+    });
+    return { activeUsersCount: active, inactiveUsersCount: inactive };
+  }, [users]);
+
+  const matchesStatus = useCallback(
+    (u) => {
+      if (userStatusFilter === "ALL") return true;
+      const inactive = isUserInactive(u);
+      return userStatusFilter === "INACTIVE" ? inactive : !inactive;
+    },
+    [userStatusFilter],
+  );
+
   const filteredUsers = useMemo(() => {
     const q = userSearch.trim();
     return users.filter((u) => {
+      if (!matchesStatus(u)) return false;
       if (userRoleFilter === "UNASSIGNED" && u.role_id) return false;
       if (userRoleFilter !== "ALL" && userRoleFilter !== "UNASSIGNED" && String(u.role_id) !== String(userRoleFilter)) {
         return false;
       }
       return !q || matchUser(u, q);
     });
-  }, [users, userSearch, userRoleFilter, matchUser]);
+  }, [users, userSearch, userRoleFilter, matchesStatus, matchUser]);
 
   const getUserOverrideCount = useCallback(
     (uid) => {
@@ -428,20 +468,48 @@ const ManagePermissions = () => {
 
   const filteredOverrideUsers = useMemo(() => {
     const q = overrideSearch.trim();
-    const base = !q ? users : users.filter((u) => matchUser(u, q));
+    const base = users.filter((u) => matchesStatus(u) && (!q || matchUser(u, q)));
     if (!showOnlyOverrides) return base;
     return base.filter((u) => getUserOverrideCount(u.id) > 0);
-  }, [users, overrideSearch, showOnlyOverrides, matchUser, getUserOverrideCount]);
+  }, [users, overrideSearch, showOnlyOverrides, matchesStatus, matchUser, getUserOverrideCount]);
 
-  const usersWithOverrides = useMemo(
-    () => users.filter((u) => getUserOverrideCount(u.id) > 0).length,
-    [users, getUserOverrideCount],
+  const getRoleHasForUser = useCallback(
+    (user, userRole, pk) => {
+      if (user?.role_id) return roleHasPerm(userRole, pk);
+      const legacyRoleName = String(user?.role || "").trim().toLowerCase();
+      if (["admin", "super admin", "superadmin"].includes(legacyRoleName)) return true;
+      return pk === "p_apply_leave" || pk === "p_my_leaves" || pk === "leave.apply" || pk === "leave.my";
+    },
+    [roleHasPerm],
   );
 
-  const overrideCount = useMemo(
-    () => users.reduce((sum, u) => sum + getUserOverrideCount(u.id), 0),
-    [users, getUserOverrideCount],
-  );
+  const { usersWithOverrides, activeUsersWithOverrides, overrideCount, activeOverrideCount, inactiveOverrideCount } = useMemo(() => {
+    let totalUsers = 0;
+    let activeUsers = 0;
+    let totalOv = 0;
+    let activeOv = 0;
+    let inactiveOv = 0;
+    users.forEach((u) => {
+      const cnt = getUserOverrideCount(u.id);
+      if (cnt > 0) {
+        totalUsers += 1;
+        totalOv += cnt;
+        if (isUserInactive(u)) {
+          inactiveOv += cnt;
+        } else {
+          activeUsers += 1;
+          activeOv += cnt;
+        }
+      }
+    });
+    return {
+      usersWithOverrides: totalUsers,
+      activeUsersWithOverrides: activeUsers,
+      overrideCount: totalOv,
+      activeOverrideCount: activeOv,
+      inactiveOverrideCount: inactiveOv,
+    };
+  }, [users, getUserOverrideCount]);
 
   const overrideColumns = useMemo(() => {
     const filter = overrideGroupFilter || "all";
@@ -486,13 +554,29 @@ const ManagePermissions = () => {
     [columns, getGroup],
   );
 
-  const roleUserCount = useMemo(() => {
-    const m = {};
-    users.forEach((u) => {
-      if (u.role_id) m[u.role_id] = (m[u.role_id] || 0) + 1;
+  const { roleUserCount, roleInactiveCount } = useMemo(() => {
+    const total = {};
+    const inactive = {};
+    const nameToId = new Map();
+    roles.forEach((r) => {
+      const norm = String(r.name || "").trim().toLowerCase();
+      if (norm) nameToId.set(norm, r.id);
     });
-    return m;
-  }, [users]);
+    users.forEach((u) => {
+      let targetRoleId = u.role_id || null;
+      if (!targetRoleId) {
+        const legacyNorm = String(u.role || "").trim().toLowerCase();
+        targetRoleId = nameToId.get(legacyNorm) || null;
+      }
+      if (targetRoleId) {
+        total[targetRoleId] = (total[targetRoleId] || 0) + 1;
+        if (isUserInactive(u)) {
+          inactive[targetRoleId] = (inactive[targetRoleId] || 0) + 1;
+        }
+      }
+    });
+    return { roleUserCount: total, roleInactiveCount: inactive };
+  }, [roles, users]);
 
   const selectedRole = useMemo(
     () => roles.find((r) => r.id === selectedRoleId) || roles[0] || null,
@@ -507,7 +591,7 @@ const ManagePermissions = () => {
 
   const handleRoleToggle = async (role, pk) => {
     const key = `${role.id}:${pk}`;
-    if (toggling[key]) return;
+    if (roleSavingRef.current.has(role.id) || toggling[key] || bulkPending[role.id]) return;
     const wasOn = roleHasPerm(role, pk);
     const previous = { ...(role.permissions || {}) };
     const updated = { ...previous };
@@ -519,31 +603,41 @@ const ManagePermissions = () => {
       updated[pk] = true;
     }
 
+    roleSavingRef.current.add(role.id);
     setToggling((p) => ({ ...p, [key]: true }));
+    setBulkPending((p) => ({ ...p, [role.id]: true }));
     setRoles((p) => p.map((r) => (r.id === role.id ? { ...r, permissions: updated } : r)));
     try {
-      await saveRole({ ...role, permissions: updated });
-      showMessage(
-        "info",
-        t("managePermissions.roleUpdated")
-          .replace("{name}", role.name)
-          .replace("{perm}", pk === "all_access" ? t("managePermissions.allAccessLabel") : getColName(pk))
-          .replace("{state}", wasOn ? t("managePermissions.stateOff") : t("managePermissions.stateOn")),
-      );
+      const res = await saveRole({ ...role, permissions: updated });
+      const baseMsg = t("managePermissions.roleUpdated")
+        .replace("{name}", role.name)
+        .replace("{perm}", pk === "all_access" ? t("managePermissions.allAccessLabel") : getColName(pk))
+        .replace("{state}", wasOn ? t("managePermissions.stateOff") : t("managePermissions.stateOn"));
+      if (res?.selfAffected) {
+        showMessage("danger", `${baseMsg} — ${t("managePermissions.selfRoleUpdatedWarning")}`);
+      } else {
+        showMessage("info", baseMsg);
+      }
     } catch (err) {
       setRoles((p) => p.map((r) => (r.id === role.id ? { ...r, permissions: previous } : r)));
       showMessage("danger", withDetail("managePermissions.roleUpdateFailed", err));
     } finally {
+      roleSavingRef.current.delete(role.id);
       setToggling((p) => {
         const n = { ...p };
         delete n[key];
+        return n;
+      });
+      setBulkPending((p) => {
+        const n = { ...p };
+        delete n[role.id];
         return n;
       });
     }
   };
 
   const handleBulkRole = async (role, perms, grant) => {
-    if (bulkPending[role.id]) return;
+    if (roleSavingRef.current.has(role.id) || bulkPending[role.id]) return;
     const previous = { ...(role.permissions || {}) };
     const updated = { ...previous };
     perms.forEach((pk) => {
@@ -555,21 +649,25 @@ const ManagePermissions = () => {
         if (canonical) delete updated[canonical];
       }
     });
+    roleSavingRef.current.add(role.id);
     setBulkPending((p) => ({ ...p, [role.id]: true }));
     setRoles((p) => p.map((r) => (r.id === role.id ? { ...r, permissions: updated } : r)));
     try {
-      await saveRole({ ...role, permissions: updated });
-      showMessage(
-        "info",
-        t("managePermissions.bulkUpdated")
-          .replace("{name}", role.name)
-          .replace("{count}", String(perms.length))
-          .replace("{state}", grant ? t("managePermissions.stateOn") : t("managePermissions.stateOff")),
-      );
+      const res = await saveRole({ ...role, permissions: updated });
+      const baseMsg = t("managePermissions.bulkUpdated")
+        .replace("{name}", role.name)
+        .replace("{count}", String(perms.length))
+        .replace("{state}", grant ? t("managePermissions.stateOn") : t("managePermissions.stateOff"));
+      if (res?.selfAffected) {
+        showMessage("danger", `${baseMsg} — ${t("managePermissions.selfRoleUpdatedWarning")}`);
+      } else {
+        showMessage("info", baseMsg);
+      }
     } catch (err) {
       setRoles((p) => p.map((r) => (r.id === role.id ? { ...r, permissions: previous } : r)));
       showMessage("danger", withDetail("managePermissions.roleUpdateFailed", err));
     } finally {
+      roleSavingRef.current.delete(role.id);
       setBulkPending((p) => {
         const n = { ...p };
         delete n[role.id];
@@ -677,35 +775,19 @@ const ManagePermissions = () => {
     setOverrideEffects((p) => ({ ...p, [uid]: {} }));
     setActivePermissions((p) => ({ ...p, [uid]: {} }));
 
-    const results = await Promise.allSettled(
-      overrideKeys.map((pk) => updatePermission(uid, pk, "reset")),
-    );
-    setClearingIds((p) => {
-      const n = { ...p };
-      delete n[uid];
-      return n;
-    });
-
-    const failedKeys = overrideKeys.filter((_, i) => results[i].status === "rejected");
-    if (failedKeys.length > 0) {
-      const restoreEff = {};
-      const restoreAct = {};
-      failedKeys.forEach((k) => {
-        if (snapEff[k]) restoreEff[k] = snapEff[k];
-        if (snapAct[k]) restoreAct[k] = snapAct[k];
-      });
-      setOverrideEffects((p) => ({ ...p, [uid]: restoreEff }));
-      setActivePermissions((p) => ({ ...p, [uid]: restoreAct }));
-      showMessage(
-        "danger",
-        t("managePermissions.partialClear")
-          .replace("{ok}", String(overrideKeys.length - failedKeys.length))
-          .replace("{total}", String(overrideKeys.length))
-          .replace("{failed}", String(failedKeys.length))
-          .replace("{names}", failedKeys.slice(0, 5).map(getColName).join(", ")),
-      );
-    } else {
+    try {
+      await clearUserOverrides(uid);
       showMessage("info", t("managePermissions.overrideCleared"));
+    } catch (err) {
+      setOverrideEffects((p) => ({ ...p, [uid]: snapEff }));
+      setActivePermissions((p) => ({ ...p, [uid]: snapAct }));
+      showMessage("danger", withDetail("managePermissions.overrideClearFailed", err));
+    } finally {
+      setClearingIds((p) => {
+        const n = { ...p };
+        delete n[uid];
+        return n;
+      });
     }
   };
 
@@ -754,13 +836,20 @@ const ManagePermissions = () => {
     const roleLabel = bulkRoleId
       ? roleNameMap.get(Number(bulkRoleId)) || `#${bulkRoleId}`
       : t("managePermissions.staff");
+    const inactiveSelectedCount = selectedUserIds.filter((id) =>
+      isUserInactive(users.find((u) => u.id === id)),
+    ).length;
+    const baseConfirmText = t("managePermissions.bulkAssignConfirmText")
+      .replace("{count}", String(selectedUserIds.length))
+      .replace("{role}", roleLabel);
+    const confirmText = inactiveSelectedCount > 0
+      ? `${baseConfirmText} ${t("managePermissions.bulkAssignInactiveWarning").replace("{count}", String(inactiveSelectedCount))}`
+      : baseConfirmText;
     const ok = await askConfirm({
       title: t("managePermissions.bulkAssignConfirmTitle"),
-      text: t("managePermissions.bulkAssignConfirmText")
-        .replace("{count}", String(selectedUserIds.length))
-        .replace("{role}", roleLabel),
+      text: confirmText,
       confirmLabel: t("managePermissions.bulkAssignBtn"),
-      danger: !bulkRoleId,
+      danger: !bulkRoleId || inactiveSelectedCount > 0,
     });
     if (!ok) return;
 
@@ -817,7 +906,6 @@ const ManagePermissions = () => {
         const res = await saveRole({
           id: roleModal.role.id,
           name,
-          permissions: roleModal.role.permissions || {},
         });
         const updatedRole = res?.role || { ...roleModal.role, name };
         setRoles((prev) => prev.map((r) => (r.id === updatedRole.id ? updatedRole : r)));
@@ -886,6 +974,13 @@ const ManagePermissions = () => {
   };
 
   const jumpToRoleUsers = (roleId) => {
+    const total = roleUserCount[roleId] || 0;
+    const inactive = roleInactiveCount[roleId] || 0;
+    if (total > 0 && inactive === total) {
+      setUserStatusFilter("INACTIVE");
+    } else if (userStatusFilter === "INACTIVE" && total > inactive) {
+      setUserStatusFilter("ALL");
+    }
     setUserRoleFilter(String(roleId));
     setSelectedUserIds([]);
     setActiveTab("users");
@@ -943,7 +1038,7 @@ const ManagePermissions = () => {
           u.employee_id || "",
           u.full_name || "",
           u.status || "active",
-          roleNameMap.get(u.role_id) || "Staff",
+          roleNameMap.get(u.role_id) || u.role || "Staff",
           allows.join("; "),
           denies.join("; "),
         ];
@@ -956,13 +1051,21 @@ const ManagePermissions = () => {
   // Compute Effective Permissions breakdown for previewUser modal
   const previewBreakdown = useMemo(() => {
     if (!previewUser) return null;
-    const userRole = roles.find((r) => r.id === previewUser.role_id);
+    const userRole = previewUser.role_id ? roles.find((r) => r.id === previewUser.role_id) : null;
+    const legacyRoleName = String(previewUser.role || "").trim().toLowerCase();
+    const isLegacyAdmin = !previewUser.role_id && ["admin", "super admin", "superadmin"].includes(legacyRoleName);
+    const legacyDefaultPerms = !previewUser.role_id
+      ? (isLegacyAdmin ? { all_access: true } : { p_apply_leave: true, p_my_leaves: true })
+      : {};
+    const effectiveRolePerms = previewUser.role_id ? (userRole?.permissions || {}) : legacyDefaultPerms;
+
     const eff = overrideEffects[previewUser.id] || {};
     const act = activePermissions[previewUser.id] || {};
     const allKeys = Array.from(
       new Set([
+        "all_access",
         ...columns.map((c) => c.permission_column),
-        ...Object.keys(userRole?.permissions || {}),
+        ...Object.keys(effectiveRolePerms),
         ...Object.keys(eff),
         ...Object.keys(act),
       ]),
@@ -976,8 +1079,10 @@ const ManagePermissions = () => {
 
     allKeys.forEach((pk) => {
       const roleHas = pk === "all_access"
-        ? isTruthyPerm(userRole?.permissions?.all_access) || isTruthyPerm(userRole?.permissions?.["system.all_access"])
-        : roleHasPerm(userRole, pk);
+        ? isTruthyPerm(effectiveRolePerms.all_access) || isTruthyPerm(effectiveRolePerms["system.all_access"])
+        : previewUser.role_id
+          ? roleHasPerm(userRole, pk)
+          : isTruthyPerm(effectiveRolePerms[pk]) || isLegacyAdmin;
       const override = eff[pk] || (act[pk] ? "allow" : null);
 
       if (override === "deny") {
@@ -995,7 +1100,14 @@ const ManagePermissions = () => {
     });
 
     items.sort((a, b) => a.source.localeCompare(b.source) || a.label.localeCompare(b.label));
-    return { items, activeCount, fromRoleCount, allowCount, denyCount, roleName: userRole?.name || t("managePermissions.staff") };
+    return {
+      items,
+      activeCount,
+      fromRoleCount,
+      allowCount,
+      denyCount,
+      roleName: userRole?.name || previewUser.role || t("managePermissions.staff"),
+    };
   }, [activePermissions, columns, getColName, overrideEffects, previewUser, roleHasPerm, roles]);
 
   const allFilteredUserSelected =
@@ -1068,7 +1180,7 @@ const ManagePermissions = () => {
             </button>
             <button type="button" className="mp-btn-secondary" onClick={fetchData}>
               <i className="fas fa-rotate-right" aria-hidden="true" />
-              <span>{t("managePermissions.retryAction")}</span>
+              <span>{t("managePermissions.refreshAction")}</span>
             </button>
             <button
               type="button"
@@ -1087,36 +1199,72 @@ const ManagePermissions = () => {
             className={`mp-metric ${activeTab === "roles" ? "is-active" : ""}`}
             onClick={() => setActiveTab("roles")}
           >
-            <span>{t("managePermissions.totalRoles")}</span>
-            <strong>{roles.length}</strong>
+            <span className="mp-metric-body">
+              <span>{t("managePermissions.totalRoles")}</span>
+              <strong>{roles.length}</strong>
+            </span>
+            <span className="mp-metric-icon" aria-hidden="true">
+              <i className="fas fa-layer-group" />
+            </span>
           </button>
           <button
             type="button"
             className={`mp-metric ${activeTab === "users" ? "is-active" : ""}`}
             onClick={() => setActiveTab("users")}
           >
-            <span>{t("managePermissions.totalUsers")}</span>
-            <strong>{users.length}</strong>
+            <span className="mp-metric-body">
+              <span>{t("managePermissions.totalUsers")}</span>
+              <strong>{activeUsersCount}</strong>
+              {inactiveUsersCount > 0 && (
+                <small className="mp-metric-sub">
+                  {t("managePermissions.inactiveCountSub").replace("{count}", String(inactiveUsersCount))}
+                </small>
+              )}
+            </span>
+            <span className="mp-metric-icon" aria-hidden="true">
+              <i className="fas fa-users" />
+            </span>
           </button>
           <button
             type="button"
-            className={`mp-metric ${activeTab === "overrides" ? "is-active" : ""}`}
-            onClick={() => setActiveTab("overrides")}
+            className={`mp-metric ${activeTab === "overrides" && !showOnlyOverrides ? "is-active" : ""}`}
+            onClick={() => {
+              setShowOnlyOverrides(false);
+              setActiveTab("overrides");
+            }}
           >
-            <span>{t("managePermissions.permissions")}</span>
-            <strong>{columns.length}</strong>
+            <span className="mp-metric-body">
+              <span>{t("managePermissions.permissions")}</span>
+              <strong>{columns.length}</strong>
+            </span>
+            <span className="mp-metric-icon" aria-hidden="true">
+              <i className="fas fa-key" />
+            </span>
           </button>
           <button
             type="button"
-            className="mp-metric"
+            className={`mp-metric ${activeTab === "overrides" && showOnlyOverrides ? "is-active" : ""}`}
             title={t("managePermissions.userOverridesHint")}
             onClick={() => {
+              if (activeUsersWithOverrides === 0 && usersWithOverrides > 0) {
+                setUserStatusFilter("ALL");
+              }
               setShowOnlyOverrides(true);
               setActiveTab("overrides");
             }}
           >
-            <span>{t("managePermissions.userOverrides")}</span>
-            <strong>{overrideCount}</strong>
+            <span className="mp-metric-body">
+              <span>{t("managePermissions.userOverrides")}</span>
+              <strong>{activeOverrideCount}</strong>
+              {inactiveOverrideCount > 0 && (
+                <small className="mp-metric-sub">
+                  {t("managePermissions.inactiveCountSub").replace("{count}", String(inactiveOverrideCount))}
+                </small>
+              )}
+            </span>
+            <span className="mp-metric-icon" aria-hidden="true">
+              <i className="fas fa-sliders" />
+            </span>
           </button>
         </section>
 
@@ -1146,10 +1294,10 @@ const ManagePermissions = () => {
             <i className="fas fa-triangle-exclamation" aria-hidden="true" />
             <span>
               {loadErrors.perms && loadErrors.roles
-                ? t("managePermissions.loadFailed")
+                ? `${t("managePermissions.loadFailed")} (${loadErrors.perms}; ${loadErrors.roles})`
                 : loadErrors.perms
-                  ? t("managePermissions.permsLoadFailed")
-                  : t("managePermissions.rolesLoadFailed")}
+                  ? `${t("managePermissions.permsLoadFailed")} (${loadErrors.perms})`
+                  : `${t("managePermissions.rolesLoadFailed")} (${loadErrors.roles})`}
             </span>
             <button type="button" className="mp-btn-secondary" onClick={fetchData}>
               <i className="fas fa-rotate-right" aria-hidden="true" /> {t("managePermissions.retryAction")}
@@ -1161,8 +1309,8 @@ const ManagePermissions = () => {
           <div className="mp-tabs" role="tablist" aria-label={t("managePermissions.centerTitle")}>
             {[
               ["roles", "fa-layer-group", t("managePermissions.tabRoles"), roles.length],
-              ["users", "fa-users", t("managePermissions.tabUsers"), users.length],
-              ["overrides", "fa-sliders", t("managePermissions.tabOverrides"), usersWithOverrides],
+              ["users", "fa-users", t("managePermissions.tabUsers"), activeUsersCount],
+              ["overrides", "fa-sliders", t("managePermissions.tabOverrides"), activeUsersWithOverrides],
             ].map(([id, icon, label, cnt]) => (
               <button
                 key={id}
@@ -1180,13 +1328,13 @@ const ManagePermissions = () => {
             ))}
           </div>
 
-          <div className="d-flex align-items-center gap-2 flex-wrap">
+          <div className="mp-toolbar-right">
             {activeTab === "roles" && (
               <>
-                <div className="mp-tabs" role="group" aria-label="Role view mode">
+                <div className="mp-segmented" role="group" aria-label="Role view mode">
                   <button
                     type="button"
-                    className={`mp-tab ${roleViewMode === "editor" ? "active" : ""}`}
+                    className={`mp-seg-btn ${roleViewMode === "editor" ? "active" : ""}`}
                     onClick={() => setRoleViewMode("editor")}
                   >
                     <i className="fas fa-sliders" aria-hidden="true" />
@@ -1194,7 +1342,7 @@ const ManagePermissions = () => {
                   </button>
                   <button
                     type="button"
-                    className={`mp-tab ${roleViewMode === "matrix" ? "active" : ""}`}
+                    className={`mp-seg-btn ${roleViewMode === "matrix" ? "active" : ""}`}
                     onClick={() => setRoleViewMode("matrix")}
                   >
                     <i className="fas fa-table-cells" aria-hidden="true" />
@@ -1206,11 +1354,12 @@ const ManagePermissions = () => {
                   <input
                     type="text"
                     placeholder={t("managePermissions.permSearchPlaceholder")}
+                    aria-label={t("managePermissions.permSearchPlaceholder")}
                     value={permSearch}
                     onChange={(e) => setPermSearch(e.target.value)}
                   />
                   {permSearch && (
-                    <button type="button" className="mp-search-clear" onClick={() => setPermSearch("")}>
+                    <button type="button" className="mp-search-clear" aria-label={t("managePermissions.clearSearch")} onClick={() => setPermSearch("")}>
                       <i className="fas fa-times" aria-hidden="true" />
                     </button>
                   )}
@@ -1225,18 +1374,33 @@ const ManagePermissions = () => {
                   <input
                     type="text"
                     placeholder={t("managePermissions.searchUser")}
+                    aria-label={t("managePermissions.searchUser")}
                     value={userSearch}
                     onChange={(e) => setUserSearch(e.target.value)}
                   />
                   {userSearch && (
-                    <button type="button" className="mp-search-clear" onClick={() => setUserSearch("")}>
+                    <button type="button" className="mp-search-clear" aria-label={t("managePermissions.clearSearch")} onClick={() => setUserSearch("")}>
                       <i className="fas fa-times" aria-hidden="true" />
                     </button>
                   )}
                 </div>
                 <select
                   className="mp-role-select"
+                  value={userStatusFilter}
+                  aria-label={t("managePermissions.statusFilterLabel")}
+                  onChange={(e) => {
+                    setUserStatusFilter(e.target.value);
+                    setSelectedUserIds([]);
+                  }}
+                >
+                  <option value="ACTIVE">{t("managePermissions.statusActive")} ({activeUsersCount})</option>
+                  <option value="INACTIVE">{t("managePermissions.statusInactive")} ({inactiveUsersCount})</option>
+                  <option value="ALL">{t("managePermissions.statusAll")} ({users.length})</option>
+                </select>
+                <select
+                  className="mp-role-select"
                   value={userRoleFilter}
+                  aria-label={t("managePermissions.currentRole")}
                   onChange={(e) => {
                     setUserRoleFilter(e.target.value);
                     setSelectedUserIds([]);
@@ -1257,11 +1421,12 @@ const ManagePermissions = () => {
                 <input
                   type="text"
                   placeholder={t("managePermissions.searchUser")}
+                  aria-label={t("managePermissions.searchUser")}
                   value={overrideSearch}
                   onChange={(e) => setOverrideSearch(e.target.value)}
                 />
                 {overrideSearch && (
-                  <button type="button" className="mp-search-clear" onClick={() => setOverrideSearch("")}>
+                  <button type="button" className="mp-search-clear" aria-label={t("managePermissions.clearSearch")} onClick={() => setOverrideSearch("")}>
                     <i className="fas fa-times" aria-hidden="true" />
                   </button>
                 )}
@@ -1275,7 +1440,7 @@ const ManagePermissions = () => {
           <div className="roles-section" role="tabpanel" id="mp-panel-roles">
             {roles.length === 0 && !loadErrors.roles ? (
               <div className="mp-table-card p-4 text-center">
-                <p className="text-muted mb-3">{t("managePermissions.noRoles")}</p>
+                <p className="mp-muted-text mb-3">{t("managePermissions.noRoles")}</p>
                 <button type="button" className="mp-btn-primary" onClick={() => openRoleModal("create")}>
                   <i className="fas fa-plus" aria-hidden="true" /> {t("managePermissions.addRole")}
                 </button>
@@ -1295,7 +1460,7 @@ const ManagePermissions = () => {
                       <tr>
                         <th scope="col" className="mp-sticky-col">{t("managePermissions.permissions")}</th>
                         {roles.map((r) => (
-                          <th key={r.id} scope="col" className="text-center" style={{ minWidth: "120px" }}>
+                          <th key={r.id} scope="col" className="text-center mp-matrix-role-th">
                             <div>{r.name}</div>
                             <small className="mp-muted-text fw-normal mp-tabular">
                               {countRoleEnabledPerms(r)} / {roleUserCount[r.id] || 0}
@@ -1305,6 +1470,38 @@ const ManagePermissions = () => {
                       </tr>
                     </thead>
                     <tbody>
+                      {actorHasAllAccess && (!permQueryLower || "all access system".includes(permQueryLower)) && (
+                        <tr className="mp-matrix-all-access-row">
+                          <th scope="row" className="mp-sticky-col">
+                            <div className="fw-semibold">
+                              <i className="fas fa-triangle-exclamation text-warning me-2" aria-hidden="true" />
+                              {t("managePermissions.allAccessLabel")}
+                            </div>
+                            <div className="mp-muted-text mp-mono mp-perm-code-sub">
+                              all_access
+                            </div>
+                          </th>
+                          {roles.map((r) => {
+                            const active =
+                              isTruthyPerm(r.permissions?.all_access) ||
+                              isTruthyPerm(r.permissions?.["system.all_access"]);
+                            const busy = !!toggling[`${r.id}:all_access`];
+                            return (
+                              <td key={r.id} className="text-center">
+                                <button
+                                  type="button"
+                                  className={`mp-matrix-toggle ${active ? "active" : ""}`}
+                                  disabled={busy || !!bulkPending[r.id]}
+                                  onClick={() => handleRoleToggle(r, "all_access")}
+                                  aria-label={`${t("managePermissions.allAccessLabel")} — ${r.name}`}
+                                >
+                                  <i className={`fas ${busy ? "fa-spinner fa-spin" : active ? "fa-check" : "fa-minus"}`} aria-hidden="true" />
+                                </button>
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      )}
                       {groupedCatalogForMatrix.map(({ gid, keys }) => (
                         <React.Fragment key={gid}>
                           <tr className="mp-matrix-group-row">
@@ -1319,7 +1516,7 @@ const ManagePermissions = () => {
                               <tr key={pk}>
                                 <th scope="row" className="mp-sticky-col">
                                   <div className="fw-semibold">{getColName(pk)}</div>
-                                  <div className="mp-muted-text mp-mono" style={{ fontSize: "0.72rem" }}>
+                                  <div className="mp-muted-text mp-mono mp-perm-code-sub">
                                     {pk}
                                     {menus.length > 1 ? ` · ${menus.join(" / ")}` : ""}
                                   </div>
@@ -1393,7 +1590,7 @@ const ManagePermissions = () => {
                     return (
                       <div key={role.id} id={`mp-role-${role.id}`} className="mp-table-card">
                         <header>
-                          <div className="d-flex align-items-center gap-2 flex-wrap">
+                          <div className="mp-role-header-info">
                             <h2>{role.name}</h2>
                             <span className="mp-role-meta mp-tabular">
                               <span>{t("managePermissions.permsBadge").replace("{count}", String(enabledCnt))}</span>
@@ -1406,20 +1603,26 @@ const ManagePermissions = () => {
                               >
                                 {t("managePermissions.usersBadge").replace("{count}", String(uc))}
                               </button>
+                              {(roleInactiveCount[role.id] || 0) > 0 && (
+                                <span className="mp-delete-hint">
+                                  · {t("managePermissions.inactiveRoleHint").replace("{count}", String(roleInactiveCount[role.id]))}
+                                </span>
+                              )}
+                              {uc > 0 && (
+                                <span className="mp-delete-hint">
+                                  · {t("managePermissions.deleteBlockedHint").replace("{count}", String(uc))}
+                                </span>
+                              )}
                             </span>
                           </div>
 
-                          <div className="d-flex align-items-center gap-2">
-                            {uc > 0 && (
-                              <span className="mp-muted-text">
-                                {t("managePermissions.deleteBlockedHint").replace("{count}", String(uc))}
-                              </span>
-                            )}
+                          <div className="mp-role-header-actions">
                             <button
                               type="button"
                               className="mp-icon-btn"
                               onClick={() => openRoleModal("rename", role)}
                               title={t("managePermissions.renameRole")}
+                              aria-label={t("managePermissions.renameRole")}
                             >
                               <i className="fas fa-pen" aria-hidden="true" />
                             </button>
@@ -1428,6 +1631,7 @@ const ManagePermissions = () => {
                               className="mp-icon-btn"
                               onClick={() => openRoleModal("clone", role)}
                               title={t("managePermissions.duplicateRole")}
+                              aria-label={t("managePermissions.duplicateRole")}
                             >
                               <i className="fas fa-copy" aria-hidden="true" />
                             </button>
@@ -1441,17 +1645,21 @@ const ManagePermissions = () => {
                                   ? t("managePermissions.deleteBlockedHint").replace("{count}", String(uc))
                                   : t("managePermissions.deleteRole")
                               }
+                              aria-label={t("managePermissions.deleteRole")}
                             >
                               <i className="fas fa-trash" aria-hidden="true" />
                             </button>
                           </div>
                         </header>
 
-                        <div className="p-3">
+                        <div className="mp-editor-body">
                           {actorHasAllAccess && (!permQueryLower || "all access system".includes(permQueryLower)) && (
                             <div className="mp-all-access-bar">
                               <div>
-                                <strong className="d-block small">{t("managePermissions.allAccessLabel")}</strong>
+                                <strong className="d-block small">
+                                  <i className="fas fa-triangle-exclamation text-warning me-2" aria-hidden="true" />
+                                  {t("managePermissions.allAccessLabel")}
+                                </strong>
                                 <small className="mp-muted-text">{t("managePermissions.allAccessWarning")}</small>
                               </div>
                               <label className={`mp-perm-chip ${hasAllAccess ? "active" : ""}`}>
@@ -1474,7 +1682,7 @@ const ManagePermissions = () => {
                             const activeInGroup = rawPerms.filter((k) => roleHasPerm(role, k)).length;
 
                             return (
-                              <div key={gid} className="mp-perm-group mb-3">
+                              <div key={gid} className="mp-perm-group">
                                 <div className="mp-group-label">
                                   <i className={`fas ${GROUP_ICONS[gid] || "fa-shield-halved"}`} aria-hidden="true" />
                                   <span>{groupTitle(gid)}</span>
@@ -1486,7 +1694,7 @@ const ManagePermissions = () => {
                                       type="button"
                                       className="mp-mini-btn"
                                       disabled={bulkBusy}
-                                      onClick={() => handleBulkRole(role, rawPerms, true)}
+                                      onClick={() => handleBulkRole(role, perms, true)}
                                     >
                                       {t("managePermissions.enableAll")}
                                     </button>
@@ -1494,13 +1702,13 @@ const ManagePermissions = () => {
                                       type="button"
                                       className="mp-mini-btn"
                                       disabled={bulkBusy}
-                                      onClick={() => handleBulkRole(role, rawPerms, false)}
+                                      onClick={() => handleBulkRole(role, perms, false)}
                                     >
                                       {t("managePermissions.clearGroup")}
                                     </button>
                                   </span>
                                 </div>
-                                <div className="d-flex flex-wrap gap-2">
+                                <div className="mp-chip-grid">
                                   {perms.map((pk) => {
                                     const active = roleHasPerm(role, pk);
                                     const busy = !!toggling[`${role.id}:${pk}`];
@@ -1538,15 +1746,33 @@ const ManagePermissions = () => {
                             const filteredExtras = filterPermList(extraKeys);
                             if (filteredExtras.length === 0) return null;
                             return (
-                              <div className="mp-perm-group mb-2">
+                              <div className="mp-perm-group">
                                 <div className="mp-group-label">
                                   <i className="fas fa-shield-halved" aria-hidden="true" />
                                   <span>{t("managePermissions.other")}</span>
                                   <span className="mp-group-count">
                                     {extraKeys.filter((k) => roleHasPerm(role, k)).length}/{extraKeys.length}
                                   </span>
+                                  <span className="mp-group-actions">
+                                    <button
+                                      type="button"
+                                      className="mp-mini-btn"
+                                      disabled={bulkBusy}
+                                      onClick={() => handleBulkRole(role, filteredExtras, true)}
+                                    >
+                                      {t("managePermissions.enableAll")}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="mp-mini-btn"
+                                      disabled={bulkBusy}
+                                      onClick={() => handleBulkRole(role, filteredExtras, false)}
+                                    >
+                                      {t("managePermissions.clearGroup")}
+                                    </button>
+                                  </span>
                                 </div>
-                                <div className="d-flex flex-wrap gap-2">
+                                <div className="mp-chip-grid">
                                   {filteredExtras.map((pk) => {
                                     const active = roleHasPerm(role, pk);
                                     const busy = !!toggling[`${role.id}:${pk}`];
@@ -1564,7 +1790,9 @@ const ManagePermissions = () => {
                                           onChange={() => handleRoleToggle(role, pk)}
                                         />
                                         <i className={`fas ${active ? "fa-check-circle" : "fa-circle"}`} aria-hidden="true" />
-                                        <span>{getColName(pk)}</span>
+                                        <span className="mp-perm-chip-body">
+                                          <span>{getColName(pk)}</span>
+                                        </span>
                                       </label>
                                     );
                                   })}
@@ -1605,6 +1833,7 @@ const ManagePermissions = () => {
                   <select
                     className="mp-role-select"
                     value={bulkRoleId}
+                    aria-label={t("managePermissions.assignRole")}
                     onChange={(e) => setBulkRoleId(e.target.value)}
                   >
                     <option value="">{t("managePermissions.selectRole")} ({t("managePermissions.staff")})</option>
@@ -1632,11 +1861,11 @@ const ManagePermissions = () => {
               </div>
             )}
 
-            <div className="table-responsive">
-              <table className="table mp-table align-middle mb-0">
+            <div className="mp-users-scroll">
+              <table className="table mp-table mp-users-table align-middle mb-0">
                 <thead>
                   <tr>
-                    <th scope="col" style={{ width: "40px" }}>
+                    <th scope="col" className="mp-col-check">
                       <input
                         type="checkbox"
                         className="form-check-input"
@@ -1657,12 +1886,14 @@ const ManagePermissions = () => {
                     <tr className="mp-empty-row">
                       <td colSpan={6}>
                         {t("managePermissions.noUsers")}{" "}
-                        {(userSearch || userRoleFilter !== "ALL") && (
+                        {(userSearch || userRoleFilter !== "ALL" || userStatusFilter !== "ACTIVE") && (
                           <button
                             type="button"
                             onClick={() => {
                               setUserSearch("");
                               setUserRoleFilter("ALL");
+                              setUserStatusFilter(userStatusFilter === "INACTIVE" ? "ACTIVE" : "ALL");
+                              setSelectedUserIds([]);
                             }}
                           >
                             {t("managePermissions.clearSearch")}
@@ -1673,9 +1904,16 @@ const ManagePermissions = () => {
                   )}
                   {filteredUsers.map((user) => {
                     const oc = getUserOverrideCount(user.id);
-                    const isInactive = user.status && String(user.status).toLowerCase() !== "active";
+                    const isInactive = isUserInactive(user);
+                    const initials = String(user.full_name || "?")
+                      .trim()
+                      .split(/\s+/)
+                      .slice(0, 2)
+                      .map((part) => part[0] || "")
+                      .join("")
+                      .toUpperCase();
                     return (
-                      <tr key={user.id}>
+                      <tr key={user.id} className={isInactive ? "is-inactive-row" : undefined}>
                         <td>
                           <input
                             type="checkbox"
@@ -1686,17 +1924,22 @@ const ManagePermissions = () => {
                           />
                         </td>
                         <th className="mp-user-col" scope="row">
-                          <strong>
-                            {user.full_name}
-                            {isInactive && (
-                              <span className="mp-inactive-tag">· {t("managePermissions.inactiveUserBadge")}</span>
-                            )}
-                          </strong>
-                          <small className="mp-mono">{user.employee_id}</small>
+                          <div className="mp-user-cell">
+                            <span className="mp-user-avatar" aria-hidden="true">{initials}</span>
+                            <div>
+                              <strong>
+                                {user.full_name}
+                                {isInactive && (
+                                  <span className="mp-inactive-tag">· {t("managePermissions.inactiveUserBadge")}</span>
+                                )}
+                              </strong>
+                              <small className="mp-mono">{user.employee_id}</small>
+                            </div>
+                          </div>
                         </th>
                         <td>
                           <span className="mp-muted-text fw-semibold">
-                            {roleNameMap.get(user.role_id) || t("managePermissions.noRole")}
+                            {roleNameMap.get(user.role_id) || user.role || t("managePermissions.noRole")}
                           </span>
                         </td>
                         <td className="mp-tabular">
@@ -1753,18 +1996,30 @@ const ManagePermissions = () => {
                   <input
                     type="text"
                     placeholder={t("managePermissions.columnSearch")}
+                    aria-label={t("managePermissions.columnSearch")}
                     value={overrideColSearch}
                     onChange={(e) => setOverrideColSearch(e.target.value)}
                   />
                   {overrideColSearch && (
-                    <button type="button" className="mp-search-clear" onClick={() => setOverrideColSearch("")}>
+                    <button type="button" className="mp-search-clear" aria-label={t("managePermissions.clearSearch")} onClick={() => setOverrideColSearch("")}>
                       <i className="fas fa-times" aria-hidden="true" />
                     </button>
                   )}
                 </div>
                 <select
                   className="mp-role-select"
+                  value={userStatusFilter}
+                  aria-label={t("managePermissions.statusFilterLabel")}
+                  onChange={(e) => setUserStatusFilter(e.target.value)}
+                >
+                  <option value="ACTIVE">{t("managePermissions.statusActive")} ({activeUsersCount})</option>
+                  <option value="INACTIVE">{t("managePermissions.statusInactive")} ({inactiveUsersCount})</option>
+                  <option value="ALL">{t("managePermissions.statusAll")} ({users.length})</option>
+                </select>
+                <select
+                  className="mp-role-select"
                   value={overrideGroupFilter || "all"}
+                  aria-label={t("managePermissions.permissions")}
                   onChange={(e) => setOverrideGroupFilter(e.target.value)}
                 >
                   {overrideGroupOptions.map((g) => (
@@ -1775,7 +2030,7 @@ const ManagePermissions = () => {
                     </option>
                   ))}
                 </select>
-                <label className="d-flex align-items-center gap-2 small mb-0" style={{ cursor: "pointer" }}>
+                <label className="mp-override-filter-label">
                   <input
                     type="checkbox"
                     checked={showOnlyOverrides}
@@ -1784,7 +2039,7 @@ const ManagePermissions = () => {
                   <span>{t("managePermissions.showOnlyOverridden")}</span>
                 </label>
                 <span className="mp-muted-text mp-tabular">
-                  {filteredOverrideUsers.length}/{users.length}
+                  {filteredOverrideUsers.length}/{userStatusFilter === "ACTIVE" ? activeUsersCount : userStatusFilter === "INACTIVE" ? inactiveUsersCount : users.length}
                 </span>
               </div>
             </header>
@@ -1840,12 +2095,13 @@ const ManagePermissions = () => {
                     <tr className="mp-empty-row">
                       <td colSpan={overrideColumns.length + 1}>
                         {t("managePermissions.noUsers")}{" "}
-                        {(overrideSearch || showOnlyOverrides) && (
+                        {(overrideSearch || showOnlyOverrides || userStatusFilter !== "ACTIVE") && (
                           <button
                             type="button"
                             onClick={() => {
                               setOverrideSearch("");
                               setShowOnlyOverrides(false);
+                              setUserStatusFilter(userStatusFilter === "INACTIVE" ? "ACTIVE" : "ALL");
                             }}
                           >
                             {t("managePermissions.clearSearch")}
@@ -1858,13 +2114,19 @@ const ManagePermissions = () => {
                     const userRole = roles.find((r) => r.id === user.role_id);
                     const uoc = getUserOverrideCount(user.id);
                     const clearing = !!clearingIds[user.id];
+                    const isInactive = isUserInactive(user);
 
                     return (
-                      <tr key={user.id}>
+                      <tr key={user.id} className={isInactive ? "is-inactive-row" : undefined}>
                         <th className="mp-user-col mp-sticky-col" scope="row">
-                          <strong>{user.full_name}</strong>
+                          <strong>
+                            {user.full_name}
+                            {isInactive && (
+                              <span className="mp-inactive-tag">· {t("managePermissions.inactiveUserBadge")}</span>
+                            )}
+                          </strong>
                           <small className="mp-mono">
-                            {user.employee_id} · {userRole?.name || t("managePermissions.staff")}
+                            {user.employee_id} · {userRole?.name || user.role || t("managePermissions.staff")}
                           </small>
                           <div className="d-flex align-items-center gap-1 flex-wrap mt-1">
                             <button
@@ -1892,7 +2154,7 @@ const ManagePermissions = () => {
 
                         {overrideColumns.map((col) => {
                           const colKey = col.permission_column;
-                          const roleHas = roleHasPerm(userRole, colKey);
+                          const roleHas = getRoleHasForUser(user, userRole, colKey);
                           const eff = overrideEffects[user.id]?.[colKey] || (activePermissions[user.id]?.[colKey] ? "allow" : null);
                           const busy = !!toggling[`u:${user.id}:${colKey}`];
                           const colLabel = getColName(colKey);
@@ -1942,9 +2204,9 @@ const ManagePermissions = () => {
       {/* Effective Permissions Preview Modal */}
       {previewUser && previewBreakdown && (
         <div className="mp-modal-overlay" onClick={() => setPreviewUser(null)}>
-          <div className="mp-modal mp-modal-lg" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+          <div className="mp-modal mp-modal-lg" role="dialog" aria-modal="true" aria-labelledby="mp-preview-modal-title" onClick={(e) => e.stopPropagation()}>
             <div className="mp-modal-header">
-              <h3>
+              <h3 id="mp-preview-modal-title">
                 {t("managePermissions.effectiveAccessTitle").replace("{name}", previewUser.full_name)}
               </h3>
               <button type="button" onClick={() => setPreviewUser(null)} aria-label={t("managePermissions.closeAction")}>
@@ -1998,9 +2260,9 @@ const ManagePermissions = () => {
           className="mp-modal-overlay"
           onClick={() => setRoleModal((s) => ({ ...s, open: false, error: "" }))}
         >
-          <div className="mp-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+          <div className="mp-modal" role="dialog" aria-modal="true" aria-labelledby="mp-role-modal-title" onClick={(e) => e.stopPropagation()}>
             <div className="mp-modal-header">
-              <h3>
+              <h3 id="mp-role-modal-title">
                 {roleModal.mode === "rename"
                   ? t("managePermissions.renameRoleTitle")
                   : roleModal.mode === "clone"
@@ -2069,10 +2331,10 @@ const ManagePermissions = () => {
           className="mp-modal-overlay"
           onClick={() => confirmState.onConfirm?.(false)}
         >
-          <div className="mp-modal" role="alertdialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+          <div className="mp-modal" role="alertdialog" aria-modal="true" aria-labelledby="mp-confirm-modal-title" onClick={(e) => e.stopPropagation()}>
             <div className="mp-modal-header">
-              <h3>{confirmState.title}</h3>
-              <button type="button" onClick={() => confirmState.onConfirm?.(false)}>
+              <h3 id="mp-confirm-modal-title">{confirmState.title}</h3>
+              <button type="button" onClick={() => confirmState.onConfirm?.(false)} aria-label={t("managePermissions.closeAction")}>
                 <i className="fas fa-times" aria-hidden="true" />
               </button>
             </div>

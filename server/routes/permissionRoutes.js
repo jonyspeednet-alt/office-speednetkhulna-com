@@ -11,6 +11,9 @@ const requireFreshAuth = (req, res, next) => {
 // Route: POST /api/permissions/update
 router.post('/update', authMiddleware, requirePermission('permissions.manage'), permissionController.updatePermission);
 
+// Route: POST /api/permissions/clear
+router.post('/clear', authMiddleware, requirePermission('permissions.manage'), permissionController.clearUserOverrides);
+
 // Route: GET /api/permissions/manage
 router.get('/manage', requireFreshAuth, authMiddleware, requirePermission('permissions.manage'), permissionController.getManagePermissionsData);
 

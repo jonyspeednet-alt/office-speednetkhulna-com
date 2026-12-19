@@ -6,6 +6,7 @@ const { requirePermission } = require('../middleware/checkPermission');
 
 // Dashboard notices are authenticated and filtered by the current user's audience.
 router.get('/', authMiddleware, noticeController.getActiveNotices);
+router.post('/:id/acknowledge', authMiddleware, noticeController.acknowledgeNotice);
 
 // Management APIs require the existing notices.manage / p_notices permission.
 router.get('/manage/options', authMiddleware, requirePermission('notices.manage'), noticeController.getManagementOptions);

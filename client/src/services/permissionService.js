@@ -22,6 +22,18 @@ export const updatePermission = async (userId, column, value) => {
   }
 };
 
+export const clearUserOverrides = async (userId) => {
+  try {
+    const response = await apiClient.post('/api/permissions/clear', {
+      user_id: userId,
+    });
+    return response.data;
+  } catch (error) {
+    const message = error.response?.data?.message || 'Request failed';
+    throw new Error(message);
+  }
+};
+
 export const getManagePermissionsData = async () => {
   try {
     const response = await apiClient.get('/api/permissions/manage');

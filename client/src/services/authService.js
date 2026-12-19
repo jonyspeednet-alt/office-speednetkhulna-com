@@ -153,6 +153,7 @@ const clearLocalSessionState = () => {
   try {
     sessionStorage.removeItem("token");
     sessionStorage.removeItem("preview_iframe_token");
+    sessionStorage.removeItem("notice_login_popup_pending");
   } catch {}
   localStorage.removeItem("user");
   localStorage.removeItem("expiresAt");
@@ -162,19 +163,41 @@ const clearLocalSessionState = () => {
   }
 };
 
+const buildLogoutRequestConfig = () => {
+  const config = { _skipAuthRedirect: true };
+  if (isInIframe()) {
+    try {
+      const iframeToken = sessionStorage.getItem("preview_iframe_token");
+      if (iframeToken) {
+        config.headers = {
+          "X-Preview-Iframe": "1",
+          Authorization: `Bearer ${iframeToken}`,
+        };
+      }
+    } catch {}
+  }
+  return config;
+};
+
 /**
  * Logs out the user.
  */
 export const logoutUser = async () => {
+  // Capture the active iframe Bearer token before clearing local state so the
+  // server receives the current token rather than falling back to a stale cookie.
+  const requestConfig = buildLogoutRequestConfig();
   // Shared marker prevents another tab from starting a new login while this
   // request is invalidating the user's token version.
   localStorage.setItem("logoutPending", String(Date.now()));
   clearLocalSessionState();
 
   try {
-    await apiClient.post("/api/auth/logout");
+    await apiClient.post("/api/auth/logout", undefined, requestConfig);
   } catch (error) {
-    console.error("Logout failed", error);
+    // 401 means the session is already invalidated server-side.
+    if (error?.response?.status !== 401) {
+      console.error("Logout failed", error);
+    }
   } finally {
     localStorage.removeItem("logoutPending");
     if (typeof window !== "undefined") {
@@ -187,13 +210,16 @@ export const logoutUser = async () => {
  * Logs out the user from all active browsers/devices.
  */
 export const logoutAllSessions = async () => {
+  const requestConfig = buildLogoutRequestConfig();
   localStorage.setItem("logoutPending", String(Date.now()));
   clearLocalSessionState();
 
   try {
-    await apiClient.post("/api/auth/logout-all");
+    await apiClient.post("/api/auth/logout-all", undefined, requestConfig);
   } catch (error) {
-    console.error("Logout all failed", error);
+    if (error?.response?.status !== 401) {
+      console.error("Logout all failed", error);
+    }
   } finally {
     localStorage.removeItem("logoutPending");
     if (typeof window !== "undefined") {

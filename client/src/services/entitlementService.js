@@ -21,3 +21,13 @@ export const deleteEntitlement = async (id) => {
   const response = await apiClient.delete(`${API_URL}/${id}`);
   return response.data;
 };
+
+export const bulkAddEntitlements = async (data) => {
+  const response = await apiClient.post(`${API_URL}/bulk`, data);
+  return response.data;
+};
+
+export const copyYearEntitlements = async (data) => {
+  const response = await apiClient.post(`${API_URL}/copy-year`, data);
+  return response.data;
+};

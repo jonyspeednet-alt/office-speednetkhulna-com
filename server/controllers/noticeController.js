@@ -14,6 +14,36 @@ const setPrivateNoStore = (res) => {
   res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
 };
 
+const VISIBLE_AUDIENCE_SQL = `
+  (
+    n.audience_type = 'everyone'
+    OR (
+      n.audience_type = 'roles'
+      AND NULLIF($1::text, '') IS NOT NULL
+      AND n.audience_ids @> jsonb_build_array($1::text)
+    )
+    OR (
+      n.audience_type = 'roles'
+      AND NULLIF($4::text, '') IS NOT NULL
+      AND EXISTS (
+        SELECT 1 FROM public.roles target_role
+        WHERE LOWER(TRIM(target_role.name)) = LOWER(TRIM($4::text))
+          AND n.audience_ids @> jsonb_build_array(target_role.id::text)
+      )
+    )
+    OR (
+      n.audience_type = 'departments'
+      AND NULLIF($2::text, '') IS NOT NULL
+      AND n.audience_ids @> jsonb_build_array($2::text)
+    )
+    OR (
+      n.audience_type = 'users'
+      AND NULLIF($3::text, '') IS NOT NULL
+      AND n.audience_ids @> jsonb_build_array($3::text)
+    )
+  )
+`;
+
 const getActiveNotices = async (req, res) => {
   setPrivateNoStore(res);
   try {
@@ -21,51 +51,27 @@ const getActiveNotices = async (req, res) => {
     const roleId = req.user?.role_id ? String(req.user.role_id) : '';
     const department = String(req.user?.department || '').trim();
     const userId = req.user?.id ? String(req.user.id) : '';
+    const userIdNum = Number(req.user?.id || 0);
+    const roleName = String(req.user?.role_name || req.user?.role || '');
 
     const result = await pool.query(
-      `SELECT id, reference_no, title, content, category, priority, is_pinned,
-              effective_date, expires_at, publish_at, created_at
-       FROM public.office_notices
-       WHERE status = 'published'
-         AND is_active = TRUE
-         AND effective_date <= CURRENT_DATE
-         AND (expires_at IS NULL OR expires_at >= CURRENT_DATE)
-         AND (publish_at IS NULL OR publish_at <= NOW())
-         AND (
-           audience_type = 'everyone'
-           OR (
-             audience_type = 'roles'
-             AND NULLIF($1::text, '') IS NOT NULL
-             AND audience_ids @> jsonb_build_array($1::text)
-           )
-           OR (
-             audience_type = 'roles'
-             AND NULLIF($4::text, '') IS NOT NULL
-             AND EXISTS (
-               SELECT 1 FROM public.roles target_role
-               WHERE LOWER(TRIM(target_role.name)) = LOWER(TRIM($4::text))
-                 AND audience_ids @> jsonb_build_array(target_role.id::text)
-             )
-           )
-           OR (
-             audience_type = 'departments'
-             AND NULLIF($2::text, '') IS NOT NULL
-             AND audience_ids @> jsonb_build_array($2::text)
-           )
-           OR (
-             audience_type = 'users'
-             AND NULLIF($3::text, '') IS NOT NULL
-             AND audience_ids @> jsonb_build_array($3::text)
-           )
-         )
-       ORDER BY is_pinned DESC, effective_date DESC, created_at DESC, id DESC
+      `SELECT n.id, n.reference_no, n.title, n.content, n.category, n.priority,
+              n.is_pinned, n.show_popup, n.effective_date, n.expires_at,
+              n.publish_at, n.created_at,
+              (r.acknowledged_at IS NOT NULL) AS is_acknowledged,
+              r.acknowledged_at
+       FROM public.office_notices n
+       LEFT JOIN public.office_notice_reads r
+         ON r.notice_id = n.id AND r.user_id = $5::int
+       WHERE n.status = 'published'
+         AND n.is_active = TRUE
+         AND n.effective_date <= (NOW() AT TIME ZONE 'Asia/Dhaka')::date
+         AND (n.expires_at IS NULL OR n.expires_at >= (NOW() AT TIME ZONE 'Asia/Dhaka')::date)
+         AND (n.publish_at IS NULL OR n.publish_at <= NOW())
+         AND ${VISIBLE_AUDIENCE_SQL}
+       ORDER BY n.is_pinned DESC, n.effective_date DESC, n.created_at DESC, n.id DESC
        LIMIT 20`,
-      [
-        roleId,
-        department,
-        userId,
-        String(req.user?.role_name || req.user?.role || ''),
-      ],
+      [roleId, department, userId, roleName, userIdNum],
     );
 
     const notices = result.rows;
@@ -76,6 +82,55 @@ const getActiveNotices = async (req, res) => {
     });
   } catch (error) {
     return sendError(res, error, 'Failed to fetch notices');
+  }
+};
+
+const acknowledgeNotice = async (req, res) => {
+  setPrivateNoStore(res);
+  try {
+    await initOfficeNoticeSchema();
+    const id = Number(req.params.id);
+    const userIdNum = Number(req.user?.id || 0);
+    if (!Number.isSafeInteger(id) || id < 1) {
+      return res.status(400).json({ message: 'Invalid notice ID' });
+    }
+    if (!Number.isSafeInteger(userIdNum) || userIdNum < 1) {
+      return res.status(401).json({ message: 'Unauthorized' });
+    }
+
+    const roleId = req.user?.role_id ? String(req.user.role_id) : '';
+    const department = String(req.user?.department || '').trim();
+    const userId = String(userIdNum);
+    const roleName = String(req.user?.role_name || req.user?.role || '');
+
+    const visible = await pool.query(
+      `SELECT n.id
+       FROM public.office_notices n
+       WHERE n.id = $5::int
+         AND n.status = 'published'
+         AND n.is_active = TRUE
+         AND n.effective_date <= (NOW() AT TIME ZONE 'Asia/Dhaka')::date
+         AND (n.expires_at IS NULL OR n.expires_at >= (NOW() AT TIME ZONE 'Asia/Dhaka')::date)
+         AND (n.publish_at IS NULL OR n.publish_at <= NOW())
+         AND ${VISIBLE_AUDIENCE_SQL}
+       LIMIT 1`,
+      [roleId, department, userId, roleName, id],
+    );
+    if (!visible.rows.length) {
+      return res.status(404).json({ message: 'Notice not found' });
+    }
+
+    await pool.query(
+      `INSERT INTO public.office_notice_reads (notice_id, user_id, acknowledged_at)
+       VALUES ($1, $2, NOW())
+       ON CONFLICT (notice_id, user_id)
+       DO UPDATE SET acknowledged_at = NOW()`,
+      [id, userIdNum],
+    );
+
+    return res.json({ acknowledged: true, noticeId: id });
+  } catch (error) {
+    return sendError(res, error, 'Failed to acknowledge notice');
   }
 };
 
@@ -93,9 +148,10 @@ const getManagedNotices = async (req, res) => {
     await initOfficeNoticeSchema();
     const result = await pool.query(
       `SELECT n.id, n.reference_no, n.title, n.content, n.category, n.priority, n.is_pinned,
-              n.is_active, n.effective_date, n.expires_at, n.created_by, n.created_by_name,
+              n.show_popup, n.is_active, n.effective_date, n.expires_at, n.created_by, n.created_by_name,
               n.created_at, n.updated_at, n.updated_by, u.full_name AS updated_by_name,
-              n.status, n.audience_type, n.audience_ids, n.publish_at, n.archived_at
+              n.status, n.audience_type, n.audience_ids, n.publish_at, n.archived_at,
+              (SELECT COUNT(*)::int FROM public.office_notice_reads r WHERE r.notice_id = n.id) AS read_count
        FROM public.office_notices n
        LEFT JOIN public.users u ON u.id = n.updated_by
        ORDER BY
@@ -188,13 +244,13 @@ const createNotice = async (req, res) => {
 
     const result = await pool.query(
       `INSERT INTO public.office_notices (
-        reference_no, title, content, category, priority, is_pinned, is_active,
+        reference_no, title, content, category, priority, is_pinned, show_popup, is_active,
         effective_date, expires_at, created_by, created_by_name,
         created_at, updated_at, updated_by, status, audience_type,
         audience_ids, publish_at, archived_at
       ) VALUES (
-        $1, $2, $3, $4, $5, $6, $7,
-        COALESCE($8::date, CURRENT_DATE), $9::date, $10, $11,
+        $1, $2, $3, $4, $5, $6, $17, $7,
+        COALESCE($8::date, (NOW() AT TIME ZONE 'Asia/Dhaka')::date), $9::date, $10, $11,
         NOW(), NOW(), $10, $12, $13,
         $14::jsonb, $15::timestamptz, $16::timestamptz
       )
@@ -216,6 +272,7 @@ const createNotice = async (req, res) => {
         JSON.stringify(notice.audience_ids),
         notice.publish_at,
         notice.status === 'archived' ? new Date().toISOString() : null,
+        notice.show_popup,
       ],
     );
     if (res.locals) res.locals.auditAction = 'NOTICE_CREATED';
@@ -243,6 +300,7 @@ const updateNotice = async (req, res) => {
            category = $4,
            priority = $5,
            is_pinned = $6,
+           show_popup = $16,
            is_active = $7,
            effective_date = COALESCE($8::date, effective_date),
            expires_at = $9::date,
@@ -271,6 +329,7 @@ const updateNotice = async (req, res) => {
         JSON.stringify(notice.audience_ids),
         notice.publish_at,
         id,
+        notice.show_popup,
       ],
     );
     if (!result.rows.length) return res.status(404).json({ message: 'Notice not found' });
@@ -377,6 +436,7 @@ const deleteNotice = async (req, res) => {
 
 module.exports = {
   getActiveNotices,
+  acknowledgeNotice,
   getManagedNotices,
   getManagementOptions,
   createNotice,

@@ -99,6 +99,11 @@ const Login = () => {
             const user = data.user;
 
             queryClient.clear();
+            try {
+                sessionStorage.setItem("notice_login_popup_pending", "1");
+            } catch {
+                // ignore storage errors
+            }
 
             if (rememberMe) {
                 localStorage.setItem("rememberedPhone", phone.trim());

@@ -79,6 +79,7 @@ const newForm = () => ({
   expires_at: '',
   publish_at: '',
   is_pinned: false,
+  show_popup: false,
 });
 
 /**
@@ -375,6 +376,7 @@ const NoticeManagement = () => {
       expires_at: notice.expires_at ? toDateInput(notice.expires_at) : '',
       publish_at: toDateTimeLocal(notice.publish_at),
       is_pinned: Boolean(notice.is_pinned),
+      show_popup: Boolean(notice.show_popup),
     });
     setSavingError('');
     setTargetSearch('');
@@ -397,6 +399,7 @@ const NoticeManagement = () => {
       expires_at: '',
       publish_at: '',
       is_pinned: false,
+      show_popup: false,
     });
     setSavingError('');
     setTargetSearch('');
@@ -815,6 +818,18 @@ const NoticeManagement = () => {
                     <small>{t('noticeManagement.pinHint')}</small>
                   </span>
                 </label>
+
+                <label className="nm-pin-control">
+                  <input
+                    type="checkbox"
+                    checked={form.show_popup}
+                    onChange={(event) => updateField('show_popup', event.target.checked)}
+                  />
+                  <span>
+                    <strong>{t('noticeManagement.popupLabel')}</strong>
+                    <small>{t('noticeManagement.popupHint')}</small>
+                  </span>
+                </label>
               </div>
 
               {savingError && <div className="nm-error-message" role="alert">{savingError}</div>}
@@ -967,6 +982,24 @@ const NoticeManagement = () => {
                               <>
                                 <span className="nm-meta-sep" aria-hidden="true">·</span>
                                 <span>{notice.created_by_name}</span>
+                              </>
+                            )}
+                            {notice.show_popup && (
+                              <>
+                                <span className="nm-meta-sep" aria-hidden="true">·</span>
+                                <span>
+                                  <i className="fas fa-window-restore" aria-hidden="true"></i>{' '}
+                                  {t('noticeManagement.popupBadge')}
+                                </span>
+                              </>
+                            )}
+                            {(notice.show_popup || notice.is_pinned || Number(notice.read_count) > 0) && (
+                              <>
+                                <span className="nm-meta-sep" aria-hidden="true">·</span>
+                                <span className="nm-tabular">
+                                  <i className="far fa-eye" aria-hidden="true"></i>{' '}
+                                  {t('noticeManagement.readCount').replace('{count}', String(Number(notice.read_count) || 0))}
+                                </span>
                               </>
                             )}
                           </div>
@@ -1188,10 +1221,25 @@ const NoticeManagement = () => {
                     <span><i className="fas fa-thumbtack" aria-hidden="true"></i> {t('noticeManagement.pinLabel')}</span>
                   </>
                 )}
+                {previewNotice.show_popup && (
+                  <>
+                    <span className="nm-meta-sep" aria-hidden="true">·</span>
+                    <span><i className="fas fa-window-restore" aria-hidden="true"></i> {t('noticeManagement.popupBadge')}</span>
+                  </>
+                )}
                 <span className="nm-meta-sep" aria-hidden="true">·</span>
                 <span>{t(`noticeManagement.categories.${previewNotice.category || 'general'}`)}</span>
                 <span className="nm-meta-sep" aria-hidden="true">·</span>
                 <span className="nm-mono">{previewNotice.reference_no || `Notice #${previewNotice.id}`}</span>
+                {(previewNotice.show_popup || previewNotice.is_pinned || Number(previewNotice.read_count) > 0) && (
+                  <>
+                    <span className="nm-meta-sep" aria-hidden="true">·</span>
+                    <span className="nm-tabular">
+                      <i className="far fa-eye" aria-hidden="true"></i>{' '}
+                      {t('noticeManagement.readCount').replace('{count}', String(Number(previewNotice.read_count) || 0))}
+                    </span>
+                  </>
+                )}
               </div>
 
               <h4>{previewNotice.title}</h4>

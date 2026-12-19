@@ -34,7 +34,9 @@ export const canManagePermissions = (u) => {
   const p = u.permissions || {};
   return Boolean(
     u.all_access ||
+      u["system.all_access"] ||
       p.all_access ||
+      p["system.all_access"] ||
       p["permissions.manage"] ||
       p.p_manage_permissions ||
       u["permissions.manage"] ||
@@ -48,3 +50,22 @@ export const canViewAssets = (user) => {
   return ['all_access', 'system.all_access', 'assets.view', 'assets.manage', 'p_assets_view', 'p_assets_manage']
     .some(key => [true, 1, '1'].includes(grants[key]));
 };
+
+export const hasAnyGrant = (user, keys = []) => {
+  if (!user) return false;
+  if (isSuperAdminUser(user)) return true;
+  const grants = { ...user?.permissions, ...user };
+  const isGranted = (k) => [true, 1, '1'].includes(grants[k]);
+  if (isGranted('all_access') || isGranted('system.all_access')) return true;
+  return keys.some(isGranted);
+};
+
+export const canAccessAdminDashboard = (user) =>
+  hasAnyGrant(user, [
+    'users.manage',
+    'p_manage_users',
+    'leave.manage',
+    'p_manage_leaves',
+    'reports.view',
+    'p_reports',
+  ]);

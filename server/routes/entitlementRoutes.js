@@ -8,6 +8,8 @@ const canManageEntitlements = requireAnyPermission(['leave.entitlements.manage',
 
 router.get('/', authMiddleware, canManageEntitlements, entitlementController.getEntitlementsData);
 router.post('/', authMiddleware, canManageEntitlements, entitlementController.addEntitlement);
+router.post('/bulk', authMiddleware, canManageEntitlements, entitlementController.bulkAddEntitlements);
+router.post('/copy-year', authMiddleware, canManageEntitlements, entitlementController.copyYearEntitlements);
 router.put('/:id', authMiddleware, canManageEntitlements, entitlementController.updateEntitlement);
 router.delete('/:id', authMiddleware, canManageEntitlements, entitlementController.deleteEntitlement);
 

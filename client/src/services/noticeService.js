@@ -39,3 +39,8 @@ export const deleteNotice = async (id) => {
   const response = await apiClient.delete(`/api/notices/${id}`);
   return response.data;
 };
+
+export const acknowledgeNotice = async (id) => {
+  const response = await apiClient.post(`/api/notices/${id}/acknowledge`);
+  return response.data;
+};

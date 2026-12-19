@@ -1,5 +1,68 @@
 const pool = require('../utilities/db');
-const { resolvePermission, LEGACY_TO_CANONICAL, CANONICAL_TO_LEGACY } = require('../utilities/permissionRegistry');
+const { resolvePermission, isSuperAdmin, isTruthyPermission, LEGACY_TO_CANONICAL, CANONICAL_TO_LEGACY } = require('../utilities/permissionRegistry');
+
+const actorHasAllAccess = (user) => {
+  if (!user) return false;
+  if (isSuperAdmin(user)) return true;
+  const merged = { ...(user.permissions || {}), ...user };
+  return (
+    isTruthyPermission(merged.all_access) ||
+    isTruthyPermission(merged['system.all_access'])
+  );
+};
+
+const targetAccountHasAllAccess = async (client, targetUser) => {
+  if (!targetUser) return false;
+  if (isSuperAdmin(targetUser)) return true;
+  if (!targetUser.role_id && String(targetUser.role || '').trim().toLowerCase() === 'admin') {
+    return true;
+  }
+  if (targetUser.role_id) {
+    const roleRes = await client.query('SELECT id, permissions FROM roles WHERE id = $1', [targetUser.role_id]);
+    const roleRow = roleRes.rows[0];
+    if (roleRow?.permissions && typeof roleRow.permissions === 'object') {
+      if (isTruthyPermission(roleRow.permissions.all_access) || isTruthyPermission(roleRow.permissions['system.all_access'])) {
+        return true;
+      }
+    }
+    try {
+      const rpRes = await client.query(
+        `SELECT 1
+         FROM role_permissions rp
+         JOIN permissions p ON p.id = rp.permission_id
+         WHERE rp.role_id = $1
+           AND (p.legacy_key IN ('all_access', 'system.all_access') OR p.code = 'system.all_access')
+         LIMIT 1`,
+        [targetUser.role_id],
+      );
+      if (rpRes.rowCount > 0 || (Array.isArray(rpRes.rows) && rpRes.rows.length > 0)) return true;
+    } catch (_) {
+      // Normalized table may be absent in older schemas
+    }
+  }
+  try {
+    const upRes = await client.query(
+      `SELECT 1 FROM user_permissions
+       WHERE user_id = $1 AND permission_key IN ('all_access', 'system.all_access')
+       LIMIT 1`,
+      [targetUser.id],
+    );
+    if (upRes.rowCount > 0 || (Array.isArray(upRes.rows) && upRes.rows.length > 0)) return true;
+  } catch (_) {}
+  try {
+    const ovRes = await client.query(
+      `SELECT 1
+       FROM user_permission_overrides o
+       JOIN permissions p ON p.id = o.permission_id
+       WHERE o.user_id = $1 AND o.effect = 'allow'
+         AND (p.legacy_key IN ('all_access', 'system.all_access') OR p.code = 'system.all_access')
+       LIMIT 1`,
+      [targetUser.id],
+    );
+    if (ovRes.rowCount > 0 || (Array.isArray(ovRes.rows) && ovRes.rows.length > 0)) return true;
+  } catch (_) {}
+  return false;
+};
 
 const toTitle = (value) =>
   String(value || '')
@@ -23,11 +86,12 @@ const updatePermission = async (req, res) => {
     if (!resolvePermission(req.user, 'permissions.manage')) {
       return res.status(403).json({ message: 'Unauthorized Access' });
     }
-    const { user_id, column, value } = req.body;
+    const { user_id, column, value } = req.body || {};
+    const targetUserId = Number(user_id);
     const isReset = value === 'reset' || value === null;
     if (
-      !Number.isSafeInteger(Number(user_id)) ||
-      Number(user_id) <= 0 ||
+      !Number.isSafeInteger(targetUserId) ||
+      targetUserId <= 0 ||
       typeof column !== 'string' ||
       !/^[a-zA-Z0-9_.]+$/.test(column) ||
       (!isReset && ![0, 1, '0', '1', false, true].includes(value))
@@ -35,10 +99,16 @@ const updatePermission = async (req, res) => {
       return res.status(400).json({ message: 'Invalid permission update' });
     }
 
+    if (targetUserId === Number(req.user?.id)) {
+      return res.status(400).json({ message: 'You cannot modify your own permissions' });
+    }
+
     const legacyKey = (CANONICAL_TO_LEGACY && CANONICAL_TO_LEGACY[column]?.[0]) || column;
     const canonicalFromLegacy = (LEGACY_TO_CANONICAL || {})[legacyKey] || (column.includes('.') ? column : null);
     const isAllAccessKey = legacyKey === 'all_access' || canonicalFromLegacy === 'system.all_access';
-    if (isAllAccessKey && !resolvePermission(req.user, 'system.all_access')) {
+    const actorIsAllAccess =
+      Boolean(resolvePermission(req.user, 'system.all_access')) || actorHasAllAccess(req.user);
+    if (isAllAccessKey && !actorIsAllAccess) {
       return res.status(403).json({ message: 'Only all-access administrators can modify global all-access' });
     }
 
@@ -46,10 +116,20 @@ const updatePermission = async (req, res) => {
     client = await pool.connect();
     await client.query('BEGIN');
 
-    const target = await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [user_id]);
+    const target = await client.query(
+      'SELECT id, employee_id, role, role_id FROM users WHERE id = $1 FOR UPDATE',
+      [targetUserId],
+    );
     if (!target.rows.length) {
       await client.query('ROLLBACK');
       return res.status(404).json({ message: 'User not found' });
+    }
+
+    if (!actorIsAllAccess && (await targetAccountHasAllAccess(client, target.rows[0]))) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({
+        message: 'Only all-access administrators can modify a global all-access account',
+      });
     }
 
     let catalog = await client.query(
@@ -90,35 +170,48 @@ const updatePermission = async (req, res) => {
       }
       const placeholders = insertCols.map((_, idx) => `$${idx + 1}`).join(', ');
       const conflictCol = colSet.has('code') ? 'code' : 'legacy_key';
+      const conflictClause = colSet.has('legacy_key')
+        ? `ON CONFLICT (${conflictCol}) DO UPDATE SET legacy_key = COALESCE(permissions.legacy_key, EXCLUDED.legacy_key)`
+        : `ON CONFLICT (${conflictCol}) DO NOTHING`;
       catalog = await client.query(
         `INSERT INTO permissions (${insertCols.join(', ')})
          VALUES (${placeholders})
-         ON CONFLICT (${conflictCol}) DO UPDATE SET legacy_key = COALESCE(permissions.legacy_key, EXCLUDED.legacy_key)
+         ${conflictClause}
          RETURNING id`,
         insertVals,
       );
+      if (!catalog.rows.length) {
+        catalog = await client.query(
+          'SELECT id FROM permissions WHERE legacy_key = $1 OR ($2::text IS NOT NULL AND code = $2) LIMIT 1',
+          [legacyKey, canonicalFromLegacy],
+        );
+      }
+      if (!catalog.rows.length) {
+        await client.query('ROLLBACK');
+        return res.status(500).json({ message: 'Failed to resolve permission catalog entry' });
+      }
     }
 
     if (isReset) {
       await client.query(
         'DELETE FROM user_permissions WHERE user_id = $1 AND permission_key = ANY($2::text[])',
-        [user_id, Array.from(new Set([legacyKey, column, canonicalFromLegacy].filter(Boolean)))]
+        [targetUserId, Array.from(new Set([legacyKey, column, canonicalFromLegacy].filter(Boolean)))]
       );
       await client.query(
         'DELETE FROM user_permission_overrides WHERE user_id = $1 AND permission_id = $2',
-        [user_id, catalog.rows[0].id]
+        [targetUserId, catalog.rows[0].id]
       );
     } else {
       if (allow) {
         await client.query(
           `INSERT INTO user_permissions (user_id, permission_key)
            VALUES ($1, $2) ON CONFLICT (user_id, permission_key) DO NOTHING`,
-          [user_id, legacyKey]
+          [targetUserId, legacyKey]
         );
       } else {
         await client.query(
           'DELETE FROM user_permissions WHERE user_id = $1 AND permission_key = ANY($2::text[])',
-          [user_id, Array.from(new Set([legacyKey, column, canonicalFromLegacy].filter(Boolean)))]
+          [targetUserId, Array.from(new Set([legacyKey, column, canonicalFromLegacy].filter(Boolean)))]
         );
       }
       // A revoke must deny inherited role grants, not merely remove an override.
@@ -126,13 +219,13 @@ const updatePermission = async (req, res) => {
         `INSERT INTO user_permission_overrides (user_id, permission_id, effect)
          VALUES ($1, $2, $3)
          ON CONFLICT (user_id, permission_id) DO UPDATE SET effect = EXCLUDED.effect`,
-        [user_id, catalog.rows[0].id, allow ? 'allow' : 'deny']
+        [targetUserId, catalog.rows[0].id, allow ? 'allow' : 'deny']
       );
     }
 
-    await client.query('UPDATE users SET token_version = COALESCE(token_version, 0) + 1 WHERE id = $1', [user_id]);
+    await client.query('UPDATE users SET token_version = COALESCE(token_version, 0) + 1 WHERE id = $1', [targetUserId]);
     await client.query('COMMIT');
-    require('../middleware/auth').evictAuthCache(user_id);
+    require('../middleware/auth').evictAuthCache(targetUserId);
     if (res.locals) {
       res.locals.auditAction = isReset
         ? 'PERMISSION_OVERRIDE_RESET'
@@ -146,6 +239,82 @@ const updatePermission = async (req, res) => {
       try { await client.query('ROLLBACK'); } catch (_) {}
     }
     console.error('Database Error:', error);
+    return res.status(500).json({ message: 'Database Error' });
+  } finally {
+    if (client) client.release();
+  }
+};
+
+/**
+ * Atomically clear all permission overrides for a single user in one transaction.
+ */
+const clearUserOverrides = async (req, res) => {
+  let client;
+  try {
+    if (!resolvePermission(req.user, 'permissions.manage')) {
+      return res.status(403).json({ message: 'Unauthorized Access' });
+    }
+    const targetUserId = Number(req.body?.user_id);
+    if (!Number.isSafeInteger(targetUserId) || targetUserId <= 0) {
+      return res.status(400).json({ message: 'Valid user_id is required' });
+    }
+    if (targetUserId === Number(req.user?.id)) {
+      return res.status(400).json({ message: 'You cannot modify your own permissions' });
+    }
+
+    const actorIsAllAccess =
+      Boolean(resolvePermission(req.user, 'system.all_access')) || actorHasAllAccess(req.user);
+
+    client = await pool.connect();
+    await client.query('BEGIN');
+
+    const target = await client.query(
+      'SELECT id, employee_id, role, role_id FROM users WHERE id = $1 FOR UPDATE',
+      [targetUserId],
+    );
+    if (!target.rows.length) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ message: 'User not found' });
+    }
+    if (!actorIsAllAccess && (await targetAccountHasAllAccess(client, target.rows[0]))) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({
+        message: 'Only all-access administrators can modify a global all-access account',
+      });
+    }
+
+    const legacyDel = await client.query(
+      'DELETE FROM user_permissions WHERE user_id = $1',
+      [targetUserId],
+    );
+    let v2Count = 0;
+    try {
+      const v2Del = await client.query(
+        'DELETE FROM user_permission_overrides WHERE user_id = $1',
+        [targetUserId],
+      );
+      v2Count = v2Del.rowCount || 0;
+    } catch (_) {
+      // user_permission_overrides may not exist in older schemas
+    }
+
+    await client.query(
+      'UPDATE users SET token_version = COALESCE(token_version, 0) + 1 WHERE id = $1',
+      [targetUserId],
+    );
+    await client.query('COMMIT');
+    require('../middleware/auth').evictAuthCache(targetUserId);
+    if (res.locals) res.locals.auditAction = 'PERMISSION_OVERRIDES_CLEARED';
+    return res.status(200).json({
+      message: 'Overrides cleared successfully',
+      clearedLegacy: legacyDel.rowCount || 0,
+      clearedOverrides: v2Count,
+    });
+  } catch (error) {
+    if (client) {
+      try { await client.query('ROLLBACK'); } catch (_) {}
+    }
+    console.error('Clear Overrides Error:', error);
     return res.status(500).json({ message: 'Database Error' });
   } finally {
     if (client) client.release();
@@ -266,7 +435,7 @@ const getManagePermissionsData = async (req, res) => {
       userResult = await pool.query(
         `SELECT id, employee_id, full_name, role, role_id, phone, email, status
          FROM users
-         WHERE role NOT ILIKE 'super admin'
+         WHERE COALESCE(role, '') NOT ILIKE 'super admin'
            AND UPPER(COALESCE(employee_id, '')) != 'SN-01'
            AND id != $1
          ORDER BY full_name ASC`,
@@ -276,18 +445,22 @@ const getManagePermissionsData = async (req, res) => {
       userResult = await pool.query(
         `SELECT id, employee_id, full_name, role, role_id, phone, email
          FROM users
-         WHERE role NOT ILIKE 'super admin' AND id != $1
+         WHERE COALESCE(role, '') NOT ILIKE 'super admin'
+           AND UPPER(COALESCE(employee_id, '')) != 'SN-01'
+           AND id != $1
          ORDER BY full_name ASC`,
         [currentUserId]
       );
     }
 
-    // Legacy allow map + RBAC v2 allow/deny overrides
+    // Legacy allow map + RBAC v2 allow/deny overrides (restricted to visible non-excluded users)
+    const visibleUserIds = new Set(userResult.rows.map((u) => Number(u.id)));
     const activePermResult = await pool.query(`SELECT user_id, permission_key FROM user_permissions`);
     const activePermissions = {};
     const overrideEffects = {};
 
     activePermResult.rows.forEach((row) => {
+      if (!visibleUserIds.has(Number(row.user_id))) return;
       const key = resolvePrimaryKey(row.permission_key);
       if (!key) return;
       if (!activePermissions[row.user_id]) activePermissions[row.user_id] = {};
@@ -303,6 +476,7 @@ const getManagePermissionsData = async (req, res) => {
         JOIN permissions p ON p.id = o.permission_id
       `);
       v2Overrides.rows.forEach((row) => {
+        if (!visibleUserIds.has(Number(row.user_id))) return;
         const key = resolvePrimaryKey(row.legacy_key || row.code);
         if (!key) return;
         if (!overrideEffects[row.user_id]) overrideEffects[row.user_id] = {};
@@ -331,4 +505,4 @@ const getManagePermissionsData = async (req, res) => {
   }
 };
 
-module.exports = { updatePermission, getManagePermissionsData };
+module.exports = { updatePermission, clearUserOverrides, getManagePermissionsData };

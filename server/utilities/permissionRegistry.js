@@ -42,6 +42,22 @@ const ALL_MENU_PERMISSIONS = [
   "p_route_visit_verify",
   "p_payroll_manage",
   "p_payroll_view",
+  "p_edit_any_profile",
+  "p_leave_submission",
+  "p_approvals",
+  "p_entitlements",
+  "p_calendar",
+  "p_phone_directory",
+  "p_reseller_profile",
+  "p_approve_request",
+  "p_employees",
+  "p_office_work_tracker",
+  "p_work_tracker_admin",
+  "p_asset_management",
+  "p_content_studio_manage",
+  "p_call_recordings_manage",
+  "p_attendance_view",
+  "p_door_logs_view",
 ];
 
 const LEGACY_TO_CANONICAL = {
@@ -217,14 +233,22 @@ const getEffectivePermissions = async (userRow) => {
     // remove legacy defaults layered above, otherwise revocation is ignored.
     if (isLegacyRole) {
       const denied = await pool.query(
-        `SELECT p.legacy_key FROM user_permission_overrides o
+        `SELECT p.legacy_key, p.code FROM user_permission_overrides o
          JOIN permissions p ON p.id = o.permission_id
          WHERE o.user_id = $1 AND o.effect = 'deny'`,
         [userRow.id],
       );
       for (const row of denied.rows) {
-        delete permissions[row.legacy_key];
-        if (LEGACY_TO_CANONICAL[row.legacy_key]) delete permissions[LEGACY_TO_CANONICAL[row.legacy_key]];
+        if (row.legacy_key) {
+          delete permissions[row.legacy_key];
+          if (LEGACY_TO_CANONICAL[row.legacy_key]) delete permissions[LEGACY_TO_CANONICAL[row.legacy_key]];
+        }
+        if (row.code) {
+          delete permissions[row.code];
+          if (CANONICAL_TO_LEGACY[row.code]) {
+            CANONICAL_TO_LEGACY[row.code].forEach((k) => delete permissions[k]);
+          }
+        }
       }
     }
   }

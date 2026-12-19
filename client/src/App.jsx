@@ -255,9 +255,10 @@ function App() {
   }, []);
 
   // Route-level permission gate (display only; API enforcement is server-side).
-  // Pages without r.permission render for any authenticated user.
+  // Pages without r.permission or r.anyPermissions render for any authenticated user.
   const hasRoutePermission = (r) => {
-    if (!r.permission) return true;
+    const hasAny = Array.isArray(r.anyPermissions) && r.anyPermissions.length > 0;
+    if (!r.permission && !hasAny) return true;
     const u = routeUser || {};
     if (r.permission === "assets.view") return canViewAssets(u);
     if (r.permission === "permissions.manage") {
@@ -265,17 +266,20 @@ function App() {
     }
     if (isSuperAdminUser(u)) return true;
     const p = u.permissions || {};
+    const isTruthy = (val) => val === true || val === 1 || val === "1";
     if (r.permission === "call_recordings.manage") {
-      return p[r.permission] === true || p[r.permission] === 1 || p[r.permission] === "1";
+      return isTruthy(p[r.permission]);
     }
-    if (Array.isArray(r.anyPermissions) && r.anyPermissions.length > 0) {
-      return Boolean(
-        u.all_access || p.all_access || r.anyPermissions.some((key) => Boolean(p[key])),
-      );
+    const hasAllAccess =
+      isTruthy(u.all_access) ||
+      isTruthy(u["system.all_access"]) ||
+      isTruthy(p.all_access) ||
+      isTruthy(p["system.all_access"]);
+    if (hasAllAccess) return true;
+    if (hasAny) {
+      return r.anyPermissions.some((key) => isTruthy(p[key]) || isTruthy(u[key]));
     }
-    return Boolean(
-      u.all_access || p.all_access || p[r.permission] || (r.legacy && p[r.legacy]),
-    );
+    return Boolean(isTruthy(p[r.permission]) || (r.legacy && isTruthy(p[r.legacy])));
   };
   const RouteDenied = () => (
     <div className="manage-permissions-page">
