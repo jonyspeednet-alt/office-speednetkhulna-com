@@ -59,7 +59,7 @@ const syncRolePermissions = async (client, roleId, permissions) => {
   await client.query('DELETE FROM role_permissions WHERE role_id = $1', [roleId]);
   await client.query(
     `INSERT INTO role_permissions (role_id, permission_id)
-     SELECT DISTINCT $1, p.id
+     SELECT DISTINCT $1::integer, p.id
      FROM jsonb_each($2::jsonb) AS kv(key, value)
      JOIN permissions p ON (p.legacy_key = kv.key OR p.code = kv.key)
      WHERE kv.value IN ('true'::jsonb, '1'::jsonb, '"1"'::jsonb)`,
