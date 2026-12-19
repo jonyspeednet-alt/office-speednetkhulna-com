@@ -101,6 +101,8 @@ const LEGACY_TO_CANONICAL = {
   p_payroll_view: "payroll.view",
   p_content_studio_manage: "content_studio.manage",
   p_call_recordings_manage: "call_recordings.manage",
+  p_attendance_view: "attendance.view",
+  p_door_logs_view: "attendance.door_logs.view",
 };
 
 const CANONICAL_TO_LEGACY = Object.entries(LEGACY_TO_CANONICAL).reduce(

@@ -8,22 +8,24 @@ const requireAuth = require('../middleware/auth');
 const { requireAnyPermission } = require('../middleware/checkPermission');
 
 const requireAttendanceAdmin = requireAnyPermission(['p_manage_leaves']);
+const requireAttendanceView = requireAnyPermission(['p_attendance_view', 'p_manage_leaves']);
+const requireDoorLogsView = requireAnyPermission(['p_door_logs_view', 'p_manage_leaves']);
 
 // All attendance dashboard routes require authentication
 router.use(requireAuth);
 
 // 1. Get Daily Attendance Summary
-router.get('/daily-summary', requireAttendanceAdmin, attendanceCtrl.getDailySummary);
+router.get('/daily-summary', requireAttendanceView, attendanceCtrl.getDailySummary);
 
 // 1.1 Get Monthly Attendance Matrix
-router.get('/monthly-matrix', requireAttendanceAdmin, attendanceCtrl.getMonthlyMatrix);
+router.get('/monthly-matrix', requireAttendanceView, attendanceCtrl.getMonthlyMatrix);
 
 // 1.2 Get Own Attendance & Submit Late Reason (any authenticated employee)
 router.get('/my-attendance', attendanceCtrl.getMyAttendance);
 router.post('/my-attendance/:id/reason', attendanceCtrl.submitLateReason);
 
 // 2. Get Raw Punch Logs
-router.get('/raw-logs', requireAttendanceAdmin, attendanceCtrl.getRawLogs);
+router.get('/raw-logs', requireDoorLogsView, attendanceCtrl.getRawLogs);
 
 // 3. Remote Door Unlock
 router.post('/remote-unlock', requireAttendanceAdmin, attendanceCtrl.remoteDoorUnlock);
@@ -52,7 +54,7 @@ router.get('/late-approvals', attendanceCtrl.getLateApprovals);
 router.post('/late-approvals/:id/approve', attendanceCtrl.approveLateArrival);
 
 // 9. Friday / Weekend Duty Roster Management (Admin / HR)
-router.get('/weekend-duty-roster', requireAttendanceAdmin, attendanceCtrl.getWeekendDutyRoster);
+router.get('/weekend-duty-roster', requireAttendanceView, attendanceCtrl.getWeekendDutyRoster);
 router.put('/weekend-duty-roster', requireAttendanceAdmin, attendanceCtrl.saveWeekendDutyRoster);
 router.post('/weekend-duty-roster/copy', requireAttendanceAdmin, attendanceCtrl.copyWeekendDutyRoster);
 
