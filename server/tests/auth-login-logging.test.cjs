@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
-const bcrypt = require('bcrypt');
+const bcrypt = require('bcryptjs');
 
 // Strict loader: local modules must be mocked; third-party packages are real.
 const load = (file, mocks, logs) => {
