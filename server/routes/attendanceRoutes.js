@@ -7,9 +7,32 @@ const attendanceCtrl = require('../controllers/attendanceController');
 const requireAuth = require('../middleware/auth');
 const { requireAnyPermission } = require('../middleware/checkPermission');
 
-const requireAttendanceAdmin = requireAnyPermission(['p_manage_leaves']);
-const requireAttendanceView = requireAnyPermission(['p_attendance_view', 'p_manage_leaves']);
-const requireDoorLogsView = requireAnyPermission(['p_door_logs_view', 'p_manage_leaves']);
+const requireAttendanceView = requireAnyPermission([
+  'p_attendance_view',
+  'p_attendance_manage',
+  'p_manage_leaves',
+]);
+const requireAttendanceManage = requireAnyPermission([
+  'p_attendance_manage',
+  'p_manage_leaves',
+]);
+const requireRosterView = requireAnyPermission([
+  'p_roster_manage',
+  'p_attendance_view',
+  'p_attendance_manage',
+  'p_manage_leaves',
+]);
+const requireRosterManage = requireAnyPermission([
+  'p_roster_manage',
+  'p_manage_leaves',
+]);
+const requireDoorLogsView = requireAnyPermission([
+  'p_door_logs_view',
+  'p_door_devices_manage',
+]);
+const requireDoorDevicesAdmin = requireAnyPermission([
+  'p_door_devices_manage',
+]);
 
 // All attendance dashboard routes require authentication
 router.use(requireAuth);
@@ -24,38 +47,38 @@ router.get('/monthly-matrix', requireAttendanceView, attendanceCtrl.getMonthlyMa
 router.get('/my-attendance', attendanceCtrl.getMyAttendance);
 router.post('/my-attendance/:id/reason', attendanceCtrl.submitLateReason);
 
-// 2. Get Raw Punch Logs
+// 2. Get Raw Punch Logs (Door Logs Read or Door Devices Admin)
 router.get('/raw-logs', requireDoorLogsView, attendanceCtrl.getRawLogs);
 
-// 3. Remote Door Unlock
-router.post('/remote-unlock', requireAttendanceAdmin, attendanceCtrl.remoteDoorUnlock);
+// 3. Remote Door Unlock (STRICT: Door Devices Admin only — decoupled from leaves)
+router.post('/remote-unlock', requireDoorDevicesAdmin, attendanceCtrl.remoteDoorUnlock);
 
-// 4. List Connected Devices & Add Manual Device
-router.get('/devices', requireAttendanceAdmin, attendanceCtrl.getDevices);
-router.post('/devices', requireAttendanceAdmin, attendanceCtrl.addDevice);
+// 4. List Connected Devices & Add Manual Device (STRICT: Door Devices Admin only)
+router.get('/devices', requireDoorDevicesAdmin, attendanceCtrl.getDevices);
+router.post('/devices', requireDoorDevicesAdmin, attendanceCtrl.addDevice);
 
-// 4.1 Pending Unregistered Devices Approval Queue
-router.get('/pending-devices', requireAttendanceAdmin, attendanceCtrl.getPendingDevices);
-router.post('/pending-devices/:id/approve', requireAttendanceAdmin, attendanceCtrl.approvePendingDevice);
-router.delete('/pending-devices/:id', requireAttendanceAdmin, attendanceCtrl.dismissPendingDevice);
+// 4.1 Pending Unregistered Devices Approval Queue (STRICT: Door Devices Admin only)
+router.get('/pending-devices', requireDoorDevicesAdmin, attendanceCtrl.getPendingDevices);
+router.post('/pending-devices/:id/approve', requireDoorDevicesAdmin, attendanceCtrl.approvePendingDevice);
+router.delete('/pending-devices/:id', requireDoorDevicesAdmin, attendanceCtrl.dismissPendingDevice);
 
 // 5. Update Device Configuration (Access Only vs Attendance & Access)
-router.patch('/devices/:id', requireAttendanceAdmin, attendanceCtrl.updateDeviceConfig);
-router.delete('/devices/:id', requireAttendanceAdmin, attendanceCtrl.deleteDevice);
+router.patch('/devices/:id', requireDoorDevicesAdmin, attendanceCtrl.updateDeviceConfig);
+router.delete('/devices/:id', requireDoorDevicesAdmin, attendanceCtrl.deleteDevice);
 
 // 6. Send Device Command (Unlock, Reboot, Sync Users, Check)
-router.post('/device-command', requireAttendanceAdmin, attendanceCtrl.sendDeviceCommand);
+router.post('/device-command', requireDoorDevicesAdmin, attendanceCtrl.sendDeviceCommand);
 
-// 7. Manual Attendance Adjustment (Admin / Manager)
-router.post('/adjust', requireAttendanceAdmin, attendanceCtrl.adjustAttendance);
+// 7. Manual Attendance Adjustment (Attendance Manage or legacy Leave Manage)
+router.post('/adjust', requireAttendanceManage, attendanceCtrl.adjustAttendance);
 
 // 8. Late Arrival Approvals (Leave Approver / Admin)
 router.get('/late-approvals', attendanceCtrl.getLateApprovals);
 router.post('/late-approvals/:id/approve', attendanceCtrl.approveLateArrival);
 
-// 9. Friday / Weekend Duty Roster Management (Admin / HR)
-router.get('/weekend-duty-roster', requireAttendanceView, attendanceCtrl.getWeekendDutyRoster);
-router.put('/weekend-duty-roster', requireAttendanceAdmin, attendanceCtrl.saveWeekendDutyRoster);
-router.post('/weekend-duty-roster/copy', requireAttendanceAdmin, attendanceCtrl.copyWeekendDutyRoster);
+// 9. Friday / Weekend Duty Roster Management (decoupled from attendance edits)
+router.get('/weekend-duty-roster', requireRosterView, attendanceCtrl.getWeekendDutyRoster);
+router.put('/weekend-duty-roster', requireRosterManage, attendanceCtrl.saveWeekendDutyRoster);
+router.post('/weekend-duty-roster/copy', requireRosterManage, attendanceCtrl.copyWeekendDutyRoster);
 
 module.exports = router;

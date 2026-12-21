@@ -24,10 +24,10 @@ import "../styles/ManagePermissions.css";
 // Consolidated, non-overlapping permission groups (no duplicate Asset/Work groups, includes Route Visits)
 const permissionGroups = {
   user_management: [
-    "p_manage_users",
-    "p_edit_any_profile",
     "p_employees",
+    "p_edit_any_profile",
     "p_employee_create_edit",
+    "p_manage_users",
   ],
   leave_management: [
     "p_manage_leaves",
@@ -37,7 +37,8 @@ const permissionGroups = {
     "p_entitlements",
     "p_apply_leave",
   ],
-  attendance: ["p_attendance_view", "p_door_logs_view"],
+  attendance: ["p_attendance_view", "p_attendance_manage", "p_roster_manage"],
+  door_access: ["p_door_logs_view", "p_door_devices_manage"],
   payroll: ["p_payroll_manage", "p_payroll_view"],
   reseller_management: [
     "p_reseller_list",
@@ -68,7 +69,7 @@ const permissionGroups = {
   sales_route: ["p_route_visit", "p_route_visit_verify"],
   hr_documents: ["p_appointment_letter", "p_termination_letter"],
   procurement: ["p_manage_procurement", "p_view_procurement"],
-  assets: ["p_assets_view", "p_assets_manage", "p_asset_management"],
+  assets: ["p_assets_view", "p_asset_management", "p_assets_manage"],
   work_tracker: ["p_office_work", "p_office_work_tracker", "p_work_tracker_admin"],
   content_studio: ["p_content_studio_manage"],
   call_recordings: ["p_call_recordings_manage"],
@@ -86,7 +87,8 @@ const permissionGroups = {
 const GROUP_ICONS = {
   user_management: "fa-users-cog",
   leave_management: "fa-calendar-check",
-  attendance: "fa-fingerprint",
+  attendance: "fa-clock",
+  door_access: "fa-door-open",
   payroll: "fa-money-check-dollar",
   content_studio: "fa-photo-film",
   call_recordings: "fa-headphones",
@@ -105,6 +107,7 @@ const groupTitle = (g) => {
   if (g === "user_management") return t("managePermissions.userManagement");
   if (g === "leave_management") return t("managePermissions.leaveManagement");
   if (g === "attendance") return t("managePermissions.attendance");
+  if (g === "door_access") return t("managePermissions.doorAccess");
   if (g === "payroll") return t("managePermissions.payroll");
   if (g === "content_studio") return t("managePermissions.contentStudio");
   if (g === "call_recordings") return t("managePermissions.callRecordings");
@@ -133,6 +136,31 @@ const titleize = (k) => {
     .replace(/\./g, " ")
     .replace(/_/g, " ")
     .replace(/\b\w/g, (c) => c.toUpperCase());
+};
+
+const PERMISSION_UI_META = {
+  p_employees: { level: "read", labelKey: "managePermissions.permLabel_p_employees", descKey: "managePermissions.permDesc_p_employees" },
+  p_edit_any_profile: { level: "edit", labelKey: "managePermissions.permLabel_p_edit_any_profile", descKey: "managePermissions.permDesc_p_edit_any_profile" },
+  p_employee_create_edit: { level: "hr", labelKey: "managePermissions.permLabel_p_employee_create_edit", descKey: "managePermissions.permDesc_p_employee_create_edit" },
+  p_manage_users: { level: "admin", labelKey: "managePermissions.permLabel_p_manage_users", descKey: "managePermissions.permDesc_p_manage_users" },
+  p_assets_view: { level: "read", labelKey: "managePermissions.permLabel_p_assets_view", descKey: "managePermissions.permDesc_p_assets_view" },
+  p_asset_management: { level: "ops", labelKey: "managePermissions.permLabel_p_asset_management", descKey: "managePermissions.permDesc_p_asset_management" },
+  p_assets_manage: { level: "admin", labelKey: "managePermissions.permLabel_p_assets_manage", descKey: "managePermissions.permDesc_p_assets_manage" },
+  p_attendance_view: { level: "read", labelKey: "managePermissions.permLabel_p_attendance_view", descKey: "managePermissions.permDesc_p_attendance_view" },
+  p_attendance_manage: { level: "hr", labelKey: "managePermissions.permLabel_p_attendance_manage", descKey: "managePermissions.permDesc_p_attendance_manage" },
+  p_roster_manage: { level: "ops", labelKey: "managePermissions.permLabel_p_roster_manage", descKey: "managePermissions.permDesc_p_roster_manage" },
+  p_door_logs_view: { level: "read", labelKey: "managePermissions.permLabel_p_door_logs_view", descKey: "managePermissions.permDesc_p_door_logs_view" },
+  p_door_devices_manage: { level: "it", labelKey: "managePermissions.permLabel_p_door_devices_manage", descKey: "managePermissions.permDesc_p_door_devices_manage" },
+};
+
+const getLevelLabel = (level) => {
+  if (level === "read") return t("managePermissions.levelRead");
+  if (level === "edit") return t("managePermissions.levelEdit");
+  if (level === "hr") return t("managePermissions.levelHr");
+  if (level === "ops") return t("managePermissions.levelOps");
+  if (level === "it") return t("managePermissions.levelIt");
+  if (level === "admin") return t("managePermissions.levelAdmin");
+  return "";
 };
 
 const escapeCsv = (val) => {
@@ -347,8 +375,25 @@ const ManagePermissions = () => {
   }, [columns]);
 
   const getColName = useCallback(
-    (k) => colMetaMap.get(k)?.name || titleize(k),
+    (k) => {
+      const uiMeta = PERMISSION_UI_META[k];
+      if (uiMeta?.labelKey) return t(uiMeta.labelKey);
+      return colMetaMap.get(k)?.name || titleize(k);
+    },
     [colMetaMap],
+  );
+
+  const getColDesc = useCallback(
+    (k) => {
+      const uiMeta = PERMISSION_UI_META[k];
+      return uiMeta?.descKey ? t(uiMeta.descKey) : "";
+    },
+    [],
+  );
+
+  const getColLevel = useCallback(
+    (k) => PERMISSION_UI_META[k]?.level || null,
+    [],
   );
 
   const getColMenus = useCallback(
@@ -992,11 +1037,12 @@ const ManagePermissions = () => {
       if (!permQueryLower) return keys;
       return keys.filter((pk) => {
         const label = getColName(pk).toLowerCase();
+        const desc = getColDesc(pk).toLowerCase();
         const menus = getColMenus(pk).join(" ").toLowerCase();
-        return label.includes(permQueryLower) || pk.toLowerCase().includes(permQueryLower) || menus.includes(permQueryLower);
+        return label.includes(permQueryLower) || desc.includes(permQueryLower) || pk.toLowerCase().includes(permQueryLower) || menus.includes(permQueryLower);
       });
     },
-    [getColMenus, getColName, permQueryLower],
+    [getColDesc, getColMenus, getColName, permQueryLower],
   );
 
   const groupedCatalogForMatrix = useMemo(() => {
@@ -1512,13 +1558,23 @@ const ManagePermissions = () => {
                           </tr>
                           {keys.map((pk) => {
                             const menus = getColMenus(pk);
+                            const desc = getColDesc(pk);
+                            const level = getColLevel(pk);
                             return (
                               <tr key={pk}>
                                 <th scope="row" className="mp-sticky-col">
-                                  <div className="fw-semibold">{getColName(pk)}</div>
+                                  <div className="mp-perm-chip-head">
+                                    <span className="fw-semibold">{getColName(pk)}</span>
+                                    {level && (
+                                      <span className={`mp-perm-level is-${level}`}>
+                                        {getLevelLabel(level)}
+                                      </span>
+                                    )}
+                                  </div>
+                                  {desc && <div className="mp-matrix-desc">{desc}</div>}
                                   <div className="mp-muted-text mp-mono mp-perm-code-sub">
                                     {pk}
-                                    {menus.length > 1 ? ` · ${menus.join(" / ")}` : ""}
+                                    {menus.length > 0 ? ` · ${menus.join(" / ")}` : ""}
                                   </div>
                                 </th>
                                 {roles.map((r) => {
@@ -1713,11 +1769,17 @@ const ManagePermissions = () => {
                                     const active = roleHasPerm(role, pk);
                                     const busy = !!toggling[`${role.id}:${pk}`];
                                     const menus = getColMenus(pk);
-                                    const tip = menus.length > 0 ? `${pk} · ${t("managePermissions.usedByMenus")} ${menus.join(", ")}` : pk;
+                                    const desc = getColDesc(pk);
+                                    const level = getColLevel(pk);
+                                    const tip = [
+                                      pk,
+                                      desc,
+                                      menus.length > 0 ? `${t("managePermissions.usedByMenus")} ${menus.join(", ")}` : "",
+                                    ].filter(Boolean).join(" · ");
                                     return (
                                       <label
                                         key={pk}
-                                        className={`mp-perm-chip ${active ? "active" : ""}${busy ? " busy" : ""}`}
+                                        className={`mp-perm-chip ${active ? "active" : ""}${busy ? " busy" : ""}${desc ? " has-desc" : ""}`}
                                         title={tip}
                                       >
                                         <input
@@ -1729,9 +1791,19 @@ const ManagePermissions = () => {
                                         />
                                         <i className={`fas ${active ? "fa-check-circle" : "fa-circle"}`} aria-hidden="true" />
                                         <span className="mp-perm-chip-body">
-                                          <span>{getColName(pk)}</span>
-                                          {menus.length > 1 && (
-                                            <span className="mp-perm-chip-menus">{menus.join(" · ")}</span>
+                                          <span className="mp-perm-chip-head">
+                                            <span>{getColName(pk)}</span>
+                                            {level && (
+                                              <span className={`mp-perm-level is-${level}`}>
+                                                {getLevelLabel(level)}
+                                              </span>
+                                            )}
+                                          </span>
+                                          {desc && <span className="mp-perm-chip-desc">{desc}</span>}
+                                          {menus.length > 0 && (desc || menus.length > 1) && (
+                                            <span className="mp-perm-chip-menus">
+                                              {t("managePermissions.usedByMenus")} {menus.join(" · ")}
+                                            </span>
                                           )}
                                         </span>
                                       </label>
@@ -2078,16 +2150,27 @@ const ManagePermissions = () => {
                     ))}
                   </tr>
                   <tr>
-                    {overrideColumns.map((col) => (
-                      <th
-                        key={col.permission_column}
-                        scope="col"
-                        className="mp-col-header"
-                        title={`${getColName(col.permission_column)} (${col.permission_column})`}
-                      >
-                        {getColName(col.permission_column)}
-                      </th>
-                    ))}
+                    {overrideColumns.map((col) => {
+                      const colKey = col.permission_column;
+                      const colDesc = getColDesc(colKey);
+                      const colLevel = getColLevel(colKey);
+                      const tip = [getColName(colKey), `(${colKey})`, colDesc].filter(Boolean).join(" — ");
+                      return (
+                        <th
+                          key={colKey}
+                          scope="col"
+                          className="mp-col-header"
+                          title={tip}
+                        >
+                          <div>{getColName(colKey)}</div>
+                          {colLevel && (
+                            <span className={`mp-perm-level is-${colLevel} mp-col-level`}>
+                              {getLevelLabel(colLevel)}
+                            </span>
+                          )}
+                        </th>
+                      );
+                    })}
                   </tr>
                 </thead>
                 <tbody>

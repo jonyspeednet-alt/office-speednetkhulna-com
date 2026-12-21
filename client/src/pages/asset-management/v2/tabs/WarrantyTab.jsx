@@ -37,7 +37,7 @@ const formatRemainingLabel = (daysLeft) => {
   return `${months}m ${daysLeft % 30}d left`;
 };
 
-const WarrantyTab = ({ masters = {}, onTrackCode = null, onWarrantyChanged = null }) => {
+const WarrantyTab = ({ masters = {}, onTrackCode = null, onWarrantyChanged = null, canOperate = false }) => {
   const {
     allItems: allAssets,
     offices: fallbackOffices,
@@ -515,17 +515,19 @@ const WarrantyTab = ({ masters = {}, onTrackCode = null, onWarrantyChanged = nul
               <i className={`fa-solid fa-arrow-rotate-right ${isLoading ? 'fa-spin' : ''} me-1`} />
               Refresh
             </button>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => {
-                setEditingRow(null);
-                setFormOpen(true);
-              }}
-            >
-              <i className="fa-solid fa-plus me-1" />
-              Add / Update Warranty
-            </button>
+            {canOperate && (
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  setEditingRow(null);
+                  setFormOpen(true);
+                }}
+              >
+                <i className="fa-solid fa-plus me-1" />
+                Add / Update Warranty
+              </button>
+            )}
           </div>
         </div>
 
@@ -760,7 +762,7 @@ const WarrantyTab = ({ masters = {}, onTrackCode = null, onWarrantyChanged = nul
 
                     <td className="text-end text-nowrap">
                       <div className="d-inline-flex align-items-center gap-1">
-                        {row.source_type === 'asset' && (
+                        {canOperate && row.source_type === 'asset' && (
                           <button
                             type="button"
                             className="btn btn-sm btn-outline-primary"
@@ -774,7 +776,7 @@ const WarrantyTab = ({ masters = {}, onTrackCode = null, onWarrantyChanged = nul
                             Edit
                           </button>
                         )}
-                        {row.source_type === 'asset' && row.warranty_end_date && row.status_key !== 'expired' && (
+                        {canOperate && row.source_type === 'asset' && row.warranty_end_date && row.status_key !== 'expired' && (
                           <button
                             type="button"
                             className="btn btn-sm btn-outline-warning"
@@ -866,15 +868,19 @@ const WarrantyTab = ({ masters = {}, onTrackCode = null, onWarrantyChanged = nul
                     </td>
                     <td className="text-end text-nowrap">
                       {claim.status !== 'resolved' ? (
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-outline-success"
-                          disabled={resolvingId === claim.id}
-                          onClick={() => handleResolveClaim(claim)}
-                        >
-                          <i className="fa-solid fa-check me-1" />
-                          {resolvingId === claim.id ? 'Updating...' : 'Mark Resolved'}
-                        </button>
+                        canOperate ? (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-success"
+                            disabled={resolvingId === claim.id}
+                            onClick={() => handleResolveClaim(claim)}
+                          >
+                            <i className="fa-solid fa-check me-1" />
+                            {resolvingId === claim.id ? 'Updating...' : 'Mark Resolved'}
+                          </button>
+                        ) : (
+                          <span className="small text-muted">Open</span>
+                        )
                       ) : (
                         <span className="small text-success fw-semibold">
                           <i className="fa-solid fa-circle-check me-1" />

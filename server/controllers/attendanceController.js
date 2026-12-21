@@ -13,7 +13,10 @@ const {
   parseIsoDateUtc,
   formatIsoDateUtc,
   getShiftMinutes,
-  isFullWeekendDuty
+  isFullWeekendDuty,
+  calculateNetLateMinutes,
+  resolveDisplayLateMinutes,
+  resolveDisplayAttendance
 } = require('../utilities/attendanceCalculator');
 const {
   listPendingDevices,
@@ -109,17 +112,40 @@ const getDailySummary = async (req, res) => {
 
     query += ` ORDER BY u.department ASC, u.full_name ASC`;
 
-    const [result, deptResult] = await Promise.all([
+    const [result, deptResult, settings] = await Promise.all([
       pool.query(query, params),
       pool.query(`
         SELECT DISTINCT BTRIM(department) AS department
         FROM users
         WHERE status ILIKE 'active' AND BTRIM(COALESCE(department, '')) <> ''
         ORDER BY department ASC
-      `)
+      `),
+      getAttendanceSettings()
     ]);
 
-    const allRows = result.rows;
+    const allRows = result.rows.map((row) => {
+      const normalized = resolveDisplayAttendance({
+        storedLateMinutes: row.late_minutes,
+        firstIn: row.first_in,
+        dateStr: targetDate,
+        shiftStartStr: row.is_weekend_duty_rostered && row.roster_shift_start
+          ? row.roster_shift_start
+          : (row.office_start_time || settings.officeStartTime),
+        shiftEndStr: row.is_weekend_duty_rostered && row.roster_shift_end
+          ? row.roster_shift_end
+          : (row.office_end_time || settings.officeEndTime),
+        graceMinutes: row.grace_period_minutes,
+        fallbackGraceMinutes: settings.gracePeriodMinutes,
+        status: row.status,
+        lateApprovalStatus: row.late_approval_status,
+        halfDayPeriod: row.leave_half_day_period,
+        isManuallyAdjusted: row.is_manually_adjusted
+      });
+      return {
+        ...row,
+        ...normalized
+      };
+    });
 
     // Summary statistics computed BEFORE status filtering so KPI cards remain accurate when filtering
     const stats = {
@@ -663,17 +689,16 @@ const adjustAttendance = async (req, res) => {
       } else if (status === 'Weekend Duty' || status === 'Overtime') {
         resolvedStatus = status;
       } else if (!status || status === 'Present' || status === 'Late' || status === 'Half-Day' || status === 'Absent' || status === 'Leave' || status === 'Weekend') {
-        const [startH, startM] = startTimeStr.split(':').map(Number);
-        const expectedStartTs = `${date}T${String(startH).padStart(2, '0')}:${String(startM || 0).padStart(2, '0')}:00+06:00`;
-        const diffMs = new Date(firstInTs).getTime() - new Date(expectedStartTs).getTime();
-        const diffMin = Math.floor(diffMs / (1000 * 60));
-        
-        if (diffMin > graceMin) {
-          lateMinutes = diffMin;
-          resolvedStatus = 'Late';
-        } else {
-          resolvedStatus = 'Present';
-        }
+        const leaveCheckRes = await pool.query(
+          `SELECT half_day_period FROM leave_requests
+           WHERE user_id = $1 AND status = 'Approved' AND $2::date BETWEEN start_date AND end_date
+           LIMIT 1`,
+          [userId, date]
+        );
+        const approvedHalfDay = leaveCheckRes.rows[0]?.half_day_period || null;
+        const endTimeStr = userRow.office_end_time ? String(userRow.office_end_time) : settings.officeEndTime;
+        lateMinutes = calculateNetLateMinutes(firstInTs, date, startTimeStr, graceMin, endTimeStr, approvedHalfDay);
+        resolvedStatus = approvedHalfDay ? 'Half-Day' : (lateMinutes > 0 ? 'Late' : 'Present');
       }
     } else {
       if (!resolvedStatus) {
@@ -800,14 +825,15 @@ const getMonthlyMatrix = async (req, res) => {
     }
     userQuery += ` ORDER BY u.department ASC, u.full_name ASC`;
 
-    const [usersRes, deptRes] = await Promise.all([
+    const [usersRes, deptRes, settings] = await Promise.all([
       pool.query(userQuery, params),
       pool.query(`
         SELECT DISTINCT BTRIM(department) AS department
         FROM users
         WHERE status ILIKE 'active' AND BTRIM(COALESCE(department, '')) <> ''
         ORDER BY department ASC
-      `)
+      `),
+      getAttendanceSettings()
     ]);
     const users = usersRes.rows;
     const departmentsList = deptRes.rows.map(r => r.department);
@@ -850,7 +876,8 @@ const getMonthlyMatrix = async (req, res) => {
           s.late_approval_status,
           s.late_approval_remark,
           u_late.full_name AS late_approved_by_name,
-          lt.name AS leave_type
+          lt.name AS leave_type,
+          lr.half_day_period AS leave_half_day_period
          FROM attendance_daily_summary s
          LEFT JOIN leave_requests lr ON s.leave_request_id = lr.id
          LEFT JOIN leave_types lt ON lr.leave_type_id = lt.id
@@ -866,6 +893,7 @@ const getMonthlyMatrix = async (req, res) => {
           lr.user_id,
           TO_CHAR(lr.start_date, 'YYYY-MM-DD') AS start_date,
           TO_CHAR(lr.end_date, 'YYYY-MM-DD') AS end_date,
+          lr.half_day_period,
           lt.name AS leave_type
          FROM leave_requests lr
          JOIN leave_types lt ON lr.leave_type_id = lt.id
@@ -902,13 +930,36 @@ const getMonthlyMatrix = async (req, res) => {
     }
 
     // 4. Map attendance records by userId -> { dateStr: record }
+    const usersById = {};
+    for (const u of users) {
+      usersById[u.user_id] = u;
+    }
     const attendanceMap = {};
     for (const row of summaryRes.rows) {
       if (!attendanceMap[row.user_id]) attendanceMap[row.user_id] = {};
-      attendanceMap[row.user_id][row.date_str] = row;
+      const emp = usersById[row.user_id];
+      const rosterEntry = fridayRosterMap[row.user_id]?.[row.date_str];
+      const normalized = resolveDisplayAttendance({
+        storedLateMinutes: row.late_minutes,
+        firstIn: row.first_in,
+        dateStr: row.date_str,
+        shiftStartStr: rosterEntry?.shift_start || emp?.office_start_time || settings.officeStartTime,
+        shiftEndStr: rosterEntry?.shift_end || emp?.office_end_time || settings.officeEndTime,
+        graceMinutes: emp?.grace_period_minutes,
+        fallbackGraceMinutes: settings.gracePeriodMinutes,
+        status: row.status,
+        lateApprovalStatus: row.late_approval_status,
+        halfDayPeriod: row.leave_half_day_period,
+        isManuallyAdjusted: row.is_manually_adjusted
+      });
+      attendanceMap[row.user_id][row.date_str] = {
+        ...row,
+        ...normalized
+      };
     }
 
     // Overlay approved leaves using UTC-noon calendar stepping (timezone-safe on any server)
+    const dhakaToday = getDhakaTodayStr();
     for (const lRow of leavesRes.rows) {
       const uId = lRow.user_id;
       if (!attendanceMap[uId]) attendanceMap[uId] = {};
@@ -921,11 +972,14 @@ const getMonthlyMatrix = async (req, res) => {
         if (dStr.startsWith(`${targetMonth}-`)) {
           const isUnrosteredFriday = getDhakaDayOfWeek(dStr) === 5 && !fridayRosterMap[uId]?.[dStr];
           if (!isUnrosteredFriday && (!attendanceMap[uId][dStr] || attendanceMap[uId][dStr].status === 'Absent')) {
+            const isHalf = Boolean(lRow.half_day_period);
             attendanceMap[uId][dStr] = {
               user_id: uId,
               date_str: dStr,
-              status: 'Leave',
+              status: isHalf ? 'Half-Day' : 'Leave',
               leave_type: lRow.leave_type,
+              leave_half_day_period: lRow.half_day_period || null,
+              half_day_no_punch: Boolean(isHalf && dStr < dhakaToday),
               notes: 'Approved Leave'
             };
           }
@@ -991,6 +1045,7 @@ const getLateApprovals = async (req, res) => {
         s.work_minutes,
         s.late_minutes,
         s.status,
+        s.is_manually_adjusted,
         s.late_approval_status,
         s.late_approval_remark,
         s.late_reason,
@@ -1001,18 +1056,48 @@ const getLateApprovals = async (req, res) => {
         u.designation,
         u.office_start_time,
         u.office_end_time,
+        u.grace_period_minutes,
         u.profile_pic,
+        wdr.shift_start AS roster_shift_start,
+        wdr.shift_end AS roster_shift_end,
+        lr.half_day_period AS leave_half_day_period,
         la.full_name AS late_approved_by_name
       FROM attendance_daily_summary s
       JOIN users u ON s.user_id = u.id
+      LEFT JOIN weekend_duty_roster wdr ON wdr.user_id = s.user_id AND wdr.duty_date = s.attendance_date
+      LEFT JOIN leave_requests lr ON s.leave_request_id = lr.id
       LEFT JOIN users la ON s.late_approved_by = la.id
       WHERE ${conditions.join(' AND ')}
       ORDER BY s.attendance_date DESC, s.first_in DESC
       LIMIT 200
     `;
 
-    const result = await pool.query(query, params);
-    return res.json({ success: true, items: result.rows });
+    const [result, settings] = await Promise.all([
+      pool.query(query, params),
+      getAttendanceSettings()
+    ]);
+    const items = result.rows
+      .map((row) => {
+        const normalized = resolveDisplayAttendance({
+          storedLateMinutes: row.late_minutes,
+          firstIn: row.first_in,
+          dateStr: row.attendance_date,
+          shiftStartStr: row.roster_shift_start || row.office_start_time || settings.officeStartTime,
+          shiftEndStr: row.roster_shift_end || row.office_end_time || settings.officeEndTime,
+          graceMinutes: row.grace_period_minutes,
+          fallbackGraceMinutes: settings.gracePeriodMinutes,
+          status: row.status,
+          lateApprovalStatus: row.late_approval_status,
+          halfDayPeriod: row.leave_half_day_period,
+          isManuallyAdjusted: row.is_manually_adjusted
+        });
+        return {
+          ...row,
+          ...normalized
+        };
+      })
+      .filter((row) => !(statusFilter === 'Pending' && row.leave_half_day_period && row.late_minutes === 0));
+    return res.json({ success: true, items });
   } catch (err) {
     console.error('[ATTENDANCE] Error getLateApprovals:', err.message);
     return res.status(500).json({ message: 'Failed to load late approvals' });
@@ -1106,6 +1191,7 @@ const getMyAttendance = async (req, res) => {
            s.late_minutes,
            s.early_exit_minutes,
            s.status,
+           s.is_manually_adjusted,
            s.notes,
            s.late_approval_status,
            s.late_approval_remark,
@@ -1177,8 +1263,22 @@ const getMyAttendance = async (req, res) => {
     const byDate = {};
     for (const row of summaryRes.rows) {
       const rosterInfo = rosterByDate[row.date_str];
+      const normalized = resolveDisplayAttendance({
+        storedLateMinutes: row.late_minutes,
+        firstIn: row.first_in,
+        dateStr: row.date_str,
+        shiftStartStr: rosterInfo?.shift_start || emp.office_start_time || settings.officeStartTime,
+        shiftEndStr: rosterInfo?.shift_end || emp.office_end_time || settings.officeEndTime,
+        graceMinutes: emp.grace_period_minutes,
+        fallbackGraceMinutes: settings.gracePeriodMinutes,
+        status: row.status,
+        lateApprovalStatus: row.late_approval_status,
+        halfDayPeriod: row.leave_half_day_period,
+        isManuallyAdjusted: row.is_manually_adjusted
+      });
       byDate[row.date_str] = {
         ...row,
+        ...normalized,
         is_weekend_duty_rostered: Boolean(rosterInfo),
         roster_notes: rosterInfo?.notes || null,
         roster_shift_start: rosterInfo?.shift_start || null,
@@ -1196,11 +1296,13 @@ const getMyAttendance = async (req, res) => {
         const isUnrosteredFriday = getDhakaDayOfWeek(dStr) === 5 && !rosterByDate[dStr];
         if (dStr.startsWith(`${targetMonth}-`) && !isUnrosteredFriday && (!byDate[dStr] || byDate[dStr].status === 'Absent')) {
           const rosterInfo = rosterByDate[dStr];
+          const isHalf = Boolean(lv.half_day_period);
           byDate[dStr] = {
             date_str: dStr,
-            status: 'Leave',
+            status: isHalf ? 'Half-Day' : 'Leave',
             leave_type: lv.leave_type,
             leave_half_day_period: lv.half_day_period,
+            half_day_no_punch: Boolean(isHalf && dStr < dhakaNow),
             notes: 'Approved Leave',
             is_weekend_duty_rostered: Boolean(rosterInfo),
             roster_notes: rosterInfo?.notes || null
@@ -1364,7 +1466,7 @@ const getWeekendDutyRoster = async (req, res) => {
 
     const startDate = `${targetMonth}-01`;
 
-    const [monthCountsRes, employeesRes, deptRes] = await Promise.all([
+    const [monthCountsRes, employeesRes, deptRes, settings] = await Promise.all([
       pool.query(
         `SELECT
            TO_CHAR(wdr.duty_date, 'YYYY-MM-DD') AS duty_date,
@@ -1391,6 +1493,7 @@ const getWeekendDutyRoster = async (req, res) => {
            u.profile_pic,
            u.office_start_time,
            u.office_end_time,
+           u.grace_period_minutes,
            (wdr.id IS NOT NULL) AS is_rostered,
            wdr.id AS roster_id,
            wdr.shift_start AS roster_shift_start,
@@ -1399,11 +1502,13 @@ const getWeekendDutyRoster = async (req, res) => {
            wdr.updated_at AS roster_updated_at,
            u_by.full_name AS assigned_by_name,
            s.status AS summary_status,
+           s.is_manually_adjusted,
            s.first_in,
            s.last_out,
            s.work_minutes,
            s.late_minutes,
-           lt.name AS leave_type
+           lt.name AS leave_type,
+           lr.half_day_period AS leave_half_day_period
          FROM users u
          LEFT JOIN weekend_duty_roster wdr
            ON wdr.user_id = u.id AND wdr.duty_date = $1::date
@@ -1424,7 +1529,8 @@ const getWeekendDutyRoster = async (req, res) => {
         FROM users
         WHERE status ILIKE 'active' AND BTRIM(COALESCE(department, '')) <> ''
         ORDER BY department ASC
-      `)
+      `),
+      getAttendanceSettings()
     ]);
 
     const countsByDate = {};
@@ -1456,9 +1562,27 @@ const getWeekendDutyRoster = async (req, res) => {
       } else if (row.is_rostered) {
         effectiveStatus = isFutureSelected ? 'Scheduled' : 'Absent';
       }
+      const normalized = resolveDisplayAttendance({
+        storedLateMinutes: row.late_minutes,
+        firstIn: row.first_in,
+        dateStr: selectedDate,
+        shiftStartStr: row.is_rostered && row.roster_shift_start
+          ? row.roster_shift_start
+          : (row.office_start_time || settings.officeStartTime),
+        shiftEndStr: row.is_rostered && row.roster_shift_end
+          ? row.roster_shift_end
+          : (row.office_end_time || settings.officeEndTime),
+        graceMinutes: row.grace_period_minutes,
+        fallbackGraceMinutes: settings.gracePeriodMinutes,
+        status: effectiveStatus,
+        halfDayPeriod: row.leave_half_day_period,
+        isManuallyAdjusted: row.is_manually_adjusted
+      });
       return {
         ...row,
-        effective_status: effectiveStatus
+        late_minutes: normalized.late_minutes,
+        half_day_no_punch: normalized.half_day_no_punch,
+        effective_status: normalized.status
       };
     });
 

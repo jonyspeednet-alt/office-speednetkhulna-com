@@ -104,3 +104,7 @@ cd client-partner && npm run build
 ## Continuous integration
 
 GitHub Actions runs server tests, frontend builds, and secret scanning on pushes and pull requests to `main`.
+
+## Engineering & Database Deployment Rules
+
+See [`AGENTS.md`](AGENTS.md) for mandatory rules on zero-manual-step, idempotent, zero-data-loss database changes.

@@ -5,6 +5,7 @@ const {
   getDhakaDateString,
   getDhakaDayName,
   calculatePayrollItem,
+  evaluateLeaveDayAllocation,
   roundMoney,
 } = require('../utilities/payrollCalculation');
 
@@ -166,7 +167,7 @@ const calculatePayrollItems = async (monthStart) => {
   for (const user of usersResult.rows) {
     const [attendanceResult, leaveResult, rosterResult] = await Promise.all([
       pool.query(`
-        SELECT TO_CHAR(attendance_date, 'YYYY-MM-DD') AS date_str, status
+        SELECT TO_CHAR(attendance_date, 'YYYY-MM-DD') AS date_str, status, first_in
           FROM attendance_daily_summary
          WHERE user_id = $1
            AND attendance_date >= $2::date
@@ -195,7 +196,7 @@ const calculatePayrollItems = async (monthStart) => {
 
     const attendanceMap = {};
     attendanceResult.rows.forEach((row) => {
-      attendanceMap[row.date_str] = row.status;
+      attendanceMap[row.date_str] = { status: row.status, first_in: row.first_in };
     });
     const rosteredSet = new Set(rosterResult.rows.map((r) => r.duty_date));
     const leaveMap = buildLeaveMap(leaveResult.rows, monthStart, periodEnd, rosteredSet);
@@ -209,7 +210,8 @@ const calculatePayrollItems = async (monthStart) => {
     let missedWeekendDutyDays = 0;
 
     for (const dateString of periodDates) {
-      const status = attendanceMap[dateString];
+      const att = attendanceMap[dateString] || null;
+      const status = att?.status;
       if (isWeeklyOff(dateString)) {
         if (status === 'Weekend Duty' || status === 'Overtime') {
           weekendDutyDays += 1;
@@ -224,9 +226,11 @@ const calculatePayrollItems = async (monthStart) => {
 
       const leave = leaveMap[dateString];
       if (leave) {
-        paidLeaveDays += leave.paid;
-        unpaidLeaveDays += leave.unpaid;
-        presentDays += leave.paid;
+        const alloc = evaluateLeaveDayAllocation(leave, att, dateString, today);
+        paidLeaveDays += alloc.paidLeaveDays;
+        unpaidLeaveDays += alloc.unpaidLeaveDays;
+        presentDays += alloc.presentDays;
+        absentDays += alloc.absentDays;
         continue;
       }
 

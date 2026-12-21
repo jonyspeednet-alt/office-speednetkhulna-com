@@ -78,7 +78,7 @@ const getInitials = (name) => {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 };
 
-const DesksTab = ({ focusedDeskId = null, onTrackCode = null }) => {
+const DesksTab = ({ focusedDeskId = null, onTrackCode = null, canOperate = false, canAdmin = false }) => {
   const [search, setSearch] = useState('');
   const [officeFilter, setOfficeFilter] = useState('all');
   const [floorFilter, setFloorFilter] = useState('all');
@@ -308,9 +308,11 @@ const DesksTab = ({ focusedDeskId = null, onTrackCode = null }) => {
                 <span className="badge bg-success-subtle text-success-emphasis">{stats.assigned} assigned</span>
                 <span className="badge bg-secondary-subtle text-secondary-emphasis">{stats.open} open</span>
               </div>
-              <button className="btn btn-primary btn-sm" onClick={handleAddDesk}>
-                <i className="fa-solid fa-plus me-1" /> Add Desk
-              </button>
+              {canAdmin && (
+                <button className="btn btn-primary btn-sm" onClick={handleAddDesk}>
+                  <i className="fa-solid fa-plus me-1" /> Add Desk
+                </button>
+              )}
             </div>
             <div className="card-body border-bottom">
               <div className="row g-2 align-items-end">
@@ -428,18 +430,22 @@ const DesksTab = ({ focusedDeskId = null, onTrackCode = null }) => {
           <div className="card desk-detail-panel">
             <div className="card-header d-flex justify-content-between align-items-center gap-2">
               <h5 className="mb-0 text-nowrap">Desk Details</h5>
-              {selectedDesk && (
+              {selectedDesk && (canOperate || canAdmin) && (
                 <div className="d-flex gap-1 flex-nowrap">
-                  <button
-                    className="btn btn-primary btn-sm"
-                    onClick={() => setShowAssignModal(true)}
-                    title="Assign one or multiple products to this desk"
-                  >
-                    <i className="fa-solid fa-plus me-1" /> Assign Products
-                  </button>
-                  <button className="btn btn-outline-primary btn-sm" onClick={() => handleEditDesk(selectedDesk)}>
-                    <i className="fa-solid fa-pen me-1" /> Edit
-                  </button>
+                  {canOperate && (
+                    <button
+                      className="btn btn-primary btn-sm"
+                      onClick={() => setShowAssignModal(true)}
+                      title="Assign one or multiple products to this desk"
+                    >
+                      <i className="fa-solid fa-plus me-1" /> Assign Products
+                    </button>
+                  )}
+                  {canAdmin && (
+                    <button className="btn btn-outline-primary btn-sm" onClick={() => handleEditDesk(selectedDesk)}>
+                      <i className="fa-solid fa-pen me-1" /> Edit
+                    </button>
+                  )}
                 </div>
               )}
             </div>
@@ -549,13 +555,15 @@ const DesksTab = ({ focusedDeskId = null, onTrackCode = null }) => {
                             Print All Assets
                           </button>
                         )}
-                        <button
-                          type="button"
-                          className="btn btn-outline-primary btn-sm py-0 px-2"
-                          onClick={() => setShowAssignModal(true)}
-                        >
-                          + Assign from Stock
-                        </button>
+                        {canOperate && (
+                          <button
+                            type="button"
+                            className="btn btn-outline-primary btn-sm py-0 px-2"
+                            onClick={() => setShowAssignModal(true)}
+                          >
+                            + Assign from Stock
+                          </button>
+                        )}
                       </div>
                     </div>
 
@@ -594,7 +602,7 @@ const DesksTab = ({ focusedDeskId = null, onTrackCode = null }) => {
                                 </div>
                                 <div className="d-flex align-items-center gap-1 flex-wrap justify-content-end">
                                   <span className="badge bg-info-subtle text-info-emphasis">Booked</span>
-                                  {pcFlag && (
+                                  {pcFlag && canOperate && (
                                     <button
                                       type="button"
                                       className="btn btn-sm btn-outline-primary py-0 px-2"
@@ -605,22 +613,26 @@ const DesksTab = ({ focusedDeskId = null, onTrackCode = null }) => {
                                       PC Config
                                     </button>
                                   )}
-                                  <button
-                                    type="button"
-                                    className="btn btn-sm btn-outline-secondary py-0 px-2"
-                                    title="Edit asset"
-                                    onClick={() => setEditingAsset(asset)}
-                                  >
-                                    <i className="fa-solid fa-pen fa-xs" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="btn btn-sm btn-outline-danger py-0 px-2"
-                                    title="Release back to In Stock"
-                                    onClick={() => handleReleaseFromDesk(asset)}
-                                  >
-                                    <i className="fa-solid fa-rotate-left fa-xs" />
-                                  </button>
+                                  {canAdmin && (
+                                    <button
+                                      type="button"
+                                      className="btn btn-sm btn-outline-secondary py-0 px-2"
+                                      title="Edit asset"
+                                      onClick={() => setEditingAsset(asset)}
+                                    >
+                                      <i className="fa-solid fa-pen fa-xs" />
+                                    </button>
+                                  )}
+                                  {canOperate && (
+                                    <button
+                                      type="button"
+                                      className="btn btn-sm btn-outline-danger py-0 px-2"
+                                      title="Release back to In Stock"
+                                      onClick={() => handleReleaseFromDesk(asset)}
+                                    >
+                                      <i className="fa-solid fa-rotate-left fa-xs" />
+                                    </button>
+                                  )}
                                 </div>
                               </div>
 
@@ -686,9 +698,11 @@ const DesksTab = ({ focusedDeskId = null, onTrackCode = null }) => {
                       <div className="empty-state compact">
                         <i className="fa-solid fa-box-open" />
                         <p className="mb-2">No assets assigned to this desk yet</p>
-                        <button className="btn btn-primary btn-sm" onClick={() => setShowAssignModal(true)}>
-                          <i className="fa-solid fa-plus me-1" /> Assign Products
-                        </button>
+                        {canOperate && (
+                          <button className="btn btn-primary btn-sm" onClick={() => setShowAssignModal(true)}>
+                            <i className="fa-solid fa-plus me-1" /> Assign Products
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>

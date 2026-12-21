@@ -775,7 +775,7 @@ const UserDashboard = () => {
             <span className={`ud-today-value ${todayStatusTone}`}>{todayStatusText}</span>
             <span className="ud-today-sub">
               {todayRec?.late_minutes > 0
-                ? `+${todayRec.late_minutes}m after shift start`
+                ? `-${todayRec.late_minutes}m late (after grace)`
                 : shiftText || 'Standard office shift'}
             </span>
           </div>
@@ -1123,7 +1123,7 @@ const UserDashboard = () => {
                           {formatPunchTime(rec.first_in)}
                           {rec.late_minutes > 0 && (
                             <span className="ud-tone-danger ms-1" style={{ fontSize: '0.75rem' }}>
-                              +{rec.late_minutes}m
+                              -{rec.late_minutes}m
                             </span>
                           )}
                         </td>

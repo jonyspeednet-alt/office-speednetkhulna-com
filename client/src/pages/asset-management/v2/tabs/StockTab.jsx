@@ -6,7 +6,7 @@ import BarcodeBadge from '@/components/BarcodeBadge';
 import { notify } from '../../../../utils/notify';
 import { confirmAction } from '../../../../utils/confirm';
 
-const StockTab = ({ onTrackCode = null }) => {
+const StockTab = ({ onTrackCode = null, canOperate = false, canAdmin = false }) => {
   const [search, setSearch] = useState('');
   const [availabilityFilter, setAvailabilityFilter] = useState('all'); // 'all' | 'in_stock' | 'booked' | 'other'
   const [officeFilter, setOfficeFilter] = useState('all');
@@ -335,15 +335,17 @@ const StockTab = ({ onTrackCode = null }) => {
             >
               <i className="fa-solid fa-arrow-rotate-right me-1" /> Refresh
             </button>
-            <button
-              className="btn btn-primary btn-sm"
-              onClick={() => {
-                setEditingItem(null);
-                setShowModal(true);
-              }}
-            >
-              <i className="fa-solid fa-plus me-1" /> Add Spare Stock
-            </button>
+            {canAdmin && (
+              <button
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  setEditingItem(null);
+                  setShowModal(true);
+                }}
+              >
+                <i className="fa-solid fa-plus me-1" /> Add Spare Stock
+              </button>
+            )}
           </div>
         </div>
 
@@ -481,24 +483,28 @@ const StockTab = ({ onTrackCode = null }) => {
                       </button>
                     )}
                     {row.sourceType === 'spare' ? (
-                      <button
-                        className="btn btn-sm btn-outline-primary"
-                        onClick={() => {
-                          setEditingItem(row.raw);
-                          setShowModal(true);
-                        }}
-                      >
-                        <i className="fa-solid fa-pen me-1" /> Edit
-                      </button>
-                    ) : row.sourceType === 'it_product' ? (
+                      canAdmin ? (
+                        <button
+                          className="btn btn-sm btn-outline-primary"
+                          onClick={() => {
+                            setEditingItem(row.raw);
+                            setShowModal(true);
+                          }}
+                        >
+                          <i className="fa-solid fa-pen me-1" /> Edit
+                        </button>
+                      ) : (
+                        <span className="text-muted small">—</span>
+                      )
+                    ) : canOperate && row.sourceType === 'it_product' ? (
                       <button className="btn btn-sm btn-outline-success" onClick={() => openBookItProductModal(row.raw)}>
                         <i className="fa-solid fa-user-plus me-1" /> Assign
                       </button>
-                    ) : row.stateKey === 'in_stock' ? (
+                    ) : canOperate && row.stateKey === 'in_stock' ? (
                       <button className="btn btn-sm btn-outline-success" onClick={() => openBookAssetModal(row.raw)}>
                         <i className="fa-solid fa-user-plus me-1" /> Assign
                       </button>
-                    ) : row.stateKey === 'booked' ? (
+                    ) : canOperate && row.stateKey === 'booked' ? (
                       <button className="btn btn-sm btn-outline-secondary" onClick={() => handleReturnToStock(row.raw)}>
                         <i className="fa-solid fa-rotate-left me-1" /> Release
                       </button>

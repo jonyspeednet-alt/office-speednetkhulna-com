@@ -47,8 +47,121 @@ export const canManagePermissions = (u) => {
 export const canViewAssets = (user) => {
   if (isSuperAdminUser(user)) return true;
   const grants = { ...user?.permissions, ...user };
-  return ['all_access', 'system.all_access', 'assets.view', 'assets.manage', 'p_assets_view', 'p_assets_manage']
+  return ['all_access', 'system.all_access', 'assets.view', 'asset_management.manage', 'assets.manage', 'p_assets_view', 'p_asset_management', 'p_assets_manage']
     .some(key => [true, 1, '1'].includes(grants[key]));
+};
+
+export const canOperateAssets = (user) => {
+  if (isSuperAdminUser(user)) return true;
+  const grants = { ...user?.permissions, ...user };
+  return ['all_access', 'system.all_access', 'asset_management.manage', 'assets.manage', 'p_asset_management', 'p_assets_manage']
+    .some(key => [true, 1, '1'].includes(grants[key]));
+};
+
+export const canAdminAssets = (user) => {
+  if (isSuperAdminUser(user)) return true;
+  const grants = { ...user?.permissions, ...user };
+  return ['all_access', 'system.all_access', 'assets.manage', 'p_assets_manage']
+    .some(key => [true, 1, '1'].includes(grants[key]));
+};
+
+export const canViewAttendance = (user) => {
+  if (isSuperAdminUser(user)) return true;
+  const grants = { ...user?.permissions, ...user };
+  return [
+    'all_access',
+    'system.all_access',
+    'attendance.view',
+    'p_attendance_view',
+    'attendance.manage',
+    'p_attendance_manage',
+    'leave.manage',
+    'p_manage_leaves',
+  ].some((key) => [true, 1, '1'].includes(grants[key]));
+};
+
+export const canManageAttendance = (user) => {
+  if (isSuperAdminUser(user)) return true;
+  const grants = { ...user?.permissions, ...user };
+  return [
+    'all_access',
+    'system.all_access',
+    'attendance.manage',
+    'p_attendance_manage',
+    'leave.manage',
+    'p_manage_leaves',
+  ].some((key) => [true, 1, '1'].includes(grants[key]));
+};
+
+export const canViewLeaveReport = (user) => {
+  if (isSuperAdminUser(user)) return true;
+  const grants = { ...user?.permissions, ...user };
+  return [
+    'all_access',
+    'system.all_access',
+    'reports.view',
+    'p_reports',
+    'attendance.view',
+    'p_attendance_view',
+    'attendance.manage',
+    'p_attendance_manage',
+    'leave.manage',
+    'p_manage_leaves',
+  ].some((key) => [true, 1, '1'].includes(grants[key]));
+};
+
+export const canViewRoster = (user) => {
+  if (isSuperAdminUser(user)) return true;
+  const grants = { ...user?.permissions, ...user };
+  return [
+    'all_access',
+    'system.all_access',
+    'attendance.roster.manage',
+    'p_roster_manage',
+    'attendance.view',
+    'p_attendance_view',
+    'attendance.manage',
+    'p_attendance_manage',
+    'leave.manage',
+    'p_manage_leaves',
+  ].some((key) => [true, 1, '1'].includes(grants[key]));
+};
+
+export const canManageRoster = (user) => {
+  if (isSuperAdminUser(user)) return true;
+  const grants = { ...user?.permissions, ...user };
+  return [
+    'all_access',
+    'system.all_access',
+    'attendance.roster.manage',
+    'p_roster_manage',
+    'leave.manage',
+    'p_manage_leaves',
+  ].some((key) => [true, 1, '1'].includes(grants[key]));
+};
+
+export const canViewDoorLogs = (user) => {
+  if (isSuperAdminUser(user)) return true;
+  const grants = { ...user?.permissions, ...user };
+  return [
+    'all_access',
+    'system.all_access',
+    'attendance.door_logs.view',
+    'p_door_logs_view',
+    'attendance.door_devices.manage',
+    'p_door_devices_manage',
+  ].some((key) => [true, 1, '1'].includes(grants[key]));
+};
+
+export const canManageDoorDevices = (user) => {
+  if (isSuperAdminUser(user)) return true;
+  const grants = { ...user?.permissions, ...user };
+  return [
+    'all_access',
+    'system.all_access',
+    'attendance.door_devices.manage',
+    'p_door_devices_manage',
+  ].some((key) => [true, 1, '1'].includes(grants[key]));
 };
 
 export const hasAnyGrant = (user, keys = []) => {

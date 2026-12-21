@@ -10,20 +10,47 @@ import { canViewAssets, canManagePermissions, currentUserFromStorage, isSuperAdm
 import { t } from "./i18n";
 import { Toaster } from "react-hot-toast";
 
-// Chunk-load retry: after a deploy, an old tab may request a deleted hashed
-// chunk (JS/CSS 404) and render a broken page until hard refresh. Retry once,
-// then reload once to pick up the fresh shell (guarded to avoid loops).
+// Chunk-load retry: after a deploy, an open tab may request a deleted hashed
+// chunk (JS/CSS 404). Reload once per 15s window to pick up the fresh shell,
+// and return a pending promise while reloading so ErrorBoundary never flashes.
+const CHUNK_RETRY_KEY = "chunk-retry-at";
+const CHUNK_RETRY_WINDOW_MS = 15000;
+
+const isChunkLoadError = (err) => {
+  const msg = String(err?.message || err || "");
+  return (
+    err?.name === "ChunkLoadError" ||
+    /Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk|Loading CSS chunk/i.test(msg)
+  );
+};
+
+const reloadOnceForChunkError = () => {
+  if (typeof window === "undefined") return false;
+  try {
+    const last = Number(sessionStorage.getItem(CHUNK_RETRY_KEY) || 0);
+    if (last && Date.now() - last < CHUNK_RETRY_WINDOW_MS) return false;
+    sessionStorage.setItem(CHUNK_RETRY_KEY, String(Date.now()));
+  } catch (e) {}
+  window.location.reload();
+  return true;
+};
+
+if (typeof window !== "undefined") {
+  window.addEventListener("vite:preloadError", (event) => {
+    if (reloadOnceForChunkError()) {
+      event.preventDefault();
+    }
+  });
+}
+
 const lazyWithRetry = (factory) => lazy(async () => {
   try {
     const mod = await factory();
-    try { sessionStorage.removeItem("chunk-retry"); } catch (e) {}
+    try { sessionStorage.removeItem(CHUNK_RETRY_KEY); } catch (e) {}
     return mod;
   } catch (err) {
-    let retried = false;
-    try { retried = sessionStorage.getItem("chunk-retry") === "1"; } catch (e) {}
-    if (!retried) {
-      try { sessionStorage.setItem("chunk-retry", "1"); } catch (e) {}
-      window.location.reload();
+    if (isChunkLoadError(err) && reloadOnceForChunkError()) {
+      return new Promise(() => {});
     }
     throw err;
   }

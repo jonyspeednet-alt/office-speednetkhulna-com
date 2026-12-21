@@ -168,7 +168,15 @@ const ItProducts = () => {
     [user, permissions]
   );
   const canView = useMemo(
-    () => Boolean(isPower || permissions['assets.view'] || permissions['assets.manage'] || permissions.p_assets_view || permissions.p_assets_manage),
+    () => Boolean(
+      isPower ||
+      permissions['assets.view'] ||
+      permissions['asset_management.manage'] ||
+      permissions['assets.manage'] ||
+      permissions.p_assets_view ||
+      permissions.p_asset_management ||
+      permissions.p_assets_manage
+    ),
     [isPower, permissions]
   );
   const canManage = useMemo(

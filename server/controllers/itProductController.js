@@ -1,6 +1,7 @@
 const pool = require('../utilities/db');
 const { initItProductSchema } = require('../utilities/itProductInit');
 const { success, fail, notFound, serverError } = require('../utilities/apiResponse');
+const { resolvePermission } = require('../utilities/permissionRegistry');
 
 const ALLOWED_STATUSES = new Set(['active', 'out_of_stock', 'discontinued']);
 
@@ -824,17 +825,37 @@ const getVendorPurchaseList = async (req, res) => {
       );
     }
 
+    const canViewSpend = Boolean(
+      resolvePermission(req.user, 'assets.manage') ||
+      resolvePermission(req.user, 'procurement.view') ||
+      resolvePermission(req.user, 'procurement.manage')
+    );
+
+    const sanitizedVendors = canViewSpend
+      ? vendors
+      : vendors.map((v) => ({
+          ...v,
+          total_spent: null,
+          purchases: v.purchases.map((p) => ({
+            ...p,
+            unit_price: null,
+            total_price: null,
+          })),
+        }));
+
     const summary = {
       total_vendors: vendorsRes.rows.length,
       active_vendors_with_purchases: vendors.filter((v) => v.asset_count > 0).length,
       total_purchased_items: productsRes.rows.length,
       total_purchased_units: productsRes.rows.reduce((sum, p) => sum + Number(p.quantity || 0), 0),
-      total_spend: Math.round(
-        productsRes.rows.reduce((sum, p) => sum + Number(p.total_price || 0), 0) * 100
-      ) / 100,
+      total_spend: canViewSpend
+        ? Math.round(
+            productsRes.rows.reduce((sum, p) => sum + Number(p.total_price || 0), 0) * 100
+          ) / 100
+        : null,
     };
 
-    return success(res, { vendors, summary });
+    return success(res, { vendors: sanitizedVendors, summary, can_view_spend: canViewSpend });
   } catch (err) {
     console.error('[ITProduct] getVendorPurchaseList error:', err);
     return serverError(res, err, 'Failed to load vendor purchase list');

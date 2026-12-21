@@ -52,7 +52,12 @@ const resolveExistingUserId = async (db, userId) => {
 const resolveAuditUserId = async (userId, db = pool) => resolveExistingUserId(db, userId);
 
 const requireAssetAccess = (req, res, mode = 'view') => {
-  const permissions = mode === 'manage' ? ['assets.manage', 'assets.view'] : ['assets.view', 'assets.manage'];
+  const permissions =
+    mode === 'manage'
+      ? ['assets.manage']
+      : mode === 'ops'
+        ? ['asset_management.manage', 'assets.manage']
+        : ['assets.view', 'asset_management.manage', 'assets.manage'];
   if (permissions.some((key) => resolvePermission(req.user, key))) return true;
   res.status(403).json({ message: `Unauthorized: missing asset ${mode} permission` });
   return false;
@@ -1226,7 +1231,7 @@ const moveAsset = async (req, res) => {
   const client = await pool.connect();
   try {
     await ensureAssetSchema();
-    if (!requireAssetAccess(req, res, 'manage')) return;
+    if (!requireAssetAccess(req, res, 'ops')) return;
     const auditUserId = await resolveAuditUserId(req.user?.id, client);
 
     const assetId = parseNum(req.params.id, 0);
@@ -1293,7 +1298,7 @@ const assignAssetsToDesk = async (req, res) => {
   const client = await pool.connect();
   try {
     await ensureAssetSchema();
-    if (!requireAssetAccess(req, res, 'manage')) return;
+    if (!requireAssetAccess(req, res, 'ops')) return;
     const auditUserId = await resolveAuditUserId(req.user?.id, client);
 
     const deskId = parseNum(req.params.id, 0);
@@ -1657,7 +1662,7 @@ const createAssetComponent = async (req, res) => {
   const client = await pool.connect();
   try {
     await ensureAssetSchema();
-    if (!requireAssetAccess(req, res, 'manage')) return;
+    if (!requireAssetAccess(req, res, 'ops')) return;
     const auditUserId = await resolveAuditUserId(req.user?.id, client);
 
     const assetId = parseNum(req.params.id, 0);
@@ -1721,7 +1726,7 @@ const createAssetComponent = async (req, res) => {
 const updateAssetComponent = async (req, res) => {
   try {
     await ensureAssetSchema();
-    if (!requireAssetAccess(req, res, 'manage')) return;
+    if (!requireAssetAccess(req, res, 'ops')) return;
 
     const componentId = parseNum(req.params.componentId, 0);
     if (!componentId) return res.status(400).json({ message: 'Invalid component id' });
@@ -1764,7 +1769,7 @@ const replaceAssetComponent = async (req, res) => {
   const client = await pool.connect();
   try {
     await ensureAssetSchema();
-    if (!requireAssetAccess(req, res, 'manage')) return;
+    if (!requireAssetAccess(req, res, 'ops')) return;
     const auditUserId = await resolveAuditUserId(req.user?.id, client);
 
     const componentId = parseNum(req.params.componentId, 0);
@@ -2132,7 +2137,7 @@ const listWarranties = async (req, res) => {
 const createWarranty = async (req, res) => {
   try {
     await ensureAssetSchema();
-    if (!requireAssetAccess(req, res, 'manage')) return;
+    if (!requireAssetAccess(req, res, 'ops')) return;
 
     const assetId = parseNum(req.body?.asset_id, 0);
     if (!assetId) return res.status(400).json({ message: 'asset_id is required' });
@@ -2201,7 +2206,7 @@ const listIssues = async (req, res) => {
 const createIssue = async (req, res) => {
   try {
     await ensureAssetSchema();
-    if (!requireAssetAccess(req, res, 'manage')) return;
+    if (!requireAssetAccess(req, res, 'ops')) return;
     const auditUserId = await resolveAuditUserId(req.user?.id);
 
     const assetId = parseNum(req.body?.asset_id, 0);
@@ -2253,7 +2258,7 @@ const createIssue = async (req, res) => {
 const updateIssueStatus = async (req, res) => {
   try {
     await ensureAssetSchema();
-    if (!requireAssetAccess(req, res, 'manage')) return;
+    if (!requireAssetAccess(req, res, 'ops')) return;
 
     const issueId = parseNum(req.params.id, 0);
     if (!issueId) return res.status(400).json({ message: 'Invalid issue id' });
@@ -2325,7 +2330,7 @@ const listRepairs = async (req, res) => {
 const createRepair = async (req, res) => {
   try {
     await ensureAssetSchema();
-    if (!requireAssetAccess(req, res, 'manage')) return;
+    if (!requireAssetAccess(req, res, 'ops')) return;
     const auditUserId = await resolveAuditUserId(req.user?.id);
 
     const assetId = parseNum(req.body?.asset_id, 0);
@@ -2405,7 +2410,7 @@ const createReplacement = async (req, res) => {
   const client = await pool.connect();
   try {
     await ensureAssetSchema();
-    if (!requireAssetAccess(req, res, 'manage')) return;
+    if (!requireAssetAccess(req, res, 'ops')) return;
     const auditUserId = await resolveAuditUserId(req.user?.id, client);
 
     const oldAssetId = parseNum(req.body?.old_asset_id, 0);
@@ -2697,7 +2702,7 @@ const createStockMovement = async (req, res) => {
   const client = await pool.connect();
   try {
     await ensureAssetSchema();
-    if (!requireAssetAccess(req, res, 'manage')) return;
+    if (!requireAssetAccess(req, res, 'ops')) return;
     const auditUserId = await resolveAuditUserId(req.user?.id, client);
 
     const stockItemId = parseNum(req.body?.stock_item_id, 0);

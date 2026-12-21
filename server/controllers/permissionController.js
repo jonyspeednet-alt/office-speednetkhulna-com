@@ -71,6 +71,21 @@ const toTitle = (value) =>
     .replace(/_/g, ' ')
     .replace(/\b\w/g, (ch) => ch.toUpperCase());
 
+const STANDARD_PERMISSION_LABELS = {
+  p_employees: 'View Employees',
+  p_edit_any_profile: 'Edit Basic Profiles',
+  p_employee_create_edit: 'Add & Manage Employees (HR)',
+  p_manage_users: 'Full User & Account Admin',
+  p_assets_view: 'View Assets & Inventory',
+  p_asset_management: 'Asset Operations (IT / Store)',
+  p_assets_manage: 'Full Assets & Inventory Admin',
+  p_attendance_view: 'View Attendance & Reports',
+  p_attendance_manage: 'Edit Attendance Logs',
+  p_roster_manage: 'Manage Duty Roster',
+  p_door_logs_view: 'View Door Access Logs',
+  p_door_devices_manage: 'Manage Doors & Biometric Devices (IT)',
+};
+
 const isPermissionKey = (key) => {
   const s = String(key || '');
   return s === 'all_access' || s.startsWith('p_') || s.includes('.');
@@ -365,7 +380,7 @@ const getManagePermissionsData = async (req, res) => {
         permissionMap.set(key, {
           permission_column: key,
           canonical_key: LEGACY_TO_CANONICAL[key] || null,
-          menu_name: toTitle(key),
+          menu_name: STANDARD_PERMISSION_LABELS[key] || toTitle(key),
           used_by_menus: [],
         });
       }
@@ -381,11 +396,14 @@ const getManagePermissionsData = async (req, res) => {
       const nextMenus = existing?.used_by_menus ? [...existing.used_by_menus] : [];
       if (menuName && !nextMenus.includes(menuName)) nextMenus.push(menuName);
 
-      // Prefer canonical title if multiple menus share the same permission; single-menu uses its menu_name directly
+      // Keep standardized labels immutable so sidebar menu names (e.g. "Employees")
+      // never mask distinct permissions; other single-menu permissions use menu_name.
       const resolvedLabel =
-        nextMenus.length === 1
-          ? nextMenus[0]
-          : existing?.menu_name || menuName || toTitle(primary);
+        STANDARD_PERMISSION_LABELS[primary]
+          ? STANDARD_PERMISSION_LABELS[primary]
+          : nextMenus.length === 1
+            ? nextMenus[0]
+            : existing?.menu_name || menuName || toTitle(primary);
 
       permissionMap.set(primary, {
         permission_column: primary,

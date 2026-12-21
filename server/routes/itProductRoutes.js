@@ -25,24 +25,26 @@ const router = express.Router();
 
 router.use(authMiddleware);
 
-router.get('/', requireAnyPermission(['assets.view', 'assets.manage']), listItProducts);
+const VIEW_PERMS = ['assets.view', 'asset_management.manage', 'assets.manage'];
 
-router.get('/categories', requireAnyPermission(['assets.view', 'assets.manage']), listItCategories);
+router.get('/', requireAnyPermission(VIEW_PERMS), listItProducts);
+
+router.get('/categories', requireAnyPermission(VIEW_PERMS), listItCategories);
 router.post('/categories', requirePermission('assets.manage'), createItCategory);
 router.put('/categories/:id', requirePermission('assets.manage'), updateItCategoryTag);
 router.delete('/categories/:id', requirePermission('assets.manage'), deleteItCategory);
 
-router.get('/brands', requireAnyPermission(['assets.view', 'assets.manage']), listItBrands);
+router.get('/brands', requireAnyPermission(VIEW_PERMS), listItBrands);
 router.post('/brands', requirePermission('assets.manage'), createItBrand);
 router.delete('/brands/:id', requirePermission('assets.manage'), deleteItBrand);
 
-router.get('/vendors/purchases', requireAnyPermission(['assets.view', 'assets.manage']), getVendorPurchaseList);
-router.get('/vendors', requireAnyPermission(['assets.view', 'assets.manage']), listItVendors);
+router.get('/vendors/purchases', requireAnyPermission(VIEW_PERMS), getVendorPurchaseList);
+router.get('/vendors', requireAnyPermission(VIEW_PERMS), listItVendors);
 router.post('/vendors', requirePermission('assets.manage'), createItVendor);
 router.put('/vendors/:id', requirePermission('assets.manage'), updateItVendor);
 router.delete('/vendors/:id', requirePermission('assets.manage'), deleteItVendor);
 
-router.get('/:id', requireAnyPermission(['assets.view', 'assets.manage']), getItProductById);
+router.get('/:id', requireAnyPermission(VIEW_PERMS), getItProductById);
 router.post('/', requirePermission('assets.manage'), createItProduct);
 router.put('/:id', requirePermission('assets.manage'), updateItProduct);
 router.delete('/:id', requirePermission('assets.manage'), deleteItProduct);

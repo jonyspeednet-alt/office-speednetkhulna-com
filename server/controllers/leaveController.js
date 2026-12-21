@@ -203,8 +203,8 @@ const updateLeaveStatus = async (req, res) => {
       try {
         if (effectiveStatus === 'Approved') {
           const leaveItemsRes = group_id
-            ? await pool.query('SELECT id, user_id, start_date, end_date, leave_type_id FROM leave_requests WHERE group_id = $1', [group_id])
-            : await pool.query('SELECT id, user_id, start_date, end_date, leave_type_id FROM leave_requests WHERE user_id = $1 AND applied_at = $2', [user_id, applied_at]);
+            ? await pool.query('SELECT id, user_id, start_date, end_date, leave_type_id, half_day_period FROM leave_requests WHERE group_id = $1', [group_id])
+            : await pool.query('SELECT id, user_id, start_date, end_date, leave_type_id, half_day_period FROM leave_requests WHERE user_id = $1 AND applied_at = $2', [user_id, applied_at]);
           await syncApprovedLeaveToAttendance(leaveItemsRes.rows);
         } else {
           const leaveItemsRes = group_id

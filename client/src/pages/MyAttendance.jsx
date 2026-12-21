@@ -92,7 +92,7 @@ const MyAttendance = () => {
       title: 'দেরির কারণ জানান',
       input: 'textarea',
       inputValue: r.late_reason || '',
-      inputLabel: `${r.date_str} (+${r.late_minutes}মি. লেট)`,
+      inputLabel: `${r.date_str} (-${r.late_minutes}মি. লেট)`,
       inputPlaceholder: 'যেমন: ট্রাফিক জ্যাম / ফিল্ড ভিজিট / জরুরি ব্যক্তিগত কাজ...',
       inputValidator: (v) => (!String(v || '').trim() ? 'কারণ লেখা বাধ্যতামূলক!' : null),
       showCancelButton: true,
@@ -248,7 +248,7 @@ const MyAttendance = () => {
         )}
         {isLateWeekendDuty && (
           <div className="ma-hint-line">
-            শুক্রবারের রোস্টার ডিউটি হিসেবে গণ্য (+{r.late_minutes}মি. লেট)।
+            শুক্রবারের রোস্টার ডিউটি হিসেবে গণ্য (-{r.late_minutes}মি. লেট)।
           </div>
         )}
         {isApprovedNoRemark && (
@@ -333,6 +333,11 @@ const MyAttendance = () => {
         {r.status === 'Half-Day' && r.leave_half_day_period && (
           <div className="ma-status-sub">
             {r.leave_half_day_period === 'Morning' ? '1st Half Leave' : '2nd Half Leave'}
+          </div>
+        )}
+        {r.status === 'Half-Day' && r.half_day_no_punch && (
+          <div className="ma-status-sub is-danger">
+            অন্য হাফে পাঞ্চ নেই (0.5 অনুপস্থিত)
           </div>
         )}
       </div>
@@ -673,7 +678,7 @@ const MyAttendance = () => {
                             {formatClockTime(r.first_in)}
                           </div>
                           {Number(r.late_minutes) > 0 && r.status !== 'Weekend Duty' && (
-                            <div className="ma-late-note">+{r.late_minutes}মি. লেট</div>
+                            <div className="ma-late-note">-{r.late_minutes}মি. লেট</div>
                           )}
                         </td>
                         <td>
@@ -723,7 +728,7 @@ const MyAttendance = () => {
                           {formatClockTime(r.first_in)}
                         </span>
                         {Number(r.late_minutes) > 0 && r.status !== 'Weekend Duty' && (
-                          <span className="ma-late-note">+{r.late_minutes}মি. লেট</span>
+                          <span className="ma-late-note">-{r.late_minutes}মি. লেট</span>
                         )}
                       </div>
                       <div className="ma-card-metric">

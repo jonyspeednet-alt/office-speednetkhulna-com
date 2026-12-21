@@ -57,7 +57,10 @@ const ALL_MENU_PERMISSIONS = [
   "p_content_studio_manage",
   "p_call_recordings_manage",
   "p_attendance_view",
+  "p_attendance_manage",
+  "p_roster_manage",
   "p_door_logs_view",
+  "p_door_devices_manage",
 ];
 
 const LEGACY_TO_CANONICAL = {
@@ -118,7 +121,10 @@ const LEGACY_TO_CANONICAL = {
   p_content_studio_manage: "content_studio.manage",
   p_call_recordings_manage: "call_recordings.manage",
   p_attendance_view: "attendance.view",
+  p_attendance_manage: "attendance.manage",
+  p_roster_manage: "attendance.roster.manage",
   p_door_logs_view: "attendance.door_logs.view",
+  p_door_devices_manage: "attendance.door_devices.manage",
 };
 
 const CANONICAL_TO_LEGACY = Object.entries(LEGACY_TO_CANONICAL).reduce(

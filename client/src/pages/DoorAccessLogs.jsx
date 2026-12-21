@@ -16,6 +16,7 @@ import {
 } from '../services/attendanceService';
 import { BRANCHES } from '../constants/branches';
 import { buildFeedExportRows } from '../utils/doorAccessExport.js';
+import { canManageDoorDevices, currentUserFromStorage } from '../utils/pageAccess';
 import '../styles/DoorAccessLogs.css';
 
 const DHAKA_TZ = 'Asia/Dhaka';
@@ -63,6 +64,8 @@ const getEntryCountTone = (count) => {
 };
 
 const DoorAccessLogs = ({ embedded = false }) => {
+  const currentUser = useMemo(() => currentUserFromStorage(), []);
+  const canManageDevices = useMemo(() => canManageDoorDevices(currentUser), [currentUser]);
   const todayStr = useMemo(() => getDhakaTodayStr(), []);
   const yesterdayStr = useMemo(() => {
     const parts = todayStr.split('-').map(Number);
@@ -208,6 +211,7 @@ const DoorAccessLogs = ({ embedded = false }) => {
   }, [selectedDate, department, deviceSn, appliedSearch, page]);
 
   const fetchDevices = useCallback(async (showSpinner = false) => {
+    if (!canManageDevices) return;
     if (showSpinner) setLoadingDevices(true);
     try {
       const [devicesRes, pendingRes] = await Promise.all([
@@ -225,17 +229,18 @@ const DoorAccessLogs = ({ embedded = false }) => {
     } finally {
       if (showSpinner) setLoadingDevices(false);
     }
-  }, []);
+  }, [canManageDevices]);
 
   useEffect(() => {
     fetchLogs();
   }, [fetchLogs]);
 
   useEffect(() => {
+    if (!canManageDevices) return undefined;
     fetchDevices(true);
     const interval = setInterval(() => fetchDevices(false), 30000);
     return () => clearInterval(interval);
-  }, [fetchDevices]);
+  }, [canManageDevices, fetchDevices]);
 
   useEffect(() => {
     if (devices.length > 0) {
@@ -677,16 +682,18 @@ const DoorAccessLogs = ({ embedded = false }) => {
             </>
           )}
 
-          <button
-            type="button"
-            className="dl-btn"
-            onClick={handleRemoteUnlock}
-            disabled={unlocking}
-            title="রিমোটলি অফিসের দরজা আনলক করুন"
-          >
-            <i className={`fas ${unlocking ? 'fa-spinner fa-spin' : 'fa-unlock-keyhole'}`} aria-hidden="true" />
-            <span>ডোর আনলক</span>
-          </button>
+          {canManageDevices && (
+            <button
+              type="button"
+              className="dl-btn"
+              onClick={handleRemoteUnlock}
+              disabled={unlocking}
+              title="রিমোটলি অফিসের দরজা আনলক করুন"
+            >
+              <i className={`fas ${unlocking ? 'fa-spinner fa-spin' : 'fa-unlock-keyhole'}`} aria-hidden="true" />
+              <span>ডোর আনলক</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -699,7 +706,7 @@ const DoorAccessLogs = ({ embedded = false }) => {
             <span>রিফ্রেশ</span>
           </button>
 
-          {activeTab === 'devices' ? (
+          {canManageDevices && activeTab === 'devices' ? (
             <button
               type="button"
               className="dl-btn is-primary"
@@ -723,7 +730,10 @@ const DoorAccessLogs = ({ embedded = false }) => {
       </div>
 
       {/* Single-Elevation 4-Cell Interactive KPI Strip */}
-      <section className="dl-kpi-strip" aria-label="Door access and device summary">
+      <section
+        className={`dl-kpi-strip ${canManageDevices ? '' : 'is-three-col'}`}
+        aria-label="Door access and device summary"
+      >
         <button
           type="button"
           className={`dl-kpi-btn ${activeTab === 'feed' ? 'is-active' : ''}`}
@@ -768,34 +778,36 @@ const DoorAccessLogs = ({ embedded = false }) => {
           </span>
         </button>
 
-        <button
-          type="button"
-          className={`dl-kpi-btn ${activeTab === 'devices' ? 'is-active' : ''}`}
-          onClick={() => setActiveTab('devices')}
-        >
-          <span className="dl-kpi-label">বায়োমেট্রিক ডিভাইস</span>
-          <div className="dl-kpi-value-row">
-            <strong className={`dl-kpi-value ${onlineDevicesCount > 0 ? 'tone-success' : devices.length > 0 ? 'tone-danger' : ''}`}>
-              {onlineDevicesCount}/{devices.length}
-            </strong>
-            <span className="dl-kpi-unit">অনলাইন</span>
-          </div>
-          <span className="dl-kpi-meta">
-            <span
-              className={`dl-live-dot ${onlineDevicesCount > 0 ? 'is-online' : devices.length > 0 ? 'is-offline' : ''}`}
-              aria-hidden="true"
-            />
-            <span>
-              {pendingDevices.length > 0
-                ? `${pendingDevices.length} টি অনুমোদনের অপেক্ষায়`
-                : devices.length === 0
-                ? 'কোনো ডিভাইস যুক্ত নেই'
-                : onlineDevicesCount === devices.length
-                ? 'সব ডিভাইস সচল'
-                : `${devices.length - onlineDevicesCount} টি অফলাইন · পরিচালনা করুন`}
+        {canManageDevices && (
+          <button
+            type="button"
+            className={`dl-kpi-btn ${activeTab === 'devices' ? 'is-active' : ''}`}
+            onClick={() => setActiveTab('devices')}
+          >
+            <span className="dl-kpi-label">বায়োমেট্রিক ডিভাইস</span>
+            <div className="dl-kpi-value-row">
+              <strong className={`dl-kpi-value ${onlineDevicesCount > 0 ? 'tone-success' : devices.length > 0 ? 'tone-danger' : ''}`}>
+                {onlineDevicesCount}/{devices.length}
+              </strong>
+              <span className="dl-kpi-unit">অনলাইন</span>
+            </div>
+            <span className="dl-kpi-meta">
+              <span
+                className={`dl-live-dot ${onlineDevicesCount > 0 ? 'is-online' : devices.length > 0 ? 'is-offline' : ''}`}
+                aria-hidden="true"
+              />
+              <span>
+                {pendingDevices.length > 0
+                  ? `${pendingDevices.length} টি অনুমোদনের অপেক্ষায়`
+                  : devices.length === 0
+                  ? 'কোনো ডিভাইস যুক্ত নেই'
+                  : onlineDevicesCount === devices.length
+                  ? 'সব ডিভাইস সচল'
+                  : `${devices.length - onlineDevicesCount} টি অফলাইন · পরিচালনা করুন`}
+              </span>
             </span>
-          </span>
-        </button>
+          </button>
+        )}
       </section>
 
       {/* Inline Error Banner */}
@@ -816,7 +828,7 @@ const DoorAccessLogs = ({ embedded = false }) => {
       <section className="dl-panel" aria-label="Door logs and biometric devices workspace">
         {/* Sub-Tabs Bar */}
         <div className="dl-tabs-bar">
-          <div className="dl-tabs" role="tablist" aria-label="Door logs views">
+          <div className={`dl-tabs ${canManageDevices ? '' : 'is-two-col'}`} role="tablist" aria-label="Door logs views">
             <button
               type="button"
               role="tab"
@@ -841,20 +853,22 @@ const DoorAccessLogs = ({ embedded = false }) => {
               <span className="dl-tab-count">({totalCount})</span>
             </button>
 
-            <button
-              type="button"
-              role="tab"
-              aria-selected={activeTab === 'devices'}
-              className={`dl-tab-btn ${activeTab === 'devices' ? 'is-active' : ''}`}
-              onClick={() => setActiveTab('devices')}
-            >
-              <i className="fas fa-server" aria-hidden="true" />
-              <span>বায়োমেট্রিক ডিভাইস</span>
-              <span className="dl-tab-count">
-                ({devices.length}
-                {pendingDevices.length > 0 ? ` · +${pendingDevices.length}` : ''})
-              </span>
-            </button>
+            {canManageDevices && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === 'devices'}
+                className={`dl-tab-btn ${activeTab === 'devices' ? 'is-active' : ''}`}
+                onClick={() => setActiveTab('devices')}
+              >
+                <i className="fas fa-server" aria-hidden="true" />
+                <span>বায়োমেট্রিক ডিভাইস</span>
+                <span className="dl-tab-count">
+                  ({devices.length}
+                  {pendingDevices.length > 0 ? ` · +${pendingDevices.length}` : ''})
+                </span>
+              </button>
+            )}
           </div>
 
           <div className="dl-tabs-meta">
@@ -1288,7 +1302,7 @@ const DoorAccessLogs = ({ embedded = false }) => {
         )}
 
         {/* VIEW 3: BIOMETRIC DEVICE MANAGEMENT */}
-        {activeTab === 'devices' && (
+        {canManageDevices && activeTab === 'devices' && (
           <>
             <div className="dl-devices-bar">
               <div className="dl-devices-summary">
@@ -1753,7 +1767,7 @@ const DoorAccessLogs = ({ embedded = false }) => {
       )}
 
       {/* Dark-Mode-Safe Add Biometric Device Modal */}
-      {showAddDeviceModal && (
+      {canManageDevices && showAddDeviceModal && (
         <div
           className="dl-modal-backdrop"
           onClick={(e) => {

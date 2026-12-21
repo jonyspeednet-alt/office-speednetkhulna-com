@@ -1,11 +1,11 @@
 const express = require('express');
 const router = express.Router();
 const authMiddleware = require('../middleware/auth');
-const { requirePermission } = require('../middleware/checkPermission');
+const { requireAnyPermission } = require('../middleware/checkPermission');
 const ctrl = require('../controllers/deviceHandoverController');
 
 router.use(authMiddleware);
-router.use(requirePermission('appointment_letters.generate'));
+router.use(requireAnyPermission(['appointment_letters.generate', 'assets.manage']));
 
 router.post('/', ctrl.saveForm);
 router.get('/next-numbers', ctrl.getNextNumbers);

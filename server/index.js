@@ -31,6 +31,7 @@ const { initOfficeNoticeSchema } = require('./utilities/noticeInit');
 const { initItProductSchema } = require('./utilities/itProductInit');
 const { initProcurementSchema } = require('./controllers/procurementController');
 const { ensureAssetSchema } = require('./controllers/assetManagementController');
+const { initAttendancePermissions } = require('./utilities/attendancePermissionsInit');
 const { start3cxCdrReceiver } = require('./utilities/threecxCdrReceiver');
 const { ensureClient: ensureWhatsAppClient } = require('./services/whatsappNotificationService');
 const { applyMiddleware } = require('./middleware/index');
@@ -87,6 +88,7 @@ initOfficeNoticeSchema().catch((err) => console.error('[Notice] startup schema c
 initItProductSchema().catch((err) => console.error('[ITProduct] startup schema check failed:', err.message));
 initProcurementSchema().catch((err) => console.error('[Procurement] startup schema check failed:', err.message));
 ensureAssetSchema().catch((err) => console.error('[AssetManagement] startup schema check failed:', err.message));
+initAttendancePermissions().catch((err) => console.error('[RBAC] attendance permission init failed:', err.message));
 
 // Authentication readiness: login/refresh/me are not served until users.public_id exists.
 const { createAuthSchemaGate, bootAuthSchema, createReadinessHandler, createLivenessHandler } = require('./utilities/authSchemaReadiness');
@@ -315,10 +317,12 @@ app.get('/.well-known/:any', (req, res) => res.status(404).type('text/plain').se
 // ── Frontend SPA Fallback (host-based) ─────────────────────
 const frontendIndexPath = path.join(frontendDistPath, 'index.html');
 const partnerIndexPath = path.join(partnerDistPath, 'index.html');
+const STATIC_ASSET_EXT_RE = /\.(?:js|mjs|cjs|css|map|json|wasm|png|jpe?g|gif|webp|svg|ico|woff2?|ttf|otf|eot|mp4|webm|mp3|wav|pdf|txt|xml)$/i;
 app.use((req, res, next) => {
     if (!['GET', 'HEAD'].includes(req.method)) return next();
     if (req.path.startsWith('/api')) return next();
     if (req.path.startsWith('/.well-known/')) return next();
+    if (req.path.startsWith('/assets/') || STATIC_ASSET_EXT_RE.test(req.path)) return next();
 
     const indexPath = isPartnerHost(req) && fs.existsSync(partnerIndexPath)
         ? partnerIndexPath

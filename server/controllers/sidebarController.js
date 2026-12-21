@@ -117,7 +117,17 @@ const getSidebarData = async (req, res) => {
     const canManageLeaves = isSuperAdmin || isLeaveApprover;
 
     const canAccessAssetManagement = resolvePermission(req.user, 'assets.view')
+      || resolvePermission(req.user, 'asset_management.manage')
       || resolvePermission(req.user, 'assets.manage');
+    const canAccessAttendance = isSuperAdmin
+      || resolvePermission(req.user, 'attendance.view')
+      || resolvePermission(req.user, 'attendance.manage')
+      || resolvePermission(req.user, 'leave.manage');
+    const canAccessRoster = isSuperAdmin
+      || resolvePermission(req.user, 'attendance.roster.manage');
+    const canAccessDoorLogs = isSuperAdmin
+      || resolvePermission(req.user, 'attendance.door_logs.view')
+      || resolvePermission(req.user, 'attendance.door_devices.manage');
 
     // 3. Filter Menus based on RBAC permissions
     const visibleMenus = allMenus.filter(menu => {
@@ -130,6 +140,8 @@ const getSidebarData = async (req, res) => {
       }
 
       if (assetMenus.some(item => item.link === normalizedLink)) return canAccessAssetManagement;
+      if (normalizedLink === '/attendance') return canAccessAttendance;
+      if (normalizedLink === '/attendance/door-logs') return canAccessDoorLogs;
       if (normalizedLink === '/manage-leaves') return canManageLeaves;
       if (normalizedLink === '/call-recordings') return canAccessCallRecordings;
       if (isSuperAdmin || (permissions && permissions['all_access'])) return true;
@@ -419,7 +431,19 @@ const getSidebarData = async (req, res) => {
     const hasBillingHubLink = visibleLinksSet.has('/billing');
     const hasOnboardingFormLink = visibleLinksSet.has('/partner-onboarding-form');
 
-    if (hasAttendanceHubLink && !hasDoorLogsLink) {
+    if (canAccessRoster && !canAccessAttendance && !visibleLinksSet.has('/attendance/weekend-duty')) {
+      visibleMenus.push({
+        id: 1029,
+        menu_name: 'Friday Duty Roster',
+        link: '/attendance/weekend-duty',
+        icon: 'fa-calendar-check',
+        category: 'Leave Management',
+        parent_id: null,
+        sort_order: 26,
+      });
+    }
+
+    if (canAccessDoorLogs && !hasDoorLogsLink) {
       const attendanceMenu = visibleMenus.find((m) => normalizeMenuLink(m.link) === '/attendance');
       visibleMenus.push({
         id: 1023,

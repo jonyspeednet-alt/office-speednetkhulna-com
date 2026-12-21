@@ -27,7 +27,7 @@ const formatDateShort = (val) => {
   return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 };
 
-const AssetsTab = ({ onTrackCode = null }) => {
+const AssetsTab = ({ onTrackCode = null, canOperate = false, canAdmin = false }) => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [officeFilter, setOfficeFilter] = useState('all');
@@ -223,9 +223,11 @@ const AssetsTab = ({ onTrackCode = null }) => {
             <button className="btn btn-outline-secondary btn-sm" onClick={refetch} disabled={loading}>
               <i className="fa-solid fa-arrow-rotate-right me-1" /> Refresh
             </button>
-            <button className="btn btn-primary btn-sm" onClick={handleAdd}>
-              <i className="fa-solid fa-plus me-1" /> Add Asset
-            </button>
+            {canAdmin && (
+              <button className="btn btn-primary btn-sm" onClick={handleAdd}>
+                <i className="fa-solid fa-plus me-1" /> Add Asset
+              </button>
+            )}
           </div>
         </div>
         <div className="card-body border-bottom">
@@ -330,7 +332,7 @@ const AssetsTab = ({ onTrackCode = null }) => {
                   <tr
                     key={asset.id}
                     style={{ cursor: 'pointer' }}
-                    onClick={() => (onTrackCode ? onTrackCode(asset.tracking_code || asset.asset_tag) : handleEdit(asset))}
+                    onClick={() => (onTrackCode ? onTrackCode(asset.tracking_code || asset.asset_tag) : (canAdmin && handleEdit(asset)))}
                   >
                     <td>
                       <BarcodeBadge
@@ -422,17 +424,21 @@ const AssetsTab = ({ onTrackCode = null }) => {
                           <i className="fa-solid fa-eye" />
                         </button>
                       )}
-                      {isPcAsset(asset) && (
+                      {isPcAsset(asset) && canOperate && (
                         <button className="btn btn-sm btn-outline-info me-1" onClick={() => setConfigPcAsset(asset)} title="PC Configuration">
                           <i className="fa-solid fa-microchip" />
                         </button>
                       )}
-                      <button className="btn btn-sm btn-outline-primary me-1" onClick={() => handleEdit(asset)} title="Edit">
-                        <i className="fa-solid fa-pen" />
-                      </button>
-                      <button className="btn btn-sm btn-outline-danger" onClick={() => handleDelete(asset)} title="Delete">
-                        <i className="fa-solid fa-trash" />
-                      </button>
+                      {canAdmin && (
+                        <>
+                          <button className="btn btn-sm btn-outline-primary me-1" onClick={() => handleEdit(asset)} title="Edit">
+                            <i className="fa-solid fa-pen" />
+                          </button>
+                          <button className="btn btn-sm btn-outline-danger" onClick={() => handleDelete(asset)} title="Delete">
+                            <i className="fa-solid fa-trash" />
+                          </button>
+                        </>
+                      )}
                     </td>
                   </tr>
                 );

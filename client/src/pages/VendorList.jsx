@@ -53,11 +53,31 @@ const VendorList = () => {
     [user, permissions]
   );
   const canView = useMemo(
-    () => Boolean(isPower || permissions['assets.view'] || permissions['assets.manage'] || permissions.p_assets_view || permissions.p_assets_manage),
+    () => Boolean(
+      isPower ||
+      permissions['assets.view'] ||
+      permissions['asset_management.manage'] ||
+      permissions['assets.manage'] ||
+      permissions.p_assets_view ||
+      permissions.p_asset_management ||
+      permissions.p_assets_manage
+    ),
     [isPower, permissions]
   );
   const canManage = useMemo(
     () => Boolean(isPower || permissions['assets.manage'] || permissions.p_assets_manage),
+    [isPower, permissions]
+  );
+  const canViewSpend = useMemo(
+    () => Boolean(
+      isPower ||
+      permissions['assets.manage'] ||
+      permissions.p_assets_manage ||
+      permissions['procurement.view'] ||
+      permissions.p_view_procurement ||
+      permissions['procurement.manage'] ||
+      permissions.p_manage_procurement
+    ),
     [isPower, permissions]
   );
 
@@ -288,15 +308,19 @@ const VendorList = () => {
             color: 'info',
             hint: `${summary.total_purchased_units ?? 0} total units`,
           },
-          {
-            label: 'Total Spend',
-            value: formatCurrency(summary.total_spend),
-            icon: 'fa-coins',
-            color: 'warning',
-            hint: 'Cumulative value',
-          },
+          ...(canViewSpend
+            ? [
+                {
+                  label: 'Total Spend',
+                  value: formatCurrency(summary.total_spend),
+                  icon: 'fa-coins',
+                  color: 'warning',
+                  hint: 'Cumulative value',
+                },
+              ]
+            : []),
         ].map((stat) => (
-          <div key={stat.label} className="col-sm-6 col-xl-3">
+          <div key={stat.label} className={canViewSpend ? 'col-sm-6 col-xl-3' : 'col-sm-6 col-xl-4'}>
             <div className="card metric-card h-100">
               <div className="card-body d-flex align-items-center gap-3 py-3">
                 <div className={`metric-icon-box bg-${stat.color}-subtle text-${stat.color}`}>
@@ -370,7 +394,7 @@ const VendorList = () => {
                 <th>Contact Details</th>
                 <th>Purchased Products</th>
                 <th>Total Units</th>
-                <th>Total Purchase Value</th>
+                {canViewSpend && <th>Total Purchase Value</th>}
                 <th>Last Purchase</th>
                 <th className="text-end">Actions</th>
               </tr>
@@ -378,14 +402,14 @@ const VendorList = () => {
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="text-center py-5 text-muted">
+                  <td colSpan={canViewSpend ? 7 : 6} className="text-center py-5 text-muted">
                     <div className="spinner-border spinner-border-sm text-primary me-2" role="status" />
                     Loading vendor list...
                   </td>
                 </tr>
               ) : displayedVendors.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="text-center py-5 text-muted">
+                  <td colSpan={canViewSpend ? 7 : 6} className="text-center py-5 text-muted">
                     <i className="fa-solid fa-building fa-2x mb-2 d-block opacity-50" aria-hidden="true" />
                     {searchInput.trim() || purchaseFilter !== 'all'
                       ? 'No vendors match your search or filter.'
@@ -461,9 +485,11 @@ const VendorList = () => {
                       <td className="text-nowrap">
                         <span className="fw-semibold">{v.total_units ?? 0}</span>
                       </td>
-                      <td className="text-nowrap">
-                        <span className="fw-semibold">{formatCurrency(v.total_spent)}</span>
-                      </td>
+                      {canViewSpend && (
+                        <td className="text-nowrap">
+                          <span className="fw-semibold">{formatCurrency(v.total_spent)}</span>
+                        </td>
+                      )}
                       <td className="text-nowrap">{formatDisplayDate(v.last_purchase_date)}</td>
                       <td className="text-end text-nowrap" onClick={(e) => e.stopPropagation()}>
                         <div className="btn-group btn-group-sm">
@@ -557,15 +583,17 @@ const VendorList = () => {
                     <div className="fw-bold fs-5">{selectedVendor.total_units ?? 0}</div>
                   </div>
                 </div>
-                <div className="col-6 col-md-3">
-                  <div className="it-form-section py-2 px-3">
-                    <div className="small text-muted">Total Spend</div>
-                    <div className="fw-bold fs-5 text-success">
-                      {formatCurrency(selectedVendor.total_spent)}
+                {canViewSpend && (
+                  <div className="col-6 col-md-3">
+                    <div className="it-form-section py-2 px-3">
+                      <div className="small text-muted">Total Spend</div>
+                      <div className="fw-bold fs-5 text-success">
+                        {formatCurrency(selectedVendor.total_spent)}
+                      </div>
                     </div>
                   </div>
-                </div>
-                <div className="col-6 col-md-3">
+                )}
+                <div className={canViewSpend ? 'col-6 col-md-3' : 'col-6 col-md-4'}>
                   <div className="it-form-section py-2 px-3">
                     <div className="small text-muted">Last Purchase</div>
                     <div className="fw-bold fs-6 mt-1">
@@ -590,8 +618,12 @@ const VendorList = () => {
                         <th>Category</th>
                         <th>Purchase Date</th>
                         <th>Qty</th>
-                        <th>Unit Price</th>
-                        <th>Total Value</th>
+                        {canViewSpend && (
+                          <>
+                            <th>Unit Price</th>
+                            <th>Total Value</th>
+                          </>
+                        )}
                         <th>Status</th>
                       </tr>
                     </thead>
@@ -652,8 +684,12 @@ const VendorList = () => {
                             <td className="fw-semibold">
                               {p.quantity} <span className="text-muted fw-normal small">{p.unit || 'pcs'}</span>
                             </td>
-                            <td>{formatCurrency(p.unit_price)}</td>
-                            <td className="fw-semibold">{formatCurrency(p.total_price)}</td>
+                            {canViewSpend && (
+                              <>
+                                <td>{formatCurrency(p.unit_price)}</td>
+                                <td className="fw-semibold">{formatCurrency(p.total_price)}</td>
+                              </>
+                            )}
                             <td>
                               <span className={`badge ${statusMeta.badge}`}>{statusMeta.label}</span>
                             </td>

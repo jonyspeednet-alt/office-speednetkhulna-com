@@ -8,6 +8,7 @@ import {
   approveLateArrival
 } from '../services/attendanceService';
 import { BRANCHES } from '../constants/branches';
+import { canManageAttendance, canViewDoorLogs, currentUserFromStorage } from '../utils/pageAccess';
 import '../styles/AttendanceDashboard.css';
 
 const DHAKA_TZ = 'Asia/Dhaka';
@@ -92,6 +93,9 @@ const getStatusMeta = (status) => {
 };
 
 const AttendanceDashboard = ({ embedded = false }) => {
+  const currentUser = useMemo(() => currentUserFromStorage(), []);
+  const canEditAttendance = useMemo(() => canManageAttendance(currentUser), [currentUser]);
+  const canOpenDoorLogs = useMemo(() => canViewDoorLogs(currentUser), [currentUser]);
   const todayStr = useMemo(() => getDhakaTodayStr(), []);
   const yesterdayStr = useMemo(() => {
     const parts = todayStr.split('-').map(Number);
@@ -238,6 +242,7 @@ const AttendanceDashboard = ({ embedded = false }) => {
   };
 
   const handleOpenAdjustModal = (row) => {
+    if (!canEditAttendance) return;
     setAdjustTargetRow(row);
     const inTime = extractDhakaHHMM(row.first_in);
     const outTime = extractDhakaHHMM(row.last_out);
@@ -302,7 +307,7 @@ const AttendanceDashboard = ({ embedded = false }) => {
       html: `<div class="text-start small mb-2">
         <div><strong>এমপ্লয়ি:</strong> ${escapeHtml(row.full_name)} (${escapeHtml(row.employee_id)})</div>
         <div><strong>তারিখ:</strong> ${escapeHtml(selectedDate)}</div>
-        <div><strong>ইন-টাইম:</strong> ${escapeHtml(formatTimeDhaka(row.first_in))} <span class="text-danger fw-bold">(+${Number(row.late_minutes || 0)}মি. লেট)</span></div>
+        <div><strong>ইন-টাইম:</strong> ${escapeHtml(formatTimeDhaka(row.first_in))} <span class="text-danger fw-bold">(-${Number(row.late_minutes || 0)}মি. লেট)</span></div>
         ${reasonHtml}
       </div>`,
       input: 'textarea',
@@ -359,6 +364,11 @@ const AttendanceDashboard = ({ embedded = false }) => {
             {row.leave_half_day_period === 'Morning' ? '1st Half Leave' : '2nd Half Leave'}
           </div>
         )}
+        {row.status === 'Half-Day' && row.half_day_no_punch && (
+          <div className="ad-status-note is-danger">
+            অন্য হাফে পাঞ্চ নেই (0.5 অনুপস্থিত)
+          </div>
+        )}
         {row.is_manually_adjusted && (
           <div
             className="ad-status-note"
@@ -410,10 +420,12 @@ const AttendanceDashboard = ({ embedded = false }) => {
         <div className="ad-top-actions">
           {!embedded && (
             <>
-              <Link to="/attendance/door-logs" className="ad-btn">
-                <i className="fas fa-door-open" aria-hidden="true" />
-                <span>ডোর লগ ও ডিভাইস</span>
-              </Link>
+              {canOpenDoorLogs && (
+                <Link to="/attendance/door-logs" className="ad-btn">
+                  <i className="fas fa-door-open" aria-hidden="true" />
+                  <span>ডোর লগ ও ডিভাইস</span>
+                </Link>
+              )}
               <Link to="/attendance/monthly" className="ad-btn">
                 <i className="fas fa-calendar-days" aria-hidden="true" />
                 <span>মাসিক শিট</span>
@@ -748,7 +760,7 @@ const AttendanceDashboard = ({ embedded = false }) => {
                             {formatTimeDhaka(row.first_in)}
                           </div>
                           {Number(row.late_minutes) > 0 && row.status !== 'Weekend Duty' && (
-                            <div className="ad-late-text">+{row.late_minutes}মি. লেট</div>
+                            <div className="ad-late-text">-{row.late_minutes}মি. লেট</div>
                           )}
                         </td>
                         <td>{renderOutTime(row)}</td>
@@ -782,15 +794,17 @@ const AttendanceDashboard = ({ embedded = false }) => {
                                 <span>Accept</span>
                               </button>
                             )}
-                            <button
-                              type="button"
-                              className="ad-btn is-compact"
-                              onClick={() => handleOpenAdjustModal(row)}
-                              title="হাজিরা সংশোধন / অ্যাডজাস্ট করুন"
-                            >
-                              <i className="fas fa-pen" aria-hidden="true" />
-                              <span>এডিট</span>
-                            </button>
+                            {canEditAttendance && (
+                              <button
+                                type="button"
+                                className="ad-btn is-compact"
+                                onClick={() => handleOpenAdjustModal(row)}
+                                title="হাজিরা সংশোধন / অ্যাডজাস্ট করুন"
+                              >
+                                <i className="fas fa-pen" aria-hidden="true" />
+                                <span>এডিট</span>
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -836,7 +850,7 @@ const AttendanceDashboard = ({ embedded = false }) => {
                           {formatTimeDhaka(row.first_in)}
                         </span>
                         {Number(row.late_minutes) > 0 && row.status !== 'Weekend Duty' && (
-                          <span className="ad-late-text">+{row.late_minutes}মি. লেট</span>
+                          <span className="ad-late-text">-{row.late_minutes}মি. লেট</span>
                         )}
                       </div>
                       <div className="ad-card-cell">
@@ -862,14 +876,16 @@ const AttendanceDashboard = ({ embedded = false }) => {
                           <span>Accept (Present)</span>
                         </button>
                       )}
-                      <button
-                        type="button"
-                        className="ad-btn"
-                        onClick={() => handleOpenAdjustModal(row)}
-                      >
-                        <i className="fas fa-pen" aria-hidden="true" />
-                        <span>হাজিরা এডিট</span>
-                      </button>
+                      {canEditAttendance && (
+                        <button
+                          type="button"
+                          className="ad-btn"
+                          onClick={() => handleOpenAdjustModal(row)}
+                        >
+                          <i className="fas fa-pen" aria-hidden="true" />
+                          <span>হাজিরা এডিট</span>
+                        </button>
+                      )}
                     </div>
                   </article>
                 );
@@ -880,7 +896,7 @@ const AttendanceDashboard = ({ embedded = false }) => {
       </section>
 
       {/* Manual Attendance Adjustment Modal */}
-      {showAdjustModal && adjustTargetRow && (
+      {canEditAttendance && showAdjustModal && adjustTargetRow && (
         <div
           className="ad-modal-backdrop"
           onClick={(e) => {

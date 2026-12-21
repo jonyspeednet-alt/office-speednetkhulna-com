@@ -57,11 +57,47 @@ const calculatePayrollItem = ({
   };
 };
 
+/**
+ * Allocate paid leave, unpaid leave, present, and absent fractions for a day
+ * that has an approved leave entry. For a half-day leave (0.5 covered), the
+ * remaining 0.5 day counts as present if the employee punched/worked, or absent
+ * once the day has passed with no punch.
+ */
+const evaluateLeaveDayAllocation = (leave, attendance, dateString, todayStr) => {
+  const paid = Math.max(0, Number(leave?.paid || 0));
+  const unpaid = Math.max(0, Number(leave?.unpaid || 0));
+  let present = paid;
+  let absent = 0;
+
+  const covered = Math.min(1, paid + unpaid);
+  const remaining = Math.round(Math.max(0, 1 - covered) * 100) / 100;
+  if (remaining > 0) {
+    const status = attendance?.status || null;
+    const hasPunch = Boolean(attendance?.first_in);
+    const workedOtherHalf =
+      hasPunch ||
+      ['Present', 'Late', 'Weekend Duty', 'Overtime', 'Holiday'].includes(status);
+    if (workedOtherHalf) {
+      present += remaining;
+    } else if (!todayStr || dateString < todayStr) {
+      absent += remaining;
+    }
+  }
+
+  return {
+    paidLeaveDays: paid,
+    unpaidLeaveDays: unpaid,
+    presentDays: present,
+    absentDays: absent,
+  };
+};
+
 module.exports = {
   parsePayrollMonth,
   getCalendarDays,
   getDhakaDateString,
   getDhakaDayName,
   calculatePayrollItem,
+  evaluateLeaveDayAllocation,
   roundMoney,
 };

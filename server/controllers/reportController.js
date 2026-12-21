@@ -31,8 +31,14 @@ const getCleanDays = (startStr, endStr, weeklyOffDay) => {
  */
 const getLeaveSummaryReport = async (req, res) => {
   try {
-    // 1. Permission Check
-    if (!resolvePermission(req.user, 'reports.view')) {
+    // 1. Permission Check (aligned with AttendanceHub Leave Report tab)
+    const canViewLeaveReport = [
+      'reports.view',
+      'attendance.view',
+      'attendance.manage',
+      'leave.manage',
+    ].some((perm) => resolvePermission(req.user, perm));
+    if (!canViewLeaveReport) {
       return res.status(403).json({ message: 'Unauthorized access.' });
     }
 

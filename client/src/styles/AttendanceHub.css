@@ -5,9 +5,9 @@
 
 .ahub-shell {
   width: 100%;
-  max-width: 1440px;
-  margin: 0 auto;
-  padding: 1.35rem 1.5rem 2.5rem;
+  max-width: none;
+  margin: 0;
+  padding: 1.15rem 0.9rem 2.25rem;
   color: var(--text);
   font-family: var(--font-ui);
   overflow-x: hidden;

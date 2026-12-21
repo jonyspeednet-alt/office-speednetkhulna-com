@@ -1380,7 +1380,7 @@ const EditEmployee = () => {
                   <div>
                     <div className="ee-notice-title">অনুমতি প্রয়োজন</div>
                     <p className="ee-notice-text">
-                      অন্য কর্মীর পাসওয়ার্ড পরিবর্তন বা রিসেট করতে ইউজার ম্যানেজমেন্ট (`users.manage`) পারমিশন প্রয়োজন।
+                      অন্য কর্মীর পাসওয়ার্ড পরিবর্তন বা রিসেট করতে Full User &amp; Account Admin (`users.manage`) পারমিশন প্রয়োজন।
                     </p>
                   </div>
                 </div>

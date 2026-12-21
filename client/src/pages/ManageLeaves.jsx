@@ -131,7 +131,7 @@ const ManageLeaves = () => {
       html: `<div class="text-start small mb-2">
         <div><strong>এমপ্লয়ি:</strong> ${item.full_name} (${item.employee_id})</div>
         <div><strong>তারিখ:</strong> ${item.attendance_date}</div>
-        <div><strong>ইন-টাইম:</strong> ${formatClockTime(item.first_in)} <span class="text-danger fw-bold">(+${item.late_minutes}মি. লেট)</span></div>
+        <div><strong>ইন-টাইম:</strong> ${formatClockTime(item.first_in)} <span class="text-danger fw-bold">(-${item.late_minutes}মি. লেট)</span></div>
       </div>`,
       input: 'textarea',
       inputLabel: 'কারণ / রিমার্ক (বাধ্যতামূলক)',
@@ -747,7 +747,7 @@ const ManageLeaves = () => {
                         </td>
                         <td>
                           <div className="mlv-late-time">{formatClockTime(item.first_in)}</div>
-                          <span className="mlv-late-delta">+{item.late_minutes}মি. লেট</span>
+                          <span className="mlv-late-delta">-{item.late_minutes}মি. লেট</span>
                         </td>
                         <td>
                           <span className="mlv-date-main">{formatClockTime(item.last_out)}</span>
@@ -832,7 +832,7 @@ const ManageLeaves = () => {
                         <span className="mlv-mcard-k">ইন-টাইম</span>
                         <span className="mlv-mcard-v">
                           {formatClockTime(item.first_in)}{' '}
-                          <span className="mlv-late-delta">(+{item.late_minutes}মি.)</span>
+                          <span className="mlv-late-delta">(-{item.late_minutes}মি.)</span>
                         </span>
                       </div>
                       <div className="mlv-mcard-kv">

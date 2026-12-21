@@ -21,6 +21,9 @@ const crypto = require('crypto');
 const CONFIGURED_RESET_PASSWORD = process.env.DEFAULT_RESET_PASSWORD || null;
 
 const canManageUsers = (user) => resolvePermission(user, 'users.manage');
+const canCreateOrToggleEmployees = (user) =>
+  resolvePermission(user, 'users.manage') ||
+  resolvePermission(user, 'employees.create_edit');
 // S1: fail closed — only users with users.edit.any may edit others unless
 // the operator explicitly opts back into the legacy override.
 const allowProfileEditOverride = String(process.env.ALLOW_PROFILE_EDIT_OVERRIDE || 'false').toLowerCase() === 'true';
@@ -45,6 +48,16 @@ const isPrivilegedRoleName = (name) => ['admin', 'super admin', 'superadmin'].in
 const roleGrantsAllAccess = (role) =>
   isTruthyPermission(role?.permissions?.all_access) ||
   isTruthyPermission(role?.permissions?.['system.all_access']);
+const roleGrantsPrivilegedAccess = (role) => {
+  const perms = role?.permissions || {};
+  return (
+    roleGrantsAllAccess(role) ||
+    isTruthyPermission(perms.p_manage_users) ||
+    isTruthyPermission(perms['users.manage']) ||
+    isTruthyPermission(perms.p_manage_permissions) ||
+    isTruthyPermission(perms['permissions.manage'])
+  );
+};
 
 // ---- Shared input validation (fix #1) + uniqueness helpers (fix #2) ----
 const BD_PHONE_RE = /^01[3-9]\d{8}$/;
@@ -378,7 +391,8 @@ const getDepartments = async (req, res) => {
 
 const addEmployee = async (req, res) => {
   try {
-    if (!canManageUsers(req.user)) return res.status(403).json({ message: 'Unauthorized' });
+    if (!canCreateOrToggleEmployees(req.user)) return res.status(403).json({ message: 'Unauthorized' });
+    const isUserManager = canManageUsers(req.user);
     const validationError = validateEmployeeInput(req.body, { isUpdate: false });
     if (validationError) return res.status(400).json(validationError);
     const { full_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, joining_date, password, department, role: employeeRole, status, reporting_manager, leave_approver_id, final_leave_approver_id, work_location, employment_type, office_start_time, office_end_time, grace_period_minutes, is_night_shift } = req.body;
@@ -404,7 +418,7 @@ const addEmployee = async (req, res) => {
     const end_time = office_end_time ? String(office_end_time).trim() : '19:30:00';
     const grace_min = grace_period_minutes !== undefined && grace_period_minutes !== '' ? parseInt(grace_period_minutes, 10) : 10;
     const night_shift = parseBooleanInput(is_night_shift);
-    const biometric_pin = req.body.biometric_pin && String(req.body.biometric_pin).trim() ? String(req.body.biometric_pin).trim() : null;
+    const biometric_pin = isUserManager && req.body.biometric_pin && String(req.body.biometric_pin).trim() ? String(req.body.biometric_pin).trim() : null;
     if (!password) return res.status(400).json({ message: 'Password is required', field: 'password' });
     if (String(password).length < MIN_PASSWORD_LEN) return res.status(400).json({ message: `Password must be at least ${MIN_PASSWORD_LEN} characters`, field: 'password' });
     // Assigning the Admin role requires all_access (SN-01 master bypass stays).
@@ -415,9 +429,15 @@ const addEmployee = async (req, res) => {
     // Legacy free-text roles (Manager/HR predate the roles table) keep role_id=NULL as today.
     // Trimmed before lookup so " Staff " resolves instead of 400.
     const roleNameToAssign = String(employeeRole || 'Staff').trim() || 'Staff';
+    if (!isUserManager && roleNameToAssign.toLowerCase() !== 'staff') {
+      return res.status(403).json({ message: 'Only user administrators can assign non-Staff roles', field: 'role' });
+    }
     const roleIdRes = await pool.query('SELECT id, name, permissions FROM roles WHERE LOWER(name) = LOWER($1) LIMIT 1', [roleNameToAssign]);
     if (roleGrantsAllAccess(roleIdRes.rows[0]) && !canGrantAllAccess(req.user)) {
       return res.status(403).json({ message: 'Only all-access admins can assign an all-access role', field: 'role' });
+    }
+    if (!isUserManager && roleGrantsPrivilegedAccess(roleIdRes.rows[0])) {
+      return res.status(403).json({ message: 'Only user administrators can assign privileged roles', field: 'role' });
     }
     let role_id = roleIdRes.rows[0]?.id || null;
     const canonicalRoleName = roleIdRes.rows[0]?.name || roleNameToAssign;
@@ -836,7 +856,8 @@ const updateEmployee = async (req, res) => {
 // NEW: Toggle employee active/inactive
 const toggleEmployeeStatus = async (req, res) => {
   try {
-    if (!canManageUsers(req.user)) return res.status(403).json({ message: 'Unauthorized: Only admins can change employee status' });
+    if (!canCreateOrToggleEmployees(req.user)) return res.status(403).json({ message: 'Unauthorized: You do not have permission to change employee status' });
+    const isUserManager = canManageUsers(req.user);
     const { id } = req.params;
     const targetUserId = parseInt(id, 10);
     if (Number.isNaN(targetUserId)) return res.status(400).json({ message: 'Invalid employee ID' });
@@ -847,6 +868,9 @@ const toggleEmployeeStatus = async (req, res) => {
       const targetAccess = await getEffectivePermissions(currentRes.rows[0]);
       if (targetAccess.isSuperAdmin || roleGrantsAllAccess(targetAccess)) {
         return res.status(403).json({ message: 'Only all-access admins can change security settings for an all-access user' });
+      }
+      if (!isUserManager && roleGrantsPrivilegedAccess(targetAccess)) {
+        return res.status(403).json({ message: 'Only user administrators can change status for an administrator account' });
       }
     }
     const currentStatus = String(currentRes.rows[0].status ?? '').trim().toLowerCase();

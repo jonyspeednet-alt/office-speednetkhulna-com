@@ -758,7 +758,7 @@ const Employees = () => {
   };
 
   const openAddModal = async () => {
-    if (!canFullManageUsers) {
+    if (!canManageUsers) {
       Swal.fire({
         title: t('employees.unauthorizedTitle'),
         text: t('employees.unauthorizedAdd'),
@@ -962,7 +962,7 @@ const Employees = () => {
             <span>এক্সপোর্ট</span>
           </button>
 
-          {canFullManageUsers && (
+          {canManageUsers && (
             <button ref={addBtnRef} type="button" className="emp-btn is-primary" onClick={openAddModal}>
               <i className="fas fa-user-plus" aria-hidden="true" />
               <span>{t('employees.addEmployee')}</span>
@@ -1188,7 +1188,7 @@ const Employees = () => {
                   <span>{t('employees.reset')}</span>
                 </button>
               )}
-              {canFullManageUsers && (
+              {canManageUsers && (
                 <button type="button" className="emp-btn is-compact is-primary" onClick={openAddModal}>
                   <i className="fas fa-user-plus" aria-hidden="true" />
                   <span>{t('employees.addEmployee')}</span>
@@ -1217,7 +1217,7 @@ const Employees = () => {
                     const isActive = String(user.status || 'Active').toLowerCase() === 'active';
                     const isSelf = Number(user.id) === Number(loggedInUserId);
                     const canEditRow = isSelf || canEditAnyProfile;
-                    const canToggleRow = canFullManageUsers && !isSelf;
+                    const canToggleRow = canManageUsers && !isSelf;
                     const isToggling = togglingId === Number(user.id);
                     const isHighlighted = highlightId && String(user.id) === String(highlightId);
                     const gotoWithScroll = saveRowNav(user.id);
@@ -1415,7 +1415,7 @@ const Employees = () => {
                 const isActive = String(user.status || 'Active').toLowerCase() === 'active';
                 const isSelf = Number(user.id) === Number(loggedInUserId);
                 const canEditRow = isSelf || canEditAnyProfile;
-                const canToggleRow = canFullManageUsers && !isSelf;
+                const canToggleRow = canManageUsers && !isSelf;
                 const isToggling = togglingId === Number(user.id);
                 const isHighlighted = highlightId && String(user.id) === String(highlightId);
                 const gotoWithScroll = saveRowNav(user.id);
@@ -1742,13 +1742,24 @@ const Employees = () => {
 
                   <div className="emp-field">
                     <label className="emp-form-label">{t('employees.role')}</label>
-                    <select name="role" className="emp-form-input" value={formData.role || 'Staff'} onChange={handleInputChange}>
-                      {roleOptions.map((rName) => (
-                        <option key={rName} value={rName}>
-                          {roleLabel(rName)}
-                        </option>
-                      ))}
-                      {formData.role &&
+                    <select
+                      name="role"
+                      className="emp-form-input"
+                      value={canFullManageUsers ? (formData.role || 'Staff') : 'Staff'}
+                      disabled={!canFullManageUsers}
+                      onChange={handleInputChange}
+                    >
+                      {canFullManageUsers ? (
+                        roleOptions.map((rName) => (
+                          <option key={rName} value={rName}>
+                            {roleLabel(rName)}
+                          </option>
+                        ))
+                      ) : (
+                        <option value="Staff">{roleLabel('Staff')}</option>
+                      )}
+                      {canFullManageUsers &&
+                        formData.role &&
                         !roleOptions.some((n) => String(n).toLowerCase() === String(formData.role).toLowerCase()) && (
                           <option value={formData.role}>{formData.role}</option>
                         )}

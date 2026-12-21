@@ -8,6 +8,7 @@ import {
   copyWeekendDutyRoster,
 } from '../services/attendanceService';
 import { BRANCHES, normalizeOfficeName } from '../constants/branches';
+import { canManageRoster, currentUserFromStorage } from '../utils/pageAccess';
 import '../styles/WeekendDutyRoster.css';
 
 const getDhakaMonth = () =>
@@ -145,6 +146,8 @@ const serializeDraft = (draftMap) => {
 };
 
 const WeekendDutyRoster = ({ embedded = false }) => {
+  const currentUser = useMemo(() => currentUserFromStorage(), []);
+  const canEditRoster = useMemo(() => canManageRoster(currentUser), [currentUser]);
   const queryClient = useQueryClient();
   const currentMonth = useMemo(() => getDhakaMonth(), []);
   const [selectedMonth, setSelectedMonth] = useState(currentMonth);
@@ -219,6 +222,7 @@ const WeekendDutyRoster = ({ embedded = false }) => {
   };
 
   const toggleEmployee = useCallback((emp) => {
+    if (!canEditRoster) return;
     setDraftRoster((prev) => {
       const next = { ...prev };
       if (next[emp.user_id]) {
@@ -232,9 +236,10 @@ const WeekendDutyRoster = ({ embedded = false }) => {
       }
       return next;
     });
-  }, []);
+  }, [canEditRoster]);
 
   const updateEmployeeField = useCallback((userId, field, value) => {
+    if (!canEditRoster) return;
     setDraftRoster((prev) => {
       if (!prev[userId]) return prev;
       return {
@@ -245,7 +250,7 @@ const WeekendDutyRoster = ({ embedded = false }) => {
         },
       };
     });
-  }, []);
+  }, [canEditRoster]);
 
   const filteredEmployees = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -278,7 +283,7 @@ const WeekendDutyRoster = ({ embedded = false }) => {
   }, [employees, department, workLocation, search, viewFilter, draftRoster, activeDate, today]);
 
   const handleAssignFiltered = () => {
-    if (filteredEmployees.length === 0) return;
+    if (!canEditRoster || filteredEmployees.length === 0) return;
     setDraftRoster((prev) => {
       const next = { ...prev };
       for (const emp of filteredEmployees) {
@@ -295,7 +300,7 @@ const WeekendDutyRoster = ({ embedded = false }) => {
   };
 
   const handleRemoveFiltered = () => {
-    if (filteredEmployees.length === 0) return;
+    if (!canEditRoster || filteredEmployees.length === 0) return;
     setDraftRoster((prev) => {
       const next = { ...prev };
       for (const emp of filteredEmployees) {
@@ -306,7 +311,7 @@ const WeekendDutyRoster = ({ embedded = false }) => {
   };
 
   const handleSave = async () => {
-    if (!activeDate || saving) return;
+    if (!canEditRoster || !activeDate || saving) return;
     setSaving(true);
     try {
       const entries = Object.entries(draftRoster).map(([userId, meta]) => ({
@@ -338,7 +343,7 @@ const WeekendDutyRoster = ({ embedded = false }) => {
   };
 
   const handleCopyPreviousFriday = async () => {
-    if (!activeDate || copying) return;
+    if (!canEditRoster || !activeDate || copying) return;
     const prevFriday = subtractDaysIso(activeDate, 7);
     const confirm = await Swal.fire({
       title: 'আগের শুক্রবার থেকে রস্টার কপি করবেন?',
@@ -547,7 +552,7 @@ const WeekendDutyRoster = ({ embedded = false }) => {
       </section>
 
       {/* Unsaved changes bar */}
-      {isDirty && (
+      {canEditRoster && isDirty && (
         <div className="wdr-dirty-bar" role="status">
           <div className="wdr-dirty-text">
             <i className="fas fa-circle-info" aria-hidden="true" />
@@ -637,28 +642,30 @@ const WeekendDutyRoster = ({ embedded = false }) => {
           )}
         </div>
 
-        <div className="wdr-actions">
-          <button
-            type="button"
-            className="wdr-btn"
-            onClick={handleCopyPreviousFriday}
-            disabled={!activeDate || copying || saving}
-            title="আগের শুক্রবারের রস্টার এই শুক্রবারে কপি করুন"
-          >
-            <i className={`fas ${copying ? 'fa-spinner fa-spin' : 'fa-copy'}`} aria-hidden="true" />
-            <span>আগের শুক্রবার কপি</span>
-          </button>
+        {canEditRoster && (
+          <div className="wdr-actions">
+            <button
+              type="button"
+              className="wdr-btn"
+              onClick={handleCopyPreviousFriday}
+              disabled={!activeDate || copying || saving}
+              title="আগের শুক্রবারের রস্টার এই শুক্রবারে কপি করুন"
+            >
+              <i className={`fas ${copying ? 'fa-spinner fa-spin' : 'fa-copy'}`} aria-hidden="true" />
+              <span>আগের শুক্রবার কপি</span>
+            </button>
 
-          <button
-            type="button"
-            className="wdr-btn is-primary"
-            onClick={handleSave}
-            disabled={!isDirty || saving}
-          >
-            <i className={`fas ${saving ? 'fa-spinner fa-spin' : 'fa-check'}`} aria-hidden="true" />
-            <span>{saving ? 'সেভ হচ্ছে...' : 'সেভ করুন'}</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              className="wdr-btn is-primary"
+              onClick={handleSave}
+              disabled={!isDirty || saving}
+            >
+              <i className={`fas ${saving ? 'fa-spinner fa-spin' : 'fa-check'}`} aria-hidden="true" />
+              <span>{saving ? 'সেভ হচ্ছে...' : 'সেভ করুন'}</span>
+            </button>
+          </div>
+        )}
       </section>
 
       {/* Roster Table / Mobile Cards */}
@@ -672,26 +679,28 @@ const WeekendDutyRoster = ({ embedded = false }) => {
             নির্ধারিত <strong>{draftAssignedCount}</strong> জন
           </div>
 
-          <div className="wdr-bulk-inline">
-            <button
-              type="button"
-              className="wdr-link-btn"
-              onClick={handleAssignFiltered}
-              disabled={filteredEmployees.length === 0}
-            >
-              <i className="fas fa-check-double" aria-hidden="true" />
-              <span>ফিল্টার্ড সবাইকে যুক্ত</span>
-            </button>
-            <button
-              type="button"
-              className="wdr-link-btn"
-              onClick={handleRemoveFiltered}
-              disabled={filteredEmployees.length === 0}
-            >
-              <i className="fas fa-minus" aria-hidden="true" />
-              <span>ফিল্টার্ড বাদ দিন</span>
-            </button>
-          </div>
+          {canEditRoster && (
+            <div className="wdr-bulk-inline">
+              <button
+                type="button"
+                className="wdr-link-btn"
+                onClick={handleAssignFiltered}
+                disabled={filteredEmployees.length === 0}
+              >
+                <i className="fas fa-check-double" aria-hidden="true" />
+                <span>ফিল্টার্ড সবাইকে যুক্ত</span>
+              </button>
+              <button
+                type="button"
+                className="wdr-link-btn"
+                onClick={handleRemoveFiltered}
+                disabled={filteredEmployees.length === 0}
+              >
+                <i className="fas fa-minus" aria-hidden="true" />
+                <span>ফিল্টার্ড বাদ দিন</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {isLoading && employees.length === 0 ? (
@@ -746,6 +755,7 @@ const WeekendDutyRoster = ({ embedded = false }) => {
                             className={`wdr-toggle-btn ${isAssigned ? 'is-on' : ''}`}
                             onClick={() => toggleEmployee(emp)}
                             aria-pressed={isAssigned}
+                            disabled={!canEditRoster}
                           >
                             <i
                               className={`fas ${isAssigned ? 'fa-square-check' : 'fa-square'}`}
@@ -801,6 +811,7 @@ const WeekendDutyRoster = ({ embedded = false }) => {
                                     }
                                     title="কাস্টম শুরুর সময় (খালি রাখলে নিয়মিত শিফট)"
                                     aria-label={`${emp.full_name} এর শুরুর সময়`}
+                                    disabled={!canEditRoster}
                                   />
                                 </label>
                                 <span className="wdr-time-sep" aria-hidden="true">–</span>
@@ -815,6 +826,7 @@ const WeekendDutyRoster = ({ embedded = false }) => {
                                     }
                                     title="কাস্টম শেষ সময় (খালি রাখলে নিয়মিত শিফট)"
                                     aria-label={`${emp.full_name} এর শেষ সময়`}
+                                    disabled={!canEditRoster}
                                   />
                                 </label>
                               </div>
@@ -828,6 +840,7 @@ const WeekendDutyRoster = ({ embedded = false }) => {
                                   updateEmployeeField(emp.user_id, 'notes', e.target.value)
                                 }
                                 aria-label={`${emp.full_name} এর ডিউটি নোট`}
+                                disabled={!canEditRoster}
                               />
                             </div>
                           ) : (
@@ -903,6 +916,7 @@ const WeekendDutyRoster = ({ embedded = false }) => {
                         className={`wdr-toggle-btn ${isAssigned ? 'is-on' : ''}`}
                         onClick={() => toggleEmployee(emp)}
                         aria-pressed={isAssigned}
+                        disabled={!canEditRoster}
                       >
                         <i
                           className={`fas ${isAssigned ? 'fa-square-check' : 'fa-square'}`}
@@ -938,6 +952,7 @@ const WeekendDutyRoster = ({ embedded = false }) => {
                                 updateEmployeeField(emp.user_id, 'shiftStart', e.target.value)
                               }
                               aria-label={`${emp.full_name} এর শুরুর সময়`}
+                              disabled={!canEditRoster}
                             />
                           </label>
                           <label className="wdr-time-field">
@@ -950,6 +965,7 @@ const WeekendDutyRoster = ({ embedded = false }) => {
                                 updateEmployeeField(emp.user_id, 'shiftEnd', e.target.value)
                               }
                               aria-label={`${emp.full_name} এর শেষ সময়`}
+                              disabled={!canEditRoster}
                             />
                           </label>
                         </div>
@@ -963,6 +979,7 @@ const WeekendDutyRoster = ({ embedded = false }) => {
                             updateEmployeeField(emp.user_id, 'notes', e.target.value)
                           }
                           aria-label={`${emp.full_name} এর ডিউটি নোট`}
+                          disabled={!canEditRoster}
                         />
                       </div>
                     )}

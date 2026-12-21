@@ -832,6 +832,7 @@
 .mp-perm-chip-body {
   display: flex;
   flex-direction: column;
+  gap: 0.14rem;
   line-height: 1.25;
   min-width: 0;
 }
@@ -841,16 +842,112 @@
   text-overflow: ellipsis;
 }
 
-.mp-perm-chip-menus {
-  font-size: 0.7rem;
+.mp-perm-chip.has-desc {
+  align-items: flex-start;
+  padding: 0.65rem 0.85rem;
+}
+
+.mp-perm-chip.has-desc > i {
+  margin-top: 0.18rem;
+}
+
+.mp-perm-chip-head {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.mp-perm-level {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.08rem 0.42rem;
+  border-radius: 4px;
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  line-height: 1.35;
+  background: var(--surface-muted);
   color: var(--text-muted);
+  border: 1px solid var(--border);
+}
+
+.mp-perm-level.is-read {
+  background: rgba(59, 130, 246, 0.1);
+  color: #1d4ed8;
+  border-color: rgba(59, 130, 246, 0.25);
+}
+
+.mp-perm-level.is-edit {
+  background: rgba(16, 185, 129, 0.1);
+  color: #047857;
+  border-color: rgba(16, 185, 129, 0.25);
+}
+
+.mp-perm-level.is-hr,
+.mp-perm-level.is-ops {
+  background: rgba(245, 158, 11, 0.12);
+  color: #b45309;
+  border-color: rgba(245, 158, 11, 0.28);
+}
+
+.mp-perm-level.is-it {
+  background: rgba(99, 102, 241, 0.12);
+  color: #4338ca;
+  border-color: rgba(99, 102, 241, 0.28);
+}
+
+.mp-perm-level.is-admin {
+  background: rgba(239, 68, 68, 0.1);
+  color: #b91c1c;
+  border-color: rgba(239, 68, 68, 0.25);
+}
+
+[data-theme='dark'] .mp-perm-level.is-read { color: #93c5fd; }
+[data-theme='dark'] .mp-perm-level.is-edit { color: #6ee7b7; }
+[data-theme='dark'] .mp-perm-level.is-hr,
+[data-theme='dark'] .mp-perm-level.is-ops { color: #fcd34d; }
+[data-theme='dark'] .mp-perm-level.is-it { color: #a5b4fc; }
+[data-theme='dark'] .mp-perm-level.is-admin { color: #fca5a5; }
+
+.mp-perm-chip.active .mp-perm-level {
+  background: rgba(255, 255, 255, 0.2);
+  color: var(--brand-contrast);
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.mp-col-level {
+  margin-top: 0.2rem;
+}
+
+.mp-perm-chip-desc,
+.mp-matrix-desc {
+  font-size: 0.72rem;
+  font-weight: 400;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.mp-matrix-desc {
+  margin-top: 0.15rem;
+  max-width: 280px;
+}
+
+.mp-perm-chip.active .mp-perm-chip-desc {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.mp-perm-chip-menus {
+  font-size: 0.69rem;
+  color: var(--text-faint);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .mp-perm-chip.active .mp-perm-chip-menus {
-  color: rgba(255, 255, 255, 0.88);
+  color: rgba(255, 255, 255, 0.82);
 }
 
 .mp-all-access-bar {

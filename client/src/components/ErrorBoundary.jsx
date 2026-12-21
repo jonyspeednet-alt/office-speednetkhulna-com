@@ -12,6 +12,22 @@ class ErrorBoundary extends React.Component {
   }
 
   componentDidCatch(error, info) {
+    const msg = String(error?.message || error || '');
+    const isChunkErr =
+      error?.name === 'ChunkLoadError' ||
+      /Failed to fetch dynamically imported module|Importing a module script failed|Loading chunk|Loading CSS chunk/i.test(msg);
+
+    if (isChunkErr && typeof window !== 'undefined') {
+      try {
+        const last = Number(sessionStorage.getItem('chunk-retry-at') || 0);
+        if (!last || Date.now() - last >= 15000) {
+          sessionStorage.setItem('chunk-retry-at', String(Date.now()));
+          window.location.reload();
+          return;
+        }
+      } catch (_) {}
+    }
+
     console.error('[ErrorBoundary] Caught error:', error, info);
     try {
       apiClient
@@ -25,6 +41,7 @@ class ErrorBoundary extends React.Component {
   }
 
   handleReload = () => {
+    try { sessionStorage.removeItem('chunk-retry-at'); } catch (_) {}
     this.setState({ hasError: false, error: null });
     window.location.reload();
   };

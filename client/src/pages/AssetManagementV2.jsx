@@ -1,6 +1,7 @@
-import React, { useState, useCallback, Suspense, lazy } from 'react';
+import React, { useState, useCallback, useMemo, Suspense, lazy } from 'react';
 import { useAssetOverview } from '@/hooks/useAssetData';
 import { trackAssetOrDeskByCode } from '@/services/assetService';
+import { currentUserFromStorage, canOperateAssets, canAdminAssets } from '@/utils/pageAccess';
 import DashboardTab from './asset-management/v2/tabs/DashboardTab';
 import '@styles/AssetManagementV2.css';
 
@@ -20,6 +21,10 @@ const TabFallback = () => (
 );
 
 const AssetManagementV2 = () => {
+  const user = useMemo(() => currentUserFromStorage(), []);
+  const canOperate = useMemo(() => canOperateAssets(user), [user]);
+  const canAdmin = useMemo(() => canAdminAssets(user), [user]);
+
   const [activeTab, setActiveTab] = useState('dashboard');
   const [focusedDeskId, setFocusedDeskId] = useState(null);
   const [trackInput, setTrackInput] = useState('');
@@ -186,19 +191,20 @@ const AssetManagementV2 = () => {
       {activeTab !== 'dashboard' && (
         <Suspense fallback={<TabFallback />}>
           {activeTab === 'assets' && (
-            <AssetsTab masters={masters} onTrackCode={handleTrackCode} />
+            <AssetsTab masters={masters} onTrackCode={handleTrackCode} canOperate={canOperate} canAdmin={canAdmin} />
           )}
           {activeTab === 'desks' && (
-            <DesksTab focusedDeskId={focusedDeskId} onTrackCode={handleTrackCode} />
+            <DesksTab focusedDeskId={focusedDeskId} onTrackCode={handleTrackCode} canOperate={canOperate} canAdmin={canAdmin} />
           )}
           {activeTab === 'stock' && (
-            <StockTab onTrackCode={handleTrackCode} />
+            <StockTab onTrackCode={handleTrackCode} canOperate={canOperate} canAdmin={canAdmin} />
           )}
           {activeTab === 'warranty' && (
             <WarrantyTab
               masters={masters}
               onTrackCode={handleTrackCode}
               onWarrantyChanged={refetchOverview}
+              canOperate={canOperate}
             />
           )}
           {activeTab === 'history' && (

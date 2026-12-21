@@ -1,5 +1,11 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useMemo } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import {
+  canViewAttendance,
+  canViewLeaveReport,
+  canViewRoster,
+  currentUserFromStorage,
+} from '../utils/pageAccess';
 import '../styles/AttendanceHub.css';
 
 const HubLoading = () => (
@@ -53,7 +59,25 @@ const resolveActiveTab = (pathname) => {
 const AttendanceHub = () => {
   const location = useLocation();
   const navigate = useNavigate();
-  const activeTab = resolveActiveTab(location.pathname);
+  const currentUser = useMemo(() => currentUserFromStorage(), []);
+  const allowAttendance = useMemo(() => canViewAttendance(currentUser), [currentUser]);
+  const allowRoster = useMemo(() => canViewRoster(currentUser), [currentUser]);
+  const allowLeaveReport = useMemo(() => canViewLeaveReport(currentUser), [currentUser]);
+
+  const visibleTabs = useMemo(
+    () =>
+      HUB_TABS.filter((tab) => {
+        if (tab.key === 'weekend-duty') return allowRoster;
+        if (tab.key === 'leave-report') return allowLeaveReport;
+        return allowAttendance;
+      }),
+    [allowAttendance, allowRoster, allowLeaveReport]
+  );
+
+  const requestedTab = resolveActiveTab(location.pathname);
+  const activeTab = visibleTabs.some((t) => t.key === requestedTab)
+    ? requestedTab
+    : visibleTabs[0]?.key || 'daily';
 
   return (
     <div className="ahub-shell">
@@ -78,7 +102,7 @@ const AttendanceHub = () => {
       </header>
 
       <nav className="ahub-tabbar" role="tablist" aria-label="Attendance and leave report views">
-        {HUB_TABS.map((tab) => {
+        {visibleTabs.map((tab) => {
           const isActive = activeTab === tab.key;
           return (
             <button
@@ -102,10 +126,10 @@ const AttendanceHub = () => {
 
       <div className="ahub-body">
         <Suspense fallback={<HubLoading />}>
-          {activeTab === 'daily' && <AttendanceDashboard embedded />}
-          {activeTab === 'monthly' && <MonthlyAttendanceSheet embedded />}
-          {activeTab === 'weekend-duty' && <WeekendDutyRoster embedded />}
-          {activeTab === 'leave-report' && <LeaveReport embedded />}
+          {activeTab === 'daily' && allowAttendance && <AttendanceDashboard embedded />}
+          {activeTab === 'monthly' && allowAttendance && <MonthlyAttendanceSheet embedded />}
+          {activeTab === 'weekend-duty' && allowRoster && <WeekendDutyRoster embedded />}
+          {activeTab === 'leave-report' && allowLeaveReport && <LeaveReport embedded />}
         </Suspense>
       </div>
     </div>

@@ -52,6 +52,164 @@ const isFullWeekendDuty = (workMinutes, shiftMinutes, graceMinutes) => {
 };
 
 /**
+ * Normalize a grace period value to a non-negative number (minutes).
+ */
+const resolveGraceMinutes = (userGrace, fallbackGrace = 10) => {
+  if (userGrace !== null && userGrace !== undefined && userGrace !== '') {
+    const parsed = Number(userGrace);
+    if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+  }
+  const fallback = Number(fallbackGrace);
+  return Number.isFinite(fallback) && fallback >= 0 ? fallback : 10;
+};
+
+/**
+ * Format minutes since midnight (wrapping modulo 1440) into "HH:MM:SS".
+ */
+const minutesToTimeStr = (totalMinutes) => {
+  const wrapped = ((Math.round(totalMinutes) % 1440) + 1440) % 1440;
+  const h = Math.floor(wrapped / 60);
+  const m = wrapped % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:00`;
+};
+
+/**
+ * Effective shift start accounting for an approved Morning half-day leave
+ * (employee works the 2nd half starting at the shift midpoint).
+ */
+const resolveEffectiveShiftStart = (startTimeStr, endTimeStr, halfDayPeriod) => {
+  const baseStart = startTimeStr ? String(startTimeStr) : '09:30:00';
+  if (String(halfDayPeriod || '').trim().toLowerCase() !== 'morning') {
+    return baseStart;
+  }
+  const startMin = timeToMinutes(baseStart);
+  if (startMin === null) return baseStart;
+  const shiftDuration = getShiftMinutes(baseStart, endTimeStr || '19:30:00', 600);
+  return minutesToTimeStr(startMin + Math.floor(shiftDuration / 2));
+};
+
+/**
+ * Effective shift end accounting for an approved Evening/Afternoon half-day leave
+ * (employee works the 1st half ending at the shift midpoint).
+ */
+const resolveEffectiveShiftEnd = (startTimeStr, endTimeStr, halfDayPeriod) => {
+  const baseEnd = endTimeStr ? String(endTimeStr) : '19:30:00';
+  if (String(halfDayPeriod || '').trim().toLowerCase() !== 'evening') {
+    return baseEnd;
+  }
+  const baseStart = startTimeStr ? String(startTimeStr) : '09:30:00';
+  const startMin = timeToMinutes(baseStart);
+  if (startMin === null) return baseEnd;
+  const shiftDuration = getShiftMinutes(baseStart, baseEnd, 600);
+  return minutesToTimeStr(startMin + Math.floor(shiftDuration / 2));
+};
+
+/**
+ * Calculate net late minutes AFTER subtracting the grace period.
+ * Example: shift 09:30, grace 10, punch 09:40 -> returns 0.
+ * Example: shift 09:30, grace 10, punch 09:41 -> returns 1.
+ * Example: shift 09:30–19:30 + Morning half-day leave -> starts 14:30.
+ */
+const calculateNetLateMinutes = (firstIn, dateStr, shiftStartStr, graceMinutes = 10, shiftEndStr = null, halfDayPeriod = null) => {
+  if (!firstIn || !dateStr) return 0;
+  const normalizedDate = String(dateStr).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(normalizedDate)) return 0;
+
+  const firstInMs = firstIn instanceof Date ? firstIn.getTime() : new Date(firstIn).getTime();
+  if (!Number.isFinite(firstInMs)) return 0;
+
+  const effectiveStart = resolveEffectiveShiftStart(shiftStartStr, shiftEndStr, halfDayPeriod);
+  const [startH, startM, startS] = effectiveStart.split(':').map(Number);
+  if (!Number.isFinite(startH)) return 0;
+
+  const expectedStartTs = `${normalizedDate}T${String(startH).padStart(2, '0')}:${String(startM || 0).padStart(2, '0')}:${String(startS || 0).padStart(2, '0')}+06:00`;
+  const expectedStartMs = new Date(expectedStartTs).getTime();
+  if (!Number.isFinite(expectedStartMs)) return 0;
+
+  const diffMin = Math.floor((firstInMs - expectedStartMs) / (1000 * 60));
+  const grace = resolveGraceMinutes(graceMinutes, 10);
+  return diffMin > grace ? diffMin - grace : 0;
+};
+
+/**
+ * Resolve net late minutes for API display without mutating DB rows and without
+ * double-subtracting grace time from rows already stored as net late minutes.
+ */
+const resolveDisplayLateMinutes = ({
+  storedLateMinutes,
+  firstIn,
+  dateStr,
+  shiftStartStr,
+  shiftEndStr = null,
+  graceMinutes,
+  fallbackGraceMinutes = 10,
+  status,
+  halfDayPeriod = null
+}) => {
+  if (status === 'Weekend' || status === 'Leave') return 0;
+  const stored = Number(storedLateMinutes || 0);
+  if (stored <= 0) return 0;
+  if (!firstIn || !dateStr) return stored;
+  const grace = resolveGraceMinutes(graceMinutes, fallbackGraceMinutes);
+  return calculateNetLateMinutes(firstIn, dateStr, shiftStartStr, grace, shiftEndStr, halfDayPeriod);
+};
+
+/**
+ * Normalize an attendance row for display without mutating DB rows.
+ * Handles approved half-day leaves (Morning -> 2nd half shift start, status Half-Day,
+ * clears bogus late_approval_status when normalized late drops to 0).
+ */
+const resolveDisplayAttendance = ({
+  storedLateMinutes,
+  firstIn,
+  dateStr,
+  shiftStartStr,
+  shiftEndStr = null,
+  graceMinutes,
+  fallbackGraceMinutes = 10,
+  status,
+  lateApprovalStatus = null,
+  halfDayPeriod = null,
+  isManuallyAdjusted = false,
+  todayStr = null
+}) => {
+  const hasHalfDay = Boolean(halfDayPeriod && String(halfDayPeriod).trim());
+  const normalizedStatus = (hasHalfDay && !isManuallyAdjusted && status !== 'Weekend')
+    ? 'Half-Day'
+    : status;
+  const lateMinutes = resolveDisplayLateMinutes({
+    storedLateMinutes,
+    firstIn,
+    dateStr,
+    shiftStartStr,
+    shiftEndStr,
+    graceMinutes,
+    fallbackGraceMinutes,
+    status: normalizedStatus,
+    halfDayPeriod
+  });
+  const normalizedLateApprovalStatus = (hasHalfDay && !isManuallyAdjusted && lateMinutes === 0)
+    ? null
+    : lateApprovalStatus;
+  const effectiveToday = todayStr || getDhakaTodayStr();
+  const normalizedDate = String(dateStr || '').slice(0, 10);
+  const halfDayNoPunch = Boolean(
+    hasHalfDay &&
+    !isManuallyAdjusted &&
+    normalizedStatus !== 'Weekend' &&
+    !firstIn &&
+    /^\d{4}-\d{2}-\d{2}$/.test(normalizedDate) &&
+    normalizedDate < effectiveToday
+  );
+  return {
+    status: normalizedStatus,
+    late_minutes: lateMinutes,
+    late_approval_status: normalizedLateApprovalStatus,
+    half_day_no_punch: halfDayNoPunch
+  };
+};
+
+/**
  * Fetch attendance settings from database
  */
 const getAttendanceSettings = async () => {
@@ -264,14 +422,10 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
       if (isScheduledFridayDuty) {
         status = 'Weekend Duty';
         const dutyStartStr = rosterEntry.shift_start ? String(rosterEntry.shift_start) : effectiveStartTime;
-        const [startH, startM, startS] = dutyStartStr.split(':').map(Number);
-        if (Number.isFinite(startH)) {
-          const expectedStartTs = `${punchDateStr}T${String(startH).padStart(2, '0')}:${String(startM || 0).padStart(2, '0')}:${String(startS || 0).padStart(2, '0')}+06:00`;
-          const diffMin = Math.floor((firstIn.getTime() - new Date(expectedStartTs).getTime()) / (1000 * 60));
-          if (diffMin > effectiveGraceMinutes) {
-            lateMinutes = diffMin;
-          }
-        }
+        const dutyEndStr = rosterEntry.shift_end ? String(rosterEntry.shift_end) : effectiveEndTime;
+        lateMinutes = (leaveRequestId && !leaveHalfDayPeriod)
+          ? 0
+          : calculateNetLateMinutes(firstIn, punchDateStr, dutyStartStr, effectiveGraceMinutes, dutyEndStr, leaveRequestId ? leaveHalfDayPeriod : null);
         if (leaveRequestId) {
           status = leaveHalfDayPeriod ? 'Half-Day' : 'Leave';
         }
@@ -283,34 +437,44 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
       }
     } else {
       // Regular working day (Saturday - Thursday)
-      const [startH, startM, startS] = effectiveStartTime.split(':').map(Number);
-      const expectedStartTs = `${punchDateStr}T${String(startH).padStart(2, '0')}:${String(startM || 0).padStart(2, '0')}:${String(startS || 0).padStart(2, '0')}+06:00`;
-      const expectedStart = new Date(expectedStartTs);
-
-      const diffMs = firstIn.getTime() - expectedStart.getTime();
-      const diffMinutes = Math.floor(diffMs / (1000 * 60));
-
-      if (diffMinutes > effectiveGraceMinutes) {
-        lateMinutes = diffMinutes;
-        status = 'Absent';
-        lateApprovalStatus = 'Pending';
-      }
-
-      if (leaveRequestId) {
-        status = leaveHalfDayPeriod ? 'Half-Day' : 'Leave';
+      if (leaveRequestId && !leaveHalfDayPeriod) {
+        lateMinutes = 0;
+        status = 'Leave';
         lateApprovalStatus = null;
+      } else {
+        lateMinutes = calculateNetLateMinutes(
+          firstIn,
+          punchDateStr,
+          effectiveStartTime,
+          effectiveGraceMinutes,
+          effectiveEndTime,
+          leaveRequestId ? leaveHalfDayPeriod : null
+        );
+        if (lateMinutes > 0 && !leaveRequestId) {
+          status = 'Absent';
+          lateApprovalStatus = 'Pending';
+        }
+        if (leaveRequestId && leaveHalfDayPeriod) {
+          status = 'Half-Day';
+          lateApprovalStatus = null;
+        }
       }
     }
 
     // 6. Early exit check (regular work days & rostered Friday duty) / missing out-punch note
     if (lastOut) {
-      if (!isWeeklyHoliday || isScheduledFridayDuty) {
+      if ((!isWeeklyHoliday || isScheduledFridayDuty) && !(leaveRequestId && !leaveHalfDayPeriod)) {
         const dutyStartStr = isScheduledFridayDuty && rosterEntry?.shift_start
           ? String(rosterEntry.shift_start)
           : effectiveStartTime;
-        const dutyEndStr = isScheduledFridayDuty && rosterEntry?.shift_end
+        const rawDutyEndStr = isScheduledFridayDuty && rosterEntry?.shift_end
           ? String(rosterEntry.shift_end)
           : effectiveEndTime;
+        const dutyEndStr = resolveEffectiveShiftEnd(
+          dutyStartStr,
+          rawDutyEndStr,
+          leaveRequestId ? leaveHalfDayPeriod : null
+        );
         const [endH, endM, endS] = dutyEndStr.split(':').map(Number);
         if (Number.isFinite(endH)) {
           let endDateStr = punchDateStr;
@@ -376,11 +540,13 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
         END,
         status = CASE 
           WHEN attendance_daily_summary.is_manually_adjusted = TRUE THEN attendance_daily_summary.status 
+          WHEN EXCLUDED.leave_request_id IS NOT NULL THEN EXCLUDED.status
           WHEN attendance_daily_summary.late_approval_status = 'Approved' THEN attendance_daily_summary.status
           ELSE EXCLUDED.status 
         END,
         late_approval_status = CASE
           WHEN attendance_daily_summary.is_manually_adjusted = TRUE THEN attendance_daily_summary.late_approval_status
+          WHEN EXCLUDED.leave_request_id IS NOT NULL THEN NULL
           WHEN attendance_daily_summary.late_approval_status = 'Approved' THEN 'Approved'
           ELSE EXCLUDED.late_approval_status
         END,
@@ -425,7 +591,7 @@ const syncApprovedLeaveToAttendance = async (leaveItems) => {
 
   for (const item of leaveItems) {
     try {
-      const { id: leaveRequestId, user_id: userId, start_date, end_date } = item;
+      const { id: leaveRequestId, user_id: userId, start_date, end_date, half_day_period: halfDayPeriod } = item;
       if (!userId || !start_date || !end_date) continue;
 
       const startIso = start_date instanceof Date ? formatIsoDateUtc(start_date) : String(start_date).slice(0, 10);
@@ -447,27 +613,41 @@ const syncApprovedLeaveToAttendance = async (leaveItems) => {
         const dayOfWeek = getDhakaDayOfWeek(dateStr);
         const isWeeklyOff = settings.weekendDays.includes(dayOfWeek) && !rosteredSet.has(dateStr);
 
-        // If it falls on an unrostered Friday holiday, keep as Weekend, else Leave
-        const leaveStatus = isWeeklyOff ? 'Weekend' : 'Leave';
+        // If it falls on an unrostered Friday holiday, keep as Weekend; else Half-Day or Leave
+        const leaveStatus = isWeeklyOff ? 'Weekend' : (halfDayPeriod ? 'Half-Day' : 'Leave');
 
-        await pool.query(
+        const upsertRes = await pool.query(
           `INSERT INTO attendance_daily_summary (
             user_id, attendance_date, status, leave_request_id, notes, updated_at
           ) VALUES ($1, $2::date, $3, $4, 'Approved Leave', NOW())
           ON CONFLICT (user_id, attendance_date) DO UPDATE SET
             status = CASE 
               WHEN attendance_daily_summary.is_manually_adjusted = TRUE THEN attendance_daily_summary.status 
-              WHEN attendance_daily_summary.first_in IS NOT NULL THEN attendance_daily_summary.status
+              WHEN attendance_daily_summary.first_in IS NOT NULL AND $5::text IS NULL THEN attendance_daily_summary.status
+              WHEN attendance_daily_summary.first_in IS NOT NULL AND $5::text IS NOT NULL THEN 'Half-Day'
               ELSE EXCLUDED.status 
             END,
             leave_request_id = EXCLUDED.leave_request_id,
+            late_approval_status = CASE
+              WHEN attendance_daily_summary.is_manually_adjusted = TRUE THEN attendance_daily_summary.late_approval_status
+              WHEN $5::text IS NOT NULL THEN NULL
+              ELSE attendance_daily_summary.late_approval_status
+            END,
             notes = CASE 
               WHEN attendance_daily_summary.notes IS NULL OR attendance_daily_summary.notes = '' THEN 'Approved Leave'
               ELSE attendance_daily_summary.notes 
             END,
-            updated_at = NOW()`,
-          [userId, dateStr, leaveStatus, leaveRequestId]
+            updated_at = NOW()
+          RETURNING first_in, is_manually_adjusted`,
+          [userId, dateStr, leaveStatus, leaveRequestId, halfDayPeriod || null]
         );
+
+        // If the employee already punched before the leave was approved, recalculate
+        // so Morning half-day shift start / late minutes / early exit match the leave.
+        const existingRow = upsertRes.rows?.[0];
+        if (!isWeeklyOff && existingRow?.first_in && !existingRow.is_manually_adjusted) {
+          await recalculateDailyAttendance(userId, dateStr);
+        }
 
         cur.setUTCDate(cur.getUTCDate() + 1);
       }
@@ -571,5 +751,11 @@ module.exports = {
   formatIsoDateUtc,
   timeToMinutes,
   getShiftMinutes,
-  isFullWeekendDuty
+  isFullWeekendDuty,
+  resolveGraceMinutes,
+  resolveEffectiveShiftStart,
+  resolveEffectiveShiftEnd,
+  calculateNetLateMinutes,
+  resolveDisplayLateMinutes,
+  resolveDisplayAttendance
 };
