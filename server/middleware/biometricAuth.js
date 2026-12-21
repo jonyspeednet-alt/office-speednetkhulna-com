@@ -52,14 +52,14 @@ const requireBiometricDevice = async (req, res, next) => {
     const expectedSecret = String(process.env.BIOMETRIC_PUSH_SECRET || '').trim();
     const isProd = process.env.NODE_ENV === 'production';
 
-    if (allowedIps.size === 0 && !expectedSecret) {
-      if (isProd) {
-        return res.status(503).send('Biometric push authentication is not configured');
-      }
-      const reqIp = normalizeIp(req.ip);
-      if (!LOOPBACK_IPS.has(reqIp) && reqIp !== '127.0.0.1') {
-        return res.status(403).send('Forbidden');
-      }
+    // When BIOMETRIC_AUTO_REGISTER=true without IP/secret, fail closed in production.
+    if (
+      allowedIps.size === 0 &&
+      !expectedSecret &&
+      String(process.env.BIOMETRIC_AUTO_REGISTER || 'false').toLowerCase() === 'true' &&
+      isProd
+    ) {
+      return res.status(503).send('Biometric push authentication is not configured');
     }
 
     if (allowedIps.size > 0) {

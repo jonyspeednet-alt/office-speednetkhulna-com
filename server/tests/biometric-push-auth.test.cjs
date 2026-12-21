@@ -56,14 +56,27 @@ test('rejects missing or invalid device serial number', async () => {
   assert.equal(pendingCalls.length, 0);
 });
 
-test('fails closed in production when neither IP allowlist nor secret is configured', async () => {
-  const { requireBiometricDevice, pendingCalls } = loadAuth({ NODE_ENV: 'production' });
+test('fails closed in production when BIOMETRIC_AUTO_REGISTER=true without IP allowlist or secret', async () => {
+  const { requireBiometricDevice, pendingCalls } = loadAuth({
+    NODE_ENV: 'production',
+    BIOMETRIC_AUTO_REGISTER: 'true',
+  });
   const res = makeRes();
   let called = false;
   await requireBiometricDevice({ query: { SN: 'DEV-01' }, ip: '10.0.0.99', headers: {} }, res, () => { called = true; });
   assert.equal(called, false);
   assert.equal(res.code, 503);
   assert.equal(pendingCalls.length, 0);
+});
+
+test('records pending SN and returns 403 when neither IP allowlist nor secret is configured', async () => {
+  const { requireBiometricDevice, pendingCalls } = loadAuth({ NODE_ENV: 'production' });
+  const res = makeRes();
+  let called = false;
+  await requireBiometricDevice({ query: { SN: 'UNREGISTERED-SN' }, ip: '10.0.0.99', headers: {} }, res, () => { called = true; });
+  assert.equal(called, false);
+  assert.equal(res.code, 403);
+  assert.equal(pendingCalls.length, 1);
 });
 
 test('enforces IP allowlist, records pending SN on allowed IP, and permits registered SN', async () => {
