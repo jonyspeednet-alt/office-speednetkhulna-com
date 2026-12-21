@@ -226,8 +226,10 @@ test('management routes apply notices.manage permission to every mutation and ma
     '../middleware/checkPermission': { requirePermission: permission },
   });
 
-  assert.equal(routes.length, 8);
-  const managementRoutes = routes.filter((route) => !(route.method === 'GET' && route.path === '/'));
+  assert.equal(routes.length, 9);
+  const managementRoutes = routes.filter(
+    (route) => !(route.method === 'GET' && route.path === '/') && !(route.method === 'POST' && route.path === '/:id/acknowledge')
+  );
   assert.equal(managementRoutes.length, 7);
   for (const route of managementRoutes) {
     assert.equal(route.handlers[0], auth);
@@ -257,7 +259,7 @@ test('dashboard notice audience filtering fails closed when role or department i
 
   await controller.getActiveNotices({ user: { id: 17 } }, response);
 
-  assert.deepEqual(Array.from(captured.params), ['', '', '17', '']);
+  assert.deepEqual(Array.from(captured.params), ['', '', '17', '', 17]);
   assert.match(captured.sql, /NULLIF\(\$1::text, ''\) IS NOT NULL/);
   assert.match(captured.sql, /NULLIF\(\$2::text, ''\) IS NOT NULL/);
   assert.match(captured.sql, /NULLIF\(\$3::text, ''\) IS NOT NULL/);

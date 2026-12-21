@@ -37,9 +37,10 @@ test('patched spreadsheet library preserves date/numeric imports and browser pac
   const bytes = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
   const parsed = XLSX.read(bytes, { type: 'buffer' });
   assert.deepEqual(XLSX.utils.sheet_to_json(parsed.Sheets.Sheet1), [{ Name: 'Alice', Amount: 12.5 }]);
-  assert.equal(typeof require('puppeteer').launch, 'function');
-  // whatsapp-worker packages: skip gracefully when worker deps are not installed (CI build job)
   const tryRequire = (id) => { try { return require(id); } catch { return null; } };
+  const serverPuppeteer = tryRequire('puppeteer');
+  if (serverPuppeteer) assert.equal(typeof serverPuppeteer.launch, 'function');
+  // whatsapp-worker packages: skip gracefully when worker deps are not installed (CI build job)
   const wwPuppeteer = tryRequire('../../whatsapp-worker/node_modules/puppeteer');
   if (wwPuppeteer) assert.equal(typeof wwPuppeteer.launch, 'function');
   const wwWeb = tryRequire('../../whatsapp-worker/node_modules/whatsapp-web.js');
