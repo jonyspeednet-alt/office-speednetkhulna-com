@@ -113,11 +113,98 @@ const STATUS_META = {
   Late: { label: 'L', title: 'লেইট (Late)', cls: 'st-late' },
   'Half-Day': { label: 'HD', title: 'হাফ-ডে (Half-Day)', cls: 'st-halfday' },
   Absent: { label: 'A', title: 'অনুপস্থিত (Absent)', cls: 'st-absent' },
-  Leave: { label: 'LV', title: 'ছুটি (Leave)', cls: 'st-leave' },
+  Leave: { label: 'LV', title: 'অন্যান্য/ম্যানুয়াল ছুটি', cls: 'st-leave' },
   Weekend: { label: 'W', title: 'সাপ্তাহিক ছুটি', cls: 'st-weekend' },
   'Weekend Duty': { label: 'WD', title: 'উইকেন্ড ডিউটি', cls: 'st-duty' },
   Overtime: { label: 'OT', title: 'ওভারটাইম', cls: 'st-duty' },
   Future: { label: '-', title: 'আসন্ন দিন', cls: 'st-future' }
+};
+
+const LEAVE_TYPE_LEGEND = [
+  { key: 'leave_holiday', label: 'HL', title: 'হোলিডে (Holiday)', cls: 'st-leave-holiday' },
+  { key: 'leave_festival', label: 'FL', title: 'ফেস্টিভ্যাল (Festival)', cls: 'st-leave-festival' },
+  { key: 'leave_unpaid', label: 'UL', title: 'আনপেইড (Unpaid)', cls: 'st-leave-unpaid' }
+];
+
+const getLeaveTypeMeta = (record) => {
+  const rawName = String(record?.leave_type || '').trim();
+  const lower = rawName.toLowerCase();
+  const isPaid = record?.leave_is_paid;
+
+  if (lower.includes('holiday')) {
+    return {
+      key: 'leave_holiday',
+      code: 'HL',
+      cls: 'st-leave-holiday',
+      name: rawName || 'Holiday',
+      bnName: 'হোলিডে (Holiday)',
+      paidLabel: isPaid === false ? 'বিনা বেতন' : 'বেতনসহ'
+    };
+  }
+  if (lower.includes('festival')) {
+    return {
+      key: 'leave_festival',
+      code: 'FL',
+      cls: 'st-leave-festival',
+      name: rawName || 'Festival',
+      bnName: 'ফেস্টিভ্যাল (Festival)',
+      paidLabel: isPaid === false ? 'বিনা বেতন' : 'বেতনসহ'
+    };
+  }
+  if (lower.includes('unpaid') || isPaid === false) {
+    return {
+      key: 'leave_unpaid',
+      code: 'UL',
+      cls: 'st-leave-unpaid',
+      name: rawName || 'Unpaid',
+      bnName: 'আনপেইড (Unpaid)',
+      paidLabel: 'বিনা বেতন'
+    };
+  }
+  if (lower.includes('half')) {
+    return {
+      key: 'Half-Day',
+      code: 'HD',
+      cls: 'st-halfday',
+      name: rawName || 'Half Day',
+      bnName: 'হাফ-ডে (Half Day)',
+      paidLabel: 'বেতনসহ'
+    };
+  }
+  if (rawName) {
+    const words = rawName.split(/\s+/).filter(Boolean);
+    const dynamicCode =
+      words.length >= 2
+        ? `${words[0][0]}${words[1][0]}`.toUpperCase()
+        : rawName.slice(0, 2).toUpperCase();
+    return {
+      key: 'leave_other',
+      code: dynamicCode || 'LV',
+      cls: 'st-leave',
+      name: rawName,
+      bnName: rawName,
+      paidLabel: isPaid === true ? 'বেতনসহ' : ''
+    };
+  }
+  return {
+    key: 'leave_other',
+    code: 'LV',
+    cls: 'st-leave',
+    name: 'Manual Leave',
+    bnName: 'ম্যানুয়াল ছুটি (আবেদন সংযুক্ত নেই)',
+    paidLabel: ''
+  };
+};
+
+const formatLeaveBreakdownTooltip = (lb) => {
+  if (!lb) return '';
+  const parts = [];
+  if (lb.holiday > 0) parts.push(`HL (Holiday): ${lb.holiday}`);
+  if (lb.festival > 0) parts.push(`FL (Festival): ${lb.festival}`);
+  if (lb.unpaid > 0) parts.push(`UL (Unpaid): ${lb.unpaid}`);
+  if (lb.halfDay > 0) parts.push(`HD (Half-Day): ${lb.halfDay}`);
+  if (lb.other > 0) parts.push(`LV (অন্যান্য/ম্যানুয়াল): ${lb.other}`);
+  return parts.join(' | ');
 };
 
 const SORT_OPTIONS = [
@@ -267,6 +354,7 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
       let halfDay = 0;
       let absent = 0;
       let leave = 0;
+      const leaveBreakdown = { holiday: 0, festival: 0, unpaid: 0, halfDay: 0, other: 0 };
       let weekend = 0;
       let pendingLate = 0;
       let approvedLate = 0;
@@ -301,6 +389,7 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
           halfDay += 1;
           if (record?.leave_half_day_period) {
             leave += 0.5;
+            leaveBreakdown.halfDay += 0.5;
             if (record?.half_day_no_punch) {
               absent += 0.5;
             } else {
@@ -309,7 +398,14 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
           } else {
             present += 0.5;
           }
-        } else if (status === 'Leave') leave += 1;
+        } else if (status === 'Leave') {
+          leave += 1;
+          const lm = getLeaveTypeMeta(record);
+          if (lm.key === 'leave_holiday') leaveBreakdown.holiday += 1;
+          else if (lm.key === 'leave_festival') leaveBreakdown.festival += 1;
+          else if (lm.key === 'leave_unpaid') leaveBreakdown.unpaid += 1;
+          else leaveBreakdown.other += 1;
+        }
         else if (status === 'Weekend Duty' || status === 'Overtime') present += 1;
         else if (status === 'Weekend') weekend += 1;
         else if (!isFuture) absent += 1;
@@ -346,6 +442,7 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
         halfDay,
         absent,
         leave,
+        leaveBreakdown,
         weekend,
         pendingLate,
         approvedLate,
@@ -437,6 +534,7 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
     let sumL = 0;
     let sumA = 0;
     let sumLv = 0;
+    const sumLeaveBreakdown = { holiday: 0, festival: 0, unpaid: 0, halfDay: 0, other: 0 };
     for (const emp of visibleEmployees) {
       const st = statsByEmpId[emp.user_id];
       if (st) {
@@ -444,6 +542,13 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
         sumL += st.late || 0;
         sumA += st.absent || 0;
         sumLv += st.leave || 0;
+        if (st.leaveBreakdown) {
+          sumLeaveBreakdown.holiday += st.leaveBreakdown.holiday || 0;
+          sumLeaveBreakdown.festival += st.leaveBreakdown.festival || 0;
+          sumLeaveBreakdown.unpaid += st.leaveBreakdown.unpaid || 0;
+          sumLeaveBreakdown.halfDay += st.leaveBreakdown.halfDay || 0;
+          sumLeaveBreakdown.other += st.leaveBreakdown.other || 0;
+        }
       }
       const userAtt = attendanceData[emp.user_id] || {};
       for (const d of daysList) {
@@ -475,7 +580,8 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
       sumP: Number(sumP.toFixed(1)),
       sumL,
       sumA,
-      sumLv
+      sumLv,
+      sumLeaveBreakdown
     };
   }, [daysList, visibleEmployees, statsByEmpId, attendanceData, fridayRoster, todayStr]);
 
@@ -624,7 +730,8 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
           status = isFuture ? (isOffDay ? 'Weekend' : 'Future') : isOffDay ? 'Weekend' : 'Absent';
         }
         const cfg = STATUS_META[status];
-        const cellCode = cfg ? cfg.label : status;
+        const leaveMeta = status === 'Leave' ? getLeaveTypeMeta(rec) : null;
+        const cellCode = leaveMeta ? leaveMeta.code : cfg ? cfg.label : status;
         row.push(rec?.late_approval_status === 'Approved' ? `${cellCode} (L)` : cellCode);
       });
       row.push(
@@ -923,7 +1030,55 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
         {/* Compact Interactive Legend */}
         <div className="ms-legend">
           <div className="ms-legend-items">
-            {['Present', 'Late', 'Half-Day', 'Absent', 'Leave', 'Weekend', 'Weekend Duty'].map((key) => {
+            {['Present', 'Late', 'Half-Day', 'Absent'].map((key) => {
+              const cfg = STATUS_META[key];
+              const isActive = highlightStatus === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  className={`ms-legend-btn ${isActive ? 'is-active' : ''}`}
+                  onClick={() => toggleHighlight(key)}
+                  title="ক্লিক করে শুধু এই স্ট্যাটাসের ঘরগুলো হাইলাইট করুন"
+                  aria-pressed={isActive}
+                >
+                  <span className={`ms-code ${cfg.cls}`}>{cfg.label}</span>
+                  <span>{cfg.title}</span>
+                </button>
+              );
+            })}
+
+            {LEAVE_TYPE_LEGEND.map((lt) => {
+              const isActive = highlightStatus === lt.key;
+              return (
+                <button
+                  key={lt.key}
+                  type="button"
+                  className={`ms-legend-btn ${isActive ? 'is-active' : ''}`}
+                  onClick={() => toggleHighlight(lt.key)}
+                  title="ক্লিক করে শুধু এই ধরনের ছুটির ঘরগুলো হাইলাইট করুন"
+                  aria-pressed={isActive}
+                >
+                  <span className={`ms-code ${lt.cls}`}>{lt.label}</span>
+                  <span>{lt.title}</span>
+                </button>
+              );
+            })}
+
+            {dailyTotals.sumLeaveBreakdown?.other > 0 && (
+              <button
+                type="button"
+                className={`ms-legend-btn ${highlightStatus === 'leave_other' ? 'is-active' : ''}`}
+                onClick={() => toggleHighlight('leave_other')}
+                title="ক্লিক করে ম্যানুয়াল বা অন্যান্য ছুটির ঘরগুলো হাইলাইট করুন"
+                aria-pressed={highlightStatus === 'leave_other'}
+              >
+                <span className="ms-code st-leave">LV</span>
+                <span>ম্যানুয়াল/অন্যান্য ছুটি</span>
+              </button>
+            )}
+
+            {['Weekend', 'Weekend Duty'].map((key) => {
               const cfg = STATUS_META[key];
               const isActive = highlightStatus === key;
               return (
@@ -1114,6 +1269,9 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
                             status = isFuture ? (isOffDay ? 'Weekend' : 'Future') : isOffDay ? 'Weekend' : 'Absent';
                           }
                           const cfg = STATUS_META[status] || STATUS_META.Absent;
+                          const leaveMeta = status === 'Leave' ? getLeaveTypeMeta(record) : null;
+                          const cellCls = leaveMeta ? leaveMeta.cls : cfg.cls;
+                          const cellCode = leaveMeta ? leaveMeta.code : cfg.label;
                           const isAdjusted = Boolean(record?.is_manually_adjusted);
                           const isPendingLate = record?.late_approval_status === 'Pending';
                           const isApprovedLate = record?.late_approval_status === 'Approved';
@@ -1132,6 +1290,8 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
                             (highlightStatus === 'approved_late' && isApprovedLate) ||
                             (highlightStatus === 'adjusted' && isAdjusted) ||
                             (highlightStatus === 'half_no_punch' && isHalfNoPunch) ||
+                            (highlightStatus === 'Leave' && status === 'Leave') ||
+                            (leaveMeta && highlightStatus === leaveMeta.key) ||
                             highlightStatus === status;
 
                           const tooltipLines = [
@@ -1143,7 +1303,9 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
                                   : 'আসন্ন দিন'
                                 : isApprovedLate
                                   ? `${status} (অনুমোদিত লেট)`
-                                  : status
+                                  : leaveMeta
+                                    ? `Leave — ${leaveMeta.bnName}${leaveMeta.paidLabel ? ` (${leaveMeta.paidLabel})` : ''}`
+                                    : status
                             }`,
                             halfSplit
                               ? `১ম হাফ (Morning): ${halfSplit.top.text}`
@@ -1181,7 +1343,7 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
                             <td
                               key={d.day}
                               onClick={() => handleCellClick(emp, d)}
-                              className={`ms-cell ${halfSplit ? 'is-half-split' : cfg.cls} ${isHighlighted ? 'is-highlighted' : ''} ${cellSubLabel ? 'has-late-min' : ''}`}
+                              className={`ms-cell ${halfSplit ? 'is-half-split' : cellCls} ${isHighlighted ? 'is-highlighted' : ''} ${cellSubLabel ? 'has-late-min' : ''}`}
                               title={tooltipLines}
                             >
                               {halfSplit ? (
@@ -1201,7 +1363,7 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
                                 </div>
                               ) : (
                                 <>
-                                  {cfg.label}
+                                  {cellCode}
                                   {cellSubLabel && (
                                     <span
                                       className={`ms-late-min ${isHalfNoPunch && !lateMinLabel ? 'is-danger' : ''}`}
@@ -1233,7 +1395,12 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
                           {st.approvedLate > 0 && <div className="ms-sum-sub">+{st.approvedLate}</div>}
                         </td>
                         <td className="ms-sum-cell is-a">{st.absent}</td>
-                        <td className="ms-sum-cell is-lv">{st.leave}</td>
+                        <td
+                          className="ms-sum-cell is-lv"
+                          title={formatLeaveBreakdownTooltip(st.leaveBreakdown) || `মোট ছুটি: ${st.leave}`}
+                        >
+                          {st.leave}
+                        </td>
                         <td
                           className="ms-hours-cell"
                           title={`মোট কাজ: ${st.workHours}h | কাঙ্ক্ষিত: ${st.expectedHours}h`}
@@ -1285,7 +1452,12 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
                     <td className="ms-sum-cell is-p is-foot-total">{dailyTotals.sumP}</td>
                     <td className="ms-sum-cell is-l is-foot-total">{dailyTotals.sumL}</td>
                     <td className="ms-sum-cell is-a is-foot-total">{dailyTotals.sumA}</td>
-                    <td className="ms-sum-cell is-lv is-foot-total">{dailyTotals.sumLv}</td>
+                    <td
+                      className="ms-sum-cell is-lv is-foot-total"
+                      title={formatLeaveBreakdownTooltip(dailyTotals.sumLeaveBreakdown) || `মোট ছুটি: ${dailyTotals.sumLv}`}
+                    >
+                      {dailyTotals.sumLv}
+                    </td>
                     <td className="ms-hours-cell is-foot-total">—</td>
                   </tr>
                 </tfoot>
@@ -1384,6 +1556,9 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
                             status = isFuture ? (isOffDay ? 'Weekend' : 'Future') : isOffDay ? 'Weekend' : 'Absent';
                           }
                           const cfg = STATUS_META[status] || STATUS_META.Absent;
+                          const leaveMeta = status === 'Leave' ? getLeaveTypeMeta(record) : null;
+                          const cellCls = leaveMeta ? leaveMeta.cls : cfg.cls;
+                          const cellCode = leaveMeta ? leaveMeta.code : cfg.label;
                           const isPendingLate = record?.late_approval_status === 'Pending';
                           const isApprovedLate = record?.late_approval_status === 'Approved';
                           const isHalfNoPunch = status === 'Half-Day' && Boolean(record?.half_day_no_punch);
@@ -1399,9 +1574,15 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
                             <button
                               key={d.day}
                               type="button"
-                              className={`ms-mini-day ms-cell ${halfSplit ? 'is-half-split' : cfg.cls} ${cellSubLabel ? 'has-late-min' : ''}`}
+                              className={`ms-mini-day ms-cell ${halfSplit ? 'is-half-split' : cellCls} ${cellSubLabel ? 'has-late-min' : ''}`}
                               onClick={() => handleCellClick(emp, d)}
-                              title={halfSplit ? `১ম হাফ: ${halfSplit.top.text} | ২য় হাফ: ${halfSplit.bottom.text}` : undefined}
+                              title={
+                                halfSplit
+                                  ? `১ম হাফ: ${halfSplit.top.text} | ২য় হাফ: ${halfSplit.bottom.text}`
+                                  : leaveMeta
+                                    ? `${leaveMeta.bnName}${leaveMeta.paidLabel ? ` (${leaveMeta.paidLabel})` : ''}`
+                                    : undefined
+                              }
                             >
                               <span className="ms-mini-day-num">{d.day}</span>
                               {halfSplit ? (
@@ -1411,7 +1592,7 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
                                 </span>
                               ) : (
                                 <>
-                                  <span className="ms-mini-day-code">{cfg.label}</span>
+                                  <span className="ms-mini-day-code">{cellCode}</span>
                                   {cellSubLabel && (
                                     <span
                                       className={`ms-late-min ${isHalfNoPunch && !lateMinLabel ? 'is-danger' : ''}`}
@@ -1482,6 +1663,28 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
                     {adjustCell.isRosteredFriday ? ' (শুক্রবারের ডিউটি নির্ধারিত)' : ''}
                   </div>
                 </div>
+
+                {(() => {
+                  const rec = adjustCell.currentRecord;
+                  if (!rec || rec.status !== 'Leave') return null;
+                  const lm = getLeaveTypeMeta(rec);
+                  return (
+                    <div className={`ms-leave-summary-box ${lm.key === 'leave_unpaid' ? 'is-unpaid' : ''}`}>
+                      <div className="ms-half-summary-row">
+                        <span className={`ms-code ${lm.cls}`}>{lm.code}</span>
+                        <span>
+                          <strong>ছুটির ধরন:</strong> {lm.bnName}
+                          {lm.paidLabel ? ` (${lm.paidLabel})` : ''}
+                        </span>
+                      </div>
+                      <div className="ms-half-summary-note">
+                        {rec.leave_type
+                          ? 'এই দিনটি অনুমোদিত ছুটির অন্তর্ভুক্ত। ছুটির ধরন বা তারিখ পরিবর্তন করতে Leave মডিউল ব্যবহার করুন।'
+                          : 'এটি ম্যানুয়ালি দেওয়া Leave — কোনো ছুটির আবেদনের সাথে সংযুক্ত নয় (Payroll-এ বিনা বেতন হিসেবে গণ্য হতে পারে)।'}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {(() => {
                   const split = getHalfDaySplit(

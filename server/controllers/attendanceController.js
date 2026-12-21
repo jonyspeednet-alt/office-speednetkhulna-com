@@ -877,6 +877,7 @@ const getMonthlyMatrix = async (req, res) => {
           s.late_approval_remark,
           u_late.full_name AS late_approved_by_name,
           lt.name AS leave_type,
+          lt.is_paid AS leave_is_paid,
           lr.half_day_period AS leave_half_day_period
          FROM attendance_daily_summary s
          LEFT JOIN leave_requests lr ON s.leave_request_id = lr.id
@@ -894,7 +895,8 @@ const getMonthlyMatrix = async (req, res) => {
           TO_CHAR(lr.start_date, 'YYYY-MM-DD') AS start_date,
           TO_CHAR(lr.end_date, 'YYYY-MM-DD') AS end_date,
           lr.half_day_period,
-          lt.name AS leave_type
+          lt.name AS leave_type,
+          lt.is_paid AS leave_is_paid
          FROM leave_requests lr
          JOIN leave_types lt ON lr.leave_type_id = lt.id
          WHERE lr.user_id = ANY($1::int[])
@@ -978,6 +980,7 @@ const getMonthlyMatrix = async (req, res) => {
               date_str: dStr,
               status: isHalf ? 'Half-Day' : 'Leave',
               leave_type: lRow.leave_type,
+              leave_is_paid: lRow.leave_is_paid,
               leave_half_day_period: lRow.half_day_period || null,
               half_day_no_punch: Boolean(isHalf && dStr < dhakaToday),
               notes: 'Approved Leave'
