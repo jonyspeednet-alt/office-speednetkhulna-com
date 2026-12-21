@@ -331,6 +331,11 @@ const SystemLogs = () => {
     refetchInterval: isAnomaliesTab ? effectiveInterval : false,
   });
 
+  const hourlyMax = useMemo(() => {
+    const arr = analyticsData?.hourly_series || [];
+    return Math.max(1, ...arr.map((b) => Number(b.audit_total || 0) + Number(b.errors || 0)));
+  }, [analyticsData]);
+
   const {
     data: auditDetail,
     isLoading: auditDetailLoading,
@@ -639,11 +644,6 @@ const SystemLogs = () => {
       </tr>
     ));
   };
-
-  const hourlyMax = useMemo(() => {
-    const arr = analyticsData?.hourly_series || [];
-    return Math.max(1, ...arr.map((b) => Number(b.audit_total || 0) + Number(b.errors || 0)));
-  }, [analyticsData]);
 
   return (
     <div className="syslog-page">
