@@ -235,4 +235,222 @@ const getMyLeavesSummary = async (req, res) => {
   }
 };
 
-module.exports = { getMyLeaves, getMyLeavesSummary };
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+const isValidIsoDate = (value) => {
+  if (!ISO_DATE_RE.test(String(value || ''))) return false;
+  const [y, m, d] = String(value).split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+};
+
+/**
+ * Edit own Pending leave request (PUT /api/my-leaves/:id)
+ */
+const updateMyLeave = async (req, res) => {
+  const userId = req.user.id;
+  const leaveId = parseInt(req.params.id, 10);
+  if (!Number.isInteger(leaveId) || leaveId <= 0) {
+    return res.status(400).json({ message: 'অবৈধ ছুটির আবেদন আইডি।' });
+  }
+
+  const rawStart = String(req.body?.start_date || '').trim();
+  const rawEnd = String(req.body?.end_date || rawStart).trim();
+  const rawTypeId = req.body?.leave_type_id;
+  const rawHalfDay = req.body?.half_day_period;
+  const rawReason = req.body?.reason !== undefined ? String(req.body.reason).trim() : '';
+
+  if (!isValidIsoDate(rawStart) || !isValidIsoDate(rawEnd)) {
+    return res.status(400).json({ message: 'সঠিক শুরুর ও শেষের তারিখ নির্বাচন করুন।' });
+  }
+  if (rawEnd < rawStart) {
+    return res.status(400).json({ message: 'শেষের তারিখ শুরুর তারিখের আগে হতে পারবে না।' });
+  }
+  if (!rawReason) {
+    return res.status(400).json({ message: 'ছুটির কারণ লেখা বাধ্যতামূলক।' });
+  }
+  if (rawReason.length > 1000) {
+    return res.status(400).json({ message: 'কারণটি সর্বোচ্চ ১০০০ অক্ষরের মধ্যে লিখুন।' });
+  }
+
+  const requestedTypeId =
+    rawTypeId !== undefined && rawTypeId !== null && String(rawTypeId).trim() !== ''
+      ? parseInt(String(rawTypeId), 10)
+      : null;
+  if (requestedTypeId !== null && (!Number.isInteger(requestedTypeId) || requestedTypeId <= 0)) {
+    return res.status(400).json({ message: 'অবৈধ ছুটির ধরন।' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+
+    const existingRes = await client.query(
+      `SELECT id, user_id, leave_type_id, start_date, end_date, half_day_period, status
+       FROM leave_requests
+       WHERE id = $1 AND user_id = $2
+       FOR UPDATE`,
+      [leaveId, userId]
+    );
+    if (existingRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ message: 'আবেদনটি পাওয়া যায়নি।' });
+    }
+    const existing = existingRes.rows[0];
+    if (String(existing.status || '').trim().toLowerCase() !== 'pending') {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ message: 'শুধুমাত্র Pending আবেদন এডিট করা যাবে।' });
+    }
+
+    const leaveTypeId = requestedTypeId !== null ? requestedTypeId : Number(existing.leave_type_id);
+    const typeCheck = await client.query('SELECT id, name FROM leave_types WHERE id = $1', [leaveTypeId]);
+    if (typeCheck.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ message: 'নির্বাচিত ছুটির ধরন পাওয়া যায়নি।' });
+    }
+
+    const isHalfDay = leaveTypeId === 3 || typeCheck.rows[0].name === 'Half Day';
+    if (isHalfDay && rawEnd !== rawStart) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ message: 'হাফ-ডে ছুটির জন্য শুরু ও শেষের তারিখ একই হতে হবে।' });
+    }
+    const halfDayPeriod = isHalfDay
+      ? (rawHalfDay === 'Evening' ? 'Evening' : 'Morning')
+      : null;
+
+    const userRes = await client.query('SELECT weekly_off, joining_date FROM users WHERE id = $1', [userId]);
+    const weeklyOff = userRes.rows[0]?.weekly_off || 'Friday';
+    const joiningDate = userRes.rows[0]?.joining_date;
+    const jd = joiningDate ? new Date(joiningDate) : null;
+    const joinMonth = jd && !Number.isNaN(jd.getTime()) ? jd.getMonth() + 1 : 1;
+    const joinYear = jd && !Number.isNaN(jd.getTime()) ? jd.getFullYear() : 2026;
+
+    const requestedDays = isHalfDay ? 0.5 : countWorkingDays(rawStart, rawEnd, weeklyOff);
+    if (requestedDays <= 0) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ message: `নির্বাচিত তারিখ আপনার সাপ্তাহিক ছুটির দিন (${weeklyOff})।` });
+    }
+
+    const overlapRes = await client.query(
+      `SELECT COUNT(*) FROM leave_requests
+       WHERE user_id = $1
+         AND id <> $4
+         AND status != 'Rejected'
+         AND start_date <= $2
+         AND end_date >= $3`,
+      [userId, rawEnd, rawStart, leaveId]
+    );
+    if (parseInt(overlapRes.rows[0]?.count || '0', 10) > 0) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ message: 'এই তারিখে ইতিমধ্যেই আপনার আরেকটি ছুটির আবেদন রয়েছে।' });
+    }
+
+    const appliedYear = parseInt(rawStart.slice(0, 4), 10);
+    if (leaveTypeId === 2) {
+      const festRes = await client.query(
+        `SELECT start_date, end_date FROM leave_requests
+         WHERE user_id = $1 AND id <> $3 AND leave_type_id = 2 AND status != 'Rejected'
+           AND EXTRACT(YEAR FROM start_date) = $2`,
+        [userId, appliedYear, leaveId]
+      );
+      let usedFest = 0;
+      festRes.rows.forEach((r) => {
+        usedFest += countWorkingDays(toDateOnly(r.start_date), toDateOnly(r.end_date) || toDateOnly(r.start_date), weeklyOff);
+      });
+      if (usedFest + requestedDays > 8) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ message: `${appliedYear} সালের Festival কোটা (৮ দিন) অতিক্রম করছে।` });
+      }
+    } else if (leaveTypeId === 1) {
+      const holRes = await client.query(
+        `SELECT start_date, end_date FROM leave_requests
+         WHERE user_id = $1 AND id <> $3 AND leave_type_id = 1 AND status != 'Rejected'
+           AND EXTRACT(YEAR FROM start_date) = $2`,
+        [userId, appliedYear, leaveId]
+      );
+      let usedHol = 0;
+      holRes.rows.forEach((r) => {
+        usedHol += countWorkingDays(toDateOnly(r.start_date), toDateOnly(r.end_date) || toDateOnly(r.start_date), weeklyOff);
+      });
+      const maxHolidayYearly = appliedYear === joinYear ? Math.max(0, 12 - joinMonth) : 12;
+      if (usedHol + requestedDays > maxHolidayYearly) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ message: `${appliedYear} সালের Holiday বার্ষিক কোটা (${maxHolidayYearly} দিন) অতিক্রম করছে।` });
+      }
+    }
+
+    const updateRes = await client.query(
+      `UPDATE leave_requests
+       SET leave_type_id = $3,
+           start_date = $4,
+           end_date = $5,
+           half_day_period = $6,
+           reason = $7
+       WHERE id = $1 AND user_id = $2 AND status = 'Pending'
+       RETURNING *`,
+      [leaveId, userId, leaveTypeId, rawStart, rawEnd, halfDayPeriod, rawReason]
+    );
+
+    if (updateRes.rowCount === 0) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ message: 'আবেদনটি ইতিমধ্যে অনুমোদন বা পরিবর্তন হয়ে গেছে।' });
+    }
+
+    await client.query('COMMIT');
+    return res.json({
+      success: true,
+      message: 'আবেদন সফলভাবে আপডেট হয়েছে।',
+      data: updateRes.rows[0],
+    });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    console.error('Error updating my leave:', error);
+    return res.status(500).json({ message: 'আবেদন আপডেট করতে সমস্যা হয়েছে।' });
+  } finally {
+    client.release();
+  }
+};
+
+/**
+ * Cancel (delete) own Pending leave request (DELETE /api/my-leaves/:id)
+ */
+const cancelMyLeave = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const leaveId = parseInt(req.params.id, 10);
+    if (!Number.isInteger(leaveId) || leaveId <= 0) {
+      return res.status(400).json({ message: 'অবৈধ ছুটির আবেদন আইডি।' });
+    }
+
+    const delRes = await pool.query(
+      `DELETE FROM leave_requests
+       WHERE id = $1 AND user_id = $2 AND status = 'Pending'
+       RETURNING id`,
+      [leaveId, userId]
+    );
+    if (delRes.rowCount === 0) {
+      const checkRes = await pool.query(
+        'SELECT status FROM leave_requests WHERE id = $1 AND user_id = $2',
+        [leaveId, userId]
+      );
+      if (checkRes.rows.length > 0) {
+        return res.status(409).json({ message: 'শুধুমাত্র Pending আবেদন বাতিল করা যাবে।' });
+      }
+      return res.status(404).json({ message: 'আবেদনটি পাওয়া যায়নি।' });
+    }
+
+    return res.json({
+      success: true,
+      message: 'ছুটির আবেদন বাতিল করা হয়েছে।',
+    });
+  } catch (error) {
+    console.error('Error cancelling my leave:', error);
+    return res.status(500).json({ message: 'আবেদন বাতিল করতে সমস্যা হয়েছে।' });
+  }
+};
+
+module.exports = { getMyLeaves, getMyLeavesSummary, updateMyLeave, cancelMyLeave };

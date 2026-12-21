@@ -450,7 +450,7 @@ const Employees = () => {
     employment_type: '',
     office_start_time: '09:30',
     office_end_time: '19:30',
-    grace_period_minutes: 15,
+    grace_period_minutes: 10,
     is_night_shift: false,
     biometric_pin: '',
   });
@@ -1898,7 +1898,7 @@ const Employees = () => {
                       type="number"
                       name="grace_period_minutes"
                       className="emp-form-input"
-                      value={formData.grace_period_minutes ?? 15}
+                      value={formData.grace_period_minutes ?? 10}
                       onChange={handleInputChange}
                       min="0"
                       max="60"

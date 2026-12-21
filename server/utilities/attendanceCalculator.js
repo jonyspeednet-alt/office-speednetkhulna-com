@@ -61,9 +61,10 @@ const getAttendanceSettings = async () => {
     for (const row of res.rows) {
       settings[row.setting_key] = row.setting_value;
     }
+    const parsedGrace = parseInt(settings.grace_period_minutes, 10);
     return {
       officeStartTime: settings.office_start_time || '09:30:00',
-      gracePeriodMinutes: parseInt(settings.grace_period_minutes, 10) || 15,
+      gracePeriodMinutes: Number.isFinite(parsedGrace) && parsedGrace >= 0 ? parsedGrace : 10,
       halfDayThresholdMinutes: parseInt(settings.half_day_threshold_minutes, 10) || 120,
       officeEndTime: settings.office_end_time || '19:30:00',
       weekendDays: (settings.weekend_days || '5').split(',').map(s => parseInt(s.trim(), 10)) // 5 = Friday
@@ -72,7 +73,7 @@ const getAttendanceSettings = async () => {
     console.error('[ATTENDANCE] Error loading settings:', err.message);
     return {
       officeStartTime: '09:30:00',
-      gracePeriodMinutes: 15,
+      gracePeriodMinutes: 10,
       halfDayThresholdMinutes: 120,
       officeEndTime: '19:30:00',
       weekendDays: [5]

@@ -161,3 +161,138 @@ test('getMyLeavesSummary calculates per-type quota, used, pending, half-day, and
     restore();
   }
 });
+
+const loadControllerWithPool = (mockQuery) => {
+  const dbPath = require.resolve('../utilities/db');
+  const utilsPath = require.resolve('../utilities/leaveUtils');
+  const ctrlPath = require.resolve('../controllers/myLeavesController');
+
+  const prevDb = require.cache[dbPath];
+  const prevUtils = require.cache[utilsPath];
+  const prevCtrl = require.cache[ctrlPath];
+
+  const poolMock = {
+    query: mockQuery,
+    connect: async () => ({
+      query: mockQuery,
+      release() {},
+    }),
+  };
+
+  require.cache[dbPath] = { exports: poolMock };
+  require.cache[utilsPath] = { exports: { ensureTwoTierLeaveColumns: async () => {} } };
+  delete require.cache[ctrlPath];
+
+  const ctrl = require(ctrlPath);
+  const restore = () => {
+    if (prevDb) require.cache[dbPath] = prevDb;
+    else delete require.cache[dbPath];
+    if (prevUtils) require.cache[utilsPath] = prevUtils;
+    else delete require.cache[utilsPath];
+    if (prevCtrl) require.cache[ctrlPath] = prevCtrl;
+    else delete require.cache[ctrlPath];
+  };
+
+  return { ctrl, restore };
+};
+
+test('cancelMyLeave deletes own Pending request and rejects non-Pending requests', async () => {
+  let deleted = false;
+  const { ctrl, restore } = loadControllerWithPool(async (sql, params) => {
+    if (sql.includes('DELETE FROM leave_requests')) {
+      assert.equal(params[1], 7);
+      if (params[0] === 12) {
+        deleted = true;
+        return { rowCount: 1, rows: [{ id: 12 }] };
+      }
+      return { rowCount: 0, rows: [] };
+    }
+    if (sql.includes('SELECT status FROM leave_requests')) {
+      return params[0] === 13 ? { rows: [{ status: 'Approved' }] } : { rows: [] };
+    }
+    return { rows: [] };
+  });
+
+  try {
+    const okRes = makeRes();
+    await ctrl.cancelMyLeave({ user: { id: 7 }, params: { id: '12' } }, okRes);
+    assert.equal(okRes.statusCode, 200);
+    assert.equal(deleted, true);
+
+    const conflictRes = makeRes();
+    await ctrl.cancelMyLeave({ user: { id: 7 }, params: { id: '13' } }, conflictRes);
+    assert.equal(conflictRes.statusCode, 409);
+
+    const missingRes = makeRes();
+    await ctrl.cancelMyLeave({ user: { id: 7 }, params: { id: '99' } }, missingRes);
+    assert.equal(missingRes.statusCode, 404);
+  } finally {
+    restore();
+  }
+});
+
+test('updateMyLeave validates input and updates own Pending request safely', async () => {
+  const { ctrl, restore } = loadControllerWithPool(async (sql, params) => {
+    if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') return { rows: [] };
+    if (sql.includes('FOR UPDATE')) {
+      if (params[0] === 50) {
+        return { rows: [{ id: 50, user_id: 7, leave_type_id: 1, status: 'Approved' }] };
+      }
+      return { rows: [{ id: 42, user_id: 7, leave_type_id: 1, status: 'Pending' }] };
+    }
+    if (sql.includes('FROM leave_types WHERE id = $1')) {
+      return { rows: [{ id: params[0], name: params[0] === 3 ? 'Half Day' : 'Holiday' }] };
+    }
+    if (sql.includes('SELECT weekly_off, joining_date FROM users')) {
+      return { rows: [{ weekly_off: 'Friday', joining_date: '2025-01-01' }] };
+    }
+    if (sql.includes('SELECT COUNT(*) FROM leave_requests')) {
+      return { rows: [{ count: '0' }] };
+    }
+    if (sql.includes('leave_type_id = 1 AND status != \'Rejected\'')) {
+      return { rows: [] };
+    }
+    if (sql.includes('UPDATE leave_requests')) {
+      return {
+        rowCount: 1,
+        rows: [{
+          id: params[0],
+          user_id: params[1],
+          leave_type_id: params[2],
+          start_date: params[3],
+          end_date: params[4],
+          half_day_period: params[5],
+          reason: params[6],
+          status: 'Pending',
+        }],
+      };
+    }
+    return { rows: [] };
+  });
+
+  try {
+    const badDateRes = makeRes();
+    await ctrl.updateMyLeave(
+      { user: { id: 7 }, params: { id: '42' }, body: { start_date: '2026-06-10', end_date: '2026-06-08', reason: 'Test' } },
+      badDateRes
+    );
+    assert.equal(badDateRes.statusCode, 400);
+
+    const nonPendingRes = makeRes();
+    await ctrl.updateMyLeave(
+      { user: { id: 7 }, params: { id: '50' }, body: { leave_type_id: 1, start_date: '2026-06-10', end_date: '2026-06-10', reason: 'Test' } },
+      nonPendingRes
+    );
+    assert.equal(nonPendingRes.statusCode, 409);
+
+    const okRes = makeRes();
+    await ctrl.updateMyLeave(
+      { user: { id: 7 }, params: { id: '42' }, body: { leave_type_id: 1, start_date: '2026-06-10', end_date: '2026-06-11', reason: 'Family trip' } },
+      okRes
+    );
+    assert.equal(okRes.statusCode, 200);
+    assert.equal(okRes.body.data.reason, 'Family trip');
+  } finally {
+    restore();
+  }
+});

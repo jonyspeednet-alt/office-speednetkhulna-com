@@ -20,7 +20,7 @@ export const normalizeEmployeeForm = (employee) => ({
   work_location: normalizeOfficeName(employee.work_location),
   office_start_time: employee.office_start_time ? String(employee.office_start_time).substring(0, 5) : '09:30',
   office_end_time: employee.office_end_time ? String(employee.office_end_time).substring(0, 5) : '19:30',
-  grace_period_minutes: employee.grace_period_minutes ?? 15,
+  grace_period_minutes: employee.grace_period_minutes ?? 10,
   is_night_shift: Boolean(employee.is_night_shift),
   status: ['active', 'inactive'].includes(String(employee.status || '').toLowerCase())
     ? String(employee.status).toLowerCase() === 'active' ? 'Active' : 'Inactive'

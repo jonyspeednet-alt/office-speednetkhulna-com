@@ -20,3 +20,23 @@ export const getMyLeavesSummary = async (year) => {
     throw error;
   }
 };
+
+export const updateMyLeave = async (id, payload) => {
+  try {
+    const response = await apiClient.put(`/api/my-leaves/${id}`, payload);
+    return response.data;
+  } catch (error) {
+    console.error('Error updating leave request:', error);
+    throw error;
+  }
+};
+
+export const cancelMyLeave = async (id) => {
+  try {
+    const response = await apiClient.delete(`/api/my-leaves/${id}`);
+    return response.data;
+  } catch (error) {
+    console.error('Error cancelling leave request:', error);
+    throw error;
+  }
+};

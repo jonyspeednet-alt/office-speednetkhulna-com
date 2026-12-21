@@ -283,6 +283,7 @@ const UserDashboard = () => {
 
     for (const r of records) {
       const worked = Number(r.work_minutes || 0);
+      if (r.late_approval_status === 'Pending') pendingLate += 1;
       if (r.status === 'Present' || r.status === 'Late' || r.status === 'Weekend Duty') {
         present += 1;
       } else if (r.status === 'Half-Day') {
@@ -292,7 +293,6 @@ const UserDashboard = () => {
         leave += 1;
       } else if (r.status === 'Absent') {
         absent += 1;
-        if (r.late_approval_status === 'Pending') pendingLate += 1;
       }
 
       if (worked > 0 && r.status !== 'Weekend') {
@@ -384,9 +384,9 @@ const UserDashboard = () => {
         icon: 'fa-clock',
         tone: 'warn',
         label: `${attendanceSummary.pendingLate} late arrival${attendanceSummary.pendingLate === 1 ? '' : 's'} awaiting approval`,
-        sub: 'Submit or update your late reason',
+        sub: 'My Attendance → «দেরির কারণ জানান» বাটনে কারণ পাঠান',
         to: '/my-attendance',
-        cta: 'Update',
+        cta: 'Open',
       });
     }
 

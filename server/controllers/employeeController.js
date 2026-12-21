@@ -402,7 +402,7 @@ const addEmployee = async (req, res) => {
     const userStatus = status || 'Active';
     const start_time = office_start_time ? String(office_start_time).trim() : '09:30:00';
     const end_time = office_end_time ? String(office_end_time).trim() : '19:30:00';
-    const grace_min = grace_period_minutes !== undefined && grace_period_minutes !== '' ? parseInt(grace_period_minutes, 10) : 15;
+    const grace_min = grace_period_minutes !== undefined && grace_period_minutes !== '' ? parseInt(grace_period_minutes, 10) : 10;
     const night_shift = parseBooleanInput(is_night_shift);
     const biometric_pin = req.body.biometric_pin && String(req.body.biometric_pin).trim() ? String(req.body.biometric_pin).trim() : null;
     if (!password) return res.status(400).json({ message: 'Password is required', field: 'password' });
@@ -545,7 +545,7 @@ const updateEmployee = async (req, res) => {
     let { full_name, designation, email, phone, joining_date, password, role, department, emergency_phone, nid_number, blood_group, present_address, permanent_address, status, reporting_manager, leave_approver_id, final_leave_approver_id, work_location, employment_type, biometric_pin, office_start_time, office_end_time, grace_period_minutes, is_night_shift } = req.body;
     const updatedOfficeStart = office_start_time !== undefined && String(office_start_time).trim() !== '' ? String(office_start_time).trim() : (currentUserData.office_start_time || '09:30:00');
     const updatedOfficeEnd = office_end_time !== undefined && String(office_end_time).trim() !== '' ? String(office_end_time).trim() : (currentUserData.office_end_time || '19:30:00');
-    const updatedGraceMinutes = grace_period_minutes !== undefined && String(grace_period_minutes).trim() !== '' ? parseInt(grace_period_minutes, 10) : (currentUserData.grace_period_minutes ?? 15);
+    const updatedGraceMinutes = grace_period_minutes !== undefined && String(grace_period_minutes).trim() !== '' ? parseInt(grace_period_minutes, 10) : (currentUserData.grace_period_minutes ?? 10);
     const updatedNightShift = is_night_shift !== undefined
       ? parseBooleanInput(is_night_shift, Boolean(currentUserData.is_night_shift))
       : Boolean(currentUserData.is_night_shift);
@@ -744,7 +744,7 @@ const updateEmployee = async (req, res) => {
       nid_pic = currentUserData.nid_pic;
       const keptOfficeStart = currentUserData.office_start_time || '09:30:00';
       const keptOfficeEnd = currentUserData.office_end_time || '19:30:00';
-      const keptGraceMinutes = currentUserData.grace_period_minutes ?? 15;
+      const keptGraceMinutes = currentUserData.grace_period_minutes ?? 10;
       const keptNightShift = Boolean(currentUserData.is_night_shift);
       query = `UPDATE users SET full_name=$1, father_name=$2, designation=$3, email=$4, phone=$5, joining_date=$6::date, department=$7, profile_pic=$8, emergency_phone=$9, nid_number=$10, nid_pic=$11, blood_group=$12, present_address=$13, permanent_address=$14, reporting_manager=$15, leave_approver_id=$16, final_leave_approver_id=$17, work_location=$18, employment_type=$19, office_start_time=$20, office_end_time=$21, grace_period_minutes=$22, is_night_shift=$23 WHERE id=$24`;
       values = [full_name, father_name, designation, email, phone, joining_date, department, profile_pic, emergency_phone, nid_number, nid_pic, blood_group, present_address, permanent_address, reporting_manager || null, leave_approver_id, final_leave_approver_id, work_location || null, employment_type || null, keptOfficeStart, keptOfficeEnd, keptGraceMinutes, keptNightShift, id];

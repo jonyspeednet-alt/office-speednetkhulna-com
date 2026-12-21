@@ -481,7 +481,7 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
     if (adjustCell.employee.is_night_shift && diffMin < -720) {
       diffMin += 1440;
     }
-    const grace = adjustCell.employee.grace_period_minutes ?? 15;
+    const grace = adjustCell.employee.grace_period_minutes ?? 10;
     if (diffMin > grace) {
       return { isLate: true, text: `Late (+${diffMin} মিনিট দেরি)` };
     }

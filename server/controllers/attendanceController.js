@@ -681,6 +681,9 @@ const adjustAttendance = async (req, res) => {
       }
     }
 
+    const lateApprovalStatus =
+      resolvedStatus === 'Late' && lateMinutes > 0 ? 'Pending' : null;
+
     const query = `
       INSERT INTO attendance_daily_summary (
         user_id,
@@ -691,6 +694,7 @@ const adjustAttendance = async (req, res) => {
         work_minutes,
         late_minutes,
         status,
+        late_approval_status,
         notes,
         is_manually_adjusted,
         adjusted_by,
@@ -704,9 +708,10 @@ const adjustAttendance = async (req, res) => {
         $5, 
         $6, 
         $7, 
-        $8, 
-        TRUE, 
+        $8,
         $9, 
+        TRUE, 
+        $10, 
         NOW()
       )
       ON CONFLICT (user_id, attendance_date) DO UPDATE SET
@@ -716,6 +721,10 @@ const adjustAttendance = async (req, res) => {
         work_minutes = EXCLUDED.work_minutes,
         late_minutes = EXCLUDED.late_minutes,
         status = EXCLUDED.status,
+        late_approval_status = CASE
+          WHEN EXCLUDED.late_approval_status = 'Pending' AND attendance_daily_summary.late_approval_status = 'Approved' THEN 'Approved'
+          ELSE EXCLUDED.late_approval_status
+        END,
         notes = EXCLUDED.notes,
         is_manually_adjusted = TRUE,
         adjusted_by = EXCLUDED.adjusted_by,
@@ -731,6 +740,7 @@ const adjustAttendance = async (req, res) => {
       workMinutes,
       lateMinutes,
       resolvedStatus,
+      lateApprovalStatus,
       notes ? String(notes).trim() : null,
       adminId
     ]);
@@ -1077,7 +1087,8 @@ const getMyAttendance = async (req, res) => {
       : dhakaNow.slice(0, 7);
     const startDate = `${targetMonth}-01`;
 
-    const [userRes, summaryRes, leavesRes, monthRosterRes, upcomingRosterRes] = await Promise.all([
+    const [settings, userRes, summaryRes, leavesRes, monthRosterRes, upcomingRosterRes] = await Promise.all([
+      getAttendanceSettings(),
       pool.query(
         `SELECT id, employee_id, full_name, department, designation, office_start_time, office_end_time,
                 grace_period_minutes, weekly_off, is_night_shift
@@ -1226,6 +1237,11 @@ const getMyAttendance = async (req, res) => {
       success: true,
       month: targetMonth,
       employee: emp,
+      settings: {
+        office_start_time: settings.officeStartTime,
+        office_end_time: settings.officeEndTime,
+        grace_period_minutes: settings.gracePeriodMinutes
+      },
       records,
       fridayDuties: monthRosterRes.rows,
       upcomingFridayDuties: upcomingRosterRes.rows
@@ -1246,11 +1262,25 @@ const submitLateReason = async (req, res) => {
 
     const reason = String(req.body?.reason || '').trim();
     if (!reason) return res.status(400).json({ message: 'দেরির কারণ লেখা বাধ্যতামূলক।' });
+    if (reason.length > 1000) {
+      return res.status(400).json({ message: 'কারণটি সর্বোচ্চ ১০০০ অক্ষরের মধ্যে লিখুন।' });
+    }
 
     const resUpdate = await pool.query(
       `UPDATE attendance_daily_summary
-       SET late_reason = $3, updated_at = NOW()
-       WHERE id = $1 AND user_id = $2 AND late_approval_status = 'Pending'
+       SET late_reason = $3,
+           late_approval_status = COALESCE(late_approval_status, 'Pending'),
+           updated_at = NOW()
+       WHERE id = $1
+         AND user_id = $2
+         AND (
+           late_approval_status = 'Pending'
+           OR (
+             COALESCE(late_minutes, 0) > 0
+             AND COALESCE(late_approval_status, '') <> 'Approved'
+             AND status IN ('Late', 'Absent')
+           )
+         )
        RETURNING id`,
       [summaryId, userId, reason]
     );

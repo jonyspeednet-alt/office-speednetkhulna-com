@@ -12,7 +12,7 @@ const createRolesAndUsers = async (pool, { withPublicId = true } = {}) => {
       department TEXT, can_take_action BOOLEAN DEFAULT FALSE, profile_pic TEXT,
       status TEXT DEFAULT 'active', reporting_manager TEXT, leave_approver_id INT,
       final_leave_approver_id INT, work_location TEXT, employment_type TEXT, biometric_pin TEXT,
-      office_start_time TEXT, office_end_time TEXT, grace_period_minutes INT DEFAULT 15,
+      office_start_time TEXT, office_end_time TEXT, grace_period_minutes INT DEFAULT 10,
       is_night_shift BOOLEAN DEFAULT FALSE, weekly_off TEXT, token_version INT NOT NULL DEFAULT 0,
       must_change_password BOOLEAN DEFAULT FALSE, updated_at TIMESTAMPTZ, updated_by INT,
       created_at TIMESTAMPTZ DEFAULT NOW()

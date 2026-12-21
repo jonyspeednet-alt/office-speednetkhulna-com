@@ -1,7 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import moment from 'moment';
-import { getMyLeaves, getMyLeavesSummary } from '../services/myLeavesService';
+import Swal from 'sweetalert2';
+import {
+  getMyLeaves,
+  getMyLeavesSummary,
+  updateMyLeave,
+  cancelMyLeave,
+} from '../services/myLeavesService';
 import TimeLeaveNav from '../components/TimeLeaveNav';
 import { t } from '../i18n';
 import '../styles/MyLeaves.css';
@@ -99,6 +105,19 @@ const MyLeaves = () => {
   const [summary, setSummary] = useState(null);
   const [summaryLoading, setSummaryLoading] = useState(true);
   const [summaryError, setSummaryError] = useState('');
+  const [showGuide, setShowGuide] = useState(false);
+
+  const [editingLeave, setEditingLeave] = useState(null);
+  const [editForm, setEditForm] = useState({
+    leave_type_id: '',
+    start_date: '',
+    end_date: '',
+    half_day_period: 'Morning',
+    reason: '',
+  });
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState('');
+  const [cancellingId, setCancellingId] = useState(null);
 
   const fetchLeaves = useCallback(async () => {
     setLoading(true);
@@ -217,6 +236,145 @@ const MyLeaves = () => {
     });
   }, [leaves, searchQuery, statusFilter, yearFilter, typeFilterId]);
 
+  const isHalfDayType = useCallback(
+    (typeId) => {
+      const tid = Number(typeId);
+      if (tid === 3) return true;
+      const match = balanceItems.find((item) => Number(item.leave_type_id) === tid);
+      return String(match?.leave_name || '').toLowerCase() === 'half day';
+    },
+    [balanceItems]
+  );
+
+  const editTypeOptions = useMemo(() => {
+    const opts = balanceItems.map((item) => ({
+      id: Number(item.leave_type_id),
+      name: item.leave_name,
+    }));
+    if (
+      editingLeave &&
+      !opts.some((opt) => opt.id === Number(editingLeave.leave_type_id))
+    ) {
+      opts.unshift({
+        id: Number(editingLeave.leave_type_id),
+        name: editingLeave.leave_name || 'Leave',
+      });
+    }
+    return opts;
+  }, [balanceItems, editingLeave]);
+
+  const openEditModal = (leave) => {
+    const startStr = String(leave.start_date || '').slice(0, 10);
+    const endStr = String(leave.end_date || startStr).slice(0, 10);
+    setEditError('');
+    setEditForm({
+      leave_type_id: String(leave.leave_type_id || ''),
+      start_date: startStr,
+      end_date: endStr,
+      half_day_period: leave.half_day_period === 'Evening' ? 'Evening' : 'Morning',
+      reason: leave.reason || '',
+    });
+    setEditingLeave(leave);
+  };
+
+  const closeEditModal = useCallback(() => {
+    if (editSaving) return;
+    setEditingLeave(null);
+    setEditError('');
+  }, [editSaving]);
+
+  useEffect(() => {
+    if (!editingLeave) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') closeEditModal();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [editingLeave, closeEditModal]);
+
+  const handleEditSubmit = async (e) => {
+    e.preventDefault();
+    if (!editingLeave) return;
+    const reasonTrim = editForm.reason.trim();
+    const isHalf = isHalfDayType(editForm.leave_type_id);
+    const startDate = editForm.start_date;
+    const endDate = isHalf ? startDate : editForm.end_date || startDate;
+
+    if (!startDate || !endDate) {
+      setEditError('সঠিক শুরুর ও শেষের তারিখ নির্বাচন করুন।');
+      return;
+    }
+    if (endDate < startDate) {
+      setEditError('শেষের তারিখ শুরুর তারিখের আগে হতে পারবে না।');
+      return;
+    }
+    if (!reasonTrim) {
+      setEditError('ছুটির কারণ লেখা বাধ্যতামূলক।');
+      return;
+    }
+
+    setEditSaving(true);
+    setEditError('');
+    try {
+      await updateMyLeave(editingLeave.id, {
+        leave_type_id: Number(editForm.leave_type_id),
+        start_date: startDate,
+        end_date: endDate,
+        half_day_period: isHalf ? editForm.half_day_period : null,
+        reason: reasonTrim,
+      });
+      setEditingLeave(null);
+      await Promise.all([fetchLeaves(), fetchSummary(balanceYear)]);
+      Swal.fire({
+        icon: 'success',
+        title: 'আপডেট হয়েছে!',
+        text: 'আপনার ছুটির আবেদন সফলভাবে পরিবর্তন করা হয়েছে।',
+        timer: 1400,
+        showConfirmButton: false,
+      });
+    } catch (err) {
+      setEditError(
+        err?.response?.data?.message || err?.message || 'আবেদন আপডেট করতে সমস্যা হয়েছে।'
+      );
+    } finally {
+      setEditSaving(false);
+    }
+  };
+
+  const handleCancelLeave = async (leave) => {
+    const confirm = await Swal.fire({
+      title: 'আবেদন বাতিল করবেন?',
+      text: `${leave.leave_name} (${formatPeriod(leave.start_date, leave.end_date)}) আবেদনটি স্থায়ীভাবে বাতিল হবে।`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'হ্যাঁ, বাতিল করুন',
+      cancelButtonText: 'না, রাখুন',
+      confirmButtonColor: '#dc2626',
+    });
+    if (!confirm.isConfirmed) return;
+
+    setCancellingId(leave.id);
+    try {
+      await cancelMyLeave(leave.id);
+      await Promise.all([fetchLeaves(), fetchSummary(balanceYear)]);
+      Swal.fire({
+        icon: 'success',
+        title: 'বাতিল হয়েছে',
+        text: 'আপনার ছুটির আবেদন বাতিল করা হয়েছে।',
+        timer: 1400,
+        showConfirmButton: false,
+      });
+    } catch (err) {
+      Swal.fire(
+        'ত্রুটি',
+        err?.response?.data?.message || err?.message || 'আবেদন বাতিল করতে সমস্যা হয়েছে।',
+        'error'
+      );
+    } finally {
+      setCancellingId(null);
+    }
+  };
+
   const renderActionCell = (leave) => {
     const st = String(leave.status || '').trim().toLowerCase();
     if (st === 'approved') {
@@ -230,6 +388,31 @@ const MyLeaves = () => {
           <i className="fas fa-file-invoice" aria-hidden="true" />
           <span>{t('myLeaves.download')}</span>
         </a>
+      );
+    }
+    if (st === 'pending') {
+      const isBusy = cancellingId === leave.id;
+      return (
+        <div className="myl-action-group">
+          <button
+            type="button"
+            className="myl-act-btn is-edit"
+            onClick={() => openEditModal(leave)}
+            disabled={isBusy}
+          >
+            <i className="fas fa-pen" aria-hidden="true" />
+            <span>এডিট</span>
+          </button>
+          <button
+            type="button"
+            className="myl-act-btn is-cancel"
+            onClick={() => handleCancelLeave(leave)}
+            disabled={isBusy}
+          >
+            <i className="fas fa-trash-can" aria-hidden="true" />
+            <span>{isBusy ? 'বাতিল হচ্ছে...' : 'বাতিল'}</span>
+          </button>
+        </div>
       );
     }
     if (st === 'rejected') {
@@ -249,6 +432,16 @@ const MyLeaves = () => {
         </div>
 
         <div className="myl-header-actions">
+          <button
+            type="button"
+            className={`myl-link-btn ${showGuide ? 'is-active' : ''}`}
+            aria-expanded={showGuide}
+            aria-controls="myl-guide-panel"
+            onClick={() => setShowGuide((prev) => !prev)}
+          >
+            <i className="fas fa-circle-question" aria-hidden="true" />
+            <span>ব্যবহার নির্দেশিকা</span>
+          </button>
           <Link to="/apply-leave" className="myl-link-btn is-primary">
             <i className="fas fa-plus" aria-hidden="true" />
             <span>{t('myLeaves.newRequest')}</span>
@@ -288,6 +481,63 @@ const MyLeaves = () => {
           </strong>
         </div>
       </section>
+
+      {showGuide && (
+        <section id="myl-guide-panel" className="myl-guide-panel" aria-label="My leaves usage guide">
+          <div className="myl-guide-head">
+            <div className="myl-guide-title">
+              <i className="fas fa-book-open" aria-hidden="true" />
+              <span>আমার ছুটি (My Leaves) ব্যবহার নির্দেশিকা</span>
+            </div>
+            <button
+              type="button"
+              className="myl-guide-close"
+              onClick={() => setShowGuide(false)}
+              aria-label="Close guide"
+            >
+              <i className="fas fa-xmark" aria-hidden="true" />
+            </button>
+          </div>
+          <div className="myl-guide-grid">
+            <div className="myl-guide-item">
+              <i className="fas fa-calendar-plus myl-guide-icon is-brand" aria-hidden="true" />
+              <div>
+                <strong>নতুন ছুটি ও ব্যালেন্স দেখা</strong>
+                <p>
+                  উপরের <strong>«নতুন ছুটির আবেদন»</strong> বাটন থেকে ছুটি নিন। বছর বদলে প্রতিটি ছুটির কোটা, ব্যবহৃত ও বাকি দিন দেখুন—যেকোনো ব্যালেন্স কার্ডে ক্লিক করলে নিচের তালিকা ওই ধরনে ফিল্টার হবে।
+                </p>
+              </div>
+            </div>
+            <div className="myl-guide-item">
+              <i className="fas fa-pen-to-square myl-guide-icon is-warn" aria-hidden="true" />
+              <div>
+                <strong>আবেদন এডিট বা বাতিল (Pending)</strong>
+                <p>
+                  আবেদন যতক্ষণ <strong>Pending</strong> আছে, ততক্ষণ ওই সারির <strong>«এডিট»</strong> বাটনে তারিখ/ধরন/কারণ বদলাতে বা <strong>«বাতিল»</strong> বাটনে আবেদনটি মুছে ফেলতে পারবেন। অনুমোদন প্রক্রিয়া শুরু হলে আর বদলানো যাবে না।
+                </p>
+              </div>
+            </div>
+            <div className="myl-guide-item">
+              <i className="fas fa-user-check myl-guide-icon" aria-hidden="true" />
+              <div>
+                <strong>দুই ধাপের অনুমোদন প্রক্রিয়া</strong>
+                <p>
+                  আবেদন প্রথমে প্রাথমিক অ্যাপ্রুভারের কাছে (<code>প্রাথমিক অনুমোদিত</code>) এবং পরে চূড়ান্ত অ্যাপ্রুভারের কাছে যায়। প্রতিটি সারির স্ট্যাটাসের নিচে আপনার অ্যাপ্রুভারদের নাম দেখাবে।
+                </p>
+              </div>
+            </div>
+            <div className="myl-guide-item">
+              <i className="fas fa-file-invoice myl-guide-icon is-ok" aria-hidden="true" />
+              <div>
+                <strong>অনুমোদনপত্র ডাউনলোড ও খোঁজা</strong>
+                <p>
+                  আবেদন <strong>Approved</strong> হলে <strong>«ডাউনলোড»</strong> বাটন থেকে অনুমোদনপত্র খুলে প্রিন্ট বা সেভ করতে পারবেন। সার্চ বক্স, বছর ও স্ট্যাটাস ট্যাব দিয়ে পুরনো আবেদন সহজেই খুঁজে পাওয়া যায়।
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       <section className="myl-balance-panel" aria-label={t('myLeaves.balanceTitle').replace('{year}', String(balanceYear))}>
         <div className="myl-balance-head">
@@ -709,6 +959,169 @@ const MyLeaves = () => {
           </>
         )}
       </section>
+
+      {editingLeave && (
+        <div
+          className="myl-modal-backdrop"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeEditModal();
+          }}
+        >
+          <div
+            className="myl-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="myl-edit-title"
+          >
+            <div className="myl-modal-head">
+              <h2 id="myl-edit-title" className="myl-modal-title">
+                ছুটির আবেদন এডিট করুন
+              </h2>
+              <button
+                type="button"
+                className="myl-guide-close"
+                onClick={closeEditModal}
+                aria-label="Close modal"
+                disabled={editSaving}
+              >
+                <i className="fas fa-xmark" aria-hidden="true" />
+              </button>
+            </div>
+
+            <form className="myl-modal-body" onSubmit={handleEditSubmit}>
+              {editError && (
+                <div className="myl-modal-error" role="alert">
+                  {editError}
+                </div>
+              )}
+
+              <div className="myl-field">
+                <label className="myl-label" htmlFor="myl-edit-type">
+                  ছুটির ধরন
+                </label>
+                <select
+                  id="myl-edit-type"
+                  className="myl-input"
+                  value={editForm.leave_type_id}
+                  onChange={(e) => {
+                    const nextTypeId = e.target.value;
+                    setEditForm((prev) => ({
+                      ...prev,
+                      leave_type_id: nextTypeId,
+                      end_date: isHalfDayType(nextTypeId) ? prev.start_date : prev.end_date,
+                    }));
+                  }}
+                >
+                  {editTypeOptions.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="myl-field-row">
+                <div className="myl-field">
+                  <label className="myl-label" htmlFor="myl-edit-start">
+                    শুরুর তারিখ
+                  </label>
+                  <input
+                    id="myl-edit-start"
+                    type="date"
+                    className="myl-input"
+                    value={editForm.start_date}
+                    onChange={(e) => {
+                      const nextStart = e.target.value;
+                      setEditForm((prev) => ({
+                        ...prev,
+                        start_date: nextStart,
+                        end_date:
+                          isHalfDayType(prev.leave_type_id) || !prev.end_date || prev.end_date < nextStart
+                            ? nextStart
+                            : prev.end_date,
+                      }));
+                    }}
+                    required
+                  />
+                </div>
+
+                {!isHalfDayType(editForm.leave_type_id) ? (
+                  <div className="myl-field">
+                    <label className="myl-label" htmlFor="myl-edit-end">
+                      শেষের তারিখ
+                    </label>
+                    <input
+                      id="myl-edit-end"
+                      type="date"
+                      className="myl-input"
+                      min={editForm.start_date || undefined}
+                      value={editForm.end_date}
+                      onChange={(e) =>
+                        setEditForm((prev) => ({ ...prev, end_date: e.target.value }))
+                      }
+                      required
+                    />
+                  </div>
+                ) : (
+                  <div className="myl-field">
+                    <label className="myl-label" htmlFor="myl-edit-half">
+                      কোন বেলা (Half Day)
+                    </label>
+                    <select
+                      id="myl-edit-half"
+                      className="myl-input"
+                      value={editForm.half_day_period}
+                      onChange={(e) =>
+                        setEditForm((prev) => ({ ...prev, half_day_period: e.target.value }))
+                      }
+                    >
+                      <option value="Morning">Morning (প্রথম বেলা)</option>
+                      <option value="Evening">Afternoon (দ্বিতীয় বেলা)</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              <div className="myl-field">
+                <label className="myl-label" htmlFor="myl-edit-reason">
+                  ছুটির কারণ
+                </label>
+                <textarea
+                  id="myl-edit-reason"
+                  className="myl-input myl-textarea"
+                  rows={3}
+                  maxLength={1000}
+                  value={editForm.reason}
+                  onChange={(e) =>
+                    setEditForm((prev) => ({ ...prev, reason: e.target.value }))
+                  }
+                  placeholder="ছুটির কারণ সংক্ষেপে লিখুন..."
+                  required
+                />
+              </div>
+
+              <div className="myl-modal-footer">
+                <button
+                  type="button"
+                  className="myl-link-btn"
+                  onClick={closeEditModal}
+                  disabled={editSaving}
+                >
+                  বন্ধ করুন
+                </button>
+                <button
+                  type="submit"
+                  className="myl-link-btn is-primary"
+                  disabled={editSaving}
+                >
+                  {editSaving ? 'সংরক্ষণ হচ্ছে...' : 'পরিবর্তন সংরক্ষণ করুন'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

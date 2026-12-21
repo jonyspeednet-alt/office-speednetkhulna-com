@@ -69,6 +69,7 @@ const MyAttendance = () => {
   const currentMonth = useMemo(() => getDhakaMonth(), []);
   const [selectedMonth, setSelectedMonth] = useState(currentMonth);
   const [statusFilter, setStatusFilter] = useState('All');
+  const [showGuide, setShowGuide] = useState(false);
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['myAttendance', selectedMonth],
@@ -77,7 +78,14 @@ const MyAttendance = () => {
 
   const records = useMemo(() => data?.records || [], [data?.records]);
   const emp = useMemo(() => data?.employee || {}, [data?.employee]);
+  const settings = useMemo(() => data?.settings || {}, [data?.settings]);
   const upcomingFridayDuties = useMemo(() => data?.upcomingFridayDuties || [], [data?.upcomingFridayDuties]);
+  const effectiveShiftStart = emp.office_start_time || settings.office_start_time || '09:30:00';
+  const effectiveShiftEnd = emp.office_end_time || settings.office_end_time || '19:30:00';
+  const effectiveGraceMinutes =
+    emp.grace_period_minutes !== null && emp.grace_period_minutes !== undefined
+      ? Number(emp.grace_period_minutes)
+      : Number(settings.grace_period_minutes ?? 10);
 
   const handleSubmitReason = async (r) => {
     const res = await Swal.fire({
@@ -128,6 +136,8 @@ const MyAttendance = () => {
     for (const r of records) {
       const worked = Number(r.work_minutes || 0);
 
+      if (r.late_approval_status === 'Pending') pendingLate += 1;
+
       if (r.status === 'Present' || r.status === 'Late') present += 1;
       else if (r.status === 'Half-Day') {
         halfDay += 1;
@@ -136,7 +146,6 @@ const MyAttendance = () => {
       else if (r.status === 'Weekend Duty') present += 1;
       else if (r.status === 'Absent') {
         absent += 1;
-        if (r.late_approval_status === 'Pending') pendingLate += 1;
       }
 
       if (worked > 0 && r.status !== 'Weekend') {
@@ -186,10 +195,34 @@ const MyAttendance = () => {
     setSelectedMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
   };
 
+  const canSubmitLateReason = (r) => {
+    if (!r?.id) return false;
+    if (r.late_approval_status === 'Pending') return true;
+    return (
+      r.late_approval_status !== 'Approved' &&
+      Number(r.late_minutes || 0) > 0 &&
+      (r.status === 'Late' || r.status === 'Absent')
+    );
+  };
+
+  const hasCardDetails = (r) =>
+    Boolean(
+      r.late_reason ||
+        r.notes ||
+        (r.late_approval_status === 'Approved' && r.late_approval_remark) ||
+        canSubmitLateReason(r) ||
+        r.status === 'Absent' ||
+        r.status === 'Leave' ||
+        (r.status === 'Weekend Duty' && Number(r.late_minutes) > 0)
+    );
+
   const renderActions = (r) => {
-    const isPendingLate = r.late_approval_status === 'Pending';
+    const canSubmit = canSubmitLateReason(r);
     const isAbsent = r.status === 'Absent';
     const isLeave = r.status === 'Leave';
+    const isLateWeekendDuty = r.status === 'Weekend Duty' && Number(r.late_minutes) > 0;
+    const isApprovedNoRemark =
+      r.late_approval_status === 'Approved' && !r.late_approval_remark && !r.late_reason && !r.notes;
 
     return (
       <div className="ma-reason-cell">
@@ -208,10 +241,26 @@ const MyAttendance = () => {
             <strong>নোট:</strong> {r.notes}
           </div>
         )}
+        {isAbsent && !r.first_in && (
+          <div className="ma-hint-line">
+            পাঞ্চ পাওয়া যায়নি—ফেস/ফিঙ্গারপ্রিন্ট পাঞ্চ করুন অথবা ছুটির আবেদন করুন।
+          </div>
+        )}
+        {isLateWeekendDuty && (
+          <div className="ma-hint-line">
+            শুক্রবারের রোস্টার ডিউটি হিসেবে গণ্য (+{r.late_minutes}মি. লেট)।
+          </div>
+        )}
+        {isApprovedNoRemark && (
+          <div className="ma-hint-line">অ্যাপ্রুভার অনুমোদন করেছেন।</div>
+        )}
+        {r.status === 'Weekend' && !r.notes && !r.late_reason && (
+          <div className="ma-hint-line">সাপ্তাহিক ছুটি</div>
+        )}
 
-        {(isPendingLate || isAbsent || isLeave) && (
+        {(canSubmit || isAbsent || isLeave) && (
           <div className="ma-action-row">
-            {isPendingLate && (
+            {canSubmit && (
               <button
                 type="button"
                 className="ma-act-btn is-warn"
@@ -240,9 +289,16 @@ const MyAttendance = () => {
           </div>
         )}
 
-        {!r.late_reason && !r.notes && !isPendingLate && !isAbsent && !isLeave && (
-          <span className="ma-time-val is-empty">--</span>
-        )}
+        {!r.late_reason &&
+          !r.notes &&
+          !canSubmit &&
+          !isAbsent &&
+          !isLeave &&
+          !isLateWeekendDuty &&
+          !isApprovedNoRemark &&
+          r.status !== 'Weekend' && (
+            <span className="ma-time-val is-empty">--</span>
+          )}
       </div>
     );
   };
@@ -353,6 +409,17 @@ const MyAttendance = () => {
             )}
           </div>
 
+          <button
+            type="button"
+            className={`ma-link-btn ${showGuide ? 'is-active' : ''}`}
+            aria-expanded={showGuide}
+            aria-controls="ma-guide-panel"
+            onClick={() => setShowGuide((prev) => !prev)}
+          >
+            <i className="fas fa-circle-question" aria-hidden="true" />
+            <span>হাজিরার নিয়ম</span>
+          </button>
+
           <Link to="/apply-leave" className="ma-link-btn is-primary">
             <i className="fas fa-plus" aria-hidden="true" />
             <span>ছুটির আবেদন</span>
@@ -413,6 +480,65 @@ const MyAttendance = () => {
           </strong>
         </div>
       </section>
+
+      {showGuide && (
+        <section id="ma-guide-panel" className="ma-guide-panel" aria-label="Attendance and late reason guide">
+          <div className="ma-guide-head">
+            <div className="ma-guide-title">
+              <i className="fas fa-book-open" aria-hidden="true" />
+              <span>হাজিরা ও দেরির কারণ জানানোর নিয়ম</span>
+            </div>
+            <button
+              type="button"
+              className="ma-guide-close"
+              onClick={() => setShowGuide(false)}
+              aria-label="Close attendance guide"
+            >
+              <i className="fas fa-xmark" aria-hidden="true" />
+            </button>
+          </div>
+          <div className="ma-guide-grid">
+            <div className="ma-guide-item">
+              <i className="fas fa-fingerprint ma-guide-icon" aria-hidden="true" />
+              <div>
+                <strong>শিফট ও পাঞ্চের নিয়ম</strong>
+                <p>
+                  আপনার শিফট {formatTiming(effectiveShiftStart)} – {formatTiming(effectiveShiftEnd)} (গ্রেস পিরিয়ড {effectiveGraceMinutes} মিনিট)।
+                  শুধু <strong>ফেস বা ফিঙ্গারপ্রিন্ট</strong> পাঞ্চ হাজিরা হিসেবে গণ্য হয়—কার্ড বা পাসওয়ার্ড শুধু দরজা খোলার জন্য।
+                </p>
+              </div>
+            </div>
+            <div className="ma-guide-item">
+              <i className="fas fa-comment-dots ma-guide-icon is-warn" aria-hidden="true" />
+              <div>
+                <strong>দেরিতে অফিসে এলে কী করবেন</strong>
+                <p>
+                  নির্ধারিত সময় ও গ্রেস পিরিয়ড পার হলে দিনটি সাময়িকভাবে <strong>Absent</strong> (<code>দেরি · অনুমোদন বাকি</code>) বা <strong>Late</strong> দেখাবে।
+                  তখন ওই সারির <strong>«দেরির কারণ জানান»</strong> বাটনে ক্লিক করে কারণ পাঠান—অ্যাপ্রুভার অনুমোদন করলে দিনটি <strong>Present</strong> হয়ে যাবে।
+                </p>
+              </div>
+            </div>
+            <div className="ma-guide-item">
+              <i className="fas fa-calendar-plus ma-guide-icon is-brand" aria-hidden="true" />
+              <div>
+                <strong>পাঞ্চ না থাকলে বা ছুটিতে</strong>
+                <p>
+                  যেদিন পাঞ্চ আসেনি বা পুরো দিন অফিসে আসতে পারেননি, ওই সারিতে <strong>«ছুটির আবেদন»</strong> বাটনে ক্লিক করে সরাসরি ছুটির আবেদন করতে পারবেন।
+                </p>
+              </div>
+            </div>
+            <div className="ma-guide-item">
+              <i className="fas fa-mug-hot ma-guide-icon" aria-hidden="true" />
+              <div>
+                <strong>শুক্রবার ও রোস্টার ডিউটি</strong>
+                <p>
+                  শুক্রবার সাপ্তাহিক ছুটি (<code>Weekly Off</code>)। তবে আপনাকে শুক্রবারের ডিউটি রোস্টারে রাখা হলে তা উপরে দেখাবে এবং সেদিন পাঞ্চ করলে <strong>Weekend Duty</strong> হিসেবে গণ্য হবে।
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       {upcomingFridayDuties.length > 0 && (
         <section className="ma-late-banner" role="status" aria-label="Upcoming Friday Duties">
@@ -614,12 +740,7 @@ const MyAttendance = () => {
                       </div>
                     </div>
 
-                    {(r.late_reason ||
-                      r.notes ||
-                      (r.late_approval_status === 'Approved' && r.late_approval_remark) ||
-                      isPendingLate ||
-                      r.status === 'Absent' ||
-                      r.status === 'Leave') && (
+                    {hasCardDetails(r) && (
                       <div className="ma-card-actions">{renderActions(r)}</div>
                     )}
                   </article>

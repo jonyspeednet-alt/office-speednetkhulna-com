@@ -1013,7 +1013,7 @@ const EditEmployee = () => {
                     type="number"
                     name="grace_period_minutes"
                     className="ee-input ee-num"
-                    value={formData.grace_period_minutes ?? 15}
+                    value={formData.grace_period_minutes ?? 10}
                     onChange={handleInputChange}
                     disabled={!canManageAccount}
                     min={0}

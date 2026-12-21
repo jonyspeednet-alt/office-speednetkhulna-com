@@ -1048,7 +1048,7 @@ const Profile = () => {
               <div className="pf-info-tile">
                 <span className="pf-info-label">গ্রেস টাইম</span>
                 <div className="pf-info-val pf-num">
-                  {user.grace_period_minutes != null ? `${user.grace_period_minutes} মিনিট` : "১৫ মিনিট"}
+                  {user.grace_period_minutes != null ? `${user.grace_period_minutes} মিনিট` : "১০ মিনিট"}
                 </div>
               </div>
 

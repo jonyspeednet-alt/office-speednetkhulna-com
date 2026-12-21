@@ -49,11 +49,15 @@ export const loginUser = async (phone, password, options = {}) => {
     localStorage.removeItem("expiresAt");
     emitAuthChange();
 
-    const response = await apiClient.post("/api/auth/login", {
-      identifier: phone,
-      password,
-      keepSignedIn: options.keepSignedIn === true,
-    });
+    const response = await apiClient.post(
+      "/api/auth/login",
+      {
+        identifier: phone,
+        password,
+        keepSignedIn: options.keepSignedIn === true,
+      },
+      { _skipAuthRedirect: true },
+    );
     // Store basic user info in localStorage (for UI access) — token stays httpOnly cookie in top-level window
     if (response.data.user) {
       localStorage.setItem("user", JSON.stringify(response.data.user));
@@ -72,8 +76,11 @@ export const loginUser = async (phone, password, options = {}) => {
     emitAuthChange();
     return response.data;
   } catch (error) {
-    console.error("Login API Error:", error);
     const status = error.response?.status;
+    // 401 (invalid credentials) and 429 (rate limit) are expected client states shown in the form.
+    if (status !== 401 && status !== 429) {
+      console.error("Login API Error:", error);
+    }
     const responseData = error.response?.data;
     const headers = error.response?.headers || {};
     // Surface rate-limit metadata so Login.jsx can show countdown + scope

@@ -735,7 +735,7 @@ const AttendanceDashboard = ({ embedded = false }) => {
                           <div
                             className="ad-time"
                             style={{ fontSize: '0.82rem' }}
-                            title={`গ্রেস পিরিয়ড: ${row.grace_period_minutes ?? 15} মিনিট`}
+                            title={`গ্রেস পিরিয়ড: ${row.grace_period_minutes ?? 10} মিনিট`}
                           >
                             {formatTiming(row.office_start_time || '09:30:00')} – {formatTiming(row.office_end_time || '19:30:00')}
                           </div>
