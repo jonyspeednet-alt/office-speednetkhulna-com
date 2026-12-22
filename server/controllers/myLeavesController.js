@@ -1,5 +1,12 @@
 const pool = require('../utilities/db');
-const { ensureTwoTierLeaveColumns } = require('../utilities/leaveUtils');
+const {
+  ensureTwoTierLeaveColumns,
+  ensureWeekendLeaveType,
+  getWeekendLeaveBalance,
+  checkWeekendLeaveAvailability,
+  isWeekendLeaveName,
+} = require('../utilities/leaveUtils');
+const { ensureWeekendDutyRosterTable } = require('../utilities/attendanceCalculator');
 
 const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -146,6 +153,15 @@ const getMyLeavesSummary = async (req, res) => {
     ]);
 
     const weeklyOff = userRes.rows[0]?.weekly_off || 'Friday';
+    const weekendTypeRow = typesRes.rows.find((lt) => isWeekendLeaveName(lt.name));
+    let weekendBalance = null;
+    if (weekendTypeRow) {
+      await ensureWeekendDutyRosterTable().catch(() => {});
+      weekendBalance = await getWeekendLeaveBalance(pool, userId, selectedYear, {
+        weeklyOff,
+        weekendLeaveTypeId: weekendTypeRow.id,
+      });
+    }
 
     const yearSet = new Set([currentYear, selectedYear]);
     yearsRes.rows.forEach((r) => {
@@ -186,7 +202,10 @@ const getMyLeavesSummary = async (req, res) => {
 
     const items = typesRes.rows.map((lt) => {
       const tid = Number(lt.id);
-      const quota = quotaByType.has(tid) ? quotaByType.get(tid) : null;
+      const isWeekendType = isWeekendLeaveName(lt.name);
+      const quota = isWeekendType && weekendBalance
+        ? weekendBalance.earned
+        : (quotaByType.has(tid) ? quotaByType.get(tid) : null);
       const u = usageByType.get(tid) || { used: 0, pending: 0, approvedCount: 0, pendingCount: 0 };
       const remaining = quota !== null ? roundHalf(quota - u.used) : null;
       return {
@@ -285,6 +304,9 @@ const updateMyLeave = async (req, res) => {
     return res.status(400).json({ message: 'অবৈধ ছুটির ধরন।' });
   }
 
+  await ensureWeekendLeaveType(pool).catch(() => {});
+  await ensureWeekendDutyRosterTable().catch(() => {});
+
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -380,6 +402,24 @@ const updateMyLeave = async (req, res) => {
       if (usedHol + requestedDays > maxHolidayYearly) {
         await client.query('ROLLBACK');
         return res.status(400).json({ message: `${appliedYear} সালের Holiday বার্ষিক কোটা (${maxHolidayYearly} দিন) অতিক্রম করছে।` });
+      }
+    } else if (isWeekendLeaveName(typeCheck.rows[0].name)) {
+      const balance = await getWeekendLeaveBalance(client, userId, appliedYear, {
+        excludeLeaveId: leaveId,
+        weeklyOff,
+        weekendLeaveTypeId: leaveTypeId,
+      });
+      const check = checkWeekendLeaveAvailability({
+        earned: balance.earned,
+        used: balance.used,
+        pending: balance.pending,
+        requested: requestedDays,
+      });
+      if (!check.ok) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({
+          message: `${appliedYear} সালের Weekend Leave ব্যালেন্স (${check.available} দিন Available) অতিক্রম করছে। শুক্রবারের ডিউটি/রস্টার থেকে অর্জিত: ${check.earned} দিন।`,
+        });
       }
     }
 

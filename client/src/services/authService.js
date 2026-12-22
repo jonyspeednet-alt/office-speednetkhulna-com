@@ -89,8 +89,22 @@ export const loginUser = async (phone, password, options = {}) => {
     const scope =
       (responseData && typeof responseData === "object" && responseData.scope) ||
       undefined;
+    if (status === 502 || status === 503 || status === 504) {
+      throw {
+        message: "Server is starting up or temporarily unavailable. Please try again in a moment.",
+        status,
+        retryAfter,
+        scope,
+      };
+    }
     if (typeof responseData === "string") {
-      throw { message: responseData, status, retryAfter, scope };
+      const isHtml = /<!doctype|<html/i.test(responseData);
+      throw {
+        message: isHtml ? (error.message || "Login failed") : responseData,
+        status,
+        retryAfter,
+        scope,
+      };
     }
     if (responseData && typeof responseData === "object") {
       throw { ...responseData, status, retryAfter };

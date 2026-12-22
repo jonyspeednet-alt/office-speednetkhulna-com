@@ -35,6 +35,7 @@ const buildQuotaWarningHtml = (warning) => {
 const QUOTA_TYPES = [
   { key: 'Holiday', label: 'General Leave', color: '#2563eb', defaultLimit: 12 },
   { key: 'Festival', label: 'Festival Leave', color: '#059669', defaultLimit: 8 },
+  { key: 'Weekend Leave', label: 'Weekend Leave', color: '#0f766e', defaultLimit: 0, isWeekendLeave: true },
   { key: 'Half Day', label: 'Half Day', color: '#d97706', defaultLimit: 0 },
   { key: 'Unpaid', label: 'Unpaid Leave', color: '#dc2626', defaultLimit: 0 },
 ];
@@ -217,11 +218,43 @@ const ApplyLeave = () => {
       if (idStr === '1') map[idStr] = 'Holiday';
       else if (idStr === '3') map[idStr] = 'Half Day';
       else if (/festival/i.test(type.name)) map[idStr] = 'Festival';
+      else if (/weekend\s*leave/i.test(type.name)) map[idStr] = 'Weekend Leave';
       else if (/unpaid/i.test(type.name)) map[idStr] = 'Unpaid';
       else map[idStr] = type.name;
     });
     return map;
   }, [data]);
+
+  const weekendLeaveWarnings = useMemo(() => {
+    if (!data?.weekendLeave) return [];
+    const requestedByYear = {};
+    items.forEach((item) => {
+      if (leaveTypeKeyById[item.leave_type_id] !== 'Weekend Leave' || !item.start_date || !item.end_date) return;
+      const startDate = parseLocalDate(item.start_date);
+      const year = startDate ? startDate.getFullYear() : 0;
+      const { days } = calculateDays(item.start_date, item.end_date);
+      if (year && days > 0) {
+        requestedByYear[year] = (requestedByYear[year] || 0) + days;
+      }
+    });
+    return Object.entries(requestedByYear)
+      .map(([yearValue, requested]) => {
+        const year = Number(yearValue);
+        const bal = data.weekendLeave?.[year];
+        if (!bal) return null;
+        const available = Number(bal.available ?? 0);
+        if (requested <= available) return null;
+        return {
+          year,
+          earned: Number(bal.earned ?? 0),
+          used: Number(bal.used ?? 0),
+          pending: Number(bal.pending ?? 0),
+          available,
+          requested,
+        };
+      })
+      .filter(Boolean);
+  }, [calculateDays, data, items, leaveTypeKeyById]);
 
   const requestedByYearAndType = useMemo(() => {
     const tally = {};
@@ -336,6 +369,23 @@ const ApplyLeave = () => {
         icon: 'warning',
         title: 'Holiday quota exceeded',
         html: holidayQuotaWarnings.map(buildQuotaWarningHtml).join('<hr>'),
+        confirmButtonText: 'OK',
+        confirmButtonColor: '#b42318',
+      });
+      return;
+    }
+
+    if (weekendLeaveWarnings.length > 0) {
+      const html = weekendLeaveWarnings
+        .map(
+          (w) =>
+            `<strong>${w.year} Weekend Leave:</strong> Earned ${w.earned}, used ${w.used}, pending ${w.pending}<br><strong>Available:</strong> ${w.available} | <strong>Requested:</strong> ${w.requested}`
+        )
+        .join('<hr>');
+      await Swal.fire({
+        icon: 'warning',
+        title: 'Insufficient Weekend Leave balance',
+        html,
         confirmButtonText: 'OK',
         confirmButtonColor: '#b42318',
       });
@@ -682,6 +732,18 @@ const ApplyLeave = () => {
               </div>
             ))}
 
+            {weekendLeaveWarnings.map((warning) => (
+              <div key={`wl-${warning.year}`} className="al-alert" role="alert">
+                <i className="fas fa-triangle-exclamation" aria-hidden="true" />
+                <div>
+                  <strong>Insufficient Weekend Leave balance for {warning.year}</strong>
+                  <span>
+                    Earned from Friday duty/roster: {warning.earned} day(s) (used {warning.used}, pending {warning.pending}, available {warning.available}). Requested {warning.requested} day(s).
+                  </span>
+                </div>
+              </div>
+            ))}
+
             <button type="button" onClick={addItem} className="al-add-btn">
               <i className="fas fa-plus" aria-hidden="true" />
               <span>Add Another Leave Line</span>
@@ -740,7 +802,11 @@ const ApplyLeave = () => {
 
               <div className="al-quota-rows">
                 {QUOTA_TYPES.map((type) => {
-                  const used = Number(activeSection.quota[type.key] || 0);
+                  const wlBal = type.isWeekendLeave ? data.weekendLeave?.[activeSection.year] : null;
+                  const used = type.isWeekendLeave && wlBal
+                    ? Number(wlBal.used || 0)
+                    : Number(activeSection.quota[type.key] || 0);
+                  const priorPending = type.isWeekendLeave && wlBal ? Number(wlBal.pending || 0) : 0;
                   const entitled = activeSection.entitlements[type.key];
                   const limit =
                     type.key === 'Holiday'
@@ -748,11 +814,14 @@ const ApplyLeave = () => {
                       : entitled !== undefined
                         ? Number(entitled)
                         : type.defaultLimit;
-                  const hasCap = Number.isFinite(limit) && limit > 0;
-                  const remaining = hasCap ? Math.max(limit - used, 0) : null;
+                  const hasCap = type.isWeekendLeave ? true : (Number.isFinite(limit) && limit > 0);
+                  const effectiveLimit = wlBal ? Number(wlBal.earned || 0) : limit;
+                  const remaining = hasCap
+                    ? (wlBal ? Number(wlBal.available ?? Math.max(effectiveLimit - used - priorPending, 0)) : Math.max(effectiveLimit - used, 0))
+                    : null;
                   const pending = Number(requestedByYearAndType[activeSection.year]?.[type.key] || 0);
-                  const isExceeded = hasCap && used + pending > limit;
-                  const fillPercent = hasCap ? Math.min(100, Math.round(((used + pending) / limit) * 100)) : 0;
+                  const isExceeded = hasCap && (used + priorPending + pending > effectiveLimit);
+                  const fillPercent = hasCap && effectiveLimit > 0 ? Math.min(100, Math.round(((used + priorPending + pending) / effectiveLimit) * 100)) : 0;
 
                   return (
                     <div key={type.key} className="al-quota-row">
@@ -774,7 +843,9 @@ const ApplyLeave = () => {
 
                       <div className="al-quota-sub">
                         <span>
-                          {hasCap ? `Used ${used} of ${limit}` : 'No annual limit'}
+                          {type.isWeekendLeave
+                            ? `Earned ${effectiveLimit} • Used ${used}${wlBal?.pending ? ` • Pending ${wlBal.pending}` : ''}`
+                            : hasCap ? `Used ${used} of ${effectiveLimit}` : 'No annual limit'}
                         </span>
                         {pending > 0 && (
                           <span className={`al-quota-pending ${isExceeded ? 'is-over' : ''}`}>

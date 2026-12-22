@@ -62,6 +62,7 @@ const getLeaveTypeCategory = (event) => {
   if (idNum === 1 || nameLower.includes('holiday') || nameLower.includes('general')) return 'Holiday';
   if (idNum === 2 || nameLower.includes('festival')) return 'Festival';
   if (idNum === 3 || nameLower.includes('half')) return 'Half Day';
+  if (nameLower.includes('weekend')) return 'Weekend Leave';
   if (idNum === 4 || nameLower.includes('unpaid')) return 'Unpaid';
   return 'Other';
 };
@@ -77,6 +78,7 @@ const escapeCsv = (value) => {
 const LEGEND_ITEMS = [
   { key: 'Holiday', label: 'General Leave', color: '#2563eb' },
   { key: 'Festival', label: 'Festival Leave', color: '#059669' },
+  { key: 'Weekend Leave', label: 'Weekend Leave', color: '#0f766e' },
   { key: 'Half Day', label: 'Half Day', color: '#d97706' },
   { key: 'Unpaid', label: 'Unpaid Leave', color: '#dc2626' },
   { key: 'Pending', label: 'Pending Review', color: '#64748b' },
@@ -536,6 +538,7 @@ const LeaveCalendar = () => {
             <option value="All">All Types</option>
             <option value="Holiday">General Leave</option>
             <option value="Festival">Festival Leave</option>
+            <option value="Weekend Leave">Weekend Leave</option>
             <option value="Half Day">Half Day</option>
             <option value="Unpaid">Unpaid Leave</option>
           </select>

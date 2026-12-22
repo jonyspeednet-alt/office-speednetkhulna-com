@@ -806,7 +806,8 @@ const getMonthlyMatrix = async (req, res) => {
         u.grace_period_minutes,
         u.weekly_off,
         u.is_night_shift,
-        u.profile_pic
+        u.profile_pic,
+        TO_CHAR(u.joining_date, 'YYYY-MM-DD') AS joining_date
       FROM users u
       WHERE u.status ILIKE 'active'
     `;

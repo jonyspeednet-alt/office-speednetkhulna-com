@@ -31,7 +31,11 @@ export const protectedRouteConfig = [
       'p_manage_leaves',
     ],
   },
-  { path: '/payroll', key: 'Payroll', permission: 'payroll.view' },
+  {
+    path: '/payroll',
+    key: 'Payroll',
+    anyPermissions: ['payroll.manage', 'p_payroll_manage', 'payroll.view', 'p_payroll_view'],
+  },
   {
     path: '/attendance/door-logs',
     key: 'DoorAccessLogs',

@@ -11,7 +11,15 @@ const loadController = (mockQuery) => {
   const prevCtrl = require.cache[ctrlPath];
 
   require.cache[dbPath] = { exports: { query: mockQuery } };
-  require.cache[utilsPath] = { exports: { ensureTwoTierLeaveColumns: async () => {} } };
+  require.cache[utilsPath] = {
+    exports: {
+      ensureTwoTierLeaveColumns: async () => {},
+      ensureWeekendLeaveType: async () => null,
+      getWeekendLeaveBalance: async () => ({ earned: 0, used: 0, pending: 0, remaining: 0, available: 0 }),
+      checkWeekendLeaveAvailability: () => ({ ok: true }),
+      isWeekendLeaveName: (name) => String(name || '').trim().toLowerCase() === 'weekend leave',
+    },
+  };
   delete require.cache[ctrlPath];
 
   const ctrl = require(ctrlPath);
@@ -180,7 +188,15 @@ const loadControllerWithPool = (mockQuery) => {
   };
 
   require.cache[dbPath] = { exports: poolMock };
-  require.cache[utilsPath] = { exports: { ensureTwoTierLeaveColumns: async () => {} } };
+  require.cache[utilsPath] = {
+    exports: {
+      ensureTwoTierLeaveColumns: async () => {},
+      ensureWeekendLeaveType: async () => null,
+      getWeekendLeaveBalance: async () => ({ earned: 0, used: 0, pending: 0, remaining: 0, available: 0 }),
+      checkWeekendLeaveAvailability: () => ({ ok: true }),
+      isWeekendLeaveName: (name) => String(name || '').trim().toLowerCase() === 'weekend leave',
+    },
+  };
   delete require.cache[ctrlPath];
 
   const ctrl = require(ctrlPath);

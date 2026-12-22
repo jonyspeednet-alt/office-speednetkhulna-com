@@ -426,7 +426,7 @@ const WeekendDutyRoster = ({ embedded = false }) => {
           <div className="wdr-policy-copy">
             <h2 className="wdr-panel-title">মাসিক শুক্রবারের তালিকা</h2>
             <p className="wdr-policy-note">
-              সাপ্তাহিক ছুটি সবার জন্য শুক্রবার। যেসব কর্মীকে এখানে যুক্ত করবেন, কেবল তাঁদেরই শুক্রবারের পাঞ্চ Weekend Duty হিসেবে গণ্য হবে।
+              সাপ্তাহিক ছুটি সবার জন্য শুক্রবার। এখানে যুক্ত কর্মীরা শুক্রবারে ডিউটি করলে তা <strong>Weekend Duty</strong> হিসেবে গণ্য হবে — এতে বেতনের সাথে <strong>মোট ২ দিনের অতিরিক্ত বেতন</strong> (ওই দিন + আরও ১ দিন) অটো যোগ হবে এবং অন্য যেকোনো দিনে <strong>১ দিন paid Weekend Leave</strong> নেওয়ার সুযোগ তৈরি হবে।
             </p>
           </div>
 

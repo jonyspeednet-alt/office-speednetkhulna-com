@@ -53,10 +53,13 @@ const loginLockMessage = (scope, retryAfter = 15 * 60) => ({
   retryAfter,
 });
 
+const safeIpKey = (req) => ipKeyGenerator(req.ip || req.socket?.remoteAddress || "127.0.0.1");
+
 const perAccountLimiter = rateLimit({
   store: new LoginRateStore('account'),
   windowMs: 15 * 60 * 1000, // 15 minutes
   limit: 5,
+  validate: false,
   standardHeaders: true, // RateLimit-* headers
   legacyHeaders: false,
   // Only FAILED logins count — correct password never triggers a lock.
@@ -66,7 +69,7 @@ const perAccountLimiter = rateLimit({
     const id = normalizeLoginIdentifier(req.body?.identifier);
     if (id) return `login-acct:${id}`;
     // No identifier (bad request) → fall back to IP so it still counts somewhere
-    return `login-acct-ip:${ipKeyGenerator(req.ip)}`;
+    return `login-acct-ip:${safeIpKey(req)}`;
   },
   handler: (req, res) => {
     const retryAfter = computeRetryAfter(req);
@@ -81,10 +84,11 @@ const perIpLimiter = rateLimit({
   store: new LoginRateStore('ip'),
   windowMs: 15 * 60 * 1000,
   limit: 60,
+  validate: false,
   standardHeaders: true,
   legacyHeaders: false,
   skipSuccessfulRequests: true,
-  keyGenerator: (req) => ipKeyGenerator(req.ip),
+  keyGenerator: (req) => safeIpKey(req),
   handler: (req, res) => {
     const retryAfter = computeRetryAfter(req);
     res.setHeader("Retry-After", String(retryAfter));

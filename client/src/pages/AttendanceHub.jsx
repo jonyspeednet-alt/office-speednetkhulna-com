@@ -43,7 +43,7 @@ const HUB_TABS = [
   {
     key: 'leave-report',
     path: '/leave-report',
-    label: 'ছুটির রিপোর্ট',
+    label: 'হাজিরা ও ছুটি রিপোর্ট',
     icon: 'fa-chart-column',
   },
 ];

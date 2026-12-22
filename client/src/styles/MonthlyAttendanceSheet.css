@@ -127,7 +127,7 @@
 /* ---- Single-Elevation Monthly KPI Strip ---- */
 .ms-kpi-strip {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--r-md, 14px);
@@ -962,6 +962,19 @@
 .ms-sum-cell.is-l { color: var(--warn); }
 .ms-sum-cell.is-a { color: var(--danger); }
 .ms-sum-cell.is-lv { color: var(--brand); }
+.ms-sum-cell.is-wd,
+.ms-kpi-value.tone-duty,
+.ms-tone-duty { color: #6b21a8; }
+.ms-sum-cell.is-wd.is-zero { color: var(--text-muted); font-weight: 500; }
+.ms-kpi-sub {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+[data-theme='dark'] .ms-sum-cell.is-wd,
+[data-theme='dark'] .ms-kpi-value.tone-duty,
+[data-theme='dark'] .ms-tone-duty { color: #d8b4fe; }
+[data-theme='dark'] .ms-sum-cell.is-wd.is-zero { color: var(--text-muted); }
 
 .ms-hours-cell {
   text-align: center;
@@ -1065,7 +1078,7 @@
 
 .ms-mcard-stats {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 0.4rem;
   padding: 0.55rem 0.65rem;
   border-radius: 10px;
@@ -1416,6 +1429,10 @@
     border-right: none;
   }
 
+  .ms-kpi-cell:nth-child(6) {
+    border-right: none;
+  }
+
   .ms-kpi-cell:nth-child(n + 4) {
     border-bottom: none;
   }
@@ -1428,6 +1445,10 @@
 
   .ms-kpi-strip {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ms-mcard-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .ms-kpi-cell {

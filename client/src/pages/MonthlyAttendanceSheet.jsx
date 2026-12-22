@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import Swal from 'sweetalert2';
-import * as XLSX from 'xlsx';
+import { exportMonthlyAttendanceExcel } from '../utils/monthlyAttendanceExportExcel';
 import {
   getMonthlyAttendanceMatrix,
   adjustAttendance,
@@ -212,6 +212,7 @@ const SORT_OPTIONS = [
   { value: 'absent_desc', label: 'অনুপস্থিত (বেশি → কম)' },
   { value: 'late_desc', label: 'লেট (বেশি → কম)' },
   { value: 'pending_late_desc', label: 'অপেক্ষমান লেট আগে' },
+  { value: 'weekend_duty_desc', label: 'উইকেন্ড ডিউটি (বেশি → কম)' },
   { value: 'diff_asc', label: 'ঘাটতি ঘণ্টা বেশি আগে' },
   { value: 'diff_desc', label: 'অতিরিক্ত ঘণ্টা বেশি আগে' }
 ];
@@ -227,6 +228,7 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
   const [workLocation, setWorkLocation] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [onlyPendingLate, setOnlyPendingLate] = useState(false);
+  const [onlyWeekendDuty, setOnlyWeekendDuty] = useState(false);
   const [sortBy, setSortBy] = useState('name_asc');
   const [highlightStatus, setHighlightStatus] = useState(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -254,6 +256,7 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
   });
   const [submittingAdjust, setSubmittingAdjust] = useState(false);
   const [approvingLate, setApprovingLate] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   const handleShiftMonth = (delta) => {
     const [y, m] = selectedMonth.split('-').map(Number);
@@ -333,9 +336,11 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
     return arr;
   }, [selectedMonth, daysInMonth, todayStr]);
 
-  // Precompute stats per employee cleanly
+  // Precompute stats per employee cleanly (aligned with /leave-report net_balance_days rules)
   const statsByEmpId = useMemo(() => {
     const map = {};
+    const roundHalf = (val) => Math.round((Number(val) || 0) * 2) / 2;
+    const isIsoDate = (val) => /^\d{4}-\d{2}-\d{2}$/.test(String(val || '').trim());
     const parseMins = (tVal, fallback) => {
       if (!tVal) return fallback;
       const [h, m] = String(tVal).split(':').map(Number);
@@ -344,6 +349,7 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
 
     for (const emp of employees) {
       const userAttendance = attendanceData[emp.user_id] || {};
+      const joiningDate = isIsoDate(emp.joining_date) ? String(emp.joining_date).trim() : null;
       const startMins = parseMins(emp.office_start_time, 9 * 60 + 30);
       const endMins = parseMins(emp.office_end_time, 19 * 60 + 30);
       const dailyShiftMinutes =
@@ -354,18 +360,33 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
       let halfDay = 0;
       let absent = 0;
       let leave = 0;
+      let unpaidLeave = 0;
+      let holiday = 0;
       const leaveBreakdown = { holiday: 0, festival: 0, unpaid: 0, halfDay: 0, other: 0 };
       let weekend = 0;
+      let weekendDuty = 0;
       let pendingLate = 0;
       let approvedLate = 0;
       let totalWorkMinutes = 0;
       let totalExpectedMinutes = 0;
 
       for (const d of daysList) {
+        const isPast = d.dateStr < todayStr;
         const isFuture = d.dateStr > todayStr;
         const record = userAttendance[d.dateStr];
         const isRosteredFriday = Boolean(fridayRoster[emp.user_id]?.[d.dateStr]);
         const isOffDay = d.isFriday && !isRosteredFriday;
+        const hasPunch = Boolean(record?.first_in);
+        const hasApprovedLeave = Boolean(
+          record?.leave_type ||
+          record?.leave_half_day_period ||
+          (record?.leave_is_paid !== null && record?.leave_is_paid !== undefined)
+        );
+
+        // Skip pre-joining dates with no leave/punch (matches /leave-report)
+        if (joiningDate && d.dateStr < joiningDate && !hasApprovedLeave && !hasPunch) {
+          continue;
+        }
 
         if (record?.late_approval_status === 'Pending') {
           pendingLate += 1;
@@ -376,39 +397,105 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
         let status = record?.status;
         if (!status) {
           if (isFuture) continue;
-          status = isOffDay ? 'Weekend' : 'Absent';
+          if (isOffDay) {
+            weekend += 1;
+            continue;
+          }
+          // Rostered Friday with no punch or today with no record is NOT counted as Absent
+          if (d.isFriday || !isPast) continue;
+          status = 'Absent';
         }
 
         const worked = Number(record?.work_minutes || 0);
 
-        if (status === 'Present') present += 1;
-        else if (status === 'Late') {
+        if (d.isFriday) {
+          if (status === 'Weekend Duty' || status === 'Overtime') {
+            present += 1;
+            weekendDuty += 1;
+          } else if (isRosteredFriday && (status === 'Leave' || (status === 'Half-Day' && record?.leave_half_day_period))) {
+            const lm = getLeaveTypeMeta(record);
+            const isExplicitlyUnpaid = record?.leave_is_paid === false || lm.key === 'leave_unpaid';
+            const isManualUnlinkedLeave = !record?.leave_type && record?.leave_is_paid == null;
+            if (status === 'Half-Day') {
+              halfDay += 1;
+              leave = roundHalf(leave + 0.5);
+              if (isExplicitlyUnpaid) {
+                unpaidLeave = roundHalf(unpaidLeave + 0.5);
+                leaveBreakdown.unpaid = roundHalf(leaveBreakdown.unpaid + 0.5);
+              } else {
+                leaveBreakdown.halfDay = roundHalf(leaveBreakdown.halfDay + 0.5);
+              }
+            } else {
+              leave = roundHalf(leave + 1);
+              if (lm.key === 'leave_holiday') leaveBreakdown.holiday += 1;
+              else if (lm.key === 'leave_festival') leaveBreakdown.festival += 1;
+              else if (isExplicitlyUnpaid || isManualUnlinkedLeave) {
+                leaveBreakdown.unpaid += 1;
+                unpaidLeave = roundHalf(unpaidLeave + 1);
+              } else {
+                leaveBreakdown.other += 1;
+              }
+            }
+          } else {
+            // Missed rostered Friday duty or regular Friday off is NOT subtracted as Absent
+            weekend += 1;
+          }
+        } else if (status === 'Weekend' && !hasApprovedLeave) {
+          weekend += 1;
+        } else if (status === 'Holiday') {
+          holiday += 1;
+        } else if (status === 'Present') {
+          present = roundHalf(present + 1);
+        } else if (status === 'Late') {
           late += 1;
-          present += 1;
+          present = roundHalf(present + 1);
+        } else if (status === 'Weekend Duty' || status === 'Overtime') {
+          // Non-Friday Weekend Duty / Overtime counts as Present, NOT Friday duty bonus
+          present = roundHalf(present + 1);
         } else if (status === 'Half-Day') {
           halfDay += 1;
           if (record?.leave_half_day_period) {
-            leave += 0.5;
-            leaveBreakdown.halfDay += 0.5;
-            if (record?.half_day_no_punch) {
-              absent += 0.5;
+            const lm = getLeaveTypeMeta(record);
+            const isUnpaidHalf = record?.leave_is_paid === false || lm.key === 'leave_unpaid';
+            leave = roundHalf(leave + 0.5);
+            if (isUnpaidHalf) {
+              unpaidLeave = roundHalf(unpaidLeave + 0.5);
+              leaveBreakdown.unpaid = roundHalf(leaveBreakdown.unpaid + 0.5);
             } else {
-              present += 0.5;
+              leaveBreakdown.halfDay = roundHalf(leaveBreakdown.halfDay + 0.5);
+            }
+            if (hasPunch) {
+              present = roundHalf(present + 0.5);
+            } else if (record?.half_day_no_punch || isPast) {
+              absent = roundHalf(absent + 0.5);
             }
           } else {
-            present += 0.5;
+            // Manual Half-Day (no approved leave) counts as 0.5 present + 0.5 absent
+            present = roundHalf(present + 0.5);
+            absent = roundHalf(absent + 0.5);
           }
         } else if (status === 'Leave') {
-          leave += 1;
+          leave = roundHalf(leave + 1);
           const lm = getLeaveTypeMeta(record);
-          if (lm.key === 'leave_holiday') leaveBreakdown.holiday += 1;
-          else if (lm.key === 'leave_festival') leaveBreakdown.festival += 1;
-          else if (lm.key === 'leave_unpaid') leaveBreakdown.unpaid += 1;
-          else leaveBreakdown.other += 1;
+          const isExplicitlyUnpaid = record?.leave_is_paid === false || lm.key === 'leave_unpaid';
+          const isManualUnlinkedLeave = !record?.leave_type && record?.leave_is_paid == null;
+          if (lm.key === 'leave_holiday') {
+            leaveBreakdown.holiday += 1;
+            if (record?.leave_is_paid === false) unpaidLeave = roundHalf(unpaidLeave + 1);
+          } else if (lm.key === 'leave_festival') {
+            leaveBreakdown.festival += 1;
+            if (record?.leave_is_paid === false) unpaidLeave = roundHalf(unpaidLeave + 1);
+          } else if (isExplicitlyUnpaid || isManualUnlinkedLeave) {
+            leaveBreakdown.unpaid += 1;
+            unpaidLeave = roundHalf(unpaidLeave + 1);
+          } else {
+            leaveBreakdown.other += 1;
+          }
+        } else if (status === 'Absent') {
+          absent = roundHalf(absent + 1);
+        } else if (isPast) {
+          absent = roundHalf(absent + 1);
         }
-        else if (status === 'Weekend Duty' || status === 'Overtime') present += 1;
-        else if (status === 'Weekend') weekend += 1;
-        else if (!isFuture) absent += 1;
 
         if (worked > 0 && status !== 'Weekend') {
           totalWorkMinutes += worked;
@@ -421,6 +508,9 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
           }
         }
       }
+
+      const rosterBonusDays = roundHalf(weekendDuty * 2);
+      const netBalanceDays = roundHalf(rosterBonusDays - absent - unpaidLeave);
 
       const workHours = (totalWorkMinutes / 60).toFixed(1);
       const expectedHours = (totalExpectedMinutes / 60).toFixed(1);
@@ -442,8 +532,13 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
         halfDay,
         absent,
         leave,
+        unpaidLeave,
+        holiday,
         leaveBreakdown,
         weekend,
+        weekendDuty,
+        rosterBonusDays,
+        netBalanceDays,
         pendingLate,
         approvedLate,
         workHours,
@@ -473,6 +568,8 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
     let totalAbsent = 0;
     let totalLeave = 0;
     let totalPendingLate = 0;
+    let totalWeekendDuty = 0;
+    let weekendDutyEmployees = 0;
 
     for (const emp of searchedEmployees) {
       const st = statsByEmpId[emp.user_id];
@@ -482,6 +579,8 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
       totalAbsent += st.absent;
       totalLeave += st.leave;
       totalPendingLate += st.pendingLate;
+      totalWeekendDuty += st.weekendDuty || 0;
+      if ((st.weekendDuty || 0) > 0) weekendDutyEmployees += 1;
     }
 
     const totalWorkDays = totalPresent + totalAbsent + totalLeave;
@@ -492,14 +591,20 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
       attendanceRate,
       totalLate,
       totalAbsent,
-      totalPendingLate
+      totalPendingLate,
+      totalWeekendDuty,
+      weekendDutyEmployees
     };
   }, [searchedEmployees, statsByEmpId]);
 
   const visibleEmployees = useMemo(() => {
-    const base = onlyPendingLate
-      ? searchedEmployees.filter((emp) => (statsByEmpId[emp.user_id]?.pendingLate || 0) > 0)
-      : searchedEmployees;
+    let base = searchedEmployees;
+    if (onlyPendingLate) {
+      base = base.filter((emp) => (statsByEmpId[emp.user_id]?.pendingLate || 0) > 0);
+    }
+    if (onlyWeekendDuty) {
+      base = base.filter((emp) => (statsByEmpId[emp.user_id]?.weekendDuty || 0) > 0);
+    }
 
     const list = [...base];
     list.sort((a, b) => {
@@ -512,6 +617,8 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
           return (sb.late || 0) - (sa.late || 0) || String(a.full_name || '').localeCompare(String(b.full_name || ''));
         case 'pending_late_desc':
           return (sb.pendingLate || 0) - (sa.pendingLate || 0) || (sb.late || 0) - (sa.late || 0);
+        case 'weekend_duty_desc':
+          return (sb.weekendDuty || 0) - (sa.weekendDuty || 0) || String(a.full_name || '').localeCompare(String(b.full_name || ''));
         case 'diff_asc':
           return (sa.diffMinutes ?? 0) - (sb.diffMinutes ?? 0);
         case 'diff_desc':
@@ -522,7 +629,7 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
       }
     });
     return list;
-  }, [searchedEmployees, onlyPendingLate, statsByEmpId, sortBy]);
+  }, [searchedEmployees, onlyPendingLate, onlyWeekendDuty, statsByEmpId, sortBy]);
 
   // Daily column totals for the footer row
   const dailyTotals = useMemo(() => {
@@ -551,28 +658,53 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
         }
       }
       const userAtt = attendanceData[emp.user_id] || {};
+      const joiningDate = /^\d{4}-\d{2}-\d{2}$/.test(String(emp.joining_date || '').trim())
+        ? String(emp.joining_date).trim()
+        : null;
       for (const d of daysList) {
+        const isPast = d.dateStr < todayStr;
         const isFuture = d.dateStr > todayStr;
         const rec = userAtt[d.dateStr];
         const isRosteredFriday = Boolean(fridayRoster[emp.user_id]?.[d.dateStr]);
         const isOffDay = d.isFriday && !isRosteredFriday;
+        const hasPunch = Boolean(rec?.first_in);
+        const hasApprovedLeave = Boolean(
+          rec?.leave_type ||
+          rec?.leave_half_day_period ||
+          (rec?.leave_is_paid !== null && rec?.leave_is_paid !== undefined)
+        );
+        if (joiningDate && d.dateStr < joiningDate && !hasApprovedLeave && !hasPunch) continue;
         let status = rec?.status;
         if (!status) {
           if (isFuture) continue;
-          status = isOffDay ? 'Weekend' : 'Absent';
+          if (isOffDay) {
+            map[d.day].weekend += 1;
+            continue;
+          }
+          if (d.isFriday || !isPast) continue;
+          status = 'Absent';
         }
         const bucket = map[d.day];
         if (!bucket) continue;
-        if (status === 'Present' || status === 'Weekend Duty' || status === 'Overtime') bucket.present += 1;
-        else if (status === 'Late') {
+        if (d.isFriday) {
+          if (status === 'Weekend Duty' || status === 'Overtime') bucket.present += 1;
+          else if (isRosteredFriday && (status === 'Leave' || (status === 'Half-Day' && rec?.leave_half_day_period))) bucket.leave += 1;
+          else bucket.weekend += 1;
+        } else if (status === 'Present' || status === 'Weekend Duty' || status === 'Overtime') {
+          bucket.present += 1;
+        } else if (status === 'Late') {
           bucket.present += 1;
           bucket.late += 1;
         } else if (status === 'Half-Day') {
           bucket.halfDay += 1;
           bucket.present += 0.5;
-        } else if (status === 'Leave') bucket.leave += 1;
-        else if (status === 'Weekend') bucket.weekend += 1;
-        else if (!isFuture) bucket.absent += 1;
+        } else if (status === 'Leave') {
+          bucket.leave += 1;
+        } else if (status === 'Weekend' || status === 'Holiday') {
+          bucket.weekend += 1;
+        } else if (status === 'Absent' || isPast) {
+          bucket.absent += 1;
+        }
       }
     }
     return {
@@ -706,50 +838,37 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
     }
   };
 
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     if (visibleEmployees.length === 0) {
       Swal.fire('তথ্য নেই', 'এক্সপোর্ট করার মতো কোনো ডেটা নেই।', 'info');
       return;
     }
 
-    const header = ['Employee ID', 'Name', 'Department', 'Location'];
-    daysList.forEach((d) => header.push(`${d.day}`));
-    header.push('Present', 'Late', 'Approved Late', 'Absent', 'Leave', 'Total Hours', 'Duty (+/-)');
-
-    const rows = visibleEmployees.map((emp) => {
-      const st = statsByEmpId[emp.user_id] || {};
-      const userAtt = attendanceData[emp.user_id] || {};
-      const row = [emp.employee_id, emp.full_name, emp.department, emp.work_location || ''];
-      daysList.forEach((d) => {
-        const isFuture = d.dateStr > todayStr;
-        const rec = userAtt[d.dateStr];
-        const isRosteredFriday = Boolean(fridayRoster[emp.user_id]?.[d.dateStr]);
-        const isOffDay = d.isFriday && !isRosteredFriday;
-        let status = rec?.status;
-        if (!status) {
-          status = isFuture ? (isOffDay ? 'Weekend' : 'Future') : isOffDay ? 'Weekend' : 'Absent';
-        }
-        const cfg = STATUS_META[status];
-        const leaveMeta = status === 'Leave' ? getLeaveTypeMeta(rec) : null;
-        const cellCode = leaveMeta ? leaveMeta.code : cfg ? cfg.label : status;
-        row.push(rec?.late_approval_status === 'Approved' ? `${cellCode} (L)` : cellCode);
+    setExporting(true);
+    try {
+      await exportMonthlyAttendanceExcel({
+        selectedMonth,
+        employees: visibleEmployees,
+        daysList,
+        attendanceData,
+        fridayRoster,
+        statsByEmpId,
+        todayStr,
+        filters: {
+          department,
+          workLocation,
+          searchTerm: searchTerm.trim(),
+          onlyPendingLate,
+          onlyWeekendDuty,
+        },
+        STATUS_META,
+        getLeaveTypeMeta,
       });
-      row.push(
-        st.present ?? 0,
-        st.late ?? 0,
-        st.approvedLate ?? 0,
-        st.absent ?? 0,
-        st.leave ?? 0,
-        st.workHours ?? '0.0',
-        st.diffLabel ?? '--'
-      );
-      return row;
-    });
-
-    const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, `Attendance_${selectedMonth}`);
-    XLSX.writeFile(wb, `Monthly_Attendance_${selectedMonth}.xlsx`);
+    } catch (err) {
+      Swal.fire('ব্যর্থ!', err?.message || 'Excel ফাইল তৈরি করতে সমস্যা হয়েছে।', 'error');
+    } finally {
+      setExporting(false);
+    }
   };
 
   const computeLiveLatePreview = () => {
@@ -844,10 +963,10 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
             type="button"
             className="ms-btn is-success"
             onClick={handleExportExcel}
-            disabled={loading || visibleEmployees.length === 0}
+            disabled={loading || exporting || visibleEmployees.length === 0}
           >
-            <i className="fas fa-file-excel" aria-hidden="true" />
-            <span>এক্সেলে এক্সপোর্ট</span>
+            <i className={`fas ${exporting ? 'fa-spinner fa-spin' : 'fa-file-excel'}`} aria-hidden="true" />
+            <span>{exporting ? 'এক্সপোর্ট হচ্ছে...' : 'এক্সেলে এক্সপোর্ট'}</span>
           </button>
         </div>
       </div>
@@ -883,6 +1002,21 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
           <span className="ms-kpi-label">অপেক্ষমান লেট</span>
           <strong className={`ms-kpi-value ${monthlyOverview.totalPendingLate > 0 ? 'tone-danger' : ''}`}>
             {monthlyOverview.totalPendingLate}
+          </strong>
+        </button>
+
+        <button
+          type="button"
+          className={`ms-kpi-cell is-clickable ${onlyWeekendDuty ? 'is-active' : ''}`}
+          onClick={() => setOnlyWeekendDuty((prev) => !prev)}
+          title="ক্লিক করে শুধু উইকেন্ড ডিউটি করা কর্মী দেখুন"
+        >
+          <span className="ms-kpi-label">মোট উইকেন্ড ডিউটি</span>
+          <strong className={`ms-kpi-value ${monthlyOverview.totalWeekendDuty > 0 ? 'tone-duty' : ''}`}>
+            {monthlyOverview.totalWeekendDuty}
+            {monthlyOverview.weekendDutyEmployees > 0 && (
+              <span className="ms-kpi-sub"> · {monthlyOverview.weekendDutyEmployees} জন</span>
+            )}
           </strong>
         </button>
       </section>
@@ -1155,11 +1289,14 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
                 <span>হাইলাইট সরান</span>
               </button>
             )}
-            {onlyPendingLate && (
+            {(onlyPendingLate || onlyWeekendDuty) && (
               <button
                 type="button"
                 className="ms-btn is-compact is-warn-outline"
-                onClick={() => setOnlyPendingLate(false)}
+                onClick={() => {
+                  setOnlyPendingLate(false);
+                  setOnlyWeekendDuty(false);
+                }}
               >
                 সব কর্মী দেখুন
               </button>
@@ -1177,7 +1314,7 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
           <div className="ms-empty">
             <i className="fas fa-users-slash" aria-hidden="true" />
             <p>কোনো কর্মীর রেকর্ড পাওয়া যায়নি।</p>
-            {(department || workLocation || searchTerm || onlyPendingLate) && (
+            {(department || workLocation || searchTerm || onlyPendingLate || onlyWeekendDuty) && (
               <button
                 type="button"
                 className="ms-btn"
@@ -1186,6 +1323,7 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
                   setWorkLocation('');
                   setSearchTerm('');
                   setOnlyPendingLate(false);
+                  setOnlyWeekendDuty(false);
                 }}
               >
                 ফিল্টার রিসেট করুন
@@ -1202,6 +1340,7 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
                   {daysList.map((d) => (
                     <col key={d.day} className="ms-col-day" />
                   ))}
+                  <col className="ms-col-sum" />
                   <col className="ms-col-sum" />
                   <col className="ms-col-sum" />
                   <col className="ms-col-sum" />
@@ -1225,6 +1364,7 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
                     <th title="লেইট দিন">L</th>
                     <th title="অনুপস্থিত দিন">A</th>
                     <th title="ছুটির দিন">LV</th>
+                    <th title="মোট উইকেন্ড ডিউটি (শুক্রবারের ডিউটি / ওভারটাইম)">WD</th>
                     <th title="মোট কর্মঘণ্টা ও ডিউটি ব্যালেন্স (+/-)">ঘণ্টা (+/-)</th>
                   </tr>
                 </thead>
@@ -1402,6 +1542,12 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
                           {st.leave}
                         </td>
                         <td
+                          className={`ms-sum-cell is-wd ${(st.weekendDuty || 0) === 0 ? 'is-zero' : ''}`}
+                          title={`ফ্রাইডে ডিউটি: ${st.weekendDuty || 0} (+${st.rosterBonusDays || 0}) | অনুপস্থিত: ${st.absent || 0} | আনপেইড ছুটি: ${st.unpaidLeave || 0} | নেট (+/-): ${(st.netBalanceDays || 0) > 0 ? '+' : ''}${st.netBalanceDays || 0}`}
+                        >
+                          {st.weekendDuty > 0 ? st.weekendDuty : '—'}
+                        </td>
+                        <td
                           className="ms-hours-cell"
                           title={`মোট কাজ: ${st.workHours}h | কাঙ্ক্ষিত: ${st.expectedHours}h`}
                         >
@@ -1482,6 +1628,12 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
                       <div>
                         <span className="ms-mstat-label">ছুটি</span>
                         <span className="ms-mstat-val" style={{ color: 'var(--brand)' }}>{st.leave}</span>
+                      </div>
+                      <div>
+                        <span className="ms-mstat-label">ডিউটি</span>
+                        <span className="ms-mstat-val ms-tone-duty">
+                          {st.weekendDuty || 0}
+                        </span>
                       </div>
                       <div>
                         <span className="ms-mstat-label">ব্যালেন্স</span>

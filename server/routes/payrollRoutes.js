@@ -12,6 +12,7 @@ router.get('/preview', requireAnyPermission(['payroll.manage', 'payroll.view']),
 router.post('/calculate', requirePermission('payroll.manage'), controller.calculateRun);
 router.post('/finalize', requirePermission('payroll.manage'), controller.finalizeRun);
 router.get('/runs', requireAnyPermission(['payroll.manage', 'payroll.view']), controller.getRuns);
+router.get('/runs/:month', requireAnyPermission(['payroll.manage', 'payroll.view']), controller.getRunDetails);
 router.get('/payslip/:userId', requireAnyPermission(['payroll.manage', 'payroll.view']), controller.getPayslip);
 
 module.exports = router;

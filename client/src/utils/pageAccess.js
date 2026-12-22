@@ -182,3 +182,17 @@ export const canAccessAdminDashboard = (user) =>
     'reports.view',
     'p_reports',
   ]);
+
+export const canViewPayroll = (user) =>
+  hasAnyGrant(user, [
+    'payroll.manage',
+    'p_payroll_manage',
+    'payroll.view',
+    'p_payroll_view',
+  ]);
+
+export const canManagePayroll = (user) =>
+  hasAnyGrant(user, [
+    'payroll.manage',
+    'p_payroll_manage',
+  ]);

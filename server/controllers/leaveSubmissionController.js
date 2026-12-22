@@ -1,5 +1,15 @@
 const pool = require('../utilities/db');
-const { getYearlyQuota, calcHolidayMonthCap, getCleanDays } = require('../utilities/leaveUtils');
+const {
+  getYearlyQuota,
+  calcHolidayMonthCap,
+  getCleanDays,
+  ensureWeekendLeaveType,
+  getWeekendLeaveBalance,
+  checkWeekendLeaveAvailability,
+  isWeekendLeaveName,
+  WEEKEND_LEAVE_NAME,
+} = require('../utilities/leaveUtils');
+const { ensureWeekendDutyRosterTable, getDhakaTodayStr } = require('../utilities/attendanceCalculator');
 
 /**
  * Submit Leave Request
@@ -12,6 +22,14 @@ const submitLeave = async (req, res) => {
 
   if (!items || items.length === 0) {
     return res.status(400).json({ message: 'At least one leave line is required.' });
+  }
+
+  let weekendLeaveType = null;
+  try {
+    weekendLeaveType = await ensureWeekendLeaveType(pool);
+    await ensureWeekendDutyRosterTable();
+  } catch (initErr) {
+    console.error('[LEAVE] Schema init warning:', initErr.message);
   }
 
   const client = await pool.connect();
@@ -35,13 +53,14 @@ const submitLeave = async (req, res) => {
     const holidayRequestedByYearMonth = {}; // "YYYY-MM" => days
     const festivalRequestedByYear = {};     // "YYYY" => days
     const holidayRequestedByYear = {};      // "YYYY" => days
+    const weekendRequestedByYear = {};      // "YYYY" => days
 
     // 3. Process Each Line Item
     for (let i = 0; i < items.length; i++) {
       const item = items[i];
       const leaveTypeId = parseInt(item.leave_type_id);
-      const startDate = item.start_date;
-      const endDate = item.end_date;
+      const startDate = String(item.start_date || '').trim();
+      const endDate = String(item.end_date || '').trim();
       
       // Validation
       if (!leaveTypeId || !startDate || !endDate) {
@@ -50,9 +69,12 @@ const submitLeave = async (req, res) => {
 
       const halfDayPeriod = (leaveTypeId === 3 && item.half_day_period) ? item.half_day_period : null;
       
-      const startObj = new Date(startDate);
-      const appliedYear = startObj.getFullYear();
-      const appliedMonth = startObj.getMonth() + 1; // 1-12
+      const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(startDate);
+      if (!dateMatch || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+        throw new Error(`Line ${i + 1}: Invalid date format (YYYY-MM-DD).`);
+      }
+      const appliedYear = Number(dateMatch[1]);
+      const appliedMonth = Number(dateMatch[2]); // 1-12
       const yearMonthKey = `${appliedYear}-${appliedMonth}`;
 
       // Calculate Requested Days
@@ -84,6 +106,8 @@ const submitLeave = async (req, res) => {
         holidayRequestedByYear[appliedYear] = (holidayRequestedByYear[appliedYear] || 0) + requestedDays;
       } else if (leaveTypeId === 2) { // Festival
         festivalRequestedByYear[appliedYear] = (festivalRequestedByYear[appliedYear] || 0) + requestedDays;
+      } else if (weekendLeaveType?.id && leaveTypeId === Number(weekendLeaveType.id)) {
+        weekendRequestedByYear[appliedYear] = (weekendRequestedByYear[appliedYear] || 0) + requestedDays;
       }
 
       processedItems.push({
@@ -184,6 +208,36 @@ const submitLeave = async (req, res) => {
       }
     }
 
+    // 6b. Weekend Leave Balance Check (Earned 1 day per Friday duty/roster)
+    for (const [year, reqDays] of Object.entries(weekendRequestedByYear)) {
+      const balance = await getWeekendLeaveBalance(client, userId, Number(year), {
+        weeklyOff,
+        weekendLeaveTypeId: weekendLeaveType?.id,
+      });
+      const check = checkWeekendLeaveAvailability({
+        earned: balance.earned,
+        used: balance.used,
+        pending: balance.pending,
+        requested: reqDays,
+      });
+      if (!check.ok) {
+        const wlError = new Error(
+          `Weekend Leave quota exceeded for ${year}. Earned ${check.earned}, used ${check.used}, pending ${check.pending}, available ${check.available}, requested ${reqDays}.`
+        );
+        wlError.code = 'WEEKEND_LEAVE_QUOTA_EXCEEDED';
+        wlError.details = {
+          code: 'WEEKEND_LEAVE_QUOTA_EXCEEDED',
+          year: Number(year),
+          earned: check.earned,
+          used: check.used,
+          pending: check.pending,
+          available: check.available,
+          requested: reqDays,
+        };
+        throw wlError;
+      }
+    }
+
     // 7. Insert Records
     const appliedAt = new Date();
     const groupId = `GRP-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
@@ -214,7 +268,7 @@ const submitLeave = async (req, res) => {
     // Deliberate validation messages are user-facing (safe prefixes only);
     // anything else (e.g. pool errors) stays generic.
     const msg = String(error.message || "");
-    const knownValidation = /^(Line \d+:|Festival quota|Holiday yearly quota)/.test(msg);
+    const knownValidation = /^(Line \d+:|Festival quota|Holiday yearly quota|Weekend Leave quota)/.test(msg);
     res.status(knownValidation ? 400 : 500).json({
       success: false,
       message: knownValidation ? msg : "Leave request failed. Please try again.",
@@ -232,9 +286,13 @@ const submitLeave = async (req, res) => {
 const getLeaveFormData = async (req, res) => {
   try {
     const userId = req.user.id;
-    const currentYear = new Date().getFullYear();
+    const dhakaToday = getDhakaTodayStr();
+    const currentYear = Number(dhakaToday.slice(0, 4));
     const nextYear = currentYear + 1;
-    const currentMonth = new Date().getMonth() + 1;
+    const currentMonth = Number(dhakaToday.slice(5, 7));
+
+    const weekendLeaveType = await ensureWeekendLeaveType(pool);
+    await ensureWeekendDutyRosterTable();
 
     // 1. Fetch User Info & Leave Types
     const userQuery = 'SELECT weekly_off, joining_date FROM users WHERE id = $1';
@@ -255,18 +313,27 @@ const getLeaveFormData = async (req, res) => {
     };
     const leaveTypes = typeRes.rows;
 
-    // 2. Calculate Quotas
-    const quotaThisYear = await getYearlyQuota(pool, userId, currentYear, weeklyOff);
-    const quotaNextYear = await getYearlyQuota(pool, userId, nextYear, weeklyOff);
+    // 2. Calculate Quotas & Weekend Leave Earned Balance
+    const [quotaThisYear, quotaNextYear, wlThisYear, wlNextYear, entRes, holidayCap] = await Promise.all([
+      getYearlyQuota(pool, userId, currentYear, weeklyOff),
+      getYearlyQuota(pool, userId, nextYear, weeklyOff),
+      getWeekendLeaveBalance(pool, userId, currentYear, {
+        weeklyOff,
+        weekendLeaveTypeId: weekendLeaveType?.id,
+      }),
+      getWeekendLeaveBalance(pool, userId, nextYear, {
+        weeklyOff,
+        weekendLeaveTypeId: weekendLeaveType?.id,
+      }),
+      pool.query(
+        `SELECT leave_type_id, total_days, year
+           FROM leave_entitlements
+          WHERE user_id = $1 AND year IN ($2, $3)`,
+        [userId, currentYear, nextYear]
+      ),
+      calcHolidayMonthCap(pool, userId, currentYear, currentMonth, weeklyOff, joinMonth),
+    ]);
 
-    // 3. Fetch Entitlements
-    const entQuery = `
-      SELECT leave_type_id, total_days, year 
-      FROM leave_entitlements 
-      WHERE user_id = $1 AND year IN ($2, $3)
-    `;
-    const entRes = await pool.query(entQuery, [userId, currentYear, nextYear]);
-    
     const entitlements = {
       [currentYear]: {},
       [nextYear]: {}
@@ -274,13 +341,12 @@ const getLeaveFormData = async (req, res) => {
 
     entRes.rows.forEach(row => {
       const typeName = leaveTypes.find(t => t.id === row.leave_type_id)?.name;
-      if (typeName) {
+      if (typeName && !isWeekendLeaveName(typeName)) {
         entitlements[row.year][typeName] = parseFloat(row.total_days);
       }
     });
-
-    // 4. Holiday Cap for Current Month
-    const holidayCap = await calcHolidayMonthCap(pool, userId, currentYear, currentMonth, weeklyOff, joinMonth);
+    entitlements[currentYear][WEEKEND_LEAVE_NAME] = wlThisYear.earned;
+    entitlements[nextYear][WEEKEND_LEAVE_NAME] = wlNextYear.earned;
 
     res.json({
       weeklyOff,
@@ -290,6 +356,10 @@ const getLeaveFormData = async (req, res) => {
       entitlements,
       holidayCap,
       holidayLimits,
+      weekendLeave: {
+        [currentYear]: wlThisYear,
+        [nextYear]: wlNextYear,
+      },
       years: { current: currentYear, next: nextYear }
     });
 

@@ -19,3 +19,9 @@ export const finalizePayroll = async (month) =>
 
 export const getPayrollRuns = async () =>
   (await apiClient.get(`${API_URL}/runs`)).data;
+
+export const getPayrollRunDetails = async (month) =>
+  (await apiClient.get(`${API_URL}/runs/${encodeURIComponent(month)}`)).data;
+
+export const getPayrollPayslip = async (userId, month) =>
+  (await apiClient.get(`${API_URL}/payslip/${encodeURIComponent(userId)}`, { params: { month } })).data;
