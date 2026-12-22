@@ -47,6 +47,8 @@ const HISTORY_FIELD_LABELS = {
   office_end_time: "অফিস শেষ",
   grace_period_minutes: "গ্রেস টাইম",
   is_night_shift: "নাইট শিফট",
+  exclude_from_attendance: "হাজিরা থেকে বাদ",
+  exclude_from_payroll: "পেরোল থেকে বাদ",
   reporting_manager: "রিপোর্টিং ম্যানেজার",
   leave_approver_id: "প্রাথমিক অনুমোদনকারী",
   final_leave_approver_id: "চূড়ান্ত অনুমোদনকারী",

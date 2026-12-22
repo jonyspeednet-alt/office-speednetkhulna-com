@@ -452,6 +452,8 @@ const Employees = () => {
     office_end_time: '19:30',
     grace_period_minutes: 10,
     is_night_shift: false,
+    exclude_from_attendance: false,
+    exclude_from_payroll: false,
     biometric_pin: '',
   });
 
@@ -1333,6 +1335,14 @@ const Employees = () => {
                               {shiftLabel}
                             </div>
                           )}
+                          {(user.exclude_from_attendance || user.exclude_from_payroll) && (
+                            <div className="emp-shift-meta" style={{ color: '#9a3412', fontWeight: 500 }}>
+                              {[
+                                user.exclude_from_attendance ? 'হাজিরা বাদ' : null,
+                                user.exclude_from_payroll ? 'পেরোল বাদ' : null,
+                              ].filter(Boolean).join(' · ')}
+                            </div>
+                          )}
                         </td>
 
                         <td className="is-center">
@@ -1927,6 +1937,30 @@ const Employees = () => {
                   />
                   <i className="fas fa-moon" style={{ color: 'var(--brand)' }} aria-hidden="true" />
                   <span>নাইট শিফট ডিউটি (Overnight / Night Shift)</span>
+                </label>
+
+                <label className="emp-switch-box" htmlFor="addExcludeAttendance">
+                  <input
+                    id="addExcludeAttendance"
+                    type="checkbox"
+                    name="exclude_from_attendance"
+                    checked={Boolean(formData.exclude_from_attendance)}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, exclude_from_attendance: e.target.checked }))}
+                  />
+                  <i className="fas fa-calendar-xmark" style={{ color: '#9a3412' }} aria-hidden="true" />
+                  <span>হাজিরা থেকে বাদ (দৈনিক, মাসিক হাজিরা ও রিপোর্টে আসবে না)</span>
+                </label>
+
+                <label className="emp-switch-box" htmlFor="addExcludePayroll">
+                  <input
+                    id="addExcludePayroll"
+                    type="checkbox"
+                    name="exclude_from_payroll"
+                    checked={Boolean(formData.exclude_from_payroll)}
+                    onChange={(e) => setFormData((prev) => ({ ...prev, exclude_from_payroll: e.target.checked }))}
+                  />
+                  <i className="fas fa-money-bill-wave" style={{ color: '#9a3412' }} aria-hidden="true" />
+                  <span>পেরোল থেকে বাদ (স্যালারি শিট ও পেরোল জেনারেশনে আসবে না)</span>
                 </label>
 
                 {/* Section 4: Additional Info */}

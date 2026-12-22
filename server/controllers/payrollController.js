@@ -17,6 +17,7 @@ const {
 } = require('../utilities/payrollCalculation');
 const { ensureWeekendDutyRosterTable } = require('../utilities/attendanceCalculator');
 const { ensureWeekendLeaveType } = require('../utilities/leaveUtils');
+const { ensureEmployeeExemptionColumns } = require('../utilities/employeeExemptions');
 
 let schemaReadyPromise = null;
 
@@ -111,6 +112,7 @@ const ensurePayrollSchema = async () => {
       CREATE INDEX IF NOT EXISTS idx_payroll_items_user_id
         ON payroll_items (user_id)
     `);
+    await ensureEmployeeExemptionColumns();
   })().catch((error) => {
     schemaReadyPromise = null;
     throw error;
@@ -193,6 +195,7 @@ const calculatePayrollItems = async (monthStart, db = pool) => {
          LIMIT 1
       ) s ON TRUE
      WHERE LOWER(COALESCE(u.status, 'active')) = 'active'
+       AND COALESCE(u.exclude_from_payroll, FALSE) = FALSE
      ORDER BY u.full_name ASC
   `, [monthEnd]);
 
@@ -456,6 +459,7 @@ const getSalaryList = async (_req, res) => {
            LIMIT 1
         ) s ON TRUE
        WHERE LOWER(COALESCE(u.status, 'active')) = 'active'
+         AND COALESCE(u.exclude_from_payroll, FALSE) = FALSE
        ORDER BY u.full_name ASC
     `);
     res.json({ success: true, employees: result.rows });

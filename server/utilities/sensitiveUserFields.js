@@ -30,7 +30,7 @@ const USER_PUBLIC_COLUMNS = Object.freeze([
   "(SELECT fla.full_name FROM users fla WHERE fla.id = users.final_leave_approver_id) AS final_leave_approver_name",
   'nid_number', 'nid_pic', 'present_address', 'permanent_address',
   'profile_pic', 'office_start_time', 'office_end_time', 'grace_period_minutes',
-  'is_night_shift', 'created_at',
+  'is_night_shift', 'exclude_from_attendance', 'exclude_from_payroll', 'created_at',
 ]);
 
 // Login additionally needs the password hash and token_version for server-side

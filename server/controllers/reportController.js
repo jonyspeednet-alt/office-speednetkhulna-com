@@ -21,6 +21,7 @@ const {
   resolveDisplayAttendance,
   getShiftMinutes,
 } = require('../utilities/attendanceCalculator');
+const { ensureEmployeeExemptionColumns } = require('../utilities/employeeExemptions');
 
 const computeShiftMinutesFallback = (startTime, endTime, fallback = 540) => {
   const toMin = (t) => {
@@ -169,6 +170,7 @@ const getLeaveSummaryReport = async (req, res) => {
       ensureWeekendLeaveType(pool).catch(() => null),
       ensureWeekendDutyRosterTable().catch(() => null),
       ensureLateApprovalColumns().catch(() => null),
+      ensureEmployeeExemptionColumns(pool).catch(() => null),
     ]);
 
     // 3. Fetch Metadata & Settings
@@ -179,6 +181,7 @@ const getLeaveSummaryReport = async (req, res) => {
                 TO_CHAR(joining_date, 'YYYY-MM-DD') AS joining_date
            FROM users
           WHERE LOWER(COALESCE(status, 'active')) = 'active'
+            AND COALESCE(exclude_from_attendance, FALSE) = FALSE
           ORDER BY full_name ASC`
       ),
       pool.query(
@@ -259,6 +262,8 @@ const getLeaveSummaryReport = async (req, res) => {
     if (employeeId) {
       leaveQuery += ` AND lr.user_id = $${paramIdx++}`;
       params.push(employeeId);
+    } else {
+      leaveQuery += ` AND COALESCE(u.exclude_from_attendance, FALSE) = FALSE`;
     }
     if (department) {
       leaveQuery += ` AND LOWER(BTRIM(COALESCE(u.department, ''))) = LOWER(BTRIM($${paramIdx++}))`;

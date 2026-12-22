@@ -9,6 +9,7 @@ const profileFields = [
   'present_address', 'permanent_address', 'reporting_manager', 'leave_approver_id', 'final_leave_approver_id',
   'work_location', 'employment_type', 'biometric_pin',
   'office_start_time', 'office_end_time', 'grace_period_minutes', 'is_night_shift',
+  'exclude_from_attendance', 'exclude_from_payroll',
 ];
 
 export const normalizeEmployeeForm = (employee) => ({
@@ -22,6 +23,8 @@ export const normalizeEmployeeForm = (employee) => ({
   office_end_time: employee.office_end_time ? String(employee.office_end_time).substring(0, 5) : '19:30',
   grace_period_minutes: employee.grace_period_minutes ?? 10,
   is_night_shift: Boolean(employee.is_night_shift),
+  exclude_from_attendance: Boolean(employee.exclude_from_attendance),
+  exclude_from_payroll: Boolean(employee.exclude_from_payroll),
   status: ['active', 'inactive'].includes(String(employee.status || '').toLowerCase())
     ? String(employee.status).toLowerCase() === 'active' ? 'Active' : 'Inactive'
     : employee.status || '',
@@ -34,6 +37,8 @@ const managerOnlyProfileFields = new Set([
   'office_end_time',
   'grace_period_minutes',
   'is_night_shift',
+  'exclude_from_attendance',
+  'exclude_from_payroll',
   'nid_number',
   'present_address',
   'permanent_address',

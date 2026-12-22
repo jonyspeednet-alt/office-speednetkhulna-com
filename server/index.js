@@ -32,6 +32,7 @@ const { initItProductSchema } = require('./utilities/itProductInit');
 const { initProcurementSchema } = require('./controllers/procurementController');
 const { ensureAssetSchema } = require('./controllers/assetManagementController');
 const { initAttendancePermissions } = require('./utilities/attendancePermissionsInit');
+const { ensureEmployeeExemptionColumns } = require('./utilities/employeeExemptions');
 const { start3cxCdrReceiver } = require('./utilities/threecxCdrReceiver');
 const { ensureClient: ensureWhatsAppClient } = require('./services/whatsappNotificationService');
 const { applyMiddleware } = require('./middleware/index');
@@ -89,6 +90,7 @@ initItProductSchema().catch((err) => console.error('[ITProduct] startup schema c
 initProcurementSchema().catch((err) => console.error('[Procurement] startup schema check failed:', err.message));
 ensureAssetSchema().catch((err) => console.error('[AssetManagement] startup schema check failed:', err.message));
 initAttendancePermissions().catch((err) => console.error('[RBAC] attendance permission init failed:', err.message));
+ensureEmployeeExemptionColumns().catch((err) => console.error('[DB] employee exemption columns init failed:', err.message));
 
 // Authentication readiness: login/refresh/me are not served until users.public_id exists.
 const { createAuthSchemaGate, bootAuthSchema, createReadinessHandler, createLivenessHandler } = require('./utilities/authSchemaReadiness');

@@ -1050,6 +1050,62 @@ const EditEmployee = () => {
                   <span className="ee-switch-track" aria-hidden="true"></span>
                 </label>
               </div>
+
+              <div className={`ee-night-card ${formData.exclude_from_attendance ? "is-on" : ""}`}>
+                <div className="ee-night-info">
+                  <div className="ee-night-icon">
+                    <i className={`fas ${formData.exclude_from_attendance ? "fa-calendar-xmark" : "fa-calendar-check"}`} aria-hidden="true"></i>
+                  </div>
+                  <div>
+                    <div className="ee-night-title">হাজিরা থেকে বাদ (Exclude from Attendance)</div>
+                    <div className="ee-night-sub">
+                      চালু থাকলে দৈনিক হাজিরা, মাসিক হাজিরা শিট, /leave-report ও Excel রিপোর্টে এই কর্মী আসবে না।
+                    </div>
+                  </div>
+                </div>
+
+                <label className="ee-switch">
+                  <input
+                    type="checkbox"
+                    id="excludeFromAttendanceSwitch"
+                    name="exclude_from_attendance"
+                    checked={Boolean(formData.exclude_from_attendance)}
+                    disabled={!canManageAccount}
+                    onChange={(e) =>
+                      setFormData((prev) => ({ ...prev, exclude_from_attendance: e.target.checked }))
+                    }
+                  />
+                  <span className="ee-switch-track" aria-hidden="true"></span>
+                </label>
+              </div>
+
+              <div className={`ee-night-card ${formData.exclude_from_payroll ? "is-on" : ""}`}>
+                <div className="ee-night-info">
+                  <div className="ee-night-icon">
+                    <i className={`fas ${formData.exclude_from_payroll ? "fa-ban" : "fa-money-bill-wave"}`} aria-hidden="true"></i>
+                  </div>
+                  <div>
+                    <div className="ee-night-title">পেরোল থেকে বাদ (Exclude from Payroll)</div>
+                    <div className="ee-night-sub">
+                      চালু থাকলে মাসিক পেরোল ও স্যালারি শিট জেনারেশনে এই কর্মী আসবে না।
+                    </div>
+                  </div>
+                </div>
+
+                <label className="ee-switch">
+                  <input
+                    type="checkbox"
+                    id="excludeFromPayrollSwitch"
+                    name="exclude_from_payroll"
+                    checked={Boolean(formData.exclude_from_payroll)}
+                    disabled={!canManageAccount}
+                    onChange={(e) =>
+                      setFormData((prev) => ({ ...prev, exclude_from_payroll: e.target.checked }))
+                    }
+                  />
+                  <span className="ee-switch-track" aria-hidden="true"></span>
+                </label>
+              </div>
             </div>
           )}
 

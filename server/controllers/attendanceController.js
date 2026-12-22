@@ -25,13 +25,14 @@ const {
   sanitizeText,
   SN_RE
 } = require('../utilities/biometricPendingStore');
+const { ensureEmployeeExemptionColumns } = require('../utilities/employeeExemptions');
 
 /**
  * Get Daily Attendance Summary for all employees on a specific date
  */
 const getDailySummary = async (req, res) => {
   try {
-    await Promise.all([ensureLateApprovalColumns(), ensureWeekendDutyRosterTable()]);
+    await Promise.all([ensureLateApprovalColumns(), ensureWeekendDutyRosterTable(), ensureEmployeeExemptionColumns()]);
     const { date, department, workLocation, status, search } = req.query;
     const targetDate = date || getDhakaTodayStr();
 
@@ -92,6 +93,7 @@ const getDailySummary = async (req, res) => {
       LEFT JOIN users u_late
         ON s.late_approved_by = u_late.id
       WHERE u.status ILIKE 'active'
+        AND COALESCE(u.exclude_from_attendance, FALSE) = FALSE
     `;
     const params = [targetDate];
 
@@ -117,7 +119,9 @@ const getDailySummary = async (req, res) => {
       pool.query(`
         SELECT DISTINCT BTRIM(department) AS department
         FROM users
-        WHERE status ILIKE 'active' AND BTRIM(COALESCE(department, '')) <> ''
+        WHERE status ILIKE 'active'
+          AND COALESCE(exclude_from_attendance, FALSE) = FALSE
+          AND BTRIM(COALESCE(department, '')) <> ''
         ORDER BY department ASC
       `),
       getAttendanceSettings()
@@ -786,7 +790,7 @@ const adjustAttendance = async (req, res) => {
  */
 const getMonthlyMatrix = async (req, res) => {
   try {
-    await Promise.all([ensureLateApprovalColumns(), ensureWeekendDutyRosterTable()]);
+    await Promise.all([ensureLateApprovalColumns(), ensureWeekendDutyRosterTable(), ensureEmployeeExemptionColumns()]);
     const { month, department, workLocation, search } = req.query;
     // Format YYYY-MM e.g. '2026-11'
     const targetMonth = month || getDhakaTodayStr().slice(0, 7);
@@ -810,6 +814,7 @@ const getMonthlyMatrix = async (req, res) => {
         TO_CHAR(u.joining_date, 'YYYY-MM-DD') AS joining_date
       FROM users u
       WHERE u.status ILIKE 'active'
+        AND COALESCE(u.exclude_from_attendance, FALSE) = FALSE
     `;
     const params = [];
     if (department) {
@@ -831,7 +836,9 @@ const getMonthlyMatrix = async (req, res) => {
       pool.query(`
         SELECT DISTINCT BTRIM(department) AS department
         FROM users
-        WHERE status ILIKE 'active' AND BTRIM(COALESCE(department, '')) <> ''
+        WHERE status ILIKE 'active'
+          AND COALESCE(exclude_from_attendance, FALSE) = FALSE
+          AND BTRIM(COALESCE(department, '')) <> ''
         ORDER BY department ASC
       `),
       getAttendanceSettings()
@@ -1451,7 +1458,7 @@ const syncAttendanceAfterRosterChange = async (userIds, dutyDate) => {
  */
 const getWeekendDutyRoster = async (req, res) => {
   try {
-    await ensureWeekendDutyRosterTable();
+    await Promise.all([ensureWeekendDutyRosterTable(), ensureEmployeeExemptionColumns()]);
     const today = getDhakaTodayStr();
     const targetMonth = /^\d{4}-\d{2}$/.test(String(req.query.month || ''))
       ? String(req.query.month)
@@ -1478,7 +1485,7 @@ const getWeekendDutyRoster = async (req, res) => {
            COUNT(*) FILTER (WHERE s.status IN ('Weekend Duty', 'Overtime', 'Present', 'Late'))::int AS worked_count,
            COUNT(*) FILTER (WHERE wdr.duty_date <= $2::date AND (s.status IS NULL OR s.status = 'Absent'))::int AS missed_count
          FROM weekend_duty_roster wdr
-         JOIN users u ON u.id = wdr.user_id AND u.status ILIKE 'active'
+         JOIN users u ON u.id = wdr.user_id AND u.status ILIKE 'active' AND COALESCE(u.exclude_from_attendance, FALSE) = FALSE
          LEFT JOIN attendance_daily_summary s
            ON s.user_id = wdr.user_id AND s.attendance_date = wdr.duty_date
          WHERE wdr.duty_date >= $1::date
@@ -1525,13 +1532,16 @@ const getWeekendDutyRoster = async (req, res) => {
          LEFT JOIN leave_types lt
            ON lt.id = lr.leave_type_id
          WHERE u.status ILIKE 'active'
+           AND COALESCE(u.exclude_from_attendance, FALSE) = FALSE
          ORDER BY (wdr.id IS NOT NULL) DESC, u.department ASC, u.full_name ASC`,
         [selectedDate]
       ),
       pool.query(`
         SELECT DISTINCT BTRIM(department) AS department
         FROM users
-        WHERE status ILIKE 'active' AND BTRIM(COALESCE(department, '')) <> ''
+        WHERE status ILIKE 'active'
+          AND COALESCE(exclude_from_attendance, FALSE) = FALSE
+          AND BTRIM(COALESCE(department, '')) <> ''
         ORDER BY department ASC
       `),
       getAttendanceSettings()
@@ -1752,7 +1762,7 @@ const copyWeekendDutyRoster = async (req, res) => {
     const sourceRowsRes = await client.query(
       `SELECT wdr.user_id, wdr.shift_start, wdr.shift_end, wdr.notes
        FROM weekend_duty_roster wdr
-       JOIN users u ON u.id = wdr.user_id AND u.status ILIKE 'active'
+       JOIN users u ON u.id = wdr.user_id AND u.status ILIKE 'active' AND COALESCE(u.exclude_from_attendance, FALSE) = FALSE
        WHERE wdr.duty_date = $1::date`,
       [sourceDate]
     );
