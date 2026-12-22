@@ -14,7 +14,8 @@ const createRolesAndUsers = async (pool, { withPublicId = true } = {}) => {
       final_leave_approver_id INT, work_location TEXT, employment_type TEXT, biometric_pin TEXT,
       office_start_time TEXT, office_end_time TEXT, grace_period_minutes INT DEFAULT 10,
       is_night_shift BOOLEAN DEFAULT FALSE, weekly_off TEXT, token_version INT NOT NULL DEFAULT 0,
-      must_change_password BOOLEAN DEFAULT FALSE, updated_at TIMESTAMPTZ, updated_by INT,
+      must_change_password BOOLEAN DEFAULT FALSE, exclude_from_attendance BOOLEAN NOT NULL DEFAULT FALSE,
+      exclude_from_payroll BOOLEAN NOT NULL DEFAULT FALSE, updated_at TIMESTAMPTZ, updated_by INT,
       created_at TIMESTAMPTZ DEFAULT NOW()
     );
     INSERT INTO roles (id, name) VALUES (1, 'Admin'), (2, 'Staff');
