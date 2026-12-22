@@ -11,6 +11,15 @@ import { BRANCHES, normalizeOfficeName } from '../constants/branches';
 import { canManageRoster, currentUserFromStorage } from '../utils/pageAccess';
 import '../styles/WeekendDutyRoster.css';
 
+const resolveUploadUrl = (pic) => {
+  if (!pic || pic === 'default.png') return null;
+  if (/^https?:\/\//i.test(pic)) return pic;
+  if (String(pic).startsWith('/api/')) return pic;
+  const base = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+  const path = String(pic).startsWith('/') ? pic : `/uploads/${pic}`;
+  return `${base}${path}`;
+};
+
 const getDhakaMonth = () =>
   new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Dhaka',
@@ -767,18 +776,36 @@ const WeekendDutyRoster = ({ embedded = false }) => {
 
                         <td>
                           <div className="wdr-emp-cell">
-                            {emp.profile_pic ? (
-                              <img
-                                src={emp.profile_pic}
-                                alt={emp.full_name}
-                                className="wdr-avatar"
-                                referrerPolicy="no-referrer"
-                              />
-                            ) : (
-                              <span className="wdr-avatar-fallback" aria-hidden="true">
-                                {initials}
-                              </span>
-                            )}
+                            {(() => {
+                              const avatarUrl = resolveUploadUrl(emp.profile_pic);
+                              return avatarUrl ? (
+                                <>
+                                  <img
+                                    src={avatarUrl}
+                                    alt={emp.full_name}
+                                    className="wdr-avatar"
+                                    referrerPolicy="no-referrer"
+                                    onError={(e) => {
+                                      e.currentTarget.style.display = 'none';
+                                      if (e.currentTarget.nextSibling) {
+                                        e.currentTarget.nextSibling.style.display = 'inline-flex';
+                                      }
+                                    }}
+                                  />
+                                  <span
+                                    className="wdr-avatar-fallback"
+                                    aria-hidden="true"
+                                    style={{ display: 'none' }}
+                                  >
+                                    {initials}
+                                  </span>
+                                </>
+                              ) : (
+                                <span className="wdr-avatar-fallback" aria-hidden="true">
+                                  {initials}
+                                </span>
+                              );
+                            })()}
                             <div className="wdr-emp-info">
                               <Link
                                 to={`/profile/${emp.user_id}`}

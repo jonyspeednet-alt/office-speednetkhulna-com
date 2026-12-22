@@ -84,7 +84,7 @@ const getDailySummary = async (req, res) => {
       LEFT JOIN attendance_daily_summary s 
         ON u.id = s.user_id AND s.attendance_date = $1::date
       LEFT JOIN leave_requests lr 
-        ON (s.leave_request_id = lr.id OR (s.id IS NULL AND lr.user_id = u.id AND lr.status = 'Approved' AND $1::date BETWEEN lr.start_date AND lr.end_date))
+        ON (s.leave_request_id = lr.id OR (s.leave_request_id IS NULL AND lr.user_id = u.id AND lr.status = 'Approved' AND $1::date BETWEEN lr.start_date AND lr.end_date))
       LEFT JOIN leave_types lt
         ON lr.leave_type_id = lt.id
       LEFT JOIN users u_adj
@@ -1560,7 +1560,7 @@ const getWeekendDutyRoster = async (req, res) => {
       let effectiveStatus = 'Weekend';
       if (row.summary_status) {
         effectiveStatus = row.summary_status;
-      } else if (row.leave_type) {
+      } else if (row.leave_type && row.is_rostered) {
         effectiveStatus = 'Leave';
       } else if (row.is_rostered) {
         effectiveStatus = isFutureSelected ? 'Scheduled' : 'Absent';
@@ -1591,7 +1591,7 @@ const getWeekendDutyRoster = async (req, res) => {
 
     const assignedEmployees = employees.filter((e) => e.is_rostered);
     const workedCount = assignedEmployees.filter((e) =>
-      ['Weekend Duty', 'Overtime', 'Present', 'Late'].includes(e.effective_status)
+      ['Weekend Duty', 'Overtime', 'Present', 'Late', 'Half-Day'].includes(e.effective_status)
     ).length;
     const missedCount = !isFutureSelected
       ? assignedEmployees.filter((e) => e.effective_status === 'Absent').length

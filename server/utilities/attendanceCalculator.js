@@ -594,8 +594,17 @@ const syncApprovedLeaveToAttendance = async (leaveItems) => {
       const { id: leaveRequestId, user_id: userId, start_date, end_date, half_day_period: halfDayPeriod } = item;
       if (!userId || !start_date || !end_date) continue;
 
-      const startIso = start_date instanceof Date ? formatIsoDateUtc(start_date) : String(start_date).slice(0, 10);
-      const endIso = end_date instanceof Date ? formatIsoDateUtc(end_date) : String(end_date).slice(0, 10);
+      const toLocalIsoDate = (val) => {
+        if (val instanceof Date) {
+          const y = val.getFullYear();
+          const m = String(val.getMonth() + 1).padStart(2, '0');
+          const d = String(val.getDate()).padStart(2, '0');
+          return `${y}-${m}-${d}`;
+        }
+        return String(val).slice(0, 10);
+      };
+      const startIso = toLocalIsoDate(start_date);
+      const endIso = toLocalIsoDate(end_date);
       const cur = parseIsoDateUtc(startIso);
       const endDt = parseIsoDateUtc(endIso);
       if (!cur || !endDt) continue;

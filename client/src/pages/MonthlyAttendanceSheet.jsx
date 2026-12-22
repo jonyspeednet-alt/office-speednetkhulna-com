@@ -1418,49 +1418,6 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
                     );
                   })}
                 </tbody>
-                <tfoot>
-                  <tr>
-                    <td className="is-emp-col is-foot-label">মোট হিসাব (উপস্থিত / অনু.)</td>
-                    {daysList.map((d) => {
-                      const dt = dailyTotals.byDay[d.day];
-                      if (!dt || dt.isFuture) {
-                        return (
-                          <td key={d.day} className="ms-foot-cell is-empty">
-                            -
-                          </td>
-                        );
-                      }
-                      const footTip = [
-                        `${d.dateStr} (${d.dayNameFull || d.dayName})`,
-                        `উপস্থিত: ${dt.present}`,
-                        `লেট: ${dt.late}`,
-                        `হাফ-ডে: ${dt.halfDay}`,
-                        `অনুপস্থিত: ${dt.absent}`,
-                        `ছুটি: ${dt.leave}`
-                      ].join('\n');
-                      return (
-                        <td
-                          key={d.day}
-                          className={`ms-foot-cell ${d.isFriday ? 'is-friday' : ''}`}
-                          title={footTip}
-                        >
-                          <span className="ms-foot-p">{dt.present}</span>
-                          <span className="ms-foot-a">{dt.absent}</span>
-                        </td>
-                      );
-                    })}
-                    <td className="ms-sum-cell is-p is-foot-total">{dailyTotals.sumP}</td>
-                    <td className="ms-sum-cell is-l is-foot-total">{dailyTotals.sumL}</td>
-                    <td className="ms-sum-cell is-a is-foot-total">{dailyTotals.sumA}</td>
-                    <td
-                      className="ms-sum-cell is-lv is-foot-total"
-                      title={formatLeaveBreakdownTooltip(dailyTotals.sumLeaveBreakdown) || `মোট ছুটি: ${dailyTotals.sumLv}`}
-                    >
-                      {dailyTotals.sumLv}
-                    </td>
-                    <td className="ms-hours-cell is-foot-total">—</td>
-                  </tr>
-                </tfoot>
               </table>
             </div>
 
