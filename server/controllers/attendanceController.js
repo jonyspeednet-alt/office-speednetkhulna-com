@@ -1458,7 +1458,7 @@ const syncAttendanceAfterRosterChange = async (userIds, dutyDate) => {
  */
 const getWeekendDutyRoster = async (req, res) => {
   try {
-    await Promise.all([ensureWeekendDutyRosterTable(), ensureEmployeeExemptionColumns()]);
+    await Promise.all([ensureWeekendDutyRosterTable(), ensureEmployeeExemptionColumns(pool)]);
     const today = getDhakaTodayStr();
     const targetMonth = /^\d{4}-\d{2}$/.test(String(req.query.month || ''))
       ? String(req.query.month)

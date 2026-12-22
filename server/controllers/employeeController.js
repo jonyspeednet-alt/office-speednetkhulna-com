@@ -248,7 +248,7 @@ const ensureEmployeeSchemaReady = () => {
       await ensurePublicEmployeeIds();
       await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS leave_approver_id INTEGER REFERENCES users(id) ON DELETE SET NULL');
       await pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS final_leave_approver_id INTEGER REFERENCES users(id) ON DELETE SET NULL');
-      await ensureEmployeeExemptionColumns();
+      await ensureEmployeeExemptionColumns(pool);
     })().catch((err) => {
       employeeSchemaReadyPromise = null;
       throw err;
@@ -398,7 +398,7 @@ const addEmployee = async (req, res) => {
     const validationError = validateEmployeeInput(req.body, { isUpdate: false });
     if (validationError) return res.status(400).json(validationError);
     const { full_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, joining_date, password, department, role: employeeRole, status, reporting_manager, leave_approver_id, final_leave_approver_id, work_location, employment_type, office_start_time, office_end_time, grace_period_minutes, is_night_shift, exclude_from_attendance, exclude_from_payroll } = req.body;
-    await ensureEmployeeExemptionColumns();
+    await ensureEmployeeExemptionColumns(pool);
     const parsedLeaveApproverId = leave_approver_id !== undefined && String(leave_approver_id).trim() !== '' ? parseInt(leave_approver_id, 10) : null;
     const validLeaveApproverId = Number.isInteger(parsedLeaveApproverId) && parsedLeaveApproverId > 0 ? parsedLeaveApproverId : null;
     const parsedFinalApproverId = final_leave_approver_id !== undefined && String(final_leave_approver_id).trim() !== '' ? parseInt(final_leave_approver_id, 10) : null;
@@ -523,7 +523,7 @@ const getEmployeeById = async (req, res) => {
     const targetUserId = parseInt(id, 10);
     if (Number.isNaN(targetUserId)) return res.status(400).json({ message: 'Invalid employee ID' });
     if (targetUserId !== currentUserId && !canEditAnyProfile(req.user)) return res.status(403).json({ message: 'Unauthorized' });
-    await ensureEmployeeExemptionColumns();
+    await ensureEmployeeExemptionColumns(pool);
     const result = await pool.query("SELECT u.id, u.employee_id, u.full_name, u.father_name, u.designation, u.email, u.role, u.role_id, r.name AS role_name, u.department, u.status, u.phone, u.emergency_phone, u.blood_group, u.profile_pic, u.nid_pic, u.present_address, u.permanent_address, u.nid_number, u.joining_date, u.reporting_manager, u.leave_approver_id, u.final_leave_approver_id, u.work_location, u.employment_type, u.office_start_time, u.office_end_time, u.grace_period_minutes, u.is_night_shift, u.exclude_from_attendance, u.exclude_from_payroll, u.token_version, (NULLIF(BTRIM(u.biometric_pin), '') IS NOT NULL) AS has_biometric_pin FROM users u LEFT JOIN roles r ON u.role_id = r.id WHERE u.id = $1", [targetUserId]);
     if (result.rows.length === 0) return res.status(404).json({ message: 'User not found' });
     const user = stripSensitiveUserFields(result.rows[0]);
@@ -565,7 +565,7 @@ const updateEmployee = async (req, res) => {
     if (isSelf && req.body.password !== undefined && String(req.body.password).trim() !== '') {
       return res.status(400).json({ message: 'Use Change Password (current password required)' });
     }
-    await ensureEmployeeExemptionColumns();
+    await ensureEmployeeExemptionColumns(pool);
     const currentDataRes = await pool.query('SELECT id, employee_id, biometric_pin, full_name, father_name, designation, email, phone, emergency_phone, present_address, permanent_address, blood_group, nid_number, nid_pic, joining_date, password, role, role_id, department, can_take_action, profile_pic, status, reporting_manager, leave_approver_id, final_leave_approver_id, work_location, employment_type, office_start_time, office_end_time, grace_period_minutes, is_night_shift, exclude_from_attendance, exclude_from_payroll, token_version, (SELECT r.name FROM roles r WHERE r.id = users.role_id) AS role_name FROM users WHERE id = $1', [id]);
     if (currentDataRes.rows.length === 0) return res.status(404).json({ message: 'User not found' });
     const currentUserData = currentDataRes.rows[0];

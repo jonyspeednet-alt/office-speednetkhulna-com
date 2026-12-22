@@ -112,7 +112,7 @@ const ensurePayrollSchema = async () => {
       CREATE INDEX IF NOT EXISTS idx_payroll_items_user_id
         ON payroll_items (user_id)
     `);
-    await ensureEmployeeExemptionColumns();
+    await ensureEmployeeExemptionColumns(pool);
   })().catch((error) => {
     schemaReadyPromise = null;
     throw error;
