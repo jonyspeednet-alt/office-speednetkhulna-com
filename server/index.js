@@ -19,7 +19,7 @@ const {
 
 const db = require('./utilities/db');
 const { ensureDbTunnel } = require('./utilities/ensureTunnel');
-ensureDbTunnel().catch(err => console.error('[TUNNEL] Init error:', err.message));
+const tunnelReady = ensureDbTunnel().catch(err => console.error('[TUNNEL] Init error:', err.message));
 const { initAuditLogTable } = require('./utilities/auditLogger');
 const { initWhatsAppWorkerTables } = require('./utilities/whatsappWorkerQueue');
 const { initChannelPartnerTables } = require('./utilities/channelPartnerInit');
@@ -77,32 +77,79 @@ if (trustProxyRaw !== trustProxyValue) {
 }
 app.set('trust proxy', trustProxyValue);
 
-// Init DB tables (best-effort) — all additive, no existing data touched
-initAuditLogTable();
-initWhatsAppWorkerTables();
-initChannelPartnerTables();
-initPartnerOnboardingTables();
-initResellerFinancialAuditTable();
-initAppErrorsTable();
-const supportTablesReady = initSupportTables();
-initOfficeNoticeSchema().catch((err) => console.error('[Notice] startup schema check failed:', err.message));
-initItProductSchema().catch((err) => console.error('[ITProduct] startup schema check failed:', err.message));
-initProcurementSchema().catch((err) => console.error('[Procurement] startup schema check failed:', err.message));
-ensureAssetSchema().catch((err) => console.error('[AssetManagement] startup schema check failed:', err.message));
-initAttendancePermissions().catch((err) => console.error('[RBAC] attendance permission init failed:', err.message));
-ensureEmployeeExemptionColumns().catch((err) => console.error('[DB] employee exemption columns init failed:', err.message));
-
 // Authentication readiness: login/refresh/me are not served until users.public_id exists.
 const { createAuthSchemaGate, bootAuthSchema, createReadinessHandler, createLivenessHandler } = require('./utilities/authSchemaReadiness');
 const { ensurePublicEmployeeIds } = require('./utilities/publicEmployeeId');
 const authSchemaGate = createAuthSchemaGate();
-bootAuthSchema({ ensure: () => ensurePublicEmployeeIds(), gate: authSchemaGate }).then((result) => {
-  if (result.ready) console.log(`[DB] users.public_id ready (attempt ${result.attempts})`);
-  else console.error(`[DB] users.public_id migration failed after ${result.attempts} attempts; auth endpoints stay 503`);
+
+const runStartupInit = async (label, fn) => {
+  try {
+    await fn();
+  } catch (err) {
+    console.error(`[${label}] startup schema check failed:`, err.message);
+  }
+};
+
+// Serialize startup DDL after the DB tunnel/connection is reachable so 14+
+// concurrent initializers never stampede the pool and time out on connect.
+let resolveSupportTablesReady;
+const supportTablesReady = new Promise((resolve) => {
+  resolveSupportTablesReady = resolve;
 });
 
-// Auto-migration: add token_version column if missing (best-effort)
 (async () => {
+  await tunnelReady;
+
+  const authPromise = bootAuthSchema({
+    ensure: () => ensurePublicEmployeeIds(),
+    gate: authSchemaGate,
+  }).then((result) => {
+    if (result.ready) console.log(`[DB] users.public_id ready (attempt ${result.attempts})`);
+    else console.error(`[DB] users.public_id migration failed after ${result.attempts} attempts; auth endpoints stay 503`);
+  });
+
+  const maxProbeAttempts = db.isMock
+    ? 1
+    : Math.max(1, Number(process.env.DB_STARTUP_PROBE_RETRIES || 4));
+  let dbReachable = false;
+  for (let attempt = 1; attempt <= maxProbeAttempts; attempt += 1) {
+    try {
+      await db.query('SELECT 1');
+      dbReachable = true;
+      break;
+    } catch (err) {
+      console.warn(`[DB] startup readiness check ${attempt}/${maxProbeAttempts} failed: ${err.message}`);
+      if (attempt < maxProbeAttempts) await wait(500 * attempt);
+    }
+  }
+
+  if (!dbReachable) {
+    console.warn('[DB] Database unreachable during startup; skipping bulk schema initialization.');
+    resolveSupportTablesReady();
+    await authPromise;
+    return;
+  }
+
+  // Wait for auth schema check to finish first so /api/auth unlocks cleanly.
+  await authPromise;
+
+  // Init DB tables (best-effort) — all additive, idempotent, zero data loss.
+  await runStartupInit('AuditLog', () => initAuditLogTable());
+  await runStartupInit('WhatsAppQueue', () => initWhatsAppWorkerTables());
+  await runStartupInit('ChannelPartner', () => initChannelPartnerTables());
+  await runStartupInit('PartnerOnboarding', () => initPartnerOnboardingTables());
+  await runStartupInit('ResellerFinancialAudit', () => initResellerFinancialAuditTable());
+  await runStartupInit('AppErrors', () => initAppErrorsTable());
+  await runStartupInit('Support', () => initSupportTables());
+  resolveSupportTablesReady();
+  await runStartupInit('Notice', () => initOfficeNoticeSchema());
+  await runStartupInit('ITProduct', () => initItProductSchema());
+  await runStartupInit('Procurement', () => initProcurementSchema());
+  await runStartupInit('AssetManagement', () => ensureAssetSchema());
+  await runStartupInit('RBAC', () => initAttendancePermissions());
+  await runStartupInit('DB', () => ensureEmployeeExemptionColumns());
+
+  // Auto-migration: add token_version column if missing (best-effort)
   try {
     await db.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 0");
     await db.query("CREATE INDEX IF NOT EXISTS idx_users_token_version ON users (token_version)");
@@ -145,8 +192,6 @@ bootAuthSchema({ ensure: () => ensurePublicEmployeeIds(), gate: authSchemaGate }
   try {
     const r = await db.query("SELECT id, nid_pic FROM users WHERE nid_pic IS NOT NULL AND nid_pic NOT LIKE 'nid-%'");
     if (r.rows.length) {
-      const path = require('path');
-      const fs = require('fs');
       const dir = path.join(__dirname, '../uploads');
       let moved = 0;
       for (const row of r.rows) {
@@ -170,7 +215,10 @@ bootAuthSchema({ ensure: () => ensurePublicEmployeeIds(), gate: authSchemaGate }
   } catch (err) {
     console.warn('[DB] nid- prefix migration skipped:', err.message);
   }
-})();
+})().catch((err) => {
+  resolveSupportTablesReady();
+  console.error('[DB] Startup initialization error:', err.message);
+});
 
 // Start cron jobs — only on the primary instance (PORT 5000 local dev / 5002 prod office-api-a).
 // Both PM2 apps run this same file, so without this guard every cron fires twice.

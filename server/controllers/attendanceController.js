@@ -2,7 +2,8 @@
 // Admin & Employee Attendance Reporting and Management
 
 const pool = require('../utilities/db');
-const { isSuperAdmin } = require('../utilities/permissionRegistry');
+const { isSuperAdmin, resolvePermission } = require('../utilities/permissionRegistry');
+const hasGlobalLeaveManage = (user) => isSuperAdmin(user) || resolvePermission(user, 'leave.manage');
 const { 
   ensureLateApprovalColumns,
   ensureWeekendDutyRosterTable,
@@ -1021,7 +1022,7 @@ const getLateApprovals = async (req, res) => {
     const userId = req.user?.id;
     if (!userId) return res.status(403).json({ message: 'Unauthorized' });
 
-    const isGlobal = isSuperAdmin(req.user);
+    const isGlobal = hasGlobalLeaveManage(req.user);
     if (!isGlobal) {
       const appRes = await pool.query(
         "SELECT 1 FROM users WHERE (leave_approver_id = $1 OR final_leave_approver_id = $1) AND LOWER(COALESCE(status, 'active')) = 'active' LIMIT 1",
@@ -1146,7 +1147,7 @@ const approveLateArrival = async (req, res) => {
       return res.status(403).json({ message: 'নিজের দেরিতে উপস্থিতি নিজে অনুমোদন করা যাবে না।' });
     }
 
-    const isGlobal = isSuperAdmin(req.user);
+    const isGlobal = hasGlobalLeaveManage(req.user);
     const isApprover = Number(record.leave_approver_id) === Number(actorId) || Number(record.final_leave_approver_id) === Number(actorId);
     if (!isGlobal && !isApprover) {
       return res.status(403).json({ message: 'Unauthorized' });

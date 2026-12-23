@@ -65,7 +65,6 @@ const Payroll = lazyWithRetry(() => import("./pages/Payroll"));
 const MyLeaves = lazyWithRetry(() => import("./pages/MyLeaves"));
 const MyAttendance = lazyWithRetry(() => import("./pages/MyAttendance"));
 const ManageLeaves = lazyWithRetry(() => import("./pages/ManageLeaves"));
-const ManageEntitlements = lazyWithRetry(() => import("./pages/ManageEntitlements"));
 const ManageMenus = lazyWithRetry(() => import("./pages/ManageMenus"));
 const ManagePermissions = lazyWithRetry(() => import("./pages/ManagePermissions"));
 const NoticeManagement = lazyWithRetry(() => import("./pages/NoticeManagement"));
@@ -130,6 +129,7 @@ const ImplementationApprovalForm = lazyWithRetry(() => import("./pages/Implement
 
 const RouteVisitsRedirect = () => <Navigate to="/sales-marketing" replace />;
 const LeaveReportRedirect = () => <Navigate to="/leave-report" replace />;
+const ManageEntitlementsRedirect = () => <Navigate to="/manage-leaves?tab=entitlements" replace />;
 const BillingSummaryRoute = () => <BillingHub defaultTab="summary" />;
 const BillingInvoicesRoute = () => <BillingHub defaultTab="invoices" />;
 const BillingLogsRoute = () => <BillingHub defaultTab="logs" />;
@@ -167,7 +167,7 @@ const routeComponentByKey = {
   MyLeaves,
   MyAttendance,
   ManageLeaves,
-  ManageEntitlements,
+  ManageEntitlementsRedirect,
   ManageMenus,
   ManagePermissions,
   NoticeManagement,

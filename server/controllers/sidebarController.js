@@ -72,7 +72,6 @@ const getSidebarData = async (req, res) => {
             { id: 1004, menu_name: 'Manage Leaves', link: '/manage-leaves', icon: 'fa-calendar-check', children: [] },
             { id: 1022, menu_name: 'Attendance & Reports', link: '/attendance', icon: 'fa-clock', children: [] },
             { id: 1023, menu_name: 'Door Logs & Devices', link: '/attendance/door-logs', icon: 'fa-door-open', children: [] },
-            { id: 1005, menu_name: 'Entitlements', link: '/manage-entitlements', icon: 'fa-layer-group', children: [] },
           ],
           'HR Documents': [
             { id: 1014, menu_name: 'HR Documents', link: '/hr-documents', icon: 'fa-folder-open', children: [] },
@@ -114,7 +113,7 @@ const getSidebarData = async (req, res) => {
       );
       isLeaveApprover = appRes.rows.length > 0;
     } catch { /* column may not exist yet */ }
-    const canManageLeaves = isSuperAdmin || isLeaveApprover;
+    const canManageLeaves = isSuperAdmin || resolvePermission(req.user, 'leave.manage') || isLeaveApprover;
 
     const canAccessAssetManagement = resolvePermission(req.user, 'assets.view')
       || resolvePermission(req.user, 'asset_management.manage')
@@ -143,6 +142,7 @@ const getSidebarData = async (req, res) => {
       if (normalizedLink === '/attendance') return canAccessAttendance;
       if (normalizedLink === '/attendance/door-logs') return canAccessDoorLogs;
       if (normalizedLink === '/manage-leaves') return canManageLeaves;
+      if (normalizedLink === '/manage-entitlements') return false;
       if (normalizedLink === '/call-recordings') return canAccessCallRecordings;
       if (isSuperAdmin || (permissions && permissions['all_access'])) return true;
       if (ALWAYS_VISIBLE_LINKS.has(normalizedLink)) return true;

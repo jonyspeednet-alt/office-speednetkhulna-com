@@ -31,11 +31,6 @@ const permissionGroups = {
   ],
   leave_management: [
     "p_manage_leaves",
-    "p_leave_submission",
-    "p_my_leaves",
-    "p_approvals",
-    "p_entitlements",
-    "p_apply_leave",
   ],
   attendance: ["p_attendance_view", "p_attendance_manage", "p_roster_manage"],
   door_access: ["p_door_logs_view", "p_door_devices_manage"],
@@ -103,6 +98,27 @@ const GROUP_ICONS = {
   other: "fa-shield-halved",
 };
 
+// Kept hidden from /manage-permissions UI (always-on self-service or superseded
+// by assigned approvers). Never delete DB keys or role JSON.
+const HIDDEN_LEGACY_LEAVE_KEY_SET = new Set([
+  "p_apply_leave",
+  "p_my_leaves",
+  "p_leave_submission",
+  "p_approvals",
+  "leave.apply",
+  "leave.my",
+  "leave.submit",
+  "leave.approvals.view",
+]);
+
+// Superseded by p_manage_leaves, but still enforced server-side for backward
+// compatibility. Shown in UI with a "Legacy Active" badge ONLY if a role
+// currently grants it or a user currently has an override on it.
+const CONDITIONAL_LEGACY_LEAVE_KEY_SET = new Set([
+  "p_entitlements",
+  "leave.entitlements.manage",
+]);
+
 const groupTitle = (g) => {
   if (g === "user_management") return t("managePermissions.userManagement");
   if (g === "leave_management") return t("managePermissions.leaveManagement");
@@ -146,6 +162,8 @@ const PERMISSION_UI_META = {
   p_assets_view: { level: "read", labelKey: "managePermissions.permLabel_p_assets_view", descKey: "managePermissions.permDesc_p_assets_view" },
   p_asset_management: { level: "ops", labelKey: "managePermissions.permLabel_p_asset_management", descKey: "managePermissions.permDesc_p_asset_management" },
   p_assets_manage: { level: "admin", labelKey: "managePermissions.permLabel_p_assets_manage", descKey: "managePermissions.permDesc_p_assets_manage" },
+  p_manage_leaves: { level: "hr", labelKey: "managePermissions.permLabel_p_manage_leaves", descKey: "managePermissions.permDesc_p_manage_leaves" },
+  p_entitlements: { level: "legacy", labelKey: "managePermissions.permLabel_p_entitlements", descKey: "managePermissions.permDesc_p_entitlements" },
   p_attendance_view: { level: "read", labelKey: "managePermissions.permLabel_p_attendance_view", descKey: "managePermissions.permDesc_p_attendance_view" },
   p_attendance_manage: { level: "hr", labelKey: "managePermissions.permLabel_p_attendance_manage", descKey: "managePermissions.permDesc_p_attendance_manage" },
   p_roster_manage: { level: "ops", labelKey: "managePermissions.permLabel_p_roster_manage", descKey: "managePermissions.permDesc_p_roster_manage" },
@@ -160,6 +178,7 @@ const getLevelLabel = (level) => {
   if (level === "ops") return t("managePermissions.levelOps");
   if (level === "it") return t("managePermissions.levelIt");
   if (level === "admin") return t("managePermissions.levelAdmin");
+  if (level === "legacy") return t("managePermissions.levelLegacy");
   return "";
 };
 
@@ -429,11 +448,42 @@ const ManagePermissions = () => {
 
   const getGroup = useCallback((pk) => groupMap.get(pk) || "other", [groupMap]);
 
+  const hasLegacyEntitlementRoleGrant = useMemo(
+    () =>
+      roles.some((r) => {
+        const perms = r?.permissions || {};
+        return (
+          isTruthyPerm(perms.p_entitlements) ||
+          isTruthyPerm(perms["leave.entitlements.manage"])
+        );
+      }),
+    [roles],
+  );
+
+  const hasLegacyEntitlementOverride = useMemo(
+    () =>
+      users.some((u) => {
+        const eff = overrideEffects[u.id] || {};
+        const act = activePermissions[u.id] || {};
+        return ["p_entitlements", "leave.entitlements.manage"].some(
+          (k) => eff[k] === "allow" || eff[k] === "deny" || (!eff[k] && act[k]),
+        );
+      }),
+    [activePermissions, overrideEffects, users],
+  );
+
   const extraKeys = useMemo(() => {
     const grouped = new Set(Object.values(permissionGroups).flat());
     return columns
       .map((c) => c.permission_column)
-      .filter((k) => k !== "all_access" && k !== "system.all_access" && !grouped.has(k));
+      .filter(
+        (k) =>
+          k !== "all_access" &&
+          k !== "system.all_access" &&
+          !grouped.has(k) &&
+          !HIDDEN_LEGACY_LEAVE_KEY_SET.has(k) &&
+          !CONDITIONAL_LEGACY_LEAVE_KEY_SET.has(k),
+      );
   }, [columns]);
 
   const roleNameMap = useMemo(() => {
@@ -504,11 +554,13 @@ const ManagePermissions = () => {
       const keys = new Set([...Object.keys(eff), ...Object.keys(act)]);
       let cnt = 0;
       keys.forEach((k) => {
+        if (HIDDEN_LEGACY_LEAVE_KEY_SET.has(k)) return;
+        if (CONDITIONAL_LEGACY_LEAVE_KEY_SET.has(k) && !hasLegacyEntitlementOverride) return;
         if (eff[k] === "allow" || eff[k] === "deny" || (!eff[k] && act[k])) cnt += 1;
       });
       return cnt;
     },
-    [activePermissions, overrideEffects],
+    [activePermissions, hasLegacyEntitlementOverride, overrideEffects],
   );
 
   const filteredOverrideUsers = useMemo(() => {
@@ -558,10 +610,16 @@ const ManagePermissions = () => {
 
   const overrideColumns = useMemo(() => {
     const filter = overrideGroupFilter || "all";
+    const visibleCols = columns.filter(
+      (c) =>
+        !HIDDEN_LEGACY_LEAVE_KEY_SET.has(c.permission_column) &&
+        (!CONDITIONAL_LEGACY_LEAVE_KEY_SET.has(c.permission_column) ||
+          hasLegacyEntitlementOverride),
+    );
     const base =
       filter === "all"
-        ? columns
-        : columns.filter((c) => getGroup(c.permission_column) === filter);
+        ? visibleCols
+        : visibleCols.filter((c) => getGroup(c.permission_column) === filter);
     const q = overrideColSearch.trim().toLowerCase();
     const searched = !q
       ? base
@@ -578,7 +636,7 @@ const ManagePermissions = () => {
       const gb = groupOrder.indexOf(getGroup(b.permission_column));
       return ga - gb;
     });
-  }, [columns, getGroup, overrideGroupFilter, overrideColSearch, colMetaMap]);
+  }, [columns, getGroup, hasLegacyEntitlementOverride, overrideGroupFilter, overrideColSearch, colMetaMap]);
 
   const overrideHeaderGroups = useMemo(() => {
     const out = [];
@@ -594,9 +652,20 @@ const ManagePermissions = () => {
   const overrideGroupOptions = useMemo(
     () => [
       "all",
-      ...Array.from(new Set(columns.map((c) => getGroup(c.permission_column)))),
+      ...Array.from(
+        new Set(
+          columns
+            .filter(
+              (c) =>
+                !HIDDEN_LEGACY_LEAVE_KEY_SET.has(c.permission_column) &&
+                (!CONDITIONAL_LEGACY_LEAVE_KEY_SET.has(c.permission_column) ||
+                  hasLegacyEntitlementOverride),
+            )
+            .map((c) => getGroup(c.permission_column)),
+        ),
+      ),
     ],
-    [columns, getGroup],
+    [columns, getGroup, hasLegacyEntitlementOverride],
   );
 
   const { roleUserCount, roleInactiveCount } = useMemo(() => {
@@ -1046,16 +1115,22 @@ const ManagePermissions = () => {
   );
 
   const groupedCatalogForMatrix = useMemo(() => {
-    const entries = Object.entries(permissionGroups).map(([gid, keys]) => ({
-      gid,
-      keys: filterPermList(keys),
-    }));
+    const entries = Object.entries(permissionGroups).map(([gid, keys]) => {
+      const expanded =
+        gid === "leave_management" && hasLegacyEntitlementRoleGrant
+          ? [...keys, "p_entitlements"]
+          : keys;
+      return {
+        gid,
+        keys: filterPermList(expanded),
+      };
+    });
     const filteredExtra = filterPermList(extraKeys);
     if (filteredExtra.length > 0) {
       entries.push({ gid: "other", keys: filteredExtra });
     }
     return entries.filter((g) => g.keys.length > 0);
-  }, [extraKeys, filterPermList]);
+  }, [extraKeys, filterPermList, hasLegacyEntitlementRoleGrant]);
 
   const handleExportCsv = () => {
     const stamp = new Date().toISOString().slice(0, 10);
@@ -1733,9 +1808,17 @@ const ManagePermissions = () => {
                           )}
 
                           {Object.entries(permissionGroups).map(([gid, rawPerms]) => {
-                            const perms = filterPermList(rawPerms);
+                            const effectiveRawPerms =
+                              gid === "leave_management" && roleHasPerm(role, "p_entitlements")
+                                ? [...rawPerms, "p_entitlements"]
+                                : rawPerms;
+                            const perms = filterPermList(effectiveRawPerms);
                             if (perms.length === 0) return null;
-                            const activeInGroup = rawPerms.filter((k) => roleHasPerm(role, k)).length;
+                            const activeInGroup = effectiveRawPerms.filter((k) => roleHasPerm(role, k)).length;
+                            const bulkEnablePerms =
+                              gid === "leave_management"
+                                ? perms.filter((k) => !CONDITIONAL_LEGACY_LEAVE_KEY_SET.has(k))
+                                : perms;
 
                             return (
                               <div key={gid} className="mp-perm-group">
@@ -1743,14 +1826,14 @@ const ManagePermissions = () => {
                                   <i className={`fas ${GROUP_ICONS[gid] || "fa-shield-halved"}`} aria-hidden="true" />
                                   <span>{groupTitle(gid)}</span>
                                   <span className="mp-group-count">
-                                    {activeInGroup}/{rawPerms.length}
+                                    {activeInGroup}/{effectiveRawPerms.length}
                                   </span>
                                   <span className="mp-group-actions">
                                     <button
                                       type="button"
                                       className="mp-mini-btn"
-                                      disabled={bulkBusy}
-                                      onClick={() => handleBulkRole(role, perms, true)}
+                                      disabled={bulkBusy || bulkEnablePerms.length === 0}
+                                      onClick={() => handleBulkRole(role, bulkEnablePerms, true)}
                                     >
                                       {t("managePermissions.enableAll")}
                                     </button>
@@ -1764,6 +1847,12 @@ const ManagePermissions = () => {
                                     </button>
                                   </span>
                                 </div>
+                                {gid === "leave_management" && (
+                                  <div className="mp-group-note" role="note">
+                                    <i className="fas fa-circle-info" aria-hidden="true" />
+                                    <span>{t("managePermissions.leaveApproverAutoNote")}</span>
+                                  </div>
+                                )}
                                 <div className="mp-chip-grid">
                                   {perms.map((pk) => {
                                     const active = roleHasPerm(role, pk);

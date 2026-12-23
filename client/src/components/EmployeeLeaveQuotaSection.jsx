@@ -388,7 +388,7 @@ const EmployeeLeaveQuotaSection = ({
             <i className={`fas fa-rotate ${isFetching ? "fa-spin" : ""}`} aria-hidden="true"></i>
             <span>{t("manageEntitlements.refresh")}</span>
           </button>
-          <Link to="/manage-entitlements" className="me-btn ghost elq-bulk-link">
+          <Link to="/manage-leaves?tab=entitlements" className="me-btn ghost elq-bulk-link">
             <i className="fas fa-layer-group" aria-hidden="true"></i>
             <span>{t("manageEntitlements.profileBulkLink")}</span>
           </Link>

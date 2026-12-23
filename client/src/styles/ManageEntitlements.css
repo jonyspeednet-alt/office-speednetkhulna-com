@@ -15,6 +15,11 @@
   font-family: var(--font-ui);
 }
 
+.me-page.is-embedded {
+  padding: 0;
+  max-width: none;
+}
+
 .me-tabular {
   font-variant-numeric: tabular-nums;
 }
@@ -39,6 +44,14 @@
   font-weight: 800;
   color: var(--text);
   letter-spacing: -0.02em;
+}
+
+.me-header.is-embedded h2 {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: -0.01em;
 }
 
 .me-subtitle {

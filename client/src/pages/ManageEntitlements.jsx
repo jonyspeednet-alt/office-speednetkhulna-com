@@ -60,7 +60,7 @@ const formatNum = (val) => {
   return Number.isInteger(n) ? String(n) : n.toFixed(1);
 };
 
-const ManageEntitlements = () => {
+const ManageEntitlements = ({ embedded = false } = {}) => {
   const queryClient = useQueryClient();
   const currentUser = currentUserFromStorage();
   const canManage = hasAnyGrant(currentUser, [
@@ -421,7 +421,7 @@ const ManageEntitlements = () => {
 
   if (!canManage) {
     return (
-      <div className="me-page">
+      <div className={`me-page${embedded ? ' is-embedded' : ''}`}>
         <div className="me-error" role="alert">
           <i className="fas fa-lock" aria-hidden="true" />
           <span>{t('manageEntitlements.accessDenied')}</span>
@@ -431,10 +431,14 @@ const ManageEntitlements = () => {
   }
 
   return (
-    <div className="me-page">
-      <header className="me-header">
+    <div className={`me-page${embedded ? ' is-embedded' : ''}`}>
+      <header className={`me-header${embedded ? ' is-embedded' : ''}`}>
         <div>
-          <h1>{t('manageEntitlements.title')}</h1>
+          {embedded ? (
+            <h2>{t('manageEntitlements.title')}</h2>
+          ) : (
+            <h1>{t('manageEntitlements.title')}</h1>
+          )}
           <p className="me-subtitle">{t('manageEntitlements.subtitle')}</p>
         </div>
 
