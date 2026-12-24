@@ -47,7 +47,7 @@ export const protectedRouteConfig = [
   { path: '/manage-leaves', key: 'ManageLeaves' },
   {
     path: '/manage-entitlements',
-    key: 'ManageEntitlements',
+    key: 'ManageEntitlementsRedirect',
     anyPermissions: ['leave.entitlements.manage', 'p_entitlements', 'leave.manage', 'p_manage_leaves'],
   },
   { path: '/manage-menus', key: 'ManageMenus', permission: 'menus.manage', legacy: 'p_manage_menus' },

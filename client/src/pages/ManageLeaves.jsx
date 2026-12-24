@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect, useRef } from 'react';
+import React, { lazy, Suspense, useMemo, useState, useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import moment from 'moment';
@@ -9,8 +9,17 @@ import { getLeaveRequests, updateLeaveStatus, updateLeaveEndDate } from '../serv
 import { getLateApprovals, approveLateArrival } from '../services/attendanceService';
 import { getWhatsAppSessions, reconnectWhatsAppSession, disconnectWhatsAppSession } from '../services/supportService';
 import { formatDateTime } from '../utils/formatters';
+import { currentUserFromStorage, hasAnyGrant } from '../utils/pageAccess';
 import { t } from '../i18n';
 import '../styles/ManageLeaves.css';
+
+const ManageEntitlements = lazy(() => import('./ManageEntitlements'));
+const ENTITLEMENT_PERMISSION_KEYS = [
+  'leave.entitlements.manage',
+  'p_entitlements',
+  'leave.manage',
+  'p_manage_leaves',
+];
 
 const STATUS_TABS = ['All', 'Pending', 'Primary Approved', 'Approved', 'Rejected'];
 const LATE_STATUS_TABS = [
@@ -55,19 +64,36 @@ const formatClockTime = (value) => {
 
 const ManageLeaves = () => {
   const queryClient = useQueryClient();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  let viewerId = null;
-  try {
-    viewerId = JSON.parse(localStorage.getItem('user') || '{}')?.id ?? null;
-  } catch {
-    /* ignore */
-  }
+  const [currentUser, setCurrentUser] = useState(() => currentUserFromStorage());
+  useEffect(() => {
+    const syncUser = () => setCurrentUser(currentUserFromStorage());
+    window.addEventListener('auth-change', syncUser);
+    window.addEventListener('storage', syncUser);
+    return () => {
+      window.removeEventListener('auth-change', syncUser);
+      window.removeEventListener('storage', syncUser);
+    };
+  }, []);
+
+  const viewerId = currentUser?.id ?? null;
+  const canManageEntitlements = useMemo(
+    () => hasAnyGrant(currentUser, ENTITLEMENT_PERMISSION_KEYS),
+    [currentUser],
+  );
 
   const initialStatusParam = searchParams.get('status');
   const initialStatus = STATUS_TABS.includes(initialStatusParam) ? initialStatusParam : 'All';
+  const initialTabParam = String(searchParams.get('tab') || '').toLowerCase();
+  const initialSection =
+    initialTabParam === 'entitlements' && canManageEntitlements
+      ? 'entitlements'
+      : initialTabParam === 'late' || initialTabParam === 'lateapprovals'
+        ? 'lateApprovals'
+        : 'leaves';
 
-  const [activeSection, setActiveSection] = useState('leaves');
+  const [activeSection, setActiveSection] = useState(initialSection);
   const [lateStatusFilter, setLateStatusFilter] = useState('Pending');
   const [lateSearch, setLateSearch] = useState('');
   const [activeStatus, setActiveStatus] = useState(initialStatus);
@@ -81,13 +107,38 @@ const ManageLeaves = () => {
   const [returnReason, setReturnReason] = useState('');
   const [showWaModal, setShowWaModal] = useState(false);
 
+  const switchSection = (section) => {
+    const target = section === 'entitlements' && !canManageEntitlements ? 'leaves' : section;
+    setActiveSection(target);
+    const next = new URLSearchParams(searchParams);
+    if (target === 'entitlements') {
+      next.set('tab', 'entitlements');
+      next.delete('status');
+    } else if (target === 'lateApprovals') {
+      next.set('tab', 'late');
+      next.delete('status');
+    } else {
+      next.delete('tab');
+    }
+    setSearchParams(next, { replace: true });
+  };
+
   useEffect(() => {
     const statusParam = searchParams.get('status');
+    const tabParam = String(searchParams.get('tab') || '').toLowerCase();
+    if (tabParam === 'entitlements') {
+      setActiveSection(canManageEntitlements ? 'entitlements' : 'leaves');
+      return;
+    }
+    if (tabParam === 'late' || tabParam === 'lateapprovals') {
+      setActiveSection('lateApprovals');
+      return;
+    }
     if (statusParam && STATUS_TABS.includes(statusParam)) {
       setActiveStatus(statusParam);
       setActiveSection('leaves');
     }
-  }, [searchParams]);
+  }, [searchParams, canManageEntitlements]);
 
   useEffect(() => {
     if (earlyReturn) {
@@ -536,7 +587,7 @@ const ManageLeaves = () => {
               role="tab"
               aria-selected={activeSection === 'leaves'}
               className={`mlv-mode-tab ${activeSection === 'leaves' ? 'is-active' : ''}`}
-              onClick={() => setActiveSection('leaves')}
+              onClick={() => switchSection('leaves')}
             >
               <i className="fas fa-calendar-check" aria-hidden="true" />
               <span>ছুটির আবেদন</span>
@@ -546,64 +597,78 @@ const ManageLeaves = () => {
               role="tab"
               aria-selected={activeSection === 'lateApprovals'}
               className={`mlv-mode-tab ${activeSection === 'lateApprovals' ? 'is-active' : ''}`}
-              onClick={() => setActiveSection('lateApprovals')}
+              onClick={() => switchSection('lateApprovals')}
             >
               <i className="fas fa-user-clock" aria-hidden="true" />
               <span>দেরিতে উপস্থিতি</span>
               {pendingLateCount > 0 && <span className="mlv-count-dot">{pendingLateCount}</span>}
             </button>
+            {canManageEntitlements && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeSection === 'entitlements'}
+                className={`mlv-mode-tab ${activeSection === 'entitlements' ? 'is-active' : ''}`}
+                onClick={() => switchSection('entitlements')}
+              >
+                <i className="fas fa-layer-group" aria-hidden="true" />
+                <span>ছুটির কোটা</span>
+              </button>
+            )}
           </div>
         </div>
       </header>
 
-      <section className="mlv-kpi-strip" aria-label="Leave summary">
-        <button
-          type="button"
-          className={`mlv-kpi-btn ${activeSection === 'leaves' && activeStatus === 'All' ? 'is-active' : ''}`}
-          onClick={() => {
-            setActiveSection('leaves');
-            setActiveStatus('All');
-          }}
-        >
-          <span className="mlv-kpi-label">{t('manageLeaves.total')}</span>
-          <strong className="mlv-kpi-value">{stats.total}</strong>
-        </button>
-        <button
-          type="button"
-          className={`mlv-kpi-btn ${activeSection === 'leaves' && activeStatus === 'Pending' ? 'is-active' : ''}`}
-          onClick={() => {
-            setActiveSection('leaves');
-            setActiveStatus('Pending');
-          }}
-        >
-          <span className="mlv-kpi-label">{t('manageLeaves.pending')}</span>
-          <strong className="mlv-kpi-value tone-pending">{stats.pending}</strong>
-        </button>
-        <button
-          type="button"
-          className={`mlv-kpi-btn ${activeSection === 'leaves' && activeStatus === 'Approved' ? 'is-active' : ''}`}
-          onClick={() => {
-            setActiveSection('leaves');
-            setActiveStatus('Approved');
-          }}
-        >
-          <span className="mlv-kpi-label">{t('manageLeaves.approved')}</span>
-          <strong className="mlv-kpi-value tone-approved">{stats.approved}</strong>
-        </button>
-        <button
-          type="button"
-          className={`mlv-kpi-btn ${activeSection === 'leaves' && activeStatus === 'Rejected' ? 'is-active' : ''}`}
-          onClick={() => {
-            setActiveSection('leaves');
-            setActiveStatus('Rejected');
-          }}
-        >
-          <span className="mlv-kpi-label">{t('manageLeaves.rejected')}</span>
-          <strong className="mlv-kpi-value tone-rejected">{stats.rejected}</strong>
-        </button>
-      </section>
+      {activeSection !== 'entitlements' && (
+        <section className="mlv-kpi-strip" aria-label="Leave summary">
+          <button
+            type="button"
+            className={`mlv-kpi-btn ${activeSection === 'leaves' && activeStatus === 'All' ? 'is-active' : ''}`}
+            onClick={() => {
+              switchSection('leaves');
+              setActiveStatus('All');
+            }}
+          >
+            <span className="mlv-kpi-label">{t('manageLeaves.total')}</span>
+            <strong className="mlv-kpi-value">{stats.total}</strong>
+          </button>
+          <button
+            type="button"
+            className={`mlv-kpi-btn ${activeSection === 'leaves' && activeStatus === 'Pending' ? 'is-active' : ''}`}
+            onClick={() => {
+              switchSection('leaves');
+              setActiveStatus('Pending');
+            }}
+          >
+            <span className="mlv-kpi-label">{t('manageLeaves.pending')}</span>
+            <strong className="mlv-kpi-value tone-pending">{stats.pending}</strong>
+          </button>
+          <button
+            type="button"
+            className={`mlv-kpi-btn ${activeSection === 'leaves' && activeStatus === 'Approved' ? 'is-active' : ''}`}
+            onClick={() => {
+              switchSection('leaves');
+              setActiveStatus('Approved');
+            }}
+          >
+            <span className="mlv-kpi-label">{t('manageLeaves.approved')}</span>
+            <strong className="mlv-kpi-value tone-approved">{stats.approved}</strong>
+          </button>
+          <button
+            type="button"
+            className={`mlv-kpi-btn ${activeSection === 'leaves' && activeStatus === 'Rejected' ? 'is-active' : ''}`}
+            onClick={() => {
+              switchSection('leaves');
+              setActiveStatus('Rejected');
+            }}
+          >
+            <span className="mlv-kpi-label">{t('manageLeaves.rejected')}</span>
+            <strong className="mlv-kpi-value tone-rejected">{stats.rejected}</strong>
+          </button>
+        </section>
+      )}
 
-      {!waLeaveQ.isLoading && (!waLeave.connected || waLeave.hasQr || waConnecting) && (
+      {activeSection !== 'entitlements' && !waLeaveQ.isLoading && (!waLeave.connected || waLeave.hasQr || waConnecting) && (
         <section className="mlv-wa-strip" aria-label="Leave WhatsApp notification sender">
           <div className="mlv-wa-left">
             <span className={`mlv-wa-dot ${waTone}`} aria-hidden="true" />
@@ -652,7 +717,18 @@ const ManageLeaves = () => {
         </section>
       )}
 
-      {activeSection === 'lateApprovals' ? (
+      {activeSection === 'entitlements' && canManageEntitlements ? (
+        <Suspense
+          fallback={
+            <div className="mlv-empty">
+              <i className="fas fa-spinner fa-spin" aria-hidden="true" />
+              <p>{t('app.loading', 'Loading...')}</p>
+            </div>
+          }
+        >
+          <ManageEntitlements embedded />
+        </Suspense>
+      ) : activeSection === 'lateApprovals' ? (
         <section className="mlv-panel" aria-label="Late attendance approvals">
           <div className="mlv-toolbar">
             <div className="mlv-toolbar-top">

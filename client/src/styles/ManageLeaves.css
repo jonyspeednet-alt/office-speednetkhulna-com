@@ -92,10 +92,10 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* ---- Mode Switcher (Leaves vs Late Approvals) ---- */
+/* ---- Mode Switcher (Leaves, Late Approvals, Quotas) ---- */
 .mlv-mode-tabs {
-  display: inline-grid;
-  grid-template-columns: auto auto;
+  display: inline-flex;
+  flex-wrap: nowrap;
   padding: 0.25rem;
   border-radius: 12px;
   background: var(--surface-muted);
@@ -1178,8 +1178,13 @@
   }
 
   .mlv-mode-tabs {
+    display: flex;
     width: 100%;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    flex-wrap: wrap;
+  }
+
+  .mlv-mode-tab {
+    flex: 1 1 0;
   }
 
   .mlv-filter-row {

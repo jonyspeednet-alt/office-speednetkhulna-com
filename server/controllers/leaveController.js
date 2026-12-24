@@ -1,5 +1,5 @@
 const pool = require('../utilities/db'); // Your PostgreSQL connection pool
-const { isSuperAdmin } = require('../utilities/permissionRegistry');
+const { isSuperAdmin, resolvePermission } = require('../utilities/permissionRegistry');
 const { getCleanDays, ensureTwoTierLeaveColumns } = require('../utilities/leaveUtils');
 const { sendLeaveApprovalNotification } = require('../services/whatsappNotificationService');
 const {
@@ -11,7 +11,7 @@ const {
 // Escape LIKE wildcards so search input can't inject %/_ patterns
 const escapeLike = (s) => String(s).replace(/([%_\\])/g, '\\$1');
 
-const hasGlobalLeaveManage = isSuperAdmin;
+const hasGlobalLeaveManage = (user) => isSuperAdmin(user) || resolvePermission(user, 'leave.manage');
 
 const isDesignatedLeaveApprover = async (approverId, targetUserId = null) => {
   if (!approverId) return false;
@@ -481,8 +481,14 @@ const updateLeaveEndDate = async (req, res) => {
       return res.status(400).json({ message: 'Invalid end_date format. Use YYYY-MM-DD.' });
     }
 
-    // Fetch the leave request
-    const leaveQuery = `SELECT lr.*, u.weekly_off FROM leave_requests lr JOIN users u ON lr.user_id = u.id WHERE lr.id = $1`;
+    // Fetch the leave request with designated approvers
+    await ensureTwoTierLeaveColumns(pool);
+    const leaveQuery = `
+      SELECT lr.*, u.weekly_off, u.leave_approver_id, u.final_leave_approver_id
+      FROM leave_requests lr
+      JOIN users u ON lr.user_id = u.id
+      WHERE lr.id = $1
+    `;
     const leaveResult = await pool.query(leaveQuery, [leaveId]);
     if (leaveResult.rows.length === 0) {
       return res.status(404).json({ message: 'Leave request not found.' });
@@ -490,9 +496,18 @@ const updateLeaveEndDate = async (req, res) => {
 
     const leave = leaveResult.rows[0];
     if (!canManageLeaves) {
-      const isApprover = await isDesignatedLeaveApprover(adminId, leave.user_id);
-      if (!isApprover) {
+      const isPrimaryApprover = Number(leave.leave_approver_id) === Number(adminId);
+      const isFinalApprover = Number(leave.final_leave_approver_id) === Number(adminId);
+      if (!isPrimaryApprover && !isFinalApprover) {
         return res.status(403).json({ message: 'Unauthorized access.' });
+      }
+      const hasSeparateFinal =
+        Boolean(leave.final_leave_approver_id) &&
+        Number(leave.final_leave_approver_id) !== Number(adminId);
+      if (isPrimaryApprover && !isFinalApprover && hasSeparateFinal) {
+        return res.status(403).json({
+          message: 'চূড়ান্ত সিদ্ধান্ত হওয়ার পর প্রাথমিক অনুমোদনকারী আর পরিবর্তন করতে পারবেন না।'
+        });
       }
     }
     const startDate = new Date(leave.start_date);
