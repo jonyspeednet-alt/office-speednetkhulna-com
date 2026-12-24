@@ -357,22 +357,6 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
     const totalPunches = punches.length;
     if (totalPunches === 0) return;
 
-    const firstIn = punches[0];
-
-    const MIN_OUT_DIFF_MINUTES = 15;
-    let lastOut = null;
-    if (totalPunches > 1) {
-      for (let i = totalPunches - 1; i >= 1; i--) {
-        const candidateOut = punches[i];
-        const diffMs = candidateOut.getTime() - firstIn.getTime();
-        const diffMin = Math.floor(diffMs / (1000 * 60));
-        if (diffMin >= MIN_OUT_DIFF_MINUTES) {
-          lastOut = candidateOut;
-          break;
-        }
-      }
-    }
-
     // 2. Check if date is the universal company weekly holiday (Friday) and whether employee is rostered
     const dayOfWeek = getDhakaDayOfWeek(punchDateStr);
     const isWeeklyHoliday = settings.weekendDays.includes(dayOfWeek);
@@ -389,6 +373,39 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
       rosterEntry = rosterRes.rows[0] || null;
     }
     const isScheduledFridayDuty = Boolean(rosterEntry);
+
+    // Ignore casual pre-shift punches (>2h before shift start) when valid shift punches exist
+    let effectivePunches = punches;
+    if (!isWeeklyHoliday || isScheduledFridayDuty) {
+      const shiftStartForCutoff = isScheduledFridayDuty && rosterEntry?.shift_start
+        ? String(rosterEntry.shift_start)
+        : effectiveStartTime;
+      const startHms = shiftStartForCutoff.length === 5 ? `${shiftStartForCutoff}:00` : shiftStartForCutoff.slice(0, 8);
+      const expectedStart = new Date(`${punchDateStr}T${startHms}+06:00`);
+      if (!Number.isNaN(expectedStart.getTime())) {
+        const preShiftCutoff = new Date(expectedStart.getTime() - 2 * 60 * 60 * 1000);
+        const shiftPunches = punches.filter(p => p >= preShiftCutoff);
+        if (shiftPunches.length > 0) {
+          effectivePunches = shiftPunches;
+        }
+      }
+    }
+
+    const firstIn = effectivePunches[0];
+
+    const MIN_OUT_DIFF_MINUTES = 15;
+    let lastOut = null;
+    if (effectivePunches.length > 1) {
+      for (let i = effectivePunches.length - 1; i >= 1; i--) {
+        const candidateOut = effectivePunches[i];
+        const diffMs = candidateOut.getTime() - firstIn.getTime();
+        const diffMin = Math.floor(diffMs / (1000 * 60));
+        if (diffMin >= MIN_OUT_DIFF_MINUTES) {
+          lastOut = candidateOut;
+          break;
+        }
+      }
+    }
 
     // 3. Check if user is on approved leave for this date
     const leaveRes = await pool.query(
