@@ -1,7 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { getTechnicianSupportRegister } from '../services/supportService';
+import { Link, useSearchParams } from 'react-router-dom';
+import {
+  getTechnicianSupportRegister,
+  exportTechnicianRegisterExcel,
+  downloadBlobFile,
+} from '../services/supportService';
+import { notify } from '../utils/notify';
 import '../styles/SupportReports.css';
+import '../styles/SupportAnalytics.css';
 
 const getDhakaMonth = () => {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -57,9 +63,16 @@ const monthLabel = (month) => {
 };
 
 const TechnicianSupportRegister = () => {
-  const [month, setMonth] = useState(getDhakaMonth);
-  const [draftFilters, setDraftFilters] = useState(emptyFilters);
-  const [activeFilters, setActiveFilters] = useState(emptyFilters);
+  const [searchParams] = useSearchParams();
+  const initialMonth = searchParams.get('month') || getDhakaMonth();
+  const initialFilters = {
+    ...emptyFilters(),
+    technician: searchParams.get('technician') || '',
+    category: searchParams.get('category') || '',
+  };
+  const [month, setMonth] = useState(initialMonth);
+  const [draftFilters, setDraftFilters] = useState(initialFilters);
+  const [activeFilters, setActiveFilters] = useState(initialFilters);
   const [search, setSearch] = useState('');
   const [activeSearch, setActiveSearch] = useState('');
   const [showFilters, setShowFilters] = useState(() => window.matchMedia('(min-width: 761px)').matches);
@@ -67,6 +80,7 @@ const TechnicianSupportRegister = () => {
   const [sortBy, setSortBy] = useState('createdDate');
   const [sortDirection, setSortDirection] = useState('desc');
   const [reloadCount, setReloadCount] = useState(0);
+  const [exporting, setExporting] = useState(false);
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -144,9 +158,28 @@ const TechnicianSupportRegister = () => {
     { key: 'technician', title: 'Technician', icon: 'fa-user-gear' },
   ];
 
+  const handleExportExcel = async () => {
+    setExporting(true);
+    try {
+      const response = await exportTechnicianRegisterExcel({
+        month,
+        ...activeFilters,
+        q: activeSearch,
+        sortBy,
+        sortDirection,
+      });
+      downloadBlobFile(response, `technician-support-register-${month}.xlsx`);
+      notify.success('Technician Support Register downloaded as Excel (.xlsx).');
+    } catch (exportErr) {
+      notify.error(exportErr?.response?.data?.message || 'Could not export support register.');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <main className="sr-page sr-register">
-      <nav className="sr-breadcrumb" aria-label="Breadcrumb">
+      <nav className="sr-breadcrumb no-print" aria-label="Breadcrumb">
         <Link to="/support-reports"><i className="fa-solid fa-arrow-left" aria-hidden="true" /> Support Reports</Link>
         <span aria-hidden="true">/</span>
         <span>Technician Support Register</span>
@@ -158,10 +191,21 @@ const TechnicianSupportRegister = () => {
           <h1>Technician Support Register</h1>
           <p>শুধু সমাধান হওয়া টিকিট: তারিখ, গ্রাহক, সংযোগ, সমস্যা, VLAN ও টেকনিশিয়ান অনুযায়ী বিবরণ</p>
         </div>
-        <div className="sr-month-context">
-          <span className="sr-month-label"><i className="fa-regular fa-calendar" aria-hidden="true" /> REPORTING MONTH</span>
-          <strong>{monthLabel(month)}</strong>
-          <span>Dates shown in Asia/Dhaka</span>
+        <div className="sa-header-right">
+          <div className="sa-action-bar no-print">
+            <button type="button" className="sa-btn sa-btn--excel" onClick={handleExportExcel} disabled={exporting || loading}>
+              <i className={`fa-solid ${exporting ? 'fa-spinner fa-spin' : 'fa-file-excel'}`} aria-hidden="true" />
+              {exporting ? 'Exporting…' : 'Excel Download'}
+            </button>
+            <button type="button" className="sa-btn" onClick={() => window.print()}>
+              <i className="fa-solid fa-print" aria-hidden="true" /> Print
+            </button>
+          </div>
+          <div className="sr-month-context">
+            <span className="sr-month-label"><i className="fa-regular fa-calendar" aria-hidden="true" /> REPORTING MONTH</span>
+            <strong>{monthLabel(month)}</strong>
+            <span>Dates shown in Asia/Dhaka</span>
+          </div>
         </div>
       </header>
 

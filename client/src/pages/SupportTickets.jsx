@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import SupportTicketsManual from '../components/SupportTicketsManual';
 import { 
   createSupportTicket, getSupportDashboard, getSupportTickets, searchSupportCustomers, 
   syncMikrotikCustomers, updateSupportTicket, deleteSupportTicket, getTicketComments, addTicketComment, getCustomerComments, saveVerificationCall, getSmsTemplates, 
-  createSmsTemplate, updateSmsTemplate, deleteSmsTemplate, sendSmsPortal, getTicketLiveStatus, revertSolvedTicket
+  createSmsTemplate, updateSmsTemplate, deleteSmsTemplate, sendSmsPortal, getTicketLiveStatus, revertSolvedTicket,
+  exportSupportTicketsExcel, downloadBlobFile
 } from '../services/supportService';
 import * as supportService from '../services/supportService';
 import { notify } from '../utils/notify';
@@ -52,6 +53,8 @@ const REMOVED_SUPPORT_CATEGORY_LABELS = {
 const SPECIAL_SUPPORT_CATEGORY_IDS = new Set([912, 918]);
 const hasQcSupport = (ticket) => Boolean(ticket?.is_qc_support || Number(ticket?.category_id) === 912);
 const hasOnCallSupport = (ticket) => Boolean(ticket?.is_on_call || ticket?.resolution_type === 'on_call' || Number(ticket?.category_id) === 918);
+const hasPriorityUser = (ticket) => Boolean(ticket?.is_priority_user);
+const hasVipUser = (ticket) => Boolean(ticket?.is_vip_user);
 const getProblemCategoryLabel = (ticket) => (
   SPECIAL_SUPPORT_CATEGORY_IDS.has(Number(ticket?.category_id))
     ? ticket?.subject || '—'
@@ -470,6 +473,8 @@ const SupportTickets = ({
       : (initFilters.selectedStatus || '')
   );
   const [selectedPriority, setSelectedPriority] = useState(initFilters.selectedPriority || '');
+  const [selectedSpecialPriority, setSelectedSpecialPriority] = useState(initFilters.selectedSpecialPriority || '');
+  const [exportingExcel, setExportingExcel] = useState(false);
   const [searchByOption, setSearchByOption] = useState(initFilters.searchByOption || 'username');
   const [fromDate, setFromDate] = useState(initFilters.fromDate || '');
   const [toDate, setToDate] = useState(initFilters.toDate || '');
@@ -478,14 +483,14 @@ const SupportTickets = ({
   const [closeDate, setCloseDate] = useState(initFilters.closeDate || '');
   // Compact filter panel: collapsed by default to keep tickets visible —
   // auto-expands only when persisted filters are active.
-  const hasInitFilterValues = ['selectedCategory', 'selectedZone', 'selectedAssignee', 'selectedCreator', 'selectedStatus', 'selectedPriority', 'searchQuery', 'complaintNo', 'fromDate', 'toDate', 'closeDate'].some((k) => String(initFilters[k] || '').trim() !== '');
+  const hasInitFilterValues = ['selectedCategory', 'selectedZone', 'selectedAssignee', 'selectedCreator', 'selectedStatus', 'selectedPriority', 'selectedSpecialPriority', 'searchQuery', 'complaintNo', 'fromDate', 'toDate', 'closeDate'].some((k) => String(initFilters[k] || '').trim() !== '');
   const [filtersOpen, setFiltersOpen] = useState(hasInitFilterValues);
-  const activeFilterCount = [selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, searchQuery, complaintNo, fromDate, toDate, closeDate].filter((v) => String(v || '').trim() !== '').length;
+  const activeFilterCount = [selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, selectedSpecialPriority, searchQuery, complaintNo, fromDate, toDate, closeDate].filter((v) => String(v || '').trim() !== '').length;
   useEffect(() => {
     if (modalOnly) return;
-    const data = { selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, searchByOption, fromDate, toDate, complaintNo, searchQuery, closeDate, activeTab };
+    const data = { selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, selectedSpecialPriority, searchByOption, fromDate, toDate, complaintNo, searchQuery, closeDate, activeTab };
     localStorage.setItem(FILTER_KEY, JSON.stringify(data));
-  }, [selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, searchByOption, fromDate, toDate, complaintNo, searchQuery, closeDate, activeTab, modalOnly]);
+  }, [selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, selectedSpecialPriority, searchByOption, fromDate, toDate, complaintNo, searchQuery, closeDate, activeTab, modalOnly]);
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
@@ -513,7 +518,7 @@ const SupportTickets = ({
   const [connMenuOpen, setConnMenuOpen] = useState(false);
   const [connSubOpen, setConnSubOpen] = useState(false);
   const [form, setForm] = useState({
-    category_id: '', is_qc_support: false, is_on_call: false, description: '', priority: 'medium',
+    category_id: '', is_qc_support: false, is_on_call: false, is_priority_user: false, is_vip_user: false, description: '', priority: 'medium',
     source: 'phone', connection_type: 'Fiber', connection_subtype: '', office_name: isBranchOfficeUser ? assignedSupportOffice : '', send_sms: true, send_whatsapp: true,
     complaint_no: '', technician_ids: []
   });
@@ -669,7 +674,7 @@ const SupportTickets = ({
     return () => { window.removeEventListener('keydown', onKey); clearTimeout(t); };
   }, [viewingTicket, handleCloseViewingTicket]);
   const [editForm, setEditForm] = useState({
-    status: '', assigned_to: '', priority: '', category_id: '', is_qc_support: false, is_on_call: false, description: '', note: '', send_sms: true, send_whatsapp: true
+    status: '', assigned_to: '', priority: '', category_id: '', is_qc_support: false, is_on_call: false, is_priority_user: false, is_vip_user: false, description: '', note: '', send_sms: true, send_whatsapp: true
   });
   const [reassignError, setReassignError] = useState('');
   const [reassignPickerOpen, setReassignPickerOpen] = useState(false);
@@ -710,6 +715,8 @@ const SupportTickets = ({
             category_name: ticketObj.category_name || prev?.category_name,
             is_qc_support: ticketObj.is_qc_support ?? prev?.is_qc_support,
             is_on_call: ticketObj.is_on_call ?? prev?.is_on_call,
+            is_priority_user: ticketObj.is_priority_user ?? prev?.is_priority_user,
+            is_vip_user: ticketObj.is_vip_user ?? prev?.is_vip_user,
             resolution_type: ticketObj.resolution_type || prev?.resolution_type,
           }));
         }
@@ -837,6 +844,7 @@ const SupportTickets = ({
       creator: activeTab === 'my' ? '' : selectedCreator,
       myUserId: myUserId,
       priority: selectedPriority,
+      specialPriority: selectedSpecialPriority || undefined,
       searchBy: searchByOption,
       q: searchQuery,
       complaintNo: complaintNo,
@@ -845,7 +853,7 @@ const SupportTickets = ({
       toDate: rangeValid ? toDate : undefined,
       closeDate: closeDate || undefined,
     };
-  }, [activeTab, selectedStatus, selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedPriority, searchByOption, searchQuery, complaintNo, fromDate, toDate, closeDate]);
+  }, [activeTab, selectedStatus, selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedPriority, selectedSpecialPriority, searchByOption, searchQuery, complaintNo, fromDate, toDate, closeDate]);
 
   const queryParams = useMemo(() => ({ ...filterParams, page: currentPage, limit: pageSize }), [filterParams, currentPage, pageSize]);
   const filterKey = JSON.stringify(filterParams);
@@ -987,7 +995,7 @@ const SupportTickets = ({
       setSelectedCustomer(null); setLookup(''); setMatches([]);
       setActiveIndex(-1); setSearching(false);
       setConnMenuOpen(false); setConnSubOpen(false);
-      setForm({ category_id: '', is_qc_support: false, is_on_call: false, description: '', priority: 'medium', source: 'phone', connection_type: 'Fiber', connection_subtype: '', office_name: isBranchOfficeUser ? assignedSupportOffice : '', send_sms: true, send_whatsapp: true, complaint_no: '' });
+      setForm({ category_id: '', is_qc_support: false, is_on_call: false, is_priority_user: false, is_vip_user: false, description: '', priority: 'medium', source: 'phone', connection_type: 'Fiber', connection_subtype: '', office_name: isBranchOfficeUser ? assignedSupportOffice : '', send_sms: true, send_whatsapp: true, complaint_no: '' });
       qc.invalidateQueries({ queryKey: ['supportTickets'] });
       qc.invalidateQueries({ queryKey: ['supportDashboard'] });
     },
@@ -1350,6 +1358,7 @@ const SupportTickets = ({
     setSelectedCreator('');
     setSelectedStatus('');
     setSelectedPriority('');
+    setSelectedSpecialPriority('');
     setSearchByOption('username');
     setFromDate('');
     setToDate('');
@@ -1376,6 +1385,8 @@ const SupportTickets = ({
     const rest = { ...form };
     rest.is_qc_support = false;
     rest.is_on_call = Boolean(form.is_on_call);
+    rest.is_priority_user = Boolean(form.is_priority_user);
+    rest.is_vip_user = Boolean(form.is_vip_user);
     rest.resolution_type = rest.is_on_call ? 'on_call' : 'field_visit';
     delete rest.subject;
     delete rest.connection_subtype;
@@ -1412,6 +1423,8 @@ const SupportTickets = ({
       category_id: SPECIAL_SUPPORT_CATEGORY_IDS.has(Number(t.category_id)) ? '' : (t.category_id || ''),
       is_qc_support: hasQcSupport(t),
       is_on_call: hasOnCallSupport(t),
+      is_priority_user: hasPriorityUser(t),
+      is_vip_user: hasVipUser(t),
       complaint_no: t.complaint_no || '',
       description: t.description || '',
       manual_phone: t.phone || '',
@@ -1431,6 +1444,8 @@ const SupportTickets = ({
       category_id: SPECIAL_SUPPORT_CATEGORY_IDS.has(Number(t.category_id)) ? '' : (t.category_id || ''),
       is_qc_support: hasQcSupport(t),
       is_on_call: hasOnCallSupport(t),
+      is_priority_user: hasPriorityUser(t),
+      is_vip_user: hasVipUser(t),
       priority: t.priority || 'medium',
       connection_type: t.connection_type || 'Fiber',
       connection_subtype: t.connection_subtype || '',
@@ -1457,6 +1472,8 @@ const SupportTickets = ({
       data.is_on_call = Boolean(vf.is_on_call);
       data.resolution_type = data.is_on_call ? 'on_call' : 'field_visit';
     }
+    if (Boolean(vf.is_priority_user) !== hasPriorityUser(viewingTicket)) data.is_priority_user = Boolean(vf.is_priority_user);
+    if (Boolean(vf.is_vip_user) !== hasVipUser(viewingTicket)) data.is_vip_user = Boolean(vf.is_vip_user);
     if (vf.priority && vf.priority !== viewingTicket.priority) data.priority = vf.priority;
     if (vf.connection_type && vf.connection_type !== viewingTicket.connection_type) data.connection_type = vf.connection_type;
     if (vf.connection_type === 'Conseal') {
@@ -1503,6 +1520,8 @@ const SupportTickets = ({
     if (_payload.category_id === '') delete _payload.category_id;
     delete _payload.is_qc_support;
     _payload.is_on_call = Boolean(editForm.is_on_call);
+    _payload.is_priority_user = Boolean(editForm.is_priority_user);
+    _payload.is_vip_user = Boolean(editForm.is_vip_user);
     _payload.resolution_type = _payload.is_on_call ? 'on_call' : 'field_visit';
     updateMut.mutate({ id: editingTicket.id, data: _payload });
   };
@@ -1565,6 +1584,54 @@ const SupportTickets = ({
               <i className="fas fa-plus" /> Open New Ticket
             </button>
             )}
+            <button
+              type="button"
+              className="pill-btn excel-btn"
+              onClick={async () => {
+                setExportingExcel(true);
+                try {
+                  const res = await exportSupportTicketsExcel(filterParams);
+                  downloadBlobFile(res, `support-tickets-${activeTab}.xlsx`);
+                  notify.success('Support tickets exported to Excel (.xlsx).');
+                } catch (err) {
+                  notify.error(err?.response?.data?.message || 'Could not export support tickets.');
+                } finally {
+                  setExportingExcel(false);
+                }
+              }}
+              disabled={exportingExcel}
+              title="Download filtered tickets as Excel (.xlsx)"
+            >
+              <i className={`fa-solid ${exportingExcel ? 'fa-spinner fa-spin' : 'fa-file-excel'}`} aria-hidden="true" />
+              <span>{exportingExcel ? 'Exporting…' : 'Excel'}</span>
+            </button>
+            <Link
+              to="/support-reports/operations-closing"
+              className="pill-btn no-print"
+              style={{ textDecoration: 'none' }}
+              title="Open Operations & Daily Closing Dashboard"
+            >
+              <i className="fa-solid fa-people-group" aria-hidden="true" />
+              <span>Daily Closing</span>
+            </Link>
+            <Link
+              to="/support-reports"
+              className="pill-btn no-print"
+              style={{ textDecoration: 'none' }}
+              title="Open Support Reports (Heatmap, Repeat Support, Register)"
+            >
+              <i className="fa-solid fa-chart-column" aria-hidden="true" />
+              <span>Reports</span>
+            </Link>
+            <button
+              type="button"
+              className="pill-btn"
+              onClick={() => window.print()}
+              title="Print current ticket list"
+            >
+              <i className="fa-solid fa-print" aria-hidden="true" />
+              <span>Print</span>
+            </button>
             <button
               type="button"
               className="pill-btn"
@@ -1799,18 +1866,27 @@ const SupportTickets = ({
             </select>
           </div>
 
-          {/* Col 5: Priority */}
+          {/* Col 5: Priority + Special Priorities (dual filter in same 4-col grid) */}
           <div className="col-12 col-sm-6 col-lg-3">
             <label className="filter-group-label" htmlFor="flt-priority">
-              <i className="fas fa-flag text-primary me-1" /> Priority
+              <i className="fas fa-flag text-primary me-1" /> Priority / Special Priorities
             </label>
-            <select id="flt-priority" className="form-select filter-select" value={selectedPriority} onChange={(e) => setSelectedPriority(e.target.value)}>
-              <option value="">All Priorities</option>
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
-              <option value="critical">Critical</option>
-            </select>
+            <div className="dual-priority-pair">
+              <select id="flt-priority" className="form-select filter-select" value={selectedPriority} onChange={(e) => setSelectedPriority(e.target.value)}>
+                <option value="">All Priorities</option>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="critical">Critical</option>
+              </select>
+              <select id="flt-special-priority" aria-label="Special Priorities" className="form-select filter-select" value={selectedSpecialPriority} onChange={(e) => setSelectedSpecialPriority(e.target.value)}>
+                <option value="">All Special Priorities</option>
+                <option value="any">Any Special Priority</option>
+                <option value="on_call">On-Call Support</option>
+                <option value="priority_user">Priority User</option>
+                <option value="vip_user">VIP User</option>
+              </select>
+            </div>
           </div>
 
           {/* Col 6: Complaint Number */}
@@ -1949,9 +2025,12 @@ const SupportTickets = ({
                           <span className="text-dark fw-semibold">
                             {getProblemCategoryLabel(t)}
                           </span>
-                          {hasQcSupport(t) && (
+                          {(hasQcSupport(t) || hasOnCallSupport(t) || hasPriorityUser(t) || hasVipUser(t)) && (
                             <div className="support-flag-badges mt-1">
-                              <span className="support-flag-badge qc"><i className="fas fa-clipboard-check me-1" aria-hidden="true" />QC Support</span>
+                              {hasQcSupport(t) && <span className="support-flag-badge qc"><i className="fas fa-clipboard-check me-1" aria-hidden="true" />QC Support</span>}
+                              {hasOnCallSupport(t) && <span className="support-flag-badge on-call"><i className="fas fa-headset me-1" aria-hidden="true" />On-Call</span>}
+                              {hasPriorityUser(t) && <span className="support-flag-badge priority-user"><i className="fas fa-exclamation-triangle me-1" aria-hidden="true" />Priority</span>}
+                              {hasVipUser(t) && <span className="support-flag-badge vip-user"><i className="fas fa-crown me-1" aria-hidden="true" />VIP</span>}
                             </div>
                           )}
                           <div className="d-flex align-items-center gap-1 flex-wrap">
@@ -2185,6 +2264,21 @@ const SupportTickets = ({
                       {hasQcSupport(t) && (
                         <span className="support-flag-badge qc">
                           <i className="fas fa-clipboard-check me-1" aria-hidden="true" />QC Support
+                        </span>
+                      )}
+                      {hasOnCallSupport(t) && (
+                        <span className="support-flag-badge on-call">
+                          <i className="fas fa-headset me-1" aria-hidden="true" />On-Call
+                        </span>
+                      )}
+                      {hasPriorityUser(t) && (
+                        <span className="support-flag-badge priority-user">
+                          <i className="fas fa-exclamation-triangle me-1" aria-hidden="true" />Priority
+                        </span>
+                      )}
+                      {hasVipUser(t) && (
+                        <span className="support-flag-badge vip-user">
+                          <i className="fas fa-crown me-1" aria-hidden="true" />VIP
                         </span>
                       )}
                       <span className="mobile-ticket-office">
@@ -2633,12 +2727,34 @@ const SupportTickets = ({
                   </select>
                 </div>
                 <div className="col-12">
-                  <fieldset className="support-flags-fieldset">
-                    <legend className="form-label fw-bold small mb-2">ADDITIONAL SUPPORT (OPTIONAL)</legend>
-                    <div className="support-flag-options">
-                      <label className={`support-flag-option on-call${form.is_on_call ? ' active' : ''}`}>
+                  <fieldset className="special-care-panel">
+                    <div className="special-care-header">
+                      <legend className="special-care-title mb-0">
+                        <i className="fas fa-star text-success" aria-hidden="true" /> Special Care / Priority Marking
+                      </legend>
+                      <span className="special-care-hint">Mark if applicable</span>
+                    </div>
+                    <div className="special-care-grid">
+                      <label className={`special-care-card on-call${form.is_on_call ? ' active' : ''}`}>
                         <input type="checkbox" checked={Boolean(form.is_on_call)} onChange={(e) => setForm((prev) => ({ ...prev, is_on_call: e.target.checked }))} />
-                        <span><i className="fas fa-headset me-2" aria-hidden="true" />On-Call Support</span>
+                        <span className="special-care-card-body">
+                          <span className="special-care-card-title"><i className="fas fa-headset" aria-hidden="true" /> On-Call Support</span>
+                          <span className="special-care-card-sub">For On-Call Team</span>
+                        </span>
+                      </label>
+                      <label className={`special-care-card priority-user${form.is_priority_user ? ' active' : ''}`}>
+                        <input type="checkbox" checked={Boolean(form.is_priority_user)} onChange={(e) => setForm((prev) => ({ ...prev, is_priority_user: e.target.checked }))} />
+                        <span className="special-care-card-body">
+                          <span className="special-care-card-title"><i className="fas fa-exclamation-triangle" aria-hidden="true" /> Priority User</span>
+                          <span className="special-care-card-sub">Need Special Care</span>
+                        </span>
+                      </label>
+                      <label className={`special-care-card vip-user${form.is_vip_user ? ' active' : ''}`}>
+                        <input type="checkbox" checked={Boolean(form.is_vip_user)} onChange={(e) => setForm((prev) => ({ ...prev, is_vip_user: e.target.checked }))} />
+                        <span className="special-care-card-body">
+                          <span className="special-care-card-title"><i className="fas fa-crown" aria-hidden="true" /> VIP User</span>
+                          <span className="special-care-card-sub">High Value Customer</span>
+                        </span>
                       </label>
                     </div>
                   </fieldset>
@@ -2803,12 +2919,34 @@ const SupportTickets = ({
                     <label className="reassign-field-label" htmlFor="reassign-complaint">Complaint number</label>
                     <input id="reassign-complaint" className="form-control reassign-control" value={editForm.complaint_no || ''} maxLength={50} onChange={(e) => setEditForm({ ...editForm, complaint_no: e.target.value })} placeholder="Complaint number (optional)" />
                   </div>
-                  <fieldset className="support-flags-fieldset mt-3">
-                    <legend className="reassign-field-label">Additional support (optional)</legend>
-                    <div className="support-flag-options">
-                      <label className={`support-flag-option on-call${editForm.is_on_call ? ' active' : ''}`}>
+                  <fieldset className="special-care-panel mt-3">
+                    <div className="special-care-header">
+                      <legend className="special-care-title mb-0">
+                        <i className="fas fa-star text-success" aria-hidden="true" /> Special Care / Priority Marking
+                      </legend>
+                      <span className="special-care-hint">Mark if applicable</span>
+                    </div>
+                    <div className="special-care-grid">
+                      <label className={`special-care-card on-call${editForm.is_on_call ? ' active' : ''}`}>
                         <input type="checkbox" checked={Boolean(editForm.is_on_call)} onChange={(e) => setEditForm((prev) => ({ ...prev, is_on_call: e.target.checked }))} />
-                        <span><i className="fas fa-headset me-2" aria-hidden="true" />On-Call Support</span>
+                        <span className="special-care-card-body">
+                          <span className="special-care-card-title"><i className="fas fa-headset" aria-hidden="true" /> On-Call Support</span>
+                          <span className="special-care-card-sub">For On-Call Team</span>
+                        </span>
+                      </label>
+                      <label className={`special-care-card priority-user${editForm.is_priority_user ? ' active' : ''}`}>
+                        <input type="checkbox" checked={Boolean(editForm.is_priority_user)} onChange={(e) => setEditForm((prev) => ({ ...prev, is_priority_user: e.target.checked }))} />
+                        <span className="special-care-card-body">
+                          <span className="special-care-card-title"><i className="fas fa-exclamation-triangle" aria-hidden="true" /> Priority User</span>
+                          <span className="special-care-card-sub">Need Special Care</span>
+                        </span>
+                      </label>
+                      <label className={`special-care-card vip-user${editForm.is_vip_user ? ' active' : ''}`}>
+                        <input type="checkbox" checked={Boolean(editForm.is_vip_user)} onChange={(e) => setEditForm((prev) => ({ ...prev, is_vip_user: e.target.checked }))} />
+                        <span className="special-care-card-body">
+                          <span className="special-care-card-title"><i className="fas fa-crown" aria-hidden="true" /> VIP User</span>
+                          <span className="special-care-card-sub">High Value Customer</span>
+                        </span>
                       </label>
                     </div>
                   </fieldset>
@@ -3195,12 +3333,22 @@ const SupportTickets = ({
                           )}
                           {categories.map(c => <option key={c.id} value={c.id}>{c.name_bn || c.name}</option>)}
                         </select>
-                        <fieldset className="support-flags-fieldset mt-2">
-                          <legend className="ticket-premium-fLabel">Additional support</legend>
-                          <div className="support-flag-options compact">
-                            <label className={`support-flag-option on-call${viewForm.is_on_call ? ' active' : ''}`}>
+                        <fieldset className="special-care-panel compact mt-2">
+                          <div className="special-care-header" style={{ marginBottom: 6 }}>
+                            <legend className="special-care-title mb-0" style={{ fontSize: 11 }}>Special Care / Priority</legend>
+                          </div>
+                          <div className="special-care-grid">
+                            <label className={`special-care-card on-call${viewForm.is_on_call ? ' active' : ''}`}>
                               <input type="checkbox" checked={Boolean(viewForm.is_on_call)} onChange={(e) => setViewForm((prev) => ({ ...prev, is_on_call: e.target.checked }))} />
-                              <span>On-Call Support</span>
+                              <span className="special-care-card-body"><span className="special-care-card-title">On-Call Support</span></span>
+                            </label>
+                            <label className={`special-care-card priority-user${viewForm.is_priority_user ? ' active' : ''}`}>
+                              <input type="checkbox" checked={Boolean(viewForm.is_priority_user)} onChange={(e) => setViewForm((prev) => ({ ...prev, is_priority_user: e.target.checked }))} />
+                              <span className="special-care-card-body"><span className="special-care-card-title">Priority User</span></span>
+                            </label>
+                            <label className={`special-care-card vip-user${viewForm.is_vip_user ? ' active' : ''}`}>
+                              <input type="checkbox" checked={Boolean(viewForm.is_vip_user)} onChange={(e) => setViewForm((prev) => ({ ...prev, is_vip_user: e.target.checked }))} />
+                              <span className="special-care-card-body"><span className="special-care-card-title">VIP User</span></span>
                             </label>
                           </div>
                         </fieldset>
@@ -3211,6 +3359,8 @@ const SupportTickets = ({
                         <div className="support-flag-badges mt-1">
                           {hasQcSupport(viewingTicket) && <span className="support-flag-badge qc"><i className="fas fa-clipboard-check me-1" aria-hidden="true" />QC Support</span>}
                           {hasOnCallSupport(viewingTicket) && <span className="support-flag-badge on-call"><i className="fas fa-headset me-1" aria-hidden="true" />On-Call Support</span>}
+                          {hasPriorityUser(viewingTicket) && <span className="support-flag-badge priority-user"><i className="fas fa-exclamation-triangle me-1" aria-hidden="true" />Priority User</span>}
+                          {hasVipUser(viewingTicket) && <span className="support-flag-badge vip-user"><i className="fas fa-crown me-1" aria-hidden="true" />VIP User</span>}
                         </div>
                       </>
                     )}
@@ -3484,7 +3634,7 @@ const SupportTickets = ({
                         const changes = entry.metadata?.changes || {};
                         const keys = Object.keys(changes);
                         if (keys.length === 1 && keys[0] === 'description') return 'Remarks updated';
-                        const fieldLabels = { description: 'Remarks', resolution_note: 'Resolution', priority: 'Priority', category: 'Category', subject: 'Subject', complaint_no: 'Complaint#', office: 'Office', connection_type: 'Connection', assigned_to: 'Assignee', additional_technicians: 'Team' };
+                        const fieldLabels = { description: 'Remarks', resolution_note: 'Resolution', priority: 'Priority', category: 'Category', subject: 'Subject', complaint_no: 'Complaint#', office: 'Office', connection_type: 'Connection', assigned_to: 'Assignee', additional_technicians: 'Team', is_priority_user: 'Priority User', is_vip_user: 'VIP User', is_on_call: 'On-Call Support' };
                         return `Updated: ${keys.map(k => fieldLabels[k] || k.replace(/_/g,' ')).join(', ')}`;
                       }
                       return entry.message || 'Activity recorded';

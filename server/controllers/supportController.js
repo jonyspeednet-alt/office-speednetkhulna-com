@@ -20,6 +20,14 @@ const escapeLike = (s) => String(s).replace(/([%_\\])/g, '\\$1');
 const BD_MOBILE_RE = /^01[3-9]\d{8}$/;
 const isValidBdMobile = (v) => BD_MOBILE_RE.test(String(v || '').trim());
 
+// Multi-technician ownership helper (kept inline so VM-isolated tests need no extra mocks).
+const additionalTechExistsSql = (alias, paramRef) =>
+  `EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(${alias}.additional_technician_ids) = 'array' THEN ${alias}.additional_technician_ids ELSE '[]'::jsonb END) AS _extra_tech(uid) WHERE _extra_tech.uid ~ '^[0-9]{1,18}$' AND _extra_tech.uid::bigint = ${paramRef})`;
+const assignedToUserSql = (alias, paramRef) =>
+  `(${alias}.assigned_to = ${paramRef} OR ${additionalTechExistsSql(alias, paramRef)})`;
+const additionalTechNameMatchSql = (alias, paramRef) =>
+  `EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(${alias}.additional_technician_ids) = 'array' THEN ${alias}.additional_technician_ids ELSE '[]'::jsonb END) AS _extra_tech(uid) JOIN users _eu ON _extra_tech.uid ~ '^[0-9]{1,18}$' AND _eu.id = _extra_tech.uid::bigint WHERE _eu.full_name ILIKE ${paramRef} ESCAPE '\\')`;
+
 // WhatsApp auto-notifications (support tickets): queued for the
 // whatsapp-worker (send_text job). Fail-soft — never blocks the ticket flow.
 const queueTicketWhatsApp = async (to, body, kind) => {
@@ -66,7 +74,7 @@ const searchCustomers = async (req, res) => {
       COALESCE(manual_phone, phone) AS phone, alternate_phones, COALESCE(manual_address, address) AS address, parse_status, last_synced_at
       FROM network_customers nc WHERE (pppoe_username ILIKE $1 ESCAPE '\\' OR COALESCE(manual_phone, phone, '') ILIKE $1 ESCAPE '\\' OR comment_raw ILIKE $1 ESCAPE '\\'
         OR EXISTS (SELECT 1 FROM support_tickets t WHERE t.customer_id = nc.id AND COALESCE(t.customer_snapshot->>'phone','') ILIKE $1 ESCAPE '\\'))
-      ${techScoped ? 'AND EXISTS (SELECT 1 FROM support_tickets t WHERE t.customer_id = nc.id AND t.assigned_to = $2)' : ''}
+      ${techScoped ? `AND EXISTS (SELECT 1 FROM support_tickets t WHERE t.customer_id = nc.id AND ${assignedToUserSql('t', '$2')})` : ''}
       ORDER BY is_online DESC, disabled ASC, pppoe_username ASC LIMIT 30`, techScoped ? [`%${safe}%`, techId] : [`%${safe}%`]);
     return success(res, rows.rows);
   } catch (error) { return serverError(res, error); }
@@ -154,29 +162,29 @@ const listTickets = async (req, res) => {
     // Mobile "my tickets": forced server-side scope to the logged-in user.
     // Takes precedence over myUserId/assignee/creator so a scoped client
     // cannot escape its own assignment by passing someone else's id.
-    // Field technicians: force assigned_to = self (query override, not 403)
+    // Field technicians: force assigned_to OR additional_technician_ids = self (query override, not 403)
     const techOnly = isFieldTechnician(req.user) && req.user?.id;
     if (techOnly) {
       params.push(Number(req.user.id));
-      where.push(`t.assigned_to = $${params.length}`);
+      where.push(assignedToUserSql('t', `$${params.length}`));
     }
     const mineOnly = !techOnly && (req.query.mine === 'true' || req.query.mine === '1') && req.user?.id;
     if (techOnly) {
       // already scoped above — ignore myUserId/assignee/creator overrides
     } else if (mineOnly) {
       params.push(Number(req.user.id));
-      where.push(`t.assigned_to = $${params.length}`);
+      where.push(assignedToUserSql('t', `$${params.length}`));
     } else if (myUserId && /^\d+$/.test(myUserId)) {
       params.push(Number(myUserId));
-      where.push(`(t.assigned_to = $${params.length} OR t.created_by = $${params.length})`);
+      where.push(`(${assignedToUserSql('t', `$${params.length}`)} OR t.created_by = $${params.length})`);
     } else {
       if (assignee) {
         if (/^\d+$/.test(assignee)) {
           params.push(Number(assignee));
-          where.push(`t.assigned_to = $${params.length}`);
+          where.push(assignedToUserSql('t', `$${params.length}`));
         } else {
           params.push(`%${escapeLike(assignee)}%`);
-          where.push(`au.full_name ILIKE $${params.length} ESCAPE '\\'`);
+          where.push(`(au.full_name ILIKE $${params.length} ESCAPE '\\' OR ${additionalTechNameMatchSql('t', `$${params.length}`)})`);
         }
       }
       if (creator) {
@@ -232,6 +240,21 @@ const listTickets = async (req, res) => {
       where.push(`t.is_on_call = FALSE`);
     }
 
+    const specialPriorityRaw = String(req.query.specialPriority || req.query.special_priority || '').trim().toLowerCase();
+    if (specialPriorityRaw) {
+      if (specialPriorityRaw === 'any') {
+        where.push(`(COALESCE(t.is_on_call, FALSE) = TRUE OR COALESCE(t.is_priority_user, FALSE) = TRUE OR COALESCE(t.is_vip_user, FALSE) = TRUE)`);
+      } else if (specialPriorityRaw === 'on_call') {
+        where.push(`COALESCE(t.is_on_call, FALSE) = TRUE`);
+      } else if (specialPriorityRaw === 'priority_user') {
+        where.push(`COALESCE(t.is_priority_user, FALSE) = TRUE`);
+      } else if (specialPriorityRaw === 'vip_user') {
+        where.push(`COALESCE(t.is_vip_user, FALSE) = TRUE`);
+      } else {
+        return fail(res, 'Invalid special priority filter.', 400);
+      }
+    }
+
     if (q) {
       const safeQ = escapeLike(q);
       const like = `%${safeQ}%`;
@@ -273,13 +296,21 @@ const listTickets = async (req, res) => {
     const dataSql = `SELECT t.*, c.pppoe_username, c.package_profile, COALESCE(c.manual_phone,c.phone) AS phone, COALESCE(c.manual_address,c.address) AS address, cat.name_bn AS category_name,
       v.id AS verification_id, v.is_verified, v.feedback_remarks,
       au.full_name AS assigned_to_name,
-      cu.full_name AS created_by_name
+      cu.full_name AS created_by_name,
+      extra_techs.additional_technician_names
       FROM support_tickets t 
       LEFT JOIN network_customers c ON c.id=t.customer_id 
       LEFT JOIN support_categories cat ON cat.id=t.category_id
       LEFT JOIN support_verifications v ON v.ticket_id=t.id
       LEFT JOIN users au ON au.id = t.assigned_to
       LEFT JOIN users cu ON cu.id = t.created_by
+      LEFT JOIN LATERAL (
+        SELECT string_agg(DISTINCT eu.full_name, ', ' ORDER BY eu.full_name) AS additional_technician_names
+        FROM jsonb_array_elements_text(
+          CASE WHEN jsonb_typeof(t.additional_technician_ids) = 'array' THEN t.additional_technician_ids ELSE '[]'::jsonb END
+        ) AS extra(uid)
+        JOIN users eu ON extra.uid ~ '^[0-9]{1,18}$' AND eu.id = extra.uid::bigint
+      ) extra_techs ON TRUE
       ${whereSql} 
       ORDER BY t.created_at DESC, t.id DESC LIMIT $${params.length + 1} OFFSET $${params.length + 2}`;
 
@@ -327,7 +358,7 @@ const getDashboard = async (req, res) => {
     // otherwise mislead (list endpoints force assigned_to=self for them).
     if (isFieldTechnician(req.user) && req.user?.id) {
       params.push(Number(req.user.id));
-      where.push(`t.assigned_to = $${params.length}`);
+      where.push(assignedToUserSql('t', `$${params.length}`));
     }
     const scopedWhere = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const [counts, overdueRes, responseTimeRes, oldSolvedRes, categories, technicians] = await Promise.all([
@@ -366,11 +397,11 @@ const getMySummary = async (req, res) => {
     const officeScope = req.supportOfficeScope || resolveSupportOffice(req.user);
     if (!officeScope) return fail(res, 'Your work location is not configured for support ticket access.', 403);
     const officeParams = [uid];
-    const officeWhere = [`t.assigned_to = $1`];
+    const officeWhere = [assignedToUserSql('t', '$1')];
     appendSupportOfficeScope(officeWhere, officeParams, officeScope);
     const scopedWhere = officeWhere.join(' AND ');
     const reportParams = [...officeParams];
-    const reportWhere = [`t.assigned_to = $1`, `r.status='submitted'`];
+    const reportWhere = [assignedToUserSql('t', '$1'), `r.status='submitted'`];
     appendSupportOfficeScope(reportWhere, reportParams, officeScope);
     const [countsRes, recentRes, overdueRes, pendingReportsRes] = await Promise.all([
       pool.query(
@@ -416,7 +447,7 @@ const createTicket = async (req, res) => {
   try {
     const ALLOWED_SOURCES = new Set(['phone','email','walk_in','facebook','other']);
     const ALLOWED_PRIORITIES = new Set(['critical','high','medium','low']);
-    let { customer_id, category_id, subject, description, source = 'phone', priority = 'medium', office_name = 'Corporate Office', connection_type = 'Fiber', connection_subtype = null, send_sms = false, send_whatsapp = false, complaint_no = null, zone = null, technician_ids = [], is_qc_support = false, is_on_call = false, resolution_type = null } = req.body || {};
+    let { customer_id, category_id, subject, description, source = 'phone', priority = 'medium', office_name = 'Corporate Office', connection_type = 'Fiber', connection_subtype = null, send_sms = false, send_whatsapp = false, complaint_no = null, zone = null, technician_ids = [], is_qc_support = false, is_on_call = false, is_priority_user = false, is_vip_user = false, resolution_type = null } = req.body || {};
     const officeScope = req.supportOfficeScope || resolveSupportOffice(req.user);
     if (!officeScope) return fail(res, 'Your work location is not configured for support ticket access.', 403);
     source = String(source).trim().toLowerCase();
@@ -477,6 +508,8 @@ const createTicket = async (req, res) => {
 
     const finalIsQcSupport = Boolean(is_qc_support === true || is_qc_support === 'true' || cleanCategoryId === 912);
     const finalIsOnCall = Boolean(is_on_call === true || is_on_call === 'true' || resolution_type === 'on_call' || cleanCategoryId === 918);
+    const finalIsPriorityUser = Boolean(is_priority_user === true || is_priority_user === 'true');
+    const finalIsVipUser = Boolean(is_vip_user === true || is_vip_user === 'true');
     const finalResolutionType = finalIsOnCall ? 'on_call' : (resolution_type || 'field_visit');
 
     await client.query('BEGIN');
@@ -504,9 +537,9 @@ const createTicket = async (req, res) => {
     const ticketId = await reserveTicketId(client);
     const ticketNo = `TKT-${ticketId}`;
     const created = await client.query(`INSERT INTO support_tickets 
-      (id, ticket_no, customer_id, customer_snapshot, category_id, subject, description, source, priority, office_name, connection_type, connection_subtype, complaint_no, zone, created_by, updated_by, due_at, assigned_to, additional_technician_ids, is_qc_support, is_on_call, resolution_type)
-      VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15, NOW() + ($16::int * INTERVAL '1 hour'),$17,$18::jsonb,$19::boolean,$20::boolean,$21::varchar(30)) RETURNING *`,
-      [ticketId, ticketNo, customerIdNum, JSON.stringify(customer.rows[0]), cleanCategoryId, finalSubject, String(description || '').trim() || null, source, priority, officeScope.isHeadOffice ? normalizedOffice : officeScope.office, connection_type, cleanSubtype, cleanComplaintNo, officeScope.isHeadOffice ? (String(zone || normalizedOffice).trim() || null) : officeScope.office, req.user?.id || null, slaHours, technicianIds[0] || null, JSON.stringify(technicianIds.slice(1)), finalIsQcSupport, finalIsOnCall, finalResolutionType]);
+      (id, ticket_no, customer_id, customer_snapshot, category_id, subject, description, source, priority, office_name, connection_type, connection_subtype, complaint_no, zone, created_by, updated_by, due_at, assigned_to, additional_technician_ids, is_qc_support, is_on_call, resolution_type, is_priority_user, is_vip_user)
+      VALUES ($1,$2,$3,$4::jsonb,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$15, NOW() + ($16::int * INTERVAL '1 hour'),$17,$18::jsonb,$19::boolean,$20::boolean,$21::varchar(30),$22::boolean,$23::boolean) RETURNING *`,
+      [ticketId, ticketNo, customerIdNum, JSON.stringify(customer.rows[0]), cleanCategoryId, finalSubject, String(description || '').trim() || null, source, priority, officeScope.isHeadOffice ? normalizedOffice : officeScope.office, connection_type, cleanSubtype, cleanComplaintNo, officeScope.isHeadOffice ? (String(zone || normalizedOffice).trim() || null) : officeScope.office, req.user?.id || null, slaHours, technicianIds[0] || null, JSON.stringify(technicianIds.slice(1)), finalIsQcSupport, finalIsOnCall, finalResolutionType, finalIsPriorityUser, finalIsVipUser]);
     
     await client.query(`INSERT INTO support_ticket_events (ticket_id,event_type,message,new_status,created_by) VALUES ($1,'created',$2,'new',$3)`, [created.rows[0].id, 'Ticket created', req.user?.id || null]);
     if (technicianIds.length) await client.query(`INSERT INTO support_ticket_events (ticket_id,event_type,message,created_by) VALUES ($1,'assigned',$2,$3)`, [created.rows[0].id, `Assigned team: ${(await client.query('SELECT full_name FROM users WHERE id = ANY($1::int[]) ORDER BY array_position($1::int[], id)', [technicianIds])).rows.map(x => x.full_name).join(', ')}`, req.user?.id || null]);
@@ -772,7 +805,7 @@ const reviewWorkReport = async (req, res) => {
 const updateTicket = async (req, res) => {
   const client = await pool.connect();
   try {
-    let { status, assigned_to, additional_technician_ids, note, resolution_note, priority, category_id, description, send_sms, send_whatsapp, subject, complaint_no, is_qc_support, is_on_call, resolution_type } = req.body || {};
+    let { status, assigned_to, additional_technician_ids, note, resolution_note, priority, category_id, description, send_sms, send_whatsapp, subject, complaint_no, is_qc_support, is_on_call, is_priority_user, is_vip_user, resolution_type } = req.body || {};
     const officeScope = req.supportOfficeScope || resolveSupportOffice(req.user);
     if (!officeScope) return fail(res, 'Your work location is not configured for support ticket access.', 403);
     if (!officeScope.isHeadOffice && req.body?.office_name &&
@@ -884,7 +917,7 @@ const updateTicket = async (req, res) => {
 
     // --- Terminal guard: closed/cancelled cannot be edited without reopen; resolved->closed allowed ---
     // Note: blank/missing subject counts as "no touch" (COALESCE keeps old value) — not an edit.
-    const hasEditFields = !!(priority || (category_id !== undefined && Number(category_id || 0) !== Number(row.category_id || 0)) || (description !== undefined && description !== null && String(description).trim() !== String(row.description || '').trim()) || req.body.office_name || req.body.connection_type || req.body.connection_subtype || (complaint_no !== undefined && String(complaint_no || '').trim() !== String(row.complaint_no || '').trim()) || (subject !== undefined && subject !== null && String(subject).trim() !== '') || resolution_note || wantManualPhone || wantManualAddress || is_qc_support !== undefined || is_on_call !== undefined || resolution_type !== undefined);
+    const hasEditFields = !!(priority || (category_id !== undefined && Number(category_id || 0) !== Number(row.category_id || 0)) || (description !== undefined && description !== null && String(description).trim() !== String(row.description || '').trim()) || req.body.office_name || req.body.connection_type || req.body.connection_subtype || (complaint_no !== undefined && String(complaint_no || '').trim() !== String(row.complaint_no || '').trim()) || (subject !== undefined && subject !== null && String(subject).trim() !== '') || resolution_note || wantManualPhone || wantManualAddress || is_qc_support !== undefined || is_on_call !== undefined || is_priority_user !== undefined || is_vip_user !== undefined || resolution_type !== undefined);
     if (TERMINAL_STATUSES.has(row.status)) {
       const isResolvedToClosed = row.status === 'resolved' && newStatus === 'closed';
       if (newStatus !== row.status && newStatus !== 'reopened' && !isResolvedToClosed) {
@@ -897,7 +930,7 @@ const updateTicket = async (req, res) => {
       }
       // resolved->closed is allowed with a closing report (resolution_note/note) but
       // must not carry re-assign or other field-edit side-effects
-      const hasNonReportEdits = !!(priority || (category_id !== undefined && Number(category_id || 0) !== Number(row.category_id || 0)) || (description !== undefined && description !== null && String(description).trim() !== String(row.description || '').trim()) || req.body.office_name || req.body.connection_type || req.body.connection_subtype || (complaint_no !== undefined && String(complaint_no || '').trim() !== String(row.complaint_no || '').trim()) || (subject !== undefined && subject !== null && String(subject).trim() !== '') || wantManualPhone || wantManualAddress || is_qc_support !== undefined);
+      const hasNonReportEdits = !!(priority || (category_id !== undefined && Number(category_id || 0) !== Number(row.category_id || 0)) || (description !== undefined && description !== null && String(description).trim() !== String(row.description || '').trim()) || req.body.office_name || req.body.connection_type || req.body.connection_subtype || (complaint_no !== undefined && String(complaint_no || '').trim() !== String(row.complaint_no || '').trim()) || (subject !== undefined && subject !== null && String(subject).trim() !== '') || wantManualPhone || wantManualAddress || is_qc_support !== undefined || is_priority_user !== undefined || is_vip_user !== undefined);
       if (isResolvedToClosed && (isReassigned || isUnassignAttempt || hasNonReportEdits)) {
         await client.query('ROLLBACK');
         return fail(res, `Cannot edit/re-assign while closing a resolved ticket. Close first, or reopen to edit.`, 409);
@@ -913,7 +946,7 @@ const updateTicket = async (req, res) => {
 // so the same expression is recomputed here for the non-terminal path.
 const TECH_ALLOWED_STATUSES = new Set(['in_progress', 'waiting_customer', 'resolved']);
 if (isFieldTechnician(req.user)) {
-  const techFieldEdit = !!(priority || (category_id !== undefined && Number(category_id || 0) !== Number(row.category_id || 0)) || (description !== undefined && description !== null && String(description).trim() !== String(row.description || '').trim()) || req.body.office_name || req.body.connection_type || req.body.connection_subtype || (complaint_no !== undefined && String(complaint_no || '').trim() !== String(row.complaint_no || '').trim()) || (subject !== undefined && subject !== null && String(subject).trim() !== '') || wantManualPhone || wantManualAddress || is_qc_support !== undefined);
+  const techFieldEdit = !!(priority || (category_id !== undefined && Number(category_id || 0) !== Number(row.category_id || 0)) || (description !== undefined && description !== null && String(description).trim() !== String(row.description || '').trim()) || req.body.office_name || req.body.connection_type || req.body.connection_subtype || (complaint_no !== undefined && String(complaint_no || '').trim() !== String(row.complaint_no || '').trim()) || (subject !== undefined && subject !== null && String(subject).trim() !== '') || wantManualPhone || wantManualAddress || is_qc_support !== undefined || is_priority_user !== undefined || is_vip_user !== undefined);
   if (techFieldEdit) {
     await client.query('ROLLBACK');
     return fail(res, 'Field technicians cannot edit ticket fields. Only status and notes can be updated.', 403);
@@ -998,6 +1031,12 @@ if (isFieldTechnician(req.user)) {
     const finalIsQcSupport = is_qc_support === undefined || is_qc_support === null
       ? Boolean(row.is_qc_support || Number(row.category_id) === 912)
       : is_qc_support === true || is_qc_support === 'true';
+    const finalIsPriorityUser = is_priority_user === undefined || is_priority_user === null
+      ? Boolean(row.is_priority_user)
+      : is_priority_user === true || is_priority_user === 'true';
+    const finalIsVipUser = is_vip_user === undefined || is_vip_user === null
+      ? Boolean(row.is_vip_user)
+      : is_vip_user === true || is_vip_user === 'true';
 
     const updated = await client.query(`WITH p AS (
       SELECT $1::int AS id, $2::varchar(30) AS status, $3::int AS assigned_to, $9::boolean AS is_unassign,
@@ -1007,7 +1046,8 @@ if (isFieldTechnician(req.user)) {
              $13::varchar(200) AS subject, $14::varchar(50) AS complaint_no,
              $15::varchar(30) AS connection_subtype, $16::boolean AS clear_subtype, $17::jsonb AS additional_technician_ids,
              $18::boolean AS description_provided, $19::boolean AS complaint_no_provided, $20::boolean AS category_provided,
-             $21::boolean AS is_on_call, $22::varchar(30) AS resolution_type, $23::boolean AS is_qc_support
+             $21::boolean AS is_on_call, $22::varchar(30) AS resolution_type, $23::boolean AS is_qc_support,
+             $24::boolean AS is_priority_user, $25::boolean AS is_vip_user
     )
     UPDATE support_tickets AS t SET 
       status=p.status, 
@@ -1025,6 +1065,8 @@ if (isFieldTechnician(req.user)) {
       additional_technician_ids=COALESCE(p.additional_technician_ids,t.additional_technician_ids),
       is_qc_support=p.is_qc_support,
       is_on_call=p.is_on_call,
+      is_priority_user=p.is_priority_user,
+      is_vip_user=p.is_vip_user,
       resolution_type=p.resolution_type,
       first_response_at=CASE WHEN t.first_response_at IS NULL AND p.status <> 'new' THEN NOW() ELSE t.first_response_at END,
       resolved_at=CASE WHEN p.status='reopened' THEN NULL WHEN p.status IN ('resolved','closed') AND t.resolved_at IS NULL THEN NOW() ELSE t.resolved_at END,
@@ -1032,7 +1074,7 @@ if (isFieldTechnician(req.user)) {
       reopen_count=CASE WHEN p.inc_reopen THEN t.reopen_count + 1 ELSE t.reopen_count END,
       updated_by=p.user_id, 
       updated_at=NOW() FROM p WHERE t.id=p.id RETURNING t.*`, 
-      [cleanId, String(newStatus), cleanAssigned, priority || null, cleanCatId, description === undefined || description === null ? null : String(description).trim(), resolution_note || null, cleanUserId, isUnassign, normalizedOffice, connType, shouldIncrementReopen, cleanSubject, cleanComplaintNo, connSubtype, clearSubtype, additionalTechnicianIds === null ? null : JSON.stringify(additionalTechnicianIds), description !== undefined && description !== null, complaint_no !== undefined && complaint_no !== null, category_id !== undefined, finalIsOnCall, finalResolutionType, finalIsQcSupport]);
+      [cleanId, String(newStatus), cleanAssigned, priority || null, cleanCatId, description === undefined || description === null ? null : String(description).trim(), resolution_note || null, cleanUserId, isUnassign, normalizedOffice, connType, shouldIncrementReopen, cleanSubject, cleanComplaintNo, connSubtype, clearSubtype, additionalTechnicianIds === null ? null : JSON.stringify(additionalTechnicianIds), description !== undefined && description !== null, complaint_no !== undefined && complaint_no !== null, category_id !== undefined, finalIsOnCall, finalResolutionType, finalIsQcSupport, finalIsPriorityUser, finalIsVipUser]);
 
     // Apply manual contact override to customer + refresh ticket snapshot
     if ((wantManualPhone || wantManualAddress) && row.customer_id) {
@@ -1066,6 +1108,12 @@ if (isFieldTechnician(req.user)) {
     if (cleanSubject && cleanSubject !== row.subject) track('subject', row.subject, cleanSubject);
     if (finalIsQcSupport !== Boolean(row.is_qc_support || Number(row.category_id) === 912)) {
       track('is_qc_support', Boolean(row.is_qc_support || Number(row.category_id) === 912), finalIsQcSupport);
+    }
+    if (finalIsPriorityUser !== Boolean(row.is_priority_user)) {
+      track('is_priority_user', Boolean(row.is_priority_user), finalIsPriorityUser);
+    }
+    if (finalIsVipUser !== Boolean(row.is_vip_user)) {
+      track('is_vip_user', Boolean(row.is_vip_user), finalIsVipUser);
     }
     if (complaint_no !== undefined && String(complaint_no || '').trim() !== String(row.complaint_no || '').trim()) track('complaint_no', row.complaint_no, String(complaint_no || '').trim());
     if (description !== undefined && description !== null && String(description).trim() !== String(row.description || '').trim()) track('description', String(row.description || '').trim(), String(description).trim());
@@ -1789,7 +1837,7 @@ const listCustomerComments = async (req, res) => {
     // otherwise any viewer could pull arbitrary customers' full history.
     if (isFieldTechnician(req.user)) {
       const ownParams = [customerId, req.user.id];
-      const ownWhere = ['customer_id=$1', 'assigned_to=$2'];
+      const ownWhere = ['customer_id=$1', assignedToUserSql('t', '$2')];
       appendSupportOfficeScope(ownWhere, ownParams, officeScope);
       const own = await pool.query(
         `SELECT 1 FROM support_tickets t WHERE ${ownWhere.join(' AND ')} LIMIT 1`,

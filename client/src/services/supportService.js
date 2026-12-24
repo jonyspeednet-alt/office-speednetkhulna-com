@@ -78,3 +78,55 @@ export const getSmsLogs = async (params = {}) => unwrap(await apiClient.get('/ap
 export const getWhatsAppSessions = async () => unwrap(await apiClient.get('/api/support/whatsapp/sessions'));
 export const reconnectWhatsAppSession = async (session) => unwrap(await apiClient.post('/api/support/whatsapp/reconnect', { session }));
 export const disconnectWhatsAppSession = async (session) => unwrap(await apiClient.post('/api/support/whatsapp/disconnect', { session }));
+
+// --- New Analytics, Operations & Excel Export helpers ---
+export const downloadBlobFile = (response, fallbackFilename) => {
+  const disposition = response?.headers?.['content-disposition'] || '';
+  const match = disposition.match(/filename="?([^";]+)"?/i);
+  const filename = match?.[1] || fallbackFilename;
+  const blob = new Blob([response.data], {
+    type: response?.headers?.['content-type'] || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  const url = window.URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.URL.revokeObjectURL(url);
+};
+
+export const exportSupportTicketsExcel = async (params = {}) =>
+  apiClient.get('/api/support/tickets/export', { params, responseType: 'blob' });
+export const exportTechnicianRegisterExcel = async (params = {}) =>
+  apiClient.get('/api/support/reports/technician-register/export', { params, responseType: 'blob' });
+export const getTechnicianHeatmap = async (params = {}) =>
+  unwrap(await apiClient.get('/api/support/reports/heatmap', { params }));
+export const exportTechnicianHeatmapExcel = async (params = {}) =>
+  apiClient.get('/api/support/reports/heatmap/export', { params, responseType: 'blob' });
+export const getRepeatSupportReport = async (params = {}) =>
+  unwrap(await apiClient.get('/api/support/reports/repeat-support', { params }));
+export const exportRepeatSupportExcel = async (params = {}) =>
+  apiClient.get('/api/support/reports/repeat-support/export', { params, responseType: 'blob' });
+export const exportVerificationAnalyticsExcel = async (month) =>
+  apiClient.get('/api/support/verification-calls/analytics/export-xlsx', { params: { month }, responseType: 'blob' });
+
+export const getOperationsClosingDashboard = async (params = {}) =>
+  unwrap(await apiClient.get('/api/support/operations/closing-dashboard', { params }));
+export const exportOperationsClosingExcel = async (params = {}) =>
+  apiClient.get('/api/support/operations/closing-dashboard/export', { params, responseType: 'blob' });
+export const getOperationTeams = async (params = {}) =>
+  unwrap(await apiClient.get('/api/support/operations/teams', { params }));
+export const createOperationTeam = async (data) =>
+  unwrap(await apiClient.post('/api/support/operations/teams', data));
+export const updateOperationTeam = async (id, data) =>
+  unwrap(await apiClient.patch(`/api/support/operations/teams/${id}`, data));
+export const deleteOperationTeam = async (id) =>
+  unwrap(await apiClient.delete(`/api/support/operations/teams/${id}`));
+export const saveDailyTeamRoster = async (data) =>
+  unwrap(await apiClient.put('/api/support/operations/rosters', data));
+export const copyPreviousDailyRoster = async (data) =>
+  unwrap(await apiClient.post('/api/support/operations/rosters/copy-previous', data));
+export const saveDailyClosingLog = async (data) =>
+  unwrap(await apiClient.put('/api/support/operations/closing-log', data));

@@ -17,16 +17,19 @@ const isFieldTechnician = (user) => {
   return canUpdate && !canAssign;
 };
 
+const { isUserAssignedToTicket } = require('../utilities/supportAssigneeSql');
+
 // Route guard for /tickets/:id endpoints: field technicians may only touch
-// tickets currently assigned to themselves. Everyone else passes through.
+// tickets currently assigned to themselves (primary or additional team member).
+// Everyone else passes through.
 const requireOwnTicket = async (req, res, next) => {
   try {
     if (!isFieldTechnician(req.user)) return next();
     const id = parseInt(req.params.id, 10);
     if (isNaN(id)) return fail(res, 'Invalid ticket ID', 400);
-    const r = await pool.query('SELECT assigned_to FROM support_tickets WHERE id=$1', [id]);
+    const r = await pool.query('SELECT assigned_to, additional_technician_ids FROM support_tickets WHERE id=$1', [id]);
     if (!r.rowCount) return notFound(res, 'Ticket not found');
-    if (Number(r.rows[0].assigned_to) !== Number(req.user.id)) {
+    if (!isUserAssignedToTicket(r.rows[0], req.user.id)) {
       return fail(res, 'Access denied: ticket is not assigned to you', 403);
     }
     return next();

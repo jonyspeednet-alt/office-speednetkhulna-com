@@ -1,7 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useNavigate, useLocation } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { getSupportDashboard, getSupportTickets, revertSolvedTicket } from '../services/supportService';
+import {
+  getSupportDashboard,
+  getSupportTickets,
+  revertSolvedTicket,
+  exportSupportTicketsExcel,
+  downloadBlobFile,
+} from '../services/supportService';
 import { BRANCHES } from '../constants/branches';
 import { getLoggedInSupportOffice } from '../utils/supportOffice';
 import { confirmAction } from '../utils/confirm';
@@ -55,6 +61,8 @@ const SUPPORT_OFFICES = BRANCHES.map((b) => ({
 const REMOVED_PROBLEM_CATEGORY_IDS = new Set([909, 912, 918]);
 const hasQcSupport = (ticket) => Boolean(ticket?.is_qc_support || Number(ticket?.category_id) === 912);
 const hasOnCallSupport = (ticket) => Boolean(ticket?.is_on_call || ticket?.resolution_type === 'on_call' || Number(ticket?.category_id) === 918);
+const hasPriorityUser = (ticket) => Boolean(ticket?.is_priority_user);
+const hasVipUser = (ticket) => Boolean(ticket?.is_vip_user);
 const getProblemCategoryLabel = (ticket) => (
   [912, 918].includes(Number(ticket?.category_id))
     ? ticket?.subject || '—'
@@ -212,12 +220,14 @@ const SupportHistory = () => {
   const [selectedCreator, setSelectedCreator] = useState(() => returnState.selectedCreator || '');
   const [selectedStatus, setSelectedStatus] = useState(() => returnState.selectedStatus || '');
   const [selectedPriority, setSelectedPriority] = useState(() => returnState.selectedPriority || '');
+  const [selectedSpecialPriority, setSelectedSpecialPriority] = useState(() => returnState.selectedSpecialPriority || '');
   const [complaintNo, setComplaintNo] = useState(() => returnState.complaintNo || '');
   const [fromDate, setFromDate] = useState(() => returnState.fromDate || '');
   const [toDate, setToDate] = useState(() => returnState.toDate || '');
   // Solve-date filter (solved tab only): which day(s) the ticket was solved
   const [solvedFrom, setSolvedFrom] = useState(() => returnState.solvedFrom || '');
   const [solvedTo, setSolvedTo] = useState(() => returnState.solvedTo || '');
+  const [exportingExcel, setExportingExcel] = useState(false);
   const limit = 10;
 
   useEffect(() => {
@@ -236,7 +246,7 @@ const SupportHistory = () => {
   );
   const technicians = dashboardData?.technicians || [];
 
-  const activeFilterCount = [selectedCategory.length ? selectedCategory : '', selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, complaintNo, fromDate, toDate, solvedFrom, solvedTo].filter((v) => String(v || '').trim() !== '').length;
+  const activeFilterCount = [selectedCategory.length ? selectedCategory : '', selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, selectedSpecialPriority, complaintNo, fromDate, toDate, solvedFrom, solvedTo].filter((v) => String(v || '').trim() !== '').length;
 
   const applyPreset = (preset) => {
     const today = dayStr(new Date());
@@ -256,6 +266,7 @@ const SupportHistory = () => {
     setSelectedCreator('');
     setSelectedStatus('');
     setSelectedPriority('');
+    setSelectedSpecialPriority('');
     setComplaintNo('');
     setFromDate('');
     setToDate('');
@@ -272,6 +283,7 @@ const SupportHistory = () => {
     if (selectedAssignee) p.assignee = selectedAssignee;
     if (selectedCreator) p.creator = selectedCreator;
     if (selectedPriority) p.priority = selectedPriority;
+    if (selectedSpecialPriority) p.specialPriority = selectedSpecialPriority;
     if (complaintNo) p.complaintNo = complaintNo;
     if (fromDate) p.fromDate = fromDate;
     if (toDate) p.toDate = toDate;
@@ -288,10 +300,10 @@ const SupportHistory = () => {
       } catch { /* ignore */ }
     }
     return p;
-  }, [filter, cfg.status, page, limit, debouncedQ, selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, complaintNo, fromDate, toDate, solvedFrom, solvedTo]);
+  }, [filter, cfg.status, page, limit, debouncedQ, selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, selectedSpecialPriority, complaintNo, fromDate, toDate, solvedFrom, solvedTo]);
 
   const { data, isLoading, isPlaceholderData, isError, error } = useQuery({
-    queryKey: ['supportHistory', filter, page, debouncedQ, selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, complaintNo, fromDate, toDate, solvedFrom, solvedTo],
+    queryKey: ['supportHistory', filter, page, debouncedQ, selectedCategory, selectedZone, selectedAssignee, selectedCreator, selectedStatus, selectedPriority, selectedSpecialPriority, complaintNo, fromDate, toDate, solvedFrom, solvedTo],
     queryFn: () => getSupportTickets(params),
     placeholderData: keepPreviousData,
   });
@@ -324,6 +336,7 @@ const SupportHistory = () => {
           selectedCreator,
           selectedStatus,
           selectedPriority,
+          selectedSpecialPriority,
           complaintNo,
           fromDate,
           toDate,
@@ -360,6 +373,30 @@ const SupportHistory = () => {
           <Link to="/support-reports" className="history-report-link">
             <i className="fas fa-chart-column" /> Support Reports
           </Link>
+          <button
+            type="button"
+            className="history-excel"
+            onClick={async () => {
+              setExportingExcel(true);
+              try {
+                const exportParams = { ...params, isHistory: true };
+                delete exportParams.page;
+                delete exportParams.limit;
+                const res = await exportSupportTicketsExcel(exportParams);
+                downloadBlobFile(res, `support-history-${filter}.xlsx`);
+                notify.success('Support history exported to Excel (.xlsx).');
+              } catch (err) {
+                notify.error(err?.response?.data?.message || 'Could not export support history.');
+              } finally {
+                setExportingExcel(false);
+              }
+            }}
+            disabled={exportingExcel}
+            title="Download filtered history as Excel (.xlsx)"
+          >
+            <i className={`fas ${exportingExcel ? 'fa-spinner fa-spin' : 'fa-file-excel'}`} />
+            {exportingExcel ? 'Exporting…' : 'Excel'}
+          </button>
           <button type="button" className="history-print" onClick={() => window.print()} title="Print this history">
             <i className="fas fa-print" /> Print
           </button>
@@ -448,15 +485,24 @@ const SupportHistory = () => {
 
           <div className="history-filter-group">
             <label className="history-filter-label" htmlFor="hist-priority">
-              <i className="fas fa-flag text-primary me-1" /> Priority
+              <i className="fas fa-flag text-primary me-1" /> Priority / Special Priorities
             </label>
-            <select id="hist-priority" className="history-filter-control" value={selectedPriority} onChange={(e) => { setSelectedPriority(e.target.value); setPage(1); }}>
-              <option value="">All Priorities</option>
-              <option value="low">Low</option>
-              <option value="medium">Medium</option>
-              <option value="high">High</option>
-              <option value="critical">Critical</option>
-            </select>
+            <div className="history-dual-priority">
+              <select id="hist-priority" className="history-filter-control" value={selectedPriority} onChange={(e) => { setSelectedPriority(e.target.value); setPage(1); }}>
+                <option value="">All Priorities</option>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="critical">Critical</option>
+              </select>
+              <select id="hist-special-priority" aria-label="Special Priorities" className="history-filter-control" value={selectedSpecialPriority} onChange={(e) => { setSelectedSpecialPriority(e.target.value); setPage(1); }}>
+                <option value="">All Special Priorities</option>
+                <option value="any">Any Special Priority</option>
+                <option value="on_call">On-Call Support</option>
+                <option value="priority_user">Priority User</option>
+                <option value="vip_user">VIP User</option>
+              </select>
+            </div>
           </div>
 
           <div className="history-filter-group">
@@ -565,6 +611,8 @@ const SupportHistory = () => {
                         <div className="history-support-flags">
                           {hasQcSupport(t) && <span className="support-flag-badge qc" title="QC Support">QC</span>}
                           {hasOnCallSupport(t) && <span className="support-flag-badge on-call" title="On-Call Support">On-Call</span>}
+                          {hasPriorityUser(t) && <span className="support-flag-badge priority-user" title="Priority User"><i className="fas fa-exclamation-triangle me-1" aria-hidden="true" />Priority</span>}
+                          {hasVipUser(t) && <span className="support-flag-badge vip-user" title="VIP User"><i className="fas fa-crown me-1" aria-hidden="true" />VIP</span>}
                         </div>
                       </td>
                       {/* 2. Customer */}
@@ -621,10 +669,18 @@ const SupportHistory = () => {
                       </td>
                       {/* 7. Handled By */}
                       <td>
-                        <span className="badge bg-light text-dark border" style={{ fontSize: '11.5px', fontWeight: 600 }}>
-                          <i className="fas fa-user-check me-1 text-secondary" style={{ fontSize: '10px' }} />
-                          {handledBy}
-                        </span>
+                        <div className="d-flex flex-column gap-1">
+                          <span className="badge bg-light text-dark border" style={{ fontSize: '11.5px', fontWeight: 600 }}>
+                            <i className="fas fa-user-check me-1 text-secondary" style={{ fontSize: '10px' }} />
+                            {handledBy}
+                          </span>
+                          {t.additional_technician_names && (
+                            <span className="text-muted" style={{ fontSize: '10.5px', maxWidth: 165 }} title={`Team: ${t.additional_technician_names}`}>
+                              <i className="fas fa-users me-1" style={{ fontSize: '9px' }} />
+                              {t.additional_technician_names}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       {/* 8. Status */}
                       <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
@@ -705,6 +761,8 @@ const SupportHistory = () => {
                       <span className="mobile-ticket-id">{t.ticket_no || `#${t.id}`}</span>
                       {hasQcSupport(t) && <span className="support-flag-badge qc">QC</span>}
                       {hasOnCallSupport(t) && <span className="support-flag-badge on-call">On-Call</span>}
+                      {hasPriorityUser(t) && <span className="support-flag-badge priority-user">Priority</span>}
+                      {hasVipUser(t) && <span className="support-flag-badge vip-user">VIP</span>}
                     </div>
                     <div className="mobile-ticket-badges">
                       <span className={`hst-prio ${(priority || 'low').toLowerCase()}`}>{priority}</span>

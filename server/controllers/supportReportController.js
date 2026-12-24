@@ -43,7 +43,7 @@ const buildReportQuery = (req) => {
 
   if (isFieldTechnician(req.user) && req.user?.id) {
     params.push(Number(req.user.id));
-    where.push(`t.assigned_to = $${params.length}`);
+    where.push(`(t.assigned_to = $${params.length} OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(t.additional_technician_ids) = 'array' THEN t.additional_technician_ids ELSE '[]'::jsonb END) AS _extra(uid) WHERE _extra.uid ~ '^[0-9]{1,18}$' AND _extra.uid::bigint = $${params.length}))`);
   }
 
   const userId = String(req.query.userId || '').trim();
@@ -121,7 +121,7 @@ const buildReportQuery = (req) => {
   appendSupportOfficeScope(baseWhere, baseParams, req.supportOfficeScope || resolveSupportOffice(req.user), 't');
   if (isFieldTechnician(req.user) && req.user?.id) {
     baseParams.push(Number(req.user.id));
-    baseWhere.push(`t.assigned_to = $${baseParams.length}`);
+    baseWhere.push(`(t.assigned_to = $${baseParams.length} OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(t.additional_technician_ids) = 'array' THEN t.additional_technician_ids ELSE '[]'::jsonb END) AS _extra(uid) WHERE _extra.uid ~ '^[0-9]{1,18}$' AND _extra.uid::bigint = $${baseParams.length}))`);
   }
 
   const filterWhere = where.slice(baseWhere.length);

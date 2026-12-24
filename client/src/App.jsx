@@ -105,6 +105,9 @@ const SupportRouters = lazyWithRetry(() => import("./pages/SupportRouters"));
 const SupportVerification = lazyWithRetry(() => import("./pages/SupportVerification"));
 const SupportReports = lazyWithRetry(() => import("./pages/SupportReports"));
 const TechnicianSupportRegister = lazyWithRetry(() => import("./pages/TechnicianSupportRegister"));
+const TechnicianHeatmapReport = lazyWithRetry(() => import("./pages/TechnicianHeatmapReport"));
+const RepeatSupportReport = lazyWithRetry(() => import("./pages/RepeatSupportReport"));
+const OperationsClosingDashboard = lazyWithRetry(() => import("./pages/OperationsClosingDashboard"));
 const CreatePO = lazyWithRetry(() => import("./pages/CreatePO"));
 const ViewPOs = lazyWithRetry(() => import("./pages/ViewPOs"));
 const EmployeePublicProfile = lazyWithRetry(() => import("./pages/EmployeePublicProfile"));
@@ -208,6 +211,9 @@ const routeComponentByKey = {
   SupportVerification,
   SupportReports,
   TechnicianSupportRegister,
+  TechnicianHeatmapReport,
+  RepeatSupportReport,
+  OperationsClosingDashboard,
   CreatePO,
   ViewPOs,
   PartnerReport: BillingAnalyticsRoute,

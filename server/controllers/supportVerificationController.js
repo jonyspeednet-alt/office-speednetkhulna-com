@@ -382,7 +382,7 @@ const buildBaseCte = (req, params, queueMode) => {
 
   if (isFieldTechnician(req.user) && req.user?.id) {
     params.push(Number(req.user.id));
-    where.push(`t.assigned_to = $${params.length}`);
+    where.push(`(t.assigned_to = $${params.length} OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(t.additional_technician_ids) = 'array' THEN t.additional_technician_ids ELSE '[]'::jsonb END) AS _extra_tech(uid) WHERE _extra_tech.uid ~ '^[0-9]{1,18}$' AND _extra_tech.uid::bigint = $${params.length}))`);
   }
 
   return `WITH eligible AS (

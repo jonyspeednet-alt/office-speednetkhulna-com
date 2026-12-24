@@ -8,6 +8,8 @@ import {
   getVerificationCallQueue,
   getVerificationCallReport,
   exportVerificationCallMonth,
+  exportVerificationAnalyticsExcel,
+  downloadBlobFile,
   startVerificationCallAttempt,
 } from '../services/supportService';
 import SupportVerificationManual from '../components/SupportVerificationManual';
@@ -757,6 +759,7 @@ const AnalyticsPanel = ({
   onDateChange,
   onMonthChange,
   onExport,
+  onExportExcel,
 }) => (
   <section
     id="sv-analytics-panel"
@@ -801,16 +804,35 @@ const AnalyticsPanel = ({
             </label>
           )}
           {activeTab !== 'daily' && (
-            <button
-              type="button"
-              className="sv-button sv-button--export"
-              onClick={onExport}
-              disabled={!analyticsMonth || analyticsExportState?.kind === 'loading'}
-            >
-              <i className={`fa-solid ${analyticsExportState?.kind === 'loading' ? 'fa-spinner fa-spin' : 'fa-download'}`} aria-hidden="true" />
-              {analyticsExportState?.kind === 'loading' ? 'Preparing backup…' : 'Download full month CSV'}
-            </button>
+            <>
+              <button
+                type="button"
+                className="sv-button sv-button--export"
+                onClick={onExport}
+                disabled={!analyticsMonth || analyticsExportState?.kind === 'loading'}
+              >
+                <i className={`fa-solid ${analyticsExportState?.kind === 'loading' ? 'fa-spinner fa-spin' : 'fa-download'}`} aria-hidden="true" />
+                {analyticsExportState?.kind === 'loading' ? 'Preparing backup…' : 'Download full month CSV'}
+              </button>
+              <button
+                type="button"
+                className="sv-button sv-button--export"
+                style={{ background: '#1f7a4c', borderColor: '#1f7a4c', color: '#fff' }}
+                onClick={onExportExcel}
+                disabled={!analyticsMonth || analyticsExportState?.kind === 'loading'}
+              >
+                <i className="fa-solid fa-file-excel" aria-hidden="true" />
+                Excel (.xlsx)
+              </button>
+            </>
           )}
+          <button
+            type="button"
+            className="sv-button sv-button--quiet"
+            onClick={() => window.print()}
+          >
+            <i className="fa-solid fa-print" aria-hidden="true" /> Print
+          </button>
         </div>
       </div>
       {analyticsExportState && (
@@ -1264,6 +1286,21 @@ const SupportVerification = () => {
       setAnalyticsExportState({
         kind: 'error',
         message: getErrorMessage(error, 'The monthly call backup could not be downloaded.'),
+      });
+    }
+  };
+
+  const exportMonthlyCallsExcel = async () => {
+    if (!analyticsMonth) return;
+    setAnalyticsExportState({ kind: 'loading', message: 'Preparing Excel (.xlsx) analytics report…' });
+    try {
+      const response = await exportVerificationAnalyticsExcel(analyticsMonth);
+      downloadBlobFile(response, `verification-call-analytics-${analyticsMonth}.xlsx`);
+      setAnalyticsExportState({ kind: 'success', message: `Downloaded Excel (.xlsx) analytics for ${analyticsMonth}.` });
+    } catch (error) {
+      setAnalyticsExportState({
+        kind: 'error',
+        message: getErrorMessage(error, 'The Excel analytics file could not be downloaded.'),
       });
     }
   };
@@ -1950,6 +1987,7 @@ const SupportVerification = () => {
             setAnalyticsExportState(null);
           }}
           onExport={exportMonthlyCalls}
+          onExportExcel={exportMonthlyCallsExcel}
         />
       ) : (
         <section

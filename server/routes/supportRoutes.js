@@ -26,6 +26,8 @@ const appVersionGate = require('../middleware/appVersionGate');
 const { fail } = require('../utilities/apiResponse');
 const controller = require('../controllers/supportController');
 const reportController = require('../controllers/supportReportController');
+const analyticsController = require('../controllers/supportAnalyticsController');
+const operationsController = require('../controllers/supportOperationsController');
 const verificationCallController = require('../controllers/supportVerificationController');
 const routerController = require('../controllers/supportRouterController');
 const liveController = require('../controllers/supportLiveStatusController');
@@ -72,8 +74,26 @@ router.get('/app-config', controller.getAppConfig);
 router.use(appVersionGate);
 router.get('/dashboard', requirePermission('support.ticket.view'), requireSupportOffice, controller.getDashboard);
 router.get('/reports/technician-register', requirePermission('support.ticket.view'), requireSupportOffice, reportController.getTechnicianSupportRegister);
+router.get('/reports/technician-register/export', requirePermission('support.ticket.view'), requireSupportOffice, analyticsController.exportTechnicianRegister);
+router.get('/reports/heatmap', requirePermission('support.ticket.view'), requireSupportOffice, analyticsController.getTechnicianHeatmap);
+router.get('/reports/heatmap/export', requirePermission('support.ticket.view'), requireSupportOffice, analyticsController.exportTechnicianHeatmap);
+router.get('/reports/repeat-support', requirePermission('support.ticket.view'), requireSupportOffice, analyticsController.getRepeatSupportReport);
+router.get('/reports/repeat-support/export', requirePermission('support.ticket.view'), requireSupportOffice, analyticsController.exportRepeatSupportReport);
+
+// Operations, Team Deployment & Daily Closing Dashboard
+router.get('/operations/closing-dashboard', requirePermission('support.ticket.view'), requireSupportOffice, operationsController.getClosingDashboard);
+router.get('/operations/closing-dashboard/export', requirePermission('support.ticket.view'), requireSupportOffice, operationsController.exportClosingDashboard);
+router.get('/operations/teams', requirePermission('support.ticket.view'), requireSupportOffice, operationsController.listTeams);
+router.post('/operations/teams', requirePermission('support.ticket.assign'), requireSupportOffice, operationsController.createTeam);
+router.patch('/operations/teams/:id', requirePermission('support.ticket.assign'), requireSupportOffice, operationsController.updateTeam);
+router.delete('/operations/teams/:id', requirePermission('support.ticket.assign'), requireSupportOffice, operationsController.deleteTeam);
+router.put('/operations/rosters', requirePermission('support.ticket.assign'), requireSupportOffice, operationsController.saveDailyRoster);
+router.post('/operations/rosters/copy-previous', requirePermission('support.ticket.assign'), requireSupportOffice, operationsController.copyPreviousRoster);
+router.put('/operations/closing-log', requirePermission('support.ticket.assign'), requireSupportOffice, operationsController.saveClosingLog);
+
 router.get('/customers/search', requireAnyPermission(['support.ticket.view','support.ticket.create']), controller.searchCustomers);
 router.get('/tickets', requirePermission('support.ticket.view'), requireSupportOffice, controller.listTickets);
+router.get('/tickets/export', requirePermission('support.ticket.view'), requireSupportOffice, analyticsController.exportTicketsExcel);
 router.get('/tickets/my-summary', requirePermission('support.ticket.view'), requireSupportOffice, controller.getMySummary);
 router.post('/tickets', requirePermission('support.ticket.create'), requireSupportOffice, controller.createTicket);
 router.get('/tickets/:id', requirePermission('support.ticket.view'), requireSupportOffice, requireOwnTicket, requireSupportOfficeTicket, controller.getTicket);
@@ -105,6 +125,7 @@ router.get('/verification-calls/queue', requirePermission('support.ticket.view')
 router.get('/verification-calls/report', requirePermission('support.ticket.view'), requireSupportOffice, verificationCallController.listVerificationCallReport);
 router.get('/verification-calls/analytics', requirePermission('support.ticket.view'), requireSupportOffice, verificationCallController.listVerificationCallAnalytics);
 router.get('/verification-calls/analytics/export', requirePermission('support.ticket.view'), requireSupportOffice, verificationCallController.exportVerificationCallMonth);
+router.get('/verification-calls/analytics/export-xlsx', requirePermission('support.ticket.view'), requireSupportOffice, analyticsController.exportVerificationAnalyticsExcel);
 router.post(
   '/verification-calls/tickets/:id/attempts',
   requireAnyPermission(['support.ticket.update', 'support.ticket.assign']),

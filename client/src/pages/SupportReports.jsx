@@ -7,10 +7,37 @@ const REPORTS = [
     title: 'Technician Support Register',
     subtitle: 'টিকিটের তারিখ, গ্রাহক, সংযোগ, সমস্যা, VLAN ও টেকনিশিয়ান অনুযায়ী বিবরণ',
     description: 'Review solved tickets for the month and trace every record to its customer and supporting technician.',
-    scope: ['Solved tickets only', 'PPPoE user ID', 'Connection type', 'Problem category', 'VLAN', 'Technician'],
+    scope: ['Solved tickets only', 'PPPoE user ID', 'Connection type', 'Problem category', 'VLAN', 'Technician', 'Excel & Print'],
     path: '/support-reports/technician-register',
     icon: 'fa-clipboard-list',
     tag: 'Available now',
+  },
+  {
+    title: 'Operations & Daily Closing Dashboard',
+    subtitle: 'দৈনিক টিম শিডিউল (FD/S/FM), লাইভ টাস্ক ও ১-ক্লিক WhatsApp ক্লোজিং রিপোর্ট',
+    description: 'Manage daily branch teams, track active/completed/pending tasks, preview closing summaries, and copy WhatsApp reports.',
+    scope: ['FD / S / FM teams', 'Daily roster', 'Slotting & ONU', 'WhatsApp copy', 'Monthly chart', 'Excel & Print'],
+    path: '/support-reports/operations-closing',
+    icon: 'fa-people-group',
+    tag: 'New',
+  },
+  {
+    title: 'Technician Work Performance (Heatmap)',
+    subtitle: 'ব্রাঞ্চ ও ক্যাটাগরি ভিত্তিক টেকনিশিয়ান মাসিক হিটম্যাপ ম্যাট্রিক্স',
+    description: 'Compare monthly solved tickets per technician across every support category with color intensity and avg resolution time.',
+    scope: ['4 branches', 'All categories', 'Primary + Co-tech credit', 'Color heatmap', 'Excel & Print'],
+    path: '/support-reports/technician-heatmap',
+    icon: 'fa-table-cells',
+    tag: 'New',
+  },
+  {
+    title: 'Repeat Support & Recurring Issue Report',
+    subtitle: 'একই গ্রাহকের বারবার সমস্যা এবং একই টেকনিশিয়ানের পুনরায় ভিজিট (Same Tech Re-visit Alert)',
+    description: 'Identify PPPoE users with 2+ monthly support visits, spot recurring issue categories, and inspect visit timelines.',
+    scope: ['2+ monthly visits', 'Same Tech Re-visit Alert', 'Visit timeline', 'Resolution time', 'Excel & Print'],
+    path: '/support-reports/repeat-support',
+    icon: 'fa-rotate-right',
+    tag: 'New',
   },
 ];
 
@@ -31,7 +58,7 @@ const SupportReports = () => (
           <span className="sr-section-kicker">REPORT LIBRARY</span>
           <h2 id="sr-available-title">Available reports</h2>
         </div>
-        <span className="sr-library-count">01 report</span>
+        <span className="sr-library-count">{String(REPORTS.length).padStart(2, '0')} reports</span>
       </div>
 
       <div className="sr-report-list">
@@ -60,7 +87,7 @@ const SupportReports = () => (
 
       <div className="sr-library-note">
         <span className="sr-note-rule" />
-        <p>New support reports will appear here as they are added to the library.</p>
+        <p>All reports support Asia/Dhaka date boundaries, branch access control, Excel download, and print-ready layouts.</p>
       </div>
     </section>
   </main>
