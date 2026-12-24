@@ -1,0 +1,303 @@
+/* ============================================================
+   MissingOutPopup — Employee Missing Out-Punch Correction Modal
+   Uses global tokens.css variables (light + dark mode safe).
+   ============================================================ */
+
+.mop-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1070;
+  background: rgba(15, 23, 42, 0.56);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.mop-dialog {
+  width: 100%;
+  max-width: 560px;
+  max-height: 88vh;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.28);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  font-family: var(--font-ui);
+}
+
+.mop-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem 1.2rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--warn-soft, rgba(245, 158, 11, 0.1));
+}
+
+.mop-head-copy {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+}
+
+.mop-head-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--warn);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.95rem;
+  flex-shrink: 0;
+}
+
+.mop-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.25;
+}
+
+.mop-sub {
+  margin: 0.2rem 0 0;
+  font-size: 0.79rem;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.mop-close {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  font-size: 1.15rem;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.mop-close:hover {
+  background: var(--surface-muted);
+  color: var(--text);
+}
+
+.mop-body {
+  padding: 1rem 1.2rem;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.mop-card {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-muted);
+  padding: 0.85rem 0.95rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.mop-card.is-rejected {
+  border-color: var(--danger-border, rgba(220, 38, 38, 0.45));
+}
+
+.mop-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.mop-date {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.mop-badge {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.18rem 0.5rem;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.mop-badge.is-rejected {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.mop-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem 1rem;
+  font-size: 0.79rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.mop-meta strong {
+  color: var(--text);
+}
+
+.mop-reject-note {
+  font-size: 0.77rem;
+  padding: 0.48rem 0.65rem;
+  border-radius: 8px;
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.mop-form-row {
+  display: grid;
+  grid-template-columns: 165px minmax(0, 1fr);
+  gap: 0.65rem;
+  align-items: end;
+}
+
+.mop-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+}
+
+.mop-label {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.mop-input,
+.mop-textarea {
+  width: 100%;
+  min-height: 38px;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.85rem;
+  font-family: inherit;
+}
+
+.mop-textarea {
+  min-height: 60px;
+  resize: vertical;
+}
+
+.mop-input:focus,
+.mop-textarea:focus {
+  outline: 2px solid var(--brand);
+  outline-offset: -1px;
+}
+
+.mop-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  font-size: 0.77rem;
+  color: var(--text-muted);
+  cursor: pointer;
+  user-select: none;
+  padding-bottom: 0.4rem;
+}
+
+.mop-error {
+  font-size: 0.76rem;
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.mop-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.mop-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  padding: 0.8rem 1.2rem;
+  border-top: 1px solid var(--border);
+  background: var(--surface-muted);
+}
+
+.mop-link {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--brand);
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.mop-link:hover {
+  text-decoration: underline;
+}
+
+.mop-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.38rem;
+  min-height: 36px;
+  padding: 0 0.85rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.81rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mop-btn:hover:not(:disabled) {
+  background: var(--surface-muted);
+}
+
+.mop-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.mop-btn.is-primary {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #ffffff;
+}
+
+.mop-btn.is-primary:hover:not(:disabled) {
+  filter: brightness(0.95);
+}
+
+@media (max-width: 560px) {
+  .mop-form-row {
+    grid-template-columns: 1fr;
+  }
+}

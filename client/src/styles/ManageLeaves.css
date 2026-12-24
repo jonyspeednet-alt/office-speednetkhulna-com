@@ -371,6 +371,15 @@
   filter: brightness(0.94);
 }
 
+.mlv-btn.danger {
+  background: var(--danger);
+  color: #ffffff;
+}
+
+.mlv-btn.danger:hover:not(:disabled) {
+  background: var(--danger-strong);
+}
+
 .mlv-btn.compact {
   min-height: 36px;
   padding: 0 0.7rem;

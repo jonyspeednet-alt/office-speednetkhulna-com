@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Outlet } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import NoticePopupModal from './NoticePopupModal';
+import MissingOutPopupModal from './MissingOutPopupModal';
 import apiClient from '../config/axiosConfig';
 import '../styles/AdminDashboard.css';
 
@@ -88,6 +89,7 @@ const Layout = () => {
         <Outlet />
       </main>
       <NoticePopupModal key={`notice-popup-${userIdKey}`} />
+      <MissingOutPopupModal key={`missing-out-${userIdKey}`} userId={userIdKey} />
     </div>
   );
 };

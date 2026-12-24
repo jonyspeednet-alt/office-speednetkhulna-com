@@ -27,6 +27,69 @@ const {
   SN_RE
 } = require('../utilities/biometricPendingStore');
 const { ensureEmployeeExemptionColumns } = require('../utilities/employeeExemptions');
+const { ensureMissingOutRequestsTable } = require('../utilities/missingOutInit');
+
+const TIME_HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const MISSING_OUT_ELIGIBLE_STATUSES = ['Present', 'Late', 'Half-Day', 'Weekend Duty', 'Overtime'];
+const MAX_MISSING_OUT_SHIFT_MINUTES = 20 * 60; // 20h sanity limit
+
+const buildDhakaDateTime = (dateStr, hhmm, addDays = 0) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || '')) || !TIME_HHMM_RE.test(String(hhmm || ''))) {
+    return null;
+  }
+  let targetDate = String(dateStr);
+  if (addDays !== 0) {
+    const dt = parseIsoDateUtc(targetDate);
+    if (!dt) return null;
+    dt.setUTCDate(dt.getUTCDate() + addDays);
+    targetDate = formatIsoDateUtc(dt);
+  }
+  const ts = `${targetDate}T${hhmm}:00+06:00`;
+  const parsed = new Date(ts);
+  return Number.isNaN(parsed.getTime()) ? null : { iso: ts, date: parsed, dateStr: targetDate };
+};
+
+const computeEarlyExitForOut = ({
+  lastOutDate,
+  dateStr,
+  shiftStartStr,
+  shiftEndStr,
+  isNightShift,
+  halfDayPeriod
+}) => {
+  if (!lastOutDate || !dateStr || !shiftEndStr) return 0;
+  const startParts = String(shiftStartStr || '09:30:00').split(':').map(Number);
+  const endParts = String(shiftEndStr || '19:30:00').split(':').map(Number);
+  if (!Number.isFinite(startParts[0]) || !Number.isFinite(endParts[0])) return 0;
+
+  let effEndStr = String(shiftEndStr);
+  const periodLower = String(halfDayPeriod || '').trim().toLowerCase();
+  if (periodLower === 'evening') {
+    const shiftMin = getShiftMinutes(shiftStartStr || '09:30:00', shiftEndStr || '19:30:00', 600);
+    const startMin = startParts[0] * 60 + (startParts[1] || 0);
+    const midMin = ((startMin + Math.floor(shiftMin / 2)) % 1440 + 1440) % 1440;
+    effEndStr = `${String(Math.floor(midMin / 60)).padStart(2, '0')}:${String(midMin % 60).padStart(2, '0')}:00`;
+  }
+
+  const [eH, eM, eS] = effEndStr.split(':').map(Number);
+  if (!Number.isFinite(eH)) return 0;
+  const isOvernight = Boolean(isNightShift) || effEndStr < String(shiftStartStr || '09:30:00');
+  let endDateStr = dateStr;
+  if (isOvernight) {
+    const nextDt = parseIsoDateUtc(dateStr);
+    if (nextDt) {
+      nextDt.setUTCDate(nextDt.getUTCDate() + 1);
+      endDateStr = formatIsoDateUtc(nextDt);
+    }
+  }
+  const expectedEnd = new Date(
+    `${endDateStr}T${String(eH).padStart(2, '0')}:${String(eM || 0).padStart(2, '0')}:${String(eS || 0).padStart(2, '0')}+06:00`
+  );
+  if (Number.isNaN(expectedEnd.getTime())) return 0;
+  return lastOutDate.getTime() < expectedEnd.getTime()
+    ? Math.floor((expectedEnd.getTime() - lastOutDate.getTime()) / 60000)
+    : 0;
+};
 
 /**
  * Get Daily Attendance Summary for all employees on a specific date
@@ -1821,11 +1884,559 @@ const copyWeekendDutyRoster = async (req, res) => {
   }
 };
 
+/**
+ * Get logged-in employee's past working days with missing out-punch (last 30 days).
+ * Excludes today's ongoing shift, full-day approved leaves, holidays, weekends, and unrostered Fridays.
+ */
+const getMyMissingOut = async (req, res) => {
+  try {
+    await Promise.all([
+      ensureLateApprovalColumns(),
+      ensureWeekendDutyRosterTable(),
+      ensureMissingOutRequestsTable()
+    ]);
+    const userId = req.user?.id;
+    if (!userId) return res.status(401).json({ message: 'Unauthorized' });
+
+    const dhakaToday = getDhakaTodayStr();
+    const settings = await getAttendanceSettings();
+    const weekendDays = Array.isArray(settings.weekendDays) ? settings.weekendDays : [5];
+
+    const result = await pool.query(
+      `SELECT
+        s.id AS summary_id,
+        TO_CHAR(s.attendance_date, 'YYYY-MM-DD') AS attendance_date,
+        s.first_in,
+        s.status,
+        s.notes,
+        u.office_start_time,
+        u.office_end_time,
+        u.is_night_shift,
+        (wdr.id IS NOT NULL) AS is_rostered,
+        wdr.shift_start AS roster_shift_start,
+        wdr.shift_end AS roster_shift_end,
+        lr.half_day_period AS leave_half_day_period,
+        mor.id AS request_id,
+        mor.requested_out_time,
+        mor.reason AS request_reason,
+        mor.status AS request_status,
+        mor.review_remark,
+        mor.reviewed_at,
+        ru.full_name AS reviewed_by_name
+       FROM attendance_daily_summary s
+       JOIN users u ON u.id = s.user_id
+       LEFT JOIN weekend_duty_roster wdr
+         ON wdr.user_id = s.user_id AND wdr.duty_date = s.attendance_date
+       LEFT JOIN leave_requests lr
+         ON lr.id = s.leave_request_id
+       LEFT JOIN missing_out_requests mor
+         ON mor.summary_id = s.id
+       LEFT JOIN users ru
+         ON ru.id = mor.reviewed_by
+       WHERE s.user_id = $1
+         AND s.attendance_date < $2::date
+         AND s.attendance_date >= ($2::date - INTERVAL '30 days')
+         AND s.first_in IS NOT NULL
+         AND s.last_out IS NULL
+         AND s.status = ANY($3::text[])
+         AND NOT (lr.id IS NOT NULL AND lr.half_day_period IS NULL)
+       ORDER BY s.attendance_date DESC
+       LIMIT 30`,
+      [userId, dhakaToday, MISSING_OUT_ELIGIBLE_STATUSES]
+    );
+
+    const items = result.rows
+      .filter((row) => {
+        const dow = getDhakaDayOfWeek(row.attendance_date);
+        const isWeeklyOff = weekendDays.includes(dow);
+        if (isWeeklyOff && !row.is_rostered) return false;
+        return true;
+      })
+      .map((row) => ({
+        summary_id: row.summary_id,
+        attendance_date: row.attendance_date,
+        first_in: row.first_in,
+        status: row.status,
+        is_rostered: Boolean(row.is_rostered),
+        is_night_shift: Boolean(row.is_night_shift),
+        shift_start: row.roster_shift_start || row.office_start_time || settings.officeStartTime,
+        shift_end: row.roster_shift_end || row.office_end_time || settings.officeEndTime,
+        leave_half_day_period: row.leave_half_day_period || null,
+        request_id: row.request_id || null,
+        requested_out_time: row.requested_out_time || null,
+        request_reason: row.request_reason || null,
+        request_status: row.request_status || null,
+        review_remark: row.review_remark || null,
+        reviewed_at: row.reviewed_at || null,
+        reviewed_by_name: row.reviewed_by_name || null
+      }));
+
+    const unsubmittedCount = items.filter((i) => !i.request_status || i.request_status === 'Rejected').length;
+    const pendingCount = items.filter((i) => i.request_status === 'Pending').length;
+
+    return res.json({
+      success: true,
+      today: dhakaToday,
+      items,
+      unsubmittedCount,
+      pendingCount
+    });
+  } catch (err) {
+    console.error('[ATTENDANCE] Error getMyMissingOut:', err.message);
+    return res.status(500).json({ message: 'Failed to load missing out-punch records' });
+  }
+};
+
+/**
+ * Submit (or resubmit after rejection) a missing out-punch correction request for own record.
+ */
+const submitMissingOutRequest = async (req, res) => {
+  try {
+    await Promise.all([
+      ensureWeekendDutyRosterTable(),
+      ensureMissingOutRequestsTable()
+    ]);
+    const userId = req.user?.id;
+    if (!userId) return res.status(401).json({ message: 'Unauthorized' });
+
+    const summaryId = parseInt(req.params.summaryId, 10);
+    if (!Number.isInteger(summaryId) || summaryId <= 0) {
+      return res.status(400).json({ message: 'Invalid attendance record ID' });
+    }
+
+    const outTime = String(req.body?.outTime || '').trim();
+    const reason = String(req.body?.reason || '').trim();
+    const nextDay = Boolean(req.body?.nextDay);
+
+    if (!TIME_HHMM_RE.test(outTime)) {
+      return res.status(400).json({ message: 'সঠিক আউট-টাইম (HH:MM) নির্বাচন করুন।' });
+    }
+    if (reason.length < 3 || reason.length > 500) {
+      return res.status(400).json({ message: 'কারণ ৩ থেকে ৫০০ অক্ষরের মধ্যে লিখুন।' });
+    }
+
+    const dhakaToday = getDhakaTodayStr();
+    const settings = await getAttendanceSettings();
+    const weekendDays = Array.isArray(settings.weekendDays) ? settings.weekendDays : [5];
+
+    const checkRes = await pool.query(
+      `SELECT
+        s.id AS summary_id,
+        s.user_id,
+        TO_CHAR(s.attendance_date, 'YYYY-MM-DD') AS attendance_date,
+        s.first_in,
+        s.last_out,
+        s.status,
+        u.is_night_shift,
+        (wdr.id IS NOT NULL) AS is_rostered,
+        lr.id AS leave_request_id,
+        lr.half_day_period AS leave_half_day_period,
+        mor.id AS existing_req_id,
+        mor.status AS existing_req_status
+       FROM attendance_daily_summary s
+       JOIN users u ON u.id = s.user_id
+       LEFT JOIN weekend_duty_roster wdr
+         ON wdr.user_id = s.user_id AND wdr.duty_date = s.attendance_date
+       LEFT JOIN leave_requests lr
+         ON lr.id = s.leave_request_id
+       LEFT JOIN missing_out_requests mor
+         ON mor.summary_id = s.id
+       WHERE s.id = $1 AND s.user_id = $2`,
+      [summaryId, userId]
+    );
+
+    if (checkRes.rows.length === 0) {
+      return res.status(404).json({ message: 'রেকর্ডটি পাওয়া যায়নি।' });
+    }
+    const rec = checkRes.rows[0];
+    if (rec.existing_req_status === 'Approved') {
+      return res.status(409).json({ message: 'এই অনুরোধটি ইতিমধ্যে অনুমোদিত হয়েছে।' });
+    }
+    if (rec.attendance_date >= dhakaToday) {
+      return res.status(400).json({ message: 'আজকের বা ভবিষ্যৎ দিনের জন্য আবেদন করা যাবে না।' });
+    }
+    if (!rec.first_in || rec.last_out) {
+      return res.status(400).json({ message: 'এই দিনে আউট-পাঞ্চ মিসিং নেই।' });
+    }
+    if (!MISSING_OUT_ELIGIBLE_STATUSES.includes(rec.status)) {
+      return res.status(400).json({ message: 'এই স্ট্যাটাসের দিনে আউট-পাঞ্চ সংশোধনের আবেদন প্রযোজ্য নয়।' });
+    }
+    if (rec.leave_request_id && !rec.leave_half_day_period) {
+      return res.status(400).json({ message: 'পূর্ণ ছুটির দিনে আউট-পাঞ্চ আবেদন প্রযোজ্য নয়।' });
+    }
+    const dow = getDhakaDayOfWeek(rec.attendance_date);
+    if (weekendDays.includes(dow) && !rec.is_rostered) {
+      return res.status(400).json({ message: 'সাপ্তাহিক ছুটির দিনে আউট-পাঞ্চ আবেদন প্রযোজ্য নয়।' });
+    }
+
+    const firstInMs = new Date(rec.first_in).getTime();
+    let targetOut = buildDhakaDateTime(rec.attendance_date, outTime, nextDay ? 1 : 0);
+    if (!targetOut) {
+      return res.status(400).json({ message: 'আউট-টাইম সঠিকভাবে তৈরি করা যায়নি।' });
+    }
+    if (!nextDay && rec.is_night_shift && targetOut.date.getTime() <= firstInMs) {
+      targetOut = buildDhakaDateTime(rec.attendance_date, outTime, 1);
+    }
+    const diffMinutes = Math.floor((targetOut.date.getTime() - firstInMs) / 60000);
+    if (diffMinutes <= 0) {
+      return res.status(400).json({ message: 'আউট-টাইম অবশ্যই ইন-টাইমের পরের সময় হতে হবে।' });
+    }
+    if (diffMinutes > MAX_MISSING_OUT_SHIFT_MINUTES) {
+      return res.status(400).json({ message: 'ইন ও আউট-টাইমের ব্যবধান সর্বোচ্চ ২০ ঘণ্টার মধ্যে হতে হবে।' });
+    }
+
+    const upsertRes = await pool.query(
+      `INSERT INTO missing_out_requests (
+        summary_id, user_id, attendance_date, requested_out_time, reason, status,
+        reviewed_by, reviewed_at, review_remark, updated_at
+      ) VALUES ($1, $2, $3::date, $4::timestamptz, $5, 'Pending', NULL, NULL, NULL, NOW())
+      ON CONFLICT (summary_id) DO UPDATE SET
+        requested_out_time = EXCLUDED.requested_out_time,
+        reason = EXCLUDED.reason,
+        status = 'Pending',
+        reviewed_by = NULL,
+        reviewed_at = NULL,
+        review_remark = NULL,
+        updated_at = NOW()
+      WHERE missing_out_requests.status <> 'Approved'
+      RETURNING id, summary_id, TO_CHAR(attendance_date, 'YYYY-MM-DD') AS attendance_date,
+                requested_out_time, reason, status`,
+      [summaryId, userId, rec.attendance_date, targetOut.iso, reason]
+    );
+
+    if (upsertRes.rows.length === 0) {
+      return res.status(409).json({ message: 'এই অনুরোধটি ইতিমধ্যে অনুমোদিত হয়েছে।' });
+    }
+
+    return res.json({
+      success: true,
+      message: 'আউট-পাঞ্চ সংশোধনের অনুরোধ সফলভাবে জমা হয়েছে।',
+      request: upsertRes.rows[0]
+    });
+  } catch (err) {
+    console.error('[ATTENDANCE] Error submitMissingOutRequest:', err.message);
+    return res.status(500).json({ message: 'অনুরোধ জমা দিতে সমস্যা হয়েছে।' });
+  }
+};
+
+/**
+ * HR / Approver queue: list missing out-punch correction requests.
+ */
+const getMissingOutRequests = async (req, res) => {
+  try {
+    await Promise.all([
+      ensureWeekendDutyRosterTable(),
+      ensureMissingOutRequestsTable()
+    ]);
+    const actorId = req.user?.id;
+    if (!actorId) return res.status(403).json({ message: 'Unauthorized' });
+
+    const isGlobal = hasGlobalLeaveManage(req.user);
+    if (!isGlobal) {
+      const appRes = await pool.query(
+        "SELECT 1 FROM users WHERE (leave_approver_id = $1 OR final_leave_approver_id = $1) AND LOWER(COALESCE(status, 'active')) = 'active' LIMIT 1",
+        [actorId]
+      );
+      if (appRes.rows.length === 0) {
+        return res.status(403).json({ message: 'Unauthorized' });
+      }
+    }
+
+    const statusFilter = String(req.query.status || 'Pending').trim();
+    const allowedFilters = new Set(['Pending', 'Approved', 'Rejected', 'All']);
+    const normalizedFilter = allowedFilters.has(statusFilter) ? statusFilter : 'Pending';
+
+    const params = [];
+    const conditions = ['1=1'];
+    if (!isGlobal) {
+      params.push(actorId);
+      conditions.push(`(u.leave_approver_id = $${params.length} OR u.final_leave_approver_id = $${params.length})`);
+    }
+    if (normalizedFilter !== 'All') {
+      params.push(normalizedFilter);
+      conditions.push(`mor.status = $${params.length}`);
+    }
+
+    const result = await pool.query(
+      `SELECT
+        mor.id,
+        mor.summary_id,
+        mor.user_id,
+        TO_CHAR(mor.attendance_date, 'YYYY-MM-DD') AS attendance_date,
+        mor.requested_out_time,
+        mor.reason,
+        mor.status,
+        mor.review_remark,
+        mor.reviewed_at,
+        mor.created_at,
+        s.first_in,
+        s.last_out,
+        s.work_minutes,
+        s.status AS attendance_status,
+        u.employee_id,
+        u.full_name,
+        u.department,
+        u.designation,
+        u.office_start_time,
+        u.office_end_time,
+        u.is_night_shift,
+        wdr.shift_start AS roster_shift_start,
+        wdr.shift_end AS roster_shift_end,
+        lr.half_day_period AS leave_half_day_period,
+        ru.full_name AS reviewed_by_name
+       FROM missing_out_requests mor
+       JOIN attendance_daily_summary s ON s.id = mor.summary_id
+       JOIN users u ON u.id = mor.user_id
+       LEFT JOIN weekend_duty_roster wdr
+         ON wdr.user_id = mor.user_id AND wdr.duty_date = mor.attendance_date
+       LEFT JOIN leave_requests lr
+         ON lr.id = s.leave_request_id
+       LEFT JOIN users ru
+         ON ru.id = mor.reviewed_by
+       WHERE ${conditions.join(' AND ')}
+       ORDER BY
+         CASE WHEN mor.status = 'Pending' THEN 0 ELSE 1 END,
+         mor.attendance_date DESC,
+         mor.created_at DESC
+       LIMIT 200`,
+      params
+    );
+
+    const pendingCountRes = await pool.query(
+      isGlobal
+        ? `SELECT COUNT(*)::int AS cnt FROM missing_out_requests WHERE status = 'Pending'`
+        : `SELECT COUNT(*)::int AS cnt
+           FROM missing_out_requests mor
+           JOIN users u ON u.id = mor.user_id
+           WHERE mor.status = 'Pending'
+             AND (u.leave_approver_id = $1 OR u.final_leave_approver_id = $1)`,
+      isGlobal ? [] : [actorId]
+    );
+
+    return res.json({
+      success: true,
+      items: result.rows,
+      pendingCount: pendingCountRes.rows[0]?.cnt || 0
+    });
+  } catch (err) {
+    console.error('[ATTENDANCE] Error getMissingOutRequests:', err.message);
+    return res.status(500).json({ message: 'Failed to load missing out-punch requests' });
+  }
+};
+
+/**
+ * HR / Approver action: approve or reject a missing out-punch request atomically inside a transaction.
+ */
+const reviewMissingOutRequest = async (req, res) => {
+  const client = await pool.connect();
+  try {
+    await Promise.all([
+      ensureWeekendDutyRosterTable(),
+      ensureMissingOutRequestsTable()
+    ]);
+
+    const actorId = req.user?.id;
+    if (!actorId) return res.status(403).json({ message: 'Unauthorized' });
+
+    const requestId = parseInt(req.params.id, 10);
+    if (!Number.isInteger(requestId) || requestId <= 0) {
+      return res.status(400).json({ message: 'Invalid request ID' });
+    }
+
+    const action = String(req.body?.action || '').trim().toLowerCase();
+    if (action !== 'approve' && action !== 'reject') {
+      return res.status(400).json({ message: 'Action must be approve or reject' });
+    }
+
+    const remark = String(req.body?.remark || '').trim();
+    if (remark.length > 500) {
+      return res.status(400).json({ message: 'রিমার্ক সর্বোচ্চ ৫০০ অক্ষরের হতে হবে।' });
+    }
+    if (action === 'reject' && remark.length < 3) {
+      return res.status(400).json({ message: 'বাতিল করার কারণ (কমপক্ষে ৩ অক্ষর) লেখা বাধ্যতামূলক।' });
+    }
+
+    const approvedOutTime = req.body?.approvedOutTime ? String(req.body.approvedOutTime).trim() : '';
+    const nextDay = Boolean(req.body?.nextDay);
+    if (approvedOutTime && !TIME_HHMM_RE.test(approvedOutTime)) {
+      return res.status(400).json({ message: 'সঠিক আউট-টাইম (HH:MM) দিন।' });
+    }
+
+    await client.query('BEGIN');
+
+    const recRes = await client.query(
+      `SELECT
+        mor.id,
+        mor.summary_id,
+        mor.user_id,
+        TO_CHAR(mor.attendance_date, 'YYYY-MM-DD') AS attendance_date,
+        mor.requested_out_time,
+        mor.status AS req_status,
+        s.first_in,
+        s.last_out,
+        s.notes,
+        u.office_start_time,
+        u.office_end_time,
+        u.is_night_shift,
+        u.leave_approver_id,
+        u.final_leave_approver_id,
+        wdr.shift_start AS roster_shift_start,
+        wdr.shift_end AS roster_shift_end,
+        lr.half_day_period AS leave_half_day_period
+       FROM missing_out_requests mor
+       JOIN attendance_daily_summary s ON s.id = mor.summary_id
+       JOIN users u ON u.id = mor.user_id
+       LEFT JOIN weekend_duty_roster wdr
+         ON wdr.user_id = mor.user_id AND wdr.duty_date = mor.attendance_date
+       LEFT JOIN leave_requests lr
+         ON lr.id = s.leave_request_id
+       WHERE mor.id = $1
+       FOR UPDATE OF mor, s`,
+      [requestId]
+    );
+
+    if (recRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ message: 'অনুরোধটি পাওয়া যায়নি।' });
+    }
+
+    const rec = recRes.rows[0];
+    if (Number(rec.user_id) === Number(actorId)) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ message: 'নিজের আউট-পাঞ্চ অনুরোধ নিজে অনুমোদন/বাতিল করা যাবে না।' });
+    }
+
+    const isGlobal = hasGlobalLeaveManage(req.user);
+    const isApprover =
+      Number(rec.leave_approver_id) === Number(actorId) ||
+      Number(rec.final_leave_approver_id) === Number(actorId);
+    if (!isGlobal && !isApprover) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ message: 'Unauthorized' });
+    }
+
+    if (rec.req_status !== 'Pending') {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ message: 'এই অনুরোধটি ইতিমধ্যে রিভিউ করা হয়েছে।' });
+    }
+
+    if (action === 'reject') {
+      await client.query(
+        `UPDATE missing_out_requests
+         SET status = 'Rejected',
+             reviewed_by = $2,
+             reviewed_at = NOW(),
+             review_remark = $3,
+             updated_at = NOW()
+         WHERE id = $1`,
+        [requestId, actorId, remark]
+      );
+      await client.query('COMMIT');
+      return res.json({ success: true, message: 'আউট-পাঞ্চ অনুরোধটি বাতিল করা হয়েছে।' });
+    }
+
+    // Approve branch: validate final out-time and update daily summary atomically
+    if (!rec.first_in) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ message: 'ইন-টাইম ছাড়া আউট-পাঞ্চ অনুমোদন করা যাবে না।' });
+    }
+    if (rec.last_out) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ message: 'এই দিনে ইতিমধ্যে আউট-পাঞ্চ পাওয়া গেছে।' });
+    }
+    const firstInDate = new Date(rec.first_in);
+    let finalOutDate = new Date(rec.requested_out_time);
+    let finalOutIso = finalOutDate.toISOString();
+
+    if (approvedOutTime) {
+      let built = buildDhakaDateTime(rec.attendance_date, approvedOutTime, nextDay ? 1 : 0);
+      if (!built) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ message: 'আউট-টাইম সঠিকভাবে তৈরি করা যায়নি।' });
+      }
+      if (!nextDay && rec.is_night_shift && built.date.getTime() <= firstInDate.getTime()) {
+        built = buildDhakaDateTime(rec.attendance_date, approvedOutTime, 1);
+      }
+      finalOutDate = built.date;
+      finalOutIso = built.iso;
+    }
+
+    const workMinutes = Math.floor((finalOutDate.getTime() - firstInDate.getTime()) / 60000);
+    if (workMinutes <= 0 || workMinutes > MAX_MISSING_OUT_SHIFT_MINUTES) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ message: 'আউট-টাইম অবশ্যই ইন-টাইমের পরের ও ২০ ঘণ্টার মধ্যে হতে হবে।' });
+    }
+
+    const settings = await getAttendanceSettings();
+    const earlyExitMinutes = computeEarlyExitForOut({
+      lastOutDate: finalOutDate,
+      dateStr: rec.attendance_date,
+      shiftStartStr: rec.roster_shift_start || rec.office_start_time || settings.officeStartTime,
+      shiftEndStr: rec.roster_shift_end || rec.office_end_time || settings.officeEndTime,
+      isNightShift: Boolean(rec.is_night_shift),
+      halfDayPeriod: rec.leave_half_day_period
+    });
+
+    const cleanedNote = String(rec.notes || '')
+      .replace(/আউট পাঞ্চ অনুপস্থিত \(Missing Out\)/g, '')
+      .trim();
+    const finalNote = [cleanedNote, remark ? `Missing Out অনুমোদিত: ${remark}` : 'Missing Out অনুমোদিত']
+      .filter(Boolean)
+      .join(' | ');
+
+    await client.query(
+      `UPDATE attendance_daily_summary
+       SET last_out = $2::timestamptz,
+           work_minutes = $3,
+           early_exit_minutes = $4,
+           total_punches = GREATEST(COALESCE(total_punches, 0), 2),
+           is_manually_adjusted = TRUE,
+           adjusted_by = $5,
+           notes = $6,
+           updated_at = NOW()
+       WHERE id = $1`,
+      [rec.summary_id, finalOutIso, workMinutes, earlyExitMinutes, actorId, finalNote]
+    );
+
+    await client.query(
+      `UPDATE missing_out_requests
+       SET status = 'Approved',
+           requested_out_time = $2::timestamptz,
+           reviewed_by = $3,
+           reviewed_at = NOW(),
+           review_remark = $4,
+           updated_at = NOW()
+       WHERE id = $1`,
+      [requestId, finalOutIso, actorId, remark || 'অনুমোদিত']
+    );
+
+    await client.query('COMMIT');
+    return res.json({
+      success: true,
+      message: 'আউট-পাঞ্চ সংশোধন অনুমোদিত হয়েছে এবং কর্মঘণ্টা আপডেট হয়েছে।'
+    });
+  } catch (err) {
+    try {
+      await client.query('ROLLBACK');
+    } catch (_) {
+      // ignore rollback errors
+    }
+    console.error('[ATTENDANCE] Error reviewMissingOutRequest:', err.message);
+    return res.status(500).json({ message: 'রিভিউ সংরক্ষণ করতে সমস্যা হয়েছে।' });
+  } finally {
+    client.release();
+  }
+};
+
 module.exports = {
   getDailySummary,
   getMonthlyMatrix,
   getMyAttendance,
   submitLateReason,
+  getMyMissingOut,
+  submitMissingOutRequest,
+  getMissingOutRequests,
+  reviewMissingOutRequest,
   getRawLogs,
   remoteDoorUnlock,
   getDevices,

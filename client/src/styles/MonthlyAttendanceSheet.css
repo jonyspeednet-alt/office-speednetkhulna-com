@@ -550,7 +550,7 @@
 
 .ms-matrix {
   width: 100%;
-  min-width: 1320px;
+  min-width: 1372px;
   table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
@@ -563,6 +563,10 @@
 
 .ms-col-sum {
   width: 38px;
+}
+
+.ms-col-net {
+  width: 52px;
 }
 
 .ms-col-hours {
@@ -602,6 +606,23 @@
 .ms-matrix thead th.is-today {
   background: var(--brand);
   color: #ffffff;
+}
+
+.ms-matrix thead th.ms-th-net {
+  background: #e6fffa;
+  color: #0f4c5c;
+  line-height: 1.15;
+}
+
+[data-theme='dark'] .ms-matrix thead th.ms-th-net {
+  background: rgba(20, 184, 166, 0.16);
+  color: #5eead4;
+}
+
+.ms-th-sub {
+  font-size: 0.66rem;
+  font-weight: 700;
+  opacity: 0.92;
 }
 
 .ms-day-num {
@@ -976,6 +997,39 @@
 [data-theme='dark'] .ms-tone-duty { color: #d8b4fe; }
 [data-theme='dark'] .ms-sum-cell.is-wd.is-zero { color: var(--text-muted); }
 
+.ms-sum-cell.ms-net-cell.is-pos,
+.ms-net-val.is-pos {
+  color: #0f766e;
+  font-weight: 700;
+}
+
+.ms-sum-cell.ms-net-cell.is-neg,
+.ms-net-val.is-neg {
+  color: #b91c1c;
+  font-weight: 700;
+}
+
+.ms-sum-cell.ms-net-cell.is-zero,
+.ms-net-val.is-zero {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+[data-theme='dark'] .ms-sum-cell.ms-net-cell.is-pos,
+[data-theme='dark'] .ms-net-val.is-pos {
+  color: #5eead4;
+}
+
+[data-theme='dark'] .ms-sum-cell.ms-net-cell.is-neg,
+[data-theme='dark'] .ms-net-val.is-neg {
+  color: #fca5a5;
+}
+
+[data-theme='dark'] .ms-sum-cell.ms-net-cell.is-zero,
+[data-theme='dark'] .ms-net-val.is-zero {
+  color: var(--text-muted);
+}
+
 .ms-hours-cell {
   text-align: center;
   padding: 0.35rem 0.25rem;
@@ -995,6 +1049,11 @@
 .ms-hours-sub {
   font-size: 0.68rem;
   color: var(--text-muted);
+}
+
+.ms-hours-warn {
+  color: var(--warn);
+  font-weight: 700;
 }
 
 /* ---- Sticky Daily Totals Footer ---- */
@@ -1448,7 +1507,11 @@
   }
 
   .ms-mcard-stats {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .ms-mstat-span-2 {
+    grid-column: span 2;
   }
 
   .ms-kpi-cell {
@@ -1620,6 +1683,10 @@
 
   .ms-col-sum {
     width: 24px !important;
+  }
+
+  .ms-col-net {
+    width: 34px !important;
   }
 
   .ms-col-hours {

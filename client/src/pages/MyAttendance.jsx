@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import moment from 'moment';
 import Swal from 'sweetalert2';
 import TimeLeaveNav from '../components/TimeLeaveNav';
-import { getMyAttendance, submitLateReason } from '../services/attendanceService';
+import { getMyAttendance, submitLateReason, getMyMissingOut } from '../services/attendanceService';
 import '../styles/MyAttendance.css';
 
 const formatTiming = (timeStr) => {
@@ -75,6 +75,15 @@ const MyAttendance = () => {
     queryKey: ['myAttendance', selectedMonth],
     queryFn: () => getMyAttendance({ month: selectedMonth }),
   });
+
+  const { data: missingOutData } = useQuery({
+    queryKey: ['myMissingOut', 'banner'],
+    queryFn: getMyMissingOut,
+    staleTime: 60 * 1000,
+    retry: 1,
+  });
+  const missingOutActionableCount = Number(missingOutData?.unsubmittedCount || 0);
+  const missingOutPendingCount = Number(missingOutData?.pendingCount || 0);
 
   const records = useMemo(() => data?.records || [], [data?.records]);
   const emp = useMemo(() => data?.employee || {}, [data?.employee]);
@@ -542,6 +551,34 @@ const MyAttendance = () => {
               </div>
             </div>
           </div>
+        </section>
+      )}
+
+      {(missingOutActionableCount > 0 || missingOutPendingCount > 0) && (
+        <section className="ma-late-banner" role="status" aria-label="Missing out-punch status">
+          <div className="ma-late-banner-body">
+            <i className="fas fa-clock-rotate-left" aria-hidden="true" />
+            <span>
+              {missingOutActionableCount > 0 ? (
+                <>
+                  <strong>আউট-পাঞ্চ মিসিং ({missingOutActionableCount} দিন):</strong> সঠিক আউট-টাইম ও কারণ জমা দিয়ে HR-এর অনুমোদন নিন।
+                </>
+              ) : (
+                <>
+                  <strong>আউট-পাঞ্চ সংশোধনের অনুরোধ:</strong> আপনার {missingOutPendingCount}টি অনুরোধ HR অনুমোদনের অপেক্ষায় আছে।
+                </>
+              )}
+            </span>
+          </div>
+          {missingOutActionableCount > 0 && (
+            <button
+              type="button"
+              className="ma-act-btn is-warn"
+              onClick={() => window.dispatchEvent(new Event('open-missing-out-popup'))}
+            >
+              সংশোধনের আবেদন করুন
+            </button>
+          )}
         </section>
       )}
 

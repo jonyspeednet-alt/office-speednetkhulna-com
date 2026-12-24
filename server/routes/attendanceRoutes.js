@@ -47,6 +47,10 @@ router.get('/monthly-matrix', requireAttendanceView, attendanceCtrl.getMonthlyMa
 router.get('/my-attendance', attendanceCtrl.getMyAttendance);
 router.post('/my-attendance/:id/reason', attendanceCtrl.submitLateReason);
 
+// 1.3 Missing Out-Punch Self-Service Requests (any authenticated employee)
+router.get('/my-missing-out', attendanceCtrl.getMyMissingOut);
+router.post('/my-missing-out/:summaryId/request', attendanceCtrl.submitMissingOutRequest);
+
 // 2. Get Raw Punch Logs (Door Logs Read or Door Devices Admin)
 router.get('/raw-logs', requireDoorLogsView, attendanceCtrl.getRawLogs);
 
@@ -75,6 +79,10 @@ router.post('/adjust', requireAttendanceManage, attendanceCtrl.adjustAttendance)
 // 8. Late Arrival Approvals (Leave Approver / Admin)
 router.get('/late-approvals', attendanceCtrl.getLateApprovals);
 router.post('/late-approvals/:id/approve', attendanceCtrl.approveLateArrival);
+
+// 8.1 Missing Out-Punch Approvals (Leave Approver / Admin)
+router.get('/missing-out-requests', attendanceCtrl.getMissingOutRequests);
+router.post('/missing-out-requests/:id/review', attendanceCtrl.reviewMissingOutRequest);
 
 // 9. Friday / Weekend Duty Roster Management (decoupled from attendance edits)
 router.get('/weekend-duty-roster', requireRosterView, attendanceCtrl.getWeekendDutyRoster);

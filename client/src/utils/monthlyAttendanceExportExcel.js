@@ -517,7 +517,7 @@ export const exportMonthlyAttendanceExcel = async ({
   });
   matrix.mergeCells(absRowNum, rightStartCol, absRowNum, totalCols);
   const absNote = matrix.getCell(absRowNum, rightStartCol);
-  absNote.value = 'Note: Net (+/-) = (Fri Duty × 2) - Absent - Unpaid Leave.';
+  absNote.value = 'Note: Net (+/-) = (Fri Duty × 2) - Absent - Unpaid Leave. Duty (+/-) allows up to 2h early arrival (Morning Half-Day clamped to 2nd half; excl. full Leave, Holiday, Weekend, Absent & Pending Late) using Friday roster shifts.';
   absNote.font = { italic: true, size: 8, color: { argb: 'FF64748B' } };
   absNote.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF5F5' } };
   absNote.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };

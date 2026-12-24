@@ -104,3 +104,23 @@ export const copyWeekendDutyRoster = async (sourceDate, targetDate) => {
   });
   return response.data;
 };
+
+export const getMyMissingOut = async () => {
+  const response = await apiClient.get(`${API_URL}/my-missing-out`);
+  return response.data;
+};
+
+export const submitMissingOutRequest = async (summaryId, payload) => {
+  const response = await apiClient.post(`${API_URL}/my-missing-out/${summaryId}/request`, payload);
+  return response.data;
+};
+
+export const getMissingOutRequests = async (params = {}) => {
+  const response = await apiClient.get(`${API_URL}/missing-out-requests`, { params });
+  return response.data;
+};
+
+export const reviewMissingOutRequest = async (id, payload) => {
+  const response = await apiClient.post(`${API_URL}/missing-out-requests/${id}/review`, payload);
+  return response.data;
+};

@@ -6,7 +6,13 @@ import Swal from 'sweetalert2';
 import ImageWithFallback from '../components/ImageWithFallback';
 import QRCode from 'react-qr-code';
 import { getLeaveRequests, updateLeaveStatus, updateLeaveEndDate } from '../services/leaveService';
-import { getLateApprovals, approveLateArrival } from '../services/attendanceService';
+import {
+  getLateApprovals,
+  approveLateArrival,
+  getMissingOutRequests,
+  reviewMissingOutRequest
+} from '../services/attendanceService';
+import '../styles/MissingOutPopup.css';
 import { getWhatsAppSessions, reconnectWhatsAppSession, disconnectWhatsAppSession } from '../services/supportService';
 import { formatDateTime } from '../utils/formatters';
 import { currentUserFromStorage, hasAnyGrant } from '../utils/pageAccess';
@@ -27,6 +33,28 @@ const LATE_STATUS_TABS = [
   { key: 'Approved', label: 'অনুমোদিত (Approved)' },
   { key: 'All', label: 'সকল' },
 ];
+const MISSING_OUT_STATUS_TABS = [
+  { key: 'Pending', label: 'অপেক্ষমান (Pending)' },
+  { key: 'Approved', label: 'অনুমোদিত (Approved)' },
+  { key: 'Rejected', label: 'বাতিল (Rejected)' },
+  { key: 'All', label: 'সকল' },
+];
+
+const extractDhakaHHMM = (value) => {
+  if (!value) return '';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Dhaka',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(d);
+  const hh = parts.find((p) => p.type === 'hour')?.value;
+  const mm = parts.find((p) => p.type === 'minute')?.value;
+  if (!hh || !mm) return '';
+  return `${hh === '24' ? '00' : hh}:${mm}`;
+};
 
 const statusPriority = (status) => {
   const s = String(status || '').toLowerCase();
@@ -91,11 +119,19 @@ const ManageLeaves = () => {
       ? 'entitlements'
       : initialTabParam === 'late' || initialTabParam === 'lateapprovals'
         ? 'lateApprovals'
-        : 'leaves';
+        : initialTabParam === 'missingout' || initialTabParam === 'missing-out'
+          ? 'missingOut'
+          : 'leaves';
 
   const [activeSection, setActiveSection] = useState(initialSection);
   const [lateStatusFilter, setLateStatusFilter] = useState('Pending');
   const [lateSearch, setLateSearch] = useState('');
+  const [missingOutFilter, setMissingOutFilter] = useState('Pending');
+  const [missingOutSearch, setMissingOutSearch] = useState('');
+  const [reviewingMissingOut, setReviewingMissingOut] = useState(null);
+  const [reviewForm, setReviewForm] = useState({ outTime: '', nextDay: false, remark: '' });
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [reviewError, setReviewError] = useState('');
   const [activeStatus, setActiveStatus] = useState(initialStatus);
   const [expandedGroups, setExpandedGroups] = useState({});
   const [filters, setFilters] = useState({ search: '', month: DEFAULT_MONTH, year: DEFAULT_YEAR });
@@ -117,6 +153,9 @@ const ManageLeaves = () => {
     } else if (target === 'lateApprovals') {
       next.set('tab', 'late');
       next.delete('status');
+    } else if (target === 'missingOut') {
+      next.set('tab', 'missing-out');
+      next.delete('status');
     } else {
       next.delete('tab');
     }
@@ -132,6 +171,10 @@ const ManageLeaves = () => {
     }
     if (tabParam === 'late' || tabParam === 'lateapprovals') {
       setActiveSection('lateApprovals');
+      return;
+    }
+    if (tabParam === 'missingout' || tabParam === 'missing-out') {
+      setActiveSection('missingOut');
       return;
     }
     if (statusParam && STATUS_TABS.includes(statusParam)) {
@@ -175,6 +218,78 @@ const ManageLeaves = () => {
     lateStatusFilter === 'Pending'
       ? lateItems.length
       : lateItems.filter((i) => i.late_approval_status === 'Pending').length;
+
+  const { data: missingOutData, isLoading: missingOutLoading } = useQuery({
+    queryKey: ['missingOutRequests', viewerId, missingOutFilter],
+    queryFn: () => getMissingOutRequests({ status: missingOutFilter }),
+    retry: false,
+  });
+
+  const missingOutItems = useMemo(() => missingOutData?.items || [], [missingOutData?.items]);
+  const filteredMissingOutItems = useMemo(() => {
+    if (!missingOutSearch.trim()) return missingOutItems;
+    const q = missingOutSearch.trim().toLowerCase();
+    return missingOutItems.filter((i) =>
+      `${i.full_name || ''} ${i.employee_id || ''} ${i.department || ''} ${i.reason || ''}`
+        .toLowerCase()
+        .includes(q)
+    );
+  }, [missingOutItems, missingOutSearch]);
+
+  const pendingMissingOutCount = Number(missingOutData?.pendingCount || 0);
+
+  const openMissingOutReview = (item, mode) => {
+    setReviewError('');
+    setReviewingMissingOut({ item, mode });
+    setReviewForm({
+      outTime: extractDhakaHHMM(item.requested_out_time),
+      nextDay: Boolean(item.is_night_shift),
+      remark: '',
+    });
+  };
+
+  const handleSubmitMissingOutReview = async (e) => {
+    e.preventDefault();
+    if (!reviewingMissingOut) return;
+    const { item, mode } = reviewingMissingOut;
+    const remark = String(reviewForm.remark || '').trim();
+    if (mode === 'reject' && remark.length < 3) {
+      setReviewError('বাতিল করার কারণ (কমপক্ষে ৩ অক্ষর) লেখা বাধ্যতামূলক।');
+      return;
+    }
+    if (mode === 'approve' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(reviewForm.outTime || '').trim())) {
+      setReviewError('সঠিক আউট-টাইম নির্বাচন করুন।');
+      return;
+    }
+
+    setReviewBusy(true);
+    setReviewError('');
+    try {
+      await reviewMissingOutRequest(item.id, {
+        action: mode,
+        remark,
+        approvedOutTime: mode === 'approve' ? reviewForm.outTime : undefined,
+        nextDay: mode === 'approve' ? Boolean(reviewForm.nextDay) : undefined,
+      });
+      setReviewingMissingOut(null);
+      queryClient.invalidateQueries({ queryKey: ['missingOutRequests'] });
+      queryClient.invalidateQueries({ queryKey: ['myMissingOut'] });
+      Swal.fire({
+        icon: 'success',
+        title: mode === 'approve' ? 'অনুমোদিত!' : 'বাতিল হয়েছে',
+        text:
+          mode === 'approve'
+            ? `${item.full_name} এর আউট-পাঞ্চ আপডেট হয়েছে।`
+            : `${item.full_name} এর অনুরোধটি বাতিল করা হয়েছে।`,
+        timer: 1500,
+        showConfirmButton: false,
+      });
+    } catch (err) {
+      setReviewError(err?.response?.data?.message || 'রিভিউ সংরক্ষণ করা যায়নি।');
+    } finally {
+      setReviewBusy(false);
+    }
+  };
 
   const handleApproveLate = async (item) => {
     const res = await Swal.fire({
@@ -603,6 +718,17 @@ const ManageLeaves = () => {
               <span>দেরিতে উপস্থিতি</span>
               {pendingLateCount > 0 && <span className="mlv-count-dot">{pendingLateCount}</span>}
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeSection === 'missingOut'}
+              className={`mlv-mode-tab ${activeSection === 'missingOut' ? 'is-active' : ''}`}
+              onClick={() => switchSection('missingOut')}
+            >
+              <i className="fas fa-clock-rotate-left" aria-hidden="true" />
+              <span>মিসিং আউট-পাঞ্চ</span>
+              {pendingMissingOutCount > 0 && <span className="mlv-count-dot">{pendingMissingOutCount}</span>}
+            </button>
             {canManageEntitlements && (
               <button
                 type="button"
@@ -943,6 +1069,345 @@ const ManageLeaves = () => {
                 ))}
               </div>
             </>
+          )}
+        </section>
+      ) : activeSection === 'missingOut' ? (
+        <section className="mlv-panel" aria-label="Missing out-punch requests">
+          <div className="mlv-toolbar">
+            <div className="mlv-toolbar-top">
+              <div className="mlv-panel-heading">
+                <h2>মিসিং আউট-পাঞ্চ অনুমোদন (Missing Out Requests)</h2>
+                <p>অনুমোদন করলে আউট-টাইম ও কর্মঘণ্টা স্বয়ংক্রিয়ভাবে আপডেট হয়ে যাবে</p>
+              </div>
+              <div className="mlv-late-controls">
+                <div className="mlv-search-box mlv-late-search">
+                  <i className="fas fa-search" aria-hidden="true" />
+                  <input
+                    type="text"
+                    className="mlv-input"
+                    placeholder="নাম, আইডি বা কারণ খুঁজুন..."
+                    value={missingOutSearch}
+                    onChange={(e) => setMissingOutSearch(e.target.value)}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="mlv-status-bar" role="tablist" aria-label="Missing out status filter">
+            {MISSING_OUT_STATUS_TABS.map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={missingOutFilter === tab.key}
+                className={`mlv-status-tab ${missingOutFilter === tab.key ? 'is-active' : ''}`}
+                onClick={() => setMissingOutFilter(tab.key)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {missingOutLoading ? (
+            <div style={{ padding: '0.5rem 0' }}>
+              {[1, 2, 3].map((k) => (
+                <div key={k} className="mlv-skeleton-row" />
+              ))}
+            </div>
+          ) : filteredMissingOutItems.length === 0 ? (
+            <div className="mlv-empty">
+              <i className="fas fa-clock-rotate-left" aria-hidden="true" />
+              <p>কোনো মিসিং আউট-পাঞ্চ অনুরোধ পাওয়া যায়নি।</p>
+            </div>
+          ) : (
+            <>
+              <div className="mlv-table-wrap">
+                <table className="mlv-table">
+                  <thead>
+                    <tr>
+                      <th>এমপ্লয়ি</th>
+                      <th>তারিখ</th>
+                      <th>ইন-টাইম</th>
+                      <th>আবেদিত আউট</th>
+                      <th>কারণ / স্ট্যাটাস</th>
+                      <th className="is-right">অ্যাকশন</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredMissingOutItems.map((item) => (
+                      <tr key={item.id} className="mlv-main-row">
+                        <td>
+                          <div className="mlv-emp-meta">
+                            <span className="mlv-emp-name">{item.full_name}</span>
+                            <span className="mlv-emp-sub">
+                              {item.employee_id} · {item.department}
+                            </span>
+                          </div>
+                        </td>
+                        <td>
+                          <span className="mlv-date-main">{item.attendance_date}</span>
+                        </td>
+                        <td>
+                          <span className="mlv-late-time">{formatClockTime(item.first_in)}</span>
+                        </td>
+                        <td>
+                          <span className="mlv-date-main">{formatClockTime(item.requested_out_time)}</span>
+                        </td>
+                        <td>
+                          <div className="mlv-remark-text">
+                            <strong>কারণ:</strong> {item.reason}
+                          </div>
+                          {item.status !== 'Pending' && (
+                            <div style={{ marginTop: '0.25rem' }}>
+                              <span
+                                className={`mlv-status ${
+                                  item.status === 'Approved' ? 'is-approved' : 'is-rejected'
+                                }`}
+                              >
+                                {item.status}
+                              </span>
+                              {item.review_remark && (
+                                <span className="mlv-remark-text" style={{ marginLeft: '0.4rem' }}>
+                                  {item.review_remark}
+                                </span>
+                              )}
+                              {item.reviewed_by_name && (
+                                <div className="mlv-approver-meta">by {item.reviewed_by_name}</div>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          {item.status === 'Pending' ? (
+                            <div style={{ display: 'inline-flex', gap: '0.4rem' }}>
+                              <button
+                                type="button"
+                                className="mlv-btn success compact"
+                                onClick={() => openMissingOutReview(item, 'approve')}
+                              >
+                                <i className="fas fa-check" aria-hidden="true" />
+                                <span>Approve</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="mlv-btn danger compact"
+                                onClick={() => openMissingOutReview(item, 'reject')}
+                              >
+                                <i className="fas fa-xmark" aria-hidden="true" />
+                                <span>Reject</span>
+                              </button>
+                            </div>
+                          ) : (
+                            <span className={`mlv-status ${item.status === 'Approved' ? 'is-approved' : 'is-rejected'}`}>
+                              {item.status}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="mlv-mobile-list">
+                {filteredMissingOutItems.map((item) => (
+                  <article key={item.id} className="mlv-mcard">
+                    <div className="mlv-mcard-top">
+                      <div className="mlv-emp-meta">
+                        <span className="mlv-emp-name">{item.full_name}</span>
+                        <span className="mlv-emp-sub">
+                          {item.employee_id} · {item.department}
+                        </span>
+                      </div>
+                      <span
+                        className={`mlv-status ${
+                          item.status === 'Approved'
+                            ? 'is-approved'
+                            : item.status === 'Rejected'
+                              ? 'is-rejected'
+                              : 'is-pending'
+                        }`}
+                      >
+                        {item.status}
+                      </span>
+                    </div>
+                    <div className="mlv-mcard-grid">
+                      <div className="mlv-mcard-kv">
+                        <span className="mlv-mcard-k">তারিখ</span>
+                        <span className="mlv-mcard-v">{item.attendance_date}</span>
+                      </div>
+                      <div className="mlv-mcard-kv">
+                        <span className="mlv-mcard-k">ইন-টাইম</span>
+                        <span className="mlv-mcard-v">{formatClockTime(item.first_in)}</span>
+                      </div>
+                      <div className="mlv-mcard-kv">
+                        <span className="mlv-mcard-k">আবেদিত আউট</span>
+                        <span className="mlv-mcard-v">{formatClockTime(item.requested_out_time)}</span>
+                      </div>
+                      <div className="mlv-mcard-kv is-full">
+                        <span className="mlv-mcard-k">কারণ</span>
+                        <span className="mlv-mcard-v">{item.reason}</span>
+                      </div>
+                      {item.review_remark && (
+                        <div className="mlv-mcard-kv is-full">
+                          <span className="mlv-mcard-k">রিভিউ রিমার্ক</span>
+                          <span className="mlv-mcard-v">{item.review_remark}</span>
+                        </div>
+                      )}
+                    </div>
+                    {item.status === 'Pending' && (
+                      <div className="mlv-mcard-actions">
+                        <button
+                          type="button"
+                          className="mlv-btn success"
+                          onClick={() => openMissingOutReview(item, 'approve')}
+                        >
+                          <i className="fas fa-check" aria-hidden="true" />
+                          <span>Approve</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="mlv-btn danger"
+                          onClick={() => openMissingOutReview(item, 'reject')}
+                        >
+                          <i className="fas fa-xmark" aria-hidden="true" />
+                          <span>Reject</span>
+                        </button>
+                      </div>
+                    )}
+                  </article>
+                ))}
+              </div>
+            </>
+          )}
+
+          {reviewingMissingOut && (
+            <div
+              className="mop-backdrop"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Review missing out-punch request"
+              onClick={(e) => {
+                if (e.target === e.currentTarget && !reviewBusy) setReviewingMissingOut(null);
+              }}
+            >
+              <form className="mop-dialog" onSubmit={handleSubmitMissingOutReview}>
+                <div className="mop-head">
+                  <div className="mop-head-copy">
+                    <span className="mop-head-icon" aria-hidden="true">
+                      <i className={`fas ${reviewingMissingOut.mode === 'approve' ? 'fa-check' : 'fa-xmark'}`} />
+                    </span>
+                    <div>
+                      <h2 className="mop-title">
+                        {reviewingMissingOut.mode === 'approve'
+                          ? 'মিসিং আউট-পাঞ্চ অনুমোদন'
+                          : 'মিসিং আউট-পাঞ্চ বাতিল'}
+                      </h2>
+                      <p className="mop-sub">
+                        {reviewingMissingOut.item.full_name} ({reviewingMissingOut.item.employee_id}) ·{' '}
+                        {reviewingMissingOut.item.attendance_date}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="mop-close"
+                    aria-label="Close"
+                    disabled={reviewBusy}
+                    onClick={() => setReviewingMissingOut(null)}
+                  >
+                    ×
+                  </button>
+                </div>
+
+                <div className="mop-body">
+                  <div className="mop-card">
+                    <div className="mop-meta">
+                      <span>ইন-টাইম: <strong>{formatClockTime(reviewingMissingOut.item.first_in)}</strong></span>
+                      <span>আবেদিত আউট: <strong>{formatClockTime(reviewingMissingOut.item.requested_out_time)}</strong></span>
+                    </div>
+                    <div style={{ fontSize: '0.82rem', color: 'var(--text)' }}>
+                      <strong>এমপ্লয়ির কারণ:</strong> {reviewingMissingOut.item.reason}
+                    </div>
+                  </div>
+
+                  {reviewingMissingOut.mode === 'approve' && (
+                    <div className="mop-form-row">
+                      <div className="mop-field">
+                        <label className="mop-label" htmlFor="hr-approve-out-time">
+                          অনুমোদিত আউট-টাইম (Dhaka)
+                        </label>
+                        <input
+                          id="hr-approve-out-time"
+                          type="time"
+                          className="mop-input"
+                          value={reviewForm.outTime}
+                          onChange={(e) => setReviewForm((prev) => ({ ...prev, outTime: e.target.value }))}
+                          required
+                        />
+                      </div>
+                      <label className="mop-check">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(reviewForm.nextDay)}
+                          onChange={(e) => setReviewForm((prev) => ({ ...prev, nextDay: e.target.checked }))}
+                        />
+                        <span>পরদিন আউট (নাইট শিফট)</span>
+                      </label>
+                    </div>
+                  )}
+
+                  <div className="mop-field">
+                    <label className="mop-label" htmlFor="hr-missing-out-remark">
+                      {reviewingMissingOut.mode === 'reject'
+                        ? 'বাতিল করার কারণ (বাধ্যতামূলক)'
+                        : 'রিমার্ক (ঐচ্ছিক)'}
+                    </label>
+                    <textarea
+                      id="hr-missing-out-remark"
+                      className="mop-textarea"
+                      maxLength={500}
+                      placeholder={
+                        reviewingMissingOut.mode === 'reject'
+                          ? 'কেন বাতিল করা হলো লিখুন...'
+                          : 'যেমন: সুপারভাইজার নিশ্চিত করেছেন'
+                      }
+                      value={reviewForm.remark}
+                      onChange={(e) => setReviewForm((prev) => ({ ...prev, remark: e.target.value }))}
+                      required={reviewingMissingOut.mode === 'reject'}
+                    />
+                  </div>
+
+                  {reviewError && <div className="mop-error">{reviewError}</div>}
+                </div>
+
+                <div className="mop-foot">
+                  <button
+                    type="button"
+                    className="mop-btn"
+                    disabled={reviewBusy}
+                    onClick={() => setReviewingMissingOut(null)}
+                  >
+                    বাতিল
+                  </button>
+                  <button
+                    type="submit"
+                    className="mop-btn is-primary"
+                    disabled={reviewBusy}
+                  >
+                    <i className={`fas ${reviewBusy ? 'fa-spinner fa-spin' : 'fa-check'}`} aria-hidden="true" />
+                    <span>
+                      {reviewBusy
+                        ? 'সংরক্ষণ হচ্ছে...'
+                        : reviewingMissingOut.mode === 'approve'
+                          ? 'অনুমোদন করুন'
+                          : 'বাতিল নিশ্চিত করুন'}
+                    </span>
+                  </button>
+                </div>
+              </form>
+            </div>
           )}
         </section>
       ) : (

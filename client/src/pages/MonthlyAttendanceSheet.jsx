@@ -207,12 +207,23 @@ const formatLeaveBreakdownTooltip = (lb) => {
   return parts.join(' | ');
 };
 
+const roundHalfDays = (val) => Math.round((Number(val) || 0) * 2) / 2;
+
+const formatSignedDays = (val) => {
+  const n = roundHalfDays(val);
+  if (n === 0) return '0';
+  const abs = Math.abs(n);
+  return n > 0 ? `+${abs}` : `-${abs}`;
+};
+
 const SORT_OPTIONS = [
   { value: 'name_asc', label: 'নাম (A → Z)' },
   { value: 'absent_desc', label: 'অনুপস্থিত (বেশি → কম)' },
   { value: 'late_desc', label: 'লেট (বেশি → কম)' },
   { value: 'pending_late_desc', label: 'অপেক্ষমান লেট আগে' },
   { value: 'weekend_duty_desc', label: 'উইকেন্ড ডিউটি (বেশি → কম)' },
+  { value: 'net_desc', label: 'নেট (+/-) (বেশি → কম)' },
+  { value: 'net_asc', label: 'নেট (+/-) (কম → বেশি)' },
   { value: 'diff_asc', label: 'ঘাটতি ঘণ্টা বেশি আগে' },
   { value: 'diff_desc', label: 'অতিরিক্ত ঘণ্টা বেশি আগে' }
 ];
@@ -347,13 +358,32 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
       return Number.isFinite(h) ? h * 60 + (Number.isFinite(m) ? m : 0) : fallback;
     };
 
+    const HOURS_ELIGIBLE_STATUSES = new Set(['Present', 'Late', 'Half-Day', 'Weekend Duty', 'Overtime']);
+    const getShiftLenMinutes = (startStr, endStr, fallback = 600) => {
+      const s = parseMins(startStr, null);
+      const e = parseMins(endStr, null);
+      if (s === null || e === null) return fallback;
+      return e > s ? e - s : 24 * 60 - s + e || fallback;
+    };
+    const buildDhakaShiftStartMs = (dateStr, timeStr) => {
+      if (!dateStr || !timeStr) return NaN;
+      const parts = String(timeStr).trim().split(':').map(Number);
+      const h = parts[0];
+      const m = Number.isFinite(parts[1]) ? parts[1] : 0;
+      const sec = Number.isFinite(parts[2]) ? parts[2] : 0;
+      if (!Number.isFinite(h)) return NaN;
+      const hh = String(h).padStart(2, '0');
+      const mm = String(m).padStart(2, '0');
+      const ss = String(sec).padStart(2, '0');
+      return new Date(`${dateStr}T${hh}:${mm}:${ss}+06:00`).getTime();
+    };
+
     for (const emp of employees) {
       const userAttendance = attendanceData[emp.user_id] || {};
       const joiningDate = isIsoDate(emp.joining_date) ? String(emp.joining_date).trim() : null;
-      const startMins = parseMins(emp.office_start_time, 9 * 60 + 30);
-      const endMins = parseMins(emp.office_end_time, 19 * 60 + 30);
-      const dailyShiftMinutes =
-        endMins > startMins ? endMins - startMins : 24 * 60 - startMins + endMins || 600;
+      const empStartStr = emp.office_start_time ? String(emp.office_start_time) : '09:30:00';
+      const empEndStr = emp.office_end_time ? String(emp.office_end_time) : '19:30:00';
+      const dailyShiftMinutes = getShiftLenMinutes(empStartStr, empEndStr, 600);
 
       let present = 0;
       let late = 0;
@@ -369,12 +399,15 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
       let approvedLate = 0;
       let totalWorkMinutes = 0;
       let totalExpectedMinutes = 0;
+      let preShiftTrimmedMinutes = 0;
+      let missingOutDays = 0;
 
       for (const d of daysList) {
         const isPast = d.dateStr < todayStr;
         const isFuture = d.dateStr > todayStr;
         const record = userAttendance[d.dateStr];
-        const isRosteredFriday = Boolean(fridayRoster[emp.user_id]?.[d.dateStr]);
+        const rosterEntry = fridayRoster[emp.user_id]?.[d.dateStr];
+        const isRosteredFriday = Boolean(rosterEntry);
         const isOffDay = d.isFriday && !isRosteredFriday;
         const hasPunch = Boolean(record?.first_in);
         const hasApprovedLeave = Boolean(
@@ -497,14 +530,60 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
           absent = roundHalf(absent + 1);
         }
 
-        if (worked > 0 && status !== 'Weekend') {
-          totalWorkMinutes += worked;
-          if (status === 'Overtime' || status === 'Holiday') {
-            // extra duty
-          } else if (status === 'Half-Day') {
-            totalExpectedMinutes += Math.round(dailyShiftMinutes / 2);
-          } else {
-            totalExpectedMinutes += dailyShiftMinutes;
+        // Standardized Duty (+/-) hours calculation:
+        // - Eligible: Present, Late, Half-Day, Weekend Duty, Overtime
+        // - Excluded: Leave, Holiday, Weekend, Absent (including Pending Late until HR accepts)
+        // - Uses Friday roster shift_start/shift_end when assigned
+        // - Allows up to 2h early arrival before shift start (Morning Half-Day stays clamped to 2nd-half midpoint)
+        // - Evening Half-Day does NOT clamp last_out so genuine extra stay adds (+)
+        if (HOURS_ELIGIBLE_STATUSES.has(status)) {
+          const MAX_EARLY_ARRIVAL_MINUTES = 120;
+          const shiftStartStr = d.isFriday && rosterEntry?.shift_start
+            ? String(rosterEntry.shift_start)
+            : empStartStr;
+          const shiftEndStr = d.isFriday && rosterEntry?.shift_end
+            ? String(rosterEntry.shift_end)
+            : empEndStr;
+          const dayShiftMin = d.isFriday && (rosterEntry?.shift_start || rosterEntry?.shift_end)
+            ? getShiftLenMinutes(shiftStartStr, shiftEndStr, dailyShiftMinutes)
+            : dailyShiftMinutes;
+          const isHalfDay = status === 'Half-Day';
+          const halfPeriod = String(record?.leave_half_day_period || '').trim().toLowerCase();
+          const isMorningHalfLeave = isHalfDay && halfPeriod === 'morning';
+          const halfMin = Math.floor(dayShiftMin / 2);
+          const expectedForDay = isHalfDay ? halfMin : dayShiftMin;
+
+          const firstInMs = record?.first_in ? new Date(record.first_in).getTime() : NaN;
+          const lastOutMs = record?.last_out ? new Date(record.last_out).getTime() : NaN;
+          const baseStartMs = buildDhakaShiftStartMs(d.dateStr, shiftStartStr);
+          const earliestAllowedStartMs = Number.isFinite(baseStartMs)
+            ? isMorningHalfLeave
+              ? baseStartMs + halfMin * 60000
+              : baseStartMs - MAX_EARLY_ARRIVAL_MINUTES * 60000
+            : NaN;
+
+          if (Number.isFinite(firstInMs) && Number.isFinite(lastOutMs) && lastOutMs > firstInMs) {
+            if (Number.isFinite(earliestAllowedStartMs)) {
+              const countedStartMs = Math.max(firstInMs, earliestAllowedStartMs);
+              if (firstInMs < earliestAllowedStartMs) {
+                const trimmedEndMs = Math.min(lastOutMs, earliestAllowedStartMs);
+                preShiftTrimmedMinutes += Math.max(0, Math.floor((trimmedEndMs - firstInMs) / 60000));
+              }
+              const countedWorked = lastOutMs > countedStartMs
+                ? Math.floor((lastOutMs - countedStartMs) / 60000)
+                : 0;
+              totalWorkMinutes += countedWorked;
+            } else {
+              totalWorkMinutes += Math.floor((lastOutMs - firstInMs) / 60000);
+            }
+            totalExpectedMinutes += expectedForDay;
+          } else if (worked > 0) {
+            // Fallback when stored work_minutes exists without parseable ISO punch pair
+            totalWorkMinutes += worked;
+            totalExpectedMinutes += expectedForDay;
+          } else if (hasPunch && !record?.last_out) {
+            // Missing out-punch: exclude from diff to avoid fake full-day shortfall, but flag it
+            missingOutDays += 1;
           }
         }
       }
@@ -544,7 +623,9 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
         workHours,
         expectedHours,
         diffMinutes,
-        diffLabel
+        diffLabel,
+        preShiftTrimmedMinutes,
+        missingOutDays
       };
     }
     return map;
@@ -619,6 +700,10 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
           return (sb.pendingLate || 0) - (sa.pendingLate || 0) || (sb.late || 0) - (sa.late || 0);
         case 'weekend_duty_desc':
           return (sb.weekendDuty || 0) - (sa.weekendDuty || 0) || String(a.full_name || '').localeCompare(String(b.full_name || ''));
+        case 'net_desc':
+          return (sb.netBalanceDays ?? 0) - (sa.netBalanceDays ?? 0) || String(a.full_name || '').localeCompare(String(b.full_name || ''));
+        case 'net_asc':
+          return (sa.netBalanceDays ?? 0) - (sb.netBalanceDays ?? 0) || String(a.full_name || '').localeCompare(String(b.full_name || ''));
         case 'diff_asc':
           return (sa.diffMinutes ?? 0) - (sb.diffMinutes ?? 0);
         case 'diff_desc':
@@ -1345,6 +1430,7 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
                   <col className="ms-col-sum" />
                   <col className="ms-col-sum" />
                   <col className="ms-col-sum" />
+                  <col className="ms-col-net" />
                   <col className="ms-col-hours" />
                 </colgroup>
                 <thead>
@@ -1365,6 +1451,13 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
                     <th title="অনুপস্থিত দিন">A</th>
                     <th title="ছুটির দিন">LV</th>
                     <th title="মোট উইকেন্ড ডিউটি (শুক্রবারের ডিউটি / ওভারটাইম)">WD</th>
+                    <th
+                      className="ms-th-net"
+                      title="নেট (+/-) = (ফ্রাইডে ডিউটি × 2) − অনুপস্থিত − আনপেইড ছুটি"
+                    >
+                      <div>Net</div>
+                      <div className="ms-th-sub">(+/-)</div>
+                    </th>
                     <th title="মোট কর্মঘণ্টা ও ডিউটি ব্যালেন্স (+/-)">ঘণ্টা (+/-)</th>
                   </tr>
                 </thead>
@@ -1543,13 +1636,37 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
                         </td>
                         <td
                           className={`ms-sum-cell is-wd ${(st.weekendDuty || 0) === 0 ? 'is-zero' : ''}`}
-                          title={`ফ্রাইডে ডিউটি: ${st.weekendDuty || 0} (+${st.rosterBonusDays || 0}) | অনুপস্থিত: ${st.absent || 0} | আনপেইড ছুটি: ${st.unpaidLeave || 0} | নেট (+/-): ${(st.netBalanceDays || 0) > 0 ? '+' : ''}${st.netBalanceDays || 0}`}
+                          title={`ফ্রাইডে ডিউটি: ${st.weekendDuty || 0} (+${st.rosterBonusDays || 0}) | অনুপস্থিত: ${st.absent || 0} | আনপেইড ছুটি: ${st.unpaidLeave || 0} | নেট (+/-): ${formatSignedDays(st.netBalanceDays)}`}
                         >
                           {st.weekendDuty > 0 ? st.weekendDuty : '—'}
                         </td>
+                        {(() => {
+                          const netDays = roundHalfDays(st.netBalanceDays);
+                          const netLabel = formatSignedDays(netDays);
+                          const netTone = netDays > 0 ? 'is-pos' : netDays < 0 ? 'is-neg' : 'is-zero';
+                          return (
+                            <td
+                              className={`ms-sum-cell ms-net-cell ${netTone}`}
+                              title={`ফ্রাইডে ডিউটি: ${st.weekendDuty || 0} (+${st.rosterBonusDays || 0}) − অনুপস্থিত: ${st.absent || 0} − আনপেইড ছুটি: ${st.unpaidLeave || 0} = ${netLabel}`}
+                            >
+                              {netLabel}
+                            </td>
+                          );
+                        })()}
                         <td
                           className="ms-hours-cell"
-                          title={`মোট কাজ: ${st.workHours}h | কাঙ্ক্ষিত: ${st.expectedHours}h`}
+                          title={[
+                            `মোট কাজ: ${st.workHours}h | কাঙ্ক্ষিত: ${st.expectedHours}h`,
+                            st.preShiftTrimmedMinutes > 0
+                              ? `২ ঘণ্টার আগের / Morning ছুটির পাঞ্চ বাদ: ${st.preShiftTrimmedMinutes}মি.`
+                              : null,
+                            st.missingOutDays > 0
+                              ? `আউট-পাঞ্চ মিসিং (বাদ): ${st.missingOutDays} দিন`
+                              : null,
+                            'শিফটের সর্বোচ্চ ২ ঘণ্টা আগে পর্যন্ত ধরা হয়েছে; পূর্ণ ছুটি, Holiday, Weekend, Absent ও Pending Late বাদ'
+                          ]
+                            .filter(Boolean)
+                            .join('\n')}
                         >
                           <div
                             className={`ms-hours-diff ${
@@ -1558,7 +1675,14 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
                           >
                             {st.diffLabel}
                           </div>
-                          <div className="ms-hours-sub">{st.workHours}h</div>
+                          <div className="ms-hours-sub">
+                            {st.workHours}h
+                            {st.missingOutDays > 0 && (
+                              <span className="ms-hours-warn" aria-label={`${st.missingOutDays} দিন আউট-পাঞ্চ মিসিং`}>
+                                {' '}· ⚠{st.missingOutDays}
+                              </span>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -1635,7 +1759,36 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
                           {st.weekendDuty || 0}
                         </span>
                       </div>
-                      <div>
+                      <div
+                        title={`ফ্রাইডে ডিউটি: ${st.weekendDuty || 0} (+${st.rosterBonusDays || 0}) − অনুপস্থিত: ${st.absent || 0} − আনপেইড ছুটি: ${st.unpaidLeave || 0}`}
+                      >
+                        <span className="ms-mstat-label">নেট (+/-)</span>
+                        <span
+                          className={`ms-mstat-val ms-net-val ${
+                            roundHalfDays(st.netBalanceDays) > 0
+                              ? 'is-pos'
+                              : roundHalfDays(st.netBalanceDays) < 0
+                                ? 'is-neg'
+                                : 'is-zero'
+                          }`}
+                        >
+                          {formatSignedDays(st.netBalanceDays)}
+                        </span>
+                      </div>
+                      <div
+                        className="ms-mstat-span-2"
+                        title={[
+                          `মোট কাজ: ${st.workHours}h | কাঙ্ক্ষিত: ${st.expectedHours}h`,
+                          st.preShiftTrimmedMinutes > 0
+                            ? `২ ঘণ্টার আগের / Morning ছুটির পাঞ্চ বাদ: ${st.preShiftTrimmedMinutes}মি.`
+                            : null,
+                          st.missingOutDays > 0
+                            ? `আউট-পাঞ্চ মিসিং (বাদ): ${st.missingOutDays} দিন`
+                            : null
+                        ]
+                          .filter(Boolean)
+                          .join('\n')}
+                      >
                         <span className="ms-mstat-label">ব্যালেন্স</span>
                         <span
                           className="ms-mstat-val"
@@ -1649,6 +1802,9 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
                           }}
                         >
                           {st.diffLabel}
+                          {st.missingOutDays > 0 && (
+                            <span className="ms-hours-warn"> ⚠{st.missingOutDays}</span>
+                          )}
                         </span>
                       </div>
                     </div>
