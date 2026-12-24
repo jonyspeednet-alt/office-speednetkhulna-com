@@ -1516,9 +1516,79 @@ const syncAttendanceAfterRosterChange = async (userIds, dutyDate) => {
   }
 };
 
+const VALID_DUTY_GROUPS = new Set(['day_support', 'night_support', 'technician']);
+const DEFAULT_NOTICE_TITLE = 'শুক্রবারে ডিউটির তালিকা';
+const DEFAULT_NOTICE_SUBTITLE = 'উক্ত তারিখে কেউ ডিউটি না করলে তার পরবর্তী ৩ (তিন) দিন অনুপস্থিত হিসেবে গণ্য হবে।';
+const DEFAULT_NOTICE_SIGNATORIES = ['সি.ই.ও', 'অপারেশন ব্যবস্থাপক', 'ম্যানেজমেন্ট'];
+
+const normalizeDutyGroup = (val) => {
+  if (val === undefined) return undefined;
+  if (val === null || String(val).trim() === '') return null;
+  const g = String(val).trim().toLowerCase();
+  if (VALID_DUTY_GROUPS.has(g)) return g;
+  return false;
+};
+
+const normalizeDisplayName = (val) => {
+  if (val === undefined) return undefined;
+  if (val === null) return null;
+  const s = String(val).trim().slice(0, 60);
+  return s || null;
+};
+
+const parseSignatories = (raw) => {
+  const arr = Array.isArray(raw) ? raw : DEFAULT_NOTICE_SIGNATORIES;
+  const cleaned = arr
+    .map((s) => String(s || '').trim().slice(0, 80))
+    .filter(Boolean)
+    .slice(0, 5);
+  return cleaned.length > 0 ? cleaned : [...DEFAULT_NOTICE_SIGNATORIES];
+};
+
+const bumpNoticeRevision = async (client, month, actorId, note = null) => {
+  if (!/^\d{4}-\d{2}$/.test(String(month || ''))) return 1;
+  const cleanedNote = note ? String(note).trim().slice(0, 300) : null;
+  const r = await client.query(
+    `INSERT INTO weekend_duty_notice_meta (
+       month, title, subtitle, signatories, revision_no, last_updated_note, updated_by, updated_at
+     ) VALUES ($1, $2, $3, $4::jsonb, 1, $5, $6, NOW())
+     ON CONFLICT (month) DO UPDATE SET
+       revision_no = weekend_duty_notice_meta.revision_no + 1,
+       last_updated_note = COALESCE($5, weekend_duty_notice_meta.last_updated_note),
+       updated_by = $6,
+       updated_at = NOW()
+     RETURNING revision_no`,
+    [
+      month,
+      DEFAULT_NOTICE_TITLE,
+      DEFAULT_NOTICE_SUBTITLE,
+      JSON.stringify(DEFAULT_NOTICE_SIGNATORIES),
+      cleanedNote,
+      actorId || null
+    ]
+  );
+  return Number(r.rows[0]?.revision_no || 1);
+};
+
+const upsertNamePref = async (client, userId, displayName, dutyGroup) => {
+  const hasName = typeof displayName === 'string' && displayName.length > 0;
+  const hasGroup = typeof dutyGroup === 'string' && VALID_DUTY_GROUPS.has(dutyGroup);
+  if (!hasName && !hasGroup) return;
+  await client.query(
+    `INSERT INTO weekend_duty_name_prefs (user_id, short_name, default_group, updated_at)
+     VALUES ($1, $2, $3, NOW())
+     ON CONFLICT (user_id) DO UPDATE SET
+       short_name = COALESCE(EXCLUDED.short_name, weekend_duty_name_prefs.short_name),
+       default_group = COALESCE(EXCLUDED.default_group, weekend_duty_name_prefs.default_group),
+       updated_at = NOW()`,
+    [userId, hasName ? displayName : null, hasGroup ? dutyGroup : null]
+  );
+};
+
 /**
  * GET /api/attendance/weekend-duty-roster
- * Returns all Fridays in targetMonth with counts + all active employees with roster & live attendance status for selectedDate
+ * Returns all Fridays in targetMonth with counts, full monthly roster matrix, notice meta,
+ * and all active employees with roster & live attendance status for selectedDate
  */
 const getWeekendDutyRoster = async (req, res) => {
   try {
@@ -1535,18 +1605,17 @@ const getWeekendDutyRoster = async (req, res) => {
 
     let selectedDate = String(req.query.date || '').trim();
     if (!fridays.includes(selectedDate)) {
-      // Pick the first Friday >= today in this month, else the last Friday of the month
       selectedDate = fridays.find((f) => f >= today) || fridays[fridays.length - 1];
     }
 
     const startDate = `${targetMonth}-01`;
 
-    const [monthCountsRes, employeesRes, deptRes, settings] = await Promise.all([
+    const [monthCountsRes, monthRowsRes, noticeMetaRes, employeesRes, deptRes, settings] = await Promise.all([
       pool.query(
         `SELECT
            TO_CHAR(wdr.duty_date, 'YYYY-MM-DD') AS duty_date,
            COUNT(*)::int AS assigned_count,
-           COUNT(*) FILTER (WHERE s.status IN ('Weekend Duty', 'Overtime', 'Present', 'Late'))::int AS worked_count,
+           COUNT(*) FILTER (WHERE s.status IN ('Weekend Duty', 'Overtime', 'Present', 'Late', 'Half-Day'))::int AS worked_count,
            COUNT(*) FILTER (WHERE wdr.duty_date <= $2::date AND (s.status IS NULL OR s.status = 'Absent'))::int AS missed_count
          FROM weekend_duty_roster wdr
          JOIN users u ON u.id = wdr.user_id AND u.status ILIKE 'active' AND COALESCE(u.exclude_from_attendance, FALSE) = FALSE
@@ -1556,6 +1625,67 @@ const getWeekendDutyRoster = async (req, res) => {
            AND wdr.duty_date < ($1::date + INTERVAL '1 month')
          GROUP BY wdr.duty_date`,
         [startDate, today]
+      ),
+      pool.query(
+        `SELECT
+           wdr.id AS roster_id,
+           TO_CHAR(wdr.duty_date, 'YYYY-MM-DD') AS duty_date,
+           wdr.user_id,
+           wdr.duty_group,
+           wdr.display_name,
+           wdr.shift_start AS roster_shift_start,
+           wdr.shift_end AS roster_shift_end,
+           wdr.notes AS roster_notes,
+           wdr.updated_at AS roster_updated_at,
+           u_by.full_name AS assigned_by_name,
+           u.employee_id,
+           u.full_name,
+           u.department,
+           u.designation,
+           u.work_location,
+           u.profile_pic,
+           u.office_start_time,
+           u.office_end_time,
+           u.grace_period_minutes,
+           pref.short_name AS default_short_name,
+           pref.default_group AS default_duty_group,
+           s.status AS summary_status,
+           s.is_manually_adjusted,
+           s.first_in,
+           s.last_out,
+           s.work_minutes,
+           s.late_minutes,
+           lt.name AS leave_type,
+           lr.half_day_period AS leave_half_day_period
+         FROM weekend_duty_roster wdr
+         JOIN users u ON u.id = wdr.user_id AND COALESCE(u.exclude_from_attendance, FALSE) = FALSE
+         LEFT JOIN weekend_duty_name_prefs pref ON pref.user_id = u.id
+         LEFT JOIN users u_by ON u_by.id = wdr.assigned_by
+         LEFT JOIN attendance_daily_summary s
+           ON s.user_id = wdr.user_id AND s.attendance_date = wdr.duty_date
+         LEFT JOIN leave_requests lr
+           ON lr.user_id = wdr.user_id AND lr.status = 'Approved' AND wdr.duty_date BETWEEN lr.start_date AND lr.end_date
+         LEFT JOIN leave_types lt
+           ON lt.id = lr.leave_type_id
+         WHERE wdr.duty_date >= $1::date
+           AND wdr.duty_date < ($1::date + INTERVAL '1 month')
+         ORDER BY wdr.duty_date ASC, wdr.id ASC`,
+        [startDate]
+      ),
+      pool.query(
+        `SELECT
+           m.month,
+           m.title,
+           m.subtitle,
+           m.signatories,
+           m.revision_no,
+           m.last_updated_note,
+           m.updated_at,
+           u.full_name AS updated_by_name
+         FROM weekend_duty_notice_meta m
+         LEFT JOIN users u ON u.id = m.updated_by
+         WHERE m.month = $1`,
+        [targetMonth]
       ),
       pool.query(
         `SELECT
@@ -1569,8 +1699,12 @@ const getWeekendDutyRoster = async (req, res) => {
            u.office_start_time,
            u.office_end_time,
            u.grace_period_minutes,
+           pref.short_name AS default_short_name,
+           pref.default_group AS default_duty_group,
            (wdr.id IS NOT NULL) AS is_rostered,
            wdr.id AS roster_id,
+           wdr.duty_group,
+           wdr.display_name,
            wdr.shift_start AS roster_shift_start,
            wdr.shift_end AS roster_shift_end,
            wdr.notes AS roster_notes,
@@ -1585,6 +1719,7 @@ const getWeekendDutyRoster = async (req, res) => {
            lt.name AS leave_type,
            lr.half_day_period AS leave_half_day_period
          FROM users u
+         LEFT JOIN weekend_duty_name_prefs pref ON pref.user_id = u.id
          LEFT JOIN weekend_duty_roster wdr
            ON wdr.user_id = u.id AND wdr.duty_date = $1::date
          LEFT JOIN users u_by
@@ -1597,7 +1732,7 @@ const getWeekendDutyRoster = async (req, res) => {
            ON lt.id = lr.leave_type_id
          WHERE u.status ILIKE 'active'
            AND COALESCE(u.exclude_from_attendance, FALSE) = FALSE
-         ORDER BY (wdr.id IS NOT NULL) DESC, u.department ASC, u.full_name ASC`,
+         ORDER BY (wdr.id IS NOT NULL) DESC, COALESCE(wdr.id, 999999999) ASC, u.department ASC, u.full_name ASC`,
         [selectedDate]
       ),
       pool.query(`
@@ -1620,6 +1755,66 @@ const getWeekendDutyRoster = async (req, res) => {
       };
     }
 
+    const entriesByDate = {};
+    for (const f of fridays) entriesByDate[f] = [];
+    let latestRosterUpdate = null;
+
+    for (const row of monthRowsRes.rows) {
+      const dateStr = row.duty_date;
+      if (!entriesByDate[dateStr]) entriesByDate[dateStr] = [];
+      const isFutureDate = dateStr > today;
+      let effectiveStatus = 'Scheduled';
+      if (row.summary_status) {
+        effectiveStatus = row.summary_status;
+      } else if (row.leave_type) {
+        effectiveStatus = 'Leave';
+      } else {
+        effectiveStatus = isFutureDate ? 'Scheduled' : 'Absent';
+      }
+      const normalized = resolveDisplayAttendance({
+        storedLateMinutes: row.late_minutes,
+        firstIn: row.first_in,
+        dateStr,
+        shiftStartStr: row.roster_shift_start || row.office_start_time || settings.officeStartTime,
+        shiftEndStr: row.roster_shift_end || row.office_end_time || settings.officeEndTime,
+        graceMinutes: row.grace_period_minutes,
+        fallbackGraceMinutes: settings.gracePeriodMinutes,
+        status: effectiveStatus,
+        halfDayPeriod: row.leave_half_day_period,
+        isManuallyAdjusted: row.is_manually_adjusted
+      });
+      if (row.roster_updated_at) {
+        const ts = new Date(row.roster_updated_at).getTime();
+        if (!Number.isNaN(ts) && (!latestRosterUpdate || ts > latestRosterUpdate)) {
+          latestRosterUpdate = ts;
+        }
+      }
+      entriesByDate[dateStr].push({
+        roster_id: row.roster_id,
+        duty_date: dateStr,
+        user_id: row.user_id,
+        employee_id: row.employee_id,
+        full_name: row.full_name,
+        department: row.department,
+        designation: row.designation,
+        work_location: row.work_location,
+        profile_pic: row.profile_pic,
+        duty_group: row.duty_group || null,
+        display_name: row.display_name || row.default_short_name || null,
+        roster_shift_start: row.roster_shift_start,
+        roster_shift_end: row.roster_shift_end,
+        roster_notes: row.roster_notes,
+        roster_updated_at: row.roster_updated_at,
+        assigned_by_name: row.assigned_by_name,
+        first_in: row.first_in,
+        last_out: row.last_out,
+        work_minutes: row.work_minutes,
+        late_minutes: normalized.late_minutes,
+        leave_type: row.leave_type,
+        effective_status: normalized.status
+      });
+    }
+
     const fridaySummaries = fridays.map((dateStr) => ({
       date: dateStr,
       isPast: dateStr < today,
@@ -1629,6 +1824,34 @@ const getWeekendDutyRoster = async (req, res) => {
       workedCount: countsByDate[dateStr]?.workedCount || 0,
       missedCount: countsByDate[dateStr]?.missedCount || 0
     }));
+
+    const monthSchedule = fridays.map((dateStr) => {
+      const items = entriesByDate[dateStr] || [];
+      return {
+        date: dateStr,
+        isPast: dateStr < today,
+        isToday: dateStr === today,
+        isFuture: dateStr > today,
+        assignedCount: items.length,
+        workedCount: items.filter((e) =>
+          ['Weekend Duty', 'Overtime', 'Present', 'Late', 'Half-Day'].includes(e.effective_status)
+        ).length,
+        missedCount: dateStr <= today ? items.filter((e) => e.effective_status === 'Absent').length : 0,
+        entries: items
+      };
+    });
+
+    const metaRow = noticeMetaRes.rows[0] || null;
+    const noticeMeta = {
+      month: targetMonth,
+      title: metaRow?.title || DEFAULT_NOTICE_TITLE,
+      subtitle: metaRow?.subtitle || DEFAULT_NOTICE_SUBTITLE,
+      signatories: parseSignatories(metaRow?.signatories),
+      revisionNo: Number(metaRow?.revision_no || 1),
+      lastUpdatedNote: metaRow?.last_updated_note || '',
+      updatedAt: metaRow?.updated_at || (latestRosterUpdate ? new Date(latestRosterUpdate).toISOString() : null),
+      updatedByName: metaRow?.updated_by_name || null
+    };
 
     const isFutureSelected = selectedDate > today;
     const employees = employeesRes.rows.map((row) => {
@@ -1658,6 +1881,7 @@ const getWeekendDutyRoster = async (req, res) => {
       });
       return {
         ...row,
+        display_name: row.display_name || row.default_short_name || null,
         late_minutes: normalized.late_minutes,
         half_day_no_punch: normalized.half_day_no_punch,
         effective_status: normalized.status
@@ -1678,6 +1902,8 @@ const getWeekendDutyRoster = async (req, res) => {
       selectedDate,
       today,
       fridays: fridaySummaries,
+      monthSchedule,
+      noticeMeta,
       departments: deptRes.rows.map((r) => r.department),
       summary: {
         totalEmployees: employees.length,
@@ -1705,6 +1931,7 @@ const saveWeekendDutyRoster = async (req, res) => {
     const actorId = req.user?.id || null;
     const dutyDate = String(req.body?.dutyDate || '').trim();
     const rawEntries = req.body?.entries;
+    const updateNote = req.body?.updateNote ? String(req.body.updateNote).trim().slice(0, 300) : null;
 
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dutyDate) || !parseIsoDateUtc(dutyDate)) {
       return res.status(400).json({ message: 'সঠিক তারিখ (YYYY-MM-DD) প্রদান করুন।' });
@@ -1726,13 +1953,23 @@ const saveWeekendDutyRoster = async (req, res) => {
       if (!Number.isInteger(uid) || uid <= 0) {
         return res.status(400).json({ message: 'অবৈধ কর্মী আইডি পাওয়া গেছে।' });
       }
-      const shiftStart = normalizeTimeInput(item?.shiftStart);
-      const shiftEnd = normalizeTimeInput(item?.shiftEnd);
-      if (shiftStart === undefined || shiftEnd === undefined) {
+      const shiftStart = item?.shiftStart === undefined ? undefined : normalizeTimeInput(item?.shiftStart);
+      const shiftEnd = item?.shiftEnd === undefined ? undefined : normalizeTimeInput(item?.shiftEnd);
+      if (shiftStart === undefined && item?.shiftStart !== undefined) {
         return res.status(400).json({ message: 'সঠিক শিফট সময় (HH:MM) প্রদান করুন।' });
       }
-      const notes = item?.notes ? String(item.notes).trim().slice(0, 300) : null;
-      cleanedMap.set(uid, { userId: uid, shiftStart, shiftEnd, notes });
+      if (shiftEnd === undefined && item?.shiftEnd !== undefined) {
+        return res.status(400).json({ message: 'সঠিক শিফট সময় (HH:MM) প্রদান করুন।' });
+      }
+      const dutyGroup = normalizeDutyGroup(item?.dutyGroup);
+      if (dutyGroup === false) {
+        return res.status(400).json({ message: 'অবৈধ ডিউটি গ্রুপ পাওয়া গেছে।' });
+      }
+      const displayName = normalizeDisplayName(item?.displayName);
+      const notes = item?.notes === undefined
+        ? undefined
+        : (item?.notes ? String(item.notes).trim().slice(0, 300) : null);
+      cleanedMap.set(uid, { userId: uid, shiftStart, shiftEnd, notes, dutyGroup, displayName });
     }
     const cleanedEntries = Array.from(cleanedMap.values());
     const nextUserIds = cleanedEntries.map((e) => e.userId);
@@ -1757,19 +1994,37 @@ const saveWeekendDutyRoster = async (req, res) => {
       for (const entry of cleanedEntries) {
         await client.query(
           `INSERT INTO weekend_duty_roster (
-             user_id, duty_date, shift_start, shift_end, notes, assigned_by, created_at, updated_at
-           ) VALUES ($1, $2::date, $3::time, $4::time, $5, $6, NOW(), NOW())
+             user_id, duty_date, shift_start, shift_end, notes, duty_group, display_name, assigned_by, created_at, updated_at
+           ) VALUES ($1, $2::date, $3::time, $4::time, $5, $6, $7, $8, NOW(), NOW())
            ON CONFLICT (user_id, duty_date) DO UPDATE SET
-             shift_start = EXCLUDED.shift_start,
-             shift_end = EXCLUDED.shift_end,
-             notes = EXCLUDED.notes,
+             shift_start = CASE WHEN $9::boolean THEN EXCLUDED.shift_start ELSE weekend_duty_roster.shift_start END,
+             shift_end = CASE WHEN $10::boolean THEN EXCLUDED.shift_end ELSE weekend_duty_roster.shift_end END,
+             notes = CASE WHEN $11::boolean THEN EXCLUDED.notes ELSE weekend_duty_roster.notes END,
+             duty_group = CASE WHEN $12::boolean THEN EXCLUDED.duty_group ELSE weekend_duty_roster.duty_group END,
+             display_name = CASE WHEN $13::boolean THEN EXCLUDED.display_name ELSE weekend_duty_roster.display_name END,
              assigned_by = EXCLUDED.assigned_by,
              updated_at = NOW()`,
-          [entry.userId, dutyDate, entry.shiftStart, entry.shiftEnd, entry.notes, actorId]
+          [
+            entry.userId,
+            dutyDate,
+            entry.shiftStart === undefined ? null : entry.shiftStart,
+            entry.shiftEnd === undefined ? null : entry.shiftEnd,
+            entry.notes === undefined ? null : entry.notes,
+            entry.dutyGroup === undefined ? null : entry.dutyGroup,
+            entry.displayName === undefined ? null : entry.displayName,
+            actorId,
+            entry.shiftStart !== undefined,
+            entry.shiftEnd !== undefined,
+            entry.notes !== undefined,
+            entry.dutyGroup !== undefined,
+            entry.displayName !== undefined
+          ]
         );
+        await upsertNamePref(client, entry.userId, entry.displayName, entry.dutyGroup);
       }
     }
 
+    const revisionNo = await bumpNoticeRevision(client, dutyDate.slice(0, 7), actorId, updateNote);
     await client.query('COMMIT');
 
     const affectedUserIds = Array.from(new Set([...prevUserIds, ...nextUserIds]));
@@ -1779,7 +2034,8 @@ const saveWeekendDutyRoster = async (req, res) => {
       success: true,
       message: `${dutyDate} তারিখের শুক্রবারের ডিউটি রস্টার সংরক্ষিত হয়েছে (${cleanedEntries.length} জন)।`,
       dutyDate,
-      assignedCount: cleanedEntries.length
+      assignedCount: cleanedEntries.length,
+      revisionNo
     });
   } catch (err) {
     try {
@@ -1791,6 +2047,263 @@ const saveWeekendDutyRoster = async (req, res) => {
     return res.status(500).json({ message: 'শুক্রবারের ডিউটি রস্টার সংরক্ষণ করা যায়নি।' });
   } finally {
     client.release();
+  }
+};
+
+/**
+ * PUT /api/attendance/weekend-duty-roster/month
+ * Saves an entire month's Friday schedules in a single atomic transaction
+ */
+const saveMonthlyWeekendDutyRoster = async (req, res) => {
+  const client = await pool.connect();
+  try {
+    await ensureWeekendDutyRosterTable();
+    const actorId = req.user?.id || null;
+    const targetMonth = String(req.body?.month || '').trim();
+    const rawSchedules = req.body?.schedules;
+    const updateNote = req.body?.updateNote ? String(req.body.updateNote).trim().slice(0, 300) : null;
+
+    if (!/^\d{4}-\d{2}$/.test(targetMonth)) {
+      return res.status(400).json({ message: 'সঠিক মাস (YYYY-MM) প্রদান করুন।' });
+    }
+    const validFridays = new Set(getFridaysInMonth(targetMonth));
+    if (validFridays.size === 0) {
+      return res.status(400).json({ message: 'অবৈধ মাস।' });
+    }
+    if (!Array.isArray(rawSchedules) || rawSchedules.length === 0) {
+      return res.status(400).json({ message: 'কমপক্ষে একটি শুক্রবারের শিডিউল প্রদান করুন।' });
+    }
+
+    const parsedSchedules = [];
+    for (const day of rawSchedules) {
+      const dutyDate = String(day?.dutyDate || '').trim();
+      if (!validFridays.has(dutyDate)) {
+        return res.status(400).json({ message: `${dutyDate} তারিখটি ${targetMonth} মাসের শুক্রবার নয়।` });
+      }
+      if (!Array.isArray(day?.entries)) {
+        return res.status(400).json({ message: `${dutyDate} এর তালিকা সঠিক নয়।` });
+      }
+      if (day.entries.length > 500) {
+        return res.status(400).json({ message: 'একদিনে সর্বোচ্চ ৫০০ জন কর্মী নির্ধারণ করা যাবে।' });
+      }
+      const cleanedMap = new Map();
+      for (const item of day.entries) {
+        const uid = parseInt(item?.userId, 10);
+        if (!Number.isInteger(uid) || uid <= 0) {
+          return res.status(400).json({ message: 'অবৈধ কর্মী আইডি পাওয়া গেছে।' });
+        }
+        const dutyGroup = normalizeDutyGroup(item?.dutyGroup);
+        if (dutyGroup === false) {
+          return res.status(400).json({ message: 'অবৈধ ডিউটি গ্রুপ পাওয়া গেছে।' });
+        }
+        const displayName = normalizeDisplayName(item?.displayName);
+        const shiftStart = item?.shiftStart === undefined ? undefined : normalizeTimeInput(item?.shiftStart);
+        const shiftEnd = item?.shiftEnd === undefined ? undefined : normalizeTimeInput(item?.shiftEnd);
+        if (shiftStart === undefined && item?.shiftStart !== undefined) {
+          return res.status(400).json({ message: 'সঠিক শিফট সময় (HH:MM) প্রদান করুন।' });
+        }
+        if (shiftEnd === undefined && item?.shiftEnd !== undefined) {
+          return res.status(400).json({ message: 'সঠিক শিফট সময় (HH:MM) প্রদান করুন।' });
+        }
+        const notes = item?.notes === undefined
+          ? undefined
+          : (item?.notes ? String(item.notes).trim().slice(0, 300) : null);
+        cleanedMap.set(uid, { userId: uid, dutyGroup, displayName, shiftStart, shiftEnd, notes });
+      }
+      parsedSchedules.push({ dutyDate, entries: Array.from(cleanedMap.values()) });
+    }
+
+    await client.query('BEGIN');
+    const affectedByDate = [];
+
+    for (const day of parsedSchedules) {
+      const prevRes = await client.query(
+        `SELECT user_id FROM weekend_duty_roster WHERE duty_date = $1::date`,
+        [day.dutyDate]
+      );
+      const prevUserIds = prevRes.rows.map((r) => Number(r.user_id));
+      const nextUserIds = day.entries.map((e) => e.userId);
+
+      if (nextUserIds.length === 0) {
+        await client.query(`DELETE FROM weekend_duty_roster WHERE duty_date = $1::date`, [day.dutyDate]);
+      } else {
+        await client.query(
+          `DELETE FROM weekend_duty_roster
+           WHERE duty_date = $1::date AND NOT (user_id = ANY($2::int[]))`,
+          [day.dutyDate, nextUserIds]
+        );
+        for (const entry of day.entries) {
+          await client.query(
+            `INSERT INTO weekend_duty_roster (
+               user_id, duty_date, shift_start, shift_end, notes, duty_group, display_name, assigned_by, created_at, updated_at
+             ) VALUES ($1, $2::date, $3::time, $4::time, $5, $6, $7, $8, NOW(), NOW())
+             ON CONFLICT (user_id, duty_date) DO UPDATE SET
+               shift_start = CASE WHEN $9::boolean THEN EXCLUDED.shift_start ELSE weekend_duty_roster.shift_start END,
+               shift_end = CASE WHEN $10::boolean THEN EXCLUDED.shift_end ELSE weekend_duty_roster.shift_end END,
+               notes = CASE WHEN $11::boolean THEN EXCLUDED.notes ELSE weekend_duty_roster.notes END,
+               duty_group = CASE WHEN $12::boolean THEN EXCLUDED.duty_group ELSE weekend_duty_roster.duty_group END,
+               display_name = CASE WHEN $13::boolean THEN EXCLUDED.display_name ELSE weekend_duty_roster.display_name END,
+               assigned_by = EXCLUDED.assigned_by,
+               updated_at = NOW()`,
+            [
+              entry.userId,
+              day.dutyDate,
+              entry.shiftStart === undefined ? null : entry.shiftStart,
+              entry.shiftEnd === undefined ? null : entry.shiftEnd,
+              entry.notes === undefined ? null : entry.notes,
+              entry.dutyGroup === undefined ? null : entry.dutyGroup,
+              entry.displayName === undefined ? null : entry.displayName,
+              actorId,
+              entry.shiftStart !== undefined,
+              entry.shiftEnd !== undefined,
+              entry.notes !== undefined,
+              entry.dutyGroup !== undefined,
+              entry.displayName !== undefined
+            ]
+          );
+          await upsertNamePref(client, entry.userId, entry.displayName, entry.dutyGroup);
+        }
+      }
+
+      affectedByDate.push({
+        dutyDate: day.dutyDate,
+        userIds: Array.from(new Set([...prevUserIds, ...nextUserIds]))
+      });
+    }
+
+    const revisionNo = await bumpNoticeRevision(client, targetMonth, actorId, updateNote);
+    await client.query('COMMIT');
+
+    for (const item of affectedByDate) {
+      await syncAttendanceAfterRosterChange(item.userIds, item.dutyDate);
+    }
+
+    return res.json({
+      success: true,
+      message: `${targetMonth} মাসের ডিউটি রস্টার সংরক্ষিত হয়েছে (সংস্করণ ${revisionNo})।`,
+      month: targetMonth,
+      updatedFridays: parsedSchedules.length,
+      revisionNo
+    });
+  } catch (err) {
+    try {
+      await client.query('ROLLBACK');
+    } catch (_) {
+      // ignore rollback errors
+    }
+    console.error('[ATTENDANCE] Error saveMonthlyWeekendDutyRoster:', err.message);
+    return res.status(500).json({ message: 'মাসিক ডিউটি রস্টার সংরক্ষণ করা যায়নি।' });
+  } finally {
+    client.release();
+  }
+};
+
+/**
+ * PUT /api/attendance/weekend-duty-roster/notice-meta
+ * Updates customizable Bengali notice heading, subtitle, signatories, and revision note for a month
+ */
+const saveWeekendDutyNoticeMeta = async (req, res) => {
+  try {
+    await ensureWeekendDutyRosterTable();
+    const actorId = req.user?.id || null;
+    const targetMonth = String(req.body?.month || '').trim();
+    if (!/^\d{4}-\d{2}$/.test(targetMonth)) {
+      return res.status(400).json({ message: 'সঠিক মাস (YYYY-MM) প্রদান করুন।' });
+    }
+    const title = String(req.body?.title || '').trim().slice(0, 140) || DEFAULT_NOTICE_TITLE;
+    const subtitle = String(req.body?.subtitle || '').trim().slice(0, 400) || DEFAULT_NOTICE_SUBTITLE;
+    const signatories = parseSignatories(req.body?.signatories);
+    const lastUpdatedNote = req.body?.lastUpdatedNote
+      ? String(req.body.lastUpdatedNote).trim().slice(0, 300)
+      : null;
+
+    const r = await pool.query(
+      `INSERT INTO weekend_duty_notice_meta (
+         month, title, subtitle, signatories, revision_no, last_updated_note, updated_by, updated_at
+       ) VALUES ($1, $2, $3, $4::jsonb, 1, $5, $6, NOW())
+       ON CONFLICT (month) DO UPDATE SET
+         title = EXCLUDED.title,
+         subtitle = EXCLUDED.subtitle,
+         signatories = EXCLUDED.signatories,
+         last_updated_note = EXCLUDED.last_updated_note,
+         updated_by = EXCLUDED.updated_by,
+         updated_at = NOW()
+       RETURNING month, title, subtitle, signatories, revision_no, last_updated_note, updated_at`,
+      [targetMonth, title, subtitle, JSON.stringify(signatories), lastUpdatedNote, actorId]
+    );
+    const row = r.rows[0];
+    return res.json({
+      success: true,
+      message: 'নোটিশের তথ্য সংরক্ষিত হয়েছে।',
+      noticeMeta: {
+        month: row.month,
+        title: row.title,
+        subtitle: row.subtitle,
+        signatories: parseSignatories(row.signatories),
+        revisionNo: Number(row.revision_no || 1),
+        lastUpdatedNote: row.last_updated_note || '',
+        updatedAt: row.updated_at
+      }
+    });
+  } catch (err) {
+    console.error('[ATTENDANCE] Error saveWeekendDutyNoticeMeta:', err.message);
+    return res.status(500).json({ message: 'নোটিশের তথ্য সংরক্ষণ করা যায়নি।' });
+  }
+};
+
+/**
+ * GET /api/attendance/weekend-duty-roster/history
+ * Returns summary list of all months with saved Friday duty rosters
+ */
+const getWeekendDutyRosterHistory = async (req, res) => {
+  try {
+    await Promise.all([ensureWeekendDutyRosterTable(), ensureEmployeeExemptionColumns(pool)]);
+    const today = getDhakaTodayStr();
+
+    const histRes = await pool.query(
+      `SELECT
+         TO_CHAR(wdr.duty_date, 'YYYY-MM') AS month,
+         COUNT(DISTINCT wdr.duty_date)::int AS fridays_count,
+         COUNT(*)::int AS total_assignments,
+         COUNT(DISTINCT wdr.user_id)::int AS unique_employees,
+         COUNT(*) FILTER (WHERE s.status IN ('Weekend Duty', 'Overtime', 'Present', 'Late', 'Half-Day'))::int AS worked_count,
+         COUNT(*) FILTER (WHERE wdr.duty_date <= $1::date AND (s.status IS NULL OR s.status = 'Absent'))::int AS missed_count,
+         MAX(wdr.updated_at) AS last_roster_update,
+         m.revision_no,
+         m.last_updated_note,
+         m.updated_at AS meta_updated_at,
+         u_by.full_name AS updated_by_name
+       FROM weekend_duty_roster wdr
+       JOIN users u ON u.id = wdr.user_id AND COALESCE(u.exclude_from_attendance, FALSE) = FALSE
+       LEFT JOIN attendance_daily_summary s
+         ON s.user_id = wdr.user_id AND s.attendance_date = wdr.duty_date
+       LEFT JOIN weekend_duty_notice_meta m
+         ON m.month = TO_CHAR(wdr.duty_date, 'YYYY-MM')
+       LEFT JOIN users u_by ON u_by.id = m.updated_by
+       GROUP BY TO_CHAR(wdr.duty_date, 'YYYY-MM'), m.revision_no, m.last_updated_note, m.updated_at, u_by.full_name
+       ORDER BY month DESC
+       LIMIT 36`,
+      [today]
+    );
+
+    return res.json({
+      success: true,
+      history: histRes.rows.map((r) => ({
+        month: r.month,
+        fridaysCount: r.fridays_count,
+        totalAssignments: r.total_assignments,
+        uniqueEmployees: r.unique_employees,
+        workedCount: r.worked_count,
+        missedCount: r.missed_count,
+        revisionNo: Number(r.revision_no || 1),
+        lastUpdatedNote: r.last_updated_note || '',
+        updatedAt: r.meta_updated_at || r.last_roster_update || null,
+        updatedByName: r.updated_by_name || null
+      }))
+    });
+  } catch (err) {
+    console.error('[ATTENDANCE] Error getWeekendDutyRosterHistory:', err.message);
+    return res.status(500).json({ message: 'ইতিহাস লোড করতে সমস্যা হয়েছে।' });
   }
 };
 
@@ -1824,10 +2337,11 @@ const copyWeekendDutyRoster = async (req, res) => {
     await client.query('BEGIN');
 
     const sourceRowsRes = await client.query(
-      `SELECT wdr.user_id, wdr.shift_start, wdr.shift_end, wdr.notes
+      `SELECT wdr.user_id, wdr.shift_start, wdr.shift_end, wdr.notes, wdr.duty_group, wdr.display_name
        FROM weekend_duty_roster wdr
        JOIN users u ON u.id = wdr.user_id AND u.status ILIKE 'active' AND COALESCE(u.exclude_from_attendance, FALSE) = FALSE
-       WHERE wdr.duty_date = $1::date`,
+       WHERE wdr.duty_date = $1::date
+       ORDER BY wdr.id ASC`,
       [sourceDate]
     );
 
@@ -1849,18 +2363,21 @@ const copyWeekendDutyRoster = async (req, res) => {
       copiedUserIds.push(Number(row.user_id));
       await client.query(
         `INSERT INTO weekend_duty_roster (
-           user_id, duty_date, shift_start, shift_end, notes, assigned_by, created_at, updated_at
-         ) VALUES ($1, $2::date, $3, $4, $5, $6, NOW(), NOW())
+           user_id, duty_date, shift_start, shift_end, notes, duty_group, display_name, assigned_by, created_at, updated_at
+         ) VALUES ($1, $2::date, $3, $4, $5, $6, $7, $8, NOW(), NOW())
          ON CONFLICT (user_id, duty_date) DO UPDATE SET
            shift_start = EXCLUDED.shift_start,
            shift_end = EXCLUDED.shift_end,
            notes = EXCLUDED.notes,
+           duty_group = EXCLUDED.duty_group,
+           display_name = EXCLUDED.display_name,
            assigned_by = EXCLUDED.assigned_by,
            updated_at = NOW()`,
-        [row.user_id, targetDate, row.shift_start, row.shift_end, row.notes, actorId]
+        [row.user_id, targetDate, row.shift_start, row.shift_end, row.notes, row.duty_group, row.display_name, actorId]
       );
     }
 
+    const revisionNo = await bumpNoticeRevision(client, targetDate.slice(0, 7), actorId, null);
     await client.query('COMMIT');
 
     const affectedIds = Array.from(new Set([...prevTargetIds, ...copiedUserIds]));
@@ -1869,7 +2386,8 @@ const copyWeekendDutyRoster = async (req, res) => {
     return res.json({
       success: true,
       message: `${sourceDate} থেকে ${copiedUserIds.length} জনের রস্টার ${targetDate} তারিখে কপি করা হয়েছে।`,
-      copiedCount: copiedUserIds.length
+      copiedCount: copiedUserIds.length,
+      revisionNo
     });
   } catch (err) {
     try {
@@ -2451,6 +2969,9 @@ module.exports = {
   getLateApprovals,
   approveLateArrival,
   getWeekendDutyRoster,
+  getWeekendDutyRosterHistory,
   saveWeekendDutyRoster,
+  saveMonthlyWeekendDutyRoster,
+  saveWeekendDutyNoticeMeta,
   copyWeekendDutyRoster
 };

@@ -271,12 +271,37 @@ async function ensureWeekendDutyRosterTable() {
     )
   `);
   await pool.query(`
+    ALTER TABLE weekend_duty_roster
+      ADD COLUMN IF NOT EXISTS duty_group TEXT,
+      ADD COLUMN IF NOT EXISTS display_name TEXT
+  `);
+  await pool.query(`
     CREATE INDEX IF NOT EXISTS idx_weekend_duty_roster_date
       ON weekend_duty_roster (duty_date)
   `);
   await pool.query(`
     CREATE INDEX IF NOT EXISTS idx_weekend_duty_roster_user_date
       ON weekend_duty_roster (user_id, duty_date)
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS weekend_duty_notice_meta (
+      month VARCHAR(7) PRIMARY KEY,
+      title TEXT,
+      subtitle TEXT,
+      signatories JSONB,
+      revision_no INTEGER NOT NULL DEFAULT 1,
+      last_updated_note TEXT,
+      updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS weekend_duty_name_prefs (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      short_name TEXT,
+      default_group TEXT,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
   `);
   weekendDutySchemaReady = true;
 }

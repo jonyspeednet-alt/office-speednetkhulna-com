@@ -1,0 +1,389 @@
+/* ==========================================================================
+   WeekendDutyNoticeModal.css — Official Printable & PNG-Exportable Notice
+   Always renders the notice sheet itself as crisp black-on-white paper.
+   ========================================================================== */
+
+.wdn-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(15, 23, 42, 0.62);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.wdn-dialog {
+  width: min(1060px, 100%);
+  max-height: 92vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.28);
+}
+
+.wdn-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 1.2rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.wdn-dialog-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.wdn-dialog-title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.wdn-dialog-sub {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.wdn-close-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.wdn-close-btn:hover {
+  background: var(--surface-muted);
+}
+
+.wdn-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.75rem 1.2rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-muted);
+}
+
+.wdn-check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--text);
+  cursor: pointer;
+  margin: 0;
+}
+
+.wdn-check-label input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+}
+
+.wdn-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.wdn-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.95rem 1.2rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.wdn-editor-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.wdn-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin: 0;
+}
+
+.wdn-sig-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.wdn-sig-editor-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.wdn-sig-inputs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.wdn-editor-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}
+
+.wdn-preview-scroll {
+  overflow: auto;
+  padding: 1.25rem;
+  background: #e2e8f0;
+  flex: 1;
+}
+
+[data-theme='dark'] .wdn-preview-scroll {
+  background: #0f172a;
+}
+
+.wdn-sheet-frame {
+  display: flex;
+  justify-content: center;
+}
+
+/* Official white paper notice sheet — exact match to reference notice */
+.wdn-sheet {
+  width: 960px;
+  min-width: 960px;
+  background: #ffffff;
+  color: #000000;
+  padding: 58px 42px 54px;
+  box-sizing: border-box;
+  font-family: 'Noto Sans Bengali', 'Hind Siliguri', sans-serif;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.14);
+}
+
+.wdn-revision-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13px;
+  color: #333333;
+  margin-bottom: 12px;
+  padding-bottom: 6px;
+  border-bottom: 1px dashed #bbbbbb;
+}
+
+.wdn-notice-title {
+  margin: 0 0 18px;
+  text-align: center;
+  font-size: 42px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: #000000;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 8px;
+  font-family: 'Noto Sans Bengali', 'Hind Siliguri', sans-serif;
+}
+
+.wdn-notice-subtitle {
+  margin: 0 0 22px;
+  text-align: center;
+  font-size: 21px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: #000000;
+  font-family: 'Noto Sans Bengali', 'Hind Siliguri', sans-serif;
+}
+
+.wdn-revision-note {
+  margin: -10px 0 18px;
+  text-align: center;
+  font-size: 14px;
+  color: #222222;
+}
+
+.wdn-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+  border: 1px solid #000000;
+  color: #000000;
+  background: #ffffff;
+}
+
+.wdn-table th,
+.wdn-table td {
+  border: 1px solid #000000;
+  padding: 10px 12px;
+  text-align: center;
+  vertical-align: middle;
+  color: #000000;
+  font-family: 'Noto Sans Bengali', 'Hind Siliguri', sans-serif;
+  line-height: 1.4;
+}
+
+.wdn-table th {
+  font-size: 20px;
+  font-weight: 700;
+  background: #ffffff;
+  white-space: nowrap;
+}
+
+.wdn-table td {
+  font-size: 19px;
+  font-weight: 500;
+}
+
+.wdn-table .col-date {
+  width: 16%;
+  white-space: nowrap;
+}
+
+.wdn-table .col-support {
+  width: 21%;
+}
+
+.wdn-table .col-tech {
+  width: 42%;
+}
+
+.wdn-table .col-other {
+  width: 16%;
+}
+
+.wdn-empty-cell {
+  padding: 26px 12px !important;
+  color: #444444 !important;
+}
+
+.wdn-order-by {
+  margin-top: 62px;
+  text-align: center;
+  font-size: 20px;
+  font-weight: 500;
+  color: #000000;
+}
+
+.wdn-order-by span {
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 5px;
+}
+
+.wdn-signatories {
+  margin-top: 56px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-around;
+  gap: 24px;
+  padding: 0 24px;
+}
+
+.wdn-sig-item {
+  font-size: 20px;
+  font-weight: 500;
+  color: #000000;
+  text-align: center;
+  min-width: 140px;
+}
+
+.wdn-sig-item span {
+  display: inline-block;
+  border-bottom: 1.5px solid #000000;
+  padding-bottom: 2px;
+  padding-right: 12px;
+  padding-left: 4px;
+}
+
+@media (max-width: 720px) {
+  .wdn-editor-grid,
+  .wdn-sig-inputs {
+    grid-template-columns: 1fr;
+  }
+
+  .wdn-preview-scroll {
+    padding: 0.75rem;
+  }
+}
+
+/* Isolated A4 landscape print output */
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 12mm;
+  }
+
+  body.wdn-printing * {
+    visibility: hidden !important;
+  }
+
+  body.wdn-printing .wdn-backdrop,
+  body.wdn-printing .wdn-dialog,
+  body.wdn-printing .wdn-preview-scroll,
+  body.wdn-printing .wdn-sheet-frame,
+  body.wdn-printing .wdn-sheet,
+  body.wdn-printing .wdn-sheet * {
+    visibility: visible !important;
+  }
+
+  body.wdn-printing .wdn-no-print {
+    display: none !important;
+  }
+
+  body.wdn-printing .wdn-backdrop {
+    position: static !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    display: block !important;
+  }
+
+  body.wdn-printing .wdn-dialog {
+    position: static !important;
+    width: 100% !important;
+    max-height: none !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+  }
+
+  body.wdn-printing .wdn-preview-scroll {
+    padding: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+
+  body.wdn-printing .wdn-sheet {
+    position: fixed !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    box-shadow: none !important;
+    padding: 18px 16px !important;
+    background: #ffffff !important;
+  }
+}

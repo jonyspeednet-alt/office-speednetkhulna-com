@@ -14,7 +14,6 @@ const requireAttendanceView = requireAnyPermission([
 ]);
 const requireAttendanceManage = requireAnyPermission([
   'p_attendance_manage',
-  'p_manage_leaves',
 ]);
 const requireRosterView = requireAnyPermission([
   'p_roster_manage',
@@ -86,7 +85,10 @@ router.post('/missing-out-requests/:id/review', attendanceCtrl.reviewMissingOutR
 
 // 9. Friday / Weekend Duty Roster Management (decoupled from attendance edits)
 router.get('/weekend-duty-roster', requireRosterView, attendanceCtrl.getWeekendDutyRoster);
+router.get('/weekend-duty-roster/history', requireRosterView, attendanceCtrl.getWeekendDutyRosterHistory);
 router.put('/weekend-duty-roster', requireRosterManage, attendanceCtrl.saveWeekendDutyRoster);
+router.put('/weekend-duty-roster/month', requireRosterManage, attendanceCtrl.saveMonthlyWeekendDutyRoster);
+router.put('/weekend-duty-roster/notice-meta', requireRosterManage, attendanceCtrl.saveWeekendDutyNoticeMeta);
 router.post('/weekend-duty-roster/copy', requireRosterManage, attendanceCtrl.copyWeekendDutyRoster);
 
 module.exports = router;

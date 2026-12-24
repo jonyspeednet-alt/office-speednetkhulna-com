@@ -92,8 +92,23 @@ export const getWeekendDutyRoster = async (params = {}) => {
   return response.data;
 };
 
+export const getWeekendDutyRosterHistory = async () => {
+  const response = await apiClient.get(`${API_URL}/weekend-duty-roster/history`);
+  return response.data;
+};
+
 export const saveWeekendDutyRoster = async (payload) => {
   const response = await apiClient.put(`${API_URL}/weekend-duty-roster`, payload);
+  return response.data;
+};
+
+export const saveMonthlyWeekendDutyRoster = async (payload) => {
+  const response = await apiClient.put(`${API_URL}/weekend-duty-roster/month`, payload);
+  return response.data;
+};
+
+export const saveWeekendDutyNoticeMeta = async (payload) => {
+  const response = await apiClient.put(`${API_URL}/weekend-duty-roster/notice-meta`, payload);
   return response.data;
 };
 

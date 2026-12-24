@@ -97,17 +97,20 @@ test('attendanceRoutes decouple door/device controls from p_manage_leaves and en
 
   const matrix = [
     {
-      name: 'p_manage_leaves alone (legacy rollout)',
+      name: 'p_manage_leaves alone (no manual attendance edits)',
       user: makeUser('HR', { p_manage_leaves: true }),
       allow: [
         ['GET', '/daily-summary'],
         ['GET', '/monthly-matrix'],
         ['GET', '/weekend-duty-roster'],
-        ['POST', '/adjust'],
+        ['GET', '/weekend-duty-roster/history'],
         ['PUT', '/weekend-duty-roster'],
+        ['PUT', '/weekend-duty-roster/month'],
+        ['PUT', '/weekend-duty-roster/notice-meta'],
         ['POST', '/weekend-duty-roster/copy'],
       ],
       deny: [
+        ['POST', '/adjust'],
         ['GET', '/raw-logs'],
         ['POST', '/remote-unlock'],
         ['GET', '/devices'],
@@ -127,10 +130,13 @@ test('attendanceRoutes decouple door/device controls from p_manage_leaves and en
         ['GET', '/daily-summary'],
         ['GET', '/monthly-matrix'],
         ['GET', '/weekend-duty-roster'],
+        ['GET', '/weekend-duty-roster/history'],
       ],
       deny: [
         ['POST', '/adjust'],
         ['PUT', '/weekend-duty-roster'],
+        ['PUT', '/weekend-duty-roster/month'],
+        ['PUT', '/weekend-duty-roster/notice-meta'],
         ['POST', '/weekend-duty-roster/copy'],
         ['GET', '/raw-logs'],
         ['POST', '/remote-unlock'],
@@ -145,10 +151,13 @@ test('attendanceRoutes decouple door/device controls from p_manage_leaves and en
         ['GET', '/daily-summary'],
         ['GET', '/monthly-matrix'],
         ['GET', '/weekend-duty-roster'],
+        ['GET', '/weekend-duty-roster/history'],
         ['POST', '/adjust'],
       ],
       deny: [
         ['PUT', '/weekend-duty-roster'],
+        ['PUT', '/weekend-duty-roster/month'],
+        ['PUT', '/weekend-duty-roster/notice-meta'],
         ['POST', '/weekend-duty-roster/copy'],
         ['GET', '/raw-logs'],
         ['POST', '/remote-unlock'],
@@ -162,7 +171,10 @@ test('attendanceRoutes decouple door/device controls from p_manage_leaves and en
       user: makeUser('Coordinator', { p_roster_manage: true }),
       allow: [
         ['GET', '/weekend-duty-roster'],
+        ['GET', '/weekend-duty-roster/history'],
         ['PUT', '/weekend-duty-roster'],
+        ['PUT', '/weekend-duty-roster/month'],
+        ['PUT', '/weekend-duty-roster/notice-meta'],
         ['POST', '/weekend-duty-roster/copy'],
       ],
       deny: [

@@ -88,8 +88,6 @@ export const canManageAttendance = (user) => {
     'system.all_access',
     'attendance.manage',
     'p_attendance_manage',
-    'leave.manage',
-    'p_manage_leaves',
   ].some((key) => [true, 1, '1'].includes(grants[key]));
 };
 
