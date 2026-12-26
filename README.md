@@ -16,7 +16,7 @@ This repository contains the backend API, web portals, and background workers.
 | [`client/`](client/) | Internal Office Management SPA (`office.speednetkhulna.com`) | React 18, Vite 5, React Query, Bootstrap 5 |
 | [`client-partner/`](client-partner/) | Channel Partner Portal SPA (`partner.speednetkhulna.com`), served by `server/` via host-based routing | React 18, Vite 5, Bootstrap 5 |
 | [`whatsapp-worker/`](whatsapp-worker/) | Standalone WhatsApp automation service for approvals and notifications | `whatsapp-web.js`, Puppeteer, Express (`:4010`) |
-| [`docs/`](docs/) | Standard software documentation ([বাংলা পূর্ণাঙ্গ ডকুমেন্টেশন](docs/SOFTWARE_DOCUMENTATION_BN.md) · [Docs Index](docs/README.md)) | Markdown |
+| [`docs/`](docs/) | Standard software documentation ([বাংলা পূর্ণাঙ্গ ডকুমেন্টেশন](docs/SOFTWARE_DOCUMENTATION_BN.md) · [User manual](docs/SOFTWARE_DOCUMENTATION_BN.md#manual) · [Operations checklist](docs/SOFTWARE_DOCUMENTATION_BN.md#operations)) | Markdown |
 
 ---
 
@@ -56,10 +56,12 @@ This repository contains the backend API, web portals, and background workers.
 - Environment configuration (see [`docs/SETUP_ENV.md`](docs/SETUP_ENV.md) — never commit `.env` or `secrets/`)
 
 ### 1. Start the Backend API
+
+Run each service in a separate terminal from the repository root. Set `PORT=5000` in the local backend configuration for the Office proxy. The Partner dev server uses port 5273 and proxies to port 5001. See the [port map and health checks](docs/SOFTWARE_DOCUMENTATION_BN.md#local-checks).
 ```bash
 cd server
 npm install
-npm run dev          # Starts Express API with --watch (default port 5000)
+npm run dev          # Express watch mode, port 3000 if PORT is unset
 ```
 
 ### 2. Start the Office Frontend
@@ -87,16 +89,17 @@ cd whatsapp-worker && npm install && npm start
 ```bash
 # Backend security & regression test suite (requires PostgreSQL)
 cd server
-ATTENDANCE_TEST_DATABASE_URL="postgres://<user>:<pass>@127.0.0.1:5432/<db>" npm test
+ATTENDANCE_TEST_DATABASE_URL="postgres://<user>:<pass>@127.0.0.1:5432/<test_db>" npm test
+cd ..
 
 # Backend syntax check
 find server -path '*/node_modules' -prune -o -type f \( -name '*.js' -o -name '*.cjs' \) -print0 | xargs -0 -n1 node --check
 
 # Office client lint & production build
-cd client && npm run lint && npm run build
+npm --prefix client run lint && npm --prefix client run build
 
 # Partner portal production build
-cd client-partner && npm run build
+npm --prefix client-partner run build
 ```
 
 ---

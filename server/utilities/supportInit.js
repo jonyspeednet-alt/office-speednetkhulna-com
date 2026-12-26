@@ -140,6 +140,8 @@ const initSupportTables = async () => {
         UNIQUE (office_name, team_code)
       )`,
       `CREATE INDEX IF NOT EXISTS idx_support_op_teams_office ON support_operation_teams (office_name, is_active, sort_order)`,
+      `ALTER TABLE support_operation_teams ADD COLUMN IF NOT EXISTS default_technician_ids JSONB NOT NULL DEFAULT '[]'::jsonb`,
+      `ALTER TABLE support_operation_teams ADD COLUMN IF NOT EXISTS default_lead_technician_id INTEGER NULL REFERENCES users(id) ON DELETE SET NULL`,
       `CREATE TABLE IF NOT EXISTS support_daily_team_rosters (
         id BIGSERIAL PRIMARY KEY,
         roster_date DATE NOT NULL,

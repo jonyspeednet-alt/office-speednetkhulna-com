@@ -78,6 +78,9 @@ const LedgerRow = ({ label, value }) => {
 const OperationsClosingDashboard = () => {
   const [date, setDate] = useState(getDhakaToday);
   const [office, setOffice] = useState('');
+  const [techFilterMode, setTechFilterMode] = useState('date');
+  const [techDate, setTechDate] = useState(getDhakaToday);
+  const [techMonth, setTechMonth] = useState(() => getDhakaToday().slice(0, 7));
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
@@ -125,7 +128,13 @@ const OperationsClosingDashboard = () => {
       setLoading(true);
       setError('');
       try {
-        const res = await getOperationsClosingDashboard({ date, ...(office ? { office } : {}) });
+        const res = await getOperationsClosingDashboard({
+          date,
+          ...(office ? { office } : {}),
+          techFilterMode,
+          techDate,
+          techMonth,
+        });
         if (seq !== reqSeq.current) return;
         setData(res);
         if (!office && res?.officeName) setOffice(res.officeName);
@@ -169,7 +178,7 @@ const OperationsClosingDashboard = () => {
       }
     };
     load();
-  }, [date, office, reloadKey]);
+  }, [date, office, reloadKey, techFilterMode, techDate, techMonth]);
 
   const handleCopyWhatsApp = async () => {
     const text = data?.whatsappPreview || '';
@@ -294,6 +303,23 @@ const OperationsClosingDashboard = () => {
     }
   };
 
+  const handleSaveAsDefault = async (team) => {
+    const draft = rosterDrafts[team.id] || { technician_ids: [], lead_technician_id: null };
+    setSaving(true);
+    try {
+      await updateOperationTeam(team.id, {
+        default_technician_ids: draft.technician_ids,
+        default_lead_technician_id: draft.lead_technician_id,
+      });
+      notify.success(`${team.team_code} default members updated.`);
+      setReloadKey((k) => k + 1);
+    } catch (err) {
+      notify.error(err?.response?.data?.message || 'Could not update default members.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleSaveAllRosters = async () => {
     if (!teams.length) return;
     setSaving(true);
@@ -343,7 +369,7 @@ const OperationsClosingDashboard = () => {
   const extra = closingLog.extra_metrics || {};
   const teams = data?.teams || [];
   const monthlyRanking = data?.monthlyRanking || [];
-  const workPerPerson = data?.workPerPerson || [];
+  const workPerTeam = data?.workPerTeam || [];
   const singleSupport = data?.singleSupport || [];
   const technicians = data?.technicians || [];
   const canEdit = Boolean(data?.canEdit);
@@ -389,14 +415,14 @@ const OperationsClosingDashboard = () => {
     },
   }), []);
 
-  const wppTotals = useMemo(() => workPerPerson.reduce((acc, r) => ({
+  const wptTotals = useMemo(() => workPerTeam.reduce((acc, r) => ({
     total: acc.total + r.total,
     newConnection: acc.newConnection + r.newConnection,
     shifting: acc.shifting + r.shifting,
     noConnection: acc.noConnection + r.noConnection,
     onuPon: acc.onuPon + r.onuPon,
     others: acc.others + r.others,
-  }), { total: 0, newConnection: 0, shifting: 0, noConnection: 0, onuPon: 0, others: 0 }), [workPerPerson]);
+  }), { total: 0, newConnection: 0, shifting: 0, noConnection: 0, onuPon: 0, others: 0 }), [workPerTeam]);
 
   const ssTotals = useMemo(() => singleSupport.reduce((acc, r) => ({
     noConnection: acc.noConnection + r.noConnection,
@@ -747,17 +773,73 @@ const OperationsClosingDashboard = () => {
 
           {/* Full-Width Technician Tables (Never Squeezed) */}
           <section className="sa-card">
-            <header className="sa-card-head">
+            <header className="sa-card-head" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
               <div>
-                <h3>Total Work Per Person (All Teams)</h3>
-                <p>{formatCount(wppTotals.total)} total assignments on {date}</p>
+                <h3>Total Work Per Fiber &amp; Maintenance Team</h3>
+                <p>
+                  {formatCount(wptTotals.total)} total team assignments{' '}
+                  {techFilterMode === 'month' ? `in ${techMonth}` : `on ${techDate}`}
+                </p>
+              </div>
+              <div className="no-print" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ display: 'inline-flex', borderRadius: 8, border: '1px solid #cbd5e1', overflow: 'hidden', background: '#f8fafc' }}>
+                  <button
+                    type="button"
+                    onClick={() => setTechFilterMode('date')}
+                    style={{
+                      padding: '6px 12px',
+                      fontSize: 12,
+                      fontWeight: 600,
+                      border: 'none',
+                      cursor: 'pointer',
+                      background: techFilterMode === 'date' ? '#0f172a' : 'transparent',
+                      color: techFilterMode === 'date' ? '#ffffff' : '#475569',
+                    }}
+                  >
+                    Date
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTechFilterMode('month')}
+                    style={{
+                      padding: '6px 12px',
+                      fontSize: 12,
+                      fontWeight: 600,
+                      border: 'none',
+                      cursor: 'pointer',
+                      background: techFilterMode === 'month' ? '#0f172a' : 'transparent',
+                      color: techFilterMode === 'month' ? '#ffffff' : '#475569',
+                    }}
+                  >
+                    Month
+                  </button>
+                </div>
+                {techFilterMode === 'date' ? (
+                  <input
+                    type="date"
+                    className="sa-input"
+                    value={techDate}
+                    onChange={(e) => e.target.value && setTechDate(e.target.value)}
+                    aria-label="Filter technician work by date"
+                    style={{ width: 'auto', minWidth: 145 }}
+                  />
+                ) : (
+                  <input
+                    type="month"
+                    className="sa-input"
+                    value={techMonth}
+                    onChange={(e) => e.target.value && setTechMonth(e.target.value)}
+                    aria-label="Filter technician work by month"
+                    style={{ width: 'auto', minWidth: 145 }}
+                  />
+                )}
               </div>
             </header>
             <div style={{ overflowX: 'auto' }}>
               <table className="ops-mini-table">
                 <thead>
                   <tr>
-                    <th>Technician</th>
+                    <th>Team</th>
                     <th>Total</th>
                     <th>New Conn.</th>
                     <th>Shifting</th>
@@ -767,30 +849,30 @@ const OperationsClosingDashboard = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {workPerPerson.length ? workPerPerson.map((p) => (
-                    <tr key={p.id}>
-                      <td style={{ fontWeight: 600, color: '#0f172a' }}>{p.name}</td>
-                      <td style={{ fontWeight: 700, color: '#0f172a' }}>{p.total}</td>
-                      <td className={p.newConnection === 0 ? 'is-zero' : ''}>{p.newConnection}</td>
-                      <td className={p.shifting === 0 ? 'is-zero' : ''}>{p.shifting}</td>
-                      <td className={p.noConnection === 0 ? 'is-zero' : ''}>{p.noConnection}</td>
-                      <td className={p.onuPon === 0 ? 'is-zero' : ''}>{p.onuPon}</td>
-                      <td className={p.others === 0 ? 'is-zero' : ''}>{p.others}</td>
+                  {workPerTeam.length ? workPerTeam.map((t) => (
+                    <tr key={t.id}>
+                      <td style={{ fontWeight: 600, color: '#0f172a' }}>{t.name}</td>
+                      <td style={{ fontWeight: 700, color: '#0f172a' }}>{t.total}</td>
+                      <td className={t.newConnection === 0 ? 'is-zero' : ''}>{t.newConnection}</td>
+                      <td className={t.shifting === 0 ? 'is-zero' : ''}>{t.shifting}</td>
+                      <td className={t.noConnection === 0 ? 'is-zero' : ''}>{t.noConnection}</td>
+                      <td className={t.onuPon === 0 ? 'is-zero' : ''}>{t.onuPon}</td>
+                      <td className={t.others === 0 ? 'is-zero' : ''}>{t.others}</td>
                     </tr>
                   )) : (
-                    <tr><td colSpan={7} style={{ padding: 24, textAlign: 'center', color: '#64748b' }}>No technician assignments for {date}.</td></tr>
+                    <tr><td colSpan={7} style={{ padding: 24, textAlign: 'center', color: '#64748b' }}>No team assignments for {techFilterMode === 'month' ? techMonth : techDate}.</td></tr>
                   )}
                 </tbody>
-                {workPerPerson.length > 0 && (
+                {workPerTeam.length > 0 && (
                   <tfoot>
                     <tr>
                       <td>In Total</td>
-                      <td>{wppTotals.total}</td>
-                      <td>{wppTotals.newConnection}</td>
-                      <td>{wppTotals.shifting}</td>
-                      <td>{wppTotals.noConnection}</td>
-                      <td>{wppTotals.onuPon}</td>
-                      <td>{wppTotals.others}</td>
+                      <td>{wptTotals.total}</td>
+                      <td>{wptTotals.newConnection}</td>
+                      <td>{wptTotals.shifting}</td>
+                      <td>{wptTotals.noConnection}</td>
+                      <td>{wptTotals.onuPon}</td>
+                      <td>{wptTotals.others}</td>
                     </tr>
                   </tfoot>
                 )}
@@ -802,7 +884,10 @@ const OperationsClosingDashboard = () => {
             <header className="sa-card-head">
               <div>
                 <h3>Total Single Support</h3>
-                <p>{formatCount(ssTotals.total)} single support ticket(s) on {date}</p>
+                <p>
+                  {formatCount(ssTotals.total)} single support ticket(s){' '}
+                  {techFilterMode === 'month' ? `in ${techMonth}` : `on ${techDate}`}
+                </p>
               </div>
             </header>
             <div style={{ overflowX: 'auto' }}>
@@ -834,7 +919,7 @@ const OperationsClosingDashboard = () => {
                       <td style={{ fontWeight: 700, color: '#0f172a' }}>{s.total}</td>
                     </tr>
                   )) : (
-                    <tr><td colSpan={9} style={{ padding: 24, textAlign: 'center', color: '#64748b' }}>No support work recorded for {date}.</td></tr>
+                    <tr><td colSpan={9} style={{ padding: 24, textAlign: 'center', color: '#64748b' }}>No support work recorded for {techFilterMode === 'month' ? techMonth : techDate}.</td></tr>
                   )}
                 </tbody>
                 {singleSupport.length > 0 && (
@@ -1010,9 +1095,18 @@ const OperationsClosingDashboard = () => {
                     return (
                       <div key={team.id} className="sa-roster-card">
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                          <div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                             <strong style={{ color: '#0f172a' }}>{team.team_code} — {team.display_name}</strong>
-                            <span style={{ marginLeft: 8, fontSize: 12, color: '#64748b' }}>({GROUP_LABELS[team.team_group] || team.team_group})</span>
+                            <span style={{ fontSize: 12, color: '#64748b' }}>({GROUP_LABELS[team.team_group] || team.team_group})</span>
+                            {team.isUsingDefault ? (
+                              <span style={{ fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 999, background: '#e0f2fe', color: '#0369a1' }}>
+                                Default
+                              </span>
+                            ) : team.hasCustomRoster ? (
+                              <span style={{ fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 999, background: '#dcfce7', color: '#15803d' }}>
+                                Saved for {date}
+                              </span>
+                            ) : null}
                           </div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                             {selectedTechs.length > 0 && (
@@ -1035,6 +1129,15 @@ const OperationsClosingDashboard = () => {
                                 </select>
                               </label>
                             )}
+                            <button
+                              type="button"
+                              className="sa-btn sa-btn--sm"
+                              onClick={() => handleSaveAsDefault(team)}
+                              disabled={saving}
+                              title="Save current members as this team's permanent default for future days"
+                            >
+                              Set as Default
+                            </button>
                             <button type="button" className="sa-btn sa-btn--sm sa-btn--primary" onClick={() => handleSaveRoster(team.id)} disabled={saving}>
                               Save {team.team_code}
                             </button>

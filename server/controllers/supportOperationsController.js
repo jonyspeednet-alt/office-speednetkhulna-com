@@ -67,6 +67,17 @@ const buildClosingDashboardPayload = async (req) => {
   const { officeName, officeScope } = officeResult;
   const month = date.slice(0, 7);
 
+  const techFilterMode = String(req.query.techFilterMode || 'date').trim() === 'month' ? 'month' : 'date';
+  const techDate = String(req.query.techDate || date).trim();
+  const techMonth = String(req.query.techMonth || month).trim();
+  if (techFilterMode === 'date' && !validDate(techDate)) {
+    return { error: 'A valid techDate is required (YYYY-MM-DD).' };
+  }
+  if (techFilterMode === 'month' && !/^\d{4}-(0[1-9]|1[0-2])$/.test(techMonth)) {
+    return { error: 'A valid techMonth is required (YYYY-MM).' };
+  }
+  const needsSeparateTechQuery = techFilterMode === 'month' || techDate !== date;
+
   const dayWhere = [
     `DATE(t.created_at AT TIME ZONE 'Asia/Dhaka') = $1::date`,
     `t.status <> 'cancelled'`,
@@ -82,7 +93,21 @@ const buildClosingDashboardPayload = async (req) => {
   ];
   const monthParams = [month, officeName];
 
-  const [teamsRes, rostersRes, closingLogRes, dayTicketsRes, monthTicketsRes, techsRes] = await Promise.all([
+  const techWhere = techFilterMode === 'month'
+    ? [
+        `t.created_at >= (($1 || '-01')::date::timestamp AT TIME ZONE 'Asia/Dhaka')`,
+        `t.created_at < ((($1 || '-01')::date + INTERVAL '1 month')::timestamp AT TIME ZONE 'Asia/Dhaka')`,
+        `t.status <> 'cancelled'`,
+        `(t.office_name = $2 OR t.zone = $2)`,
+      ]
+    : [
+        `DATE(t.created_at AT TIME ZONE 'Asia/Dhaka') = $1::date`,
+        `t.status <> 'cancelled'`,
+        `(t.office_name = $2 OR t.zone = $2)`,
+      ];
+  const techParams = [techFilterMode === 'month' ? techMonth : techDate, officeName];
+
+  const [teamsRes, rostersRes, closingLogRes, dayTicketsRes, monthTicketsRes, techsRes, techTicketsRes, monthRostersRes] = await Promise.all([
     pool.query(
       `SELECT * FROM support_operation_teams WHERE office_name = $1 AND is_active = TRUE ORDER BY sort_order, team_code`,
       [officeName]
@@ -98,6 +123,7 @@ const buildClosingDashboardPayload = async (req) => {
     pool.query(
       `SELECT t.id, t.ticket_no, t.status, t.assigned_to, t.additional_technician_ids,
               t.connection_type, t.office_name,
+              TO_CHAR(t.created_at AT TIME ZONE 'Asia/Dhaka', 'YYYY-MM-DD') AS ticket_date,
               cat.name AS category_name_raw,
               COALESCE(NULLIF(BTRIM(cat.name_bn), ''), NULLIF(BTRIM(cat.name), ''), 'Others') AS category_label
        FROM support_tickets t
@@ -106,7 +132,8 @@ const buildClosingDashboardPayload = async (req) => {
       dayParams
     ),
     pool.query(
-      `SELECT t.id, t.assigned_to, t.additional_technician_ids
+      `SELECT t.id, t.assigned_to, t.additional_technician_ids,
+              TO_CHAR(t.created_at AT TIME ZONE 'Asia/Dhaka', 'YYYY-MM-DD') AS ticket_date
        FROM support_tickets t
        WHERE ${monthWhere.join(' AND ')}`,
       monthParams
@@ -117,6 +144,27 @@ const buildClosingDashboardPayload = async (req) => {
        WHERE LOWER(u.status) = 'active'
          AND (LOWER(TRIM(u.role)) = 'technician' OR LOWER(r.name) = 'technician')
        ORDER BY u.full_name`
+    ),
+    needsSeparateTechQuery
+      ? pool.query(
+          `SELECT t.id, t.ticket_no, t.status, t.assigned_to, t.additional_technician_ids,
+                  t.connection_type, t.office_name,
+                  TO_CHAR(t.created_at AT TIME ZONE 'Asia/Dhaka', 'YYYY-MM-DD') AS ticket_date,
+                  cat.name AS category_name_raw,
+                  COALESCE(NULLIF(BTRIM(cat.name_bn), ''), NULLIF(BTRIM(cat.name), ''), 'Others') AS category_label
+           FROM support_tickets t
+           LEFT JOIN support_categories cat ON cat.id = t.category_id
+           WHERE ${techWhere.join(' AND ')}`,
+          techParams
+        )
+      : Promise.resolve(null),
+    pool.query(
+      `SELECT TO_CHAR(roster_date, 'YYYY-MM-DD') AS roster_date, team_id, technician_ids
+       FROM support_daily_team_rosters
+       WHERE office_name = $1
+         AND roster_date >= ($2 || '-01')::date
+         AND roster_date < (($2 || '-01')::date + INTERVAL '1 month')::date`,
+      [officeName, month]
     ),
   ]);
 
@@ -134,8 +182,15 @@ const buildClosingDashboardPayload = async (req) => {
   for (const mt of monthTicketsRes.rows || []) {
     for (const id of parseTechnicianIds(mt)) if (!techById.has(id)) missingUserIds.add(id);
   }
+  for (const tt of techTicketsRes?.rows || []) {
+    for (const id of parseTechnicianIds(tt)) if (!techById.has(id)) missingUserIds.add(id);
+  }
   for (const r of rostersRes.rows || []) {
     const ids = Array.isArray(r?.technician_ids) ? r.technician_ids.map(Number) : [];
+    for (const id of ids) if (Number.isInteger(id) && id > 0 && !techById.has(id)) missingUserIds.add(id);
+  }
+  for (const team of teamsRes.rows || []) {
+    const ids = Array.isArray(team?.default_technician_ids) ? team.default_technician_ids.map(Number) : [];
     for (const id of ids) if (Number.isInteger(id) && id > 0 && !techById.has(id)) missingUserIds.add(id);
   }
   if (missingUserIds.size > 0) {
@@ -148,16 +203,17 @@ const buildClosingDashboardPayload = async (req) => {
     }
   }
 
-  // Track which technicians are rostered on Single Support teams today
+  // Track which technicians are rostered on Single Support teams (saved roster, falling back to default members)
   const singleSupportRosterTechIds = new Set();
   for (const team of teamsRes.rows || []) {
     if (team.team_group !== 'single_support') continue;
     const roster = rosterByTeamId.get(Number(team.id));
-    if (Array.isArray(roster?.technician_ids)) {
-      for (const rawId of roster.technician_ids) {
-        const id = Number(rawId);
-        if (Number.isInteger(id) && id > 0) singleSupportRosterTechIds.add(id);
-      }
+    const sourceIds = roster
+      ? (Array.isArray(roster.technician_ids) ? roster.technician_ids : [])
+      : (Array.isArray(team.default_technician_ids) ? team.default_technician_ids : []);
+    for (const rawId of sourceIds) {
+      const id = Number(rawId);
+      if (Number.isInteger(id) && id > 0) singleSupportRosterTechIds.add(id);
     }
   }
 
@@ -255,11 +311,18 @@ const buildClosingDashboardPayload = async (req) => {
     else { cs.others += 1; cs.total += 1; }
 
     const assignedIds = parseTechnicianIds(t);
-    const isSoloTicket = assignedIds.length === 1;
     for (const techId of assignedIds) {
       if (!ticketsByTechId.has(techId)) ticketsByTechId.set(techId, []);
       ticketsByTechId.get(techId).push({ ...t, bucket, isDone });
+    }
+  }
 
+  const techTickets = techTicketsRes ? (techTicketsRes.rows || []) : dayTickets;
+  for (const t of techTickets) {
+    const bucket = classifyTicketForClosing(t);
+    const assignedIds = parseTechnicianIds(t);
+    const isSoloTicket = assignedIds.length === 1;
+    for (const techId of assignedIds) {
       const p = ensurePerson(techId);
       p.total += 1;
       if (bucket === 'new_connection' || bucket === 're_connect' || bucket === 'conseal') p.newConnection += 1;
@@ -268,7 +331,7 @@ const buildClosingDashboardPayload = async (req) => {
       else if (bucket === 'onu_loss' || bucket === 'db_issue') p.onuPon += 1;
       else p.others += 1;
 
-      if (singleSupportRosterTechIds.has(techId) || isSoloTicket) {
+      if (singleSupportRosterTechIds.has(techId)) {
         const s = ensureSingle(techId);
         s.total += 1;
         if (bucket === 'no_connection') s.noConnection += 1;
@@ -282,32 +345,64 @@ const buildClosingDashboardPayload = async (req) => {
     }
   }
 
-  // Monthly solved counts per technician
-  const monthlyByTechId = new Map();
+  // Date-aware monthly solved counts per team (using each date's saved roster, falling back to team defaults)
+  const monthRostersByDate = new Map();
+  for (const mr of monthRostersRes.rows || []) {
+    if (!mr.roster_date) continue;
+    if (!monthRostersByDate.has(mr.roster_date)) monthRostersByDate.set(mr.roster_date, new Map());
+    const ids = Array.isArray(mr.technician_ids)
+      ? mr.technician_ids.map(Number).filter((id) => Number.isInteger(id) && id > 0)
+      : [];
+    monthRostersByDate.get(mr.roster_date).set(Number(mr.team_id), ids);
+  }
+
+  const defaultMembersByTeamId = new Map();
+  for (const team of teamsRes.rows || []) {
+    const ids = Array.isArray(team.default_technician_ids)
+      ? team.default_technician_ids.map(Number).filter((id) => Number.isInteger(id) && id > 0)
+      : [];
+    defaultMembersByTeamId.set(Number(team.id), ids);
+  }
+
+  const monthlyCompletedByTeamId = new Map();
   for (const mt of monthTicketsRes.rows || []) {
-    for (const techId of parseTechnicianIds(mt)) {
-      monthlyByTechId.set(techId, (monthlyByTechId.get(techId) || 0) + 1);
+    const assignedIds = parseTechnicianIds(mt);
+    if (!assignedIds.length) continue;
+    const assignedSet = new Set(assignedIds);
+    const dateRosters = monthRostersByDate.get(mt.ticket_date);
+
+    for (const team of teamsRes.rows || []) {
+      const teamId = Number(team.id);
+      const rosterIds = dateRosters?.get(teamId)
+        ?? (defaultMembersByTeamId.get(teamId)?.length ? defaultMembersByTeamId.get(teamId) : null)
+        ?? (Array.isArray(rosterByTeamId.get(teamId)?.technician_ids) ? rosterByTeamId.get(teamId).technician_ids.map(Number) : []);
+      if (rosterIds.some((id) => assignedSet.has(id))) {
+        monthlyCompletedByTeamId.set(teamId, (monthlyCompletedByTeamId.get(teamId) || 0) + 1);
+      }
     }
   }
 
-  // Map teams + daily rosters + live task counts
+  // Map teams + daily rosters (with fallback to default_technician_ids) + live task counts
   const teams = (teamsRes.rows || []).map((team) => {
-    const roster = rosterByTeamId.get(Number(team.id));
-    const memberIds = Array.isArray(roster?.technician_ids)
-      ? roster.technician_ids.map(Number).filter((id) => Number.isInteger(id) && id > 0)
-      : [];
+    const teamId = Number(team.id);
+    const roster = rosterByTeamId.get(teamId);
+    const defaultIds = defaultMembersByTeamId.get(teamId) || [];
+    const hasCustomRoster = Boolean(roster);
+    const memberIds = hasCustomRoster
+      ? (Array.isArray(roster.technician_ids) ? roster.technician_ids.map(Number).filter((id) => Number.isInteger(id) && id > 0) : [])
+      : defaultIds;
+    const activeLeadId = hasCustomRoster ? roster.lead_technician_id : team.default_lead_technician_id;
     const members = memberIds.map((id) => ({
       id,
       name: techById.get(id)?.full_name || `Tech #${id}`,
-      isLead: Number(roster?.lead_technician_id) === id,
+      isLead: Number(activeLeadId) === id,
     }));
 
     const seenTicketIds = new Set();
     const catCountMap = new Map();
     let teamDone = 0;
-    let monthlyTotal = 0;
+    const monthlyTotal = monthlyCompletedByTeamId.get(teamId) || 0;
     for (const mid of memberIds) {
-      monthlyTotal += monthlyByTechId.get(mid) || 0;
       for (const tk of ticketsByTechId.get(mid) || []) {
         if (seenTicketIds.has(tk.id)) continue;
         seenTicketIds.add(tk.id);
@@ -320,12 +415,17 @@ const buildClosingDashboardPayload = async (req) => {
       .sort((a, b) => b.count - a.count);
 
     return {
-      id: Number(team.id),
+      id: teamId,
       team_code: team.team_code,
       team_group: team.team_group,
       display_name: team.display_name,
       sort_order: Number(team.sort_order || 0),
       rosterNotes: roster?.notes || '',
+      lead_technician_id: activeLeadId ? Number(activeLeadId) : null,
+      isUsingDefault: !hasCustomRoster && defaultIds.length > 0,
+      hasCustomRoster,
+      default_technician_ids: defaultIds,
+      default_lead_technician_id: team.default_lead_technician_id ? Number(team.default_lead_technician_id) : null,
       lead_technician_id: roster?.lead_technician_id ? Number(roster.lead_technician_id) : null,
       members,
       taskTotal: seenTicketIds.size,
@@ -359,6 +459,49 @@ const buildClosingDashboardPayload = async (req) => {
   const workPerPerson = Array.from(personStats.values()).sort((a, b) => b.total - a.total);
   const singleSupport = Array.from(singleSupportStats.values()).sort((a, b) => b.total - a.total);
 
+  // Aggregate work per non-single-support team (date-aware: each ticket counted once per team)
+  const teamStatsMap = new Map();
+  for (const team of teamsRes.rows || []) {
+    if (team.team_group === 'single_support') continue;
+    teamStatsMap.set(Number(team.id), {
+      id: Number(team.id),
+      team_code: team.team_code,
+      name: team.display_name || team.team_code,
+      team_group: team.team_group,
+      total: 0,
+      newConnection: 0,
+      shifting: 0,
+      noConnection: 0,
+      onuPon: 0,
+      others: 0,
+    });
+  }
+  for (const t of techTickets) {
+    const assignedIds = parseTechnicianIds(t);
+    if (!assignedIds.length) continue;
+    const assignedSet = new Set(assignedIds);
+    const bucket = classifyTicketForClosing(t);
+    const dateRosters = monthRostersByDate.get(t.ticket_date);
+
+    for (const team of teamsRes.rows || []) {
+      if (team.team_group === 'single_support') continue;
+      const teamId = Number(team.id);
+      const rosterIds = dateRosters?.get(teamId)
+        ?? (defaultMembersByTeamId.get(teamId)?.length ? defaultMembersByTeamId.get(teamId) : null)
+        ?? (Array.isArray(rosterByTeamId.get(teamId)?.technician_ids) ? rosterByTeamId.get(teamId).technician_ids.map(Number) : []);
+      if (!rosterIds.some((id) => assignedSet.has(id))) continue;
+
+      const ts = teamStatsMap.get(teamId);
+      ts.total += 1;
+      if (bucket === 'new_connection' || bucket === 're_connect' || bucket === 'conseal') ts.newConnection += 1;
+      else if (bucket === 'shifting') ts.shifting += 1;
+      else if (bucket === 'no_connection') ts.noConnection += 1;
+      else if (bucket === 'onu_loss' || bucket === 'db_issue') ts.onuPon += 1;
+      else ts.others += 1;
+    }
+  }
+  const workPerTeam = Array.from(teamStatsMap.values()).sort((a, b) => (b.total - a.total) || a.team_code.localeCompare(b.team_code));
+
   const whatsappPreview = formatWhatsAppClosingReport({
     date,
     officeName,
@@ -383,6 +526,7 @@ const buildClosingDashboardPayload = async (req) => {
       teams,
       monthlyRanking,
       workPerPerson,
+      workPerTeam,
       singleSupport,
       technicians: (techsRes.rows || []).map((t) => ({
         ...t,
@@ -450,7 +594,7 @@ const createTeam = async (req, res) => {
        RETURNING *`,
       [officeResult.officeName, teamCode, teamGroup, displayName, sortOrder, req.user?.id || null]
     );
-    return success(res, created.rows[0], 'Team created', 201);
+    return success(res, created.rows[0], 201);
   } catch (error) {
     if (error.code === '23505') return fail(res, 'Team code already exists for this office.', 409);
     return serverError(res, error);
@@ -472,16 +616,34 @@ const updateTeam = async (req, res) => {
     const displayName = req.body?.display_name !== undefined ? String(req.body.display_name).trim() : existing.rows[0].display_name;
     const sortOrder = req.body?.sort_order !== undefined ? safeInt(req.body.sort_order, 9999) : existing.rows[0].sort_order;
     const isActive = req.body?.is_active !== undefined ? Boolean(req.body.is_active) : existing.rows[0].is_active;
+    const defaultTechIds = req.body?.default_technician_ids !== undefined
+      ? [...new Set((Array.isArray(req.body.default_technician_ids) ? req.body.default_technician_ids : []).map(Number))].filter((n) => Number.isInteger(n) && n > 0)
+      : (Array.isArray(existing.rows[0].default_technician_ids) ? existing.rows[0].default_technician_ids : []);
+    const defaultLeadId = req.body?.default_lead_technician_id !== undefined
+      ? (req.body.default_lead_technician_id ? Number(req.body.default_lead_technician_id) : (defaultTechIds[0] || null))
+      : existing.rows[0].default_lead_technician_id;
 
     if (!teamCode || !displayName || !ALLOWED_GROUPS.has(teamGroup)) return fail(res, 'Invalid team fields.', 400);
 
     const updated = await pool.query(
       `UPDATE support_operation_teams
-       SET team_code = $2, team_group = $3, display_name = $4, sort_order = $5, is_active = $6, updated_by = $7, updated_at = NOW()
+       SET team_code = $2, team_group = $3, display_name = $4, sort_order = $5, is_active = $6,
+           default_technician_ids = $7::jsonb, default_lead_technician_id = $8,
+           updated_by = $9, updated_at = NOW()
        WHERE id = $1 RETURNING *`,
-      [id, teamCode, teamGroup, displayName, sortOrder, isActive, req.user?.id || null]
+      [
+        id,
+        teamCode,
+        teamGroup,
+        displayName,
+        sortOrder,
+        isActive,
+        JSON.stringify(defaultTechIds),
+        defaultLeadId && defaultTechIds.includes(Number(defaultLeadId)) ? Number(defaultLeadId) : (defaultTechIds[0] || null),
+        req.user?.id || null,
+      ]
     );
-    return success(res, updated.rows[0], 'Team updated');
+    return success(res, updated.rows[0], 200);
   } catch (error) {
     if (error.code === '23505') return fail(res, 'Team code already exists for this office.', 409);
     return serverError(res, error);
@@ -499,7 +661,7 @@ const deleteTeam = async (req, res) => {
     if (officeResult.error) return fail(res, officeResult.error, officeResult.status || 403);
 
     await pool.query(`UPDATE support_operation_teams SET is_active = FALSE, updated_by = $2, updated_at = NOW() WHERE id = $1`, [id, req.user?.id || null]);
-    return success(res, { id }, 'Team archived');
+    return success(res, { id }, 200);
   } catch (error) {
     return serverError(res, error);
   }
@@ -530,7 +692,7 @@ const saveDailyRoster = async (req, res) => {
        RETURNING *`,
       [rosterDate, teamRes.rows[0].office_name, teamId, JSON.stringify(technicianIds), leadId && technicianIds.includes(leadId) ? leadId : (technicianIds[0] || null), notes, req.user?.id || null]
     );
-    return success(res, saved.rows[0], 'Daily team roster saved');
+    return success(res, saved.rows[0], 200);
   } catch (error) {
     return serverError(res, error);
   }
@@ -553,7 +715,7 @@ const copyPreviousRoster = async (req, res) => {
        RETURNING team_id`,
       [targetDate, prevDate, officeResult.officeName, req.user?.id || null]
     );
-    return success(res, { copiedCount: copied.rowCount, sourceDate: prevDate }, copied.rowCount ? `Copied ${copied.rowCount} team roster(s) from ${prevDate}` : `No new rosters copied from ${prevDate}`);
+    return success(res, { copiedCount: copied.rowCount, sourceDate: prevDate }, 200);
   } catch (error) {
     return serverError(res, error);
   }
@@ -598,7 +760,7 @@ const saveClosingLog = async (req, res) => {
        RETURNING *`,
       [logDate, officeResult.officeName, openingTime, closingTime, safeInt(req.body?.onu_open_count), safeInt(req.body?.maintenance_count), JSON.stringify(slotting), JSON.stringify(extra), customNotes, req.user?.id || null]
     );
-    return success(res, saved.rows[0], 'Daily closing details saved');
+    return success(res, saved.rows[0], 200);
   } catch (error) {
     return serverError(res, error);
   }

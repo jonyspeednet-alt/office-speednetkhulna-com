@@ -36,8 +36,6 @@ router.use('/approvals', require('./approvalRoutes'));
 router.use('/entitlements', require('./entitlementRoutes'));
 
 // ── Communication ───────────────────────────────────────────
-router.use('/internal/whatsapp', require('./whatsappRoutes'));
-router.use('/internal/whatsapp-worker', require('./whatsappWorkerRoutes'));
 router.use('/notices', require('./noticeRoutes'));
 
 // ── Calendar & Scheduling ───────────────────────────────────
