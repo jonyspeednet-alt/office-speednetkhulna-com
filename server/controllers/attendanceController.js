@@ -1087,10 +1087,16 @@ const getLateApprovals = async (req, res) => {
 
     const isGlobal = hasGlobalLeaveManage(req.user);
     if (!isGlobal) {
-      const appRes = await pool.query(
-        "SELECT 1 FROM users WHERE (leave_approver_id = $1 OR final_leave_approver_id = $1) AND LOWER(COALESCE(status, 'active')) = 'active' LIMIT 1",
-        [userId]
-      );
+      const actorName = String(req.user?.full_name || '').trim().toLowerCase();
+      const appRes = actorName
+        ? await pool.query(
+            "SELECT 1 FROM users WHERE (leave_approver_id = $1 OR final_leave_approver_id = $1 OR LOWER(TRIM(COALESCE(reporting_manager, ''))) = $2) AND LOWER(COALESCE(status, 'active')) = 'active' LIMIT 1",
+            [userId, actorName]
+          )
+        : await pool.query(
+            "SELECT 1 FROM users WHERE (leave_approver_id = $1 OR final_leave_approver_id = $1) AND LOWER(COALESCE(status, 'active')) = 'active' LIMIT 1",
+            [userId]
+          );
       if (appRes.rows.length === 0) {
         return res.status(403).json({ message: 'Unauthorized' });
       }
@@ -1102,7 +1108,14 @@ const getLateApprovals = async (req, res) => {
 
     if (!isGlobal) {
       params.push(userId);
-      conditions.push(`(u.leave_approver_id = $${params.length} OR u.final_leave_approver_id = $${params.length})`);
+      const idParam = params.length;
+      const actorName = String(req.user?.full_name || '').trim().toLowerCase();
+      if (actorName) {
+        params.push(actorName);
+        conditions.push(`(u.leave_approver_id = $${idParam} OR u.final_leave_approver_id = $${idParam} OR LOWER(TRIM(COALESCE(u.reporting_manager, ''))) = $${params.length})`);
+      } else {
+        conditions.push(`(u.leave_approver_id = $${idParam} OR u.final_leave_approver_id = $${idParam})`);
+      }
     }
 
     if (statusFilter && statusFilter !== 'All') {
@@ -1144,7 +1157,6 @@ const getLateApprovals = async (req, res) => {
       LEFT JOIN users la ON s.late_approved_by = la.id
       WHERE ${conditions.join(' AND ')}
       ORDER BY s.attendance_date DESC, s.first_in DESC
-      LIMIT 200
     `;
 
     const [result, settings] = await Promise.all([
@@ -1195,7 +1207,7 @@ const approveLateArrival = async (req, res) => {
     }
 
     const recRes = await pool.query(
-      `SELECT s.id, s.user_id, s.late_approval_status, u.leave_approver_id, u.final_leave_approver_id
+      `SELECT s.id, s.user_id, s.late_approval_status, u.leave_approver_id, u.final_leave_approver_id, u.reporting_manager
        FROM attendance_daily_summary s
        JOIN users u ON s.user_id = u.id
        WHERE s.id = $1`,
@@ -1211,7 +1223,13 @@ const approveLateArrival = async (req, res) => {
     }
 
     const isGlobal = hasGlobalLeaveManage(req.user);
-    const isApprover = Number(record.leave_approver_id) === Number(actorId) || Number(record.final_leave_approver_id) === Number(actorId);
+    const actorName = String(req.user?.full_name || '').trim().toLowerCase();
+    const reportingManagerName = String(record.reporting_manager || '').trim().toLowerCase();
+    const isReportingManager = Boolean(actorName && reportingManagerName && actorName === reportingManagerName);
+    const isApprover =
+      Number(record.leave_approver_id) === Number(actorId) ||
+      Number(record.final_leave_approver_id) === Number(actorId) ||
+      isReportingManager;
     if (!isGlobal && !isApprover) {
       return res.status(403).json({ message: 'Unauthorized' });
     }

@@ -1,7 +1,6 @@
 const pool = require('../utilities/db'); // Your PostgreSQL connection pool
 const { isSuperAdmin, resolvePermission } = require('../utilities/permissionRegistry');
 const { getCleanDays, ensureTwoTierLeaveColumns } = require('../utilities/leaveUtils');
-const { sendLeaveApprovalNotification } = require('../services/whatsappNotificationService');
 const {
   syncApprovedLeaveToAttendance,
   revertLeaveFromAttendance,
@@ -219,11 +218,6 @@ const updateLeaveStatus = async (req, res) => {
 
       if (res.locals) {
         res.locals.auditAction = `LEAVE_${String(effectiveStatus || 'UPDATED').toUpperCase().replace(/\s+/g, '_')}`;
-      }
-      if (effectiveStatus === 'Approved') {
-        sendLeaveApprovalNotification(requestId).catch((notificationError) => {
-          console.error('WhatsApp leave approval notification failed:', notificationError.message);
-        });
       }
 
       const statusMsg = effectiveStatus === 'Approved' ? 'Approved'
