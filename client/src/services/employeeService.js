@@ -62,3 +62,8 @@ export const resetEmployeePassword = async (id) => {
     const response = await apiClient.post(`${API_URL}/${id}/reset-password`);
     return response.data;
 };
+
+export const getEmployeePresence = async () => {
+    const response = await apiClient.get(`${API_URL}/presence`);
+    return response.data;
+};

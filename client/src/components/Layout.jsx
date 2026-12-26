@@ -4,6 +4,7 @@ import Sidebar from './Sidebar';
 import NoticePopupModal from './NoticePopupModal';
 import MissingOutPopupModal from './MissingOutPopupModal';
 import apiClient from '../config/axiosConfig';
+import usePresenceHeartbeat from '../hooks/usePresenceHeartbeat';
 import '../styles/AdminDashboard.css';
 
 const getSidebarIdentity = () => {
@@ -35,6 +36,7 @@ const getUserIdentityId = () => {
 const Layout = () => {
   const [sidebarKey, setSidebarKey] = useState(getSidebarIdentity);
   const [userIdKey, setUserIdKey] = useState(getUserIdentityId);
+  usePresenceHeartbeat(userIdKey !== 'guest');
 
   useEffect(() => {
     const syncSidebarKey = () => {

@@ -58,6 +58,7 @@ const handleEmployeeUpload = (req, res, next) => {
 };
 
 router.get('/', requireFreshAuth, authMiddleware, employeeController.getEmployees);
+router.get('/presence', authMiddleware, employeeController.getEmployeePresence);
 router.get('/departments', authMiddleware, employeeController.getDepartments);
 router.get('/next-id', authMiddleware, requireAnyPermission(['users.manage', 'employees.create_edit']), employeeController.getNextEmployeeId);
 router.post('/', authMiddleware, requireAnyPermission(['users.manage', 'employees.create_edit']), handleEmployeeUpload, employeeController.addEmployee);

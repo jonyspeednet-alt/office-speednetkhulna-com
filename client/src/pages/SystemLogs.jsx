@@ -12,6 +12,7 @@ import { formatDateTime } from '../utils/formatters';
 import { currentUserFromStorage, isSuperAdminUser } from '../utils/pageAccess';
 import { exportSystemLogsExcel } from '../utils/systemLogExportExcel';
 import { t } from '../i18n';
+import LiveSessionsPanel from '../components/LiveSessionsPanel';
 import '../styles/SystemLogs.css';
 
 const fmtDate = (v) => {
@@ -263,11 +264,13 @@ const SystemLogs = () => {
 
   const accessOk = hasLogAccess(user);
   const isAnomaliesTab = filters.source === 'anomalies';
-  const logsQueryEnabled = accessOk && !dateInvalid && !isAnomaliesTab;
+  const isLiveTab = filters.source === 'live';
+  const isSpecialTab = isAnomaliesTab || isLiveTab;
+  const logsQueryEnabled = accessOk && !dateInvalid && !isSpecialTab;
 
   const queryParams = useMemo(() => {
     const merged = {
-      source: isAnomaliesTab ? 'all' : filters.source,
+      source: isSpecialTab ? 'all' : filters.source,
       limit: filters.limit,
       from: toIsoOrEmpty(filters.from),
       to: toIsoOrEmpty(filters.to),
@@ -289,7 +292,7 @@ const SystemLogs = () => {
     });
     return out;
   }, [
-    isAnomaliesTab,
+    isSpecialTab,
     filters.source,
     filters.limit,
     filters.from,
@@ -314,7 +317,7 @@ const SystemLogs = () => {
     queryFn: () => getSystemLogs(queryParams),
     enabled: logsQueryEnabled,
     placeholderData: keepPreviousData,
-    refetchInterval: isAnomaliesTab ? false : effectiveInterval,
+    refetchInterval: isSpecialTab ? false : effectiveInterval,
   });
 
   const {
@@ -394,7 +397,7 @@ const SystemLogs = () => {
     if (!userId) return;
     setFilters((prev) => ({
       ...prev,
-      source: prev.source === 'anomalies' ? 'all' : prev.source,
+      source: prev.source === 'anomalies' || prev.source === 'live' ? 'all' : prev.source,
       user_id: String(userId),
     }));
     setShowAdvanced(true);
@@ -406,7 +409,7 @@ const SystemLogs = () => {
     if (!ip || ip === 'unknown') return;
     setFilters((prev) => ({
       ...prev,
-      source: prev.source === 'anomalies' ? 'security' : prev.source,
+      source: prev.source === 'anomalies' || prev.source === 'live' ? 'security' : prev.source,
       ip_address: String(ip),
     }));
     setShowAdvanced(true);
@@ -451,7 +454,7 @@ const SystemLogs = () => {
   };
 
   const clearAllFilters = () => {
-    setFilters((prev) => ({ ...INITIAL_FILTERS, source: prev.source === 'anomalies' ? 'all' : prev.source }));
+    setFilters((prev) => ({ ...INITIAL_FILTERS, source: prev.source === 'anomalies' || prev.source === 'live' ? 'all' : prev.source }));
     setDatePreset('all');
     resetPages();
   };
@@ -485,7 +488,7 @@ const SystemLogs = () => {
     if (exporting) return;
     setExporting(true);
     try {
-      const exportSource = filters.source === 'anomalies' ? 'all' : filters.source;
+      const exportSource = filters.source === 'anomalies' || filters.source === 'live' ? 'all' : filters.source;
       const fullPayload = await exportSystemLogsData({ ...queryParams, source: exportSource, max_rows: 5000 });
       await exportSystemLogsExcel(fullPayload, {
         source: exportSource,
@@ -683,7 +686,11 @@ const SystemLogs = () => {
             <button
               type="button"
               className="syslog-btn syslog-btn-primary"
-              onClick={() => (isAnomaliesTab ? refetchAnalytics() : refetch())}
+              onClick={() => {
+                if (isLiveTab) queryClient.invalidateQueries({ queryKey: ['systemLogsActiveSessions'] });
+                else if (isAnomaliesTab) refetchAnalytics();
+                else refetch();
+              }}
               disabled={isFetching || analyticsFetching || dateInvalid}
             >
               <i className={`fas fa-sync-alt ${isFetching || analyticsFetching ? 'fa-spin' : ''}`} aria-hidden="true" />
@@ -768,6 +775,7 @@ const SystemLogs = () => {
                 { key: 'financial', label: t('systemLogs.financial'), count: finSummary.total },
                 { key: 'errors', label: t('systemLogs.errors'), count: errSummary.total },
                 { key: 'anomalies', label: t('systemLogs.anomalies'), count: null },
+                { key: 'live', label: 'Live Online', count: null },
               ].map((tab) => (
                 <button
                   key={tab.key}
@@ -783,7 +791,7 @@ const SystemLogs = () => {
               ))}
             </div>
 
-            {!isAnomaliesTab && (
+            {!isSpecialTab && (
               <div className="syslog-segmented" aria-label="Date presets">
                 {[
                   { key: 'today', label: t('systemLogs.presetToday') },
@@ -805,7 +813,7 @@ const SystemLogs = () => {
             )}
           </div>
 
-          {!isAnomaliesTab && (
+          {!isSpecialTab && (
             <>
               <div className="syslog-filter-row">
                 <div className="syslog-field">
@@ -1005,7 +1013,7 @@ const SystemLogs = () => {
           </div>
         )}
 
-        {isError && !isAnomaliesTab && (
+        {isError && !isSpecialTab && (
           <div className="syslog-alert syslog-alert-danger" role="alert">
             <span>
               {t('systemLogs.loadError')} {error?.response?.data?.message || error?.message || ''}
@@ -1025,6 +1033,16 @@ const SystemLogs = () => {
               {t('systemLogs.retry')}
             </button>
           </div>
+        )}
+
+        {/* Live Online / Active Sessions Panel */}
+        {isLiveTab && (
+          <LiveSessionsPanel
+            currentUserId={user?.id}
+            autoRefreshMs={autoRefreshMs > 0 ? autoRefreshMs : 30000}
+            onTraceUser={traceByUser}
+            onTraceIp={traceByIp}
+          />
         )}
 
         {/* Anomalies & Health Dashboard */}

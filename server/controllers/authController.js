@@ -12,6 +12,29 @@ const {
   isMasterAdminUser,
   getEffectivePermissions,
 } = require("../utilities/permissionRegistry");
+let presenceStore = null;
+try { presenceStore = require("../utilities/presenceStore"); } catch (_) { presenceStore = null; }
+let cryptoMod = null;
+try { cryptoMod = require("crypto"); } catch (_) { cryptoMod = null; }
+
+const DEVICE_COOKIE_NAME = "did";
+const DEVICE_COOKIE_MAX_AGE = 365 * 24 * 60 * 60 * 1000;
+const getOrIssueDeviceId = (req, res) => {
+  if (!presenceStore) return null;
+  const existing = req?.cookies?.[DEVICE_COOKIE_NAME];
+  if (existing && /^[a-f0-9]{16,64}$/i.test(String(existing))) {
+    return String(existing).toLowerCase();
+  }
+  const fresh = cryptoMod?.randomBytes
+    ? cryptoMod.randomBytes(16).toString("hex")
+    : null;
+  if (fresh && typeof res?.cookie === "function") {
+    try {
+      res.cookie(DEVICE_COOKIE_NAME, fresh, buildCookieOptions(req, DEVICE_COOKIE_MAX_AGE));
+    } catch (_) {}
+  }
+  return fresh;
+};
 
 // Native mobile clients (technician-app) send X-App-Version on every request
 // (see technician-app/src/api.js) — browsers never do. Used to decide whether
@@ -147,6 +170,8 @@ const login = async (req, res) => {
     const TOKEN_TTL_SECONDS = keepSignedIn ? 7 * 24 * 60 * 60 : 12 * 60 * 60;
     const COOKIE_MAX_AGE = keepSignedIn ? TOKEN_TTL_SECONDS * 1000 : undefined;
     const sessionStart = Date.now();
+    const sessionId = presenceStore?.generateSessionId ? presenceStore.generateSessionId() : null;
+    const deviceId = getOrIssueDeviceId(req, res);
 
     const token = jwt.sign(
       {
@@ -157,6 +182,7 @@ const login = async (req, res) => {
         token_version: user.token_version || 0,
         session_start: sessionStart,
         keep_signed_in: keepSignedIn,
+        ...(sessionId ? { sid: sessionId } : {}),
       },
       authSecret,
       { expiresIn: TOKEN_TTL_SECONDS },
@@ -205,6 +231,18 @@ const login = async (req, res) => {
         [clientIp, clientUa, user.id],
       );
     } catch (_) {}
+
+    if (sessionId && presenceStore?.createSession) {
+      presenceStore.createSession({
+        sessionId,
+        user: { ...user, role_name: effectiveRole },
+        ipAddress: clientIp,
+        userAgent: clientUa,
+        deviceId,
+        isNative: isNativeClient(req),
+        currentPage: "/",
+      }).catch(() => {});
+    }
 
     res.locals.auditAction = isMasterAdminUser(user) ? "BREAKGLASS_LOGIN" : "LOGIN_SUCCESS";
     res.locals.auditUserId = user.id;
@@ -304,6 +342,12 @@ const changePassword = async (req, res) => {
     try {
       require("../middleware/auth").evictAuthCache(userId);
     } catch (_) {}
+    if (presenceStore?.revokeAllUserSessions) {
+      presenceStore.revokeAllUserSessions(userId, {
+        revokedBy: userId,
+        reason: "Password changed",
+      }).catch(() => {});
+    }
 
     // Re-issue a fresh session cookie for the caller so changing a forced/current
     // password keeps this verified session alive while revoking all older tokens.
@@ -322,6 +366,8 @@ const changePassword = async (req, res) => {
       const ttlSeconds = keepSignedIn ? 7 * 24 * 60 * 60 : 12 * 60 * 60;
       const cookieMaxAge = keepSignedIn ? ttlSeconds * 1000 : undefined;
       const sessionStart = Date.now();
+      const newSessionId = presenceStore?.generateSessionId ? presenceStore.generateSessionId() : null;
+      const deviceId = getOrIssueDeviceId(req, res);
       refreshedToken = jwt.sign(
         {
           id: userId,
@@ -331,12 +377,23 @@ const changePassword = async (req, res) => {
           token_version: newVersion,
           session_start: sessionStart,
           keep_signed_in: keepSignedIn,
+          ...(newSessionId ? { sid: newSessionId } : {}),
         },
         authSecret,
         { expiresIn: ttlSeconds },
       );
       res.cookie("token", refreshedToken, buildCookieOptions(req, cookieMaxAge));
       refreshedExpiresAt = sessionStart + ttlSeconds * 1000;
+      if (newSessionId && presenceStore?.createSession) {
+        presenceStore.createSession({
+          sessionId: newSessionId,
+          user: req.user,
+          ipAddress: req.ip || null,
+          userAgent: req.headers?.["user-agent"] || null,
+          deviceId,
+          isNative: isNativeClient(req),
+        }).catch(() => {});
+      }
     }
 
     res.locals.auditAction = "PASSWORD_CHANGED";
@@ -414,12 +471,14 @@ const refreshToken = async (req, res) => {
     // Preserve the login choice across refreshes. Older tokens predate this
     // claim and were always persistent, so treat missing as true for compatibility.
     let keepSignedIn = true;
+    let existingSid = req.sessionId || null;
     try {
       const authHeader = req.headers.authorization || "";
       const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.split(" ")[1] : null;
       const raw = bearerToken || req.cookies?.token;
       const decoded = raw ? jwt.decode(raw) : null;
       keepSignedIn = decoded?.keep_signed_in !== false;
+      if (!existingSid && decoded?.sid) existingSid = String(decoded.sid);
     } catch (_) {}
     const requestedTtlSeconds = keepSignedIn ? 7 * 24 * 60 * 60 : 12 * 60 * 60;
     const tokenTtlSeconds = Math.min(requestedTtlSeconds, remainingSeconds);
@@ -432,6 +491,7 @@ const refreshToken = async (req, res) => {
         token_version: freshVersion,
         session_start: sessionStart,
         keep_signed_in: keepSignedIn,
+        ...(existingSid ? { sid: existingSid } : {}),
       },
       authSecret,
       { expiresIn: tokenTtlSeconds },
@@ -512,6 +572,9 @@ const logout = async (req, res) => {
     try {
       require("../middleware/auth").evictAuthCache(req.user.id);
     } catch (_) {}
+    if (presenceStore?.markSessionLoggedOut) {
+      presenceStore.markSessionLoggedOut(req.sessionId || null, req.user.id).catch(() => {});
+    }
   }
 
   // 2. Clear the authentication cookie
@@ -543,6 +606,12 @@ const logoutAll = async (req, res) => {
     try {
       require("../middleware/auth").evictAuthCache(req.user.id);
     } catch (_) {}
+    if (presenceStore?.revokeAllUserSessions) {
+      presenceStore.revokeAllUserSessions(req.user.id, {
+        revokedBy: req.user.id,
+        reason: "Logged out from all devices",
+      }).catch(() => {});
+    }
   }
 
   res.clearCookie("token", buildCookieOptions(req));
@@ -556,4 +625,60 @@ const logoutAll = async (req, res) => {
   res.status(200).json({ message: "All sessions logged out successfully", code: "LOGOUT_ALL_SUCCESS" });
 };
 
-module.exports = { login, logout, logoutAll, changePassword, refreshToken, getMe };
+/**
+ * Low-DB-load presence heartbeat.
+ * Updates only in-memory presence registry; DB receives one batched upsert periodically.
+ */
+const heartbeat = (req, res) => {
+  if (!req.user?.id || !presenceStore?.recordHeartbeat) {
+    return res.status(200).json({ ok: true });
+  }
+  const deviceId = getOrIssueDeviceId(req, res);
+  const userAgent = String(req.headers?.["user-agent"] || "").slice(0, 500) || null;
+  const sessionId =
+    req.sessionId ||
+    (presenceStore.deriveLegacySessionId
+      ? presenceStore.deriveLegacySessionId(req.user.id, deviceId, userAgent)
+      : `leg-${req.user.id}`);
+
+  const result = presenceStore.recordHeartbeat({
+    sessionId,
+    user: req.user,
+    ipAddress: req.ip || null,
+    userAgent,
+    deviceId,
+    currentPage: req.body?.current_page,
+    isTabVisible: req.body?.is_tab_visible !== false,
+    isActive: req.body?.is_active !== false,
+    activeAgoMs: req.body?.active_ago_ms,
+    isNative: isNativeClient(req),
+  });
+
+  if (result?.revoked) {
+    return res.status(401).json({
+      message: "Session has been revoked. Please login again.",
+      code: "SESSION_REVOKED",
+    });
+  }
+  return res.status(200).json({ ok: true });
+};
+
+/**
+ * Beacon endpoint called on pagehide/tab close to mark the session offline immediately.
+ * Updates only in-memory state (flushed in the next batch).
+ */
+const presenceOffline = (req, res) => {
+  if (req.user?.id && presenceStore?.markTabClosed) {
+    const deviceId = req?.cookies?.[DEVICE_COOKIE_NAME] || null;
+    const userAgent = String(req.headers?.["user-agent"] || "").slice(0, 500) || null;
+    const sessionId =
+      req.sessionId ||
+      (presenceStore.deriveLegacySessionId
+        ? presenceStore.deriveLegacySessionId(req.user.id, deviceId, userAgent)
+        : `leg-${req.user.id}`);
+    presenceStore.markTabClosed(sessionId, req.user.id);
+  }
+  return res.status(204).end();
+};
+
+module.exports = { login, logout, logoutAll, changePassword, refreshToken, getMe, heartbeat, presenceOffline };

@@ -92,7 +92,6 @@ const getPartnerSheetList = async (req, res) => {
         res.json({
             tab,
             title: config.title,
-            source_url: sheetUrl,
             headers,
             rows,
             row_count: rows.length,

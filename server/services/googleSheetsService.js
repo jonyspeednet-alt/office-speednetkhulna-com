@@ -5,16 +5,41 @@ const getFetchTimeoutMs = () => {
   return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_TIMEOUT_MS;
 };
 
+const ALLOWED_SHEET_HOSTS = new Set(['docs.google.com', 'spreadsheets.google.com']);
+
+const assertSafeGoogleSheetUrl = (rawUrl, { allowRedirectHost = false } = {}) => {
+  let parsed;
+  try {
+    parsed = new URL(String(rawUrl || '').trim());
+  } catch {
+    throw new Error('Invalid Google Sheets URL');
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new Error('Google Sheets URL must use HTTPS');
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('Google Sheets URL must not contain credentials');
+  }
+  const host = parsed.hostname.toLowerCase();
+  const allowedRedirect = allowRedirectHost && host.endsWith('.googleusercontent.com');
+  if (!ALLOWED_SHEET_HOSTS.has(host) && !allowedRedirect) {
+    throw new Error('Google Sheets URL host is not allowed');
+  }
+  return parsed.toString();
+};
+
 const normalizeGoogleSheetCsvUrl = (rawUrl) => {
   const url = String(rawUrl || '').trim();
   if (!url) return '';
 
   if (/\/export\?(?:[^#]*&)?format=csv/i.test(url)) {
-    return url;
+    return assertSafeGoogleSheetUrl(url);
   }
 
   const sheetIdMatch = url.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/i);
-  if (!sheetIdMatch) return url;
+  if (!sheetIdMatch) {
+    return assertSafeGoogleSheetUrl(url);
+  }
 
   const gidMatch = url.match(/[?&#]gid=(\d+)/i);
   const gidPart = gidMatch ? `&gid=${gidMatch[1]}` : '';
@@ -121,6 +146,9 @@ const fetchCsvSheet = async (url) => {
 
     if (!response.ok) {
       throw new Error(`Failed to fetch sheet: HTTP ${response.status}`);
+    }
+    if (response.url) {
+      assertSafeGoogleSheetUrl(response.url, { allowRedirectHost: true });
     }
 
     const contentType = String(response.headers.get('content-type') || '').toLowerCase();

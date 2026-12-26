@@ -6,8 +6,13 @@ const {
   changePassword,
   refreshToken,
   getMe,
+  heartbeat,
+  presenceOffline,
 } = require("../controllers/authController");
 const authMiddleware = require("../middleware/auth");
+const jwt = require("jsonwebtoken");
+const { getAuthSecret } = require("../utilities/authSecret");
+const { isSessionRevoked } = require("../utilities/presenceStore");
 
 const { requireAnyPermission } = require("../middleware/checkPermission");
 
@@ -203,5 +208,52 @@ router.post("/logout-all", authMiddleware, logoutLimiter, typeof logoutAll === "
 router.get("/me", authMiddleware, getMe);
 router.post("/change-password", authMiddleware, changePasswordLimiter, changePassword);
 router.post("/refresh", authMiddleware, refreshLimiter, refreshToken);
+
+// Ultra-lightweight auth for presence heartbeats: verifies JWT signature + RAM
+// revoke cache + RAM user cache (0 DB queries when warm). Falls back to full
+// authMiddleware only on a cold cache.
+const presenceLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 90,
+  validate: false,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) =>
+    req.user?.id ? `presence:${req.user.id}` : `presence-ip:${ipKeyGenerator(req.ip || req.socket?.remoteAddress || "127.0.0.1")}`,
+  handler: (req, res) =>
+    res.status(429).json({ message: "Too many presence updates", code: "RATE_LIMITED" }),
+});
+
+const presenceAuth = (req, res, next) => {
+  try {
+    const authHeader = req.headers.authorization || "";
+    const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.split(" ")[1] : null;
+    const token = bearerToken || (req.cookies && req.cookies.token);
+    if (!token) return res.status(401).json({ message: "Authentication required" });
+    const authSecret = getAuthSecret();
+    if (!authSecret) return res.status(500).json({ message: "Server configuration error" });
+    const decoded = jwt.verify(token, authSecret, { algorithms: ["HS256"] });
+    if (decoded.sid && isSessionRevoked(decoded.sid)) {
+      return res.status(401).json({ message: "Session has been revoked.", code: "SESSION_REVOKED" });
+    }
+    const cached = typeof authMiddleware.getCachedAuthUser === "function"
+      ? authMiddleware.getCachedAuthUser(decoded.id, decoded.token_version)
+      : null;
+    if (cached) {
+      req.user = cached;
+      req.sessionId = decoded.sid || null;
+      return next();
+    }
+    return authMiddleware(req, res, next);
+  } catch (err) {
+    if (err?.name === "JsonWebTokenError" || err?.name === "TokenExpiredError") {
+      return res.status(401).json({ message: "Invalid or expired token" });
+    }
+    return authMiddleware(req, res, next);
+  }
+};
+
+router.post("/heartbeat", presenceAuth, presenceLimiter, heartbeat);
+router.post("/presence-offline", presenceAuth, presenceLimiter, presenceOffline);
 
 module.exports = router;

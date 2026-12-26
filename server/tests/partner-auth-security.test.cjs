@@ -74,6 +74,7 @@ const employeeAuth=(query,permissions)=>load('middleware/auth.js',{
   '../utilities/authSecret':{getAuthSecret:()=> 'test-only'},
   '../utilities/permissionRegistry':{getEffectivePermissions:permissions||(async()=>({permissions:{},isSuperAdmin:false}))},
   '../config/env':{requestLogEnabled:false},
+  '../utilities/presenceStore':{isSessionRevoked:()=>false},
 });
 const req=()=>({method:'GET',originalUrl:'/api/protected',headers:{authorization:'Bearer test'}});
 

@@ -10,20 +10,69 @@ const BillingReconciliation = require('../utilities/billingReconciliation');
 const PartnerAdvanceManager = require('../utilities/partnerAdvanceManager');
 const { logFinancialTransaction } = require('../utilities/auditLogger');
 
-// Middleware: Ensure authenticated user
-const requireAuth = (req, res, next) => {
-  if (!req.user) {
-    return res.status(401).json({ error: 'Unauthorized' });
-  }
-  next();
+const authMiddleware = require('../middleware/auth');
+const { requireAnyPermission } = require('../middleware/checkPermission');
+
+const parsePositiveInt = (raw) => {
+  const n = Number(raw);
+  return Number.isInteger(n) && n > 0 ? n : null;
 };
 
-// Middleware: Ensure user has permission
-const requirePermission = (permissionCode) => (req, res, next) => {
-  // TODO: Implement permission check via req.user.permissions
-  // For now, allow all authenticated requests
+const YM_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+// Fail-closed auth for all routes if this file is ever mounted in routes/index.js
+router.use(authMiddleware);
+
+const requireReadAccess = requireAnyPermission([
+  'billing.logs.view',
+  'billing.monthly_summary.view',
+  'billing.generate_bill',
+]);
+const requireAdvanceRecord = requireAnyPermission([
+  'billing.advance.record',
+  'billing.generate_bill',
+]);
+const requireAdvanceAdjust = requireAnyPermission([
+  'billing.advance.adjust',
+  'billing.generate_bill',
+]);
+const requireReconInitiate = requireAnyPermission([
+  'billing.reconciliation.initiate',
+  'billing.generate_bill',
+]);
+const requireReconApprove = requireAnyPermission([
+  'billing.reconciliation.approve',
+  'billing.generate_bill',
+]);
+const requireReconReport = requireAnyPermission([
+  'billing.reconciliation.report',
+  'billing.monthly_summary.view',
+  'billing.generate_bill',
+]);
+const requireSettlementStatement = requireAnyPermission([
+  'billing.settlement.statement',
+  'billing.monthly_summary.view',
+  'billing.generate_bill',
+]);
+
+router.param('resellerId', (req, res, next, value) => {
+  const id = parsePositiveInt(value);
+  if (!id) return res.status(400).json({ error: 'Invalid resellerId' });
+  req.params.resellerId = id;
   next();
-};
+});
+router.param('advanceId', (req, res, next, value) => {
+  const id = parsePositiveInt(value);
+  if (!id) return res.status(400).json({ error: 'Invalid advanceId' });
+  req.params.advanceId = id;
+  next();
+});
+router.param('reconciliationLogId', (req, res, next, value) => {
+  const id = parsePositiveInt(value);
+  if (!id) return res.status(400).json({ error: 'Invalid reconciliationLogId' });
+  req.params.reconciliationLogId = id;
+  next();
+});
 
 // ============================================================================
 // PARTNER ADVANCES
@@ -35,27 +84,28 @@ const requirePermission = (permissionCode) => (req, res, next) => {
  */
 router.post(
   '/:resellerId/advances',
-  requireAuth,
-  requirePermission('billing.advance.record'),
+  requireAdvanceRecord,
   async (req, res) => {
     try {
       const { resellerId } = req.params;
       const { user_id, advance_amount, advance_type, notes } = req.body;
+      const userId = parsePositiveInt(user_id);
+      const amount = Number(advance_amount);
 
       // Validate required fields
-      if (!user_id || !advance_amount || !advance_type) {
+      if (!userId || !Number.isFinite(amount) || amount <= 0 || !advance_type) {
         return res.status(400).json({
-          error: 'Missing required fields: user_id, advance_amount, advance_type'
+          error: 'Missing or invalid fields: user_id, advance_amount, advance_type'
         });
       }
 
       const advanceMonth = `${currentFinancialMonth()}-01`;
 
       const advance = await PartnerAdvanceManager.recordAdvance(
-        parseInt(resellerId),
-        parseInt(user_id),
+        resellerId,
+        userId,
         advanceMonth,
-        Number(advance_amount),
+        amount,
         advance_type,
         req.user.id,
         notes || null
@@ -79,8 +129,7 @@ router.post(
  */
 router.post(
   '/:resellerId/advances/bulk',
-  requireAuth,
-  requirePermission('billing.advance.record'),
+  requireAdvanceRecord,
   async (req, res) => {
     try {
       const { resellerId } = req.params;
@@ -93,7 +142,7 @@ router.post(
       }
 
       const createdAdvances = await PartnerAdvanceManager.recordBulkAdvances(
-        parseInt(resellerId),
+        resellerId,
         advances,
         req.user.id
       );
@@ -117,12 +166,12 @@ router.post(
  */
 router.get(
   '/:resellerId/advances/pending',
-  requireAuth,
+  requireReadAccess,
   async (req, res) => {
     try {
       const { resellerId } = req.params;
       const advances = await PartnerAdvanceManager.getPendingAdvances(
-        parseInt(resellerId),
+        resellerId,
         'pending_adjustment'
       );
 
@@ -144,15 +193,14 @@ router.get(
  */
 router.patch(
   '/:resellerId/advances/:advanceId/apply',
-  requireAuth,
-  requirePermission('billing.advance.adjust'),
+  requireAdvanceAdjust,
   async (req, res) => {
     try {
-      const { advanceId } = req.params;
+      const { advanceId, resellerId } = req.params;
       const updated = await PartnerAdvanceManager.applyAdvanceAdjustment(
-        parseInt(advanceId),
+        advanceId,
         req.user.id,
-        Number(req.params.resellerId),
+        resellerId,
       );
 
       res.status(200).json({
@@ -173,11 +221,10 @@ router.patch(
  */
 router.patch(
   '/:resellerId/advances/:advanceId/dispute',
-  requireAuth,
-  requirePermission('billing.advance.adjust'),
+  requireAdvanceAdjust,
   async (req, res) => {
     try {
-      const { advanceId } = req.params;
+      const { advanceId, resellerId } = req.params;
       const { reason } = req.body;
 
       if (!reason) {
@@ -185,10 +232,10 @@ router.patch(
       }
 
       const updated = await PartnerAdvanceManager.disputeAdvance(
-        parseInt(advanceId),
+        advanceId,
         req.user.id,
         reason,
-        Number(req.params.resellerId),
+        resellerId,
       );
 
       res.status(200).json({
@@ -209,11 +256,10 @@ router.patch(
  */
 router.patch(
   '/:resellerId/advances/:advanceId/reverse',
-  requireAuth,
-  requirePermission('billing.advance.adjust'),
+  requireAdvanceAdjust,
   async (req, res) => {
     try {
-      const { advanceId } = req.params;
+      const { advanceId, resellerId } = req.params;
       const { reason } = req.body;
 
       if (!reason) {
@@ -221,10 +267,10 @@ router.patch(
       }
 
       const updated = await PartnerAdvanceManager.reverseAdvance(
-        parseInt(advanceId),
+        advanceId,
         req.user.id,
         reason,
-        Number(req.params.resellerId),
+        resellerId,
       );
 
       res.status(200).json({
@@ -249,14 +295,13 @@ router.patch(
  */
 router.post(
   '/:resellerId/reconciliation/initiate',
-  requireAuth,
-  requirePermission('billing.reconciliation.initiate'),
+  requireReconInitiate,
   async (req, res) => {
     try {
       const { resellerId } = req.params;
       const { reconciliation_period } = req.body;
 
-      if (!reconciliation_period) {
+      if (!reconciliation_period || !/^\d{4}-(0[1-9]|1[0-2])-01$/.test(String(reconciliation_period))) {
         return res.status(400).json({
           error: 'reconciliation_period is required (YYYY-MM-01 format)'
         });
@@ -264,7 +309,7 @@ router.post(
 
       const period = new Date(reconciliation_period);
       const reconciliation = await BillingReconciliation.initiateReconciliation(
-        parseInt(resellerId),
+        resellerId,
         period,
         req.user.id
       );
@@ -287,12 +332,12 @@ router.post(
  */
 router.get(
   '/:resellerId/reconciliation/:reconciliationLogId',
-  requireAuth,
+  requireReadAccess,
   async (req, res) => {
     try {
       const { reconciliationLogId } = req.params;
       const status = await BillingReconciliation.getReconciliationStatus(
-        parseInt(reconciliationLogId)
+        reconciliationLogId
       );
 
       res.status(200).json({
@@ -312,13 +357,12 @@ router.get(
  */
 router.patch(
   '/:resellerId/reconciliation/:reconciliationLogId/approve',
-  requireAuth,
-  requirePermission('billing.reconciliation.approve'),
+  requireReconApprove,
   async (req, res) => {
     try {
       const { reconciliationLogId } = req.params;
       const reconciliation = await BillingReconciliation.approveReconciliation(
-        parseInt(reconciliationLogId),
+        reconciliationLogId,
         req.user.id
       );
 
@@ -340,15 +384,17 @@ router.patch(
  */
 router.get(
   '/:resellerId/reconciliation/report/:period',
-  requireAuth,
-  requirePermission('billing.reconciliation.report'),
+  requireReconReport,
   async (req, res) => {
     try {
       const { resellerId, period } = req.params;
+      if (!YM_RE.test(String(period))) {
+        return res.status(400).json({ error: 'period must be in YYYY-MM format' });
+      }
       const periodDate = new Date(period + '-01');
 
       const report = await BillingReconciliation.getReconciliationReport(
-        parseInt(resellerId),
+        resellerId,
         periodDate
       );
 
@@ -369,16 +415,18 @@ router.get(
  */
 router.get(
   '/:resellerId/settlement/statement/:period',
-  requireAuth,
-  requirePermission('billing.settlement.statement'),
+  requireSettlementStatement,
   async (req, res) => {
     try {
       const { resellerId, period } = req.params;
+      if (!YM_RE.test(String(period))) {
+        return res.status(400).json({ error: 'period must be in YYYY-MM format' });
+      }
       const periodDate = new Date(period + '-01');
 
       // For now, return reconciliation report as settlement statement
       const statement = await BillingReconciliation.getReconciliationReport(
-        parseInt(resellerId),
+        resellerId,
         periodDate
       );
 

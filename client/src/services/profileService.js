@@ -14,3 +14,14 @@ export const getProfileHistory = async (id, limit = 50) => {
   const response = await apiClient.get(`/api/employees/${id}/history`, { params: { limit } });
   return response.data;
 };
+
+export const getProfilePresence = async (id = null) => {
+  const url = id ? `/api/profile/${id}/presence` : '/api/profile/presence';
+  const response = await apiClient.get(url);
+  return response.data;
+};
+
+export const revokeOwnSession = async (sessionId) => {
+  const response = await apiClient.post(`/api/profile/sessions/${encodeURIComponent(sessionId)}/revoke`);
+  return response.data;
+};

@@ -11,7 +11,8 @@ import {
   getDepartments,
   getNextEmployeeId,
   addEmployee,
-  toggleEmployeeStatus
+  toggleEmployeeStatus,
+  getEmployeePresence,
 } from '../services/employeeService';
 import { getRoles } from '../services/roleService';
 import { getSidebarMenus } from '../services/sidebarService';
@@ -371,7 +372,43 @@ const Employees = () => {
     return { rows: [], total: 0, stats: { total: 0, active: 0, inactive: 0 } };
   }, [employeesPayload]);
 
-  const employees = normalized.rows;
+  const [onlyOnline, setOnlyOnline] = useState(false);
+
+  const { data: presenceData } = useQuery({
+    queryKey: ['employeePresence'],
+    queryFn: getEmployeePresence,
+    staleTime: 25000,
+    refetchInterval: 30000,
+    refetchIntervalInBackground: false,
+    retry: false,
+  });
+
+  const presenceMap = presenceData?.users || {};
+  const canSeePresenceAlerts = Boolean(presenceData?.can_see_alerts);
+  const onlineSummaryCount = Number(presenceData?.summary?.online_users || 0);
+  const idleSummaryCount = Number(presenceData?.summary?.idle_users || 0);
+
+  const formatPresenceRelative = (ts) => {
+    if (!ts) return '';
+    const diff = Date.now() - new Date(ts).getTime();
+    if (!Number.isFinite(diff) || diff < 0) return '';
+    if (diff < 60 * 1000) return 'এইমাত্র';
+    const min = Math.floor(diff / 60000);
+    if (min < 60) return `${min} মি. আগে`;
+    const hr = Math.floor(min / 60);
+    if (hr < 24) return `${hr} ঘ. আগে`;
+    return `${Math.floor(hr / 24)} দি. আগে`;
+  };
+
+  const rawEmployees = normalized.rows;
+  const employees = useMemo(() => {
+    if (!onlyOnline) return rawEmployees;
+    return rawEmployees.filter((u) => {
+      const p = presenceMap[String(u.id)];
+      return p && (p.status === 'online' || p.status === 'idle');
+    });
+  }, [rawEmployees, onlyOnline, presenceMap]);
+
   const totalCount = normalized.total;
   const stats = normalized.stats;
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
@@ -1148,8 +1185,26 @@ const Employees = () => {
                 ? t('employees.loadingRecords')
                 : t('employees.showingXofY', { shown: employees.length, total: totalCount })}
             </span>
-            {filtersActive && (
-              <button type="button" className="emp-reset-link" onClick={handleReset}>
+            {presenceData && (
+              <button
+                type="button"
+                className={`emp-online-filter-chip ${onlyOnline ? 'is-active' : ''}`}
+                onClick={() => setOnlyOnline((v) => !v)}
+                title={idleSummaryCount > 0 ? `${onlineSummaryCount} অনলাইন · ${idleSummaryCount} আইডল` : `${onlineSummaryCount} অনলাইন`}
+              >
+                <span className="emp-live-dot is-online" aria-hidden="true" />
+                <span>{onlineSummaryCount} অনলাইন{idleSummaryCount > 0 ? ` · ${idleSummaryCount} আইডল` : ''}</span>
+              </button>
+            )}
+            {(filtersActive || onlyOnline) && (
+              <button
+                type="button"
+                className="emp-reset-link"
+                onClick={() => {
+                  setOnlyOnline(false);
+                  handleReset();
+                }}
+              >
                 ফিল্টার রিসেট করুন
               </button>
             )}
@@ -1225,6 +1280,16 @@ const Employees = () => {
                     const gotoWithScroll = saveRowNav(user.id);
                     const branchName = normalizeOfficeName(user.work_location) || t('employees.na');
                     const shiftLabel = formatShiftRange(user.office_start_time, user.office_end_time);
+                    const presence = presenceMap[String(user.id)] || null;
+                    const pStatus = presence?.status || 'offline';
+                    const pTitle =
+                      pStatus === 'online'
+                        ? `অনলাইন এখন${presence?.active_sessions > 1 ? ` (${presence.active_sessions}টি ডিভাইস/ট্যাব)` : ''}`
+                        : pStatus === 'idle'
+                          ? `আইডল · ${formatPresenceRelative(presence?.last_active_at || presence?.last_seen_at)}`
+                          : presence?.last_seen_at
+                            ? `অফলাইন · শেষ দেখা ${formatPresenceRelative(presence.last_seen_at)}`
+                            : 'অফলাইন';
 
                     return (
                       <tr
@@ -1239,6 +1304,7 @@ const Employees = () => {
                               state={{ from: '/employees' }}
                               onClick={gotoWithScroll}
                               className="emp-avatar-wrap"
+                              title={pTitle}
                             >
                               <ImageWithFallback
                                 src={resolveUploadUrl(user.profile_pic)}
@@ -1248,16 +1314,46 @@ const Employees = () => {
                                 width="40px"
                                 height="40px"
                               />
+                              {(pStatus === 'online' || pStatus === 'idle') && (
+                                <span
+                                  className={`emp-avatar-presence is-${pStatus}`}
+                                  aria-label={pTitle}
+                                />
+                              )}
                             </Link>
                             <div className="emp-member-info">
-                              <Link
-                                to={`/profile/${user.id}`}
-                                state={{ from: '/employees' }}
-                                onClick={gotoWithScroll}
-                                className={`emp-name-link ${isActive ? '' : 'is-inactive'}`}
-                              >
-                                {user.full_name}
-                              </Link>
+                              <div className="emp-name-presence-row">
+                                <Link
+                                  to={`/profile/${user.id}`}
+                                  state={{ from: '/employees' }}
+                                  onClick={gotoWithScroll}
+                                  className={`emp-name-link ${isActive ? '' : 'is-inactive'}`}
+                                >
+                                  {user.full_name}
+                                </Link>
+                                {(pStatus === 'online' || pStatus === 'idle') && (
+                                  <span
+                                    className={`emp-presence-chip is-${pStatus}`}
+                                    title={pTitle}
+                                  >
+                                    {pStatus === 'online' ? 'অনলাইন' : 'আইডল'}
+                                  </span>
+                                )}
+                                {canSeePresenceAlerts && presence?.has_alert && (
+                                  <Link
+                                    to={`/profile/${user.id}`}
+                                    state={{ from: '/employees' }}
+                                    className="emp-presence-chip is-alert"
+                                    title="একাধিক ডিভাইস/আইপি বা শেয়ার্ড ডিভাইস সনাক্ত হয়েছে — বিস্তারিত দেখতে প্রোফাইল খুলুন"
+                                  >
+                                    {presence.flags?.includes('multi_ip')
+                                      ? 'ভিন্ন IP'
+                                      : presence.flags?.includes('shared_device')
+                                        ? 'শেয়ার্ড'
+                                        : `${presence.active_sessions || 2} ডিভাইস`}
+                                  </Link>
+                                )}
+                              </div>
                               <div className="emp-sub-line">
                                 {user.employee_id && (
                                   <>
@@ -1430,6 +1526,8 @@ const Employees = () => {
                 const isHighlighted = highlightId && String(user.id) === String(highlightId);
                 const gotoWithScroll = saveRowNav(user.id);
                 const branchName = normalizeOfficeName(user.work_location) || t('employees.na');
+                const presence = presenceMap[String(user.id)] || null;
+                const pStatus = presence?.status || 'offline';
 
                 return (
                   <article
@@ -1438,23 +1536,40 @@ const Employees = () => {
                   >
                     <div className="emp-mcard-head">
                       <div className="emp-member">
-                        <ImageWithFallback
-                          src={resolveUploadUrl(user.profile_pic)}
-                          fallbackName={user.full_name}
-                          className={`emp-avatar ${isActive ? '' : 'is-inactive'}`}
-                          alt={t('employees.profileAlt')}
-                          width="40px"
-                          height="40px"
-                        />
+                        <div className="emp-avatar-wrap">
+                          <ImageWithFallback
+                            src={resolveUploadUrl(user.profile_pic)}
+                            fallbackName={user.full_name}
+                            className={`emp-avatar ${isActive ? '' : 'is-inactive'}`}
+                            alt={t('employees.profileAlt')}
+                            width="40px"
+                            height="40px"
+                          />
+                          {(pStatus === 'online' || pStatus === 'idle') && (
+                            <span className={`emp-avatar-presence is-${pStatus}`} />
+                          )}
+                        </div>
                         <div className="emp-member-info">
-                          <Link
-                            to={`/profile/${user.id}`}
-                            state={{ from: '/employees' }}
-                            onClick={gotoWithScroll}
-                            className={`emp-name-link ${isActive ? '' : 'is-inactive'}`}
-                          >
-                            {user.full_name}
-                          </Link>
+                          <div className="emp-name-presence-row">
+                            <Link
+                              to={`/profile/${user.id}`}
+                              state={{ from: '/employees' }}
+                              onClick={gotoWithScroll}
+                              className={`emp-name-link ${isActive ? '' : 'is-inactive'}`}
+                            >
+                              {user.full_name}
+                            </Link>
+                            {(pStatus === 'online' || pStatus === 'idle') && (
+                              <span className={`emp-presence-chip is-${pStatus}`}>
+                                {pStatus === 'online' ? 'অনলাইন' : 'আইডল'}
+                              </span>
+                            )}
+                            {canSeePresenceAlerts && presence?.has_alert && (
+                              <span className="emp-presence-chip is-alert">
+                                {presence.flags?.includes('multi_ip') ? 'ভিন্ন IP' : 'সতর্কতা'}
+                              </span>
+                            )}
+                          </div>
                           <div className="emp-sub-line">
                             {user.employee_id && <span className="emp-id-code">{user.employee_id}</span>}
                             <span>{user.designation || t('employees.positionNa')}</span>

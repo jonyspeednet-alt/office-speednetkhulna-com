@@ -1021,4 +1021,22 @@ const revealBiometricPin = async (req, res) => {
   }
 };
 
-module.exports = { getEmployees, getDepartments, getNextEmployeeId, addEmployee, getEmployeeById, updateEmployee, toggleEmployeeStatus, resetEmployeePassword, getProfileHistory, revealBiometricPin };
+const getEmployeePresence = async (req, res) => {
+  try {
+    const presenceStore = require('../utilities/presenceStore');
+    const canSeeAlerts =
+      isSuperAdmin(req.user) ||
+      resolvePermission(req.user, 'audit.system_logs.view') ||
+      resolvePermission(req.user, 'p_system_logs');
+    const data = await presenceStore.getPresenceMap({
+      includeSecurityCounts: Boolean(canSeeAlerts),
+      includeRecentHours: 24,
+    });
+    return res.json({ ...data, can_see_alerts: Boolean(canSeeAlerts) });
+  } catch (error) {
+    console.error('getEmployeePresence Error:', error.message);
+    return res.status(500).json({ message: 'Failed to load live presence' });
+  }
+};
+
+module.exports = { getEmployees, getDepartments, getNextEmployeeId, addEmployee, getEmployeeById, updateEmployee, toggleEmployeeStatus, resetEmployeePassword, getProfileHistory, revealBiometricPin, getEmployeePresence };

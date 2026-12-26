@@ -2,11 +2,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import apiClient from "../config/axiosConfig";
-import { getUserProfile, getProfileHistory } from "../services/profileService";
+import { getUserProfile, getProfileHistory, getProfilePresence } from "../services/profileService";
 import { changePassword } from "../services/authService";
 import { revealEmployeeBiometricPin } from "../services/employeeService";
 import ImageWithFallback from "../components/ImageWithFallback";
 import EmployeeQRModal from "../components/EmployeeQRModal";
+import ProfilePresenceCard from "../components/ProfilePresenceCard";
 import { normalizeOfficeName } from "../constants/branches";
 import "../styles/Profile.css";
 
@@ -274,6 +275,19 @@ const Profile = () => {
     queryKey: ["me"],
     queryFn: async () => (await apiClient.get("/api/auth/me")).data,
     staleTime: 1000 * 60 * 5,
+    retry: false,
+  });
+
+  const {
+    data: presenceData,
+    isFetching: presenceFetching,
+    refetch: refetchPresence,
+  } = useQuery({
+    queryKey: ["profilePresence", id || "self"],
+    queryFn: () => getProfilePresence(id || null),
+    staleTime: 20000,
+    refetchInterval: 30000,
+    refetchIntervalInBackground: false,
     retry: false,
   });
 
@@ -726,6 +740,39 @@ const Profile = () => {
                 <span className={`pf-tag ${isActiveUser ? "is-success" : "is-danger"}`}>
                   {statusText}
                 </span>
+                {presenceData && (
+                  <span
+                    className={`pf-live-badge is-${presenceData.status || "offline"}`}
+                    title={
+                      presenceData.status === "online"
+                        ? "এখন অনলাইনে আছেন"
+                        : presenceData.status === "idle"
+                          ? "আইডল অবস্থায় আছেন"
+                          : presenceData.last_seen_at
+                            ? `শেষ দেখা: ${formatDateTime(presenceData.last_seen_at)}`
+                            : "অফলাইন"
+                    }
+                  >
+                    <span className={`pf-presence-dot is-${presenceData.status || "offline"}`} aria-hidden="true" />
+                    <span>
+                      {presenceData.status === "online"
+                        ? "অনলাইন"
+                        : presenceData.status === "idle"
+                          ? "আইডল"
+                          : "অফলাইন"}
+                    </span>
+                  </span>
+                )}
+                {presenceData?.detailed && presenceData?.has_alert && (
+                  <button
+                    type="button"
+                    className="pf-tag is-danger pf-alert-jump-btn"
+                    onClick={() => setActiveTab("sessions")}
+                    title="একাধিক ডিভাইস/আইপি বা শেয়ার্ড ডিভাইস সনাক্ত হয়েছে"
+                  >
+                    একাধিক লগইন সতর্কতা
+                  </button>
+                )}
               </div>
 
               <div className="pf-submeta">
@@ -946,6 +993,24 @@ const Profile = () => {
           >
             <i className="fas fa-clock-rotate-left" aria-hidden="true"></i>
             <span>পরিবর্তনের ইতিহাস</span>
+          </button>
+        )}
+
+        {presenceData?.detailed && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "sessions"}
+            className={`pf-tab ${activeTab === "sessions" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("sessions")}
+          >
+            <i className="fas fa-desktop" aria-hidden="true"></i>
+            <span>সক্রিয় ডিভাইস</span>
+            {Number(presenceData.active_sessions || 0) > 0 && (
+              <span className={`pf-tab-count ${presenceData.has_alert ? "is-danger" : ""}`}>
+                {presenceData.active_sessions}
+              </span>
+            )}
           </button>
         )}
 
@@ -1560,9 +1625,31 @@ const Profile = () => {
         </section>
       )}
 
+      {/* ACTIVE DEVICES / PRESENCE TAB */}
+      {activeTab === "sessions" && presenceData?.detailed && (
+        <div className="pf-fade">
+          <ProfilePresenceCard
+            userId={user.id}
+            userName={user.full_name}
+            presence={presenceData}
+            isFetching={presenceFetching}
+            onRefresh={refetchPresence}
+          />
+        </div>
+      )}
+
       {/* SECURITY TAB */}
       {activeTab === "security" && canEditOwnProfile && (
         <div className="pf-security-wrap pf-fade">
+          {presenceData?.detailed && (
+            <ProfilePresenceCard
+              userId={user.id}
+              userName={user.full_name}
+              presence={presenceData}
+              isFetching={presenceFetching}
+              onRefresh={refetchPresence}
+            />
+          )}
           <section id="password" className="pf-card pf-panel pf-security-card">
             <div className="pf-security-head">
               <div className="pf-security-icon">

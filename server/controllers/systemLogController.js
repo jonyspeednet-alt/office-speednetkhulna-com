@@ -1,6 +1,8 @@
 const pool = require('../utilities/db');
 const { resolvePermission } = require('../utilities/permissionRegistry');
 const { logAppError } = require('../utilities/errorLogger');
+const presenceStore = require('../utilities/presenceStore');
+const { evictAuthCache } = require('../middleware/auth');
 
 const escapeLike = (s) => String(s).replace(/([%_\\])/g, '\\$1');
 
@@ -935,6 +937,95 @@ const reportClientError = async (req, res) => {
   }
 };
 
+const getActiveSessions = async (req, res) => {
+  try {
+    const hours = toInt(req.query.hours, 24);
+    const limit = toInt(req.query.limit, 250);
+    const snapshot = await presenceStore.getActiveSessionsSnapshot({
+      includeRecentHours: hours,
+      limit,
+    });
+    return res.json(snapshot);
+  } catch (error) {
+    console.error('getActiveSessions error:', error);
+    return res.status(500).json({ message: 'Failed to load active sessions' });
+  }
+};
+
+const revokeActiveSession = async (req, res) => {
+  try {
+    const sessionId = String(req.params.sessionId || '').trim();
+    if (!sessionId || sessionId.length > 64 || !/^[a-zA-Z0-9_-]+$/.test(sessionId)) {
+      return res.status(400).json({ message: 'Invalid session ID' });
+    }
+    const reason = String(req.body?.reason || 'Force logged out by admin').trim().slice(0, 120);
+    if (req.sessionId && req.sessionId === sessionId) {
+      return res.status(400).json({ message: 'Cannot revoke your own current session from here. Use Logout instead.' });
+    }
+    const result = await presenceStore.revokeSession(sessionId, {
+      revokedBy: req.user?.id || null,
+      reason,
+    });
+    if (!result.found) {
+      return res.status(404).json({ message: 'Session not found' });
+    }
+    res.locals.auditAction = 'SESSION_REVOKED';
+    res.locals.auditUserId = req.user?.id || null;
+    res.locals.auditUserName = req.user?.full_name || null;
+    res.locals.auditRoleName = req.user?.role || null;
+    return res.json({
+      revoked: true,
+      session_id: sessionId,
+      user_id: result.userId,
+      revoked_at: result.row?.revoked_at || new Date().toISOString(),
+    });
+  } catch (error) {
+    console.error('revokeActiveSession error:', error);
+    return res.status(500).json({ message: 'Failed to revoke session' });
+  }
+};
+
+const revokeAllSessionsForUser = async (req, res) => {
+  try {
+    const targetUserId = toPositiveInt(req.params.userId);
+    if (!targetUserId) {
+      return res.status(400).json({ message: 'Invalid user ID' });
+    }
+    if (Number(req.user?.id) === targetUserId) {
+      return res.status(400).json({ message: 'Use Logout All from your profile to sign out all of your own devices.' });
+    }
+    const reason = String(req.body?.reason || 'All sessions revoked by admin').trim().slice(0, 120);
+
+    // Bump token_version so every worker rejects ALL outstanding JWTs immediately.
+    const userRes = await pool.query(
+      'UPDATE users SET token_version = COALESCE(token_version, 0) + 1 WHERE id = $1 RETURNING id, full_name',
+      [targetUserId],
+    );
+    if (userRes.rows.length === 0) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+    evictAuthCache(targetUserId);
+    const { revokedCount } = await presenceStore.revokeAllUserSessions(targetUserId, {
+      revokedBy: req.user?.id || null,
+      reason,
+    });
+
+    res.locals.auditAction = 'USER_ALL_SESSIONS_REVOKED';
+    res.locals.auditUserId = req.user?.id || null;
+    res.locals.auditUserName = req.user?.full_name || null;
+    res.locals.auditRoleName = req.user?.role || null;
+    return res.json({
+      revoked: true,
+      user_id: targetUserId,
+      user_name: userRes.rows[0].full_name,
+      revoked_count: revokedCount,
+    });
+  } catch (error) {
+    console.error('revokeAllSessionsForUser error:', error);
+    return res.status(500).json({ message: 'Failed to revoke user sessions' });
+  }
+};
+
 module.exports = {
   getSystemLogs,
   getAuditLogDetail,
@@ -942,4 +1033,7 @@ module.exports = {
   getSystemAnalytics,
   exportSystemLogsData,
   reportClientError,
+  getActiveSessions,
+  revokeActiveSession,
+  revokeAllSessionsForUser,
 };

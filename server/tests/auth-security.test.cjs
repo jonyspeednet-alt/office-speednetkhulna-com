@@ -28,6 +28,7 @@ const authMocks = (db, verify = () => ({ id: 7, token_version: 0 }), permissions
   '../utilities/db': db, jsonwebtoken: { verify },
   '../utilities/authSecret': { getAuthSecret: () => 'test-only-secret' }, '../utilities/sensitiveUserFields': require('../utilities/sensitiveUserFields'),
   '../utilities/permissionRegistry': permissions, '../config/env': { requestLogEnabled: false },
+  '../utilities/presenceStore': { isSessionRevoked: () => false },
 });
 
 test('in-flight authentication cannot refill cache after revocation', async () => {
@@ -205,6 +206,9 @@ test('case variants share account limiter keys while phone and email normalizati
     '../utilities/loginRateStore': { LoginRateStore: class {}, resolveLoginAccount: async () => null },
     '../middleware/checkPermission': { requireAnyPermission: () => () => {} },
     'express-rate-limit': { rateLimit: (settings) => { options.push(settings); return () => {}; }, ipKeyGenerator: (ip) => ip },
+    jsonwebtoken: { verify: () => ({}) },
+    '../utilities/authSecret': { getAuthSecret: () => 'test-only-secret' },
+    '../utilities/presenceStore': { isSessionRevoked: () => false },
   });
   const key = (identifier) => options[0].keyGenerator({ body: { identifier }, ip: 'test' });
   assert.equal(key('EMP-X'), key('emp-x'));
@@ -316,6 +320,9 @@ test('account limiter shares a canonical account key across aliases and uses sha
     '../middleware/checkPermission': { requireAnyPermission: () => () => {} },
     '../utilities/loginRateStore': { LoginRateStore: class { constructor(namespace) { this.namespace = namespace; } }, resolveLoginAccount: async () => 7 },
     'express-rate-limit': { rateLimit: (settings) => { options.push(settings); return () => {}; }, ipKeyGenerator: (ip) => ip },
+    jsonwebtoken: { verify: () => ({}) },
+    '../utilities/authSecret': { getAuthSecret: () => 'test-only-secret' },
+    '../utilities/presenceStore': { isSessionRevoked: () => false },
   });
   const key = (identifier) => options[0].keyGenerator({ loginAccountId: 7, body: { identifier }, ip: 'test' });
   assert.equal(key('EMP-X'), key('user@example.com'));
@@ -332,6 +339,9 @@ test('429 rate-limit handlers return retryAfter and RATE_LIMITED code in JSON bo
     '../middleware/checkPermission': { requireAnyPermission: () => () => {} },
     '../utilities/loginRateStore': { LoginRateStore: class {}, resolveLoginAccount: async () => null },
     'express-rate-limit': { rateLimit: (settings) => { options.push(settings); return () => {}; }, ipKeyGenerator: (ip) => ip },
+    jsonwebtoken: { verify: () => ({}) },
+    '../utilities/authSecret': { getAuthSecret: () => 'test-only-secret' },
+    '../utilities/presenceStore': { isSessionRevoked: () => false },
   });
   for (const idx of [0, 1]) {
     const res = response();

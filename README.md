@@ -16,7 +16,7 @@ This repository contains the backend API, web portals, and background workers.
 | [`client/`](client/) | Internal Office Management SPA (`office.speednetkhulna.com`) | React 18, Vite 5, React Query, Bootstrap 5 |
 | [`client-partner/`](client-partner/) | Channel Partner Portal SPA (`partner.speednetkhulna.com`), served by `server/` via host-based routing | React 18, Vite 5, Bootstrap 5 |
 | [`whatsapp-worker/`](whatsapp-worker/) | Standalone WhatsApp automation service for approvals and notifications | `whatsapp-web.js`, Puppeteer, Express (`:4010`) |
-| [`docs/`](docs/) | Developer documentation | Markdown |
+| [`docs/`](docs/) | Standard software documentation ([বাংলা পূর্ণাঙ্গ ডকুমেন্টেশন](docs/SOFTWARE_DOCUMENTATION_BN.md) · [Docs Index](docs/README.md)) | Markdown |
 
 ---
 

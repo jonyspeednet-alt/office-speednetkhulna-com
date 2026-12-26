@@ -133,11 +133,22 @@ const MonthlySummary = ({ embedded = false, onOpenLogs = null }) => {
     const table = document.getElementById('summaryTable');
     if (!table) return;
 
-    const html = table.outerHTML
-      .replace(/<input[^>]*>/g, '')
-      .replace(/<a[^>]*>/g, '')
-      .replace(/<\/a>/g, '');
+    const clone = table.cloneNode(true);
+    clone.querySelectorAll('input').forEach((el) => el.remove());
+    clone.querySelectorAll('a').forEach((anchor) => {
+      const text = document.createTextNode(anchor.textContent || '');
+      anchor.replaceWith(text);
+    });
+    const PLAIN_NUMBER_RE = /^[+-]?\d+(?:,\d{3})*(?:\.\d+)?$/;
+    clone.querySelectorAll('td, th').forEach((cell) => {
+      const raw = String(cell.textContent || '');
+      const trimmed = raw.trimStart();
+      if (/^[=+\-@\t\r]/.test(trimmed) && !PLAIN_NUMBER_RE.test(trimmed)) {
+        cell.textContent = `'${raw}`;
+      }
+    });
 
+    const html = clone.outerHTML;
     const link = document.createElement('a');
     link.href = `data:application/vnd.ms-excel,${encodeURIComponent(html)}`;
     link.download = `Monthly_Summary_${month}.xls`;

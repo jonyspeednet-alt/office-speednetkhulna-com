@@ -31,3 +31,22 @@ export const reportClientError = async (payload) => {
   });
   return response.data;
 };
+
+export const getActiveSessions = async (params = {}) => {
+  const response = await apiClient.get('/api/system-logs/active-sessions', { params });
+  return response.data;
+};
+
+export const revokeUserSession = async (sessionId, reason = '') => {
+  const response = await apiClient.post(`/api/system-logs/active-sessions/${encodeURIComponent(sessionId)}/revoke`, {
+    reason,
+  });
+  return response.data;
+};
+
+export const revokeAllUserSessions = async (userId, reason = '') => {
+  const response = await apiClient.post(`/api/system-logs/active-sessions/user/${encodeURIComponent(userId)}/revoke-all`, {
+    reason,
+  });
+  return response.data;
+};

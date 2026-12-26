@@ -170,6 +170,7 @@ const shouldSkipRequest = (req) => {
   const path = String(req.path || '');
   if (path === '/health') return true;
   if (path.startsWith('/audit-logs') || path.startsWith('/system-logs')) return true;
+  if (path === '/auth/heartbeat' || path === '/auth/presence-offline') return true;
   return false;
 };
 

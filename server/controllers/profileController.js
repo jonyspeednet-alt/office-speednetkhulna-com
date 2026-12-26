@@ -227,4 +227,74 @@ const getUserProfile = async (req, res) => {
   }
 };
 
-module.exports = { getUserProfile };
+const getProfilePresence = async (req, res) => {
+  try {
+    const presenceStore = require('../utilities/presenceStore');
+    const targetUserId = req.params.id ? parseInt(req.params.id, 10) : req.user.id;
+    if (!Number.isInteger(targetUserId) || targetUserId <= 0) {
+      return res.status(400).json({ message: 'Invalid user ID' });
+    }
+    const isOwnProfile = targetUserId === Number(req.user.id);
+    const canAdminSessions =
+      isSuperAdmin(req.user) ||
+      resolvePermission(req.user, 'audit.system_logs.view') ||
+      resolvePermission(req.user, 'p_system_logs');
+
+    if (!isOwnProfile && !canAdminSessions) {
+      const canViewOthers =
+        resolvePermission(req.user, 'users.manage') ||
+        resolvePermission(req.user, 'users.edit.any') ||
+        resolvePermission(req.user, 'p_employees') ||
+        resolvePermission(req.user, 'employees.view');
+      if (!canViewOthers) {
+        return res.status(403).json({ message: 'Not allowed to view this profile presence' });
+      }
+    }
+
+    const detail = await presenceStore.getUserPresenceDetail(targetUserId, {
+      includeSensitive: isOwnProfile || Boolean(canAdminSessions),
+      includeRecentHours: 72,
+    });
+    return res.json({
+      ...detail,
+      is_own_profile: isOwnProfile,
+      can_manage_sessions: isOwnProfile || Boolean(canAdminSessions),
+      can_admin_revoke_all: Boolean(canAdminSessions) && !isOwnProfile,
+      current_session_id: isOwnProfile ? (req.sessionId || null) : null,
+    });
+  } catch (error) {
+    console.error('getProfilePresence Error:', error.message);
+    return res.status(500).json({ message: 'Failed to load presence details' });
+  }
+};
+
+const revokeOwnSession = async (req, res) => {
+  try {
+    const presenceStore = require('../utilities/presenceStore');
+    const sessionId = String(req.params.sessionId || '').trim();
+    if (!sessionId || sessionId.length > 64 || !/^[a-zA-Z0-9_-]+$/.test(sessionId)) {
+      return res.status(400).json({ message: 'Invalid session ID' });
+    }
+    if (req.sessionId && req.sessionId === sessionId) {
+      return res.status(400).json({ message: 'Cannot revoke your current active session here. Use Logout instead.' });
+    }
+    const owned = await presenceStore.isSessionOwnedByUser(sessionId, req.user.id);
+    if (!owned) {
+      return res.status(404).json({ message: 'Session not found' });
+    }
+    await presenceStore.revokeSession(sessionId, {
+      revokedBy: req.user.id,
+      reason: 'Revoked by account owner',
+    });
+    res.locals.auditAction = 'OWN_SESSION_REVOKED';
+    res.locals.auditUserId = req.user.id;
+    res.locals.auditUserName = req.user.full_name || null;
+    res.locals.auditRoleName = req.user.role || null;
+    return res.json({ revoked: true, session_id: sessionId });
+  } catch (error) {
+    console.error('revokeOwnSession Error:', error.message);
+    return res.status(500).json({ message: 'Failed to revoke session' });
+  }
+};
+
+module.exports = { getUserProfile, getProfilePresence, revokeOwnSession };

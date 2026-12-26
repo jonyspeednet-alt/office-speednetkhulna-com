@@ -2509,7 +2509,7 @@ const downloadCommissionReport = async (req, res) => {
             headers: {
               "Cache-Control": "private, no-store",
               "Content-Type": "application/pdf",
-              "Content-Disposition": `attachment; filename="settlement_${resellerId}_${month}.pdf"`,
+              "Content-Disposition": `attachment; filename="settlement_${String(resellerId).replace(/[^A-Za-z0-9_-]/g, '')}_${String(month).replace(/[^0-9-]/g, '')}.pdf"`,
               "X-Content-Type-Options": "nosniff",
             },
           },

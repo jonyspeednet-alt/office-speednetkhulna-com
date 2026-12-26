@@ -21,6 +21,7 @@ const db = require('./utilities/db');
 const { ensureDbTunnel } = require('./utilities/ensureTunnel');
 const tunnelReady = ensureDbTunnel().catch(err => console.error('[TUNNEL] Init error:', err.message));
 const { initAuditLogTable } = require('./utilities/auditLogger');
+const { initUserSessionsTable } = require('./utilities/presenceStore');
 const { initWhatsAppWorkerTables } = require('./utilities/whatsappWorkerQueue');
 const { initChannelPartnerTables } = require('./utilities/channelPartnerInit');
 const { initPartnerOnboardingTables } = require('./utilities/partnerOnboardingInit');
@@ -135,6 +136,7 @@ const supportTablesReady = new Promise((resolve) => {
 
   // Init DB tables (best-effort) — all additive, idempotent, zero data loss.
   await runStartupInit('AuditLog', () => initAuditLogTable());
+  await runStartupInit('Presence', () => initUserSessionsTable());
   await runStartupInit('WhatsAppQueue', () => initWhatsAppWorkerTables());
   await runStartupInit('ChannelPartner', () => initChannelPartnerTables());
   await runStartupInit('PartnerOnboarding', () => initPartnerOnboardingTables());

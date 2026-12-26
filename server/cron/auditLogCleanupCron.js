@@ -1,5 +1,6 @@
 const cron = require('node-cron');
 const db = require('../utilities/db');
+const { cleanupOldSessions } = require('../utilities/presenceStore');
 
 const RETENTION_DAYS = 365;
 const DB_SIZE_WARN_BYTES = 1 * 1024 * 1024 * 1024; // 1 GB
@@ -21,6 +22,15 @@ function startAuditLogCleanupCron() {
       console.log(`✓ Deleted ${result.rowCount} audit_logs rows older than ${RETENTION_DAYS} days`);
     } catch (error) {
       console.error('=== Audit Log Cleanup Cron Job Failed ===', error);
+    }
+
+    try {
+      const deletedSessions = await cleanupOldSessions(30);
+      if (deletedSessions > 0) {
+        console.log(`✓ Deleted ${deletedSessions} stale user_sessions rows older than 30 days`);
+      }
+    } catch (error) {
+      console.error('[PresenceCleanup] Failed:', error.message);
     }
 
     try {

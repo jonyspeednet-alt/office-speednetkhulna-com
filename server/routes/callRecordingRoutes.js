@@ -7,7 +7,7 @@ const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { pipeline } = require('node:stream/promises');
 const { Transform } = require('node:stream');
-const AdmZip = require('adm-zip');
+const yauzl = require('yauzl');
 const auth = require('../middleware/auth');
 const { canManageCallRecordings } = require('../utilities/permissionRegistry');
 const db = require('../utilities/db');
@@ -155,84 +155,135 @@ const mimeByExtension = {
   aac: 'audio/aac',
 };
 
+const MAX_ZIP_ENTRIES = 10000;
+const MAX_ZIP_ENTRY_BYTES = 256 * 1024 * 1024;
+const MAX_ZIP_TOTAL_BYTES = 2 * 1024 * 1024 * 1024;
+
+async function extractEntryToTempFile(archive, entry, workDir, remainingBytes) {
+  const readStream = await archive.openReadStreamPromise(entry);
+  const entryPath = join(workDir, `entry-${randomUUID()}`);
+  const hash = createHash('sha256');
+  let entryBytes = 0;
+  const maxForEntry = Math.min(MAX_ZIP_ENTRY_BYTES, remainingBytes);
+  const limiter = new Transform({
+    transform(chunk, encoding, callback) {
+      entryBytes += chunk.length;
+      if (entryBytes > maxForEntry) {
+        return callback(Object.assign(new Error('Extracted ZIP entry exceeds allowed size limit'), { code: 'ZIP_LIMIT_EXCEEDED' }));
+      }
+      hash.update(chunk);
+      callback(null, chunk);
+    },
+  });
+  try {
+    await pipeline(readStream, limiter, createWriteStream(entryPath, { flags: 'wx' }));
+    return { path: entryPath, bytes: entryBytes, sha256: hash.digest('hex') };
+  } catch (error) {
+    await rm(entryPath, { force: true });
+    throw error;
+  }
+}
+
 async function processZipUpload(zipPath, userId) {
-  const zip = new AdmZip(zipPath);
-  const zipEntries = zip.getEntries();
-  if (zipEntries.length > 10000) {
-    throw new Error('ZIP ফাইলের ভেতর ১০,০০০টির বেশি ফাইল গ্রহণযোগ্য নয়।');
-  }
-  const storage = objects();
-  const totalInZip = zipEntries.length;
-  let audioFilesFound = 0;
-  let saved = 0;
-  let duplicates = 0;
-  let failed = 0;
-
-  for (const entry of zipEntries) {
-    if (entry.isDirectory) continue;
-    const entryName = entry.entryName;
-    if (!entryName || entryName.includes('__MACOSX') || entryName.startsWith('.')) continue;
-
-    const fileName = entryName.split('/').pop();
-    if (!fileName || fileName.startsWith('.')) continue;
-
-    const ext = fileName.split('.').pop()?.toLowerCase();
-    const mime = mimeByExtension[ext];
-    if (!mime) continue;
-
-    audioFilesFound++;
-    try {
-      if (entry.header.size < 1 || entry.header.size > 256 * 1024 * 1024) {
-        failed++;
-        continue;
-      }
-      const buffer = entry.getData();
-      if (!buffer || buffer.length === 0 || buffer.length > 256 * 1024 * 1024) {
-        failed++;
-        continue;
-      }
-
-      const sha256 = createHash('sha256').update(buffer).digest('hex');
-      const bytes = buffer.length;
-      const baseName = fileName.replace(/\.[^/.]+$/, '').trim();
-      const title = baseName.slice(0, 240) || 'Untitled Recording';
-
-      const duplicate = await db.query(
-        'SELECT id FROM call_recordings WHERE sha256=$1 AND ready LIMIT 1',
-        [sha256],
-      );
-      if (duplicate.rows.length) {
-        duplicates++;
-        continue;
-      }
-
-      const id = randomUUID();
-      const key = 'audio/' + id;
-
-      const created = await db.query(
-        'INSERT INTO call_recordings (id,title,mime,bytes,uploaded_by,sha256) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING',
-        [id, title, mime, bytes, userId, sha256],
-      );
-
-      if (!created.rowCount) {
-        duplicates++;
-        continue;
-      }
-
-      try {
-        await storage.put(key, buffer, { contentType: mime, contentLength: bytes });
-        await db.query('UPDATE call_recordings SET ready=true WHERE id=$1', [id]);
-        saved++;
-      } catch (err) {
-        await db.query('DELETE FROM call_recordings WHERE id=$1 AND NOT ready', [id]);
-        failed++;
-      }
-    } catch {
-      failed++;
+  const archive = await yauzl.openPromise(zipPath, { lazyEntries: true, validateEntrySizes: true });
+  const workDir = await mkdtemp(join(tmpdir(), 'call-recording-zip-'));
+  try {
+    if (archive.entryCount > MAX_ZIP_ENTRIES) {
+      throw new Error('ZIP ফাইলের ভেতর ১০,০০০টির বেশি ফাইল গ্রহণযোগ্য নয়।');
     }
-  }
+    const storage = objects();
+    let totalInZip = 0;
+    let totalExpandedBytes = 0;
+    let audioFilesFound = 0;
+    let saved = 0;
+    let duplicates = 0;
+    let failed = 0;
 
-  return { totalInZip, audioFilesFound, saved, duplicates, failed };
+    for await (const entry of archive.eachEntry()) {
+      totalInZip++;
+      if (totalInZip > MAX_ZIP_ENTRIES) {
+        throw new Error('ZIP ফাইলের ভেতর ১০,০০০টির বেশি ফাইল গ্রহণযোগ্য নয়।');
+      }
+      const entryName = entry.fileName;
+      if (!entryName || entryName.endsWith('/') || entryName.includes('__MACOSX') || entryName.startsWith('.')) {
+        continue;
+      }
+      const fileName = entryName.split(/[\\/]/).pop();
+      if (!fileName || fileName.startsWith('.')) continue;
+
+      const ext = fileName.split('.').pop()?.toLowerCase();
+      const mime = mimeByExtension[ext];
+      if (!mime) continue;
+
+      audioFilesFound++;
+      const remainingBytes = MAX_ZIP_TOTAL_BYTES - totalExpandedBytes;
+      if (remainingBytes < 1 || entry.uncompressedSize > MAX_ZIP_ENTRY_BYTES || entry.uncompressedSize > remainingBytes) {
+        failed++;
+        continue;
+      }
+
+      let extracted = null;
+      try {
+        extracted = await extractEntryToTempFile(archive, entry, workDir, remainingBytes);
+        totalExpandedBytes += extracted.bytes;
+        if (extracted.bytes < 1) {
+          failed++;
+          continue;
+        }
+
+        const baseName = fileName.replace(/\.[^/.]+$/, '').trim();
+        const title = baseName.slice(0, 240) || 'Untitled Recording';
+
+        const duplicate = await db.query(
+          'SELECT id FROM call_recordings WHERE sha256=$1 AND ready LIMIT 1',
+          [extracted.sha256],
+        );
+        if (duplicate.rows.length) {
+          duplicates++;
+          continue;
+        }
+
+        const id = randomUUID();
+        const key = 'audio/' + id;
+
+        const created = await db.query(
+          'INSERT INTO call_recordings (id,title,mime,bytes,uploaded_by,sha256) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING',
+          [id, title, mime, extracted.bytes, userId, extracted.sha256],
+        );
+
+        if (!created.rowCount) {
+          duplicates++;
+          continue;
+        }
+
+        try {
+          await storage.put(key, createReadStream(extracted.path), {
+            contentType: mime,
+            contentLength: extracted.bytes,
+          });
+          await db.query('UPDATE call_recordings SET ready=true WHERE id=$1', [id]);
+          saved++;
+        } catch {
+          await db.query('DELETE FROM call_recordings WHERE id=$1 AND NOT ready', [id]);
+          failed++;
+        }
+      } catch (err) {
+        if (err?.code === 'ZIP_LIMIT_EXCEEDED' && totalExpandedBytes >= MAX_ZIP_TOTAL_BYTES) {
+          throw err;
+        }
+        failed++;
+      } finally {
+        if (extracted?.path) {
+          await rm(extracted.path, { force: true });
+        }
+      }
+    }
+
+    return { totalInZip, audioFilesFound, saved, duplicates, failed };
+  } finally {
+    archive.close();
+    await rm(workDir, { recursive: true, force: true });
+  }
 }
 
 router.post('/zip', async (req, res) => {

@@ -5,6 +5,7 @@ const {
   getEffectivePermissions,
 } = require("../utilities/permissionRegistry");
 const { requestLogEnabled } = require("../config/env");
+const { isSessionRevoked } = require("../utilities/presenceStore");
 const RETRYABLE_DB_CODES = new Set([
   "ECONNRESET",
   "ECONNREFUSED",
@@ -150,6 +151,11 @@ const authMiddleware = async (req, res, next) => {
         (sessionStart > Date.now() || Date.now() - sessionStart >= 30 * 24 * 60 * 60 * 1000)) {
       return res.status(401).json({ message: 'Session expired. Please login again.' });
     }
+    if (decoded.sid && isSessionRevoked(decoded.sid)) {
+      res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+      return res.status(401).json({ message: "Session has been revoked. Please login again.", code: "SESSION_REVOKED" });
+    }
+    req.sessionId = decoded.sid || null;
     generationKey = String(decoded?.id || '');
     generationState = authUserGenerations.get(generationKey);
     if (!generationState) {
@@ -386,5 +392,16 @@ const evictAuthCache = (userId) => {
   } catch (_) {}
 };
 
+const getCachedAuthUser = (userId, tokenVersion) => {
+  if (userId === undefined || userId === null) return null;
+  const entry = authUserCache.get(String(userId));
+  if (!entry || !entry.user) return null;
+  if (Date.now() > Number(entry.expiresAt || 0)) return null;
+  if (String(entry.user.status || '').trim().toLowerCase() !== 'active') return null;
+  if (tokenVersion !== undefined && entry.user.token_version !== tokenVersion) return null;
+  return entry.user;
+};
+
 module.exports = authMiddleware;
 module.exports.evictAuthCache = evictAuthCache;
+module.exports.getCachedAuthUser = getCachedAuthUser;

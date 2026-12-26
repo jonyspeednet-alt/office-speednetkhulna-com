@@ -25,7 +25,7 @@
     "react-router-dom": "^6.18.0",
     "sortablejs": "^1.15.6",
     "sweetalert2": "^11.26.25",
-    "vite": "^5.4.21"
+    "vite": "^6.4.6"
   },
   "scripts": {
     "build": "vite build client",

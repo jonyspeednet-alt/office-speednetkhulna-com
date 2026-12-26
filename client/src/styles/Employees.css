@@ -1100,3 +1100,101 @@ textarea.emp-form-input {
     display: none !important;
   }
 }
+
+/* ---- Live Online Presence Indicators ---- */
+.emp-avatar-wrap {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.emp-avatar-presence {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  border: 2px solid var(--surface);
+  pointer-events: none;
+}
+
+.emp-avatar-presence.is-online {
+  background: #10b981;
+}
+
+.emp-avatar-presence.is-idle {
+  background: #f59e0b;
+}
+
+.emp-name-presence-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.emp-presence-chip {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1;
+  padding: 0.2rem 0.42rem;
+  border-radius: 999px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.emp-presence-chip.is-online {
+  background: rgba(16, 185, 129, 0.14);
+  color: #047857;
+}
+
+.emp-presence-chip.is-idle {
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+}
+
+.emp-presence-chip.is-alert {
+  background: rgba(239, 68, 68, 0.14);
+  color: #dc2626;
+}
+
+.emp-online-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.25rem 0.62rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  margin-left: 0.65rem;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.emp-online-filter-chip:hover {
+  border-color: #10b981;
+}
+
+.emp-online-filter-chip.is-active {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: #10b981;
+  color: #047857;
+}
+
+.emp-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+.emp-live-dot.is-online {
+  background: #10b981;
+}
+
