@@ -55,20 +55,83 @@ const fetchMissingUserNames = async (tickets = [], knownMap = new Map()) => {
 };
 
 const resolveHeatmapData = async (req) => {
-  const month = String(req.query.month || getDhakaMonth()).trim();
-  if (!validMonth(month)) return { error: 'A valid month is required (YYYY-MM).' };
+  const fromDate = String(req.query.fromDate || '').trim();
+  const toDate = String(req.query.toDate || '').trim();
+  const requestedDay = String(req.query.day || '').trim();
+  const month = String(req.query.month || '').trim();
+  const validDate = (value) => {
+    const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return false;
+    const [, y, m, d] = match.map(Number);
+    const date = new Date(Date.UTC(y, m - 1, d));
+    return y >= 1900 && y <= 9999
+      && date.getUTCFullYear() === y
+      && date.getUTCMonth() + 1 === m
+      && date.getUTCDate() === d;
+  };
+
+  let periodFrom;
+  let periodTo;
+  let periodType;
+  if (fromDate || toDate) {
+    if (!fromDate || !toDate) return { error: 'Both fromDate and toDate are required.' };
+    if (!validDate(fromDate)) return { error: 'A valid fromDate is required (YYYY-MM-DD).' };
+    if (!validDate(toDate)) return { error: 'A valid toDate is required (YYYY-MM-DD).' };
+    if (fromDate > toDate) return { error: 'fromDate cannot be after toDate.' };
+    periodFrom = fromDate;
+    periodTo = toDate;
+    periodType = 'range';
+  } else if (requestedDay) {
+    if (!validDate(requestedDay)) return { error: 'A valid day is required (YYYY-MM-DD).' };
+    if (month && (!validMonth(month) || month !== requestedDay.slice(0, 7))) {
+      return { error: 'The selected day must belong to the selected month.' };
+    }
+    periodFrom = requestedDay;
+    periodTo = requestedDay;
+    periodType = 'day';
+  } else if (month) {
+    if (!validMonth(month)) return { error: 'A valid month is required (YYYY-MM).' };
+    const [y, m] = month.split('-').map(Number);
+    const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    periodFrom = `${month}-01`;
+    periodTo = `${month}-${String(lastDay).padStart(2, '0')}`;
+    periodType = 'month';
+  } else {
+    const today = getDhakaToday();
+    periodFrom = `${today.slice(0, 7)}-01`;
+    periodTo = today;
+    periodType = 'range';
+  }
+
+  const periodMonth = periodFrom.slice(0, 7);
   const officeScope = req.supportOfficeScope || resolveSupportOffice(req.user);
   if (!officeScope) return { error: 'Your work location is not configured for support ticket access.', status: 403 };
 
   const requestedOffice = String(req.query.office || '').trim();
   const normalizedOffice = requestedOffice && requestedOffice !== 'All' ? normalizeOfficeName(requestedOffice) : '';
 
-  const where = [
-    `t.created_at >= (($1 || '-01')::date::timestamp AT TIME ZONE 'Asia/Dhaka')`,
-    `t.created_at < ((($1 || '-01')::date + INTERVAL '1 month')::timestamp AT TIME ZONE 'Asia/Dhaka')`,
-    `t.status IN ('closed', 'resolved')`,
-  ];
-  const params = [month];
+  const params = periodType === 'range'
+    ? [periodFrom, periodTo]
+    : periodType === 'day'
+      ? [periodMonth, periodFrom]
+      : [periodMonth];
+  const where = periodType === 'range'
+    ? [
+      `t.created_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dhaka')`,
+      `t.created_at < (($2::date + INTERVAL '1 day')::timestamp AT TIME ZONE 'Asia/Dhaka')`,
+      `t.status IN ('closed', 'resolved')`,
+    ]
+    : periodType === 'day'
+      ? [
+        `t.created_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Dhaka')`,
+        `t.created_at < (($2::date + INTERVAL '1 day')::timestamp AT TIME ZONE 'Asia/Dhaka')`,
+        `t.status IN ('closed', 'resolved')`,
+      ]
+      : [
+        `t.created_at >= (($1 || '-01')::date::timestamp AT TIME ZONE 'Asia/Dhaka')`,
+        `t.created_at < ((($1 || '-01')::date + INTERVAL '1 month')::timestamp AT TIME ZONE 'Asia/Dhaka')`,
+        `t.status IN ('closed', 'resolved')`,
+      ];
   appendSupportOfficeScope(where, params, officeScope, 't');
 
   if (normalizedOffice) {
@@ -133,7 +196,7 @@ const resolveHeatmapData = async (req) => {
     tickets: enrichedTickets,
     categories: categoriesRes.rows,
     technicians: techniciansRes.rows,
-    month,
+    month: periodMonth,
   });
 
   const countByOffice = new Map();
@@ -151,6 +214,13 @@ const resolveHeatmapData = async (req) => {
     data: {
       ...heatmap,
       office: normalizedOffice || 'All',
+      month: periodMonth,
+      fromDate: periodFrom,
+      toDate: periodTo,
+      periodLabel: periodType === 'range' && periodFrom !== periodTo
+        ? `${periodFrom} to ${periodTo}`
+        : periodFrom,
+      periodType,
       branches,
       canViewAllBranches: Boolean(officeScope.isHeadOffice),
     },
@@ -173,7 +243,10 @@ const exportTechnicianHeatmap = async (req, res) => {
     if (result.error) return fail(res, result.error, result.status || 400);
     const officeLabel = result.data.office === 'All' ? 'All Branches' : result.data.office;
     const wb = await buildHeatmapWorkbook(result.data, officeLabel);
-    await sendWorkbook(res, wb, `technician-heatmap-${result.data.month}-${getDhakaToday()}.xlsx`);
+    const period = result.data.fromDate && result.data.toDate
+      ? `${result.data.fromDate}-to-${result.data.toDate}`
+      : result.data.month;
+    await sendWorkbook(res, wb, `technician-heatmap-${period}-${getDhakaToday()}.xlsx`);
   } catch (error) {
     return serverError(res, error);
   }
@@ -300,6 +373,10 @@ const exportTechnicianRegister = async (req, res) => {
 
     const wb = await buildRegisterWorkbook({
       month: query.month,
+      day: query.day || '',
+      fromDate: query.fromDate,
+      toDate: query.toDate,
+      periodType: query.periodType,
       summary: {
         tickets: Number(summaryResult.rows[0]?.tickets || 0),
         uniqueUsers: Number(summaryResult.rows[0]?.unique_users || 0),
@@ -307,7 +384,10 @@ const exportTechnicianRegister = async (req, res) => {
       },
       rows: rowsResult.rows,
     });
-    await sendWorkbook(res, wb, `technician-support-register-${query.month}-${getDhakaToday()}.xlsx`);
+    const period = query.periodType === 'range'
+      ? `${query.fromDate}_to_${query.toDate}`
+      : (query.day || query.month);
+    await sendWorkbook(res, wb, `technician-support-register-${period}-${getDhakaToday()}.xlsx`);
   } catch (error) {
     return serverError(res, error);
   }

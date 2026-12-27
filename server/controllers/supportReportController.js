@@ -21,9 +21,75 @@ const validMonth = (month) => {
   return year >= 1900 && year <= 9999 && monthNumber >= 1 && monthNumber <= 12;
 };
 
+const validDate = (dateStr) => {
+  const match = String(dateStr || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return false;
+  const [, year, month, date] = match.map(Number);
+  const parsed = new Date(Date.UTC(year, month - 1, date));
+  return year >= 1900 && year <= 9999
+    && parsed.getUTCFullYear() === year
+    && parsed.getUTCMonth() + 1 === month
+    && parsed.getUTCDate() === date;
+};
+
+const getDhakaToday = () => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Dhaka',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  return `${parts.find((p) => p.type === 'year')?.value}-${parts.find((p) => p.type === 'month')?.value}-${parts.find((p) => p.type === 'day')?.value}`;
+};
+
+const resolveSupportDateRange = (query = {}) => {
+  const fromDate = String(query.fromDate || '').trim();
+  const toDate = String(query.toDate || '').trim();
+  if (fromDate || toDate) {
+    if (!fromDate || !toDate) return { error: 'Both fromDate and toDate are required.' };
+    if (!validDate(fromDate)) return { error: 'A valid fromDate is required (YYYY-MM-DD).' };
+    if (!validDate(toDate)) return { error: 'A valid toDate is required (YYYY-MM-DD).' };
+    if (fromDate > toDate) return { error: 'fromDate cannot be after toDate.' };
+    return { fromDate, toDate, month: fromDate.slice(0, 7), day: '', periodType: 'range' };
+  }
+
+  const month = String(query.month || '').trim();
+  const day = String(query.day || '').trim();
+  if (day) {
+    if (!validDate(day)) return { error: 'A valid day is required (YYYY-MM-DD).' };
+    const dayMonth = day.slice(0, 7);
+    if (month && (!validMonth(month) || month !== dayMonth)) {
+      return { error: 'A valid day belonging to the selected month is required (YYYY-MM-DD).' };
+    }
+    return { fromDate: day, toDate: day, month: dayMonth, day, periodType: 'day' };
+  }
+  if (month) {
+    if (!validMonth(month)) return { error: 'A valid month is required (YYYY-MM).' };
+    const [year, monthNumber] = month.split('-').map(Number);
+    const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+    return {
+      fromDate: `${month}-01`,
+      toDate: `${month}-${String(lastDay).padStart(2, '0')}`,
+      month,
+      day: '',
+      periodType: 'month',
+    };
+  }
+
+  const today = getDhakaToday();
+  return {
+    fromDate: `${today.slice(0, 7)}-01`,
+    toDate: today,
+    month: today.slice(0, 7),
+    day: '',
+    periodType: 'range',
+  };
+};
+
 const buildReportQuery = (req) => {
-  const month = String(req.query.month || '').trim();
-  if (!validMonth(month)) return { error: 'A valid month is required (YYYY-MM).' };
+  const range = resolveSupportDateRange(req.query);
+  if (range.error) return { error: range.error };
+  const { month, day, fromDate, toDate, periodType } = range;
 
   const pageRaw = Number.parseInt(req.query.page, 10);
   const page = Number.isInteger(pageRaw) && pageRaw > 0 ? Math.min(pageRaw, 10000) : 1;
@@ -32,10 +98,27 @@ const buildReportQuery = (req) => {
   const requestedSort = String(req.query.sortBy || 'createdDate');
   const sortBy = Object.prototype.hasOwnProperty.call(SORT_COLUMNS, requestedSort) ? requestedSort : 'createdDate';
   const sortDirection = String(req.query.sortDirection || 'desc').toLowerCase() === 'asc' ? 'ASC' : 'DESC';
-  const params = [month];
+  const params = periodType === 'range'
+    ? [fromDate, toDate]
+    : periodType === 'day'
+      ? [month, day]
+      : [month];
+  const datePredicates = periodType === 'range'
+    ? [
+      `t.created_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Dhaka')`,
+      `t.created_at < (($2::date + INTERVAL '1 day')::timestamp AT TIME ZONE 'Asia/Dhaka')`,
+    ]
+    : periodType === 'day'
+      ? [
+        `t.created_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Dhaka')`,
+        `t.created_at < (($2::date + INTERVAL '1 day')::timestamp AT TIME ZONE 'Asia/Dhaka')`,
+      ]
+      : [
+        `t.created_at >= (($1 || '-01')::date::timestamp AT TIME ZONE 'Asia/Dhaka')`,
+        `t.created_at < ((($1 || '-01')::date + INTERVAL '1 month')::timestamp AT TIME ZONE 'Asia/Dhaka')`,
+      ];
   const where = [
-    `t.created_at >= (($1 || '-01')::date::timestamp AT TIME ZONE 'Asia/Dhaka')`,
-    `t.created_at < ((($1 || '-01')::date + INTERVAL '1 month')::timestamp AT TIME ZONE 'Asia/Dhaka')`,
+    ...datePredicates,
     `t.status IN ('closed', 'resolved')`,
   ];
 
@@ -110,14 +193,11 @@ const buildReportQuery = (req) => {
     )`);
   }
 
-  // The month, solved status, office, and technician predicates are applied
+  // The reporting period, solved status, office, and technician predicates are applied
   // before any customer joins/aggregates; remaining filters use the stable row CTE.
-  const baseWhere = [
-    `t.created_at >= (($1 || '-01')::date::timestamp AT TIME ZONE 'Asia/Dhaka')`,
-    `t.created_at < ((($1 || '-01')::date + INTERVAL '1 month')::timestamp AT TIME ZONE 'Asia/Dhaka')`,
-    `t.status IN ('closed', 'resolved')`,
-  ];
-  const baseParams = [month];
+  const baseParams = [...params.slice(0, periodType === 'range' ? 2 : periodType === 'day' ? 2 : 1)];
+  const baseDatePredicates = datePredicates;
+  const baseWhere = [...baseDatePredicates, `t.status IN ('closed', 'resolved')`];
   appendSupportOfficeScope(baseWhere, baseParams, req.supportOfficeScope || resolveSupportOffice(req.user), 't');
   if (isFieldTechnician(req.user) && req.user?.id) {
     baseParams.push(Number(req.user.id));
@@ -228,6 +308,10 @@ const buildReportQuery = (req) => {
     sortBy,
     sortDirection: sortDirection.toLowerCase(),
     month,
+    day,
+    fromDate,
+    toDate,
+    periodType,
   };
 };
 
@@ -260,6 +344,10 @@ const getTechnicianSupportRegister = async (req, res) => {
 
     return success(res, {
       month: query.month,
+      day: query.day || '',
+      fromDate: query.fromDate,
+      toDate: query.toDate,
+      periodType: query.periodType,
       summary: {
         tickets: total,
         uniqueUsers: Number(summaryResult.rows[0]?.unique_users || 0),

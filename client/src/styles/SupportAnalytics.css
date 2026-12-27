@@ -336,6 +336,112 @@
 
 .sa-check-label.is-alert { color: var(--sa-rose); font-weight: 600; }
 
+/* ==================== TECHNICIAN HEATMAP COMPACT PAGE ==================== */
+.hm-page {
+  padding-top: 12px;
+}
+
+.hm-page .sa-breadcrumb {
+  margin-bottom: 8px;
+}
+
+.hm-page .sa-header {
+  gap: 12px 20px;
+  padding: 2px 0 10px;
+}
+
+.hm-page .sa-header-meta {
+  margin-bottom: 4px;
+}
+
+.hm-page .sa-header-sub {
+  margin-top: 4px;
+}
+
+.hm-page .hm-filter-card {
+  margin-top: 10px;
+  padding: 10px 12px;
+}
+
+.hm-page .hm-filter-grid {
+  grid-template-columns: minmax(150px, 0.75fr) minmax(150px, 0.75fr) minmax(180px, 1fr) minmax(210px, 0.9fr) 96px;
+  align-items: end;
+  gap: 8px;
+}
+
+.hm-page .hm-filter-grid .sa-field {
+  gap: 4px;
+}
+
+.hm-page .hm-filter-grid .sa-field input,
+.hm-page .hm-filter-grid .sa-field select {
+  min-height: 34px;
+  height: 34px;
+  font-size: 12.5px;
+}
+
+.hm-page .hm-filter-grid .sa-stepper .sa-btn--icon {
+  min-width: 34px;
+  min-height: 34px;
+  height: 34px;
+}
+
+.hm-page .hm-filter-grid .sa-stepper {
+  gap: 4px;
+}
+
+.hm-page .hm-active-field {
+  justify-content: flex-end;
+}
+
+.hm-page .hm-check-label {
+  min-height: 34px;
+  white-space: nowrap;
+  font-size: 12.5px;
+}
+
+.hm-page .hm-filter-refresh {
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  min-height: 34px;
+}
+
+.hm-page .hm-filter-refresh .sa-btn {
+  min-height: 34px;
+  height: 34px;
+  padding: 0 10px;
+}
+
+.hm-page .sa-branch-tabs {
+  margin-top: 8px;
+  padding: 3px;
+}
+
+.hm-page .sa-branch-tab {
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 12.5px;
+}
+
+.hm-page .sa-kpi-grid {
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.hm-page .sa-kpi-card {
+  gap: 4px;
+  padding: 12px 14px;
+}
+
+.hm-page .sa-card {
+  margin-top: 10px;
+}
+
+.hm-page .sa-card-head {
+  padding: 12px 16px;
+}
+
 /* Segmented branch tabs */
 .sa-branch-tabs {
   display: inline-flex;
@@ -1270,6 +1376,50 @@
   .ops-ledger-grid { grid-template-columns: 1fr; }
   .sa-form-grid--4 { grid-template-columns: 1fr; }
   .rs-timeline-item { grid-template-columns: 1fr; }
+}
+
+.hm-page .hm-filter-grid {
+  grid-template-columns: minmax(150px, 0.75fr) minmax(150px, 0.75fr) minmax(180px, 1fr) minmax(210px, 0.9fr) 96px;
+}
+
+@media (max-width: 1120px) {
+  .hm-page .hm-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .hm-page .hm-filter-refresh {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 680px) {
+  .hm-page {
+    padding-top: 8px;
+  }
+
+  .hm-page .hm-filter-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .hm-page .hm-filter-card {
+    padding: 10px;
+  }
+
+  .hm-page .hm-active-field {
+    justify-content: flex-start;
+  }
+
+  .hm-page .hm-check-label {
+    white-space: normal;
+  }
+
+  .hm-page .hm-filter-refresh {
+    justify-content: flex-start;
+  }
+
+  .hm-page .sa-kpi-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* ==================== PRINT (A4 LANDSCAPE) ==================== */

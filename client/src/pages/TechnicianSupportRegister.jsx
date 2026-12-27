@@ -18,6 +18,39 @@ const getDhakaMonth = () => {
   return `${parts.find((part) => part.type === 'year')?.value}-${parts.find((part) => part.type === 'month')?.value}`;
 };
 
+const getDhakaToday = () => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Dhaka',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  return `${parts.find((part) => part.type === 'year')?.value}-${parts.find((part) => part.type === 'month')?.value}-${parts.find((part) => part.type === 'day')?.value}`;
+};
+
+const validRealDate = (value) => {
+  if (!/^(\d{4})-(\d{2})-(\d{2})$/.test(value)) return false;
+  const [year, month, date] = value.split('-').map(Number);
+  const parsed = new Date(Date.UTC(year, month - 1, date));
+  return parsed.getUTCFullYear() === year
+    && parsed.getUTCMonth() + 1 === month
+    && parsed.getUTCDate() === date;
+};
+
+const dateRangeLabel = (fromDate, toDate) => {
+  if (!validRealDate(fromDate) || !validRealDate(toDate)) return 'Invalid date range';
+  const formatDate = (value) => {
+    const [year, month, date] = value.split('-').map(Number);
+    return new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Dhaka',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    }).format(new Date(Date.UTC(year, month - 1, date)));
+  };
+  return fromDate === toDate ? formatDate(fromDate) : `${formatDate(fromDate)} – ${formatDate(toDate)}`;
+};
+
 const FILTERS = [
   { key: 'userId', label: 'PPPoE User ID', group: 'userId' },
   { key: 'connectionType', label: 'Connection type', group: 'connectionType' },
@@ -55,22 +88,39 @@ const formatDate = (date) => {
   }).format(new Date(`${String(date).slice(0, 10)}T00:00:00Z`));
 };
 
-const monthLabel = (month) => {
-  if (!month) return '';
-  const [year, number] = month.split('-').map(Number);
-  return new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'Asia/Dhaka' })
-    .format(new Date(Date.UTC(year, number - 1, 1)));
-};
-
 const TechnicianSupportRegister = () => {
   const [searchParams] = useSearchParams();
+  const today = getDhakaToday();
+  const initialFrom = searchParams.get('fromDate');
+  const initialTo = searchParams.get('toDate');
+  const initialDay = searchParams.get('day') || '';
   const initialMonth = searchParams.get('month') || getDhakaMonth();
+  let initialFromDate = initialFrom || '';
+  let initialToDate = initialTo || '';
+  if ((!initialFromDate || !initialToDate) && initialDay) {
+    initialFromDate = initialDay;
+    initialToDate = initialDay;
+  } else if (!initialFromDate || !initialToDate) {
+    if (searchParams.has('month')) {
+      const month = initialMonth;
+      const match = /^(\d{4})-(\d{2})$/.exec(month);
+      if (match) {
+        const lastDay = new Date(Date.UTC(Number(match[1]), Number(match[2]), 0)).getUTCDate();
+        initialFromDate = `${month}-01`;
+        initialToDate = `${month}-${String(lastDay).padStart(2, '0')}`;
+      }
+    } else {
+      initialFromDate = `${today.slice(0, 7)}-01`;
+      initialToDate = today;
+    }
+  }
   const initialFilters = {
     ...emptyFilters(),
     technician: searchParams.get('technician') || '',
     category: searchParams.get('category') || '',
   };
-  const [month, setMonth] = useState(initialMonth);
+  const [fromDate, setFromDate] = useState(initialFromDate);
+  const [toDate, setToDate] = useState(initialToDate);
   const [draftFilters, setDraftFilters] = useState(initialFilters);
   const [activeFilters, setActiveFilters] = useState(initialFilters);
   const [search, setSearch] = useState('');
@@ -89,11 +139,18 @@ const TechnicianSupportRegister = () => {
   useEffect(() => {
     const requestId = ++requestSequence.current;
     const load = async () => {
+      if (!validRealDate(fromDate) || !validRealDate(toDate) || fromDate > toDate) {
+        setLoading(false);
+        setReport(null);
+        setError('Choose valid From and To dates; the From date cannot be after the To date.');
+        return;
+      }
       setLoading(true);
       setError('');
       try {
         const data = await getTechnicianSupportRegister({
-          month,
+          fromDate,
+          toDate,
           ...activeFilters,
           q: activeSearch,
           page,
@@ -115,7 +172,7 @@ const TechnicianSupportRegister = () => {
     return () => {
       if (requestId === requestSequence.current) requestSequence.current += 1;
     };
-  }, [month, activeFilters, activeSearch, page, sortBy, sortDirection, reloadCount]);
+  }, [fromDate, toDate, activeFilters, activeSearch, page, sortBy, sortDirection, reloadCount]);
 
   const appliedCount = useMemo(
     () => Object.values(activeFilters).filter(Boolean).length + (activeSearch ? 1 : 0),
@@ -162,13 +219,14 @@ const TechnicianSupportRegister = () => {
     setExporting(true);
     try {
       const response = await exportTechnicianRegisterExcel({
-        month,
+        fromDate,
+        toDate,
         ...activeFilters,
         q: activeSearch,
         sortBy,
         sortDirection,
       });
-      downloadBlobFile(response, `technician-support-register-${month}.xlsx`);
+      downloadBlobFile(response, `technician-support-register-${fromDate}-to-${toDate}.xlsx`);
       notify.success('Technician Support Register downloaded as Excel (.xlsx).');
     } catch (exportErr) {
       notify.error(exportErr?.response?.data?.message || 'Could not export support register.');
@@ -202,8 +260,8 @@ const TechnicianSupportRegister = () => {
             </button>
           </div>
           <div className="sr-month-context">
-            <span className="sr-month-label"><i className="fa-regular fa-calendar" aria-hidden="true" /> REPORTING MONTH</span>
-            <strong>{monthLabel(month)}</strong>
+            <span className="sr-month-label"><i className="fa-regular fa-calendar" aria-hidden="true" /> REPORTING PERIOD</span>
+            <strong>{dateRangeLabel(fromDate, toDate)}</strong>
             <span>Dates shown in Asia/Dhaka</span>
           </div>
         </div>
@@ -213,13 +271,29 @@ const TechnicianSupportRegister = () => {
         <form onSubmit={applyFilters}>
           <div className="sr-primary-filters">
             <label className="sr-field sr-month-field">
-              <span>Month <b aria-hidden="true">*</b></span>
+              <span>From date <b aria-hidden="true">*</b></span>
               <input
-                type="month"
-                value={month}
-                onChange={(event) => { setMonth(event.target.value); setPage(1); }}
+                type="date"
+                value={fromDate}
+                onChange={(event) => {
+                  setFromDate(event.target.value);
+                  setPage(1);
+                }}
                 required
-                aria-label="Reporting month"
+                aria-label="Reporting from date"
+              />
+            </label>
+            <label className="sr-field">
+              <span>To date <b aria-hidden="true">*</b></span>
+              <input
+                type="date"
+                value={toDate}
+                onChange={(event) => {
+                  setToDate(event.target.value);
+                  setPage(1);
+                }}
+                required
+                aria-label="Reporting to date"
               />
             </label>
             <label className="sr-field sr-search-field">
@@ -284,8 +358,8 @@ const TechnicianSupportRegister = () => {
 
       <section className="sr-summary" aria-label="Monthly summary" aria-busy={loading}>
         <div className="sr-summary-heading">
-          <span className="sr-section-kicker">SOLVED TICKETS · MONTHLY SNAPSHOT</span>
-          <span className="sr-snapshot-month">{monthLabel(month)} <span>· Dhaka time</span></span>
+          <span className="sr-section-kicker">SOLVED TICKETS · DATE-RANGE SNAPSHOT</span>
+          <span className="sr-snapshot-month">{dateRangeLabel(fromDate, toDate)} <span>· Dhaka time</span></span>
         </div>
         <div className="sr-summary-metrics">
           <article className="sr-summary-primary">
@@ -313,7 +387,7 @@ const TechnicianSupportRegister = () => {
       <section className="sr-breakdowns" aria-labelledby="sr-breakdown-title">
         <div className="sr-section-heading sr-breakdown-heading">
           <div><span className="sr-section-kicker">AT A GLANCE</span><h2 id="sr-breakdown-title">Grouped breakdowns</h2></div>
-          <span>Counts follow the current month and filters</span>
+          <span>Counts follow the selected period and filters</span>
         </div>
         <div className="sr-breakdown-grid">
           {groupSections.map((section) => {
@@ -345,7 +419,7 @@ const TechnicianSupportRegister = () => {
           <div>
             <span className="sr-section-kicker">FULL DETAIL</span>
             <h2 id="sr-register-table-title">Technician activity ledger</h2>
-            <p>{monthLabel(month)} <span aria-hidden="true">·</span> {formatCount(report?.total)} matching solved tickets</p>
+            <p>{dateRangeLabel(fromDate, toDate)} <span aria-hidden="true">·</span> {formatCount(report?.total)} matching solved tickets</p>
           </div>
           <span className="sr-row-limit">50 rows per page</span>
         </header>
@@ -354,7 +428,7 @@ const TechnicianSupportRegister = () => {
           <div className="sr-table-state" role="status">
             <span className="sr-spinner" aria-hidden="true" />
             <strong>Loading support activity…</strong>
-            <span>Fetching monthly tickets and grouped totals.</span>
+            <span>Fetching date-range tickets and grouped totals.</span>
           </div>
         ) : error && !report ? (
           <div className="sr-table-state sr-table-error" role="status">
@@ -366,7 +440,7 @@ const TechnicianSupportRegister = () => {
           <div className="sr-table-state">
             <span className="sr-empty-icon" aria-hidden="true"><i className="fa-regular fa-folder-open" /></span>
             <strong>No support tickets for this selection</strong>
-            <span>Choose another month or clear some filters to see more activity.</span>
+            <span>Choose another reporting period or clear some filters to see more activity.</span>
             {appliedCount > 0 && <button type="button" onClick={resetFilters}>Clear filters</button>}
           </div>
         ) : (

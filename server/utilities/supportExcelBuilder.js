@@ -303,10 +303,13 @@ const buildRegisterWorkbook = async (report) => {
   });
 
   const headers = ['Created Date', 'PPPoE User ID', 'Connection Type', 'Phone Number', 'Problem Category', 'VLAN', 'Supported By'];
+  const periodLabel = report.periodType === 'range'
+    ? `${report.fromDate || ''} to ${report.toDate || ''}`
+    : (report.day || report.month);
   styleTitleBanner(
     sheet,
-    `Technician Support Register — ${report.month}`,
-    `Monthly solved tickets traced by customer, category, VLAN, and supporting technician · Asia/Dhaka`,
+    `Technician Support Register — ${periodLabel}`,
+    `${report.periodType === 'range' ? 'Date range' : report.day ? 'Daily' : 'Monthly'} solved tickets traced by customer, category, VLAN, and supporting technician · Asia/Dhaka`,
     headers.length
   );
   addKpiStrip(sheet, 3, [
@@ -356,8 +359,8 @@ const buildHeatmapWorkbook = async (heatmap, officeLabel = 'All Branches') => {
 
   styleTitleBanner(
     sheet,
-    `Technician Work Performance Matrix — ${heatmap.month}`,
-    `Branch: ${officeLabel} · Both primary and co-assigned technicians are credited · Asia/Dhaka`,
+    `Technician Work Performance Matrix — ${heatmap.periodLabel || heatmap.month}`,
+    `Period: ${heatmap.periodLabel || heatmap.month} · Branch: ${officeLabel} · Both primary and co-assigned technicians are credited · Asia/Dhaka`,
     totalCols
   );
 

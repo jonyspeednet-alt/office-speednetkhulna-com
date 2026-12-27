@@ -255,7 +255,7 @@
 .sr-control-panel form { display: grid; gap: 14px; }
 .sr-primary-filters {
   display: grid;
-  grid-template-columns: minmax(185px, .65fr) minmax(240px, 1.8fr) auto auto;
+  grid-template-columns: minmax(150px, .55fr) minmax(150px, .55fr) minmax(240px, 1.8fr) auto auto;
   align-items: end;
   gap: 11px;
 }

@@ -8,29 +8,40 @@ import {
 import { notify } from '../utils/notify';
 import '../styles/SupportAnalytics.css';
 
-const getDhakaMonth = () => {
+const getDhakaToday = () => {
   const parts = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Dhaka',
     year: 'numeric',
     month: '2-digit',
+    day: '2-digit',
   }).formatToParts(new Date());
-  return `${parts.find((p) => p.type === 'year')?.value}-${parts.find((p) => p.type === 'month')?.value}`;
-};
-
-const shiftMonthStr = (monthStr, deltaMonths) => {
-  const m = String(monthStr || '').match(/^(\d{4})-(\d{2})$/);
-  if (!m) return getDhakaMonth();
-  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1 + deltaMonths, 1));
-  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
+  return `${parts.find((p) => p.type === 'year')?.value}-${parts.find((p) => p.type === 'month')?.value}-${parts.find((p) => p.type === 'day')?.value}`;
 };
 
 const formatCount = (value) => Number(value || 0).toLocaleString('en-US');
 
-const monthLabel = (month) => {
-  if (!month) return '';
-  const [y, m] = month.split('-').map(Number);
-  return new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'Asia/Dhaka' })
-    .format(new Date(Date.UTC(y, m - 1, 1)));
+const dateRangeLabel = (fromDate, toDate) => {
+  if (!fromDate || !toDate) return '';
+  const formatDate = (value) => {
+    const [year, month, date] = value.split('-').map(Number);
+    return new Intl.DateTimeFormat('en', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'Asia/Dhaka',
+    }).format(new Date(Date.UTC(year, month - 1, date)));
+  };
+  if (fromDate === toDate) return formatDate(fromDate);
+  return `${formatDate(fromDate)} – ${formatDate(toDate)}`;
+};
+
+const validRealDate = (value) => {
+  if (!/^(\d{4})-(\d{2})-(\d{2})$/.test(value)) return false;
+  const [year, month, date] = value.split('-').map(Number);
+  const parsed = new Date(Date.UTC(year, month - 1, date));
+  return parsed.getUTCFullYear() === year
+    && parsed.getUTCMonth() + 1 === month
+    && parsed.getUTCDate() === date;
 };
 
 const getHeatLevel = (count, maxCount) => {
@@ -46,7 +57,9 @@ const getHeatLevel = (count, maxCount) => {
 
 const TechnicianHeatmapReport = () => {
   const navigate = useNavigate();
-  const [month, setMonth] = useState(getDhakaMonth);
+  const today = getDhakaToday();
+  const [fromDate, setFromDate] = useState(`${today.slice(0, 7)}-01`);
+  const [toDate, setToDate] = useState(today);
   const [office, setOffice] = useState('All');
   const [activeOnly, setActiveOnly] = useState(false);
   const [data, setData] = useState(null);
@@ -59,10 +72,17 @@ const TechnicianHeatmapReport = () => {
   useEffect(() => {
     const seq = ++reqSeq.current;
     const load = async () => {
+      if (!validRealDate(fromDate) || !validRealDate(toDate) || fromDate > toDate) {
+        setLoading(false);
+        setData(null);
+        setError('Choose valid From and To dates; the From date cannot be after the To date.');
+        return;
+      }
       setLoading(true);
       setError('');
       try {
-        const res = await getTechnicianHeatmap({ month, office });
+        const filters = { fromDate, toDate, office };
+        const res = await getTechnicianHeatmap(filters);
         if (seq === reqSeq.current) setData(res);
       } catch (err) {
         if (seq === reqSeq.current) {
@@ -74,7 +94,7 @@ const TechnicianHeatmapReport = () => {
       }
     };
     load();
-  }, [month, office, reloadKey]);
+  }, [fromDate, toDate, office, reloadKey]);
 
   const branches = data?.branches || [];
   const totalBranchTechs = useMemo(
@@ -85,8 +105,9 @@ const TechnicianHeatmapReport = () => {
   const handleExportExcel = async () => {
     setExporting(true);
     try {
-      const response = await exportTechnicianHeatmapExcel({ month, office });
-      downloadBlobFile(response, `technician-heatmap-${month}.xlsx`);
+      const filters = { fromDate, toDate, office };
+      const response = await exportTechnicianHeatmapExcel(filters);
+      downloadBlobFile(response, `technician-heatmap-${fromDate}-to-${toDate}.xlsx`);
       notify.success('Heatmap report downloaded as Excel (.xlsx).');
     } catch (err) {
       notify.error(err?.response?.data?.message || 'Could not export heatmap report.');
@@ -96,7 +117,7 @@ const TechnicianHeatmapReport = () => {
   };
 
   const drillDownToRegister = (techId, catId) => {
-    const qs = new URLSearchParams({ month });
+    const qs = new URLSearchParams({ fromDate, toDate });
     if (techId) qs.set('technician', String(techId));
     if (catId && String(catId) !== 'uncategorized') qs.set('category', String(catId));
     navigate(`/support-reports/technician-register?${qs.toString()}`);
@@ -111,9 +132,10 @@ const TechnicianHeatmapReport = () => {
     () => rows.reduce((max, r) => Math.max(max, Number(r.total || 0)), 0),
     [rows]
   );
+  const selectedPeriodLabel = dateRangeLabel(fromDate, toDate);
 
   return (
-    <main className="sa-page">
+    <main className="sa-page hm-page">
       <nav className="sa-breadcrumb no-print" aria-label="Breadcrumb">
         <Link to="/support-reports">
           <i className="fa-solid fa-arrow-left" aria-hidden="true" /> Support Reports
@@ -127,13 +149,13 @@ const TechnicianHeatmapReport = () => {
           <div className="sa-header-meta">
             <span>{office === 'All' ? 'All Branches' : office}</span>
             <span aria-hidden="true">·</span>
-            <span>{monthLabel(month)}</span>
+            <span>{selectedPeriodLabel}</span>
             <span aria-hidden="true">·</span>
             <span>Asia/Dhaka</span>
           </div>
           <h1>Technician Work Performance</h1>
           <p className="sa-header-sub">
-            ব্রাঞ্চ ও ক্যাটাগরি ভিত্তিক টেকনিশিয়ান মাসিক পারফরম্যান্স হিটম্যাপ (Primary এবং Co-assigned উভয়ই গণনা করা হয়)।
+            ব্রাঞ্চ ও ক্যাটাগরি ভিত্তিক টেকনিশিয়ান পারফরম্যান্স হিটম্যাপ (Primary এবং Co-assigned উভয়ই গণনা করা হয়)।
           </p>
         </div>
         <div className="sa-header-right no-print">
@@ -149,37 +171,27 @@ const TechnicianHeatmapReport = () => {
         </div>
       </header>
 
-      <section className="sa-filter-card no-print" aria-label="Heatmap filters">
-        <div className="sa-filter-grid">
-          <div className="sa-field">
-            <span>Month / Year</span>
-            <div className="sa-stepper">
-              <button
-                type="button"
-                className="sa-btn sa-btn--icon"
-                onClick={() => setMonth((m) => shiftMonthStr(m, -1))}
-                aria-label="Previous month"
-                title="Previous month"
-              >
-                <i className="fa-solid fa-chevron-left" aria-hidden="true" />
-              </button>
-              <input
-                type="month"
-                value={month}
-                onChange={(e) => setMonth(e.target.value)}
-                aria-label="Select month"
-              />
-              <button
-                type="button"
-                className="sa-btn sa-btn--icon"
-                onClick={() => setMonth((m) => shiftMonthStr(m, 1))}
-                aria-label="Next month"
-                title="Next month"
-              >
-                <i className="fa-solid fa-chevron-right" aria-hidden="true" />
-              </button>
-            </div>
-          </div>
+      <section className="sa-filter-card hm-filter-card no-print" aria-label="Heatmap filters">
+        <div className="sa-filter-grid hm-filter-grid">
+          <label className="sa-field">
+            <span>From date</span>
+            <input
+              type="date"
+              value={fromDate}
+              onChange={(e) => setFromDate(e.target.value)}
+              aria-label="Select from date"
+            />
+          </label>
+
+          <label className="sa-field">
+            <span>To date</span>
+            <input
+              type="date"
+              value={toDate}
+              onChange={(e) => setToDate(e.target.value)}
+              aria-label="Select to date"
+            />
+          </label>
 
           <label className="sa-field">
             <span>Office / Branch</span>
@@ -195,9 +207,9 @@ const TechnicianHeatmapReport = () => {
             </select>
           </label>
 
-          <div className="sa-field" style={{ justifyContent: 'center' }}>
+          <div className="sa-field hm-active-field">
             <span style={{ visibility: 'hidden' }} aria-hidden="true">Option</span>
-            <label className="sa-check-label" style={{ minHeight: 38 }}>
+            <label className="sa-check-label hm-check-label">
               <input
                 type="checkbox"
                 checked={activeOnly}
@@ -207,7 +219,7 @@ const TechnicianHeatmapReport = () => {
             </label>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <div className="hm-filter-refresh">
             <button type="button" className="sa-btn" onClick={() => setReloadKey((k) => k + 1)} disabled={loading}>
               <i className={`fa-solid ${loading ? 'fa-spinner fa-spin' : 'fa-rotate-right'}`} aria-hidden="true" />
               Refresh
@@ -286,7 +298,7 @@ const TechnicianHeatmapReport = () => {
       <section className="sa-card" aria-labelledby="hm-title">
         <header className="sa-card-head">
           <div>
-            <h2 id="hm-title">{office === 'All' ? 'All Branches' : office} — {monthLabel(month)}</h2>
+            <h2 id="hm-title">{office === 'All' ? 'All Branches' : office} — {selectedPeriodLabel}</h2>
             <p>Click any highlighted number to open matching solved tickets in the Technician Support Register.</p>
           </div>
           <div className="hm-legend" aria-label="Color intensity legend">
@@ -309,7 +321,7 @@ const TechnicianHeatmapReport = () => {
         ) : rows.length === 0 ? (
           <div className="sa-state">
             <strong>No technicians or solved tickets found</strong>
-            <span>Select another branch or month to inspect performance.</span>
+            <span>Select another branch or reporting period to inspect performance.</span>
           </div>
         ) : (
           <div className="hm-scroll">

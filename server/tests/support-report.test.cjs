@@ -159,6 +159,44 @@ test('additional technicians are parsed only from JSON arrays and only numeric I
   assert.match(query.rowsSql, /customer_snapshot->>'vlan_name'/);
 });
 
+test('technician register supports a Dhaka-local day filter within the selected month', () => {
+  const { buildReportQuery } = loadController({ query: async () => ({ rows: [] }) });
+  const query = buildReportQuery({
+    query: { month: '2026-04', day: '2026-04-12' },
+    user: { work_location: 'Corporate Office' },
+    supportOfficeScope: resolveSupportOffice({ work_location: 'Corporate Office' }),
+  });
+
+  assert.match(query.rowsSql, /t\.created_at >= \(\$2::date::timestamp AT TIME ZONE 'Asia\/Dhaka'\)/);
+  assert.match(query.rowsSql, /t\.created_at < \(\(\$2::date \+ INTERVAL '1 day'\)::timestamp AT TIME ZONE 'Asia\/Dhaka'\)/);
+  assert.deepEqual(Array.from(query.params.slice(0, 2)), ['2026-04', '2026-04-12']);
+});
+
+test('technician register supports inclusive Asia/Dhaka date-range bounds', () => {
+  const { buildReportQuery } = loadController({ query: async () => ({ rows: [] }) });
+  const query = buildReportQuery({
+    query: { fromDate: '2026-04-05', toDate: '2026-04-12' },
+    user: { work_location: 'Corporate Office' },
+    supportOfficeScope: resolveSupportOffice({ work_location: 'Corporate Office' }),
+  });
+
+  assert.match(query.rowsSql, /t\.created_at >= \(\$1::date::timestamp AT TIME ZONE 'Asia\/Dhaka'\)/);
+  assert.match(query.rowsSql, /t\.created_at < \(\(\$2::date \+ INTERVAL '1 day'\)::timestamp AT TIME ZONE 'Asia\/Dhaka'\)/);
+  assert.deepEqual(Array.from(query.params.slice(0, 2)), ['2026-04-05', '2026-04-12']);
+  assert.equal(query.periodType, 'range');
+  assert.equal(query.fromDate, '2026-04-05');
+  assert.equal(query.toDate, '2026-04-12');
+});
+
+test('technician register rejects missing, invalid, and reversed date ranges', () => {
+  const { buildReportQuery } = loadController({ query: async () => ({ rows: [] }) });
+  const scope = resolveSupportOffice({ work_location: 'Corporate Office' });
+
+  assert.match(buildReportQuery({ query: { fromDate: '2026-04-01' }, user: {}, supportOfficeScope: scope }).error, /Both/);
+  assert.match(buildReportQuery({ query: { fromDate: '2026-02-30', toDate: '2026-03-01' }, user: {}, supportOfficeScope: scope }).error, /fromDate/);
+  assert.match(buildReportQuery({ query: { fromDate: '2026-04-12', toDate: '2026-04-11' }, user: {}, supportOfficeScope: scope }).error, /after/);
+});
+
 test('invalid month and invalid technician return 400 without querying', async () => {
   let queryCount = 0;
   const { getTechnicianSupportRegister } = loadController({
@@ -170,6 +208,16 @@ test('invalid month and invalid technician return 400 without querying', async (
   await getTechnicianSupportRegister({ query: { month: '2026-13' }, user: {}, supportOfficeScope: scope }, invalidMonth);
   assert.equal(invalidMonth.statusCode, 400);
   assert.match(invalidMonth.body.message, /valid month/);
+
+  const invalidDay = response();
+  await getTechnicianSupportRegister({ query: { month: '2026-04', day: '2026-04-31' }, user: {}, supportOfficeScope: scope }, invalidDay);
+  assert.equal(invalidDay.statusCode, 400);
+  assert.match(invalidDay.body.message, /valid day/);
+
+  const mismatchedDay = response();
+  await getTechnicianSupportRegister({ query: { month: '2026-04', day: '2026-05-01' }, user: {}, supportOfficeScope: scope }, mismatchedDay);
+  assert.equal(mismatchedDay.statusCode, 400);
+  assert.match(mismatchedDay.body.message, /valid day/);
 
   const invalidTechnician = response();
   await getTechnicianSupportRegister({ query: { month: '2026-10', technician: '91 OR TRUE' }, user: {}, supportOfficeScope: scope }, invalidTechnician);
