@@ -6,7 +6,7 @@ import {
   createSupportTicket, getSupportDashboard, getSupportTickets, searchSupportCustomers, 
   syncMikrotikCustomers, updateSupportTicket, deleteSupportTicket, getTicketComments, addTicketComment, getCustomerComments, saveVerificationCall, getSmsTemplates, 
   createSmsTemplate, updateSmsTemplate, deleteSmsTemplate, sendSmsPortal, getTicketLiveStatus, revertSolvedTicket,
-  exportSupportTicketsExcel, downloadBlobFile
+  exportSupportTicketsExcel, downloadBlobFile, getOperationsClosingDashboard
 } from '../services/supportService';
 import * as supportService from '../services/supportService';
 import { notify } from '../utils/notify';
@@ -25,6 +25,14 @@ const SUPPORT_OFFICES = BRANCHES.map((b) => ({
   ...b,
   displayName: b.code === 'CO' ? 'Head Office (Corporate Office)' : b.name
 }));
+
+const getDhakaToday = () =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Dhaka',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
 
 const DEFAULT_CATEGORIES = [
   { id: 901, name: 'camera_problem', name_bn: 'Camera Problem', default_priority: 'medium' },
@@ -511,6 +519,7 @@ const SupportTickets = ({
   const [searching, setSearching] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [technicianSearch, setTechnicianSearch] = useState('');
+  const [reassignTeamId, setReassignTeamId] = useState('');
   const searchAbortRef = React.useRef(null);
   const lookupBlurTimer = React.useRef(null);
   const lookupInputRef = React.useRef(null);
@@ -782,6 +791,10 @@ const SupportTickets = ({
   const dashboard = useQuery({
     queryKey: ['supportDashboard', selectedZone],
     queryFn: () => getSupportDashboard({ office: selectedZone })
+  });
+  const operationTeams = useQuery({
+    queryKey: ['supportOperationTeams', selectedZone, getDhakaToday()],
+    queryFn: () => getOperationsClosingDashboard({ office: selectedZone, date: getDhakaToday() }),
   });
   const canUse3cxDialer = Boolean(dashboard.data?.caller_has_3cx_extension);
   const lastCallHandoffAtRef = useRef({});
@@ -1316,6 +1329,7 @@ const SupportTickets = ({
     !['qc_support', 'on_call_support'].includes(String(category.name || '').trim().toLowerCase().replace(/\s+/g, '_'))
   );
   const technicians = dashboard.data?.technicians || [];
+  const operationTeamOptions = operationTeams.data?.teams || [];
 
   // server pagination: support both legacy array and new {rows,total} shape
   const ticketsPayload = tickets.data;
@@ -1415,6 +1429,7 @@ const SupportTickets = ({
     setReassignError('');
     setReassignPickerOpen(false);
     setTechnicianSearch('');
+    setReassignTeamId('');
     setEditForm({
       status: t.status,
       assigned_to: _backendAssign,
@@ -2878,6 +2893,44 @@ const SupportTickets = ({
                   <span className="reassign-team-total">{((editForm.assigned_to || editForm.assigned_to_name) ? 1 : 0) + ((editForm.additional_technician_ids || []).length)}/9 selected</span>
                 </div>
                 <div className="tech-picker reassign-picker">
+                  <label className="reassign-field-label" htmlFor="reassign-team">Select team</label>
+                  <select
+                    id="reassign-team"
+                    className="form-select reassign-control mb-2"
+                    value={reassignTeamId}
+                    onChange={(e) => {
+                      const teamId = e.target.value;
+                      setReassignTeamId(teamId);
+                      if (!teamId) return;
+                      const team = operationTeamOptions.find((item) => String(item.id) === String(teamId));
+                      const memberIds = (team?.members || [])
+                        .map((member) => Number(member.id))
+                        .filter((id) => technicians.some((tech) => Number(tech.id) === id));
+                      if (!memberIds.length) {
+                        setReassignError('This team has no assigned technicians.');
+                        return;
+                      }
+                      const lead = team.members.find((member) => member.isLead);
+                      const leadId = Number(lead?.id || memberIds[0]);
+                      const leadTech = technicians.find((tech) => Number(tech.id) === leadId);
+                      const memberIdsWithoutLead = memberIds
+                        .filter((id) => id !== leadId)
+                        .map(String)
+                        .slice(0, 8);
+                      setEditForm((prev) => ({
+                        ...prev,
+                        assigned_to: String(leadId),
+                        assigned_to_name: leadTech?.full_name || leadTech?.name || lead?.name || '',
+                        additional_technician_ids: memberIdsWithoutLead,
+                      }));
+                      setReassignError('');
+                    }}
+                  >
+                    <option value="">Choose a team (optional)</option>
+                    {operationTeamOptions.map((team) => (
+                      <option key={team.id} value={team.id}>{team.display_name || team.team_code}</option>
+                    ))}
+                  </select>
                   <label className="reassign-field-label" htmlFor="reassign-tech-search">Search technicians</label>
                   <div className="reassign-search-wrap"><i className="fas fa-search" aria-hidden="true" />
                     <input id="reassign-tech-search" className="form-control" value={technicianSearch} onChange={(e) => { setTechnicianSearch(e.target.value); setReassignPickerOpen(true); }} onClick={() => setReassignPickerOpen(true)} onFocus={() => setReassignPickerOpen(true)} onBlur={() => setReassignPickerOpen(false)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setReassignPickerOpen(false); setTechnicianSearch(''); } }} placeholder="Type a name to search..." role="combobox" aria-expanded={reassignPickerOpen} aria-controls="reassign-tech-listbox" aria-autocomplete="list" autoComplete="off" />
