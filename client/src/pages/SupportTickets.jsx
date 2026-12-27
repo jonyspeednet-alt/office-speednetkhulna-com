@@ -2893,47 +2893,53 @@ const SupportTickets = ({
                   <span className="reassign-team-total">{((editForm.assigned_to || editForm.assigned_to_name) ? 1 : 0) + ((editForm.additional_technician_ids || []).length)}/9 selected</span>
                 </div>
                 <div className="tech-picker reassign-picker">
-                  <label className="reassign-field-label" htmlFor="reassign-team">Select team</label>
-                  <select
-                    id="reassign-team"
-                    className="form-select reassign-control mb-2"
-                    value={reassignTeamId}
-                    onChange={(e) => {
-                      const teamId = e.target.value;
-                      setReassignTeamId(teamId);
-                      if (!teamId) return;
-                      const team = operationTeamOptions.find((item) => String(item.id) === String(teamId));
-                      const memberIds = (team?.members || [])
-                        .map((member) => Number(member.id))
-                        .filter((id) => technicians.some((tech) => Number(tech.id) === id));
-                      if (!memberIds.length) {
-                        setReassignError('This team has no assigned technicians.');
-                        return;
-                      }
-                      const lead = team.members.find((member) => member.isLead);
-                      const leadId = Number(lead?.id || memberIds[0]);
-                      const leadTech = technicians.find((tech) => Number(tech.id) === leadId);
-                      const memberIdsWithoutLead = memberIds
-                        .filter((id) => id !== leadId)
-                        .map(String)
-                        .slice(0, 8);
-                      setEditForm((prev) => ({
-                        ...prev,
-                        assigned_to: String(leadId),
-                        assigned_to_name: leadTech?.full_name || leadTech?.name || lead?.name || '',
-                        additional_technician_ids: memberIdsWithoutLead,
-                      }));
-                      setReassignError('');
-                    }}
-                  >
-                    <option value="">Choose a team (optional)</option>
-                    {operationTeamOptions.map((team) => (
-                      <option key={team.id} value={team.id}>{team.display_name || team.team_code}</option>
-                    ))}
-                  </select>
-                  <label className="reassign-field-label" htmlFor="reassign-tech-search">Search technicians</label>
-                  <div className="reassign-search-wrap"><i className="fas fa-search" aria-hidden="true" />
-                    <input id="reassign-tech-search" className="form-control" value={technicianSearch} onChange={(e) => { setTechnicianSearch(e.target.value); setReassignPickerOpen(true); }} onClick={() => setReassignPickerOpen(true)} onFocus={() => setReassignPickerOpen(true)} onBlur={() => setReassignPickerOpen(false)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setReassignPickerOpen(false); setTechnicianSearch(''); } }} placeholder="Type a name to search..." role="combobox" aria-expanded={reassignPickerOpen} aria-controls="reassign-tech-listbox" aria-autocomplete="list" autoComplete="off" />
+                  <div className="reassign-team-controls">
+                    <div>
+                      <label className="reassign-field-label" htmlFor="reassign-team">Select team</label>
+                      <select
+                        id="reassign-team"
+                        className="form-select reassign-control"
+                        value={reassignTeamId}
+                        onChange={(e) => {
+                          const teamId = e.target.value;
+                          setReassignTeamId(teamId);
+                          if (!teamId) return;
+                          const team = operationTeamOptions.find((item) => String(item.id) === String(teamId));
+                          const memberIds = (team?.members || [])
+                            .map((member) => Number(member.id))
+                            .filter((id) => technicians.some((tech) => Number(tech.id) === id));
+                          if (!memberIds.length) {
+                            setReassignError('This team has no assigned technicians.');
+                            return;
+                          }
+                          const lead = team.members.find((member) => member.isLead);
+                          const leadId = Number(lead?.id || memberIds[0]);
+                          const leadTech = technicians.find((tech) => Number(tech.id) === leadId);
+                          const memberIdsWithoutLead = memberIds
+                            .filter((id) => id !== leadId)
+                            .map(String)
+                            .slice(0, 8);
+                          setEditForm((prev) => ({
+                            ...prev,
+                            assigned_to: String(leadId),
+                            assigned_to_name: leadTech?.full_name || leadTech?.name || lead?.name || '',
+                            additional_technician_ids: memberIdsWithoutLead,
+                          }));
+                          setReassignError('');
+                        }}
+                      >
+                        <option value="">Choose a team (optional)</option>
+                        {operationTeamOptions.map((team) => (
+                          <option key={team.id} value={team.id}>{team.display_name || team.team_code}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="reassign-field-label" htmlFor="reassign-tech-search">Search technicians</label>
+                      <div className="reassign-search-wrap"><i className="fas fa-search" aria-hidden="true" />
+                        <input id="reassign-tech-search" className="form-control" value={technicianSearch} onChange={(e) => { setTechnicianSearch(e.target.value); setReassignPickerOpen(true); }} onClick={() => setReassignPickerOpen(true)} onFocus={() => setReassignPickerOpen(true)} onBlur={() => setReassignPickerOpen(false)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setReassignPickerOpen(false); setTechnicianSearch(''); } }} placeholder="Type a name to search..." role="combobox" aria-expanded={reassignPickerOpen} aria-controls="reassign-tech-listbox" aria-autocomplete="list" autoComplete="off" />
+                      </div>
+                    </div>
                   </div>
                   {reassignError && <p className="reassign-error" role="alert">{reassignError}</p>}
                   {reassignPickerOpen && <div id="reassign-tech-listbox" className="tech-picker-results" role="listbox" aria-label="Technicians">{(() => { const q = (technicianSearch || '').trim().toLowerCase(); const memberIds = (editForm.additional_technician_ids || []).map(String); const filtered = [...technicians].filter((t) => !q || String(t.full_name || t.name || '').toLowerCase().includes(q)).sort((a, b) => String(a.full_name || a.name).localeCompare(String(b.full_name || b.name))); if (!filtered.length) return <div className="tech-picker-empty">No technician found</div>; return filtered.map((t) => { const sid = String(t.id); const leadId = String(editForm.assigned_to || '').trim(); const leadName = String(editForm.assigned_to_name || '').trim().toLowerCase(); const isPrimary = leadId === sid || (!/^\d+$/.test(leadId) && leadId !== '' && leadId.toLowerCase() === String(t.full_name || t.name || '').toLowerCase()) || (leadName !== '' && leadName === String(t.full_name || t.name || '').toLowerCase()); const isMember = memberIds.includes(sid); const isSelected = isPrimary || isMember; return <button type="button" key={t.id} id={`reassign-opt-${t.id}`} role="option" aria-selected={isSelected} disabled={isSelected} onMouseDown={(e) => e.preventDefault()} onClick={() => { const total = ((editForm.assigned_to || editForm.assigned_to_name) ? 1 : 0) + ((editForm.additional_technician_ids || []).length); if (total >= 9) { setReassignError('Team limit is 9 members.'); return; } if (!(editForm.assigned_to || editForm.assigned_to_name)) { setEditForm({ ...editForm, assigned_to: String(t.id), assigned_to_name: t.full_name || t.name }); setReassignError(''); } else if (!(editForm.additional_technician_ids || []).map(String).includes(sid)) setEditForm({ ...editForm, additional_technician_ids: [...(editForm.additional_technician_ids || []), sid] }); setTechnicianSearch(''); setReassignPickerOpen(false); }}><TechnicianAvatar technician={t} /><span>{t.full_name || t.name} <small className="text-muted">ID:{t.id}{t.phone ? ` · ${t.phone}` : ''}</small></span>{isSelected && <span className="tech-picker-check">✓</span>}</button>; }); })()}</div>}
