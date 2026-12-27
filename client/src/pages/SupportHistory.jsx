@@ -499,7 +499,7 @@ const SupportHistory = () => {
                 <option value="">All Special Priorities</option>
                 <option value="any">Any Special Priority</option>
                 <option value="on_call">On-Call Support</option>
-                <option value="priority_user">Priority User</option>
+                <option value="priority_user">Night Issue</option>
                 <option value="vip_user">VIP User</option>
               </select>
             </div>
@@ -611,7 +611,7 @@ const SupportHistory = () => {
                         <div className="history-support-flags">
                           {hasQcSupport(t) && <span className="support-flag-badge qc" title="QC Support">QC</span>}
                           {hasOnCallSupport(t) && <span className="support-flag-badge on-call" title="On-Call Support">On-Call</span>}
-                          {hasPriorityUser(t) && <span className="support-flag-badge priority-user" title="Priority User"><i className="fas fa-exclamation-triangle me-1" aria-hidden="true" />Priority</span>}
+                          {hasPriorityUser(t) && <span className="support-flag-badge priority-user" title="Night Issue"><i className="fas fa-moon me-1" aria-hidden="true" />Night Issue</span>}
                           {hasVipUser(t) && <span className="support-flag-badge vip-user" title="VIP User"><i className="fas fa-crown me-1" aria-hidden="true" />VIP</span>}
                         </div>
                       </td>

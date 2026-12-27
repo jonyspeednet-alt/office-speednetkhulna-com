@@ -251,7 +251,7 @@ const buildTicketsWorkbook = async (rows = [], meta = {}) => {
   rows.forEach((t, idx) => {
     const special = [
       t.is_on_call ? 'On-Call' : '',
-      t.is_priority_user ? 'Priority User' : '',
+      t.is_priority_user ? 'Night Issue' : '',
       t.is_vip_user ? 'VIP User' : '',
       t.is_qc_support ? 'QC (Legacy)' : '',
     ].filter(Boolean).join(', ') || 'Normal';

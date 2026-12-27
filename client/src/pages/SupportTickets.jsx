@@ -1883,7 +1883,7 @@ const SupportTickets = ({
                 <option value="">All Special Priorities</option>
                 <option value="any">Any Special Priority</option>
                 <option value="on_call">On-Call Support</option>
-                <option value="priority_user">Priority User</option>
+                <option value="priority_user">Night Issue</option>
                 <option value="vip_user">VIP User</option>
               </select>
             </div>
@@ -2745,7 +2745,7 @@ const SupportTickets = ({
                       <label className={`special-care-card priority-user${form.is_priority_user ? ' active' : ''}`}>
                         <input type="checkbox" checked={Boolean(form.is_priority_user)} onChange={(e) => setForm((prev) => ({ ...prev, is_priority_user: e.target.checked }))} />
                         <span className="special-care-card-body">
-                          <span className="special-care-card-title"><i className="fas fa-exclamation-triangle" aria-hidden="true" /> Priority User</span>
+                          <span className="special-care-card-title"><i className="fas fa-moon" aria-hidden="true" /> Night Issue</span>
                           <span className="special-care-card-sub">Need Special Care</span>
                         </span>
                       </label>
@@ -2937,7 +2937,7 @@ const SupportTickets = ({
                       <label className={`special-care-card priority-user${editForm.is_priority_user ? ' active' : ''}`}>
                         <input type="checkbox" checked={Boolean(editForm.is_priority_user)} onChange={(e) => setEditForm((prev) => ({ ...prev, is_priority_user: e.target.checked }))} />
                         <span className="special-care-card-body">
-                          <span className="special-care-card-title"><i className="fas fa-exclamation-triangle" aria-hidden="true" /> Priority User</span>
+                          <span className="special-care-card-title"><i className="fas fa-moon" aria-hidden="true" /> Night Issue</span>
                           <span className="special-care-card-sub">Need Special Care</span>
                         </span>
                       </label>
@@ -3344,7 +3344,7 @@ const SupportTickets = ({
                             </label>
                             <label className={`special-care-card priority-user${viewForm.is_priority_user ? ' active' : ''}`}>
                               <input type="checkbox" checked={Boolean(viewForm.is_priority_user)} onChange={(e) => setViewForm((prev) => ({ ...prev, is_priority_user: e.target.checked }))} />
-                              <span className="special-care-card-body"><span className="special-care-card-title">Priority User</span></span>
+                              <span className="special-care-card-body"><span className="special-care-card-title">Night Issue</span></span>
                             </label>
                             <label className={`special-care-card vip-user${viewForm.is_vip_user ? ' active' : ''}`}>
                               <input type="checkbox" checked={Boolean(viewForm.is_vip_user)} onChange={(e) => setViewForm((prev) => ({ ...prev, is_vip_user: e.target.checked }))} />
@@ -3359,7 +3359,7 @@ const SupportTickets = ({
                         <div className="support-flag-badges mt-1">
                           {hasQcSupport(viewingTicket) && <span className="support-flag-badge qc"><i className="fas fa-clipboard-check me-1" aria-hidden="true" />QC Support</span>}
                           {hasOnCallSupport(viewingTicket) && <span className="support-flag-badge on-call"><i className="fas fa-headset me-1" aria-hidden="true" />On-Call Support</span>}
-                          {hasPriorityUser(viewingTicket) && <span className="support-flag-badge priority-user"><i className="fas fa-exclamation-triangle me-1" aria-hidden="true" />Priority User</span>}
+                          {hasPriorityUser(viewingTicket) && <span className="support-flag-badge priority-user"><i className="fas fa-moon me-1" aria-hidden="true" />Night Issue</span>}
                           {hasVipUser(viewingTicket) && <span className="support-flag-badge vip-user"><i className="fas fa-crown me-1" aria-hidden="true" />VIP User</span>}
                         </div>
                       </>
@@ -3634,7 +3634,7 @@ const SupportTickets = ({
                         const changes = entry.metadata?.changes || {};
                         const keys = Object.keys(changes);
                         if (keys.length === 1 && keys[0] === 'description') return 'Remarks updated';
-                        const fieldLabels = { description: 'Remarks', resolution_note: 'Resolution', priority: 'Priority', category: 'Category', subject: 'Subject', complaint_no: 'Complaint#', office: 'Office', connection_type: 'Connection', assigned_to: 'Assignee', additional_technicians: 'Team', is_priority_user: 'Priority User', is_vip_user: 'VIP User', is_on_call: 'On-Call Support' };
+                        const fieldLabels = { description: 'Remarks', resolution_note: 'Resolution', priority: 'Priority', category: 'Category', subject: 'Subject', complaint_no: 'Complaint#', office: 'Office', connection_type: 'Connection', assigned_to: 'Assignee', additional_technicians: 'Team', is_priority_user: 'Night Issue', is_vip_user: 'VIP User', is_on_call: 'On-Call Support' };
                         return `Updated: ${keys.map(k => fieldLabels[k] || k.replace(/_/g,' ')).join(', ')}`;
                       }
                       return entry.message || 'Activity recorded';
