@@ -528,7 +528,7 @@ const SupportTickets = ({
   const [connSubOpen, setConnSubOpen] = useState(false);
   const [form, setForm] = useState({
     category_id: '', is_qc_support: false, is_on_call: false, is_priority_user: false, is_vip_user: false, description: '', priority: 'medium',
-    source: 'phone', connection_type: 'Fiber', connection_subtype: '', office_name: isBranchOfficeUser ? assignedSupportOffice : '', send_sms: true, send_whatsapp: true,
+    source: 'phone', connection_type: 'Fiber', connection_subtype: '', office_name: isBranchOfficeUser ? assignedSupportOffice : '', send_sms: false, send_whatsapp: false,
     complaint_no: '', technician_ids: []
   });
 
@@ -650,14 +650,14 @@ const SupportTickets = ({
   const [closingTicket, setClosingTicket] = useState(null);
   const [closingNote, setClosingNote] = useState('');
   const [closingIsOnCall, setClosingIsOnCall] = useState(false);
-  const [closingSendSms, setClosingSendSms] = useState(true);
-  const [closingSendWhatsapp, setClosingSendWhatsapp] = useState(true);
+  const [closingSendSms, setClosingSendSms] = useState(false);
+  const [closingSendWhatsapp, setClosingSendWhatsapp] = useState(false);
 
   const openClosingModal = (t) => {
     setClosingTicket(t);
     setClosingNote(t?.resolution_note || '');
-    setClosingSendSms(true);
-    setClosingSendWhatsapp(true);
+    setClosingSendSms(false);
+    setClosingSendWhatsapp(false);
     const noTech = !t?.assigned_to && (!t?.additional_technician_ids || !t?.additional_technician_ids?.length);
     const isOnCallCategory = t?.category_id === 918 || String(t?.category_name || '').toLowerCase().includes('on call') || String(t?.category_name || '').toLowerCase().includes('phone');
     setClosingIsOnCall(Boolean(t?.is_on_call || noTech || isOnCallCategory));
@@ -683,7 +683,7 @@ const SupportTickets = ({
     return () => { window.removeEventListener('keydown', onKey); clearTimeout(t); };
   }, [viewingTicket, handleCloseViewingTicket]);
   const [editForm, setEditForm] = useState({
-    status: '', assigned_to: '', priority: '', category_id: '', is_qc_support: false, is_on_call: false, is_priority_user: false, is_vip_user: false, description: '', note: '', send_sms: true, send_whatsapp: true
+    status: '', assigned_to: '', priority: '', category_id: '', is_qc_support: false, is_on_call: false, is_priority_user: false, is_vip_user: false, description: '', note: '', send_sms: false, send_whatsapp: false
   });
   const [reassignError, setReassignError] = useState('');
   const [reassignPickerOpen, setReassignPickerOpen] = useState(false);
@@ -1008,7 +1008,7 @@ const SupportTickets = ({
       setSelectedCustomer(null); setLookup(''); setMatches([]);
       setActiveIndex(-1); setSearching(false);
       setConnMenuOpen(false); setConnSubOpen(false);
-      setForm({ category_id: '', is_qc_support: false, is_on_call: false, is_priority_user: false, is_vip_user: false, description: '', priority: 'medium', source: 'phone', connection_type: 'Fiber', connection_subtype: '', office_name: isBranchOfficeUser ? assignedSupportOffice : '', send_sms: true, send_whatsapp: true, complaint_no: '' });
+      setForm({ category_id: '', is_qc_support: false, is_on_call: false, is_priority_user: false, is_vip_user: false, description: '', priority: 'medium', source: 'phone', connection_type: 'Fiber', connection_subtype: '', office_name: isBranchOfficeUser ? assignedSupportOffice : '', send_sms: false, send_whatsapp: false, complaint_no: '' });
       qc.invalidateQueries({ queryKey: ['supportTickets'] });
       qc.invalidateQueries({ queryKey: ['supportDashboard'] });
     },
@@ -1446,7 +1446,7 @@ const SupportTickets = ({
       manual_address: t.address || '',
       additional_technician_ids: _validAdd,
       note: '',
-      send_sms: true, send_whatsapp: true
+      send_sms: false, send_whatsapp: false
     });
   };
 
