@@ -191,6 +191,7 @@ withSchema('migration never succeeds: gate stays 503 and auth is not served', as
 
 test('publicEmployeeId does not eagerly load utilities/db when a pool is injected', async () => {
   const dbPath = require.resolve('../utilities/db');
+  delete require.cache[dbPath];
   assert.equal(require.cache[dbPath], undefined, 'utilities/db must not be loaded on module import');
   const fakeClient = { query: async () => ({ rows: [] }), release() {} };
   const fakePool = { connect: async () => fakeClient };

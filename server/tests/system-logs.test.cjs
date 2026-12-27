@@ -18,6 +18,16 @@ const loadController = (poolQuery) => {
       if (name === '../utilities/errorLogger') {
         return { logAppError: async () => {} };
       }
+      if (name === '../utilities/presenceStore') {
+        return {
+          getActiveSessionsSnapshot: async () => ({ sessions: [], summary: {} }),
+          revokeSession: async () => ({ found: false }),
+          revokeAllUserSessions: async () => ({ revokedCount: 0 }),
+        };
+      }
+      if (name === '../middleware/auth') {
+        return { evictAuthCache: () => {} };
+      }
       throw new Error(`Unexpected require: ${name}`);
     },
     console: { warn() {}, error() {}, log() {} },

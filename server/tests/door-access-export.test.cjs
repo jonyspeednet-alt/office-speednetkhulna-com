@@ -1,10 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 
 // Imports the real client helper (ESM, client/package.json "type": "module").
 const helperPath = path.join(__dirname, '..', '..', 'client', 'src', 'utils', 'doorAccessExport.js');
-const loadHelper = () => import(helperPath);
+const loadHelper = () => import(pathToFileURL(helperPath).href);
 const formatTime = (iso) => (iso ? '10:00 AM' : undefined);
 
 const PIN_MARK = 'MARKPIN-EXPORT-404';
