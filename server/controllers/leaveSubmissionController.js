@@ -6,6 +6,11 @@ const {
   ensureWeekendLeaveType,
   getWeekendLeaveBalance,
   checkWeekendLeaveAvailability,
+  MARRIAGE_LEAVE_DAYS,
+  ensureMarriageLeaveType,
+  getMarriageLeaveBalance,
+  checkMarriageLeaveRequest,
+  lockMarriageLeaveForUser,
   isWeekendLeaveName,
   WEEKEND_LEAVE_NAME,
 } = require('../utilities/leaveUtils');
@@ -25,11 +30,19 @@ const submitLeave = async (req, res) => {
   }
 
   let weekendLeaveType = null;
+  let marriageLeaveType = null;
   try {
     weekendLeaveType = await ensureWeekendLeaveType(pool);
+    marriageLeaveType = await ensureMarriageLeaveType(pool);
     await ensureWeekendDutyRosterTable();
   } catch (initErr) {
     console.error('[LEAVE] Schema init warning:', initErr.message);
+    if (!marriageLeaveType) {
+      return res.status(503).json({
+        success: false,
+        message: 'Leave application setup is unavailable. Please try again later.',
+      });
+    }
   }
 
   const client = await pool.connect();
@@ -44,6 +57,12 @@ const submitLeave = async (req, res) => {
     const userRes = await client.query('SELECT weekly_off, joining_date FROM users WHERE id = $1', [userId]);
     const weeklyOff = userRes.rows[0]?.weekly_off || 'Friday';
     const joiningDate = userRes.rows[0]?.joining_date;
+    const hasMarriageLeave = items.some(
+      (item) => marriageLeaveType?.id && parseInt(item.leave_type_id, 10) === Number(marriageLeaveType.id)
+    );
+    if (hasMarriageLeave) {
+      await lockMarriageLeaveForUser(client, userId);
+    }
     const jd = joiningDate ? new Date(joiningDate) : null;
     const joinMonth = jd ? jd.getMonth() + 1 : 1;
     const joinYear = jd ? jd.getFullYear() : 2026;
@@ -54,6 +73,9 @@ const submitLeave = async (req, res) => {
     const festivalRequestedByYear = {};     // "YYYY" => days
     const holidayRequestedByYear = {};      // "YYYY" => days
     const weekendRequestedByYear = {};      // "YYYY" => days
+    let marriageRequestedDays = 0;
+    let marriageLineCount = 0;
+    let marriageStartDate = null;
 
     // 3. Process Each Line Item
     for (let i = 0; i < items.length; i++) {
@@ -110,6 +132,12 @@ const submitLeave = async (req, res) => {
         weekendRequestedByYear[appliedYear] = (weekendRequestedByYear[appliedYear] || 0) + requestedDays;
       }
 
+      if (marriageLeaveType?.id && leaveTypeId === Number(marriageLeaveType.id)) {
+        marriageRequestedDays += requestedDays;
+        marriageLineCount += 1;
+        marriageStartDate = marriageStartDate || startDate;
+      }
+
       processedItems.push({
         leaveTypeId,
         startDate,
@@ -118,6 +146,33 @@ const submitLeave = async (req, res) => {
         reason,
         requestedDays
       });
+    }
+
+    if (marriageLineCount > 0) {
+      const marriageBalance = await getMarriageLeaveBalance(
+        client,
+        userId,
+        marriageLeaveType.id
+      );
+      const eligibility = checkMarriageLeaveRequest({
+        available: marriageBalance.available,
+        lineCount: marriageLineCount,
+        requestedDays: marriageRequestedDays,
+        startDate: marriageStartDate,
+        joiningDate,
+      });
+      if (!eligibility.ok) {
+        const marriageError = new Error(eligibility.message);
+        marriageError.code = eligibility.code;
+        marriageError.details = {
+          code: eligibility.code,
+          days: MARRIAGE_LEAVE_DAYS,
+          requested: marriageRequestedDays,
+          used: marriageBalance.used,
+          pending: marriageBalance.pending,
+        };
+        throw marriageError;
+      }
     }
 
     // 4. Holiday Quota Check (Monthly Accumulation)
@@ -268,7 +323,7 @@ const submitLeave = async (req, res) => {
     // Deliberate validation messages are user-facing (safe prefixes only);
     // anything else (e.g. pool errors) stays generic.
     const msg = String(error.message || "");
-    const knownValidation = /^(Line \d+:|Festival quota|Holiday yearly quota|Weekend Leave quota)/.test(msg);
+    const knownValidation = /^(Line \d+:|Festival quota|Holiday yearly quota|Weekend Leave quota|Marriage Leave)/.test(msg);
     res.status(knownValidation ? 400 : 500).json({
       success: false,
       message: knownValidation ? msg : "Leave request failed. Please try again.",
@@ -292,6 +347,7 @@ const getLeaveFormData = async (req, res) => {
     const currentMonth = Number(dhakaToday.slice(5, 7));
 
     const weekendLeaveType = await ensureWeekendLeaveType(pool);
+    const marriageLeaveType = await ensureMarriageLeaveType(pool);
     await ensureWeekendDutyRosterTable();
 
     // 1. Fetch User Info & Leave Types
@@ -314,7 +370,7 @@ const getLeaveFormData = async (req, res) => {
     const leaveTypes = typeRes.rows;
 
     // 2. Calculate Quotas & Weekend Leave Earned Balance
-    const [quotaThisYear, quotaNextYear, wlThisYear, wlNextYear, entRes, holidayCap] = await Promise.all([
+    const [quotaThisYear, quotaNextYear, wlThisYear, wlNextYear, entRes, holidayCap, marriageLeave] = await Promise.all([
       getYearlyQuota(pool, userId, currentYear, weeklyOff),
       getYearlyQuota(pool, userId, nextYear, weeklyOff),
       getWeekendLeaveBalance(pool, userId, currentYear, {
@@ -332,6 +388,7 @@ const getLeaveFormData = async (req, res) => {
         [userId, currentYear, nextYear]
       ),
       calcHolidayMonthCap(pool, userId, currentYear, currentMonth, weeklyOff, joinMonth),
+      getMarriageLeaveBalance(pool, userId, marriageLeaveType?.id),
     ]);
 
     const entitlements = {
@@ -355,6 +412,7 @@ const getLeaveFormData = async (req, res) => {
       quotaNextYear,
       entitlements,
       holidayCap,
+      marriageLeave,
       holidayLimits,
       weekendLeave: {
         [currentYear]: wlThisYear,

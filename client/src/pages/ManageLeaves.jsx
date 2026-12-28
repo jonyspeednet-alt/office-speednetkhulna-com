@@ -1,10 +1,9 @@
-import React, { lazy, Suspense, useMemo, useState, useEffect, useRef } from 'react';
+import React, { lazy, Suspense, useMemo, useState, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import moment from 'moment';
 import Swal from 'sweetalert2';
 import ImageWithFallback from '../components/ImageWithFallback';
-import QRCode from 'react-qr-code';
 import { getLeaveRequests, updateLeaveStatus, updateLeaveEndDate } from '../services/leaveService';
 import {
   getLateApprovals,
@@ -13,8 +12,6 @@ import {
   reviewMissingOutRequest
 } from '../services/attendanceService';
 import '../styles/MissingOutPopup.css';
-import { getWhatsAppSessions, reconnectWhatsAppSession, disconnectWhatsAppSession } from '../services/supportService';
-import { formatDateTime } from '../utils/formatters';
 import { currentUserFromStorage, hasAnyGrant } from '../utils/pageAccess';
 import { t } from '../i18n';
 import '../styles/ManageLeaves.css';
@@ -141,7 +138,6 @@ const ManageLeaves = () => {
   const [earlyReturn, setEarlyReturn] = useState(null);
   const [returnDate, setReturnDate] = useState('');
   const [returnReason, setReturnReason] = useState('');
-  const [showWaModal, setShowWaModal] = useState(false);
 
   const switchSection = (section) => {
     const target = section === 'entitlements' && !canManageEntitlements ? 'leaves' : section;
@@ -343,65 +339,6 @@ const ManageLeaves = () => {
     placeholderData: (prev, previousQuery) => (previousQuery?.queryKey[1] === viewerId ? prev : undefined),
   });
 
-  const waLeaveQ = useQuery({
-    queryKey: ['waLeaveSession'],
-    queryFn: getWhatsAppSessions,
-    refetchInterval: (query) => (query.state.data?.sessions?.leave?.connected ? 30000 : 5000),
-    retry: false,
-  });
-
-  const waConnectAt = useRef(0);
-  const waLeaveMut = useMutation({
-    mutationFn: () => reconnectWhatsAppSession('leave'),
-    onMutate: () => {
-      waConnectAt.current = Date.now();
-    },
-    onError: (err) => {
-      Swal.fire({
-        title: 'WhatsApp',
-        text: err?.response?.data?.message || err.message || 'Connect failed.',
-        icon: 'error',
-      });
-    },
-  });
-
-  const waDisconnectMut = useMutation({
-    mutationFn: () => disconnectWhatsAppSession('leave'),
-    onSuccess: (res) => {
-      Swal.fire({
-        title: 'WhatsApp',
-        text: res?.message || 'Disconnect queued — number will unlink shortly.',
-        icon: 'success',
-        timer: 2000,
-        showConfirmButton: false,
-      });
-      setTimeout(() => waLeaveQ.refetch(), 4000);
-    },
-    onError: (err) => {
-      Swal.fire({
-        title: 'WhatsApp',
-        text: err?.response?.data?.message || err.message || 'Disconnect failed.',
-        icon: 'error',
-      });
-    },
-  });
-
-  const waLeave = waLeaveQ.data?.sessions?.leave || {};
-  const waConnecting =
-    waLeaveMut.isPending || (Date.now() - waConnectAt.current < 90000 && !waLeave.connected && !waLeave.hasQr);
-
-  const confirmDisconnectLeave = async () => {
-    const r = await Swal.fire({
-      title: 'Disconnect WhatsApp?',
-      text: `Unlink ${waLeave.account?.number || 'this number'} from the leave sender? Approval notifications will stop until you connect again.`,
-      icon: 'warning',
-      showCancelButton: true,
-      confirmButtonText: 'Disconnect',
-      cancelButtonText: 'Keep',
-    });
-    if (r.isConfirmed) waDisconnectMut.mutate();
-  };
-
   const requests = useMemo(() => data?.items || [], [data?.items]);
   const pagination = data?.pagination || { page: 1, total_pages: 1, total_items: requests.length };
 
@@ -555,8 +492,6 @@ const ManageLeaves = () => {
   };
 
   const error = fetchError?.response?.data?.message || fetchError?.message;
-  const waTone = waLeave.connected ? 'is-online' : waLeave.hasQr ? 'is-qr' : 'is-offline';
-
   const renderEmployeeCell = (group) => {
     const profileUserId = group.user_info?.id ?? group.user_id;
     const inner = (
@@ -681,21 +616,6 @@ const ManageLeaves = () => {
         </div>
 
         <div className="mlv-header-right">
-          {!waLeaveQ.isError && waLeave.connected && (
-            <button
-              type="button"
-              className="mlv-wa-chip"
-              onClick={() => setShowWaModal(true)}
-              title={`Leave WhatsApp connected (${waLeave.account?.number || 'Active'}) — click to manage`}
-            >
-              <span className="mlv-wa-dot is-online" aria-hidden="true" />
-              <span>WhatsApp</span>
-              {waLeave.account?.number && (
-                <span className="mlv-wa-chip-num">{waLeave.account.number}</span>
-              )}
-            </button>
-          )}
-
           <div className="mlv-mode-tabs" role="tablist" aria-label="Approval queues">
             <button
               type="button"
@@ -791,55 +711,6 @@ const ManageLeaves = () => {
             <span className="mlv-kpi-label">{t('manageLeaves.rejected')}</span>
             <strong className="mlv-kpi-value tone-rejected">{stats.rejected}</strong>
           </button>
-        </section>
-      )}
-
-      {activeSection !== 'entitlements' && !waLeaveQ.isLoading && (!waLeave.connected || waLeave.hasQr || waConnecting) && (
-        <section className="mlv-wa-strip" aria-label="Leave WhatsApp notification sender">
-          <div className="mlv-wa-left">
-            <span className={`mlv-wa-dot ${waTone}`} aria-hidden="true" />
-            <div className="mlv-wa-info">
-              <strong>Leave WhatsApp</strong>
-              <span className={`mlv-wa-state ${waTone}`}>
-                {waLeaveQ.isError
-                  ? 'Unavailable'
-                  : waLeave.state === 'qr' || waLeave.hasQr
-                    ? 'Scan QR'
-                    : waLeave.state || 'Disconnected'}
-              </span>
-              {waConnecting && !waLeaveQ.isError && (
-                <span className="mlv-wa-note">Starting secure session — QR appears shortly…</span>
-              )}
-            </div>
-            {!waLeave.connected && waLeave.hasQr && waLeave.qr && !waLeaveQ.isError && (
-              <div className="mlv-wa-mini-qr">
-                <QRCode value={waLeave.qr} size={56} level="M" aria-label="Leave WhatsApp QR" />
-              </div>
-            )}
-          </div>
-
-          <div className="mlv-wa-right">
-            {!waLeaveQ.isError && (
-              <button
-                type="button"
-                className="mlv-btn secondary compact"
-                disabled={waLeaveMut.isPending || waConnecting}
-                onClick={() => waLeaveMut.mutate()}
-              >
-                <i className={`fas ${waConnecting ? 'fa-spinner fa-spin' : 'fa-sync'}`} aria-hidden="true" />
-                <span>{waConnecting ? 'Connecting…' : 'Connect'}</span>
-              </button>
-            )}
-            <button
-              type="button"
-              className="mlv-btn secondary compact icon-only"
-              onClick={() => setShowWaModal(true)}
-              title="Open QR details"
-              aria-label="Open WhatsApp QR details"
-            >
-              <i className="fas fa-expand" aria-hidden="true" />
-            </button>
-          </div>
         </section>
       )}
 
@@ -1817,100 +1688,6 @@ const ManageLeaves = () => {
             )}
           </section>
         </>
-      )}
-
-      {showWaModal && (
-        <div
-          className="mlv-modal-backdrop"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowWaModal(false);
-          }}
-        >
-          <div className="mlv-modal is-centered" role="dialog" aria-modal="true" aria-label="Leave WhatsApp connection">
-            <button
-              type="button"
-              className="mlv-modal-close is-corner"
-              aria-label="Close dialog"
-              onClick={() => setShowWaModal(false)}
-            >
-              ×
-            </button>
-            <h3 className="mlv-modal-title">
-              <i className="fab fa-whatsapp" style={{ color: '#16a34a' }} aria-hidden="true" />
-              <span>Leave WhatsApp Number</span>
-            </h3>
-            <p className="mlv-modal-sub">HR leave approval sender</p>
-
-            <div className="mlv-modal-status">
-              <span className={`mlv-wa-dot ${waTone}`} aria-hidden="true" />
-              <strong className={`mlv-wa-state ${waTone}`}>
-                {waLeave.connected
-                  ? 'Connected'
-                  : waLeave.state === 'qr' || waLeave.hasQr
-                    ? 'Scan QR to connect'
-                    : waLeave.state || 'Disconnected'}
-              </strong>
-            </div>
-
-            <div className="mlv-modal-account">
-              {waLeave.account?.number ? (
-                <span>
-                  Number: <strong>{waLeave.account.number}</strong>
-                  {waLeave.account?.name ? ` (${waLeave.account.name})` : ''}
-                </span>
-              ) : (
-                <span>Number will appear after login</span>
-              )}
-              {waLeave.lastSeenAt && <span> · last seen {formatDateTime(waLeave.lastSeenAt)}</span>}
-            </div>
-
-            {waLeave.error && (
-              <div className="mlv-alert" style={{ textAlign: 'left', marginBottom: '1rem' }}>
-                <i className="fas fa-circle-exclamation" aria-hidden="true" />
-                <span>{waLeave.error}</span>
-              </div>
-            )}
-
-            {!waLeave.connected && waLeave.hasQr && waLeave.qr ? (
-              <div className="mlv-modal-qr">
-                <QRCode value={waLeave.qr} size={220} level="M" aria-label="Leave WhatsApp QR" />
-                <small>Scan with the office WhatsApp account</small>
-              </div>
-            ) : !waLeave.connected ? (
-              <p className="mlv-modal-sub" style={{ marginBottom: '1rem' }}>
-                {waConnecting
-                  ? 'Starting secure session — the browser is opening WhatsApp Web, QR appears in about a minute…'
-                  : 'Press Connect to generate a fresh QR.'}
-              </p>
-            ) : null}
-
-            <div className="mlv-modal-actions">
-              <button type="button" className="mlv-btn secondary" onClick={() => setShowWaModal(false)}>
-                Close
-              </button>
-              {waLeave.connected && (
-                <button
-                  type="button"
-                  className="mlv-btn secondary"
-                  disabled={waDisconnectMut.isPending}
-                  onClick={confirmDisconnectLeave}
-                >
-                  <i className="fas fa-unlink" aria-hidden="true" />
-                  <span>Disconnect</span>
-                </button>
-              )}
-              <button
-                type="button"
-                className="mlv-btn primary"
-                disabled={waLeaveMut.isPending || waConnecting}
-                onClick={() => waLeaveMut.mutate()}
-              >
-                <i className={`fas ${waConnecting ? 'fa-spinner fa-spin' : 'fa-sync'}`} aria-hidden="true" />
-                <span>{waConnecting ? 'Connecting…' : waLeave.connected ? 'Reconnect' : 'Connect'}</span>
-              </button>
-            </div>
-          </div>
-        </div>
       )}
 
       {earlyReturn && (

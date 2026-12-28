@@ -4,22 +4,34 @@ const test = require('node:test');
 const loadController = (mockQuery) => {
   const dbPath = require.resolve('../utilities/db');
   const utilsPath = require.resolve('../utilities/leaveUtils');
+  const calcPath = require.resolve('../utilities/attendanceCalculator');
   const ctrlPath = require.resolve('../controllers/myLeavesController');
 
   const prevDb = require.cache[dbPath];
   const prevUtils = require.cache[utilsPath];
+  const prevCalc = require.cache[calcPath];
   const prevCtrl = require.cache[ctrlPath];
 
-  require.cache[dbPath] = { exports: { query: mockQuery } };
+  const pool = {
+    query: mockQuery,
+    connect: async () => ({ query: mockQuery, release() {} }),
+  };
+  require.cache[dbPath] = { exports: pool };
   require.cache[utilsPath] = {
     exports: {
       ensureTwoTierLeaveColumns: async () => {},
-      ensureWeekendLeaveType: async () => null,
+      ensureWeekendLeaveType: async () => ({ id: 5, name: 'Weekend Leave' }),
+      ensureMarriageLeaveType: async () => ({ id: 6, name: 'Marriage Leave', is_paid: true }),
+      getMarriageLeaveBalance: async () => ({ available: true, remaining: 4 }),
+      checkMarriageLeaveRequest: () => ({ ok: true }),
+      lockMarriageLeaveForUser: async () => {},
       getWeekendLeaveBalance: async () => ({ earned: 0, used: 0, pending: 0, remaining: 0, available: 0 }),
       checkWeekendLeaveAvailability: () => ({ ok: true }),
       isWeekendLeaveName: (name) => String(name || '').trim().toLowerCase() === 'weekend leave',
+      isMarriageLeaveName: (name) => String(name || '').trim().toLowerCase() === 'marriage leave',
     },
   };
+  require.cache[calcPath] = { exports: { ensureWeekendDutyRosterTable: async () => {} } };
   delete require.cache[ctrlPath];
 
   const ctrl = require(ctrlPath);
@@ -29,6 +41,8 @@ const loadController = (mockQuery) => {
     else delete require.cache[dbPath];
     if (prevUtils) require.cache[utilsPath] = prevUtils;
     else delete require.cache[utilsPath];
+    if (prevCalc) require.cache[calcPath] = prevCalc;
+    else delete require.cache[calcPath];
     if (prevCtrl) require.cache[ctrlPath] = prevCtrl;
     else delete require.cache[ctrlPath];
   };
@@ -173,10 +187,12 @@ test('getMyLeavesSummary calculates per-type quota, used, pending, half-day, and
 const loadControllerWithPool = (mockQuery) => {
   const dbPath = require.resolve('../utilities/db');
   const utilsPath = require.resolve('../utilities/leaveUtils');
+  const calcPath = require.resolve('../utilities/attendanceCalculator');
   const ctrlPath = require.resolve('../controllers/myLeavesController');
 
   const prevDb = require.cache[dbPath];
   const prevUtils = require.cache[utilsPath];
+  const prevCalc = require.cache[calcPath];
   const prevCtrl = require.cache[ctrlPath];
 
   const poolMock = {
@@ -191,12 +207,18 @@ const loadControllerWithPool = (mockQuery) => {
   require.cache[utilsPath] = {
     exports: {
       ensureTwoTierLeaveColumns: async () => {},
-      ensureWeekendLeaveType: async () => null,
+      ensureWeekendLeaveType: async () => ({ id: 5, name: 'Weekend Leave' }),
+      ensureMarriageLeaveType: async () => ({ id: 6, name: 'Marriage Leave', is_paid: true }),
+      getMarriageLeaveBalance: async () => ({ available: true, remaining: 4 }),
+      checkMarriageLeaveRequest: () => ({ ok: true }),
+      lockMarriageLeaveForUser: async () => {},
       getWeekendLeaveBalance: async () => ({ earned: 0, used: 0, pending: 0, remaining: 0, available: 0 }),
       checkWeekendLeaveAvailability: () => ({ ok: true }),
       isWeekendLeaveName: (name) => String(name || '').trim().toLowerCase() === 'weekend leave',
+      isMarriageLeaveName: (name) => String(name || '').trim().toLowerCase() === 'marriage leave',
     },
   };
+  require.cache[calcPath] = { exports: { ensureWeekendDutyRosterTable: async () => {} } };
   delete require.cache[ctrlPath];
 
   const ctrl = require(ctrlPath);
@@ -205,6 +227,8 @@ const loadControllerWithPool = (mockQuery) => {
     else delete require.cache[dbPath];
     if (prevUtils) require.cache[utilsPath] = prevUtils;
     else delete require.cache[utilsPath];
+    if (prevCalc) require.cache[calcPath] = prevCalc;
+    else delete require.cache[calcPath];
     if (prevCtrl) require.cache[ctrlPath] = prevCtrl;
     else delete require.cache[ctrlPath];
   };
@@ -215,6 +239,7 @@ const loadControllerWithPool = (mockQuery) => {
 test('cancelMyLeave deletes own Pending request and rejects non-Pending requests', async () => {
   let deleted = false;
   const { ctrl, restore } = loadControllerWithPool(async (sql, params) => {
+    if (sql === 'BEGIN' || sql === 'COMMIT' || sql === 'ROLLBACK') return { rows: [] };
     if (sql.includes('DELETE FROM leave_requests')) {
       assert.equal(params[1], 7);
       if (params[0] === 12) {
@@ -223,8 +248,10 @@ test('cancelMyLeave deletes own Pending request and rejects non-Pending requests
       }
       return { rowCount: 0, rows: [] };
     }
-    if (sql.includes('SELECT status FROM leave_requests')) {
-      return params[0] === 13 ? { rows: [{ status: 'Approved' }] } : { rows: [] };
+    if (sql.includes('SELECT lr.status')) {
+      if (params[0] === 12) return { rows: [{ status: 'Pending', leave_type_name: 'Holiday' }] };
+      if (params[0] === 13) return { rows: [{ status: 'Approved', leave_type_name: 'Holiday' }] };
+      return { rows: [] };
     }
     return { rows: [] };
   });

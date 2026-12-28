@@ -26,10 +26,6 @@ npm-debug.log*
 !migrations/20261208_attendance_status_constraint.sql
 *.sql.gz
 
-# WhatsApp Auth (server)
-.wwebjs_auth/
-.wwebjs_cache/
-
 # Backfill audit logs
 scripts/backfill-logs/
 

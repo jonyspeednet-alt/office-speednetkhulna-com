@@ -10,7 +10,6 @@ permissions:
 
 env:
   NODE_VERSION: '22'
-  PUPPETEER_SKIP_DOWNLOAD: 'true'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}

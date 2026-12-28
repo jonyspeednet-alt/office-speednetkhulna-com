@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# office_files_backup.sh — Daily non-DB data backup (uploads + WhatsApp session + secrets)
+# office_files_backup.sh — Daily non-DB data backup (uploads + secrets)
 # Runs via cron. Uploads an encrypted tar.gz to Mega (mega-crypt:).
 set -euo pipefail
 umask 077
@@ -33,8 +33,6 @@ add_if_exists() {
 }
 
 add_if_exists "$APP_ROOT/uploads"
-add_if_exists "$APP_ROOT/whatsapp-worker/.wwebjs_auth"
-add_if_exists "$APP_ROOT/whatsapp-worker/.wwebjs_cache"
 add_if_exists "$APP_ROOT/server/reports"
 add_if_exists "$APP_ROOT/secrets/.env.production"
 add_if_exists "$APP_ROOT/secrets/mikrotik_support_devices.enc.json"

@@ -5,18 +5,8 @@ node_modules/
 .env
 .env.*
 
-# WhatsApp Auth/Cache (local)
-.wwebjs_auth/
-.wwebjs_cache/
-.wwebjs_auth_probe/
-server/.wwebjs_auth/
-server/.wwebjs_cache/
-whatsapp-worker/.wwebjs_auth/
-whatsapp-worker/.wwebjs_cache/
-
-# Browser automation artifacts
+# Browser test artifacts
 .browser-test/
-.browser_libs/
 tools/node/
 
 # Logs
@@ -76,8 +66,6 @@ outputs/
 !client-partner/package-lock.json
 !server/package.json
 !server/package-lock.json
-!whatsapp-worker/package.json
-!whatsapp-worker/package-lock.json
 !technician-app/package.json
 !technician-app/package-lock.json
 # Expo/EAS build configuration: required for 'expo start', 'eas build' and any

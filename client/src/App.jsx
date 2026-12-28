@@ -137,6 +137,8 @@ const BillingSummaryRoute = () => <BillingHub defaultTab="summary" />;
 const BillingInvoicesRoute = () => <BillingHub defaultTab="invoices" />;
 const BillingLogsRoute = () => <BillingHub defaultTab="logs" />;
 const BillingAnalyticsRoute = () => <BillingHub defaultTab="analytics" />;
+const OperationsClosingAlias = () => <Navigate to="/support-operations" replace />;
+const OperationsClosingTeamManagement = () => <Navigate to="/support-operations?tab=team-management" replace />;
 
 const LoadingSpinner = () => (
   <div className="d-flex justify-content-center align-items-center vh-100">
@@ -214,6 +216,8 @@ const routeComponentByKey = {
   TechnicianHeatmapReport,
   RepeatSupportReport,
   OperationsClosingDashboard,
+  OperationsClosingAlias,
+  OperationsClosingTeamManagement,
   CreatePO,
   ViewPOs,
   PartnerReport: BillingAnalyticsRoute,

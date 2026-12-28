@@ -12,7 +12,6 @@ import * as supportService from '../services/supportService';
 import { notify } from '../utils/notify';
 import { confirmAction } from '../utils/confirm';
 import { toast } from 'react-hot-toast';
-import QRCode from 'react-qr-code';
 import { BRANCHES } from '../constants/branches';
 import { normalizeSupportOffice } from '../utils/supportOffice';
 import { formatDateTime } from '../utils/formatters';
@@ -528,7 +527,7 @@ const SupportTickets = ({
   const [connSubOpen, setConnSubOpen] = useState(false);
   const [form, setForm] = useState({
     category_id: '', is_qc_support: false, is_on_call: false, is_priority_user: false, is_vip_user: false, description: '', priority: 'medium',
-    source: 'phone', connection_type: 'Fiber', connection_subtype: '', office_name: isBranchOfficeUser ? assignedSupportOffice : '', send_sms: false, send_whatsapp: false,
+    source: 'phone', connection_type: 'Fiber', connection_subtype: '', office_name: isBranchOfficeUser ? assignedSupportOffice : '', send_sms: false,
     complaint_no: '', technician_ids: []
   });
 
@@ -651,13 +650,11 @@ const SupportTickets = ({
   const [closingNote, setClosingNote] = useState('');
   const [closingIsOnCall, setClosingIsOnCall] = useState(false);
   const [closingSendSms, setClosingSendSms] = useState(false);
-  const [closingSendWhatsapp, setClosingSendWhatsapp] = useState(false);
 
   const openClosingModal = (t) => {
     setClosingTicket(t);
     setClosingNote(t?.resolution_note || '');
     setClosingSendSms(false);
-    setClosingSendWhatsapp(false);
     const noTech = !t?.assigned_to && (!t?.additional_technician_ids || !t?.additional_technician_ids?.length);
     const isOnCallCategory = t?.category_id === 918 || String(t?.category_name || '').toLowerCase().includes('on call') || String(t?.category_name || '').toLowerCase().includes('phone');
     setClosingIsOnCall(Boolean(t?.is_on_call || noTech || isOnCallCategory));
@@ -683,7 +680,7 @@ const SupportTickets = ({
     return () => { window.removeEventListener('keydown', onKey); clearTimeout(t); };
   }, [viewingTicket, handleCloseViewingTicket]);
   const [editForm, setEditForm] = useState({
-    status: '', assigned_to: '', priority: '', category_id: '', is_qc_support: false, is_on_call: false, is_priority_user: false, is_vip_user: false, description: '', note: '', send_sms: false, send_whatsapp: false
+    status: '', assigned_to: '', priority: '', category_id: '', is_qc_support: false, is_on_call: false, is_priority_user: false, is_vip_user: false, description: '', note: '', send_sms: false
   });
   const [reassignError, setReassignError] = useState('');
   const [reassignPickerOpen, setReassignPickerOpen] = useState(false);
@@ -909,43 +906,6 @@ const SupportTickets = ({
     enabled: activeTab === 'sms'
   });
 
-  // WhatsApp sender numbers (login maintenance): leave + support sessions.
-  // Polled while the SMS tab is open; worker pushes live state to the DB.
-  // Poll fast while any sender is unconnected so a fresh QR appears within
-  // seconds; slow down once everything is connected.
-  const waSessionsQ = useQuery({
-    queryKey: ['waSessions'],
-    queryFn: () => supportService.getWhatsAppSessions(),
-    enabled: activeTab === 'sms',
-    refetchInterval: (query) => {
-      const sessions = query.state.data?.sessions || {};
-      const allLive = Object.keys(sessions).length > 0 && Object.values(sessions).every((s) => s?.connected);
-      return allLive ? 30000 : 5000;
-    },
-  });
-  // Last Connect press per session — drives the inline "preparing" hint
-  // (worker boots a browser first, QR needs ~30-60s; no "queued" popup).
-  const waConnectAt = useRef({});
-  const waReconnectMut = useMutation({
-    mutationFn: (session) => supportService.reconnectWhatsAppSession(session),
-    onMutate: (session) => { waConnectAt.current[session] = Date.now(); },
-    onError: (e) => notify.error(e?.response?.data?.message || 'Connect failed.'),
-  });
-  const waDisconnectMut = useMutation({
-    mutationFn: (session) => supportService.disconnectWhatsAppSession(session),
-    onSuccess: (res) => {
-      notify.success(res?.message || 'Disconnect queued — number will unlink shortly.');
-      setTimeout(() => waSessionsQ.refetch(), 4000);
-    },
-    onError: (e) => notify.error(e?.response?.data?.message || 'Disconnect failed.'),
-  });
-  const confirmDisconnectSession = (meta) => {
-    if (!window.confirm(`Unlink ${meta.title} (${waSessionsQ.data?.sessions?.[meta.key]?.account?.number || 'this number'})? Auto-notifications will stop until you connect again.`)) return;
-    waDisconnectMut.mutate(meta.key);
-  };
-  const WA_SESSION_META = [
-    { key: 'support', title: 'Support Number', desc: 'Ticket auto-notifications sender' },
-  ];
   // SMS history (recipient, body snippet, status, time; paginated if backend provides).
   const smsLogsQ = useQuery({
     queryKey: ['smsLogs'],
@@ -1008,7 +968,7 @@ const SupportTickets = ({
       setSelectedCustomer(null); setLookup(''); setMatches([]);
       setActiveIndex(-1); setSearching(false);
       setConnMenuOpen(false); setConnSubOpen(false);
-      setForm({ category_id: '', is_qc_support: false, is_on_call: false, is_priority_user: false, is_vip_user: false, description: '', priority: 'medium', source: 'phone', connection_type: 'Fiber', connection_subtype: '', office_name: isBranchOfficeUser ? assignedSupportOffice : '', send_sms: false, send_whatsapp: false, complaint_no: '' });
+      setForm({ category_id: '', is_qc_support: false, is_on_call: false, is_priority_user: false, is_vip_user: false, description: '', priority: 'medium', source: 'phone', connection_type: 'Fiber', connection_subtype: '', office_name: isBranchOfficeUser ? assignedSupportOffice : '', send_sms: false, complaint_no: '' });
       qc.invalidateQueries({ queryKey: ['supportTickets'] });
       qc.invalidateQueries({ queryKey: ['supportDashboard'] });
     },
@@ -1446,7 +1406,7 @@ const SupportTickets = ({
       manual_address: t.address || '',
       additional_technician_ids: _validAdd,
       note: '',
-      send_sms: false, send_whatsapp: false
+      send_sms: false
     });
   };
 
@@ -1621,13 +1581,14 @@ const SupportTickets = ({
               <span>{exportingExcel ? 'Exporting…' : 'Excel'}</span>
             </button>
             <Link
-              to="/support-reports/operations-closing"
+              to="/support-operations"
               className="pill-btn no-print"
               style={{ textDecoration: 'none' }}
-              title="Open Operations & Daily Closing Dashboard"
+              aria-label="Open Support Operations"
+              title="Open Support Operations"
             >
               <i className="fa-solid fa-people-group" aria-hidden="true" />
-              <span>Daily Closing</span>
+              <span>Operations</span>
             </Link>
             <Link
               to="/support-reports"
@@ -2377,73 +2338,8 @@ const SupportTickets = ({
         <div className="row g-4">
           <div className="col-12">
             <div className="support-table-card p-3">
-              <h5 className="fw-bold mb-1"><i className="fab fa-whatsapp text-success me-2" /> WhatsApp Number</h5>
-              <p className="small text-muted mb-3">Support sender login status, QR scan and reconnect. Auto-refreshes every few seconds while connecting.</p>
-              {waSessionsQ.isLoading ? (
-                <div className="small text-muted">Loading WhatsApp status...</div>
-              ) : waSessionsQ.isError ? (
-                <div className="small text-danger">Status unavailable: {waSessionsQ.error?.response?.data?.message || waSessionsQ.error?.message || 'Unknown error.'}</div>
-              ) : (
-                <div className="row g-2">
-                  {WA_SESSION_META.map((meta) => {
-                    const s = waSessionsQ.data?.sessions?.[meta.key] || {};
-                    const live = !!s.connected;
-                    const connecting = waReconnectMut.isPending
-                      || (Date.now() - (waConnectAt.current[meta.key] || 0) < 90000 && !live && !s.hasQr);
-                    const dot = live ? '#16a34a' : (s.hasQr ? '#f59e0b' : '#dc2626');
-                    const stateLabel = live ? 'Connected' : (connecting ? 'Connecting…' : (s.state === 'qr' || s.hasQr ? 'Scan QR to connect' : (s.state || 'Disconnected')));
-                    return (
-                      <div key={meta.key} className="col-12 col-lg-6">
-                        <div className="border rounded p-3 h-100 bg-light">
-                          <div className="d-flex align-items-center gap-2 mb-1">
-                            <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: dot, display: 'inline-block' }} />
-                            <strong style={{ fontSize: '13px' }}>{meta.title}</strong>
-                            <span className="small text-muted">• {meta.desc}</span>
-                            <span className="ms-auto small fw-bold" style={{ color: dot }}>{stateLabel}</span>
-                          </div>
-                          <div className="small mb-2">
-                            {s.account?.number
-                              ? <span>Number: <strong>{s.account.number}</strong>{s.account?.name ? ` (${s.account.name})` : ''}</span>
-                              : <span className="text-muted">Number will appear after login</span>}
-                            {s.lastSeenAt && <span className="text-muted"> • seen {formatDateTime(s.lastSeenAt)}</span>}
-                          </div>
-                          {s.error && <div className="small text-danger mb-2">{s.error}</div>}
-                          {connecting && <div className="small text-muted mb-2">Starting secure session — the browser is opening WhatsApp Web, QR appears in about a minute…</div>}
-                          <div className="d-flex align-items-center gap-3 flex-wrap">
-                            {!live && s.hasQr && s.qr && (
-                              <QRCode value={s.qr} size={140} level="M" aria-label={`${meta.title} WhatsApp QR`} />
-                            )}
-                            <button
-                              className="btn btn-sm btn-outline-success"
-                              disabled={waReconnectMut.isPending || connecting}
-                              onClick={() => waReconnectMut.mutate(meta.key)}
-                              title={live ? 'Restart this WhatsApp session' : 'Start session and get a fresh QR'}
-                            >
-                              <i className={`fas ${connecting ? 'fa-spinner fa-spin' : 'fa-sync'} me-1`} /> {connecting ? 'Connecting…' : (live ? 'Reconnect' : 'Connect')}
-                            </button>
-                            {live && (
-                              <button
-                                className="btn btn-sm btn-outline-danger"
-                                disabled={waDisconnectMut.isPending}
-                                onClick={() => confirmDisconnectSession(meta)}
-                                title="Unlink this WhatsApp number"
-                              >
-                                <i className="fas fa-unlink me-1" /> Disconnect
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-          <div className="col-12">
-            <div className="support-table-card p-3">
               <h5 className="fw-bold mb-1"><i className="fas fa-robot text-success me-2" /> Auto SMS Formats</h5>
-              <p className="small text-muted mb-3">Ticket events (create / assign / status change) send these texts automatically by <strong>SMS + WhatsApp</strong>. Edit the wording here — <code>{'{ticket_no} {subject} {status}'}</code> fill in by themselves.</p>
+              <p className="small text-muted mb-3">Ticket events (create / assign / status change) send these texts automatically by <strong>SMS</strong>. Edit the wording here — <code>{'{ticket_no} {subject} {status}'}</code> fill in by themselves.</p>
               <div className="row g-2">
                 {SYSTEM_SMS_FORMATS.map((meta) => {
                   const row = (smsTemplates.data || []).find((t) => t.template_name === meta.key);
@@ -2847,10 +2743,6 @@ const SupportTickets = ({
                     <input className="form-check-input" type="checkbox" id="sendSmsModal" checked={form.send_sms} onChange={(e) => setForm({ ...form, send_sms: e.target.checked })} />
                     <label className="form-check-label fw-bold small" htmlFor="sendSmsModal">SMS to Client?</label>
                   </div>
-                  <div className="form-check support-sms-check mb-1 ms-3">
-                    <input className="form-check-input" type="checkbox" id="sendWaModal" checked={form.send_whatsapp} onChange={(e) => setForm({ ...form, send_whatsapp: e.target.checked })} />
-                    <label className="form-check-label fw-bold small" htmlFor="sendWaModal">WhatsApp to Client?</label>
-                  </div>
                 </div>
               </div>
 
@@ -3040,11 +2932,6 @@ const SupportTickets = ({
                   <span><strong>SMS notification</strong><small>Notify technician on assign/reassign</small></span>
                   <input type="checkbox" id="reassignSms" checked={editForm.send_sms} onChange={(e) => setEditForm({ ...editForm, send_sms: e.target.checked })} />
                 </label>
-                <label className="reassign-sms-option" htmlFor="reassignWa">
-                  <span className="reassign-sms-icon"><i className="fab fa-whatsapp" /></span>
-                  <span><strong>WhatsApp notification</strong><small>Notify technician on assign/reassign</small></span>
-                  <input type="checkbox" id="reassignWa" checked={editForm.send_whatsapp} onChange={(e) => setEditForm({ ...editForm, send_whatsapp: e.target.checked })} />
-                </label>
               </div>
             </div>
 
@@ -3111,15 +2998,6 @@ const SupportTickets = ({
                               href={canUse3cxDialer ? get3cxCallUri(viewingTicket.phone) : getTelCallUri(viewingTicket.phone)}
                               onClick={canUse3cxDialer ? () => handle3cxCallClick(viewingTicket.id, 'ticket') : undefined}
                             ><i className="fas fa-phone" /></a>
-                            <a
-                              className="ticket-premium-iconBtn text-success"
-                              title={`WhatsApp Chat ${viewingTicket.phone}`}
-                              href={`https://wa.me/880${String(viewingTicket.phone).replace(/^0+/, '')}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                            >
-                              <i className="fab fa-whatsapp" />
-                            </a>
                           </>
                         ) : <span className="ticket-premium-iconBtn disabled"><i className="fas fa-phone" /></span>}
                       </div>
@@ -3988,10 +3866,6 @@ const SupportTickets = ({
               <input className="form-check-input" type="checkbox" id="closeSmsCheck" checked={closingSendSms} onChange={(e) => setClosingSendSms(e.target.checked)} />
               <label className="form-check-label small" htmlFor="closeSmsCheck">Notify customer by SMS</label>
             </div>
-            <div className="form-check mb-3">
-              <input className="form-check-input" type="checkbox" id="closeWaCheck" checked={closingSendWhatsapp} onChange={(e) => setClosingSendWhatsapp(e.target.checked)} />
-              <label className="form-check-label small" htmlFor="closeWaCheck">Notify customer by WhatsApp</label>
-            </div>
             <div className="d-flex justify-content-end gap-2">
               <button className="btn btn-light border btn-sm" onClick={() => setClosingTicket(null)}>Cancel</button>
               <button 
@@ -4010,8 +3884,7 @@ const SupportTickets = ({
                       resolution_note: closingNote.trim(),
                       is_on_call: closingIsOnCall,
                       resolution_type: closingIsOnCall ? 'on_call' : 'field_visit',
-                      send_sms: closingSendSms,
-                      send_whatsapp: closingSendWhatsapp
+                      send_sms: closingSendSms
                     }
                   });
                   setClosingTicket(null);

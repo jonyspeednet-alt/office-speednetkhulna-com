@@ -13,6 +13,17 @@ import {
 } from '../utils/weekendDutyUtils';
 import '../styles/WeekendDutyNoticeModal.css';
 
+const DutyNameList = ({ names = [] }) => {
+  if (!names.length) return <span className="wdn-empty-name" aria-label="নির্ধারিত হয়নি">—</span>;
+  return (
+    <ul className="wdn-member-list" aria-label="নির্ধারিত কর্মীরা">
+      {names.map((name, idx) => (
+        <li key={`${name}-${idx}`}>{name}</li>
+      ))}
+    </ul>
+  );
+};
+
 const WeekendDutyNoticeModal = ({
   open,
   onClose,
@@ -75,10 +86,10 @@ const WeekendDutyNoticeModal = ({
       return {
         date: day.date,
         dateBn: formatDateDotBn(day.date),
-        daySupport: daySupport.join('-'),
-        nightSupport: nightSupport.join('-'),
-        technicians: technicians.join('-'),
-        unassigned: unassigned.join('-'),
+        daySupport,
+        nightSupport,
+        technicians,
+        unassigned,
         hasUnassigned: unassigned.length > 0,
       };
     });
@@ -94,12 +105,30 @@ const WeekendDutyNoticeModal = ({
     const el = sheetRef.current;
     if (!el || downloading) return;
     setDownloading(true);
+    let exportSheet = null;
     try {
       if (document.fonts && document.fonts.ready) {
         await document.fonts.ready;
       }
-      const canvas = await html2canvas(el, {
+
+      exportSheet = el.cloneNode(true);
+      exportSheet.removeAttribute('id');
+      exportSheet.style.position = 'absolute';
+      exportSheet.style.left = '-10000px';
+      exportSheet.style.top = '0';
+      exportSheet.style.transform = 'none';
+      exportSheet.style.zoom = '1';
+      exportSheet.style.width = '960px';
+      exportSheet.style.minWidth = '960px';
+      exportSheet.style.height = 'auto';
+      exportSheet.style.boxShadow = 'none';
+      document.body.appendChild(exportSheet);
+
+      const canvas = await html2canvas(exportSheet, {
         scale: 2.5,
+        width: 960,
+        height: exportSheet.scrollHeight,
+        windowWidth: 960,
         useCORS: true,
         backgroundColor: '#ffffff',
         logging: false,
@@ -113,6 +142,7 @@ const WeekendDutyNoticeModal = ({
       console.error('[WeekendDutyNotice] PNG download failed:', err);
       Swal.fire('ত্রুটি', 'নোটিশের ছবি ডাউনলোড করা যায়নি। অনুগ্রহ করে প্রিন্ট/PDF ব্যবহার করুন।', 'error');
     } finally {
+      if (exportSheet?.parentNode) exportSheet.parentNode.removeChild(exportSheet);
       setDownloading(false);
     }
   };
@@ -329,7 +359,7 @@ const WeekendDutyNoticeModal = ({
                 <p className="wdn-revision-note">সংশোধন নোট: {lastUpdatedNote.trim()}</p>
               )}
 
-              <table className="wdn-table">
+              <table className={`wdn-table${hasAnyUnassigned ? ' has-unassigned' : ''}`}>
                 <thead>
                   <tr>
                     <th className="col-date">তারিখ</th>
@@ -350,11 +380,19 @@ const WeekendDutyNoticeModal = ({
                     rows.map((r) => (
                       <tr key={r.date}>
                         <td className="col-date">{r.dateBn}</td>
-                        <td className="col-support">{r.daySupport || '—'}</td>
-                        <td className="col-support">{r.nightSupport || '—'}</td>
-                        <td className="col-tech">{r.technicians || '—'}</td>
+                        <td className="col-support">
+                          <DutyNameList names={r.daySupport} />
+                        </td>
+                        <td className="col-support">
+                          <DutyNameList names={r.nightSupport} />
+                        </td>
+                        <td className="col-tech">
+                          <DutyNameList names={r.technicians} />
+                        </td>
                         {hasAnyUnassigned && (
-                          <td className="col-other">{r.unassigned || '—'}</td>
+                          <td className="col-other">
+                            <DutyNameList names={r.unassigned} />
+                          </td>
                         )}
                       </tr>
                     ))

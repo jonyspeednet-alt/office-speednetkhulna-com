@@ -28,18 +28,6 @@ const assignedToUserSql = (alias, paramRef) =>
 const additionalTechNameMatchSql = (alias, paramRef) =>
   `EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(${alias}.additional_technician_ids) = 'array' THEN ${alias}.additional_technician_ids ELSE '[]'::jsonb END) AS _extra_tech(uid) JOIN users _eu ON _extra_tech.uid ~ '^[0-9]{1,18}$' AND _eu.id = _extra_tech.uid::bigint WHERE _eu.full_name ILIKE ${paramRef} ESCAPE '\\')`;
 
-// WhatsApp auto-notifications (support tickets): queued for the
-// whatsapp-worker (send_text job). Fail-soft — never blocks the ticket flow.
-const queueTicketWhatsApp = async (to, body, kind) => {
-  try {
-    if (!isValidBdMobile(to) || !String(body || '').trim()) return;
-    const { enqueueJob } = require('../utilities/whatsappWorkerQueue');
-    await enqueueJob('send_text', { to: String(to).trim(), body: String(body).trim().substring(0, 4000), kind: kind || 'support' }, 'support');
-  } catch (e) {
-    console.error('[WhatsApp queue] failed:', e.message);
-  }
-};
-
 // SMS guard removed per owner request — no per-user rate limit.
 const STATUS_TRANSITIONS = {
   new: ['assigned','in_progress','waiting_customer','waiting_vendor','verification_pending','resolved','closed','cancelled'],
@@ -447,7 +435,7 @@ const createTicket = async (req, res) => {
   try {
     const ALLOWED_SOURCES = new Set(['phone','email','walk_in','facebook','other']);
     const ALLOWED_PRIORITIES = new Set(['critical','high','medium','low']);
-    let { customer_id, category_id, subject, description, source = 'phone', priority = 'medium', office_name = 'Corporate Office', connection_type = 'Fiber', connection_subtype = null, send_sms = false, send_whatsapp = false, complaint_no = null, zone = null, technician_ids = [], is_qc_support = false, is_on_call = false, is_priority_user = false, is_vip_user = false, resolution_type = null } = req.body || {};
+    let { customer_id, category_id, subject, description, source = 'phone', priority = 'medium', office_name = 'Corporate Office', connection_type = 'Fiber', connection_subtype = null, send_sms = false, complaint_no = null, zone = null, technician_ids = [], is_qc_support = false, is_on_call = false, is_priority_user = false, is_vip_user = false, resolution_type = null } = req.body || {};
     const officeScope = req.supportOfficeScope || resolveSupportOffice(req.user);
     if (!officeScope) return fail(res, 'Your work location is not configured for support ticket access.', 403);
     source = String(source).trim().toLowerCase();
@@ -549,17 +537,17 @@ const createTicket = async (req, res) => {
     
     await client.query('COMMIT');
 
-    // Create-path notifications (non-blocking): SMS and WhatsApp are independent flags
+    // Create-path SMS notification is non-blocking.
     let smsSkipped = false;
-    if (send_sms || send_whatsapp) {
-    // Recipient fallback: complaint_no first, else MikroTik-synced customer number.
-    const rawComplaint = String(cleanComplaintNo || '').trim();
-    const rawCustPhone = String(customer.rows[0].phone || '').trim();
-    const destPhone = isValidBdMobile(rawComplaint) ? rawComplaint : rawCustPhone;
+    if (send_sms) {
+      // Recipient fallback: complaint_no first, else MikroTik-synced customer number.
+      const rawComplaint = String(cleanComplaintNo || '').trim();
+      const rawCustPhone = String(customer.rows[0].phone || '').trim();
+      const destPhone = isValidBdMobile(rawComplaint) ? rawComplaint : rawCustPhone;
       if (!destPhone || !isValidBdMobile(destPhone)) {
         smsSkipped = true;
         if (destPhone) console.warn('[SMS create] skipped: invalid BD mobile format');
-      } else if (send_sms) {
+      } else {
         (async () => {
           try {
             const { sendSms, logSms } = require('../utilities/smsService');
@@ -567,14 +555,6 @@ const createTicket = async (req, res) => {
             const r = await sendSms({ msisdn: destPhone, sms: createdText });
             await logSms({ recipient_phone: destPhone, message_body: `Ticket ${ticketNo} created`, status: (r.success ? 'Sent' : `Failed: ${r.data?.error_message || r.error}`).substring(0,50), sent_by: req.user?.id || null });
           } catch (e) { console.error('[SMS create] failed:', e.message); }
-        })();
-      }
-      if (send_whatsapp) {
-        (async () => {
-          try {
-            const createdText = await renderSystemSms('ticket_created_customer', { ticket_no: ticketNo });
-            await queueTicketWhatsApp(destPhone, createdText, 'ticket_created');
-          } catch (e) { console.error('[WhatsApp create] failed:', e.message); }
         })();
       }
     }
@@ -805,7 +785,7 @@ const reviewWorkReport = async (req, res) => {
 const updateTicket = async (req, res) => {
   const client = await pool.connect();
   try {
-    let { status, assigned_to, additional_technician_ids, note, resolution_note, priority, category_id, description, send_sms, send_whatsapp, subject, complaint_no, is_qc_support, is_on_call, is_priority_user, is_vip_user, resolution_type } = req.body || {};
+    let { status, assigned_to, additional_technician_ids, note, resolution_note, priority, category_id, description, send_sms, subject, complaint_no, is_qc_support, is_on_call, is_priority_user, is_vip_user, resolution_type } = req.body || {};
     const officeScope = req.supportOfficeScope || resolveSupportOffice(req.user);
     if (!officeScope) return fail(res, 'Your work location is not configured for support ticket access.', 403);
     if (!officeScope.isHeadOffice && req.body?.office_name &&
@@ -1196,12 +1176,10 @@ if (isFieldTechnician(req.user)) {
     
     await client.query('COMMIT'); 
 
-    // Auto notifications (non-blocking) — SMS and WhatsApp are independent flags.
-    // Each channel sends on explicit true, or on auto-events unless explicitly false.
+    // SMS notifications are sent on explicit true, or on auto-events unless explicitly false.
     const isCloseTransition = ['resolved', 'closed'].includes(newStatus) && !['resolved', 'closed'].includes(row.status);
     const smsOn = send_sms === true || ((isReassigned || isCloseTransition) && send_sms !== false);
-    const waOn = send_whatsapp === true || ((isReassigned || isCloseTransition) && send_whatsapp !== false);
-    if (smsOn || waOn) {
+    if (smsOn) {
       (async () => {
         try {
           const { sendSms, logSms } = require('../utilities/smsService');
@@ -1211,9 +1189,7 @@ if (isFieldTechnician(req.user)) {
           const customerPhone = isValidBdMobile(updComplaint) ? updComplaint : updSnapshotPhone;
           const techPhoneRow = cleanAssigned ? await pool.query('SELECT phone FROM users WHERE id=$1', [cleanAssigned]) : null;
           const techPhone = techPhoneRow?.rows?.[0]?.phone;
-          const waTechOn = waOn && isReassigned;
-          const waCustOn = waOn && isCloseTransition;
-          if (isReassigned && (send_sms !== false || waTechOn) && techPhone && isValidBdMobile(techPhone)) {
+          if (isReassigned && send_sms !== false && techPhone && isValidBdMobile(techPhone)) {
             const snap = updated.rows[0].customer_snapshot || row.customer_snapshot || {};
             const trunc = (v, n) => String(v || '').trim().substring(0, n) || '-';
             // Mob: complaint_no first, else MikroTik-synced number (same fallback as customerPhone above)
@@ -1246,28 +1222,27 @@ if (isFieldTechnician(req.user)) {
               const r = await sendSms({ msisdn: techPhone, sms: assignedText });
               await logSms({ recipient_phone: techPhone, message_body: `Assigned ${row.ticket_no}`, status: (r.success ? 'Sent' : `Failed: ${r.data?.error_message || r.error}`).substring(0,50), sent_by: cleanUserId });
             }
-            if (waTechOn) await queueTicketWhatsApp(techPhone, assignedText, 'ticket_assigned');
           }
-          if ((isCloseTransition || send_sms === true || send_whatsapp === true) && (send_sms !== false || waCustOn) && customerPhone && isValidBdMobile(customerPhone)) {
+          if ((isCloseTransition || send_sms === true) && send_sms !== false && customerPhone && isValidBdMobile(customerPhone)) {
             const statusText = await renderSystemSms('ticket_status_customer', { ticket_no: row.ticket_no, status: newStatus });
             if (send_sms !== false) {
               const r2 = await sendSms({ msisdn: customerPhone, sms: statusText });
               await logSms({ recipient_phone: customerPhone, message_body: `Ticket ${row.ticket_no} ${newStatus}`, status: (r2.success ? 'Sent' : `Failed: ${r2.data?.error_message || r2.error}`).substring(0,50), sent_by: cleanUserId });
             }
-            if (waCustOn) await queueTicketWhatsApp(customerPhone, statusText, 'ticket_status');
-          }
-          // FCM push to the assigned technician's app (non-blocking, fail-soft)
-          if (isReassigned && cleanAssigned) {
-            try {
-              const { sendPushToUser } = require('../utilities/pushService');
-              await sendPushToUser(cleanAssigned, {
-                title: 'New ticket assigned',
-                body: `${row.ticket_no} — ${updated.rows[0].subject || 'Support ticket'}`,
-                data: { type: 'ticket_assigned', ticketId: String(cleanId), ticket_no: row.ticket_no },
-              });
-            } catch (e) { console.error('[Push assign] failed:', e.message); }
           }
         } catch (e) { console.error('[SMS auto] failed:', e.message); }
+      })();
+    }
+    if (isReassigned && cleanAssigned) {
+      (async () => {
+        try {
+          const { sendPushToUser } = require('../utilities/pushService');
+          await sendPushToUser(cleanAssigned, {
+            title: 'New ticket assigned',
+            body: `${row.ticket_no} — ${updated.rows[0].subject || 'Support ticket'}`,
+            data: { type: 'ticket_assigned', ticketId: String(cleanId), ticket_no: row.ticket_no },
+          });
+        } catch (e) { console.error('[Push assign] failed:', e.message); }
       })();
     }
 
@@ -1956,35 +1931,6 @@ const sendSmsPortal = async (req, res) => {
   } catch (error) { return serverError(res, error); }
 };
 
-// --- WhatsApp sender numbers (login maintenance dashboard) ---
-const getWhatsAppSessions = async (req, res) => {
-  try {
-    const { getSessionState } = require('../utilities/whatsappWorkerQueue');
-    const [leave, support] = await Promise.all([getSessionState('leave'), getSessionState('support')]);
-    return success(res, { sessions: { leave, support } });
-  } catch (error) { return serverError(res, error); }
-};
-const reconnectWhatsAppSession = async (req, res) => {
-  try {
-    const session = String(req.body?.session || req.query?.session || 'support').trim();
-    if (!['leave', 'support'].includes(session)) return fail(res, 'Invalid session (leave/support)', 400);
-    const { enqueueJob } = require('../utilities/whatsappWorkerQueue');
-    const job = await enqueueJob('ensure_session', { session }, session);
-    return success(res, { message: `${session} WhatsApp connect queued`, jobId: job.id });
-  } catch (error) { return serverError(res, error); }
-};
-// Unlink the sender device (logout + clear auth) so a different number can
-// link next. Queued per-session like reconnect; worker pushes fresh state.
-const disconnectWhatsAppSession = async (req, res) => {
-  try {
-    const session = String(req.body?.session || req.query?.session || 'support').trim();
-    if (!['leave', 'support'].includes(session)) return fail(res, 'Invalid session (leave/support)', 400);
-    const { enqueueJob } = require('../utilities/whatsappWorkerQueue');
-    const job = await enqueueJob('disconnect_session', { session }, session);
-    return success(res, { message: `${session} WhatsApp disconnect queued`, jobId: job.id });
-  } catch (error) { return serverError(res, error); }
-};
-
 const syncMikrotik = async (req, res) => {
   try {
     const result = await syncConfiguredDevices();
@@ -2055,6 +2001,5 @@ module.exports = {
   submitWorkReport, reviewWorkReport,
   saveVerificationCall, registerDeviceToken, unregisterDeviceToken,
   getSmsTemplates, getSmsTemplate, createSmsTemplate, updateSmsTemplate, deleteSmsTemplate, sendSmsPortal, listSmsLogs, getSmsBalance,
-  getWhatsAppSessions, reconnectWhatsAppSession, disconnectWhatsAppSession,
   syncMikrotik, getSyncRuns, getAppConfig 
 };

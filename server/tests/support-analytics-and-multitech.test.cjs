@@ -17,7 +17,6 @@ const {
   computeResolutionMinutes,
   buildHeatmapMatrix,
   buildRepeatSupportReport,
-  formatWhatsAppClosingReport,
 } = require('../utilities/supportAnalyticsUtils');
 
 test('parseTechnicianIds handles primary, arrays, numeric strings, JSON strings, duplicates, and malformed inputs', () => {
@@ -257,75 +256,4 @@ test('formatTime12h converts 24-hour times to AM/PM and preserves existing AM/PM
   assert.equal(formatTime12h('12:00'), '12:00 PM');
   assert.equal(formatTime12h('08:45 AM'), '08:45 AM');
   assert.equal(formatTime12h(''), '—');
-});
-
-test('formatWhatsAppClosingReport includes office, date, AM/PM timings, sections 1-4, active teams, and custom notes', () => {
-  const report = formatWhatsAppClosingReport({
-    date: '2026-12-02',
-    officeName: 'Corporate Office',
-    closingLog: {
-      opening_time: '09:30',
-      closing_time: '19:30',
-      onu_open_count: 5,
-      maintenance_count: 2,
-      slotting_breakdown: {
-        fiber_to_fiber: 3,
-        cat_to_fiber: 1,
-        console_to_fiber: 0,
-        room_shifting: 2,
-      },
-      extra_metrics: {
-        wall_fees: 2,
-        area_maintenance: 1,
-        vlan_maintenance: 0,
-        tj_box_repair: 3,
-      },
-      custom_notes: 'All feeder lines stable.',
-    },
-    summary: {
-      newConnection: { total: 4, fiber: 3, reConnection: 1, conseal: 0 },
-      slottingTotal: 6,
-      customerService: {
-        total: 10,
-        noConnection: 2,
-        dbIssue: 1,
-        frequentlyDisconnect: 2,
-        dhcp: 0,
-        routerConfigure: 3,
-        passwordChange: 1,
-        onuLoss: 1,
-        others: 0,
-      },
-    },
-    teams: [
-      {
-        team_code: 'FD1',
-        members: [{ name: 'Shahadat' }, { name: 'Akash' }],
-        completedCount: 5,
-        taskTotal: 6,
-      },
-      {
-        team_code: 'FD2',
-        members: [],
-        completedCount: 0,
-        taskTotal: 0,
-      },
-    ],
-  });
-
-  assert.ok(report.includes('*ISP DAILY OPERATIONS (Corporate Office)*'));
-  assert.ok(report.includes('02 Dec 2026'));
-  assert.ok(report.includes('Opening: 09:30 AM | Closed: 07:30 PM'));
-  assert.ok(report.includes('ONU Open: 05 | Maintenance: 02'));
-  assert.ok(report.includes('*1. New Connection — Total: 04*'));
-  assert.ok(report.includes('*2. Slotting Connection — Total: 06*'));
-  assert.ok(report.includes('*3. Customer Service — Total: 10*'));
-  assert.ok(report.includes('*4. Maintenance & Extra*'));
-  assert.ok(report.includes('Wall Fees: 02'));
-  assert.ok(report.includes('Area Maint: 01'));
-  assert.ok(report.includes('TJ Box Repair: 03'));
-  assert.ok(!report.includes('VLAN Maint'));
-  assert.ok(report.includes('• FD1 (Shahadat, Akash): 5/6 done'));
-  assert.ok(!report.includes('FD2'));
-  assert.ok(report.includes('Note: All feeder lines stable.'));
 });

@@ -13,15 +13,6 @@ const REPORTS = [
     tag: 'Available now',
   },
   {
-    title: 'Operations & Daily Closing Dashboard',
-    subtitle: 'দৈনিক টিম শিডিউল (FD/S/FM), লাইভ টাস্ক ও ১-ক্লিক WhatsApp ক্লোজিং রিপোর্ট',
-    description: 'Manage daily branch teams, track active/completed/pending tasks, preview closing summaries, and copy WhatsApp reports.',
-    scope: ['FD / S / FM teams', 'Daily roster', 'Slotting & ONU', 'WhatsApp copy', 'Monthly chart', 'Excel & Print'],
-    path: '/support-reports/operations-closing',
-    icon: 'fa-people-group',
-    tag: 'New',
-  },
-  {
     title: 'Technician Work Performance (Heatmap)',
     subtitle: 'ব্রাঞ্চ ও ক্যাটাগরি ভিত্তিক টেকনিশিয়ান মাসিক হিটম্যাপ ম্যাট্রিক্স',
     description: 'Compare monthly solved tickets per technician across every support category with color intensity and avg resolution time.',

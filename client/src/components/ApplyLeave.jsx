@@ -36,6 +36,7 @@ const QUOTA_TYPES = [
   { key: 'Holiday', label: 'General Leave', color: '#2563eb', defaultLimit: 12 },
   { key: 'Festival', label: 'Festival Leave', color: '#059669', defaultLimit: 8 },
   { key: 'Weekend Leave', label: 'Weekend Leave', color: '#0f766e', defaultLimit: 0, isWeekendLeave: true },
+  { key: 'Marriage Leave', label: 'Marriage Leave (one-time)', color: '#7c3aed', defaultLimit: 4, isMarriageLeave: true },
   { key: 'Half Day', label: 'Half Day', color: '#d97706', defaultLimit: 0 },
   { key: 'Unpaid', label: 'Unpaid Leave', color: '#dc2626', defaultLimit: 0 },
 ];
@@ -219,6 +220,7 @@ const ApplyLeave = () => {
       else if (idStr === '3') map[idStr] = 'Half Day';
       else if (/festival/i.test(type.name)) map[idStr] = 'Festival';
       else if (/weekend\s*leave/i.test(type.name)) map[idStr] = 'Weekend Leave';
+      else if (/marriage\s*leave/i.test(type.name)) map[idStr] = 'Marriage Leave';
       else if (/unpaid/i.test(type.name)) map[idStr] = 'Unpaid';
       else map[idStr] = type.name;
     });
@@ -254,6 +256,27 @@ const ApplyLeave = () => {
         };
       })
       .filter(Boolean);
+  }, [calculateDays, data, items, leaveTypeKeyById]);
+
+  const marriageLeaveWarnings = useMemo(() => {
+    const marriageItems = items.filter(
+      (item) => leaveTypeKeyById[item.leave_type_id] === 'Marriage Leave'
+    );
+    if (marriageItems.length === 0) return [];
+    if (marriageItems.some((item) => !item.start_date || !item.end_date)) return [];
+
+    if (!data?.marriageLeave?.available) {
+      return ['Marriage Leave has already been used or is reserved by a pending application.'];
+    }
+    if (marriageItems.length !== 1) {
+      return ['Marriage Leave must be one continuous leave line.'];
+    }
+
+    const { days } = calculateDays(marriageItems[0].start_date, marriageItems[0].end_date);
+    if (days !== Number(data.marriageLeave.days || 4)) {
+      return [`Marriage Leave must be exactly ${Number(data.marriageLeave.days || 4)} working days.`];
+    }
+    return [];
   }, [calculateDays, data, items, leaveTypeKeyById]);
 
   const requestedByYearAndType = useMemo(() => {
@@ -392,6 +415,17 @@ const ApplyLeave = () => {
       return;
     }
 
+    if (marriageLeaveWarnings.length > 0) {
+      await Swal.fire({
+        icon: 'warning',
+        title: 'Marriage Leave unavailable',
+        text: marriageLeaveWarnings[0],
+        confirmButtonText: 'OK',
+        confirmButtonColor: '#b42318',
+      });
+      return;
+    }
+
     setSubmitting(true);
     try {
       await submitLeaveRequest({ reason: reason.trim(), items });
@@ -448,7 +482,7 @@ const ApplyLeave = () => {
     );
   }
 
-  const useButtonSelector = Array.isArray(data.leaveTypes) && data.leaveTypes.length > 0 && data.leaveTypes.length <= 5;
+  const useButtonSelector = Array.isArray(data.leaveTypes) && data.leaveTypes.length > 0 && data.leaveTypes.length <= 6;
   const totalSummaryText =
     applicationSummary.totalDays > 0
       ? formatDayCount(applicationSummary.totalDays)
@@ -523,8 +557,9 @@ const ApplyLeave = () => {
                   item.end_date
                 );
                 const isHalfDay = item.leave_type_id === '3';
+                const isMarriageLeave = leaveTypeKeyById[item.leave_type_id] === 'Marriage Leave';
                 const isOffDayOnly = !isHalfDay && item.start_date && item.end_date && days === 0 && hasOffDay;
-                const lineHasError = Boolean(error || isOffDayOnly);
+                const lineHasError = Boolean(error || isOffDayOnly || (isMarriageLeave && marriageLeaveWarnings.length > 0));
 
                 let durationLabel = '';
                 if (item.start_date && item.end_date) {
@@ -607,6 +642,20 @@ const ApplyLeave = () => {
                         </select>
                       )}
                     </div>
+
+                    {isMarriageLeave && (
+                      <div className={`al-line-status ${data.marriageLeave?.available ? 'is-ok' : 'is-error'}`}>
+                        <i
+                          className={`fas ${data.marriageLeave?.available ? 'fa-circle-info' : 'fa-triangle-exclamation'}`}
+                          aria-hidden="true"
+                        />
+                        <span>
+                          {data.marriageLeave?.available
+                            ? `One-time lifetime leave: exactly ${data.marriageLeave.days || 4} working days. Rejected requests may be applied for again.`
+                            : 'This one-time Marriage Leave is already used or reserved by a pending request.'}
+                        </span>
+                      </div>
+                    )}
 
                     {isHalfDay && (
                       <div className="al-field">
@@ -744,6 +793,16 @@ const ApplyLeave = () => {
               </div>
             ))}
 
+            {marriageLeaveWarnings.map((warning) => (
+              <div key="marriage-leave-warning" className="al-alert" role="alert">
+                <i className="fas fa-triangle-exclamation" aria-hidden="true" />
+                <div>
+                  <strong>Marriage Leave rule</strong>
+                  <span>{warning}</span>
+                </div>
+              </div>
+            ))}
+
             <button type="button" onClick={addItem} className="al-add-btn">
               <i className="fas fa-plus" aria-hidden="true" />
               <span>Add Another Leave Line</span>
@@ -803,23 +862,36 @@ const ApplyLeave = () => {
               <div className="al-quota-rows">
                 {QUOTA_TYPES.map((type) => {
                   const wlBal = type.isWeekendLeave ? data.weekendLeave?.[activeSection.year] : null;
+                  const marriageBal = type.isMarriageLeave ? data.marriageLeave : null;
                   const used = type.isWeekendLeave && wlBal
                     ? Number(wlBal.used || 0)
-                    : Number(activeSection.quota[type.key] || 0);
-                  const priorPending = type.isWeekendLeave && wlBal ? Number(wlBal.pending || 0) : 0;
+                    : type.isMarriageLeave
+                      ? Number(marriageBal?.used || 0)
+                      : Number(activeSection.quota[type.key] || 0);
+                  const priorPending = type.isWeekendLeave && wlBal
+                    ? Number(wlBal.pending || 0)
+                    : type.isMarriageLeave
+                      ? Number(marriageBal?.pending || 0)
+                      : 0;
                   const entitled = activeSection.entitlements[type.key];
                   const limit =
                     type.key === 'Holiday'
                       ? Number(data.holidayLimits?.[activeSection.year] ?? type.defaultLimit)
+                      : type.isMarriageLeave
+                        ? Number(marriageBal?.days || type.defaultLimit)
                       : entitled !== undefined
                         ? Number(entitled)
                         : type.defaultLimit;
-                  const hasCap = type.isWeekendLeave ? true : (Number.isFinite(limit) && limit > 0);
+                  const hasCap = type.isWeekendLeave || type.isMarriageLeave
+                    ? true
+                    : (Number.isFinite(limit) && limit > 0);
                   const effectiveLimit = wlBal ? Number(wlBal.earned || 0) : limit;
-                  const remaining = hasCap
-                    ? (wlBal ? Number(wlBal.available ?? Math.max(effectiveLimit - used - priorPending, 0)) : Math.max(effectiveLimit - used, 0))
-                    : null;
                   const pending = Number(requestedByYearAndType[activeSection.year]?.[type.key] || 0);
+                  const remaining = type.isMarriageLeave
+                    ? Math.max(Number(marriageBal?.remaining || 0) - pending, 0)
+                    : hasCap
+                      ? (wlBal ? Number(wlBal.available ?? Math.max(effectiveLimit - used - priorPending, 0)) : Math.max(effectiveLimit - used, 0))
+                      : null;
                   const isExceeded = hasCap && (used + priorPending + pending > effectiveLimit);
                   const fillPercent = hasCap && effectiveLimit > 0 ? Math.min(100, Math.round(((used + priorPending + pending) / effectiveLimit) * 100)) : 0;
 
@@ -845,7 +917,9 @@ const ApplyLeave = () => {
                         <span>
                           {type.isWeekendLeave
                             ? `Earned ${effectiveLimit} • Used ${used}${wlBal?.pending ? ` • Pending ${wlBal.pending}` : ''}`
-                            : hasCap ? `Used ${used} of ${effectiveLimit}` : 'No annual limit'}
+                            : type.isMarriageLeave
+                              ? `Lifetime limit ${effectiveLimit} • Used ${used}${priorPending ? ` • Pending ${priorPending}` : ''}`
+                              : hasCap ? `Used ${used} of ${effectiveLimit}` : 'No annual limit'}
                         </span>
                         {pending > 0 && (
                           <span className={`al-quota-pending ${isExceeded ? 'is-over' : ''}`}>

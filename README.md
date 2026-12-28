@@ -8,15 +8,14 @@ Full-stack ERP, HR, support ticketing, and channel partner billing platform for 
 
 ## 🏗️ Repository Architecture
 
-This repository contains the backend API, web portals, and background workers.
+This repository contains the backend API, web portals, and background jobs.
 
 | Directory | Description | Stack / Runtime |
 |---|---|---|
 | [`server/`](server/) | Core REST API, cron jobs, biometric push receiver, 3CX CDR webhook, PDF/Excel exports, and host-based static serving | Node.js (`>=22.12`), Express 5, PostgreSQL |
 | [`client/`](client/) | Internal Office Management SPA (`office.speednetkhulna.com`) | React 18, Vite 5, React Query, Bootstrap 5 |
 | [`client-partner/`](client-partner/) | Channel Partner Portal SPA (`partner.speednetkhulna.com`), served by `server/` via host-based routing | React 18, Vite 5, Bootstrap 5 |
-| [`whatsapp-worker/`](whatsapp-worker/) | Standalone WhatsApp automation service for approvals and notifications | `whatsapp-web.js`, Puppeteer, Express (`:4010`) |
-| [`docs/`](docs/) | Standard software documentation ([বাংলা পূর্ণাঙ্গ ডকুমেন্টেশন](docs/SOFTWARE_DOCUMENTATION_BN.md) · [User manual](docs/SOFTWARE_DOCUMENTATION_BN.md#manual) · [Operations checklist](docs/SOFTWARE_DOCUMENTATION_BN.md#operations)) | Markdown |
+| [`docs/`](docs/) | Environment setup and operational notes | Markdown |
 
 ---
 
@@ -57,7 +56,7 @@ This repository contains the backend API, web portals, and background workers.
 
 ### 1. Start the Backend API
 
-Run each service in a separate terminal from the repository root. Set `PORT=5000` in the local backend configuration for the Office proxy. The Partner dev server uses port 5273 and proxies to port 5001. See the [port map and health checks](docs/SOFTWARE_DOCUMENTATION_BN.md#local-checks).
+Run each service in a separate terminal from the repository root. Set `PORT=5000` in the local backend configuration for the Office proxy. The Partner dev server uses port 5273 and proxies to port 5001.
 ```bash
 cd server
 npm install
@@ -75,9 +74,6 @@ npm run dev          # Starts Vite dev server (default port 5173)
 ```bash
 # Channel Partner Portal
 cd client-partner && npm install && npm run dev
-
-# WhatsApp Worker
-cd whatsapp-worker && npm install && npm start
 
 ```
 

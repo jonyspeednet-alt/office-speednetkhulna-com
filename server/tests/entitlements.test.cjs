@@ -115,11 +115,14 @@ test('entitlementController validates inputs and handles 409 duplicates and 404 
   let deleteRows = [];
 
   const pool = {
-    query: async (sql) => {
+    query: async (sql, params) => {
       if (sql.includes('SELECT id FROM users')) return { rows: [{ id: 10 }] };
       if (sql.includes('SELECT id, name FROM leave_types')) return { rows: [{ id: 1, name: 'Holiday' }] };
       if (sql.includes('SELECT id FROM leave_entitlements')) {
         return { rows: duplicate ? [{ id: 55 }] : [] };
+      }
+      if (sql.includes('SELECT lt.name') && sql.includes('FROM leave_entitlements')) {
+        return params[0] === 77 ? { rows: [{ name: 'Holiday' }] } : { rows: [] };
       }
       if (sql.includes('INSERT INTO leave_entitlements')) {
         return { rows: [{ id: 77, user_id: 10, leave_type_id: 1, year: 2026, total_days: '0.5' }] };
@@ -217,7 +220,7 @@ test('entitlementController supports transactional bulk assign and copy-year ski
   const pool = {
     connect: async () => client,
     query: async (sql) => {
-      if (sql.includes('SELECT id FROM leave_types')) return { rows: [{ id: 1 }] };
+      if (sql.includes('SELECT id, name FROM leave_types')) return { rows: [{ id: 1, name: 'Holiday' }] };
       return { rows: [] };
     },
   };
@@ -252,6 +255,47 @@ test('entitlementController supports transactional bulk assign and copy-year ski
   assert.equal(rCopy.code, 200);
   assert.equal(rCopy.body.copied, 1);
   assert.equal(rCopy.body.skipped, 1);
+  assert(txCalls.some((sql) => sql.includes("LOWER(BTRIM(lt.name)) <> LOWER(BTRIM('Marriage Leave'))")));
   assert(txCalls.includes('BEGIN'));
   assert(txCalls.includes('COMMIT'));
+});
+
+test('entitlementController keeps Marriage Leave out of annual quota changes', async () => {
+  const pool = {
+    query: async (sql) => {
+      if (sql.includes('SELECT id FROM users')) return { rows: [{ id: 10 }] };
+      if (sql.includes('FROM leave_types')) return { rows: [{ id: 9, name: 'Marriage Leave' }] };
+      if (sql.includes('FROM leave_entitlements')) return { rows: [{ name: 'Marriage Leave' }] };
+      return { rows: [] };
+    },
+  };
+  const registry = load('utilities/permissionRegistry.js', { './db': pool });
+  const leaveUtils = load('utilities/leaveUtils.js', {});
+  const ctrl = load('controllers/entitlementController.js', {
+    '../utilities/db': pool,
+    '../utilities/permissionRegistry': registry,
+    '../utilities/leaveUtils': leaveUtils,
+  });
+
+  const add = response();
+  await ctrl.addEntitlement({
+    user: delegatedUser,
+    body: { user_id: 10, leave_type_id: 9, year: 2026, total_days: 4 },
+  }, add);
+  assert.equal(add.code, 400);
+
+  const update = response();
+  await ctrl.updateEntitlement({ user: delegatedUser, params: { id: '90' }, body: { total_days: 4 } }, update);
+  assert.equal(update.code, 400);
+
+  const remove = response();
+  await ctrl.deleteEntitlement({ user: delegatedUser, params: { id: '90' } }, remove);
+  assert.equal(remove.code, 400);
+
+  const bulk = response();
+  await ctrl.bulkAddEntitlements({
+    user: delegatedUser,
+    body: { leave_type_id: 9, year: 2026, total_days: 4 },
+  }, bulk);
+  assert.equal(bulk.code, 400);
 });

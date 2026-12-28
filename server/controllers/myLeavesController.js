@@ -2,9 +2,14 @@ const pool = require('../utilities/db');
 const {
   ensureTwoTierLeaveColumns,
   ensureWeekendLeaveType,
+  ensureMarriageLeaveType,
+  getMarriageLeaveBalance,
+  checkMarriageLeaveRequest,
+  lockMarriageLeaveForUser,
   getWeekendLeaveBalance,
   checkWeekendLeaveAvailability,
   isWeekendLeaveName,
+  isMarriageLeaveName,
 } = require('../utilities/leaveUtils');
 const { ensureWeekendDutyRosterTable } = require('../utilities/attendanceCalculator');
 
@@ -304,8 +309,18 @@ const updateMyLeave = async (req, res) => {
     return res.status(400).json({ message: 'অবৈধ ছুটির ধরন।' });
   }
 
-  await ensureWeekendLeaveType(pool).catch(() => {});
-  await ensureWeekendDutyRosterTable().catch(() => {});
+  let marriageLeaveType;
+  try {
+    await ensureWeekendLeaveType(pool);
+    marriageLeaveType = await ensureMarriageLeaveType(pool);
+    await ensureWeekendDutyRosterTable();
+  } catch (error) {
+    console.error('[LEAVE] Marriage Leave edit setup failed:', error.message);
+    return res.status(503).json({ message: 'ছুটির আবেদন সম্পাদনা সেবা প্রস্তুত নয়। পরে আবার চেষ্টা করুন।' });
+  }
+  if (!marriageLeaveType?.id) {
+    return res.status(503).json({ message: 'Marriage Leave ধরনটি প্রস্তুত করা যায়নি।' });
+  }
 
   const client = await pool.connect();
   try {
@@ -336,6 +351,8 @@ const updateMyLeave = async (req, res) => {
     }
 
     const isHalfDay = leaveTypeId === 3 || typeCheck.rows[0].name === 'Half Day';
+    const isMarriageLeave = isMarriageLeaveName(typeCheck.rows[0].name);
+    const wasMarriageLeave = Number(existing.leave_type_id) === Number(marriageLeaveType.id);
     if (isHalfDay && rawEnd !== rawStart) {
       await client.query('ROLLBACK');
       return res.status(400).json({ message: 'হাফ-ডে ছুটির জন্য শুরু ও শেষের তারিখ একই হতে হবে।' });
@@ -347,6 +364,9 @@ const updateMyLeave = async (req, res) => {
     const userRes = await client.query('SELECT weekly_off, joining_date FROM users WHERE id = $1', [userId]);
     const weeklyOff = userRes.rows[0]?.weekly_off || 'Friday';
     const joiningDate = userRes.rows[0]?.joining_date;
+    if (isMarriageLeave || wasMarriageLeave) {
+      await lockMarriageLeaveForUser(client, userId);
+    }
     const jd = joiningDate ? new Date(joiningDate) : null;
     const joinMonth = jd && !Number.isNaN(jd.getTime()) ? jd.getMonth() + 1 : 1;
     const joinYear = jd && !Number.isNaN(jd.getTime()) ? jd.getFullYear() : 2026;
@@ -355,6 +375,23 @@ const updateMyLeave = async (req, res) => {
     if (requestedDays <= 0) {
       await client.query('ROLLBACK');
       return res.status(400).json({ message: `নির্বাচিত তারিখ আপনার সাপ্তাহিক ছুটির দিন (${weeklyOff})।` });
+    }
+
+    if (isMarriageLeave) {
+      const balance = await getMarriageLeaveBalance(client, userId, leaveTypeId, {
+        excludeLeaveId: leaveId,
+      });
+      const eligibility = checkMarriageLeaveRequest({
+        available: balance.available,
+        lineCount: 1,
+        requestedDays,
+        startDate: rawStart,
+        joiningDate,
+      });
+      if (!eligibility.ok) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ message: eligibility.message, code: eligibility.code });
+      }
     }
 
     const overlapRes = await client.query(
@@ -459,6 +496,8 @@ const updateMyLeave = async (req, res) => {
  * Cancel (delete) own Pending leave request (DELETE /api/my-leaves/:id)
  */
 const cancelMyLeave = async (req, res) => {
+  let client;
+  let inTransaction = false;
   try {
     const userId = req.user.id;
     const leaveId = parseInt(req.params.id, 10);
@@ -466,30 +505,61 @@ const cancelMyLeave = async (req, res) => {
       return res.status(400).json({ message: 'অবৈধ ছুটির আবেদন আইডি।' });
     }
 
-    const delRes = await pool.query(
+    client = await pool.connect();
+    await client.query('BEGIN');
+    inTransaction = true;
+    const requestRes = await client.query(
+      `SELECT lr.status, lt.name AS leave_type_name
+       FROM leave_requests lr
+       LEFT JOIN leave_types lt ON lt.id = lr.leave_type_id
+       WHERE lr.id = $1 AND lr.user_id = $2
+       FOR UPDATE OF lr`,
+      [leaveId, userId]
+    );
+    if (requestRes.rows.length === 0) {
+      await client.query('ROLLBACK');
+      inTransaction = false;
+      return res.status(404).json({ message: 'আবেদনটি পাওয়া যায়নি।' });
+    }
+    if (String(requestRes.rows[0].status || '').trim().toLowerCase() !== 'pending') {
+      await client.query('ROLLBACK');
+      inTransaction = false;
+      return res.status(409).json({ message: 'শুধুমাত্র Pending আবেদন বাতিল করা যাবে।' });
+    }
+    if (isMarriageLeaveName(requestRes.rows[0].leave_type_name)) {
+      await lockMarriageLeaveForUser(client, userId);
+    }
+
+    const delRes = await client.query(
       `DELETE FROM leave_requests
        WHERE id = $1 AND user_id = $2 AND status = 'Pending'
        RETURNING id`,
       [leaveId, userId]
     );
     if (delRes.rowCount === 0) {
-      const checkRes = await pool.query(
-        'SELECT status FROM leave_requests WHERE id = $1 AND user_id = $2',
-        [leaveId, userId]
-      );
-      if (checkRes.rows.length > 0) {
-        return res.status(409).json({ message: 'শুধুমাত্র Pending আবেদন বাতিল করা যাবে।' });
-      }
-      return res.status(404).json({ message: 'আবেদনটি পাওয়া যায়নি।' });
+      await client.query('ROLLBACK');
+      inTransaction = false;
+      return res.status(409).json({ message: 'আবেদনটি ইতিমধ্যে অনুমোদন বা পরিবর্তন হয়েছে।' });
     }
 
+    await client.query('COMMIT');
+    inTransaction = false;
     return res.json({
       success: true,
       message: 'ছুটির আবেদন বাতিল করা হয়েছে।',
     });
   } catch (error) {
+    if (client && inTransaction) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (rollbackError) {
+        console.error('Error rolling back cancelled leave:', rollbackError);
+      }
+    }
     console.error('Error cancelling my leave:', error);
     return res.status(500).json({ message: 'আবেদন বাতিল করতে সমস্যা হয়েছে।' });
+  } finally {
+    if (client) client.release();
   }
 };
 

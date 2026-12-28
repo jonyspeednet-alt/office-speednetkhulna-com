@@ -31,19 +31,10 @@ test('patched mail library preserves invoice multipart delivery without a live S
   assert.match(message, /Subject: =\?UTF-8\?/i);
 });
 
-test('patched spreadsheet library preserves date/numeric imports and browser packages load through CommonJS', () => {
+test('patched spreadsheet library preserves date/numeric imports through CommonJS', () => {
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([['Name', 'Amount'], ['Alice', 12.5]]), 'Sheet1');
   const bytes = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
   const parsed = XLSX.read(bytes, { type: 'buffer' });
   assert.deepEqual(XLSX.utils.sheet_to_json(parsed.Sheets.Sheet1), [{ Name: 'Alice', Amount: 12.5 }]);
-  const tryRequire = (id) => { try { return require(id); } catch { return null; } };
-  const serverPuppeteer = tryRequire('puppeteer');
-  if (serverPuppeteer) assert.equal(typeof serverPuppeteer.launch, 'function');
-  // whatsapp-worker packages: skip gracefully when worker deps are not installed (CI build job)
-  const wwPuppeteer = tryRequire('../../whatsapp-worker/node_modules/puppeteer');
-  if (wwPuppeteer) assert.equal(typeof wwPuppeteer.launch, 'function');
-  const wwWeb = tryRequire('../../whatsapp-worker/node_modules/whatsapp-web.js');
-  if (wwWeb) assert.equal(typeof wwWeb.Client, 'function');
-  assert.equal(typeof require('whatsapp-web.js').Client, 'function');
 });

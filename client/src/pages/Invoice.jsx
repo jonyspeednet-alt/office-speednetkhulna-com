@@ -349,49 +349,6 @@ const Invoice = ({ embedded = false }) => {
     }
   };
 
-  const handleShareWhatsApp = async () => {
-    if (actionsDisabled) return;
-    try {
-      const snapshotDataUrl = await captureInvoiceDataUrl();
-      const resName = data?.reseller?.name || data?.reseller?.reseller_name || `Reseller ${resellerId}`;
-      let text = '';
-      if (data?.isChannel) {
-        const summary = data.cpCommission || {};
-        const totalPayable = Number(summary.total_payable || 0);
-        const closing = Number(summary.closing_balance || 0);
-        const closingLabel = closing === 0 ? 'Settled' : closing > 0 ? 'Payable to Partner' : 'Due from Partner';
-        text = `Speed Net Khulna - Commission Invoice\nPartner: ${resName}\nMonth: ${toMonthName(summary.month || invoiceMonth)}\nTotal Payable: ${totalPayable.toFixed(2)} ৳\n${closingLabel}: ${Math.abs(closing).toFixed(2)} ৳\nStatus: ${String(summary.commission_status || 'draft').toUpperCase()}`;
-      } else {
-        const activeBillId = data?.bill?.id;
-        const directLink = activeBillId
-          ? `${window.location.origin}/invoice?id=${activeBillId}`
-          : `${window.location.origin}/invoice?resellerId=${encodeURIComponent(resellerId)}&month=${encodeURIComponent(invoiceMonth)}`;
-        text = `Invoice: ${resName} (${invoiceMonth})\n${directLink}`;
-      }
-
-      const response = await fetch(snapshotDataUrl);
-      const blob = await response.blob();
-      const file = new File([blob], `invoice_${resellerId || 'reseller'}_${invoiceMonth}.png`, {
-        type: 'image/png',
-      });
-
-      if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], text, title: 'Invoice Snapshot' });
-        return;
-      }
-
-      const waLink = document.createElement('a');
-      waLink.href = `https://wa.me/?text=${encodeURIComponent(text)}`;
-      waLink.target = '_blank';
-      waLink.rel = 'noopener noreferrer';
-      waLink.click();
-      notify.info('Direct file share not supported here. Opened invoice details in WhatsApp.');
-    } catch (e) {
-      if (e?.name === 'AbortError') return;
-      notify.error('WhatsApp share failed');
-    }
-  };
-
   const handleFinalize = async () => {
     if (actionsDisabled || !data || !data?.permissions?.can_finalize) return;
     const resellerName = data?.reseller?.name || data?.reseller?.reseller_name || `Reseller ${resellerId}`;
@@ -694,15 +651,6 @@ const Invoice = ({ embedded = false }) => {
               {sendingEmail ? <span className="spinner-border spinner-border-sm" /> : <i className="fas fa-envelope" />}
               <span>Email</span>
             </button>
-            <button
-              type="button"
-              className="inv-action-btn inv-action-success"
-              onClick={handleShareWhatsApp}
-              disabled={actionsDisabled}
-            >
-              <i className="fab fa-whatsapp" />
-              <span>WhatsApp</span>
-            </button>
           </div>
         </div>
 
@@ -991,15 +939,6 @@ const Invoice = ({ embedded = false }) => {
             >
               {sendingEmail ? <span className="spinner-border spinner-border-sm" /> : <i className="fas fa-envelope" />}
               <span>Email</span>
-            </button>
-            <button
-              type="button"
-              className="inv-action-btn inv-action-success inv-btn-sm"
-              onClick={handleShareWhatsApp}
-              disabled={actionsDisabled}
-            >
-              <i className="fab fa-whatsapp" />
-              <span>WhatsApp</span>
             </button>
           </div>
         </div>

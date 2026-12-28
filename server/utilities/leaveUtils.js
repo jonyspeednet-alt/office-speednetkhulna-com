@@ -144,10 +144,15 @@ const getApproverStatusAndCounts = async (pool, userId) => {
 };
 
 const WEEKEND_LEAVE_NAME = 'Weekend Leave';
+const MARRIAGE_LEAVE_NAME = 'Marriage Leave';
+const MARRIAGE_LEAVE_DAYS = 4;
 const weekendLeaveEnsuredPools = new WeakMap();
+const marriageLeaveEnsuredPools = new WeakMap();
 
 const isWeekendLeaveName = (name) =>
   String(name || '').trim().toLowerCase() === 'weekend leave';
+const isMarriageLeaveName = (name) =>
+  String(name || '').trim().toLowerCase() === MARRIAGE_LEAVE_NAME.toLowerCase();
 
 const toIsoDateOnly = (value) => {
   if (!value) return null;
@@ -241,6 +246,161 @@ const checkWeekendLeaveAvailability = ({ earned = 0, used = 0, pending = 0, requ
     remaining,
     available,
     shortfall,
+  };
+};
+
+const checkMarriageLeaveRequest = ({
+  available = true,
+  lineCount = 0,
+  requestedDays = 0,
+  startDate = null,
+  joiningDate = null,
+}) => {
+  if (!available) {
+    return {
+      ok: false,
+      code: 'MARRIAGE_LEAVE_ALREADY_USED',
+      message: 'Marriage Leave is available once after joining; an active or approved application already exists.',
+    };
+  }
+  if (Number(lineCount) !== 1) {
+    return {
+      ok: false,
+      code: 'MARRIAGE_LEAVE_SINGLE_LINE',
+      message: 'Marriage Leave must be submitted as one continuous leave line.',
+    };
+  }
+  if (Math.round((Number(requestedDays) || 0) * 2) / 2 !== MARRIAGE_LEAVE_DAYS) {
+    return {
+      ok: false,
+      code: 'MARRIAGE_LEAVE_DAYS_INVALID',
+      message: `Marriage Leave must be exactly ${MARRIAGE_LEAVE_DAYS} working days.`,
+    };
+  }
+
+  const startIso = toIsoDateOnly(startDate);
+  const joiningIso = toIsoDateOnly(joiningDate);
+  if (startIso && joiningIso && startIso < joiningIso) {
+    return {
+      ok: false,
+      code: 'MARRIAGE_LEAVE_BEFORE_JOINING',
+      message: 'Marriage Leave dates cannot be before the employee joining date.',
+    };
+  }
+
+  return { ok: true, code: null, message: null };
+};
+
+const lockMarriageLeaveForUser = async (db, userId) => {
+  await db.query('SELECT pg_advisory_xact_lock(8248013, $1::int)', [Number(userId)]);
+};
+
+const ensureMarriageLeaveType = async (db) => {
+  if (db && typeof db === 'object' && marriageLeaveEnsuredPools.has(db)) {
+    return marriageLeaveEnsuredPools.get(db);
+  }
+
+  const promise = (async () => {
+    await ensureWeekendLeaveType(db);
+    const client = typeof db?.connect === 'function' ? await db.connect() : db;
+    const ownsClient = client !== db;
+    let inTransaction = false;
+
+    try {
+      if (ownsClient) {
+        await client.query('BEGIN');
+        inTransaction = true;
+        await client.query("SELECT pg_advisory_xact_lock(hashtext('leave_type_marriage_v1'))");
+      }
+
+      await client.query(
+        `INSERT INTO leave_types (name, is_paid)
+         SELECT $1::text, TRUE
+         WHERE NOT EXISTS (
+           SELECT 1 FROM leave_types
+            WHERE LOWER(BTRIM(name)) = LOWER(BTRIM($1::text))
+         )`,
+        [MARRIAGE_LEAVE_NAME]
+      );
+      const result = await client.query(
+        `SELECT id, name, is_paid
+           FROM leave_types
+          WHERE LOWER(BTRIM(name)) = LOWER(BTRIM($1::text))
+          ORDER BY id ASC
+          LIMIT 1`,
+        [MARRIAGE_LEAVE_NAME]
+      );
+
+      if (inTransaction) {
+        await client.query('COMMIT');
+        inTransaction = false;
+      }
+      return result.rows[0] || null;
+    } catch (error) {
+      if (inTransaction) {
+        try {
+          await client.query('ROLLBACK');
+        } catch (rollbackError) {
+          console.error('[LEAVE] Marriage Leave type seed rollback failed:', rollbackError.message);
+        }
+      }
+      throw error;
+    } finally {
+      if (ownsClient) client.release();
+    }
+  })().catch((error) => {
+    if (db && typeof db === 'object') marriageLeaveEnsuredPools.delete(db);
+    throw error;
+  });
+
+  if (db && typeof db === 'object') {
+    marriageLeaveEnsuredPools.set(db, promise);
+  }
+  return promise;
+};
+
+const getMarriageLeaveBalance = async (db, userId, leaveTypeId, { excludeLeaveId = null } = {}) => {
+  const typeId = Number(leaveTypeId);
+  if (!Number.isInteger(typeId) || typeId <= 0) {
+    return {
+      leaveTypeId: null,
+      leaveName: MARRIAGE_LEAVE_NAME,
+      days: MARRIAGE_LEAVE_DAYS,
+      used: 0,
+      pending: 0,
+      remaining: MARRIAGE_LEAVE_DAYS,
+      available: true,
+      status: null,
+    };
+  }
+
+  const result = await db.query(
+    `SELECT status
+       FROM leave_requests
+      WHERE user_id = $1
+        AND leave_type_id = $2
+        AND LOWER(COALESCE(status, '')) <> 'rejected'
+        AND ($3::int IS NULL OR id <> $3::int)
+      ORDER BY applied_at DESC NULLS LAST, id DESC
+      LIMIT 1`,
+    [userId, typeId, excludeLeaveId ? Number(excludeLeaveId) : null]
+  );
+  const status = String(result.rows[0]?.status || '').trim().toLowerCase() || null;
+  const hasRequest = result.rows.length > 0;
+  const used = status === 'approved' ? MARRIAGE_LEAVE_DAYS : 0;
+  const pending = status === 'pending' || status === 'primary approved'
+    ? MARRIAGE_LEAVE_DAYS
+    : 0;
+
+  return {
+    leaveTypeId: typeId,
+    leaveName: MARRIAGE_LEAVE_NAME,
+    days: MARRIAGE_LEAVE_DAYS,
+    used,
+    pending,
+    remaining: hasRequest ? 0 : MARRIAGE_LEAVE_DAYS,
+    available: !hasRequest,
+    status,
   };
 };
 
@@ -352,7 +512,14 @@ const getWeekendLeaveBalance = async (
 
 module.exports = {
   WEEKEND_LEAVE_NAME,
+  MARRIAGE_LEAVE_NAME,
+  MARRIAGE_LEAVE_DAYS,
   isWeekendLeaveName,
+  isMarriageLeaveName,
+  ensureMarriageLeaveType,
+  getMarriageLeaveBalance,
+  checkMarriageLeaveRequest,
+  lockMarriageLeaveForUser,
   getCleanDays,
   getYearlyQuota,
   calcHolidayMonthCap,

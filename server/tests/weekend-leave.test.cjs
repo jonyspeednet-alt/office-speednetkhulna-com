@@ -202,6 +202,11 @@ test('getMyLeavesSummary populates Weekend Leave dynamic quota from earned Frida
     exports: {
       ensureTwoTierLeaveColumns: async () => {},
       ensureWeekendLeaveType: async () => ({ id: 5, name: 'Weekend Leave', is_paid: true }),
+      ensureMarriageLeaveType: async () => ({ id: 6, name: 'Marriage Leave', is_paid: true }),
+      getMarriageLeaveBalance: async () => ({ available: true, remaining: 4 }),
+      checkMarriageLeaveRequest: () => ({ ok: true }),
+      lockMarriageLeaveForUser: async () => {},
+      isMarriageLeaveName: (name) => String(name || '').trim().toLowerCase() === 'marriage leave',
       checkWeekendLeaveAvailability,
       isWeekendLeaveName,
       getWeekendLeaveBalance: async () => ({

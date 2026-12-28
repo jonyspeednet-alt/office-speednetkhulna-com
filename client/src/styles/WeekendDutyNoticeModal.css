@@ -229,7 +229,7 @@
   width: 100%;
   border-collapse: collapse;
   table-layout: auto;
-  border: 1px solid #000000;
+  border: 1.5px solid #1d3557;
   color: #000000;
   background: #ffffff;
 }
@@ -237,24 +237,63 @@
 .wdn-table th,
 .wdn-table td {
   border: 1px solid #000000;
-  padding: 10px 12px;
+  padding: 9px 12px;
   text-align: center;
   vertical-align: middle;
   color: #000000;
   font-family: 'Noto Sans Bengali', 'Hind Siliguri', sans-serif;
-  line-height: 1.4;
+  line-height: 1.55;
 }
 
 .wdn-table th {
   font-size: 20px;
   font-weight: 700;
-  background: #ffffff;
+  background: #edf4fb;
+  border-color: #1d3557;
   white-space: nowrap;
 }
 
 .wdn-table td {
   font-size: 19px;
   font-weight: 500;
+  height: 54px;
+}
+
+.wdn-table tbody tr:nth-child(even) td {
+  background: #f7faff;
+}
+
+.wdn-member-list {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.wdn-member-list li {
+  width: 100%;
+  max-width: 100%;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
+  hyphens: none;
+  line-height: 1.55;
+}
+
+.wdn-member-list li + li {
+  padding-top: 7px;
+  border-top: 1px solid #dbe4ee;
+}
+
+.wdn-empty-name {
+  display: inline-block;
+  color: #444444;
+  font-weight: 400;
 }
 
 .wdn-table .col-date {
@@ -272,6 +311,58 @@
 
 .wdn-table .col-other {
   width: 16%;
+}
+
+.wdn-table {
+  table-layout: fixed;
+}
+
+.wdn-table:not(.has-unassigned) .col-date {
+  width: 16%;
+}
+
+.wdn-table:not(.has-unassigned) .col-support {
+  width: 21%;
+}
+
+.wdn-table:not(.has-unassigned) .col-tech {
+  width: 42%;
+}
+
+.wdn-table.has-unassigned .col-date {
+  width: 14%;
+}
+
+.wdn-table.has-unassigned .col-support {
+  width: 20%;
+}
+
+.wdn-table.has-unassigned .col-tech {
+  width: 30%;
+}
+
+.wdn-table.has-unassigned .col-other {
+  width: 16%;
+}
+
+.wdn-table tbody tr {
+  break-inside: avoid-page;
+  page-break-inside: avoid;
+}
+
+.wdn-table thead {
+  display: table-header-group;
+}
+
+.wdn-member-list li {
+  break-inside: avoid-page;
+  page-break-inside: avoid;
+}
+
+.wdn-order-by,
+.wdn-signatories {
+  break-inside: avoid-page;
+  page-break-inside: avoid;
 }
 
 .wdn-empty-cell {
@@ -329,11 +420,41 @@
   }
 }
 
+@media (max-width: 1060px) {
+  .wdn-sheet {
+    zoom: 0.88;
+  }
+}
+
+@media (max-width: 900px) {
+  .wdn-sheet {
+    zoom: 0.75;
+  }
+}
+
+@media (max-width: 720px) {
+  .wdn-sheet {
+    zoom: 0.62;
+  }
+}
+
+@media (max-width: 480px) {
+  .wdn-sheet {
+    zoom: 0.38;
+  }
+}
+
+@media (max-width: 420px) {
+  .wdn-sheet {
+    zoom: 0.32;
+  }
+}
+
 /* Isolated A4 landscape print output */
 @media print {
   @page {
     size: A4 landscape;
-    margin: 12mm;
+    margin: 10mm;
   }
 
   body.wdn-printing * {
@@ -377,13 +498,34 @@
   }
 
   body.wdn-printing .wdn-sheet {
-    position: fixed !important;
-    left: 0 !important;
-    top: 0 !important;
+    position: static !important;
     width: 100% !important;
     min-width: 0 !important;
+    zoom: 1 !important;
     box-shadow: none !important;
-    padding: 18px 16px !important;
+    padding: 8mm 6mm !important;
     background: #ffffff !important;
+  }
+
+  body.wdn-printing .wdn-sheet-frame {
+    width: 100% !important;
+  }
+
+  body.wdn-printing .wdn-table {
+    table-layout: fixed !important;
+  }
+
+  body.wdn-printing .wdn-table tbody tr,
+  body.wdn-printing .wdn-member-list li,
+  body.wdn-printing .wdn-order-by,
+  body.wdn-printing .wdn-signatories,
+  body.wdn-printing .wdn-revision-line,
+  body.wdn-printing .wdn-revision-note {
+    break-inside: avoid-page;
+    page-break-inside: avoid;
+  }
+
+  body.wdn-printing .wdn-signatories {
+    margin-top: 42px;
   }
 }

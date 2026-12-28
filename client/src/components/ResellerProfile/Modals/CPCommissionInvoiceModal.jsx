@@ -1,10 +1,8 @@
 import React, { useRef, useState } from "react";
 import html2canvas from "html2canvas";
 import ModalWrap from "../ModalWrap";
-import { money } from "../../../utils/formatters";
 import BrandLogo from "../../BrandLogo";
 import CPCommissionTable from "../../ResellerProfile/ChannelPartner/CPCommissionTable";
-import { notify } from "../../../utils/notify";
 
 const CPCommissionInvoiceModal = ({ reseller, summary, onClose }) => {
   const [downloading, setDownloading] = useState(false);
@@ -42,16 +40,6 @@ const CPCommissionInvoiceModal = ({ reseller, summary, onClose }) => {
     }
   };
 
-  const handleShareWhatsApp = () => {
-    try {
-      const resName = reseller?.name || `Reseller ${reseller?.id}`;
-      const text = `Speed Net Khulna - Commission Invoice\nPartner: ${resName}\nMonth: ${formatMonthLabel(summary.month)}\nTotal Payable: ${money(totalPayable)}\nClosing Due: ${money(closing)}\nStatus: ${status.toUpperCase()}`;
-      window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
-    } catch (e) {
-      notify.error("WhatsApp share failed");
-    }
-  };
-
   return (
     <ModalWrap title="Commission Invoice" onClose={onClose} size="lg">
       <style dangerouslySetInnerHTML={{__html: `
@@ -77,9 +65,6 @@ const CPCommissionInvoiceModal = ({ reseller, summary, onClose }) => {
         <button className="btn btn-outline-dark btn-sm rounded-pill px-3" onClick={downloadPNG} disabled={downloading}>
           {downloading ? <span className="spinner-border spinner-border-sm me-1" /> : <i className="fas fa-download me-1" />}
           Download PNG
-        </button>
-        <button className="btn btn-success btn-sm rounded-pill px-3" onClick={handleShareWhatsApp}>
-          <i className="fab fa-whatsapp me-1" /> WhatsApp Share
         </button>
       </div>
 

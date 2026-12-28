@@ -18,9 +18,6 @@
 - `client/.env` -> optional overrides (for example `VITE_API_URL`)
 - `client-partner/` -> Partner Portal Vite app (`npm run dev` / `npm run build`), served in production by `server/` when hostname starts with `partner.`
 
-## Additional Services
-- `whatsapp-worker/` -> Standalone WhatsApp worker (`PORT=4010` in production via PM2)
-
 ## Call Recordings bulk import
 
 See [Call Recordings import prerequisites](CALL_RECORDING_IMPORTS.md) for schema readiness, worker and storage requirements.

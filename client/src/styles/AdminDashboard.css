@@ -3,7 +3,7 @@
    Preserves .admin-wrapper / .main-content.admin-dashboard-page
    for Layout.jsx & print pages. All dashboard rules scoped under
    .admin-dash-shell — zero global body/* leaks, full light &
-   [data-theme='dark'] token support, dead WhatsApp/QR removed.
+   [data-theme='dark'] token support.
    ============================================================ */
 
 :root {

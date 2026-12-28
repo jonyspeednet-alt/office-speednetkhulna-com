@@ -50,46 +50,13 @@
   user-select: none;
 }
 
-/* ---- Header Right Group & Compact WhatsApp Button ---- */
+/* ---- Header Right Group ---- */
 .mlv-header-right {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 0.65rem;
   flex-shrink: 0;
-}
-
-.mlv-wa-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  min-height: 44px;
-  padding: 0 0.85rem;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text);
-  font-size: 0.82rem;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color 150ms var(--ease), border-color 150ms var(--ease);
-}
-
-.mlv-wa-chip:hover {
-  background: var(--surface-muted);
-  border-color: var(--border-strong);
-}
-
-.mlv-wa-chip:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: 2px;
-}
-
-.mlv-wa-chip-num {
-  color: var(--text-muted);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
 }
 
 /* ---- Mode Switcher (Leaves, Late Approvals, Quotas) ---- */
@@ -221,97 +188,6 @@
 
 .mlv-kpi-value.tone-rejected {
   color: var(--danger);
-}
-
-/* ---- Compact WhatsApp Sender Strip ---- */
-.mlv-wa-strip {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.85rem;
-  padding: 0.7rem 1rem;
-  margin-bottom: 1.15rem;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-}
-
-.mlv-wa-left {
-  display: flex;
-  align-items: center;
-  gap: 0.7rem;
-  min-width: 0;
-}
-
-.mlv-wa-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.mlv-wa-dot.is-online {
-  background: var(--success);
-}
-
-.mlv-wa-dot.is-qr {
-  background: var(--warn);
-}
-
-.mlv-wa-dot.is-offline {
-  background: var(--danger);
-}
-
-.mlv-wa-info {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.15rem 0.6rem;
-  min-width: 0;
-}
-
-.mlv-wa-info strong {
-  font-size: 0.86rem;
-  font-weight: 700;
-  color: var(--text);
-}
-
-.mlv-wa-state {
-  font-size: 0.82rem;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.mlv-wa-state.is-online {
-  color: var(--success);
-}
-
-.mlv-wa-state.is-qr {
-  color: #b45309;
-}
-
-.mlv-wa-state.is-offline {
-  color: var(--danger);
-}
-
-.mlv-wa-note {
-  font-size: 0.8rem;
-  color: var(--text-muted);
-}
-
-.mlv-wa-right {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  flex-shrink: 0;
-}
-
-.mlv-wa-mini-qr {
-  padding: 4px;
-  background: #ffffff;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  display: inline-flex;
 }
 
 /* ---- Buttons ---- */
@@ -963,7 +839,7 @@
   display: none;
 }
 
-/* ---- Shared Modals (WhatsApp & Early Return) ---- */
+/* ---- Shared Modals (Early Return) ---- */
 .mlv-modal-backdrop {
   position: fixed;
   inset: 0;
@@ -1048,42 +924,6 @@
   right: 0.85rem;
 }
 
-.mlv-modal-status {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  margin: 0.85rem 0 0.4rem;
-  font-size: 0.9rem;
-}
-
-.mlv-modal-account {
-  font-size: 0.84rem;
-  color: var(--text-muted);
-  margin-bottom: 1rem;
-}
-
-.mlv-modal-account strong {
-  color: var(--text);
-}
-
-.mlv-modal-qr {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.6rem;
-  padding: 0.85rem;
-  border-radius: 12px;
-  background: #ffffff;
-  border: 1px solid var(--border);
-  margin-bottom: 1.1rem;
-}
-
-.mlv-modal-qr small {
-  color: #475569;
-  font-size: 0.78rem;
-}
-
 .mlv-modal-field {
   margin-bottom: 0.95rem;
 }
@@ -1124,10 +964,6 @@
 [data-theme='dark'] .mlv-input,
 [data-theme='dark'] .mlv-select {
   color-scheme: dark;
-}
-
-[data-theme='dark'] .mlv-wa-state.is-qr {
-  color: #fbbf24;
 }
 
 [data-theme='dark'] .mlv-status.is-pending {
@@ -1238,28 +1074,6 @@
 
   .mlv-kpi-value {
     font-size: 1.25rem;
-  }
-
-  .mlv-wa-strip {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 0.65rem;
-    padding: 0.8rem 0.9rem;
-  }
-
-  .mlv-wa-right {
-    width: 100%;
-    flex-wrap: wrap;
-  }
-
-  .mlv-wa-right .mlv-btn {
-    flex: 1;
-    min-height: 42px;
-  }
-
-  .mlv-wa-right .mlv-btn.icon-only {
-    flex: 0 0 42px;
-    width: 42px;
   }
 
   .mlv-toolbar {

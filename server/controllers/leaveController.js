@@ -1,6 +1,11 @@
 const pool = require('../utilities/db'); // Your PostgreSQL connection pool
 const { isSuperAdmin, resolvePermission } = require('../utilities/permissionRegistry');
-const { getCleanDays, ensureTwoTierLeaveColumns } = require('../utilities/leaveUtils');
+const {
+  getCleanDays,
+  ensureTwoTierLeaveColumns,
+  isMarriageLeaveName,
+  lockMarriageLeaveForUser,
+} = require('../utilities/leaveUtils');
 const {
   syncApprovedLeaveToAttendance,
   revertLeaveFromAttendance,
@@ -59,10 +64,12 @@ const updateLeaveStatus = async (req, res) => {
 
     // 4. Fetch Request Info (to get user_id, applied_at, and designated approvers)
     const infoQuery = `
-      SELECT lr.user_id, lr.applied_at, lr.group_id, lr.status AS current_status,
+      SELECT lr.user_id, lr.leave_type_id, lt.name AS leave_type_name,
+             lr.applied_at, lr.group_id, lr.status AS current_status,
              u.leave_approver_id, u.final_leave_approver_id
       FROM leave_requests lr
       JOIN users u ON lr.user_id = u.id
+      LEFT JOIN leave_types lt ON lt.id = lr.leave_type_id
       WHERE lr.id = $1
     `;
     const infoResult = await pool.query(infoQuery, [requestId]);
@@ -73,6 +80,8 @@ const updateLeaveStatus = async (req, res) => {
 
     const {
       user_id,
+      leave_type_id,
+      leave_type_name,
       applied_at,
       group_id,
       current_status,
@@ -195,7 +204,53 @@ const updateLeaveStatus = async (req, res) => {
       }
     }
 
-    const result = await pool.query(updateQuery, queryParams);
+    let result;
+    const marriageApproval =
+      ['Approved', 'Primary Approved'].includes(effectiveStatus) &&
+      isMarriageLeaveName(leave_type_name);
+
+    if (marriageApproval) {
+      const approvalClient = await pool.connect();
+      let inTransaction = false;
+      try {
+        await approvalClient.query('BEGIN');
+        inTransaction = true;
+        await lockMarriageLeaveForUser(approvalClient, user_id);
+        const otherMarriageRequest = await approvalClient.query(
+          `SELECT 1 FROM leave_requests
+           WHERE user_id = $1
+             AND leave_type_id = $2
+             AND id <> $3
+             AND LOWER(COALESCE(status, '')) <> 'rejected'
+           LIMIT 1`,
+          [user_id, leave_type_id, requestId]
+        );
+        if (otherMarriageRequest.rows.length > 0) {
+          await approvalClient.query('ROLLBACK');
+          inTransaction = false;
+          return res.status(409).json({
+            message: 'Marriage Leave is available once after joining; another active or approved application exists.',
+          });
+        }
+
+        result = await approvalClient.query(updateQuery, queryParams);
+        await approvalClient.query('COMMIT');
+        inTransaction = false;
+      } catch (error) {
+        if (inTransaction) {
+          try {
+            await approvalClient.query('ROLLBACK');
+          } catch (rollbackError) {
+            console.error('[LEAVE] Marriage Leave approval rollback failed:', rollbackError.message);
+          }
+        }
+        throw error;
+      } finally {
+        approvalClient.release();
+      }
+    } else {
+      result = await pool.query(updateQuery, queryParams);
+    }
 
     if (result.rowCount > 0) {
       // Synchronize with attendance_daily_summary only on Final Approval

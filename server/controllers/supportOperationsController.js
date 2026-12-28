@@ -8,9 +8,11 @@ const {
   getDhakaToday,
   validDate,
   previousDateStr,
-  formatWhatsAppClosingReport,
 } = require('../utilities/supportAnalyticsUtils');
-const { buildOperationsClosingWorkbook } = require('../utilities/supportExcelBuilder');
+const {
+  buildOperationsClosingWorkbook,
+  buildOperationsTableWorkbook,
+} = require('../utilities/supportExcelBuilder');
 
 const ALLOWED_GROUPS = new Set(['fiber_deployment', 'single_support', 'fiber_maintenance']);
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -502,14 +504,6 @@ const buildClosingDashboardPayload = async (req) => {
   }
   const workPerTeam = Array.from(teamStatsMap.values()).sort((a, b) => (b.total - a.total) || a.team_code.localeCompare(b.team_code));
 
-  const whatsappPreview = formatWhatsAppClosingReport({
-    date,
-    officeName,
-    closingLog,
-    summary,
-    teams,
-  });
-
   const authorizedBranches = officeScope.isHeadOffice
     ? BRANCHES.map((b) => ({ name: b.name, displayName: b.code === 'CO' ? 'Head Office (Corporate Office)' : b.name }))
     : [{ name: officeScope.office, displayName: officeScope.office }];
@@ -519,6 +513,9 @@ const buildClosingDashboardPayload = async (req) => {
       date,
       month,
       officeName,
+      techFilterMode,
+      techDate,
+      techMonth,
       branches: authorizedBranches,
       canEdit: Boolean(resolvePermission(req.user, 'support.ticket.assign')),
       summary,
@@ -532,7 +529,6 @@ const buildClosingDashboardPayload = async (req) => {
         ...t,
         work_location: normalizeOfficeName(t.work_location),
       })),
-      whatsappPreview,
     },
   };
 };
@@ -551,9 +547,19 @@ const exportClosingDashboard = async (req, res) => {
   try {
     const result = await buildClosingDashboardPayload(req);
     if (result.error) return fail(res, result.error, result.status || 400);
-    const wb = await buildOperationsClosingWorkbook(result.data);
+    const report = String(req.query.report || '').trim();
+    if (report && !['team-work', 'single-support', 'all'].includes(report)) {
+      return fail(res, 'Invalid operations report type.', 400);
+    }
+    const wb = report
+      ? await buildOperationsTableWorkbook(result.data, report)
+      : await buildOperationsClosingWorkbook(result.data);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="daily-closing-${result.data.date}.xlsx"`);
+    const period = result.data.techFilterMode === 'month' ? result.data.techMonth : result.data.techDate;
+    const filename = report
+      ? `operations-${report === 'all' ? 'team-reports' : report}-${period}.xlsx`
+      : `daily-closing-${result.data.date}.xlsx`;
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     await wb.xlsx.write(res);
     res.end();
   } catch (error) {

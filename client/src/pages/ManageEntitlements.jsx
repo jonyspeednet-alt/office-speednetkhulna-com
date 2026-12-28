@@ -105,7 +105,9 @@ const ManageEntitlements = ({ embedded = false } = {}) => {
 
   const users = useMemo(() => (Array.isArray(data?.users) ? data.users : []), [data?.users]);
   const leaveTypes = useMemo(
-    () => (Array.isArray(data?.leaveTypes) ? data.leaveTypes : []),
+    () => (Array.isArray(data?.leaveTypes)
+      ? data.leaveTypes.filter((type) => String(type?.name || '').trim().toLowerCase() !== 'marriage leave')
+      : []),
     [data?.leaveTypes],
   );
   const entitlements = useMemo(() => data?.entitlements || {}, [data?.entitlements]);

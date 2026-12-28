@@ -123,7 +123,6 @@ test('leaveController honors leave.manage/all_access, enforces self-approval blo
       getCleanDays: () => 2,
       ensureTwoTierLeaveColumns: async () => {},
     },
-    '../services/whatsappNotificationService': { sendLeaveApprovalNotification: async () => {} },
     '../utilities/attendanceCalculator': {
       syncApprovedLeaveToAttendance: async () => {},
       revertLeaveFromAttendance: async () => {},

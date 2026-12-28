@@ -1,6 +1,6 @@
 const pool = require('../utilities/db');
 const { isSuperAdmin, resolvePermission } = require('../utilities/permissionRegistry');
-const { getCleanDays } = require('../utilities/leaveUtils');
+const { getCleanDays, isMarriageLeaveName } = require('../utilities/leaveUtils');
 
 const ALLOWED_PERMISSIONS = [
   'leave.entitlements.manage',
@@ -180,6 +180,9 @@ const addEntitlement = async (req, res) => {
     if (typeCheck.rows.length === 0) {
       return res.status(404).json({ message: 'Leave type not found.' });
     }
+    if (isMarriageLeaveName(typeCheck.rows[0].name)) {
+      return res.status(400).json({ message: 'Marriage Leave is a one-time lifetime benefit and cannot have an annual quota.' });
+    }
     if (dupCheck.rows.length > 0) {
       return res.status(409).json({
         message: 'A quota already exists for this employee, leave type, and year. Please edit it instead.',
@@ -229,6 +232,20 @@ const updateEntitlement = async (req, res) => {
       return res.status(400).json({ message: 'Total days must be between 0 and 366 in 0.5-day steps.' });
     }
 
+    const typeRes = await pool.query(
+      `SELECT lt.name
+       FROM leave_entitlements le
+       JOIN leave_types lt ON lt.id = le.leave_type_id
+       WHERE le.id = $1`,
+      [id],
+    );
+    if (typeRes.rows.length === 0) {
+      return res.status(404).json({ message: 'Entitlement not found.' });
+    }
+    if (isMarriageLeaveName(typeRes.rows[0].name)) {
+      return res.status(400).json({ message: 'Marriage Leave is a one-time lifetime benefit and cannot have an annual quota.' });
+    }
+
     const result = await pool.query(
       `UPDATE leave_entitlements
        SET total_days = $1, updated_at = NOW()
@@ -265,6 +282,20 @@ const deleteEntitlement = async (req, res) => {
       return res.status(400).json({ message: 'Invalid entitlement ID.' });
     }
 
+    const typeRes = await pool.query(
+      `SELECT lt.name
+       FROM leave_entitlements le
+       JOIN leave_types lt ON lt.id = le.leave_type_id
+       WHERE le.id = $1`,
+      [id],
+    );
+    if (typeRes.rows.length === 0) {
+      return res.status(404).json({ message: 'Entitlement not found.' });
+    }
+    if (isMarriageLeaveName(typeRes.rows[0].name)) {
+      return res.status(400).json({ message: 'Marriage Leave is a one-time lifetime benefit and cannot have an annual quota.' });
+    }
+
     const result = await pool.query(
       'DELETE FROM leave_entitlements WHERE id = $1 RETURNING id',
       [id],
@@ -299,9 +330,12 @@ const bulkAddEntitlements = async (req, res) => {
       });
     }
 
-    const typeCheck = await pool.query('SELECT id FROM leave_types WHERE id = $1 LIMIT 1', [leaveTypeId]);
+    const typeCheck = await pool.query('SELECT id, name FROM leave_types WHERE id = $1 LIMIT 1', [leaveTypeId]);
     if (typeCheck.rows.length === 0) {
       return res.status(404).json({ message: 'Leave type not found.' });
+    }
+    if (isMarriageLeaveName(typeCheck.rows[0].name)) {
+      return res.status(400).json({ message: 'Marriage Leave is a one-time lifetime benefit and cannot have an annual quota.' });
     }
 
     client = await pool.connect();
@@ -384,7 +418,9 @@ const copyYearEntitlements = async (req, res) => {
       `SELECT le.user_id, le.leave_type_id, le.total_days
        FROM leave_entitlements le
        JOIN users u ON le.user_id = u.id
+       JOIN leave_types lt ON lt.id = le.leave_type_id
        WHERE le.year = $1
+         AND LOWER(BTRIM(lt.name)) <> LOWER(BTRIM('Marriage Leave'))
          AND LOWER(COALESCE(u.status, 'active')) = 'active'`,
       [fromYear],
     );

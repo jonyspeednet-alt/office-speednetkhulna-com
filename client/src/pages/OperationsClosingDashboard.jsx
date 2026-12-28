@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -76,6 +76,7 @@ const LedgerRow = ({ label, value }) => {
 };
 
 const OperationsClosingDashboard = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [date, setDate] = useState(getDhakaToday);
   const [office, setOffice] = useState('');
   const [techFilterMode, setTechFilterMode] = useState('date');
@@ -84,22 +85,14 @@ const OperationsClosingDashboard = () => {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
+  const [exportingReports, setExportingReports] = useState(false);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
 
-  // Management modal state
-  const [manageOpen, setManageOpen] = useState(false);
-  const [manageTab, setManageTab] = useState('closing');
+  const canEdit = Boolean(data?.canEdit);
+  const activeView = searchParams.get('tab') === 'team-management' && canEdit ? 'team-management' : 'daily';
+  const [closingEditorOpen, setClosingEditorOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-
-  // Copy fallback modal (iframe-safe) & copied button feedback
-  const [copyFallbackText, setCopyFallbackText] = useState('');
-  const [copied, setCopied] = useState(false);
-  const copyTimerRef = useRef(null);
-
-  useEffect(() => () => {
-    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-  }, []);
 
   // Team create/edit form
   const [newTeam, setNewTeam] = useState({ team_code: '', team_group: 'fiber_deployment', display_name: '', sort_order: 100 });
@@ -121,6 +114,10 @@ const OperationsClosingDashboard = () => {
   });
 
   const reqSeq = useRef(0);
+
+  const setActiveView = (view) => {
+    setSearchParams(view === 'team-management' ? { tab: 'team-management' } : {});
+  };
 
   useEffect(() => {
     const seq = ++reqSeq.current;
@@ -180,24 +177,6 @@ const OperationsClosingDashboard = () => {
     load();
   }, [date, office, reloadKey, techFilterMode, techDate, techMonth]);
 
-  const handleCopyWhatsApp = async () => {
-    const text = data?.whatsappPreview || '';
-    if (!text) return;
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
-        setCopied(true);
-        if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-        copyTimerRef.current = setTimeout(() => setCopied(false), 2000);
-        notify.success('WhatsApp closing report copied to clipboard!');
-        return;
-      }
-      throw new Error('Clipboard API unavailable');
-    } catch {
-      setCopyFallbackText(text);
-    }
-  };
-
   const handleExportExcel = async () => {
     setExporting(true);
     try {
@@ -208,6 +187,27 @@ const OperationsClosingDashboard = () => {
       notify.error(err?.response?.data?.message || 'Could not export Excel report.');
     } finally {
       setExporting(false);
+    }
+  };
+
+  const handleExportReports = async () => {
+    setExportingReports(true);
+    const period = techFilterMode === 'month' ? techMonth : techDate;
+    try {
+      const response = await exportOperationsClosingExcel({
+        date,
+        office: data?.officeName || office,
+        techFilterMode,
+        techDate,
+        techMonth,
+        report: 'all',
+      });
+      downloadBlobFile(response, `operations-team-reports-${period}.xlsx`);
+      notify.success('Both operations reports downloaded (.xlsx).');
+    } catch (err) {
+      notify.error(err?.response?.data?.message || err?.message || 'Could not download reports.');
+    } finally {
+      setExportingReports(false);
     }
   };
 
@@ -372,7 +372,6 @@ const OperationsClosingDashboard = () => {
   const workPerTeam = data?.workPerTeam || [];
   const singleSupport = data?.singleSupport || [];
   const technicians = data?.technicians || [];
-  const canEdit = Boolean(data?.canEdit);
 
   const todaysCount = Number(summary.todaysTasks || 0);
   const completedCount = Number(summary.completed || 0);
@@ -471,11 +470,17 @@ const OperationsClosingDashboard = () => {
   return (
     <main className="sa-page">
       <nav className="sa-breadcrumb no-print" aria-label="Breadcrumb">
-        <Link to="/support-reports">
-          <i className="fa-solid fa-arrow-left" aria-hidden="true" /> Support Reports
+        <Link to="/support">
+          <i className="fa-solid fa-arrow-left" aria-hidden="true" /> Support Tickets
         </Link>
         <span aria-hidden="true">/</span>
-        <span>Operations &amp; Daily Closing</span>
+        <span>Support Operations</span>
+        {activeView === 'team-management' && (
+          <>
+            <span aria-hidden="true">/</span>
+            <span>Team Management</span>
+          </>
+        )}
       </nav>
 
       <header className="sa-header">
@@ -487,26 +492,21 @@ const OperationsClosingDashboard = () => {
             <span aria-hidden="true">·</span>
             <span>Asia/Dhaka</span>
           </div>
-          <h1>Operations &amp; Daily Closing Dashboard</h1>
+          <h1>Support Operations</h1>
           <p className="sa-header-sub">
-            লাইভ টিম শিডিউল, ডেইলি ক্লোজিং সামারি, ১-ক্লিক হোয়াটসঅ্যাপ রিপোর্ট এবং মাসিক টিম পারফরম্যান্স।
+            {activeView === 'daily'
+              ? 'Track the day’s roster, work totals, and closing handover.'
+              : 'Configure teams and manage date-specific roster assignments.'}
           </p>
         </div>
         <div className="sa-header-right no-print">
           <div className="sa-action-bar">
-            <button type="button" className="sa-btn sa-btn--whatsapp" onClick={handleCopyWhatsApp} disabled={!data}>
-              <i className={copied ? 'fa-solid fa-check' : 'fa-brands fa-whatsapp'} aria-hidden="true" />
-              {copied ? 'Copied!' : 'Copy WhatsApp Report'}
-            </button>
-            {canEdit && (
-              <button type="button" className="sa-btn sa-btn--primary" onClick={() => setManageOpen(true)}>
-                <i className="fa-solid fa-sliders" aria-hidden="true" /> Manage Teams &amp; Closing
+            {activeView === 'daily' && (
+              <button type="button" className="sa-btn sa-btn--excel" onClick={handleExportExcel} disabled={exporting || loading}>
+                <i className={`fa-solid ${exporting ? 'fa-spinner fa-spin' : 'fa-file-excel'}`} aria-hidden="true" />
+                {exporting ? 'Exporting…' : 'Excel'}
               </button>
             )}
-            <button type="button" className="sa-btn sa-btn--excel" onClick={handleExportExcel} disabled={exporting || loading}>
-              <i className={`fa-solid ${exporting ? 'fa-spinner fa-spin' : 'fa-file-excel'}`} aria-hidden="true" />
-              {exporting ? 'Exporting…' : 'Excel'}
-            </button>
             <button type="button" className="sa-btn" onClick={() => window.print()}>
               <i className="fa-solid fa-print" aria-hidden="true" /> Print
             </button>
@@ -514,10 +514,31 @@ const OperationsClosingDashboard = () => {
         </div>
       </header>
 
+      <nav className="ops-page-tabs no-print" aria-label="Support Operations sections">
+        <button
+          type="button"
+          className={activeView === 'daily' ? 'is-active' : ''}
+          onClick={() => setActiveView('daily')}
+          aria-current={activeView === 'daily' ? 'page' : undefined}
+        >
+          <i className="fa-solid fa-chart-column" aria-hidden="true" /> Daily Operations
+        </button>
+        {canEdit && (
+          <button
+            type="button"
+            className={activeView === 'team-management' ? 'is-active' : ''}
+            onClick={() => setActiveView('team-management')}
+            aria-current={activeView === 'team-management' ? 'page' : undefined}
+          >
+            <i className="fa-solid fa-users-gear" aria-hidden="true" /> Team Management
+          </button>
+        )}
+      </nav>
+
       <section className="sa-filter-card no-print" aria-label="Operations filters">
         <div className="sa-filter-grid--ops">
           <div className="sa-field">
-            <span>Closing Date</span>
+            <span>{activeView === 'daily' ? 'Operations Date' : 'Roster Date'}</span>
             <div className="sa-stepper">
               <button
                 type="button"
@@ -574,6 +595,51 @@ const OperationsClosingDashboard = () => {
         </div>
       )}
 
+      {activeView === 'daily' && closingEditorOpen && canEdit && (
+        <section className="sa-card ops-closing-entry no-print" aria-labelledby="ops-closing-entry-title">
+          <header className="sa-card-head">
+            <div>
+              <h2 id="ops-closing-entry-title">Daily Closing Entry</h2>
+              <p>{data?.officeName || office || 'Selected branch'} · {date}</p>
+            </div>
+            <button type="button" className="sa-modal-close" aria-label="Close daily closing entry" onClick={() => setClosingEditorOpen(false)}>×</button>
+          </header>
+          <div className="sa-card-body">
+            <form onSubmit={handleSaveClosingLog} className="ops-closing-form">
+              <div className="sa-form-grid--4">
+                <label className="sa-field"><span>Opening Time</span><input type="time" value={closingDraft.opening_time} onChange={(e) => setClosingDraft((d) => ({ ...d, opening_time: e.target.value }))} /></label>
+                <label className="sa-field"><span>Closing Time</span><input type="time" value={closingDraft.closing_time} onChange={(e) => setClosingDraft((d) => ({ ...d, closing_time: e.target.value }))} /></label>
+                <label className="sa-field"><span>ONU Open</span><input type="number" min="0" value={closingDraft.onu_open_count} onChange={(e) => setClosingDraft((d) => ({ ...d, onu_open_count: Number(e.target.value) || 0 }))} /></label>
+                <label className="sa-field"><span>Maintenance Count</span><input type="number" min="0" value={closingDraft.maintenance_count} onChange={(e) => setClosingDraft((d) => ({ ...d, maintenance_count: Number(e.target.value) || 0 }))} /></label>
+              </div>
+              <div>
+                <h4 className="ops-group-title">Slotting Connection Breakdown</h4>
+                <div className="sa-form-grid--4">
+                  {[['fiber_to_fiber', 'Fiber to Fiber'], ['cat_to_fiber', 'Cat to Fiber'], ['console_to_fiber', 'Conseal to Fiber'], ['room_shifting', 'Room Shifting']].map(([key, label]) => (
+                    <label key={key} className="sa-field"><span>{label}</span><input type="number" min="0" value={closingDraft.slotting_breakdown[key]} onChange={(e) => setClosingDraft((d) => ({ ...d, slotting_breakdown: { ...d.slotting_breakdown, [key]: Number(e.target.value) || 0 } }))} /></label>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <h4 className="ops-group-title">Extra Metrics</h4>
+                <div className="sa-form-grid--4">
+                  {[['wall_fees', 'Wall Fees'], ['area_maintenance', 'Area Maintenance'], ['vlan_maintenance', 'VLAN Maintenance'], ['tj_box_repair', 'TJ Box Repair']].map(([key, label]) => (
+                    <label key={key} className="sa-field"><span>{label}</span><input type="number" min="0" value={closingDraft.extra_metrics[key]} onChange={(e) => setClosingDraft((d) => ({ ...d, extra_metrics: { ...d.extra_metrics, [key]: Number(e.target.value) || 0 } }))} /></label>
+                  ))}
+                </div>
+              </div>
+              <label className="sa-field"><span>Custom Closing Notes</span><textarea rows="3" value={closingDraft.custom_notes} onChange={(e) => setClosingDraft((d) => ({ ...d, custom_notes: e.target.value }))} placeholder="Optional note for the daily closing report…" /></label>
+              <div className="ops-form-actions">
+                <button type="button" className="sa-btn" onClick={() => setClosingEditorOpen(false)}>Cancel</button>
+                <button type="submit" className="sa-btn sa-btn--primary" disabled={saving}><i className="fa-solid fa-floppy-disk" aria-hidden="true" /> {saving ? 'Saving…' : 'Save Daily Closing'}</button>
+              </div>
+            </form>
+          </div>
+        </section>
+      )}
+
+      {activeView === 'daily' && (
+        <>
       <section className="sa-kpi-grid" aria-label="Daily task counters">
         <article className="sa-kpi-card">
           <span className="sa-kpi-label">Active Tasks</span>
@@ -609,7 +675,6 @@ const OperationsClosingDashboard = () => {
         </section>
       ) : data && (
         <>
-          {/* Spacious 2-Column Executive Closing Summary + WhatsApp Preview */}
           <div className="ops-two-col">
             <section className="sa-card">
               <header className="sa-card-head">
@@ -621,7 +686,7 @@ const OperationsClosingDashboard = () => {
                   <button
                     type="button"
                     className="sa-btn sa-btn--sm no-print"
-                    onClick={() => { setManageTab('closing'); setManageOpen(true); }}
+                    onClick={() => setClosingEditorOpen((open) => !open)}
                   >
                     Edit Closing Log
                   </button>
@@ -675,21 +740,6 @@ const OperationsClosingDashboard = () => {
               </div>
             </section>
 
-            <section className="sa-card">
-              <header className="sa-card-head">
-                <div>
-                  <h2>Live WhatsApp Preview</h2>
-                  <p>Ready-to-share formatted closing report</p>
-                </div>
-              </header>
-              <div className="ops-wa-surface">
-                <pre className="ops-wa-bubble">{data.whatsappPreview}</pre>
-                <button type="button" className="sa-btn sa-btn--whatsapp no-print" onClick={handleCopyWhatsApp}>
-                  <i className={copied ? 'fa-solid fa-check' : 'fa-brands fa-whatsapp'} aria-hidden="true" />
-                  {copied ? 'Copied!' : 'Copy WhatsApp Closing Report'}
-                </button>
-              </div>
-            </section>
           </div>
 
           {/* Full-Width Daily Team Schedule */}
@@ -703,7 +753,7 @@ const OperationsClosingDashboard = () => {
                 <button
                   type="button"
                   className="sa-btn sa-btn--sm no-print"
-                  onClick={() => { setManageTab('rosters'); setManageOpen(true); }}
+                  onClick={() => setActiveView('team-management')}
                 >
                   Edit Rosters
                 </button>
@@ -713,7 +763,7 @@ const OperationsClosingDashboard = () => {
               {teams.length === 0 ? (
                 <div className="sa-state" style={{ minHeight: 120 }}>
                   <strong>No teams configured for this office yet</strong>
-                  <span>{canEdit ? 'Use "Manage Teams & Closing" to add teams and assign daily rosters.' : 'Ask a manager to configure daily teams.'}</span>
+                  <span>{canEdit ? 'Open Team Management to add teams and assign daily rosters.' : 'Ask a manager to configure daily teams.'}</span>
                 </div>
               ) : (
                 <div className="ops-teams-section">
@@ -833,6 +883,15 @@ const OperationsClosingDashboard = () => {
                     style={{ width: 'auto', minWidth: 145 }}
                   />
                 )}
+                <button
+                  type="button"
+                  className="sa-btn sa-btn--excel sa-btn--sm"
+                  onClick={handleExportReports}
+                  disabled={exportingReports || loading}
+                >
+                  <i className={`fa-solid ${exportingReports ? 'fa-spinner fa-spin' : 'fa-download'}`} aria-hidden="true" />
+                  {exportingReports ? 'Downloading…' : 'Download Both'}
+                </button>
               </div>
             </header>
             <div style={{ overflowX: 'auto' }}>
@@ -881,7 +940,7 @@ const OperationsClosingDashboard = () => {
           </section>
 
           <section className="sa-card">
-            <header className="sa-card-head">
+            <header className="sa-card-head" style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
               <div>
                 <h3>Total Single Support</h3>
                 <p>
@@ -941,356 +1000,89 @@ const OperationsClosingDashboard = () => {
             </div>
           </section>
         </>
+        )}
+
+        </>
       )}
 
-      {/* Management Modal (Teams CRUD, Daily Rosters, Daily Closing Log) */}
-      {manageOpen && canEdit && (
-        <div className="sa-modal-backdrop no-print" onMouseDown={(e) => { if (e.target === e.currentTarget) setManageOpen(false); }}>
-          <div className="sa-modal" role="dialog" aria-modal="true" aria-label="Manage Teams and Daily Closing">
-            <div className="sa-modal-head">
-              <h3>Manage Operations — {data?.officeName || office} ({date})</h3>
-              <button type="button" className="sa-modal-close" aria-label="Close modal" onClick={() => setManageOpen(false)}>×</button>
+      {activeView === 'team-management' && canEdit && (
+        <section className="ops-team-management" aria-label="Team management">
+          <header className="ops-management-head">
+            <div>
+              <span className="ops-management-kicker">Team Management</span>
+              <h2>Durable setup and date-specific assignments</h2>
+              <p>{data?.officeName || office || 'Selected branch'} · {date}</p>
             </div>
-            <div className="sa-modal-tabs">
-              <button type="button" className={`sa-modal-tab${manageTab === 'closing' ? ' is-active' : ''}`} onClick={() => setManageTab('closing')}>
-                <i className="fa-solid fa-clipboard-list me-1" aria-hidden="true" /> Daily Closing Log
-              </button>
-              <button type="button" className={`sa-modal-tab${manageTab === 'rosters' ? ' is-active' : ''}`} onClick={() => setManageTab('rosters')}>
-                <i className="fa-solid fa-users me-1" aria-hidden="true" /> Daily Team Rosters
-              </button>
-              <button type="button" className={`sa-modal-tab${manageTab === 'teams' ? ' is-active' : ''}`} onClick={() => setManageTab('teams')}>
-                <i className="fa-solid fa-sitemap me-1" aria-hidden="true" /> Teams Setup
-              </button>
-            </div>
-
-            <div className="sa-modal-body">
-              {manageTab === 'closing' && (
-                <form onSubmit={handleSaveClosingLog} style={{ display: 'grid', gap: 16 }}>
-                  <div className="sa-form-grid--4">
-                    <label className="sa-field">
-                      <span>Opening Time</span>
-                      <input type="time" value={closingDraft.opening_time} onChange={(e) => setClosingDraft((d) => ({ ...d, opening_time: e.target.value }))} />
-                    </label>
-                    <label className="sa-field">
-                      <span>Closing Time</span>
-                      <input type="time" value={closingDraft.closing_time} onChange={(e) => setClosingDraft((d) => ({ ...d, closing_time: e.target.value }))} />
-                    </label>
-                    <label className="sa-field">
-                      <span>ONU Open</span>
-                      <input type="number" min="0" value={closingDraft.onu_open_count} onChange={(e) => setClosingDraft((d) => ({ ...d, onu_open_count: Number(e.target.value) || 0 }))} />
-                    </label>
-                    <label className="sa-field">
-                      <span>Maintenance Count</span>
-                      <input type="number" min="0" value={closingDraft.maintenance_count} onChange={(e) => setClosingDraft((d) => ({ ...d, maintenance_count: Number(e.target.value) || 0 }))} />
-                    </label>
+          </header>
+          <div className="ops-management-grid">
+            <section className="sa-card ops-roster-panel">
+              <header className="sa-card-head"><div><h2>Daily Roster</h2><p>Assign members and a lead for {date}</p></div></header>
+              <div className="sa-card-body ops-team-section">
+                <div className="ops-roster-toolbar">
+                  <label className="sa-check-label"><input type="checkbox" checked={showAllBranchTechs} onChange={(e) => setShowAllBranchTechs(e.target.checked)} /> Show technicians from all branches</label>
+                  <div className="ops-roster-actions">
+                    <button type="button" className="sa-btn sa-btn--sm" onClick={handleCopyPreviousDay} disabled={saving}><i className="fa-solid fa-copy" aria-hidden="true" /> Copy Previous Day</button>
+                    {teams.length > 0 && <button type="button" className="sa-btn sa-btn--sm sa-btn--primary" onClick={handleSaveAllRosters} disabled={saving}><i className="fa-solid fa-floppy-disk" aria-hidden="true" /> {saving ? 'Saving…' : 'Save All Rosters'}</button>}
                   </div>
-
-                  <div>
-                    <h4 className="ops-group-title">Slotting Connection Breakdown</h4>
-                    <div className="sa-form-grid--4">
-                      {[
-                        ['fiber_to_fiber', 'Fiber to Fiber'],
-                        ['cat_to_fiber', 'Cat to Fiber'],
-                        ['console_to_fiber', 'Conseal to Fiber'],
-                        ['room_shifting', 'Room Shifting'],
-                      ].map(([key, label]) => (
-                        <label key={key} className="sa-field">
-                          <span>{label}</span>
-                          <input
-                            type="number"
-                            min="0"
-                            value={closingDraft.slotting_breakdown[key]}
-                            onChange={(e) => setClosingDraft((d) => ({
-                              ...d,
-                              slotting_breakdown: { ...d.slotting_breakdown, [key]: Number(e.target.value) || 0 },
-                            }))}
-                          />
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <h4 className="ops-group-title">Extra Metrics</h4>
-                    <div className="sa-form-grid--4">
-                      {[
-                        ['wall_fees', 'Wall Fees'],
-                        ['area_maintenance', 'Area Maintenance'],
-                        ['vlan_maintenance', 'VLAN Maintenance'],
-                        ['tj_box_repair', 'TJ Box Repair'],
-                      ].map(([key, label]) => (
-                        <label key={key} className="sa-field">
-                          <span>{label}</span>
-                          <input
-                            type="number"
-                            min="0"
-                            value={closingDraft.extra_metrics[key]}
-                            onChange={(e) => setClosingDraft((d) => ({
-                              ...d,
-                              extra_metrics: { ...d.extra_metrics, [key]: Number(e.target.value) || 0 },
-                            }))}
-                          />
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-
-                  <label className="sa-field">
-                    <span>Custom Closing Notes</span>
-                    <textarea
-                      rows="3"
-                      value={closingDraft.custom_notes}
-                      onChange={(e) => setClosingDraft((d) => ({ ...d, custom_notes: e.target.value }))}
-                      placeholder="Optional note appended to WhatsApp closing report…"
-                    />
-                  </label>
-
-                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                    <button type="submit" className="sa-btn sa-btn--primary" disabled={saving}>
-                      <i className="fa-solid fa-floppy-disk" aria-hidden="true" /> {saving ? 'Saving…' : 'Save Daily Closing'}
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {manageTab === 'rosters' && (
-                <div style={{ display: 'grid', gap: 12 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: 13, color: '#475569' }}>Assign technicians to each team for <strong>{date}</strong>.</span>
-                      <label className="sa-check-label">
-                        <input
-                          type="checkbox"
-                          checked={showAllBranchTechs}
-                          onChange={(e) => setShowAllBranchTechs(e.target.checked)}
-                        />
-                        Show technicians from all branches
-                      </label>
-                    </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <button type="button" className="sa-btn sa-btn--sm" onClick={handleCopyPreviousDay} disabled={saving}>
-                        <i className="fa-solid fa-copy" aria-hidden="true" /> Copy Previous Day Roster
-                      </button>
-                      {teams.length > 0 && (
-                        <button type="button" className="sa-btn sa-btn--sm sa-btn--primary" onClick={handleSaveAllRosters} disabled={saving}>
-                          <i className="fa-solid fa-floppy-disk" aria-hidden="true" /> {saving ? 'Saving…' : 'Save All Rosters'}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  {teams.length === 0 ? (
-                    <div style={{ color: '#64748b', fontSize: 13 }}>Create teams first in the &quot;Teams Setup&quot; tab.</div>
-                  ) : teams.map((team) => {
-                    const draft = rosterDrafts[team.id] || { technician_ids: [], lead_technician_id: null, notes: '' };
-                    const activeOffice = String(data?.officeName || office || '').trim().toLowerCase();
-                    const visibleTechs = showAllBranchTechs
-                      ? technicians
-                      : technicians.filter((tech) =>
-                          String(tech.work_location || '').trim().toLowerCase() === activeOffice ||
-                          draft.technician_ids.includes(Number(tech.id))
-                        );
-                    const selectedTechs = draft.technician_ids
-                      .map((id) => technicians.find((t) => Number(t.id) === Number(id)))
-                      .filter(Boolean);
-                    return (
-                      <div key={team.id} className="sa-roster-card">
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                            <strong style={{ color: '#0f172a' }}>{team.team_code} — {team.display_name}</strong>
-                            <span style={{ fontSize: 12, color: '#64748b' }}>({GROUP_LABELS[team.team_group] || team.team_group})</span>
-                            {team.isUsingDefault ? (
-                              <span style={{ fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 999, background: '#e0f2fe', color: '#0369a1' }}>
-                                Default
-                              </span>
-                            ) : team.hasCustomRoster ? (
-                              <span style={{ fontSize: 11, fontWeight: 600, padding: '2px 8px', borderRadius: 999, background: '#dcfce7', color: '#15803d' }}>
-                                Saved for {date}
-                              </span>
-                            ) : null}
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                            {selectedTechs.length > 0 && (
-                              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#475569' }}>
-                                <span>Lead:</span>
-                                <select
-                                  value={draft.lead_technician_id || selectedTechs[0]?.id || ''}
-                                  onChange={(e) => {
-                                    const nextLead = Number(e.target.value) || null;
-                                    setRosterDrafts((prev) => ({
-                                      ...prev,
-                                      [team.id]: { ...draft, lead_technician_id: nextLead },
-                                    }));
-                                  }}
-                                  style={{ padding: '4px 8px', fontSize: 12, border: '1px solid #cbd5e1', borderRadius: 6 }}
-                                >
-                                  {selectedTechs.map((st) => (
-                                    <option key={st.id} value={st.id}>{st.full_name}</option>
-                                  ))}
-                                </select>
-                              </label>
-                            )}
-                            <button
-                              type="button"
-                              className="sa-btn sa-btn--sm"
-                              onClick={() => handleSaveAsDefault(team)}
-                              disabled={saving}
-                              title="Save current members as this team's permanent default for future days"
-                            >
-                              Set as Default
-                            </button>
-                            <button type="button" className="sa-btn sa-btn--sm sa-btn--primary" onClick={() => handleSaveRoster(team.id)} disabled={saving}>
-                              Save {team.team_code}
-                            </button>
-                          </div>
-                        </div>
-                        <div className="sa-tech-checkbox-grid">
-                          {visibleTechs.length ? visibleTechs.map((tech) => {
-                            const checked = draft.technician_ids.includes(Number(tech.id));
-                            return (
-                              <label key={tech.id} className={`sa-tech-check${checked ? ' is-checked' : ''}`} title={tech.work_location || ''}>
-                                <input
-                                  type="checkbox"
-                                  checked={checked}
-                                  onChange={() => toggleRosterMember(team.id, Number(tech.id))}
-                                />
-                                <span>{tech.full_name}{showAllBranchTechs && tech.work_location && String(tech.work_location).toLowerCase() !== activeOffice ? ` (${tech.work_location.replace(' Office', '')})` : ''}</span>
-                              </label>
-                            );
-                          }) : (
-                            <span style={{ fontSize: 12, color: '#64748b' }}>No active technicians assigned to this branch. Enable &quot;Show technicians from all branches&quot; to pick others.</span>
-                          )}
+                </div>
+                {teams.length === 0 ? (
+                  <div className="sa-state"><strong>No teams configured</strong><span>Create a team in the setup panel, then assign its daily roster.</span></div>
+                ) : teams.map((team) => {
+                  const draft = rosterDrafts[team.id] || { technician_ids: [], lead_technician_id: null, notes: '' };
+                  const activeOffice = String(data?.officeName || office || '').trim().toLowerCase();
+                  const visibleTechs = showAllBranchTechs ? technicians : technicians.filter((tech) => String(tech.work_location || '').trim().toLowerCase() === activeOffice || draft.technician_ids.includes(Number(tech.id)));
+                  const selectedTechs = draft.technician_ids.map((id) => technicians.find((t) => Number(t.id) === Number(id))).filter(Boolean);
+                  return (
+                    <div key={team.id} className="sa-roster-card">
+                      <div className="ops-roster-card-head">
+                        <div><strong>{team.team_code} — {team.display_name}</strong><span>{GROUP_LABELS[team.team_group] || team.team_group}</span></div>
+                        <div className="ops-roster-card-actions">
+                          {selectedTechs.length > 0 && <label className="ops-lead-select"><span>Lead</span><select value={draft.lead_technician_id || selectedTechs[0]?.id || ''} onChange={(e) => { const nextLead = Number(e.target.value) || null; setRosterDrafts((prev) => ({ ...prev, [team.id]: { ...draft, lead_technician_id: nextLead } })); }}>{selectedTechs.map((st) => <option key={st.id} value={st.id}>{st.full_name}</option>)}</select></label>}
+                          <button
+                            type="button"
+                            className="sa-btn sa-btn--sm"
+                            onClick={() => handleSaveAsDefault(team)}
+                            disabled={saving}
+                            title="Use this member list as the default roster for future days"
+                          >
+                            Use as Default
+                          </button>
+                          <button type="button" className="sa-btn sa-btn--sm sa-btn--primary" onClick={() => handleSaveRoster(team.id)} disabled={saving}>Save {team.team_code}</button>
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              {manageTab === 'teams' && (
-                <div style={{ display: 'grid', gap: 14 }}>
-                  <form onSubmit={handleSaveTeam} className="sa-roster-card">
-                    <h4 className="ops-group-title" style={{ margin: 0 }}>{editingTeamId ? 'Edit Team' : 'Add New Team'}</h4>
-                    <div className="sa-form-grid--4">
-                      <label className="sa-field">
-                        <span>Team Code *</span>
-                        <input
-                          type="text"
-                          value={newTeam.team_code}
-                          onChange={(e) => setNewTeam((t) => ({ ...t, team_code: e.target.value }))}
-                          placeholder="e.g. FD5"
-                          maxLength={30}
-                          required
-                        />
-                      </label>
-                      <label className="sa-field">
-                        <span>Group *</span>
-                        <select value={newTeam.team_group} onChange={(e) => setNewTeam((t) => ({ ...t, team_group: e.target.value }))}>
-                          <option value="fiber_deployment">Fiber Deployment (FD)</option>
-                          <option value="single_support">Single Support (S)</option>
-                          <option value="fiber_maintenance">Fiber Maintenance (FM)</option>
-                        </select>
-                      </label>
-                      <label className="sa-field">
-                        <span>Display Name *</span>
-                        <input
-                          type="text"
-                          value={newTeam.display_name}
-                          onChange={(e) => setNewTeam((t) => ({ ...t, display_name: e.target.value }))}
-                          placeholder="e.g. Fiber Deployment 5"
-                          maxLength={120}
-                          required
-                        />
-                      </label>
-                      <label className="sa-field">
-                        <span>Sort Order</span>
-                        <input
-                          type="number"
-                          min="0"
-                          value={newTeam.sort_order}
-                          onChange={(e) => setNewTeam((t) => ({ ...t, sort_order: Number(e.target.value) || 0 }))}
-                        />
-                      </label>
+                      <div className="sa-tech-checkbox-grid">
+                        {visibleTechs.length ? visibleTechs.map((tech) => <label key={tech.id} className={`sa-tech-check${draft.technician_ids.includes(Number(tech.id)) ? ' is-checked' : ''}`}><input type="checkbox" checked={draft.technician_ids.includes(Number(tech.id))} onChange={() => toggleRosterMember(team.id, Number(tech.id))} /><span>{tech.full_name}{showAllBranchTechs && tech.work_location && String(tech.work_location).toLowerCase() !== activeOffice ? ` (${String(tech.work_location).replace(' Office', '')})` : ''}</span></label>) : <span className="ops-empty-tech">No active technicians assigned to this branch.</span>}
+                      </div>
                     </div>
-                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                      {editingTeamId && (
-                        <button type="button" className="sa-btn sa-btn--sm" onClick={() => { setEditingTeamId(null); setNewTeam({ team_code: '', team_group: 'fiber_deployment', display_name: '', sort_order: 100 }); }}>
-                          Cancel Edit
-                        </button>
-                      )}
-                      <button type="submit" className="sa-btn sa-btn--sm sa-btn--primary" disabled={saving}>
-                        {editingTeamId ? 'Update Team' : 'Add Team'}
-                      </button>
-                    </div>
-                  </form>
-
-                  <div style={{ overflowX: 'auto', border: '1px solid #e2e8f0', borderRadius: 10 }}>
-                    <table className="ops-mini-table">
-                      <thead>
-                        <tr>
-                          <th>Code</th>
-                          <th style={{ textAlign: 'left' }}>Display Name</th>
-                          <th style={{ textAlign: 'left' }}>Group</th>
-                          <th>Order</th>
-                          <th>Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {teams.map((t) => (
-                          <tr key={t.id}>
-                            <td style={{ fontWeight: 700, color: '#0f172a' }}>{t.team_code}</td>
-                            <td style={{ textAlign: 'left' }}>{t.display_name}</td>
-                            <td style={{ textAlign: 'left', color: '#64748b' }}>{GROUP_LABELS[t.team_group] || t.team_group}</td>
-                            <td>{t.sort_order}</td>
-                            <td>
-                              <div style={{ display: 'inline-flex', gap: 6 }}>
-                                <button
-                                  type="button"
-                                  className="sa-btn sa-btn--sm"
-                                  onClick={() => {
-                                    setEditingTeamId(t.id);
-                                    setNewTeam({ team_code: t.team_code, team_group: t.team_group, display_name: t.display_name, sort_order: t.sort_order });
-                                  }}
-                                >
-                                  Edit
-                                </button>
-                                <button type="button" className="sa-btn sa-btn--sm sa-btn--danger" onClick={() => handleArchiveTeam(t)}>
-                                  Remove
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                  );
+                })}
+              </div>
+            </section>
+            <section className="sa-card ops-team-setup-panel">
+              <header className="sa-card-head"><div><h2>Team Setup</h2><p>Durable team codes, groups, names, and display order</p></div></header>
+              <div className="sa-card-body ops-team-section">
+                <form onSubmit={handleSaveTeam} className="sa-roster-card ops-team-form">
+                  <h4 className="ops-group-title" style={{ margin: 0 }}>{editingTeamId ? 'Edit Team' : 'Add New Team'}</h4>
+                  <div className="ops-team-form-grid">
+                    <label className="sa-field"><span>Team Code *</span><input type="text" value={newTeam.team_code} onChange={(e) => setNewTeam((t) => ({ ...t, team_code: e.target.value }))} placeholder="e.g. FD5" maxLength={30} required /></label>
+                    <label className="sa-field"><span>Group *</span><select value={newTeam.team_group} onChange={(e) => setNewTeam((t) => ({ ...t, team_group: e.target.value }))}><option value="fiber_deployment">Fiber Deployment (FD)</option><option value="single_support">Single Support (S)</option><option value="fiber_maintenance">Fiber Maintenance (FM)</option></select></label>
+                    <label className="sa-field"><span>Display Name *</span><input type="text" value={newTeam.display_name} onChange={(e) => setNewTeam((t) => ({ ...t, display_name: e.target.value }))} placeholder="e.g. Fiber Deployment 5" maxLength={120} required /></label>
+                    <label className="sa-field"><span>Sort Order</span><input type="number" min="0" value={newTeam.sort_order} onChange={(e) => setNewTeam((t) => ({ ...t, sort_order: Number(e.target.value) || 0 }))} /></label>
                   </div>
-                </div>
-              )}
-            </div>
+                  <div className="ops-form-actions">
+                    {editingTeamId && <button type="button" className="sa-btn sa-btn--sm" onClick={() => { setEditingTeamId(null); setNewTeam({ team_code: '', team_group: 'fiber_deployment', display_name: '', sort_order: 100 }); }}>Cancel Edit</button>}
+                    <button type="submit" className="sa-btn sa-btn--sm sa-btn--primary" disabled={saving}>{editingTeamId ? 'Update Team' : 'Add Team'}</button>
+                  </div>
+                </form>
+                <div className="ops-team-table"><table className="ops-mini-table"><thead><tr><th>Code</th><th style={{ textAlign: 'left' }}>Display Name</th><th style={{ textAlign: 'left' }}>Group</th><th>Order</th><th>Actions</th></tr></thead><tbody>{teams.map((t) => <tr key={t.id}><td style={{ fontWeight: 700 }}>{t.team_code}</td><td style={{ textAlign: 'left' }}>{t.display_name}</td><td style={{ textAlign: 'left', color: '#64748b' }}>{GROUP_LABELS[t.team_group] || t.team_group}</td><td>{t.sort_order}</td><td><div className="ops-row-actions"><button type="button" className="sa-btn sa-btn--sm" onClick={() => { setEditingTeamId(t.id); setNewTeam({ team_code: t.team_code, team_group: t.team_group, display_name: t.display_name, sort_order: t.sort_order }); }}>Edit</button><button type="button" className="sa-btn sa-btn--sm sa-btn--danger" onClick={() => handleArchiveTeam(t)}>Remove</button></div></td></tr>)}</tbody></table></div>
+              </div>
+            </section>
           </div>
-        </div>
+        </section>
       )}
 
-      {/* Iframe-safe manual copy fallback modal */}
-      {copyFallbackText && (
-        <div className="sa-modal-backdrop no-print" onMouseDown={(e) => { if (e.target === e.currentTarget) setCopyFallbackText(''); }}>
-          <div className="sa-modal" style={{ width: 'min(520px, 100%)' }} role="dialog" aria-modal="true" aria-label="Copy WhatsApp Closing Report">
-            <div className="sa-modal-head">
-              <h3>Copy WhatsApp Closing Report</h3>
-              <button type="button" className="sa-modal-close" aria-label="Close modal" onClick={() => setCopyFallbackText('')}>×</button>
-            </div>
-            <div className="sa-modal-body">
-              <p style={{ margin: 0, fontSize: 13, color: '#475569' }}>Clipboard permission is restricted in this frame. Select the text below and press Ctrl+C / Cmd+C.</p>
-              <textarea
-                readOnly
-                rows="14"
-                value={copyFallbackText}
-                onFocus={(e) => e.target.select()}
-                style={{ width: '100%', padding: 12, fontFamily: 'ui-monospace, monospace', fontSize: 12, border: '1px solid #cbd5e1', borderRadius: 8 }}
-              />
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Legacy modal removed; team management is rendered as a full page. */}
+
     </main>
   );
 };

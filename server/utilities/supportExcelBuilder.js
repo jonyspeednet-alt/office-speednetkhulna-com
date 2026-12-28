@@ -881,6 +881,148 @@ const buildOperationsClosingWorkbook = async (ops) => {
   return wb;
 };
 
+const addOperationsTableWorksheet = (wb, ops, report) => {
+  const isTeamWork = report === 'team-work';
+  const period = ops.techFilterMode === 'month'
+    ? String(ops.techMonth || ops.month || '').trim()
+    : formatDisplayDate(ops.techDate || ops.date);
+  const title = isTeamWork
+    ? `Total Work Per Fiber & Maintenance Team — ${period}`
+    : `Total Single Support — ${period}`;
+  const subtitle = `Branch: ${ops.officeName} · ${ops.techFilterMode === 'month' ? 'Month' : 'Date'} report`;
+  const headers = isTeamWork
+    ? ['Team', 'Total', 'New Conn.', 'Shifting', 'No Conn.', 'ONU/PON', 'Others']
+    : ['Technician', 'No Conn', 'Router Config', 'Freq Disc', 'DHCP', 'Password', 'Re-Connect', 'Others', 'Total'];
+  const rows = isTeamWork ? (ops.workPerTeam || []) : (ops.singleSupport || []);
+  const sheet = wb.addWorksheet(isTeamWork ? 'Team Work' : 'Single Support', {
+    views: [{ state: 'frozen', ySplit: 4, showGridLines: false }],
+  });
+  styleTitleBanner(sheet, title, subtitle, headers.length);
+  sheet.getRow(3).height = 6;
+  styleHeaderRow(sheet.addRow(headers), SLATE_800, 26);
+
+  const numericKeys = isTeamWork
+    ? ['total', 'newConnection', 'shifting', 'noConnection', 'onuPon', 'others']
+    : ['noConnection', 'routerConfigure', 'frequentlyDisconnect', 'dhcp', 'passwordChange', 'reConnect', 'others', 'total'];
+  rows.forEach((item, idx) => {
+    const values = [item.name, ...numericKeys.map((key) => Number(item[key] || 0))];
+    const row = sheet.addRow(values);
+    styleDataRow(row, idx, { minHeight: 20 });
+    row.getCell(1).font = { name: FONT_FAMILY, size: 9.5, bold: true, color: { argb: SLATE_900 } };
+    for (let col = 2; col <= headers.length; col += 1) {
+      row.getCell(col).numFmt = NUM_FMT;
+      row.getCell(col).alignment = { vertical: 'middle', horizontal: 'center' };
+    }
+  });
+
+  const totals = numericKeys.map((key) => rows.reduce((sum, item) => sum + Number(item[key] || 0), 0));
+  const totalRow = sheet.addRow(['In Total', ...totals]);
+  styleTotalRow(totalRow);
+  for (let col = 2; col <= headers.length; col += 1) {
+    totalRow.getCell(col).numFmt = NUM_FMT;
+    totalRow.getCell(col).alignment = { vertical: 'middle', horizontal: 'center' };
+  }
+
+  sheet.autoFilter = {
+    from: { row: 4, column: 1 },
+    to: { row: Math.max(4, 4 + rows.length), column: headers.length },
+  };
+  autoFitColumns(sheet, 12, 34, 4);
+  applyPrintSetup(sheet, { landscape: true, fitToHeight: 1, repeatRows: '4:4' });
+  return sheet;
+};
+
+const addCombinedOperationsWorksheet = (wb, ops) => {
+  const period = ops.techFilterMode === 'month'
+    ? String(ops.techMonth || ops.month || '').trim()
+    : formatDisplayDate(ops.techDate || ops.date);
+  const sheet = wb.addWorksheet('Team Reports', {
+    views: [{ state: 'frozen', ySplit: 3, showGridLines: false }],
+  });
+  styleTitleBanner(
+    sheet,
+    `Operations Team Reports — ${period}`,
+    `Branch: ${ops.officeName} · ${ops.techFilterMode === 'month' ? 'Month' : 'Date'} report`,
+    9
+  );
+  sheet.getRow(3).height = 6;
+
+  const addSection = (title, headers, rows, numericKeys) => {
+    const sectionRow = sheet.addRow([title, ...Array(8).fill('')]);
+    sectionRow.height = 19;
+    sectionRow.eachCell((cell, colNumber) => {
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: colNumber === 1 ? BLUE_ACCENT : SLATE_800 } };
+      cell.border = { bottom: { style: 'thin', color: { argb: 'FFFFFF' } } };
+    });
+    sectionRow.getCell(1).font = { name: FONT_FAMILY, size: 9.5, bold: true, color: { argb: 'FFFFFF' } };
+    sectionRow.getCell(1).alignment = { vertical: 'middle', indent: 1 };
+
+    const headerValues = [...headers, ...Array(9 - headers.length).fill('')];
+    styleHeaderRow(sheet.addRow(headerValues), SLATE_800, 21);
+    rows.forEach((item, index) => {
+      const values = [item.name, ...numericKeys.map((key) => Number(item[key] || 0))];
+      while (values.length < 9) values.push('');
+      const row = sheet.addRow(values);
+      styleDataRow(row, index, { minHeight: 16 });
+      row.getCell(1).font = { name: FONT_FAMILY, size: 8.5, bold: true, color: { argb: SLATE_900 } };
+      for (let col = 2; col <= headers.length; col += 1) {
+        row.getCell(col).numFmt = NUM_FMT;
+        row.getCell(col).alignment = { vertical: 'middle', horizontal: 'center' };
+      }
+    });
+
+    if (rows.length === 0) {
+      const emptyRow = sheet.addRow(['No data for the selected period', ...Array(8).fill('')]);
+      emptyRow.height = 18;
+      emptyRow.getCell(1).font = { name: FONT_FAMILY, size: 8.5, italic: true, color: { argb: SLATE_600 } };
+    }
+
+    const totals = numericKeys.map((key) => rows.reduce((sum, item) => sum + Number(item[key] || 0), 0));
+    const totalValues = ['In Total', ...totals];
+    while (totalValues.length < 9) totalValues.push('');
+    const totalRow = sheet.addRow(totalValues);
+    styleTotalRow(totalRow);
+    for (let col = 2; col <= headers.length; col += 1) {
+      totalRow.getCell(col).numFmt = NUM_FMT;
+      totalRow.getCell(col).alignment = { vertical: 'middle', horizontal: 'center' };
+    }
+  };
+
+  addSection(
+    '1. Total Work Per Fiber & Maintenance Team',
+    ['Team', 'Total', 'New Conn.', 'Shifting', 'No Conn.', 'ONU/PON', 'Others'],
+    ops.workPerTeam || [],
+    ['total', 'newConnection', 'shifting', 'noConnection', 'onuPon', 'others']
+  );
+  sheet.addRow([]).height = 6;
+  addSection(
+    '2. Total Single Support',
+    ['Technician', 'No Conn', 'Router Config', 'Freq Disc', 'DHCP', 'Password', 'Re-Connect', 'Others', 'Total'],
+    ops.singleSupport || [],
+    ['noConnection', 'routerConfigure', 'frequentlyDisconnect', 'dhcp', 'passwordChange', 'reConnect', 'others', 'total']
+  );
+
+  [24, 10, 12, 12, 11, 12, 12, 11, 10].forEach((width, index) => {
+    sheet.getColumn(index + 1).width = width;
+  });
+  applyPrintSetup(sheet, { landscape: true, fitToHeight: 1 });
+  sheet.pageSetup.printArea = `A1:I${sheet.rowCount}`;
+  return sheet;
+};
+
+const buildOperationsTableWorkbook = async (ops, report) => {
+  if (report !== 'all' && !['team-work', 'single-support'].includes(report)) {
+    throw new Error('Unsupported operations report type.');
+  }
+
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'SpeedNet ISP Support';
+  wb.created = new Date();
+  if (report === 'all') addCombinedOperationsWorksheet(wb, ops);
+  else addOperationsTableWorksheet(wb, ops, report);
+  return wb;
+};
+
 const buildVerificationAnalyticsWorkbook = async (rows = [], month = '') => {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'SpeedNet ISP Support';
@@ -937,5 +1079,6 @@ module.exports = {
   buildHeatmapWorkbook,
   buildRepeatSupportWorkbook,
   buildOperationsClosingWorkbook,
+  buildOperationsTableWorkbook,
   buildVerificationAnalyticsWorkbook,
 };

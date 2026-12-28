@@ -2162,7 +2162,7 @@ button.ticket-premium-iconBtn {
 .reassign-control { min-height: 36px; border-color: #d8e1ec; border-radius: 7px; font-size: 12px; padding: 6px 10px; }
 .reassign-note-section { margin-top: 0; }
 .reassign-note-section textarea { min-height: 52px; resize: vertical; }
-.reassign-notify-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.reassign-notify-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
 .reassign-sms-option { display: flex; align-items: center; gap: 9px; margin-top: 0; padding: 8px 12px; border: 1px solid #dbeafe; border-radius: 9px; background: #f3f8ff; cursor: pointer; }
 .reassign-sms-icon { width: 28px; height: 28px; display: grid; place-items: center; flex: 0 0 auto; border-radius: 7px; background: #dbeafe; color: #2563eb; font-size: 12px; }
 .reassign-sms-option > span:nth-child(2) { flex: 1; min-width: 0; }

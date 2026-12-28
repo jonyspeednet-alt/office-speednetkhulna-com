@@ -1,5 +1,5 @@
 // Pure decoupled helpers for ISP Support Analytics, Heatmap Matrix,
-// Repeat Support / Same Tech Re-visit Alert, and WhatsApp Closing Report.
+// and Repeat Support / Same Tech Re-visit Alert.
 // Strictly uses Asia/Dhaka timezone for calendar date formatting.
 
 const { parseTechnicianIds } = require('./supportAssigneeSql');
@@ -384,77 +384,6 @@ const formatTime12h = (timeStr) => {
   return `${String(hour12).padStart(2, '0')}:${mins} ${period}`;
 };
 
-/**
- * Format WhatsApp Closing Report text (Feature #4).
- */
-const formatWhatsAppClosingReport = ({
-  date,
-  officeName,
-  closingLog = {},
-  summary = {},
-  teams = [],
-}) => {
-  const displayDate = formatDisplayDate(date);
-  const opening = formatTime12h(closingLog.opening_time || '09:30');
-  const closing = formatTime12h(closingLog.closing_time || '19:30');
-  const onuOpen = Number(closingLog.onu_open_count || 0);
-  const maint = Number(closingLog.maintenance_count || 0);
-  const slotting = closingLog.slotting_breakdown || {};
-  const extra = closingLog.extra_metrics || {};
-  const nc = summary.newConnection || {};
-  const cs = summary.customerService || {};
-
-  const pad = (n) => String(Number(n || 0)).padStart(2, '0');
-  const lines = [
-    `*ISP DAILY OPERATIONS (${officeName})*`,
-    `Date: ${displayDate}`,
-    `Opening: ${opening} | Closed: ${closing}`,
-    `ONU Open: ${pad(onuOpen)} | Maintenance: ${pad(maint)}`,
-    '',
-    `*1. New Connection — Total: ${pad(nc.total)}*`,
-    `• Fiber Optic: ${pad(nc.fiber)}`,
-    `• Re-Connection: ${pad(nc.reConnection)}`,
-    `• Conseal: ${pad(nc.conseal)}`,
-    '',
-    `*2. Slotting Connection — Total: ${pad(summary.slottingTotal)}*`,
-    `• Fiber to Fiber: ${pad(slotting.fiber_to_fiber)}`,
-    `• Cat to Fiber: ${pad(slotting.cat_to_fiber)}`,
-    `• Conseal to Fiber: ${pad(slotting.console_to_fiber)}`,
-    `• Room Shifting: ${pad(slotting.room_shifting)}`,
-    '',
-    `*3. Customer Service — Total: ${pad(cs.total)}*`,
-    `• No Connection: ${pad(cs.noConnection)} | DB Issue: ${pad(cs.dbIssue)}`,
-    `• Frequently Disconnect: ${pad(cs.frequentlyDisconnect)} | DHCP: ${pad(cs.dhcp)}`,
-    `• Router Configure: ${pad(cs.routerConfigure)} | Password Change: ${pad(cs.passwordChange)}`,
-    `• ONU LOSS: ${pad(cs.onuLoss)} | Slow/Other: ${pad(cs.others)}`,
-  ];
-
-  const activeTeams = teams.filter((t) => (t.members && t.members.length > 0) || t.taskTotal > 0);
-  if (activeTeams.length) {
-    lines.push('', '*Team Deployment Summary*');
-    for (const t of activeTeams) {
-      const memberNames = (t.members || []).map((m) => m.name).join(', ') || 'Unassigned';
-      lines.push(`• ${t.team_code} (${memberNames}): ${t.completedCount}/${t.taskTotal} done`);
-    }
-  }
-
-  const extraParts = [
-    Number(extra.wall_fees || 0) > 0 ? `Wall Fees: ${pad(extra.wall_fees)}` : '',
-    Number(extra.area_maintenance || 0) > 0 ? `Area Maint: ${pad(extra.area_maintenance)}` : '',
-    Number(extra.vlan_maintenance || 0) > 0 ? `VLAN Maint: ${pad(extra.vlan_maintenance)}` : '',
-    Number(extra.tj_box_repair || 0) > 0 ? `TJ Box Repair: ${pad(extra.tj_box_repair)}` : '',
-  ].filter(Boolean);
-  if (extraParts.length) {
-    lines.push('', `*4. Maintenance & Extra*`, `• ${extraParts.join(' | ')}`);
-  }
-
-  if (closingLog.custom_notes && String(closingLog.custom_notes).trim()) {
-    lines.push('', `Note: ${String(closingLog.custom_notes).trim()}`);
-  }
-
-  return lines.join('\n');
-};
-
 module.exports = {
   DHAKA_TZ,
   getDhakaToday,
@@ -469,5 +398,4 @@ module.exports = {
   getInitials,
   buildHeatmapMatrix,
   buildRepeatSupportReport,
-  formatWhatsAppClosingReport,
 };

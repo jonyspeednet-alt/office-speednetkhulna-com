@@ -399,32 +399,60 @@ const Sidebar = () => {
       normalized['Work & Assets'].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
     }
 
+    const hasSupportAccess = hasPerm('support.ticket.view') || hasPerm('p_support_view');
     const isSupportStaff =
       !isPowerRole &&
       (hasPerm('support.ticket.view') ||
         hasPerm('p_support_view') ||
         hasPerm('reseller.status_noc.view') ||
         hasPerm('p_noc_view'));
-    if (isSupportStaff) {
-      const PIN_LINKS = new Set(['/support', '/support/verification', '/call-recordings', '/reseller-status-noc', '/reseller-list']);
+    if (isSupportStaff || hasSupportAccess) {
+      const operationsLinks = new Set(['/support-operations', '/support-reports/operations-closing']);
+      const PIN_LINKS = new Set(['/support', ...operationsLinks, '/support/verification', '/call-recordings', '/reseller-status-noc', '/reseller-list']);
       const pinned = [];
       const rest = {};
       Object.entries(normalized).forEach(([cat, menus]) => {
         const keep = [];
         (Array.isArray(menus) ? menus : []).forEach((m) => {
           const baseLink = getCleanLink(m?.link || '').split('?')[0].toLowerCase();
-          if (m && PIN_LINKS.has(baseLink)) pinned.push(m);
+          if (m && operationsLinks.has(baseLink)) {
+            if (hasSupportAccess && !pinned.some((item) => getCleanLink(item?.link || '').split('?')[0].toLowerCase() === '/support-operations')) {
+              pinned.push({
+                ...m,
+                id: 'support-operations',
+                menu_name: 'Support Operations',
+                link: '/support-operations',
+                icon: 'fa-users-gear',
+                children: [],
+              });
+            }
+          } else if (m && PIN_LINKS.has(baseLink)) pinned.push(m);
           else keep.push(m);
         });
         if (keep.length) rest[cat] = keep;
       });
+      if (hasSupportAccess) {
+        const hasOperationsItem = pinned.some((item) =>
+          getCleanLink(item?.link || '').split('?')[0].toLowerCase() === '/support-operations'
+        );
+        if (!hasOperationsItem) {
+          pinned.push({
+            id: 'support-operations',
+            menu_name: 'Support Operations',
+            link: '/support-operations',
+            icon: 'fa-users-gear',
+            children: [],
+          });
+        }
+      }
       if (pinned.length) {
         const rank = (m) => {
           const link = getCleanLink(m.link || '').split('?')[0].toLowerCase();
           if (link === '/support') return 0;
-          if (link === '/support/verification') return 1;
-          if (link === '/call-recordings') return 2;
-          return 3;
+          if (link === '/support-operations') return 1;
+          if (link === '/support/verification') return 2;
+          if (link === '/call-recordings') return 3;
+          return 4;
         };
         pinned.sort((a, b) => rank(a) - rank(b));
         if (hasPerm('support.ticket.view') || hasPerm('p_support_view')) {
@@ -436,7 +464,8 @@ const Sidebar = () => {
             children: [],
           });
         }
-        return { Support: pinned, ...rest };
+        const { Support: remainingSupport = [], ...otherCategories } = rest;
+        return { Support: [...pinned, ...remainingSupport], ...otherCategories };
       }
     }
 

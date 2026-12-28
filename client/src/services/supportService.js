@@ -75,10 +75,6 @@ export const submitWorkReport = async (id, formData) =>
 export const reviewWorkReport = async (id, reportId, data) =>
   unwrap(await apiClient.patch(`/api/support/tickets/${id}/reports/${reportId}`, data));
 export const getSmsLogs = async (params = {}) => unwrap(await apiClient.get('/api/support/sms-logs', { params }));
-export const getWhatsAppSessions = async () => unwrap(await apiClient.get('/api/support/whatsapp/sessions'));
-export const reconnectWhatsAppSession = async (session) => unwrap(await apiClient.post('/api/support/whatsapp/reconnect', { session }));
-export const disconnectWhatsAppSession = async (session) => unwrap(await apiClient.post('/api/support/whatsapp/disconnect', { session }));
-
 // --- New Analytics, Operations & Excel Export helpers ---
 export const downloadBlobFile = (response, fallbackFilename) => {
   const disposition = response?.headers?.['content-disposition'] || '';
