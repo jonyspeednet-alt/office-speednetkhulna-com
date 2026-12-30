@@ -437,20 +437,37 @@ const getWeekendLeaveBalance = async (
     : null;
 
   const earnedRes = await db.query(
-    `SELECT COUNT(DISTINCT ads.attendance_date)::int AS earned_days
-       FROM attendance_daily_summary ads
-      WHERE ads.user_id = $1
-        AND ads.status IN ('Weekend Duty', 'Overtime')
-        AND EXTRACT(DOW FROM ads.attendance_date) = 5
-        AND ($2::int IS NULL OR EXTRACT(YEAR FROM ads.attendance_date) = $2::int)
-        AND NOT EXISTS (
-          SELECT 1 FROM leave_requests lr
-           WHERE lr.user_id = ads.user_id
-             AND lr.status = 'Approved'
-             AND ads.attendance_date BETWEEN lr.start_date AND lr.end_date
-             AND COALESCE(lr.leave_type_id, 0) <> 3
-             AND NULLIF(BTRIM(COALESCE(lr.half_day_period, '')), '') IS NULL
-        )`,
+    `SELECT COUNT(DISTINCT earned.friday_date)::int AS earned_days
+       FROM (
+         SELECT wdr.duty_date AS friday_date
+           FROM weekend_duty_roster wdr
+          WHERE wdr.user_id = $1
+            AND EXTRACT(DOW FROM wdr.duty_date) = 5
+            AND ($2::int IS NULL OR EXTRACT(YEAR FROM wdr.duty_date) = $2::int)
+            AND NOT EXISTS (
+              SELECT 1 FROM leave_requests lr
+               WHERE lr.user_id = wdr.user_id
+                 AND lr.status = 'Approved'
+                 AND wdr.duty_date BETWEEN lr.start_date AND lr.end_date
+                 AND COALESCE(lr.leave_type_id, 0) <> 3
+                 AND NULLIF(BTRIM(COALESCE(lr.half_day_period, '')), '') IS NULL
+            )
+         UNION
+         SELECT ads.attendance_date AS friday_date
+           FROM attendance_daily_summary ads
+          WHERE ads.user_id = $1
+            AND ads.status IN ('Weekend Duty', 'Overtime')
+            AND EXTRACT(DOW FROM ads.attendance_date) = 5
+            AND ($2::int IS NULL OR EXTRACT(YEAR FROM ads.attendance_date) = $2::int)
+            AND NOT EXISTS (
+              SELECT 1 FROM leave_requests lr
+               WHERE lr.user_id = ads.user_id
+                 AND lr.status = 'Approved'
+                 AND ads.attendance_date BETWEEN lr.start_date AND lr.end_date
+                 AND COALESCE(lr.leave_type_id, 0) <> 3
+                 AND NULLIF(BTRIM(COALESCE(lr.half_day_period, '')), '') IS NULL
+            )
+       ) earned`,
     [userId, validYear]
   );
 

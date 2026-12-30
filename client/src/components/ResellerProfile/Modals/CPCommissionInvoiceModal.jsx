@@ -3,6 +3,7 @@ import html2canvas from "html2canvas";
 import ModalWrap from "../ModalWrap";
 import BrandLogo from "../../BrandLogo";
 import CPCommissionTable from "../../ResellerProfile/ChannelPartner/CPCommissionTable";
+import { money } from "../../../utils/formatters";
 
 const CPCommissionInvoiceModal = ({ reseller, summary, onClose }) => {
   const [downloading, setDownloading] = useState(false);

@@ -148,14 +148,7 @@ const getUserProfile = async (req, res) => {
     const filterYear = year || currentYear;
     const isAssignedApprover = [user.leave_approver_id, user.final_leave_approver_id]
       .some(approverId => approverId != null && Number(approverId) === Number(currentUserId));
-    const hasLeaveViewPermission = [
-      'leave.manage',
-      'leave.approvals.view',
-      'leave.entitlements.manage',
-      'reports.view',
-      'attendance.manage',
-    ].some((perm) => resolvePermission(req.user, perm));
-    const canViewLeaves = isOwnProfile || isSuperAdmin(req.user) || isAssignedApprover || hasLeaveViewPermission;
+    const canViewLeaves = isOwnProfile || isSuperAdmin(req.user) || isAssignedApprover;
 
     const viewerAccess = {
       isOwnProfile,

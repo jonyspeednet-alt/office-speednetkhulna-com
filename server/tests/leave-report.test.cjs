@@ -146,7 +146,7 @@ test('getLeaveSummaryReport enforces permissions and validates query parameters'
 test('getLeaveSummaryReport returns unified monthly attendance, late, work hours, roster bonus, department breakdown, and leave metrics', async () => {
   const calls = [];
   const { ctrl, restore } = loadControllerWithMocks({
-    resolvePermission: (_user, perm) => perm === 'reports.view',
+    resolvePermission: (_user, perm) => perm === 'reports.view' || perm === 'system.all_access',
     dbQuery: async (sql, params) => {
       calls.push({ sql, params });
       if (sql.includes('FROM users') && sql.includes('WHERE LOWER(COALESCE(status')) {
