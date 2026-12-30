@@ -441,7 +441,9 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
 
         const worked = Number(record?.work_minutes || 0);
 
-        if (d.isFriday) {
+        if (status === 'Present') {
+          present = roundHalf(present + 1);
+        } else if (d.isFriday) {
           if (status === 'Weekend Duty' || status === 'Overtime') {
             present += 1;
             weekendDuty += 1;
@@ -477,8 +479,6 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
           weekend += 1;
         } else if (status === 'Holiday') {
           holiday += 1;
-        } else if (status === 'Present') {
-          present = roundHalf(present + 1);
         } else if (status === 'Late') {
           late += 1;
           present = roundHalf(present + 1);
@@ -771,7 +771,7 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
         }
         const bucket = map[d.day];
         if (!bucket) continue;
-        if (d.isFriday) {
+        if (d.isFriday && status !== 'Present') {
           if (status === 'Weekend Duty' || status === 'Overtime') bucket.present += 1;
           else if (isRosteredFriday && (status === 'Leave' || (status === 'Half-Day' && rec?.leave_half_day_period))) bucket.leave += 1;
           else bucket.weekend += 1;
@@ -820,7 +820,7 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
     const inTime = extractDhakaHHMM(record?.first_in);
     const outTime = extractDhakaHHMM(record?.last_out);
     const hasTimes = Boolean(inTime || outTime);
-    const isSpecialStatus = ['Absent', 'Weekend', 'Weekend Duty'].includes(record?.status) && !hasTimes;
+    const isSpecialStatus = ['Present', 'Absent', 'Weekend', 'Weekend Duty'].includes(record?.status) && !hasTimes;
 
     setAdjustCell({
       employee: emp,
@@ -1512,7 +1512,7 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
                           const halfSplit = getHalfDaySplit(status, record, isFuture);
                           const lateMins = Number(record?.late_minutes || 0);
                           const lateMinLabel =
-                            lateMins > 0 && (isApprovedLate || isPendingLate || status === 'Late' || Boolean(halfSplit))
+                            lateMins > 0 && (isApprovedLate || isPendingLate || status === 'Late' || status === 'Weekend Duty' || status === 'Overtime' || Boolean(halfSplit))
                               ? formatLateCompact(lateMins)
                               : '';
                           const cellSubLabel = halfSplit ? '' : lateMinLabel || (isHalfNoPunch ? '0.5A' : '');
@@ -1830,7 +1830,7 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
                           const halfSplit = getHalfDaySplit(status, record, isFuture);
                           const lateMins = Number(record?.late_minutes || 0);
                           const lateMinLabel =
-                            lateMins > 0 && (isApprovedLate || isPendingLate || status === 'Late' || Boolean(halfSplit))
+                            lateMins > 0 && (isApprovedLate || isPendingLate || status === 'Late' || status === 'Weekend Duty' || status === 'Overtime' || Boolean(halfSplit))
                               ? formatLateCompact(lateMins)
                               : '';
                           const cellSubLabel = halfSplit ? '' : lateMinLabel || (isHalfNoPunch ? '0.5A' : '');
@@ -2041,7 +2041,7 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
                     onClick={() => setAdjustForm((prev) => ({ ...prev, mode: 'special' }))}
                   >
                     <i className="fas fa-calendar-xmark" aria-hidden="true" />
-                    <span>অনুপস্থিত / সাপ্তাহিক ছুটি</span>
+                    <span>পাঞ্চ ছাড়া স্ট্যাটাস</span>
                   </button>
                 </div>
 
@@ -2087,11 +2087,14 @@ const MonthlyAttendanceSheet = ({ embedded = false }) => {
                       onChange={(e) => setAdjustForm((prev) => ({ ...prev, specialStatus: e.target.value }))}
                     >
                       <option value="Absent">অনুপস্থিত (Absent)</option>
+                      <option value="Present">উপস্থিত (Present)</option>
                       <option value="Weekend">সাপ্তাহিক ছুটি (Weekly Off)</option>
                       <option value="Weekend Duty">শুক্রবারের ডিউটি (Weekend Duty)</option>
                     </select>
                     <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-                      এই মোডে পাঞ্চ টাইম খালি গণ্য হবে। অনুমোদিত ছুটির জন্য Leave মডিউল ব্যবহার করুন।
+                      {adjustForm.specialStatus === 'Present'
+                        ? 'পাঞ্চ ছাড়াই দিনটি উপস্থিত হিসেবে গণনা হবে। Net (+/-) থেকে এক দিন কাটা হবে না।'
+                        : 'এই মোডে পাঞ্চ টাইম খালি গণ্য হবে। অনুমোদিত ছুটির জন্য Leave মডিউল ব্যবহার করুন।'}
                     </span>
                   </div>
                 )}

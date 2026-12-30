@@ -787,6 +787,7 @@ const adjustAttendance = async (req, res) => {
         work_minutes,
         late_minutes,
         status,
+        leave_request_id,
         late_approval_status,
         notes,
         is_manually_adjusted,
@@ -801,6 +802,7 @@ const adjustAttendance = async (req, res) => {
         $5, 
         $6, 
         $7, 
+        (SELECT lr.id FROM leave_requests lr WHERE lr.user_id = $1 AND LOWER(COALESCE(lr.status, '')) = 'approved' AND lr.start_date <= $2::date AND lr.end_date >= $2::date ORDER BY lr.id DESC LIMIT 1),
         $8,
         $9, 
         TRUE, 
@@ -814,6 +816,7 @@ const adjustAttendance = async (req, res) => {
         work_minutes = EXCLUDED.work_minutes,
         late_minutes = EXCLUDED.late_minutes,
         status = EXCLUDED.status,
+        leave_request_id = COALESCE(EXCLUDED.leave_request_id, attendance_daily_summary.leave_request_id),
         late_approval_status = CASE
           WHEN EXCLUDED.late_approval_status = 'Pending' AND attendance_daily_summary.late_approval_status = 'Approved' THEN 'Approved'
           ELSE EXCLUDED.late_approval_status

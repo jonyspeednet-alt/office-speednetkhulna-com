@@ -24,6 +24,26 @@ const NUM_FMT = '#,##0;-#,##0;"-"';
 const PCT_FMT = '0.0%';
 
 const FONT_FAMILY = 'Calibri';
+const REPORT_CATEGORIES = [
+  ['camera_problem', 'Camera Problem'],
+  ['dhcp_connection', 'DHCP Connection'],
+  ['line_open', 'Line open'],
+  ['new_connection', 'New Connection'],
+  ['no_connection', 'No Connection'],
+  ['onu_loss', 'ONU LOSS'],
+  ['pon_blink_db_high', 'PON / DB High Issue'],
+  ['frequently_disconnect', 'Frequently Disconnect'],
+  ['others', 'Others'],
+  ['pc_connect', 'PC Connect'],
+  ['re_connect', 'Re-Connect'],
+  ['qc_support', 'QC Support'],
+  ['password_change', 'Password Change'],
+  ['router_configure', 'Router Configure'],
+  ['shifting_connection', 'Shifting Connection'],
+  ['tv_issue', 'TV Issue'],
+  ['slow_connection', 'Slow Connection'],
+  ['on_call_support', 'On-Call Support'],
+];
 
 const hairBorder = {
   top: { style: 'thin', color: { argb: SLATE_200 } },
@@ -57,12 +77,18 @@ const colLetter = (colNum) => {
   return out;
 };
 
-const applyPrintSetup = (sheet, { landscape = true, fitToHeight = 0, repeatRows = null } = {}) => {
+const applyPrintSetup = (sheet, {
+  landscape = true,
+  fitToWidth = 1,
+  fitToHeight = 0,
+  repeatRows = null,
+  repeatColumns = null,
+} = {}) => {
   sheet.pageSetup = {
     paperSize: 9, // A4
     orientation: landscape ? 'landscape' : 'portrait',
     fitToPage: true,
-    fitToWidth: 1,
+    fitToWidth,
     fitToHeight,
     horizontalCentered: true,
     margins: {
@@ -74,6 +100,7 @@ const applyPrintSetup = (sheet, { landscape = true, fitToHeight = 0, repeatRows 
       footer: 0.2,
     },
     ...(repeatRows ? { printTitlesRow: repeatRows } : {}),
+    ...(repeatColumns ? { printTitlesColumn: repeatColumns } : {}),
   };
   sheet.headerFooter = {
     oddFooter: '&L&8SpeedNet ISP Support Management&R&8Page &P of &N',
@@ -745,97 +772,21 @@ const buildOperationsClosingWorkbook = async (ops) => {
   autoFitColumns(teamSheet, 11, 40, 4);
   applyPrintSetup(teamSheet, { landscape: true, fitToHeight: 1 });
 
-  // Sheet 3: Total Work Per Person with live row & column SUM formulas
-  const persons = ops.workPerPerson || [];
-  const personSheet = wb.addWorksheet('Work Per Person', {
-    views: [{ state: 'frozen', ySplit: 4, showGridLines: false }],
+  addCategoryReportWorksheet(wb, {
+    sheetName: 'Work Per Person',
+    title: `Total Work Per Person — ${formatDisplayDate(ops.date)}`,
+    subtitle: `Branch: ${ops.officeName} · All teams combined`,
+    sectionTitle: 'ALL TICKET CATEGORIES BY TECHNICIAN',
+    entities: ops.workPerPerson || [],
   });
-  styleTitleBanner(personSheet, `Total Work Per Person — ${formatDisplayDate(ops.date)}`, `Branch: ${ops.officeName} · All teams combined`, 7);
-  personSheet.getRow(3).height = 6;
-  styleHeaderRow(personSheet.addRow(['Technician', 'New Connection', 'Shifting', 'No Connection', 'ONU / PON', 'Others', 'Total']), SLATE_800, 26);
 
-  const pStart = 5;
-  persons.forEach((p, idx) => {
-    const rNum = pStart + idx;
-    const row = personSheet.addRow([
-      p.name,
-      Number(p.newConnection || 0),
-      Number(p.shifting || 0),
-      Number(p.noConnection || 0),
-      Number(p.onuPon || 0),
-      Number(p.others || 0),
-      { formula: `SUM(B${rNum}:F${rNum})` },
-    ]);
-    styleDataRow(row, idx, { minHeight: 20 });
-    row.getCell(1).font = { name: FONT_FAMILY, size: 9.5, bold: true, color: { argb: SLATE_900 } };
-    for (let c = 2; c <= 7; c += 1) {
-      row.getCell(c).numFmt = NUM_FMT;
-      row.getCell(c).alignment = { vertical: 'middle', horizontal: 'center' };
-    }
-    row.getCell(7).font = { name: FONT_FAMILY, size: 9.5, bold: true, color: { argb: SLATE_900 } };
-    row.getCell(7).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: SLATE_100 } };
+  addCategoryReportWorksheet(wb, {
+    sheetName: 'Single Support',
+    title: `Total Single Support — ${formatDisplayDate(ops.date)}`,
+    subtitle: `Branch: ${ops.officeName} · Single-support team members & solo tickets`,
+    sectionTitle: 'SINGLE SUPPORT CATEGORIES BY TECHNICIAN',
+    entities: ops.singleSupport || [],
   });
-  if (persons.length) {
-    const pEnd = pStart + persons.length - 1;
-    const fRow = personSheet.addRow([
-      'In Total',
-      ...['B', 'C', 'D', 'E', 'F', 'G'].map((col) => ({ formula: `SUM(${col}${pStart}:${col}${pEnd})` })),
-    ]);
-    styleTotalRow(fRow);
-    for (let c = 2; c <= 7; c += 1) {
-      fRow.getCell(c).numFmt = NUM_FMT;
-      fRow.getCell(c).alignment = { vertical: 'middle', horizontal: 'center' };
-    }
-  }
-  autoFitColumns(personSheet, 14, 30, 4);
-  applyPrintSetup(personSheet, { landscape: true, fitToHeight: 1 });
-
-  // Sheet 4: Total Single Support with live row & column SUM formulas
-  const singles = ops.singleSupport || [];
-  const singleSheet = wb.addWorksheet('Single Support', {
-    views: [{ state: 'frozen', ySplit: 4, showGridLines: false }],
-  });
-  styleTitleBanner(singleSheet, `Total Single Support — ${formatDisplayDate(ops.date)}`, `Branch: ${ops.officeName} · Single-support team members & solo tickets`, 9);
-  singleSheet.getRow(3).height = 6;
-  styleHeaderRow(singleSheet.addRow(['Technician', 'No Conn', 'Router Config', 'Freq Disc', 'DHCP', 'Password', 'Re-Connect', 'Others', 'Total']), SLATE_800, 26);
-
-  const sStart = 5;
-  singles.forEach((s, idx) => {
-    const rNum = sStart + idx;
-    const row = singleSheet.addRow([
-      s.name,
-      Number(s.noConnection || 0),
-      Number(s.routerConfigure || 0),
-      Number(s.frequentlyDisconnect || 0),
-      Number(s.dhcp || 0),
-      Number(s.passwordChange || 0),
-      Number(s.reConnect || 0),
-      Number(s.others || 0),
-      { formula: `SUM(B${rNum}:H${rNum})` },
-    ]);
-    styleDataRow(row, idx, { minHeight: 20 });
-    row.getCell(1).font = { name: FONT_FAMILY, size: 9.5, bold: true, color: { argb: SLATE_900 } };
-    for (let c = 2; c <= 9; c += 1) {
-      row.getCell(c).numFmt = NUM_FMT;
-      row.getCell(c).alignment = { vertical: 'middle', horizontal: 'center' };
-    }
-    row.getCell(9).font = { name: FONT_FAMILY, size: 9.5, bold: true, color: { argb: SLATE_900 } };
-    row.getCell(9).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: SLATE_100 } };
-  });
-  if (singles.length) {
-    const sEnd = sStart + singles.length - 1;
-    const fRow = singleSheet.addRow([
-      'In Total',
-      ...['B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'].map((col) => ({ formula: `SUM(${col}${sStart}:${col}${sEnd})` })),
-    ]);
-    styleTotalRow(fRow);
-    for (let c = 2; c <= 9; c += 1) {
-      fRow.getCell(c).numFmt = NUM_FMT;
-      fRow.getCell(c).alignment = { vertical: 'middle', horizontal: 'center' };
-    }
-  }
-  autoFitColumns(singleSheet, 11, 28, 4);
-  applyPrintSetup(singleSheet, { landscape: true, fitToHeight: 1 });
 
   // Sheet 5: Monthly Team Ranking with Share % formula
   const ranking = ops.monthlyRanking || [];
@@ -881,133 +832,150 @@ const buildOperationsClosingWorkbook = async (ops) => {
   return wb;
 };
 
+const addCategoryReportSection = (sheet, {
+  sectionTitle,
+  entities,
+  maxEntityCount,
+  sectionColor = BLUE_ACCENT,
+  headerColor = SLATE_800,
+  compact = false,
+}) => {
+  const columnCount = maxEntityCount + 2;
+  const sectionRow = sheet.addRow([sectionTitle, ...Array(columnCount - 1).fill('')]);
+  sectionRow.height = compact ? 17 : 19;
+  sectionRow.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: colNumber === 1 ? sectionColor : SLATE_800 } };
+    cell.border = { bottom: { style: 'thin', color: { argb: 'FFFFFF' } } };
+  });
+  sectionRow.getCell(1).font = { name: FONT_FAMILY, size: 9.5, bold: true, color: { argb: 'FFFFFF' } };
+  sectionRow.getCell(1).alignment = { vertical: 'middle', indent: 1 };
+
+  const headers = [
+    'Category',
+    ...entities.map((item) => item.name),
+    ...Array(maxEntityCount - entities.length).fill(''),
+    'In Total',
+  ];
+  styleHeaderRow(sheet.addRow(headers), headerColor, compact ? 24 : 30);
+
+  REPORT_CATEGORIES.forEach(([key, label], idx) => {
+    const categoryTotal = entities.reduce((sum, item) => sum + Number(item.categoryCounts?.[key] || 0), 0);
+    const values = [
+      label,
+      ...entities.map((item) => Number(item.categoryCounts?.[key] || 0)),
+      ...Array(maxEntityCount - entities.length).fill(''),
+      categoryTotal,
+    ];
+    const row = sheet.addRow(values);
+    styleDataRow(row, idx, { minHeight: compact ? 14 : 18 });
+    row.getCell(1).font = { name: FONT_FAMILY, size: compact ? 8.5 : 9.5, bold: true, color: { argb: SLATE_900 } };
+    for (let col = 2; col <= columnCount; col += 1) {
+      row.getCell(col).numFmt = NUM_FMT;
+      row.getCell(col).alignment = { vertical: 'middle', horizontal: 'center' };
+    }
+    row.getCell(columnCount).font = { name: FONT_FAMILY, size: compact ? 8.5 : 9.5, bold: true, color: { argb: SLATE_900 } };
+    row.getCell(columnCount).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: SLATE_50 } };
+  });
+
+  const totalRow = sheet.addRow([
+    'All Tickets',
+    ...entities.map((item) => Number(item.total || 0)),
+    ...Array(maxEntityCount - entities.length).fill(''),
+    entities.reduce((sum, item) => sum + Number(item.total || 0), 0),
+  ]);
+  styleTotalRow(totalRow);
+  for (let col = 2; col <= columnCount; col += 1) {
+    totalRow.getCell(col).numFmt = NUM_FMT;
+    totalRow.getCell(col).alignment = { vertical: 'middle', horizontal: 'center' };
+  }
+};
+
+const setCategoryReportColumns = (sheet, entityGroups, maxEntityCount) => {
+  sheet.getColumn(1).width = 28;
+  for (let idx = 0; idx < maxEntityCount; idx += 1) {
+    const nameLength = entityGroups.reduce(
+      (maxLength, entities) => Math.max(maxLength, String(entities[idx]?.name || '').length),
+      0
+    );
+    sheet.getColumn(idx + 2).width = Math.min(20, Math.max(12, nameLength + 2));
+  }
+  sheet.getColumn(maxEntityCount + 2).width = 13;
+};
+
+const addCategoryReportWorksheet = (wb, { sheetName, title, subtitle, sectionTitle, entities }) => {
+  const sheet = wb.addWorksheet(sheetName, {
+    views: [{ state: 'frozen', xSplit: 1, ySplit: 5, showGridLines: false }],
+  });
+  const maxEntityCount = entities.length;
+  const columnCount = maxEntityCount + 2;
+  styleTitleBanner(sheet, title, subtitle, columnCount);
+  sheet.getRow(3).height = 5;
+  addCategoryReportSection(sheet, {
+    sectionTitle,
+    entities,
+    maxEntityCount,
+  });
+  setCategoryReportColumns(sheet, [entities], maxEntityCount);
+  applyPrintSetup(sheet, { landscape: true, fitToWidth: 1, fitToHeight: 1 });
+  sheet.pageSetup.printArea = `A1:${colLetter(columnCount)}${sheet.rowCount}`;
+  return sheet;
+};
+
 const addOperationsTableWorksheet = (wb, ops, report) => {
   const isTeamWork = report === 'team-work';
   const period = ops.techFilterMode === 'month'
     ? String(ops.techMonth || ops.month || '').trim()
     : formatDisplayDate(ops.techDate || ops.date);
-  const title = isTeamWork
-    ? `Total Work Per Fiber & Maintenance Team — ${period}`
-    : `Total Single Support — ${period}`;
-  const subtitle = `Branch: ${ops.officeName} · ${ops.techFilterMode === 'month' ? 'Month' : 'Date'} report`;
-  const headers = isTeamWork
-    ? ['Team', 'Total', 'New Conn.', 'Shifting', 'No Conn.', 'ONU/PON', 'Others']
-    : ['Technician', 'No Conn', 'Router Config', 'Freq Disc', 'DHCP', 'Password', 'Re-Connect', 'Others', 'Total'];
-  const rows = isTeamWork ? (ops.workPerTeam || []) : (ops.singleSupport || []);
-  const sheet = wb.addWorksheet(isTeamWork ? 'Team Work' : 'Single Support', {
-    views: [{ state: 'frozen', ySplit: 4, showGridLines: false }],
+  addCategoryReportWorksheet(wb, {
+    sheetName: isTeamWork ? 'Team Work' : 'Single Support',
+    title: isTeamWork
+      ? `Total Work Per Fiber & Maintenance Team — ${period}`
+      : `Total Single Support — ${period}`,
+    subtitle: `Branch: ${ops.officeName} · ${ops.techFilterMode === 'month' ? 'Month' : 'Date'} report`,
+    sectionTitle: isTeamWork
+      ? 'TEAM-WISE TICKET CATEGORY BREAKDOWN'
+      : 'TECHNICIAN-WISE SINGLE SUPPORT BREAKDOWN',
+    entities: isTeamWork ? (ops.workPerTeam || []) : (ops.singleSupport || []),
   });
-  styleTitleBanner(sheet, title, subtitle, headers.length);
-  sheet.getRow(3).height = 6;
-  styleHeaderRow(sheet.addRow(headers), SLATE_800, 26);
-
-  const numericKeys = isTeamWork
-    ? ['total', 'newConnection', 'shifting', 'noConnection', 'onuPon', 'others']
-    : ['noConnection', 'routerConfigure', 'frequentlyDisconnect', 'dhcp', 'passwordChange', 'reConnect', 'others', 'total'];
-  rows.forEach((item, idx) => {
-    const values = [item.name, ...numericKeys.map((key) => Number(item[key] || 0))];
-    const row = sheet.addRow(values);
-    styleDataRow(row, idx, { minHeight: 20 });
-    row.getCell(1).font = { name: FONT_FAMILY, size: 9.5, bold: true, color: { argb: SLATE_900 } };
-    for (let col = 2; col <= headers.length; col += 1) {
-      row.getCell(col).numFmt = NUM_FMT;
-      row.getCell(col).alignment = { vertical: 'middle', horizontal: 'center' };
-    }
-  });
-
-  const totals = numericKeys.map((key) => rows.reduce((sum, item) => sum + Number(item[key] || 0), 0));
-  const totalRow = sheet.addRow(['In Total', ...totals]);
-  styleTotalRow(totalRow);
-  for (let col = 2; col <= headers.length; col += 1) {
-    totalRow.getCell(col).numFmt = NUM_FMT;
-    totalRow.getCell(col).alignment = { vertical: 'middle', horizontal: 'center' };
-  }
-
-  sheet.autoFilter = {
-    from: { row: 4, column: 1 },
-    to: { row: Math.max(4, 4 + rows.length), column: headers.length },
-  };
-  autoFitColumns(sheet, 12, 34, 4);
-  applyPrintSetup(sheet, { landscape: true, fitToHeight: 1, repeatRows: '4:4' });
-  return sheet;
 };
 
 const addCombinedOperationsWorksheet = (wb, ops) => {
+  const teams = ops.workPerTeam || [];
+  const technicians = ops.singleSupport || [];
   const period = ops.techFilterMode === 'month'
     ? String(ops.techMonth || ops.month || '').trim()
     : formatDisplayDate(ops.techDate || ops.date);
-  const sheet = wb.addWorksheet('Team Reports', {
-    views: [{ state: 'frozen', ySplit: 3, showGridLines: false }],
+  const maxEntityCount = Math.max(teams.length, technicians.length);
+  const columnCount = maxEntityCount + 2;
+  const sheet = wb.addWorksheet('Operations Reports', {
+    views: [{ state: 'frozen', xSplit: 1, ySplit: 5, showGridLines: false }],
   });
   styleTitleBanner(
     sheet,
     `Operations Team Reports — ${period}`,
-    `Branch: ${ops.officeName} · ${ops.techFilterMode === 'month' ? 'Month' : 'Date'} report`,
-    9
+    `Branch: ${ops.officeName} · Team work and single support · All categories`,
+    columnCount
   );
-  sheet.getRow(3).height = 6;
-
-  const addSection = (title, headers, rows, numericKeys) => {
-    const sectionRow = sheet.addRow([title, ...Array(8).fill('')]);
-    sectionRow.height = 19;
-    sectionRow.eachCell((cell, colNumber) => {
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: colNumber === 1 ? BLUE_ACCENT : SLATE_800 } };
-      cell.border = { bottom: { style: 'thin', color: { argb: 'FFFFFF' } } };
-    });
-    sectionRow.getCell(1).font = { name: FONT_FAMILY, size: 9.5, bold: true, color: { argb: 'FFFFFF' } };
-    sectionRow.getCell(1).alignment = { vertical: 'middle', indent: 1 };
-
-    const headerValues = [...headers, ...Array(9 - headers.length).fill('')];
-    styleHeaderRow(sheet.addRow(headerValues), SLATE_800, 21);
-    rows.forEach((item, index) => {
-      const values = [item.name, ...numericKeys.map((key) => Number(item[key] || 0))];
-      while (values.length < 9) values.push('');
-      const row = sheet.addRow(values);
-      styleDataRow(row, index, { minHeight: 16 });
-      row.getCell(1).font = { name: FONT_FAMILY, size: 8.5, bold: true, color: { argb: SLATE_900 } };
-      for (let col = 2; col <= headers.length; col += 1) {
-        row.getCell(col).numFmt = NUM_FMT;
-        row.getCell(col).alignment = { vertical: 'middle', horizontal: 'center' };
-      }
-    });
-
-    if (rows.length === 0) {
-      const emptyRow = sheet.addRow(['No data for the selected period', ...Array(8).fill('')]);
-      emptyRow.height = 18;
-      emptyRow.getCell(1).font = { name: FONT_FAMILY, size: 8.5, italic: true, color: { argb: SLATE_600 } };
-    }
-
-    const totals = numericKeys.map((key) => rows.reduce((sum, item) => sum + Number(item[key] || 0), 0));
-    const totalValues = ['In Total', ...totals];
-    while (totalValues.length < 9) totalValues.push('');
-    const totalRow = sheet.addRow(totalValues);
-    styleTotalRow(totalRow);
-    for (let col = 2; col <= headers.length; col += 1) {
-      totalRow.getCell(col).numFmt = NUM_FMT;
-      totalRow.getCell(col).alignment = { vertical: 'middle', horizontal: 'center' };
-    }
-  };
-
-  addSection(
-    '1. Total Work Per Fiber & Maintenance Team',
-    ['Team', 'Total', 'New Conn.', 'Shifting', 'No Conn.', 'ONU/PON', 'Others'],
-    ops.workPerTeam || [],
-    ['total', 'newConnection', 'shifting', 'noConnection', 'onuPon', 'others']
-  );
-  sheet.addRow([]).height = 6;
-  addSection(
-    '2. Total Single Support',
-    ['Technician', 'No Conn', 'Router Config', 'Freq Disc', 'DHCP', 'Password', 'Re-Connect', 'Others', 'Total'],
-    ops.singleSupport || [],
-    ['noConnection', 'routerConfigure', 'frequentlyDisconnect', 'dhcp', 'passwordChange', 'reConnect', 'others', 'total']
-  );
-
-  [24, 10, 12, 12, 11, 12, 12, 11, 10].forEach((width, index) => {
-    sheet.getColumn(index + 1).width = width;
+  sheet.getRow(3).height = 4;
+  addCategoryReportSection(sheet, {
+    sectionTitle: '1. FIBER & MAINTENANCE TEAM-WISE REPORT',
+    entities: teams,
+    maxEntityCount,
+    sectionColor: BLUE_ACCENT,
+    compact: true,
   });
-  applyPrintSetup(sheet, { landscape: true, fitToHeight: 1 });
-  sheet.pageSetup.printArea = `A1:I${sheet.rowCount}`;
-  return sheet;
+  sheet.addRow([]).height = 4;
+  addCategoryReportSection(sheet, {
+    sectionTitle: '2. SINGLE SUPPORT TECHNICIAN-WISE REPORT',
+    entities: technicians,
+    maxEntityCount,
+    sectionColor: '0F766E',
+    headerColor: '115E59',
+    compact: true,
+  });
+  setCategoryReportColumns(sheet, [teams, technicians], maxEntityCount);
+  applyPrintSetup(sheet, { landscape: true, fitToWidth: 1, fitToHeight: 1 });
+  sheet.pageSetup.printArea = `A1:${colLetter(columnCount)}${sheet.rowCount}`;
 };
 
 const buildOperationsTableWorkbook = async (ops, report) => {

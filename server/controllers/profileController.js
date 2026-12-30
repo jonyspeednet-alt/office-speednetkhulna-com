@@ -148,7 +148,14 @@ const getUserProfile = async (req, res) => {
     const filterYear = year || currentYear;
     const isAssignedApprover = [user.leave_approver_id, user.final_leave_approver_id]
       .some(approverId => approverId != null && Number(approverId) === Number(currentUserId));
-    const canViewLeaves = isOwnProfile || isSuperAdmin(req.user) || isAssignedApprover;
+    const hasLeaveViewPermission = [
+      'leave.manage',
+      'leave.approvals.view',
+      'leave.entitlements.manage',
+      'reports.view',
+      'attendance.manage',
+    ].some((perm) => resolvePermission(req.user, perm));
+    const canViewLeaves = isOwnProfile || isSuperAdmin(req.user) || isAssignedApprover || hasLeaveViewPermission;
 
     const viewerAccess = {
       isOwnProfile,
@@ -163,7 +170,10 @@ const getUserProfile = async (req, res) => {
 
     // 3. Fetch Leave History
     let leaveQuery = `
-      SELECT lr.*, lt.name as type_name 
+      SELECT lr.*,
+             TO_CHAR(lr.start_date, 'YYYY-MM-DD') AS start_date,
+             TO_CHAR(lr.end_date, 'YYYY-MM-DD') AS end_date,
+             lt.name as type_name
       FROM leave_requests lr 
       LEFT JOIN leave_types lt ON lr.leave_type_id = lt.id 
       WHERE lr.user_id = $1

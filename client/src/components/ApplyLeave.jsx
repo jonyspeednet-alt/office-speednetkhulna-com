@@ -875,13 +875,13 @@ const ApplyLeave = () => {
                       : 0;
                   const entitled = activeSection.entitlements[type.key];
                   const limit =
-                    type.key === 'Holiday'
-                      ? Number(data.holidayLimits?.[activeSection.year] ?? type.defaultLimit)
-                      : type.isMarriageLeave
-                        ? Number(marriageBal?.days || type.defaultLimit)
-                      : entitled !== undefined
+                    type.isMarriageLeave
+                      ? Number(marriageBal?.days || type.defaultLimit)
+                      : entitled !== undefined && Number(entitled) > 0
                         ? Number(entitled)
-                        : type.defaultLimit;
+                        : type.key === 'Holiday'
+                          ? Number(data.holidayLimits?.[activeSection.year] ?? type.defaultLimit)
+                          : type.defaultLimit;
                   const hasCap = type.isWeekendLeave || type.isMarriageLeave
                     ? true
                     : (Number.isFinite(limit) && limit > 0);

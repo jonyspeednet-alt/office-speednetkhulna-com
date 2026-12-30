@@ -57,7 +57,10 @@ const getMyLeaves = async (req, res) => {
     await ensureTwoTierLeaveColumns(pool);
     const userId = req.user.id;
     const query = `
-      SELECT lr.*, lt.name AS leave_name,
+      SELECT lr.*,
+             TO_CHAR(lr.start_date, 'YYYY-MM-DD') AS start_date,
+             TO_CHAR(lr.end_date, 'YYYY-MM-DD') AS end_date,
+             lt.name AS leave_name,
              u.weekly_off,
              pa.full_name AS primary_approver_name,
              fa.full_name AS final_approver_name

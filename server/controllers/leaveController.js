@@ -378,7 +378,10 @@ const getLeaveRequests = async (req, res) => {
 
     // 3. Query
     const query = `
-      SELECT lr.*, u.full_name, u.employee_id, u.profile_pic, u.weekly_off,
+      SELECT lr.*,
+             TO_CHAR(lr.start_date, 'YYYY-MM-DD') AS start_date,
+             TO_CHAR(lr.end_date, 'YYYY-MM-DD') AS end_date,
+             u.full_name, u.employee_id, u.profile_pic, u.weekly_off,
              u.leave_approver_id AS designated_primary_id,
              u.final_leave_approver_id AS designated_final_id,
              dpa.full_name AS designated_primary_name,

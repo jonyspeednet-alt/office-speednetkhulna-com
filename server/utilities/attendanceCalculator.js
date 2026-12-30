@@ -470,6 +470,8 @@ const recalculateDailyAttendance = async (userId, punchDateStr) => {
           : calculateNetLateMinutes(firstIn, punchDateStr, dutyStartStr, effectiveGraceMinutes, dutyEndStr, leaveRequestId ? leaveHalfDayPeriod : null);
         if (leaveRequestId) {
           status = leaveHalfDayPeriod ? 'Half-Day' : 'Leave';
+        } else if (lateMinutes > 0) {
+          lateApprovalStatus = existingSummary?.late_approval_status === 'Approved' ? 'Approved' : 'Pending';
         }
       } else {
         // Not rostered on Friday -> regular weekly holiday

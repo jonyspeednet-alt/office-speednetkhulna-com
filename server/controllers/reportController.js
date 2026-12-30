@@ -116,12 +116,15 @@ const countClippedLeaveDays = (startIso, endIso, weeklyOffDay, rosteredSet) => {
 const getLeaveSummaryReport = async (req, res) => {
   try {
     // 1. Permission Check (aligned with AttendanceHub)
-    const canViewLeaveReport = [
-      'reports.view',
-      'attendance.view',
+    const isGlobalReportViewer = [
+      'system.all_access',
+      'all_access',
       'attendance.manage',
       'leave.manage',
     ].some((perm) => resolvePermission(req.user, perm));
+    const canViewLeaveReport =
+      isGlobalReportViewer ||
+      ['reports.view', 'attendance.view'].some((perm) => resolvePermission(req.user, perm));
     if (!canViewLeaveReport) {
       return res.status(403).json({ message: 'Unauthorized access.' });
     }
@@ -178,6 +181,7 @@ const getLeaveSummaryReport = async (req, res) => {
       pool.query(
         `SELECT id, full_name, employee_id, department, designation, weekly_off, status,
                 office_start_time, office_end_time, grace_period_minutes,
+                leave_approver_id, final_leave_approver_id, reporting_manager,
                 TO_CHAR(joining_date, 'YYYY-MM-DD') AS joining_date
            FROM users
           WHERE LOWER(COALESCE(status, 'active')) = 'active'
@@ -202,7 +206,18 @@ const getLeaveSummaryReport = async (req, res) => {
           }),
     ]);
 
-    const employeesList = empResult.rows;
+    const viewerId = Number(req.user?.id || 0);
+    const viewerName = String(req.user?.full_name || '').trim().toLowerCase();
+    const employeesList = isGlobalReportViewer
+      ? empResult.rows
+      : empResult.rows.filter((emp) => {
+          const isPrimaryApprover = viewerId && Number(emp.leave_approver_id) === viewerId;
+          const isFinalApprover = viewerId && Number(emp.final_leave_approver_id) === viewerId;
+          const isReportingBoss =
+            Boolean(viewerName) &&
+            String(emp.reporting_manager || '').trim().toLowerCase() === viewerName;
+          return isPrimaryApprover || isFinalApprover || isReportingBoss;
+        });
     const leaveTypes = typeResult.rows.map((lt) => ({
       id: lt.id,
       name: lt.name,
@@ -258,6 +273,10 @@ const getLeaveSummaryReport = async (req, res) => {
     if (statusFilter !== 'All') {
       leaveQuery += ` AND LOWER(COALESCE(lr.status, '')) = LOWER($${paramIdx++})`;
       params.push(statusFilter);
+    }
+    if (!isGlobalReportViewer) {
+      leaveQuery += ` AND lr.user_id = ANY($${paramIdx++}::int[])`;
+      params.push(scopeUserIds);
     }
     if (employeeId) {
       leaveQuery += ` AND lr.user_id = $${paramIdx++}`;

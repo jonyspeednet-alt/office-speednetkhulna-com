@@ -121,8 +121,16 @@ export const protectedRouteConfig = [
     anyPermissions: ['reseller.add', 'partner_onboarding.create', 'partner_onboarding.manage', 'reseller.requests.approve', 'users.manage'],
   },
   { path: '/system-logs', key: 'SystemLogs', permission: 'audit.system_logs.view', legacy: 'p_system_logs' },
-  { path: '/office-work-tracker', key: 'OfficeWorkTracker' },
-  { path: '/sales-marketing', key: 'RouteVisits' },
+  {
+    path: '/office-work-tracker',
+    key: 'OfficeWorkTracker',
+    anyPermissions: ['work_tracker.use', 'p_office_work_tracker', 'work_tracker.admin', 'p_work_tracker_admin'],
+  },
+  {
+    path: '/sales-marketing',
+    key: 'RouteVisits',
+    anyPermissions: ['route_visit.manage', 'p_route_visit', 'route_visit.verify', 'p_route_visit_verify'],
+  },
   { path: '/route-visits', key: 'RouteVisitsRedirect' },
   { path: '/it-assets', key: 'ItProducts', permission: 'assets.view', anyPermissions: ['assets.view', 'asset_management.manage', 'assets.manage'] },
   { path: '/vendor-list', key: 'VendorList', permission: 'assets.view', anyPermissions: ['assets.view', 'asset_management.manage', 'assets.manage'] },
@@ -135,8 +143,16 @@ export const protectedRouteConfig = [
     legacy: 'p_manage_procurement',
     anyPermissions: ['procurement.manage', 'p_manage_procurement', 'procurement.view', 'p_view_procurement']
   },
-  { path: '/internet-registration/free-ids', key: 'FreeInternetIds' },
-  { path: '/internet-registration', key: 'InternetRegistration' },
+  {
+    path: '/internet-registration/free-ids',
+    key: 'FreeInternetIds',
+    anyPermissions: ['internet_free_ids.view', 'p_internet_free_ids'],
+  },
+  {
+    path: '/internet-registration',
+    key: 'InternetRegistration',
+    anyPermissions: ['internet_registration.view', 'p_internet_registration'],
+  },
   { path: '/support', key: 'SupportTickets' },
   { path: '/support/history/:filter', key: 'SupportHistory' },
   { path: '/support/routers', key: 'SupportRouters' },

@@ -65,6 +65,27 @@ const GROUP_LABELS = {
   fiber_maintenance: 'Fiber Maintenance (FM)',
 };
 
+const REPORT_CATEGORIES = [
+  ['camera_problem', 'Camera'],
+  ['dhcp_connection', 'DHCP'],
+  ['line_open', 'Line Open'],
+  ['new_connection', 'New Conn.'],
+  ['no_connection', 'No Conn.'],
+  ['onu_loss', 'ONU LOSS'],
+  ['pon_blink_db_high', 'PON / DB'],
+  ['frequently_disconnect', 'Freq. Disc.'],
+  ['others', 'Others'],
+  ['pc_connect', 'PC Connect'],
+  ['re_connect', 'Re-Connect'],
+  ['qc_support', 'QC Support'],
+  ['password_change', 'Pass. Change'],
+  ['router_configure', 'Router'],
+  ['shifting_connection', 'Shifting'],
+  ['tv_issue', 'TV Issue'],
+  ['slow_connection', 'Slow Conn.'],
+  ['on_call_support', 'On-Call'],
+];
+
 const LedgerRow = ({ label, value }) => {
   const num = Number(value || 0);
   return (
@@ -414,25 +435,21 @@ const OperationsClosingDashboard = () => {
     },
   }), []);
 
-  const wptTotals = useMemo(() => workPerTeam.reduce((acc, r) => ({
-    total: acc.total + r.total,
-    newConnection: acc.newConnection + r.newConnection,
-    shifting: acc.shifting + r.shifting,
-    noConnection: acc.noConnection + r.noConnection,
-    onuPon: acc.onuPon + r.onuPon,
-    others: acc.others + r.others,
-  }), { total: 0, newConnection: 0, shifting: 0, noConnection: 0, onuPon: 0, others: 0 }), [workPerTeam]);
+  const wptTotals = useMemo(() => workPerTeam.reduce((acc, r) => {
+    acc.total += r.total;
+    REPORT_CATEGORIES.forEach(([key]) => {
+      acc[key] = (acc[key] || 0) + Number(r.categoryCounts?.[key] || 0);
+    });
+    return acc;
+  }, { total: 0 }), [workPerTeam]);
 
-  const ssTotals = useMemo(() => singleSupport.reduce((acc, r) => ({
-    noConnection: acc.noConnection + r.noConnection,
-    routerConfigure: acc.routerConfigure + r.routerConfigure,
-    frequentlyDisconnect: acc.frequentlyDisconnect + r.frequentlyDisconnect,
-    dhcp: acc.dhcp + r.dhcp,
-    passwordChange: acc.passwordChange + r.passwordChange,
-    reConnect: acc.reConnect + r.reConnect,
-    others: acc.others + r.others,
-    total: acc.total + r.total,
-  }), { noConnection: 0, routerConfigure: 0, frequentlyDisconnect: 0, dhcp: 0, passwordChange: 0, reConnect: 0, others: 0, total: 0 }), [singleSupport]);
+  const ssTotals = useMemo(() => singleSupport.reduce((acc, r) => {
+    acc.total += r.total;
+    REPORT_CATEGORIES.forEach(([key]) => {
+      acc[key] = (acc[key] || 0) + Number(r.categoryCounts?.[key] || 0);
+    });
+    return acc;
+  }, { total: 0 }), [singleSupport]);
 
   const renderTeamGroup = (title, groupTeams) => {
     if (!groupTeams.length) return null;
@@ -900,11 +917,7 @@ const OperationsClosingDashboard = () => {
                   <tr>
                     <th>Team</th>
                     <th>Total</th>
-                    <th>New Conn.</th>
-                    <th>Shifting</th>
-                    <th>No Conn.</th>
-                    <th>ONU/PON</th>
-                    <th>Others</th>
+                    {REPORT_CATEGORIES.map(([, label]) => <th key={label}>{label}</th>)}
                   </tr>
                 </thead>
                 <tbody>
@@ -912,14 +925,13 @@ const OperationsClosingDashboard = () => {
                     <tr key={t.id}>
                       <td style={{ fontWeight: 600, color: '#0f172a' }}>{t.name}</td>
                       <td style={{ fontWeight: 700, color: '#0f172a' }}>{t.total}</td>
-                      <td className={t.newConnection === 0 ? 'is-zero' : ''}>{t.newConnection}</td>
-                      <td className={t.shifting === 0 ? 'is-zero' : ''}>{t.shifting}</td>
-                      <td className={t.noConnection === 0 ? 'is-zero' : ''}>{t.noConnection}</td>
-                      <td className={t.onuPon === 0 ? 'is-zero' : ''}>{t.onuPon}</td>
-                      <td className={t.others === 0 ? 'is-zero' : ''}>{t.others}</td>
+                      {REPORT_CATEGORIES.map(([key, label]) => {
+                        const count = Number(t.categoryCounts?.[key] || 0);
+                        return <td key={key} className={count === 0 ? 'is-zero' : ''}>{count}</td>;
+                      })}
                     </tr>
                   )) : (
-                    <tr><td colSpan={7} style={{ padding: 24, textAlign: 'center', color: '#64748b' }}>No team assignments for {techFilterMode === 'month' ? techMonth : techDate}.</td></tr>
+                    <tr><td colSpan={REPORT_CATEGORIES.length + 2} style={{ padding: 24, textAlign: 'center', color: '#64748b' }}>No team assignments for {techFilterMode === 'month' ? techMonth : techDate}.</td></tr>
                   )}
                 </tbody>
                 {workPerTeam.length > 0 && (
@@ -927,11 +939,7 @@ const OperationsClosingDashboard = () => {
                     <tr>
                       <td>In Total</td>
                       <td>{wptTotals.total}</td>
-                      <td>{wptTotals.newConnection}</td>
-                      <td>{wptTotals.shifting}</td>
-                      <td>{wptTotals.noConnection}</td>
-                      <td>{wptTotals.onuPon}</td>
-                      <td>{wptTotals.others}</td>
+                      {REPORT_CATEGORIES.map(([key]) => <td key={key}>{wptTotals[key] || 0}</td>)}
                     </tr>
                   </tfoot>
                 )}
@@ -954,45 +962,30 @@ const OperationsClosingDashboard = () => {
                 <thead>
                   <tr>
                     <th>Technician</th>
-                    <th>No Conn</th>
-                    <th>Router</th>
-                    <th>Freq. Disc</th>
-                    <th>DHCP</th>
-                    <th>Pass Chg</th>
-                    <th>Re-Conn</th>
-                    <th>Others</th>
                     <th>Total</th>
+                    {REPORT_CATEGORIES.map(([, label]) => <th key={label}>{label}</th>)}
                   </tr>
                 </thead>
                 <tbody>
                   {singleSupport.length ? singleSupport.map((s) => (
                     <tr key={s.id}>
                       <td style={{ fontWeight: 600, color: '#0f172a' }}>{s.name}</td>
-                      <td className={s.noConnection === 0 ? 'is-zero' : ''}>{s.noConnection}</td>
-                      <td className={s.routerConfigure === 0 ? 'is-zero' : ''}>{s.routerConfigure}</td>
-                      <td className={s.frequentlyDisconnect === 0 ? 'is-zero' : ''}>{s.frequentlyDisconnect}</td>
-                      <td className={s.dhcp === 0 ? 'is-zero' : ''}>{s.dhcp}</td>
-                      <td className={s.passwordChange === 0 ? 'is-zero' : ''}>{s.passwordChange}</td>
-                      <td className={s.reConnect === 0 ? 'is-zero' : ''}>{s.reConnect}</td>
-                      <td className={s.others === 0 ? 'is-zero' : ''}>{s.others}</td>
                       <td style={{ fontWeight: 700, color: '#0f172a' }}>{s.total}</td>
+                      {REPORT_CATEGORIES.map(([key]) => {
+                        const count = Number(s.categoryCounts?.[key] || 0);
+                        return <td key={key} className={count === 0 ? 'is-zero' : ''}>{count}</td>;
+                      })}
                     </tr>
                   )) : (
-                    <tr><td colSpan={9} style={{ padding: 24, textAlign: 'center', color: '#64748b' }}>No support work recorded for {techFilterMode === 'month' ? techMonth : techDate}.</td></tr>
+                    <tr><td colSpan={REPORT_CATEGORIES.length + 2} style={{ padding: 24, textAlign: 'center', color: '#64748b' }}>No support work recorded for {techFilterMode === 'month' ? techMonth : techDate}.</td></tr>
                   )}
                 </tbody>
                 {singleSupport.length > 0 && (
                   <tfoot>
                     <tr>
                       <td>In Total</td>
-                      <td>{ssTotals.noConnection}</td>
-                      <td>{ssTotals.routerConfigure}</td>
-                      <td>{ssTotals.frequentlyDisconnect}</td>
-                      <td>{ssTotals.dhcp}</td>
-                      <td>{ssTotals.passwordChange}</td>
-                      <td>{ssTotals.reConnect}</td>
-                      <td>{ssTotals.others}</td>
                       <td>{ssTotals.total}</td>
+                      {REPORT_CATEGORIES.map(([key]) => <td key={key}>{ssTotals[key] || 0}</td>)}
                     </tr>
                   </tfoot>
                 )}

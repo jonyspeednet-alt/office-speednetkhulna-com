@@ -46,11 +46,18 @@ const classifyTicketForClosing = (ticket) => {
   const connType = String(ticket.connection_type || '').toLowerCase();
   const hay = `${cat} ${label}`;
 
+  if (hay.includes('camera_problem')) return 'camera_problem';
+  if (hay.includes('line_open') || hay.includes('line open')) return 'line_open';
+  if (hay.includes('pc_connect')) return 'pc_connect';
+  if (hay.includes('tv_issue')) return 'tv_issue';
+  if (hay.includes('slow_connection')) return 'slow_connection';
+  if (hay.includes('qc_support') || hay.includes('qc')) return 'qc_support';
+  if (hay.includes('on_call_support') || hay.includes('on call')) return 'on_call_support';
   if (hay.includes('new_connection') || hay.includes('new connection')) return 'new_connection';
   if (hay.includes('re_connect') || hay.includes('re-connect')) return 're_connect';
   if (connType === 'conseal' || hay.includes('conseal')) return 'conseal';
   if (hay.includes('shifting')) return 'shifting';
-  if (hay.includes('no_connection') || hay.includes('no connection') || hay.includes('line_open') || hay.includes('line open')) return 'no_connection';
+  if (hay.includes('no_connection') || hay.includes('no connection')) return 'no_connection';
   if (hay.includes('onu_loss') || hay.includes('onu loss')) return 'onu_loss';
   if (hay.includes('pon_blink') || hay.includes('db high') || hay.includes('db_high')) return 'db_issue';
   if (hay.includes('frequently_disconnect') || hay.includes('frequently disconnect')) return 'frequently_disconnect';
@@ -267,6 +274,26 @@ const buildClosingDashboardPayload = async (req) => {
         noConnection: 0,
         onuPon: 0,
         others: 0,
+        categoryCounts: {
+          camera_problem: 0,
+          dhcp_connection: 0,
+          line_open: 0,
+          new_connection: 0,
+          no_connection: 0,
+          onu_loss: 0,
+          pon_blink_db_high: 0,
+          frequently_disconnect: 0,
+          others: 0,
+          pc_connect: 0,
+          re_connect: 0,
+          qc_support: 0,
+          password_change: 0,
+          router_configure: 0,
+          shifting_connection: 0,
+          tv_issue: 0,
+          slow_connection: 0,
+          on_call_support: 0,
+        },
       });
     }
     return personStats.get(techId);
@@ -286,6 +313,26 @@ const buildClosingDashboardPayload = async (req) => {
         reConnect: 0,
         others: 0,
         total: 0,
+        categoryCounts: {
+          camera_problem: 0,
+          dhcp_connection: 0,
+          line_open: 0,
+          new_connection: 0,
+          no_connection: 0,
+          onu_loss: 0,
+          pon_blink_db_high: 0,
+          frequently_disconnect: 0,
+          others: 0,
+          pc_connect: 0,
+          re_connect: 0,
+          qc_support: 0,
+          password_change: 0,
+          router_configure: 0,
+          shifting_connection: 0,
+          tv_issue: 0,
+          slow_connection: 0,
+          on_call_support: 0,
+        },
       });
     }
     return singleSupportStats.get(techId);
@@ -322,11 +369,21 @@ const buildClosingDashboardPayload = async (req) => {
   const techTickets = techTicketsRes ? (techTicketsRes.rows || []) : dayTickets;
   for (const t of techTickets) {
     const bucket = classifyTicketForClosing(t);
+    const categoryKey = bucket === 'shifting'
+      ? 'shifting_connection'
+      : bucket === 'db_issue'
+        ? 'pon_blink_db_high'
+        : bucket === 'dhcp'
+          ? 'dhcp_connection'
+          : bucket === 'conseal'
+            ? 'new_connection'
+            : bucket;
     const assignedIds = parseTechnicianIds(t);
     const isSoloTicket = assignedIds.length === 1;
     for (const techId of assignedIds) {
       const p = ensurePerson(techId);
       p.total += 1;
+      if (p.categoryCounts[categoryKey] !== undefined) p.categoryCounts[categoryKey] += 1;
       if (bucket === 'new_connection' || bucket === 're_connect' || bucket === 'conseal') p.newConnection += 1;
       else if (bucket === 'shifting') p.shifting += 1;
       else if (bucket === 'no_connection') p.noConnection += 1;
@@ -336,6 +393,7 @@ const buildClosingDashboardPayload = async (req) => {
       if (singleSupportRosterTechIds.has(techId)) {
         const s = ensureSingle(techId);
         s.total += 1;
+        if (s.categoryCounts[categoryKey] !== undefined) s.categoryCounts[categoryKey] += 1;
         if (bucket === 'no_connection') s.noConnection += 1;
         else if (bucket === 'router_configure') s.routerConfigure += 1;
         else if (bucket === 'frequently_disconnect') s.frequentlyDisconnect += 1;
@@ -476,6 +534,26 @@ const buildClosingDashboardPayload = async (req) => {
       noConnection: 0,
       onuPon: 0,
       others: 0,
+      categoryCounts: {
+        camera_problem: 0,
+        dhcp_connection: 0,
+        line_open: 0,
+        new_connection: 0,
+        no_connection: 0,
+        onu_loss: 0,
+        pon_blink_db_high: 0,
+        frequently_disconnect: 0,
+        others: 0,
+        pc_connect: 0,
+        re_connect: 0,
+        qc_support: 0,
+        password_change: 0,
+        router_configure: 0,
+        shifting_connection: 0,
+        tv_issue: 0,
+        slow_connection: 0,
+        on_call_support: 0,
+      },
     });
   }
   for (const t of techTickets) {
@@ -483,6 +561,15 @@ const buildClosingDashboardPayload = async (req) => {
     if (!assignedIds.length) continue;
     const assignedSet = new Set(assignedIds);
     const bucket = classifyTicketForClosing(t);
+    const categoryKey = bucket === 'shifting'
+      ? 'shifting_connection'
+      : bucket === 'db_issue'
+        ? 'pon_blink_db_high'
+        : bucket === 'dhcp'
+          ? 'dhcp_connection'
+          : bucket === 'conseal'
+            ? 'new_connection'
+            : bucket;
     const dateRosters = monthRostersByDate.get(t.ticket_date);
 
     for (const team of teamsRes.rows || []) {
@@ -495,6 +582,7 @@ const buildClosingDashboardPayload = async (req) => {
 
       const ts = teamStatsMap.get(teamId);
       ts.total += 1;
+      if (ts.categoryCounts[categoryKey] !== undefined) ts.categoryCounts[categoryKey] += 1;
       if (bucket === 'new_connection' || bucket === 're_connect' || bucket === 'conseal') ts.newConnection += 1;
       else if (bucket === 'shifting') ts.shifting += 1;
       else if (bucket === 'no_connection') ts.noConnection += 1;

@@ -11,6 +11,8 @@ const buildApprovalPayload = async (requestId, viewerId = null) => {
     'AND (lr.user_id = $2 OR u.leave_approver_id = $2 OR u.final_leave_approver_id = $2)';
   const query = `
     SELECT lr.*,
+           TO_CHAR(lr.start_date, 'YYYY-MM-DD') AS start_date,
+           TO_CHAR(lr.end_date, 'YYYY-MM-DD') AS end_date,
            u.full_name, u.employee_id, u.designation, u.department, u.weekly_off,
            lt.name AS type_name,
            pa.full_name AS primary_approver_name, pa.designation AS primary_approver_designation, pa.digital_seal AS primary_digital_seal,
@@ -28,7 +30,10 @@ const buildApprovalPayload = async (requestId, viewerId = null) => {
 
   const data = result.rows[0];
   const groupQuery = `
-    SELECT lr.*, lt.name AS type_name
+    SELECT lr.*,
+           TO_CHAR(lr.start_date, 'YYYY-MM-DD') AS start_date,
+           TO_CHAR(lr.end_date, 'YYYY-MM-DD') AS end_date,
+           lt.name AS type_name
     FROM leave_requests lr
     JOIN leave_types lt ON lr.leave_type_id = lt.id
     WHERE lr.user_id = $1 AND lr.applied_at = $2 AND lr.status = 'Approved'

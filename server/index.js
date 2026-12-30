@@ -32,6 +32,7 @@ const { initItProductSchema } = require('./utilities/itProductInit');
 const { initProcurementSchema } = require('./controllers/procurementController');
 const { ensureAssetSchema } = require('./controllers/assetManagementController');
 const { initAttendancePermissions } = require('./utilities/attendancePermissionsInit');
+const { ensureAnnualLeaveEntitlements } = require('./utilities/annualEntitlementInit');
 const { ensureEmployeeExemptionColumns } = require('./utilities/employeeExemptions');
 const { ensureMarriageLeaveType } = require('./utilities/leaveUtils');
 const { start3cxCdrReceiver } = require('./utilities/threecxCdrReceiver');
@@ -149,6 +150,7 @@ const supportTablesReady = new Promise((resolve) => {
   await runStartupInit('RBAC', () => initAttendancePermissions());
   await runStartupInit('DB', () => ensureEmployeeExemptionColumns());
   await runStartupInit('MarriageLeave', () => ensureMarriageLeaveType(db));
+  await runStartupInit('AnnualLeaveEntitlements', () => ensureAnnualLeaveEntitlements(db));
 
   // Auto-migration: add token_version column if missing (best-effort)
   try {

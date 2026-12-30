@@ -46,6 +46,12 @@ if (typeof window !== "undefined") {
 const lazyWithRetry = (factory) => lazy(async () => {
   try {
     const mod = await factory();
+    if (!mod || !mod.default) {
+      if (reloadOnceForChunkError()) {
+        return new Promise(() => {});
+      }
+      throw new Error('Lazy module loaded without a default export.');
+    }
     try { sessionStorage.removeItem(CHUNK_RETRY_KEY); } catch (e) {}
     return mod;
   } catch (err) {
