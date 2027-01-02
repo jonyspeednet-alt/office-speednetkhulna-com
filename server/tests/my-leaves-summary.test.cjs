@@ -128,7 +128,8 @@ test('getMyLeavesSummary calculates per-type quota, used, pending, half-day, and
     await ctrl.getMyLeavesSummary({ user: { id: 7 }, query: { year: '2026' } }, res);
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.year, 2026);
-    assert.deepEqual(res.body.years, [2026, 2025]);
+    const expectedYears = Array.from(new Set([new Date().getFullYear(), 2026, 2025])).sort((a, b) => b - a);
+    assert.deepEqual(res.body.years, expectedYears);
 
     const byId = new Map(res.body.items.map((item) => [item.leave_type_id, item]));
     assert.deepEqual(byId.get(1), {
