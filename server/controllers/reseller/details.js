@@ -145,7 +145,7 @@ const getResellerProfileDetails = async (req, res) => {
         : Promise.resolve(emptyResult),
       canViewFinancials
         ? pool.query(
-            `SELECT id, bill_month, created_at,
+            `SELECT id, TO_CHAR(bill_month, 'YYYY-MM-DD') AS bill_month, created_at,
                     COALESCE(amount,0)::numeric AS amount,
                     COALESCE(adjustment,0)::numeric AS adjustment,
                     COALESCE(previous_due,0)::numeric AS previous_due
@@ -157,7 +157,7 @@ const getResellerProfileDetails = async (req, res) => {
         : Promise.resolve(emptyResult),
       canViewFinancials
         ? pool.query(
-            `SELECT id, bill_month FROM monthly_bills WHERE reseller_id = $1 ORDER BY bill_month DESC LIMIT 1`,
+            `SELECT id, TO_CHAR(bill_month, 'YYYY-MM-DD') AS bill_month FROM monthly_bills WHERE reseller_id = $1 ORDER BY bill_month DESC LIMIT 1`,
             [id],
           )
         : Promise.resolve(emptyResult),
@@ -199,7 +199,7 @@ const getResellerProfileDetails = async (req, res) => {
         : Promise.resolve(emptyResult),
       canViewFinancials
         ? pool.query(
-            `SELECT id, bill_month, amount AS final_amount, adjustment, previous_due, created_at
+            `SELECT id, TO_CHAR(bill_month, 'YYYY-MM-DD') AS bill_month, amount AS final_amount, adjustment, previous_due, created_at
              FROM monthly_bills
              WHERE reseller_id = $1
              ORDER BY bill_month DESC

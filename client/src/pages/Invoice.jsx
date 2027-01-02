@@ -15,6 +15,7 @@ import CPCommissionTable from '../components/ResellerProfile/ChannelPartner/CPCo
 import RetroactiveCorrectionModal from '../components/Billing/RetroactiveCorrectionModal';
 import BillingRulesPanel from '../components/Billing/BillingRulesPanel';
 import PartnerSelect, { getPartnerTypeMeta } from '../components/Reseller/PartnerSelect';
+import MonthYearPicker from '../components/Reseller/MonthYearPicker';
 import { confirmAction } from '../utils/confirm';
 import { notify } from '../utils/notify';
 import { formatDateTime } from '../utils/formatters';
@@ -427,14 +428,11 @@ const Invoice = ({ embedded = false }) => {
         }}
       />
 
-      <input
-        type="month"
-        aria-label="Billing month"
+      <MonthYearPicker
+        ariaLabel="Billing month"
         disabled={finalizing}
-        className="form-control form-control-sm inv-control inv-month-input"
         value={month}
-        onChange={(e) => {
-          const v = e.target.value;
+        onChange={(v) => {
           setMonth(v);
           setBillId('');
           setFromDay('');
